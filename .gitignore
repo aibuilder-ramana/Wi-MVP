@@ -1,0 +1,19 @@
+# Android
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/local.properties
+mobile/android/.idea/
+mobile/android/*.iml
+
+# Java backend (Maven)
+services/backend/target/
+
+# Python
+applications/wi_agent/.venv/
+applications/wi_agent/**/__pycache__/
+applications/wi_agent/.pytest_cache/
+applications/wi_agent/*.egg-info/
+
+# OS
+.DS_Store

@@ -1,0 +1,38 @@
+package com.wi.app.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+
+// DB_FILE_NAME must stay in sync with what ai/PythonBridge.kt hands to
+// wi_agent.vector_store.connect() — both Room and sqlite-vec open the same
+// on-device file (see storage/schema.sql and CRITERIA.md §4/§5).
+const val DB_FILE_NAME = "wi.db"
+
+@Database(
+    entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class],
+    version = 1,
+    exportSchema = false,
+)
+abstract class WiDatabase : RoomDatabase() {
+    abstract fun userProfileDao(): UserProfileDao
+    abstract fun chatMessageDao(): ChatMessageDao
+    abstract fun customBriefDao(): CustomBriefDao
+
+    companion object {
+        @Volatile private var instance: WiDatabase? = null
+
+        fun get(context: Context): WiDatabase =
+            instance ?: synchronized(this) {
+                instance ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    WiDatabase::class.java,
+                    DB_FILE_NAME,
+                ).build().also { instance = it }
+            }
+
+        fun filePath(context: Context): String =
+            context.getDatabasePath(DB_FILE_NAME).absolutePath
+    }
+}

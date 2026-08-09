@@ -1,0 +1,318 @@
+package com.wi.app.state
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.wi.app.ai.PythonBridge
+import com.wi.app.data.ChatMessageEntity
+import com.wi.app.data.CustomBriefEntity
+import com.wi.app.data.UserProfileEntity
+import com.wi.app.data.WiDatabase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * 1:1 port of the `Component` class's state + methods in
+ * design/Wi-MVP.dc.html's script block (see docs/screens.md). Unlike the
+ * mockup's in-memory state, the user profile, chat log, and custom briefs
+ * persist to Room so they survive an app restart (CRITERIA.md §4/§5).
+ */
+class WiViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = WiDatabase.get(application)
+    private val bridge = PythonBridge.get(application)
+
+    private val _state = MutableStateFlow(WiUiState())
+    val state: StateFlow<WiUiState> = _state.asStateFlow()
+
+    private var splashTimerJob: Job? = null
+    private var smsJob: Job? = null
+    private var importJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val profile = db.userProfileDao().get()
+            if (profile != null) {
+                val msgs = db.chatMessageDao().observeAll().first().map { ChatMsg(it.role, it.body) }
+                val briefs = db.customBriefDao().observeAll().first().map {
+                    CustomBriefUi(it.label, it.prompt, it.sources.split(",").filter(String::isNotBlank), it.cadence)
+                }
+                _state.update {
+                    it.copy(
+                        screen = Screen.HOME,
+                        name = profile.firstName,
+                        imported = profile.hasImported,
+                        messages = msgs,
+                        customBriefs = if (briefs.isEmpty()) it.customBriefs else briefs,
+                    )
+                }
+            } else {
+                startSplashTimers()
+            }
+        }
+    }
+
+    // ---- Splash ----
+
+    private fun startSplashTimers() {
+        splashTimerJob = viewModelScope.launch {
+            delay(2900)
+            if (_state.value.screen == Screen.SPLASH) _state.update { it.copy(splashFrozen = true) }
+            delay(700) // 3600ms total, matching the mockup
+            if (_state.value.screen == Screen.SPLASH) _state.update { it.copy(screen = Screen.PHONE) }
+        }
+    }
+
+    fun goToPhone() {
+        splashTimerJob?.cancel()
+        _state.update { it.copy(screen = Screen.PHONE) }
+    }
+
+    // ---- Phone / OTP ----
+
+    fun goToOtp() {
+        _state.update { it.copy(screen = Screen.OTP) }
+        sendSms()
+    }
+
+    fun backToPhone() {
+        _state.update { it.copy(screen = Screen.PHONE) }
+    }
+
+    fun resend() = sendSms()
+
+    private fun sendSms() {
+        smsJob?.cancel()
+        _state.update { it.copy(smsIn = false, filled = 0) }
+        smsJob = viewModelScope.launch {
+            delay(1500)
+            _state.update { it.copy(smsIn = true) }
+            repeat(6) { i ->
+                delay(260)
+                _state.update { it.copy(filled = i + 1) }
+            }
+            delay(650)
+            if (_state.value.screen == Screen.OTP) {
+                _state.update { it.copy(screen = Screen.MEET) }
+            }
+        }
+    }
+
+    // ---- Meet / Privacy ----
+
+    fun setName(value: String) = _state.update { it.copy(name = value) }
+
+    fun goToPrivacy() {
+        if (_state.value.name.trim().isNotEmpty()) {
+            _state.update { it.copy(screen = Screen.PRIVACY) }
+        }
+    }
+
+    fun goToHome() {
+        val firstName = _state.value.name.trim()
+        viewModelScope.launch {
+            db.userProfileDao().insert(
+                UserProfileEntity(
+                    firstName = firstName,
+                    phoneNumber = null, // OTP/phone entry is simulated — see docs/screens.md §7
+                    onboardedAt = System.currentTimeMillis(),
+                    hasImported = false,
+                ),
+            )
+        }
+        _state.update { it.copy(screen = Screen.HOME) }
+    }
+
+    // ---- Home: tabs ----
+
+    fun pickAssistant() = _state.update { it.copy(tab = Tab.ASSISTANT) }
+    fun pickChats() = _state.update { it.copy(tab = Tab.CHATS) }
+
+    // ---- Brief menu / gallery ----
+
+    fun sparkleClick() = _state.update {
+        if (it.briefMenu) it.copy(briefMenu = false, briefGallery = true, galleryView = GalleryView.LIST)
+        else it.copy(briefMenu = true)
+    }
+
+    fun closeMenus() = _state.update { it.copy(briefMenu = false, briefGallery = false) }
+    fun openGallery() = _state.update { it.copy(briefMenu = false, briefGallery = true, galleryView = GalleryView.LIST) }
+    fun openCreate() = _state.update { it.copy(galleryView = GalleryView.CREATE) }
+    fun backToGallery() = _state.update { it.copy(galleryView = GalleryView.LIST) }
+
+    fun nbSetName(value: String) = _state.update { it.copy(nb = it.nb.copy(name = value)) }
+    fun nbSetInstructions(value: String) = _state.update { it.copy(nb = it.nb.copy(instructions = value)) }
+
+    fun nbToggleSource(source: String) = _state.update {
+        val sources = if (it.nb.sources.contains(source)) it.nb.sources - source else it.nb.sources + source
+        it.copy(nb = it.nb.copy(sources = sources))
+    }
+
+    fun nbSetCadence(cadence: String) = _state.update { it.copy(nb = it.nb.copy(cadence = cadence)) }
+
+    fun createBrief() {
+        val nb = _state.value.nb
+        if (nb.name.trim().isEmpty() || nb.instructions.trim().isEmpty()) return
+        val entry = CustomBriefUi(
+            label = nb.name.trim(),
+            instructions = nb.instructions.trim(),
+            sources = nb.sources,
+            cadence = nb.cadence,
+        )
+        _state.update { it.copy(customBriefs = it.customBriefs + entry, nb = NewBriefForm()) }
+        viewModelScope.launch {
+            db.customBriefDao().insert(
+                CustomBriefEntity(
+                    label = entry.label,
+                    prompt = entry.instructions,
+                    sources = entry.sources.joinToString(","),
+                    cadence = entry.cadence,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        sendCustom(entry)
+    }
+
+    // ---- Running briefs ----
+
+    fun runDay() = sendBrief("day")
+    fun runRecap() = sendBrief("recap")
+    fun runTravel() = sendBrief("travel")
+    fun runMeeting() = sendBrief("meeting")
+    fun runSpending() = sendBrief("spending")
+    fun runPayments() = sendBrief("payments")
+
+    fun sendBrief(key: String) {
+        val label = LABELS[key] ?: return
+        closeAllMenus()
+        appendUserMessage(label)
+        setThinking(true)
+        viewModelScope.launch {
+            val reply = runCatching { bridge.runBrief(key, userNameOrFallback()) }
+                .getOrElse { FALLBACK_REPLY }
+            setThinking(false)
+            appendWiMessage(reply)
+        }
+    }
+
+    fun sendCustom(entry: CustomBriefUi) {
+        closeAllMenus()
+        _state.update { it.copy(galleryView = GalleryView.LIST) }
+        appendUserMessage(entry.label)
+        setThinking(true)
+        viewModelScope.launch {
+            val reply = runCatching {
+                bridge.runCustomBrief(entry.label, entry.instructions, entry.sources, entry.cadence, userNameOrFallback())
+            }.getOrElse { FALLBACK_REPLY }
+            setThinking(false)
+            appendWiMessage(reply)
+        }
+    }
+
+    private fun closeAllMenus() = _state.update { it.copy(briefMenu = false, briefGallery = false) }
+    private fun setThinking(value: Boolean) = _state.update { it.copy(thinking = value) }
+    private fun userNameOrFallback() = _state.value.name.trim().ifEmpty { "there" }
+
+    private fun appendUserMessage(text: String) {
+        _state.update { it.copy(messages = it.messages + ChatMsg("user", text)) }
+        viewModelScope.launch {
+            db.chatMessageDao().insert(ChatMessageEntity(role = "user", body = text, briefKey = null, createdAt = System.currentTimeMillis()))
+        }
+    }
+
+    private fun appendWiMessage(text: String) {
+        _state.update { it.copy(messages = it.messages + ChatMsg("wi", text)) }
+        viewModelScope.launch {
+            db.chatMessageDao().insert(ChatMessageEntity(role = "wi", body = text, briefKey = null, createdAt = System.currentTimeMillis()))
+        }
+    }
+
+    // ---- Import sheet ----
+
+    fun openImport() = _state.update {
+        it.copy(
+            importOpen = true,
+            impStep = ImportStep.SOURCES,
+            progress = 0,
+            osPrompt = false,
+            grantedMessages = false,
+            grantedContacts = false,
+        )
+    }
+
+    fun closeImport() = _state.update { it.copy(importOpen = false) }
+    fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages) }
+    fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts) }
+
+    fun startImport() {
+        val s = _state.value
+        if (!s.srcMessages && !s.srcContacts) return
+        if (!requestPermissionsIfNeeded()) runImport()
+    }
+
+    /** Returns true if a (simulated) permission prompt was shown and import should wait. */
+    private fun requestPermissionsIfNeeded(): Boolean {
+        val s = _state.value
+        val needMsg = s.srcMessages && !s.grantedMessages
+        val needCon = s.srcContacts && !s.grantedContacts
+        if (needMsg || needCon) {
+            _state.update { it.copy(osPrompt = true) }
+            return true
+        }
+        return false
+    }
+
+    fun allowPerm() {
+        _state.update { it.copy(osPrompt = false, grantedMessages = it.srcMessages, grantedContacts = it.srcContacts) }
+        runImport()
+    }
+
+    fun denyPerm() = _state.update { it.copy(osPrompt = false, impStep = ImportStep.SOURCES) }
+
+    private fun runImport() {
+        importJob?.cancel()
+        _state.update {
+            it.copy(
+                impStep = ImportStep.IMPORTING,
+                progress = 0,
+                impPhase = if (it.srcMessages) "Reading messages" else "Reading contacts",
+            )
+        }
+        importJob = viewModelScope.launch {
+            while (true) {
+                delay(90)
+                val s = _state.value
+                val next = s.progress + 4
+                var phase = s.impPhase
+                if (next > 55 && s.srcContacts) phase = "Reading contacts"
+                if (next >= 100) {
+                    _state.update { it.copy(progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true) }
+                    val name = _state.value.name.trim()
+                    if (name.isNotEmpty()) {
+                        db.userProfileDao().get()?.let { db.userProfileDao().update(it.copy(hasImported = true)) }
+                    }
+                    break
+                }
+                _state.update { it.copy(progress = next, impPhase = phase) }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        splashTimerJob?.cancel()
+        smsJob?.cancel()
+        importJob?.cancel()
+        super.onCleared()
+    }
+
+    private companion object {
+        const val FALLBACK_REPLY = "I couldn't pull that brief just now — check your connection and try again."
+    }
+}

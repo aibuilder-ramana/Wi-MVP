@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+  body{margin:0;background:#dcdcd4;font-family:'Poppins',system-ui,sans-serif}
+  a{color:#5b8f13;text-decoration:none}
+  a:hover{color:#4a7610}
+  @keyframes wiFade{0%{opacity:0}100%{opacity:1}}
+  @keyframes dotPulse{0%,100%{opacity:.3;transform:scale(.8)}50%{opacity:1;transform:scale(1)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes sheetUp{0%{transform:translateY(100%)}100%{transform:translateY(0)}}
+  @keyframes popIn{0%{transform:scale(.85);opacity:0}100%{transform:scale(1);opacity:1}}
+</style>
+</helmet>
+<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 20px;box-sizing:border-box">
+  <div style="position:relative;width:390px;height:844px;background:#0f2436;border-radius:56px;padding:12px;box-shadow:0 40px 90px rgba(0,0,0,.28);flex:none">
+    <div style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:150px;height:30px;background:#0f2436;border-bottom-left-radius:18px;border-bottom-right-radius:18px;z-index:20"></div>
+    <div style="position:relative;width:100%;height:100%;background:#f2f1e9;border-radius:44px;overflow:hidden">
+
+      <!-- status bar -->
+      <div style="position:absolute;top:0;left:0;right:0;height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 30px;z-index:10;color:#0f2436">
+        <span style="font-size:16px;font-weight:600;letter-spacing:.3px">12:45</span>
+        <div style="display:flex;align-items:center;gap:7px">
+          <svg width="18" height="12" viewBox="0 0 18 12" fill="#0f2436"><rect x="0" y="8" width="3" height="4" rx="1"></rect><rect x="5" y="5" width="3" height="7" rx="1"></rect><rect x="10" y="2.5" width="3" height="9.5" rx="1"></rect><rect x="15" y="0" width="3" height="12" rx="1" opacity=".35"></rect></svg>
+          <svg width="17" height="12" viewBox="0 0 17 12" fill="none"><path d="M8.5 2.2c2.6 0 5 1 6.8 2.7M8.5 6c1.5 0 2.9.6 3.9 1.6M8.5 2.2c-2.6 0-5 1-6.8 2.7M8.5 6C7 6 5.6 6.6 4.6 7.6" stroke="#0f2436" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8.5" cy="10" r="1.3" fill="#0f2436"></circle></svg>
+          <svg width="26" height="13" viewBox="0 0 26 13" fill="none"><rect x="1" y="1" width="22" height="11" rx="3.2" stroke="#0f2436" stroke-width="1.3"></rect><rect x="3" y="3" width="17" height="7" rx="1.6" fill="#0f2436"></rect><rect x="24" y="4" width="1.6" height="5" rx=".8" fill="#0f2436"></rect></svg>
+        </div>
+      </div>
+
+      <!-- Screen 1: Splash -->
+      <sc-if value="{{ isSplash }}" hint-placeholder-val="{{ true }}">
+      <div onClick="{{ goToPhone }}" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#e5e4d9;animation:wiFade .5s ease both;cursor:pointer">
+        <sc-if value="{{ splashPlaying }}" hint-placeholder-val="{{ true }}">
+        <img src="uploads/WeAi_to_Wi_transition_lite.gif" alt="We + Ai becomes Wi" style="width:88%;max-width:340px;height:auto;display:block;mix-blend-mode:darken">
+        </sc-if>
+        <sc-if value="{{ splashFrozen }}" hint-placeholder-val="{{ false }}">
+        <img src="assets/wi-logo.png" alt="Wi" style="width:52%;max-width:200px;height:auto;display:block">
+        </sc-if>
+        <div style="position:absolute;bottom:88px;display:flex;gap:9px">
+          <span style="width:9px;height:9px;border-radius:50%;background:#7fb800;animation:dotPulse 1.2s ease-in-out infinite"></span>
+          <span style="width:9px;height:9px;border-radius:50%;background:#7fb800;animation:dotPulse 1.2s ease-in-out .2s infinite"></span>
+          <span style="width:9px;height:9px;border-radius:50%;background:#7fb800;animation:dotPulse 1.2s ease-in-out .4s infinite"></span>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- Screen 2: Phone number -->
+      <sc-if value="{{ isPhone }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;background:#f2f1e9;padding:74px 30px 30px;box-sizing:border-box;display:flex;flex-direction:column;animation:wiFade .4s ease both">
+        <img src="assets/wi-wave.png" alt="Wi" style="width:78px;height:auto;display:block;margin:8px 0 16px;filter:drop-shadow(0 6px 12px rgba(15,36,54,.12))">
+        <h1 style="margin:0;font-size:34px;line-height:1.12;font-weight:800;color:#0f2436;letter-spacing:-.5px">Enter your<br>phone number</h1>
+        <p style="margin:16px 0 0;font-size:17px;line-height:1.45;color:#5f6b74;font-weight:400">Wi will send you a one-time SMS to verify your number.</p>
+
+        <div style="margin-top:34px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#5b8f13">
+          <span style="width:8px;height:8px;border-radius:50%;background:#7fb800"></span>
+          Auto-detected from SIM card · SIM 1
+        </div>
+
+        <div style="margin-top:14px;display:flex;gap:12px;align-items:stretch">
+          <button style="flex:none;display:flex;align-items:center;gap:8px;background:#fff;border:none;border-radius:20px;padding:0 16px;font-family:inherit;font-size:19px;font-weight:600;color:#0f2436;box-shadow:0 2px 10px rgba(15,36,54,.06);cursor:pointer">
+            <span style="font-size:22px">🇺🇸</span>+1
+            <svg width="12" height="8" viewBox="0 0 12 8" fill="none" style="margin-left:2px"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+          <div style="flex:1;background:#fff;border-radius:20px;padding:18px 20px;font-size:22px;font-weight:600;color:#0f2436;box-shadow:0 2px 10px rgba(15,36,54,.06);display:flex;align-items:center">
+            (555) 012-3456
+          </div>
+        </div>
+
+        <p style="margin:16px 0 0;font-size:14px;color:#8a949c;font-weight:400">Carrier SMS rates may apply.</p>
+
+        <div style="flex:1"></div>
+        <button onClick="{{ goToOtp }}" style="width:100%;background:#8cbf26;border:none;border-radius:34px;padding:22px;font-family:inherit;font-size:20px;font-weight:700;color:#173a12;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 26px rgba(140,191,38,.4);cursor:pointer">
+          Next
+          <svg width="22" height="20" viewBox="0 0 22 20" fill="none"><path d="M3 10h15M12 4l6 6-6 6" stroke="#173a12" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+      </div>
+      </sc-if>
+
+      <!-- Screen 3: OTP verify -->
+      <sc-if value="{{ isOtp }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;background:#f2f1e9;padding:74px 30px 30px;box-sizing:border-box;display:flex;flex-direction:column;animation:wiFade .4s ease both">
+        <button onClick="{{ backToPhone }}" style="position:absolute;top:64px;left:24px;background:none;border:none;padding:8px;cursor:pointer">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="#0f2436" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+        <img src="assets/wi-thumbsup.jpeg" alt="Wi" style="width:112px;height:auto;display:block;margin:22px 0 14px;mix-blend-mode:darken">
+        <h1 style="margin:0;font-size:34px;line-height:1.12;font-weight:800;color:#0f2436;letter-spacing:-.5px">Enter the code</h1>
+        <p style="margin:16px 0 0;font-size:17px;line-height:1.45;color:#5f6b74;font-weight:400">We sent a 6-digit code to <b style="color:#0f2436;font-weight:600">+1 (555) 012-3456</b>.</p>
+
+        <div style="margin-top:28px;display:flex;gap:10px">
+          <sc-for list="{{ digits }}" as="d" hint-placeholder-count="6">
+          <div style="flex:1;aspect-ratio:1/1.15;background:#fff;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#0f2436;box-shadow:0 2px 10px rgba(15,36,54,.06)">{{ d }}</div>
+          </sc-for>
+        </div>
+
+        <div style="margin-top:22px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;color:#5b8f13">
+          <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#8cbf26"></circle><path d="M7.5 12.5l3 3 6-6.5" stroke="#173a12" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Verified — signing you in…
+          </sc-if>
+          <sc-if value="{{ waiting }}" hint-placeholder-val="{{ true }}">
+            <span style="width:16px;height:16px;border:2.5px solid #cfe0a8;border-top-color:#8cbf26;border-radius:50%;display:inline-block;animation:spin .8s linear infinite"></span>
+            Waiting for SMS…
+          </sc-if>
+        </div>
+        <div style="margin-top:14px;font-size:14px;color:#8a949c;font-weight:400">
+          <sc-if value="{{ smsIn }}" hint-placeholder-val="{{ false }}">Didn't get it? <a onClick="{{ resend }}" style="cursor:pointer;font-weight:600">Resend code</a></sc-if>
+        </div>
+
+        <div style="flex:1"></div>
+        <p style="margin:14px 0 0;text-align:center;font-size:13px;color:#a7b0b7;font-weight:400">Demo mockup — no real SMS is sent. Auto-verifies on arrival.</p>
+      </div>
+      </sc-if>
+
+      <!-- Screen 4: Meet Wi / name -->
+      <sc-if value="{{ isMeet }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;background:#f2f1e9;padding:74px 30px 30px;box-sizing:border-box;display:flex;flex-direction:column;animation:wiFade .4s ease both">
+        <div style="flex:none;display:flex;justify-content:center;margin-top:14px">
+          <img src="assets/wi-logo.png" alt="Wi" style="width:150px;height:auto;display:block">
+        </div>
+        <h1 style="margin:14px 0 0;text-align:center;font-size:36px;line-height:1.1;font-weight:800;color:#0f2436;letter-spacing:-.5px">Meet Wi.</h1>
+        <p style="margin:14px 0 0;text-align:center;font-size:18px;line-height:1.45;color:#5f6b74;font-weight:400">Your personal AI assistant that understands your world.</p>
+
+        <div style="margin-top:40px">
+          <label style="display:block;font-size:13px;font-weight:600;color:#5b8f13;margin:0 0 10px 4px">What should I call you?</label>
+          <input value="{{ rawName }}" onInput="{{ setName }}" placeholder="Your first name" style="width:100%;box-sizing:border-box;background:#fff;border:2px solid #cfe0a8;border-radius:20px;padding:18px 20px;font-family:inherit;font-size:20px;font-weight:600;color:#0f2436;outline:none;box-shadow:0 2px 10px rgba(15,36,54,.06)">
+        </div>
+
+        <div style="flex:1"></div>
+        <button onClick="{{ goToPrivacy }}" style="width:100%;background:#8cbf26;border:none;border-radius:34px;padding:22px;font-family:inherit;font-size:20px;font-weight:700;color:#173a12;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 26px rgba(140,191,38,.4);cursor:pointer;opacity:{{ meetOpacity }}">
+          That's me
+          <svg width="22" height="20" viewBox="0 0 22 20" fill="none"><path d="M3 10h15M12 4l6 6-6 6" stroke="#173a12" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+      </div>
+      </sc-if>
+
+      <!-- Screen 5: Privacy -->
+      <sc-if value="{{ isPrivacy }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;background:#f2f1e9;padding:66px 26px 24px;box-sizing:border-box;display:flex;flex-direction:column;animation:wiFade .4s ease both">
+        <div style="flex:none;display:flex;justify-content:center;margin-top:4px">
+          <img src="assets/wi-zoom.png" alt="Wi" style="width:104px;height:auto;display:block;filter:drop-shadow(0 8px 14px rgba(15,36,54,.12))">
+        </div>
+        <h1 style="margin:8px 0 0;text-align:center;font-size:30px;line-height:1.1;font-weight:800;color:#0f2436;letter-spacing:-.5px">Your privacy</h1>
+        <p style="margin:8px 0 0;text-align:center;font-size:15px;line-height:1.4;color:#5f6b74;font-weight:400">{{ name }}, Wi is built with privacy at its core. Here's what that means for you.</p>
+
+        <div style="margin-top:20px;display:flex;flex-direction:column;gap:12px">
+          <div style="background:#fff;border-radius:18px;padding:16px 16px;display:flex;gap:13px;box-shadow:0 2px 10px rgba(15,36,54,.05)">
+            <div style="flex:none;width:40px;height:40px;border-radius:12px;background:#eaf3d6;display:flex;align-items:center;justify-content:center">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="#5b8f13" stroke-width="2"></rect><path d="M8 10V7.5a4 4 0 018 0V10" stroke="#5b8f13" stroke-width="2" stroke-linecap="round"></path></svg>
+            </div>
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:#0f2436;line-height:1.25">Your data stays on your device</div>
+              <div style="margin-top:3px;font-size:13.5px;line-height:1.4;color:#5f6b74;font-weight:400">Everything lives here — always, only on your phone.</div>
+            </div>
+          </div>
+
+          <div style="background:#fff;border-radius:18px;padding:16px 16px;display:flex;gap:13px;box-shadow:0 2px 10px rgba(15,36,54,.05)">
+            <div style="flex:none;width:40px;height:40px;border-radius:12px;background:#dfeaf7;display:flex;align-items:center;justify-content:center">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" stroke="#2d6fdb" stroke-width="2" stroke-linejoin="round"></path></svg>
+            </div>
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:#0f2436;line-height:1.25">Never stored or trained on</div>
+              <div style="margin-top:3px;font-size:13.5px;line-height:1.4;color:#5f6b74;font-weight:400">Wi's AI models never persist or train on your data. You can also run local AI.</div>
+            </div>
+          </div>
+
+          <div style="background:#fff;border-radius:18px;padding:16px 16px;display:flex;gap:13px;box-shadow:0 2px 10px rgba(15,36,54,.05)">
+            <div style="flex:none;width:40px;height:40px;border-radius:12px;background:#ede0f5;display:flex;align-items:center;justify-content:center">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="3" stroke="#7d3fc0" stroke-width="2"></circle><path d="M12 11v9M8 15l4 3 4-3" stroke="#7d3fc0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </div>
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:#0f2436;line-height:1.25">You stay in control</div>
+              <div style="margin-top:3px;font-size:13.5px;line-height:1.4;color:#5f6b74;font-weight:400">Grant or revoke access to any source at any time from Settings.</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="flex:1"></div>
+        <button onClick="{{ goToHome }}" style="width:100%;background:#8cbf26;border:none;border-radius:34px;padding:20px;font-family:inherit;font-size:20px;font-weight:700;color:#173a12;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 26px rgba(140,191,38,.4);cursor:pointer">
+          Let's go
+          <svg width="22" height="20" viewBox="0 0 22 20" fill="none"><path d="M3 10h15M12 4l6 6-6 6" stroke="#173a12" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+        </button>
+      </div>
+      </sc-if>
+
+      <!-- Screen 6: Home / chat -->
+      <sc-if value="{{ isHome }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;background:#f2f1e9;display:flex;flex-direction:column;animation:wiFade .4s ease both">
+
+        <!-- app header -->
+        <div style="flex:none;padding:60px 22px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(15,36,54,.07)">
+          <div style="display:flex;align-items:center;gap:10px">
+            <img src="assets/wi-logo.png" alt="Wi" style="height:30px;width:auto;display:block">
+            <span style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:#5b8f13"><span style="width:8px;height:8px;border-radius:50%;background:#7fb800"></span>ready</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:14px">
+            <button style="background:none;border:none;padding:4px;cursor:pointer">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="#0f2436"><circle cx="5" cy="5" r="1.9"></circle><circle cx="12" cy="5" r="1.9"></circle><circle cx="19" cy="5" r="1.9"></circle><circle cx="5" cy="12" r="1.9"></circle><circle cx="12" cy="12" r="1.9"></circle><circle cx="19" cy="12" r="1.9"></circle><circle cx="5" cy="19" r="1.9"></circle><circle cx="12" cy="19" r="1.9"></circle><circle cx="19" cy="19" r="1.9"></circle></svg>
+            </button>
+            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#4f8bff,#8a4fd6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:17px;font-weight:700">{{ initial }}</div>
+          </div>
+        </div>
+
+        <!-- scroll body -->
+        <sc-if value="{{ tabAssistant }}" hint-placeholder-val="{{ true }}">
+        <div ref="{{ bodyRef }}" style="flex:1;overflow-y:auto;padding:20px 22px 12px">
+          <!-- promo card -->
+          <sc-if value="{{ showPromo }}" hint-placeholder-val="{{ true }}">
+          <div onClick="{{ openImport }}" style="position:relative;background:linear-gradient(140deg,#efeafb,#e4ecfb);border:1px solid rgba(122,90,200,.16);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:14px;cursor:pointer">
+            <div style="display:flex;gap:15px;align-items:flex-start">
+              <div style="flex:none;width:52px;height:52px;border-radius:15px;background:linear-gradient(135deg,#8a4fd6,#6a5ae0);display:flex;align-items:center;justify-content:center">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M4 5h16v11H8l-4 4V5z" stroke="#fff" stroke-width="2" stroke-linejoin="round"></path><path d="M8 9h8M8 12h5" stroke="#fff" stroke-width="2" stroke-linecap="round"></path></svg>
+              </div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:18px;line-height:1.35;color:#5f6b74;font-weight:400"><b style="color:#0f2436;font-weight:700">Personalize Wi,</b> by importing your messages &amp; contacts</div>
+              </div>
+              <button onClick="{{ openImport }}" style="flex:none;width:38px;height:38px;border-radius:50%;background:rgba(122,90,200,.12);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer">
+                <svg width="18" height="16" viewBox="0 0 22 20" fill="none"><path d="M3 10h15M12 4l6 6-6 6" stroke="#6a5ae0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+              </button>
+            </div>
+          </div>
+          </sc-if>
+
+          <!-- Wi message -->
+          <div style="margin-top:24px;display:flex;align-items:center;gap:10px">
+            <div style="width:30px;height:30px;border-radius:50%;padding:2px;background:conic-gradient(from 0deg,#4f8bff,#7fb800,#8a4fd6,#4f8bff);display:flex;align-items:center;justify-content:center">
+              <div style="width:100%;height:100%;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="assets/wi-logo.png" alt="Wi" style="width:20px;height:auto"></div>
+            </div>
+            <span style="font-size:14px;font-weight:600;color:#8a949c;letter-spacing:.5px">Wi</span>
+          </div>
+          <div style="margin-top:10px;max-width:88%;background:#fff;border-radius:22px;border-top-left-radius:8px;padding:20px 22px;box-shadow:0 2px 12px rgba(15,36,54,.06)">
+            <p style="margin:0;font-size:19px;line-height:1.5;color:#0f2436;font-weight:500">Hey {{ name }}! I'm Wi, your personal AI assistant.</p>
+            <p style="margin:16px 0 0;font-size:19px;line-height:1.5;color:#0f2436;font-weight:500">How can I help? Ask me anything.</p>
+          </div>
+
+          <!-- conversation -->
+          <sc-for list="{{ messages }}" as="m" hint-placeholder-count="0">
+          <div style="margin-top:16px;display:flex;justify-content:{{ m.rowJustify }}">
+            <div style="max-width:86%;background:{{ m.bubbleBg }};color:{{ m.bubbleColor }};border-radius:{{ m.radius }};padding:15px 18px;box-shadow:0 2px 12px rgba(15,36,54,.06);white-space:pre-wrap;font-size:16px;line-height:1.55;font-weight:500">{{ m.text }}</div>
+          </div>
+          </sc-for>
+
+          <sc-if value="{{ thinking }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top:16px;display:flex;justify-content:flex-start">
+            <div style="display:flex;gap:6px;background:#fff;border-radius:22px 22px 22px 8px;padding:18px 20px;box-shadow:0 2px 12px rgba(15,36,54,.06)">
+              <span style="width:8px;height:8px;border-radius:50%;background:#b7c08f;animation:dotPulse 1.2s ease-in-out infinite"></span>
+              <span style="width:8px;height:8px;border-radius:50%;background:#b7c08f;animation:dotPulse 1.2s ease-in-out .2s infinite"></span>
+              <span style="width:8px;height:8px;border-radius:50%;background:#b7c08f;animation:dotPulse 1.2s ease-in-out .4s infinite"></span>
+            </div>
+          </div>
+          </sc-if>
+
+        </div>
+        </sc-if>
+
+        <!-- Chats: threads list -->
+        <sc-if value="{{ tabChats }}" hint-placeholder-val="{{ false }}">
+        <div style="flex:1;overflow-y:auto;padding:18px 22px 12px">
+          <div style="font-size:12px;font-weight:700;letter-spacing:1px;color:#9aa2a9;text-transform:uppercase;margin:0 0 12px 2px">Brewing</div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <sc-for list="{{ liveThreads }}" as="t" hint-placeholder-count="2">
+            <div style="background:#fff;border-radius:20px;padding:16px 18px;box-shadow:0 2px 12px rgba(15,36,54,.06)">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.6px;color:#5b8f13;background:#eaf3d6;border-radius:999px;padding:5px 10px"><span style="width:7px;height:7px;border-radius:50%;background:#7fb800"></span>LIVE</span>
+                <span style="font-size:13px;color:#8a949c;font-weight:500">{{ t.meta }}</span>
+                <div style="flex:1"></div>
+                <span style="color:#c2c8cd;font-weight:800;letter-spacing:1px">···</span>
+              </div>
+              <div style="margin-top:12px;font-size:20px;line-height:1.25;font-weight:700;color:#0f2436">{{ t.title }}</div>
+              <div style="margin-top:8px;font-size:15px;line-height:1.4;color:#5f6b74;font-weight:400">You: <span style="font-style:italic;color:#0f2436">"{{ t.quote }}"</span></div>
+              <div style="margin-top:14px;display:flex;align-items:center">
+                <div style="display:flex">
+                  <sc-for list="{{ t.people }}" as="p" hint-placeholder-count="4">
+                  <div style="width:30px;height:30px;border-radius:50%;background:{{ p.bg }};color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff;margin-left:-8px">{{ p.i }}</div>
+                  </sc-for>
+                </div>
+                <div style="flex:1"></div>
+                <span style="display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:#7d3fc0">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z" fill="#7d3fc0"></path></svg>
+                  +1 suggested
+                </span>
+              </div>
+            </div>
+            </sc-for>
+          </div>
+
+          <div style="font-size:12px;font-weight:700;letter-spacing:1px;color:#9aa2a9;text-transform:uppercase;margin:22px 0 12px 2px">Cooling</div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            <sc-for list="{{ coolThreads }}" as="t" hint-placeholder-count="2">
+            <div style="background:#fbfaf6;border:1px solid rgba(15,36,54,.06);border-radius:20px;padding:15px 18px">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-size:13px;color:#8a949c;font-weight:500">{{ t.meta }}</span>
+                <div style="flex:1"></div>
+                <span style="color:#c2c8cd;font-weight:800;letter-spacing:1px">···</span>
+              </div>
+              <div style="margin-top:8px;font-size:18px;line-height:1.25;font-weight:700;color:#3d4750">{{ t.title }}</div>
+              <div style="margin-top:6px;font-size:14px;line-height:1.4;color:#8a949c;font-weight:400">You: <span style="font-style:italic">"{{ t.quote }}"</span></div>
+            </div>
+            </sc-for>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- input bar -->
+        <sc-if value="{{ tabAssistant }}" hint-placeholder-val="{{ true }}">
+        <div style="flex:none;padding:12px 20px 10px;border-top:1px solid rgba(15,36,54,.07)">
+          <div style="display:flex;align-items:center;gap:9px;background:#fff;border-radius:30px;padding:8px 8px 8px 22px;box-shadow:0 2px 12px rgba(15,36,54,.06)">
+            <span style="flex:1;font-size:17px;color:#a7b0b7;font-weight:400">Ask Wi anything</span>
+            <button style="flex:none;width:46px;height:46px;border-radius:50%;background:#eaf3d6;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" stroke="#5b8f13" stroke-width="2"></rect><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="#5b8f13" stroke-width="2" stroke-linecap="round"></path></svg>
+            </button>
+            <button onClick="{{ sparkleClick }}" style="flex:none;width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#4f8bff,#2d6fdb);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 3px 10px rgba(45,111,219,.4)">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#fff"></path></svg>
+            </button>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- options tray -->
+        <div style="flex:none;display:flex;justify-content:center;gap:40px;padding:8px 16px 26px">
+          <button onClick="{{ pickAssistant }}" style="width:62px;height:62px;border-radius:50%;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;background:#8cbf26;box-shadow:{{ asstShadow }};opacity:{{ asstOpacity }};transition:opacity .2s,box-shadow .2s">
+            <img src="assets/wi-logo.png" alt="Wi assistant" style="width:34px;height:auto;display:block">
+          </button>
+          <button onClick="{{ pickChats }}" style="width:62px;height:62px;border-radius:50%;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;background:#8cbf26;box-shadow:{{ chatShadow }};opacity:{{ chatOpacity }};transition:opacity .2s,box-shadow .2s">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M4 6.5A2.5 2.5 0 016.5 4h8A2.5 2.5 0 0117 6.5v4A2.5 2.5 0 0114.5 13H9l-3.5 3v-3H6.5A2.5 2.5 0 014 10.5v-4z" stroke="#173a12" stroke-width="1.9" stroke-linejoin="round"></path><path d="M9 16.5A2.5 2.5 0 0011.5 19H15l2.5 2.2V19h.5A2.5 2.5 0 0020.5 16.5v-3" stroke="#173a12" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+        </div>
+
+        <!-- Wi Briefs quick menu -->
+        <sc-if value="{{ briefMenu }}" hint-placeholder-val="{{ false }}">
+        <div onClick="{{ closeMenus }}" style="position:absolute;inset:0;z-index:25"></div>
+        <div style="position:absolute;left:22px;right:22px;bottom:190px;z-index:26;background:#fff;border-radius:22px;padding:8px;box-shadow:0 18px 48px rgba(15,36,54,.24);animation:popIn .16s ease both">
+          <div style="display:flex;align-items:center;gap:7px;padding:8px 10px 6px">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#2d6fdb"></path></svg>
+            <span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#8a949c;text-transform:uppercase">Wi Briefs</span>
+          </div>
+          <sc-for list="{{ customBriefs }}" as="c" hint-placeholder-count="0">
+          <button onClick="{{ c.run }}" style="width:100%;display:flex;align-items:center;gap:13px;background:#eef4fd;border:none;text-align:left;padding:11px 10px;border-radius:14px;cursor:pointer;font-family:inherit">
+            <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#dbe8fb;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#2d6fdb"></path></svg></span>
+            <span style="flex:1;font-size:16px;font-weight:600;color:#0f2436">{{ c.label }}</span>
+            <span style="flex:none;font-size:9px;font-weight:800;letter-spacing:.5px;color:#2d6fdb;background:#dbe8fb;border-radius:999px;padding:3px 7px;text-transform:uppercase">Custom</span>
+          </button>
+          </sc-for>
+          <button onClick="{{ runDay }}" style="width:100%;display:flex;align-items:center;gap:13px;background:none;border:none;text-align:left;padding:11px 10px;border-radius:14px;cursor:pointer;font-family:inherit">
+            <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#fff5d6;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="#e0a400" stroke-width="2"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" stroke="#e0a400" stroke-width="2" stroke-linecap="round"></path></svg></span>
+            <span style="flex:1;font-size:16px;font-weight:600;color:#0f2436">Day Ahead</span>
+          </button>
+          <button onClick="{{ runRecap }}" style="width:100%;display:flex;align-items:center;gap:13px;background:none;border:none;text-align:left;padding:11px 10px;border-radius:14px;cursor:pointer;font-family:inherit">
+            <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#eaf3d6;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12a9 9 0 109-9M3 12l3-2M3 12l2 3" stroke="#5b8f13" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 8v4l3 2" stroke="#5b8f13" stroke-width="2" stroke-linecap="round"></path></svg></span>
+            <span style="flex:1;font-size:16px;font-weight:600;color:#0f2436">Yesterday's Recap</span>
+          </button>
+          <button onClick="{{ runTravel }}" style="width:100%;display:flex;align-items:center;gap:13px;background:none;border:none;text-align:left;padding:11px 10px;border-radius:14px;cursor:pointer;font-family:inherit">
+            <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#e2ecfb;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 13l8-2 5-6 2 1-3 6 4 3-1 2-5-2-3 4-2-1 1-4-4-1 1-3z" fill="#4f8bff"></path></svg></span>
+            <span style="flex:1;font-size:16px;font-weight:600;color:#0f2436">Travel Brief</span>
+          </button>
+          <button onClick="{{ runSpending }}" style="width:100%;display:flex;align-items:center;gap:13px;background:none;border:none;text-align:left;padding:11px 10px;border-radius:14px;cursor:pointer;font-family:inherit">
+            <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#f0e4fa;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="12" rx="2" stroke="#7d3fc0" stroke-width="2"></rect><path d="M3 10h18" stroke="#7d3fc0" stroke-width="2"></path></svg></span>
+            <span style="flex:1;font-size:16px;font-weight:600;color:#0f2436">Monthly Spending</span>
+          </button>
+          <button onClick="{{ openGallery }}" style="width:100%;display:flex;align-items:center;justify-content:center;gap:7px;background:none;border:none;border-top:1px solid rgba(15,36,54,.08);margin-top:4px;padding:13px 10px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:700;color:#7d3fc0">
+            All Wi Briefs
+            <svg width="16" height="14" viewBox="0 0 22 20" fill="none"><path d="M3 10h15M12 4l6 6-6 6" stroke="#7d3fc0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </button>
+        </div>
+        </sc-if>
+
+        <!-- Wi Briefs gallery sheet -->
+        <sc-if value="{{ briefGallery }}" hint-placeholder-val="{{ false }}">
+        <div style="position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end">
+          <div onClick="{{ closeMenus }}" style="position:absolute;inset:0;background:rgba(15,36,54,.45);animation:wiFade .25s ease both"></div>
+          <div style="position:relative;background:#f2f1e9;border-top-left-radius:28px;border-top-right-radius:28px;padding:12px 22px 26px;animation:sheetUp .32s cubic-bezier(.2,.9,.3,1) both;max-height:78%;overflow-y:auto">
+            <div style="width:40px;height:5px;border-radius:3px;background:#cdd2cc;margin:0 auto 14px"></div>
+
+            <sc-if value="{{ galleryList }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;align-items:center;gap:9px">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#8a4fd6"></path></svg>
+              <h2 style="margin:0;font-size:23px;font-weight:800;color:#0f2436;letter-spacing:-.3px">Wi Briefs</h2>
+              <div style="flex:1"></div>
+              <button onClick="{{ openCreate }}" style="flex:none;display:flex;align-items:center;gap:7px;background:#2d6fdb;border:none;border-radius:999px;padding:9px 15px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;color:#fff;box-shadow:0 4px 12px rgba(45,111,219,.35)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M9 3h6M10 3v4L5.5 18.5A2 2 0 007.3 21.5h9.4a2 2 0 001.8-3L14 7V3" stroke="#fff" stroke-width="2" stroke-linejoin="round"></path><path d="M8 14h8" stroke="#fff" stroke-width="2" stroke-linecap="round"></path></svg>
+                Brew a brief
+              </button>
+            </div>
+            <p style="margin:6px 0 18px;font-size:14px;line-height:1.45;color:#5f6b74;font-weight:400">Insights about your day, meetings, finances, travel &amp; more.</p>
+
+            <sc-if value="{{ hasCustom }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-bottom:16px">
+              <div style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#9aa2a9;text-transform:uppercase;margin:0 0 9px 2px">Your briefs</div>
+              <div style="display:flex;flex-direction:column;gap:9px">
+                <sc-for list="{{ customBriefs }}" as="c" hint-placeholder-count="0">
+                <button onClick="{{ c.run }}" style="width:100%;display:flex;align-items:center;gap:12px;background:#eef4fd;border:none;border-left:4px solid #2d6fdb;border-radius:15px;padding:13px 14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit;text-align:left">
+                  <span style="flex:none;width:34px;height:34px;border-radius:10px;background:#dbe8fb;display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M9 3h6M10 3v4L5.5 18.5A2 2 0 007.3 21.5h9.4a2 2 0 001.8-3L14 7V3" stroke="#2d6fdb" stroke-width="2" stroke-linejoin="round"></path><path d="M8 14h8" stroke="#2d6fdb" stroke-width="2" stroke-linecap="round"></path></svg></span>
+                  <span style="flex:1;font-size:15px;font-weight:700;color:#0f2436">{{ c.label }}</span>
+                  <span style="flex:none;font-size:10px;font-weight:800;letter-spacing:.5px;color:#2d6fdb;background:#dbe8fb;border-radius:999px;padding:4px 9px;text-transform:uppercase">Custom</span>
+                </button>
+                </sc-for>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ hasCustom }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;align-items:center;gap:7px;margin:0 0 10px 2px">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#7fb800"></path></svg>
+              <span style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#5b8f13;text-transform:uppercase">By Wi</span>
+            </div>
+            </sc-if>
+            <div style="display:flex;flex-direction:column;gap:16px">
+              <div>
+                <div style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#9aa2a9;text-transform:uppercase;margin:0 0 9px 2px">Your day</div>
+                <div style="display:flex;gap:11px">
+                  <button onClick="{{ runDay }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#fff5d6;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="#e0a400" stroke-width="2"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19" stroke="#e0a400" stroke-width="2" stroke-linecap="round"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Day Ahead</span></button>
+                  <button onClick="{{ runRecap }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#eaf3d6;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12a9 9 0 109-9M3 12l3-2M3 12l2 3" stroke="#5b8f13" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 8v4l3 2" stroke="#5b8f13" stroke-width="2" stroke-linecap="round"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Yesterday's Recap</span></button>
+                </div>
+              </div>
+              <div>
+                <div style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#9aa2a9;text-transform:uppercase;margin:0 0 9px 2px">Money</div>
+                <div style="display:flex;gap:11px">
+                  <button onClick="{{ runSpending }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#f0e4fa;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="12" rx="2" stroke="#7d3fc0" stroke-width="2"></rect><path d="M3 10h18" stroke="#7d3fc0" stroke-width="2"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Monthly Spending</span></button>
+                  <button onClick="{{ runPayments }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#fde4e4;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" stroke="#d64545" stroke-width="2" stroke-linejoin="round"></path><path d="M9 8h6M9 12h6" stroke="#d64545" stroke-width="2" stroke-linecap="round"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Pending Payments</span></button>
+                </div>
+              </div>
+              <div>
+                <div style="font-size:11px;font-weight:800;letter-spacing:.8px;color:#9aa2a9;text-transform:uppercase;margin:0 0 9px 2px">Meetings &amp; travel</div>
+                <div style="display:flex;gap:11px">
+                  <button onClick="{{ runMeeting }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#e2ecfb;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="15" rx="2" stroke="#2d6fdb" stroke-width="2"></rect><path d="M4 9h16M8 3v4M16 3v4" stroke="#2d6fdb" stroke-width="2" stroke-linecap="round"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Weekly Meeting</span></button>
+                  <button onClick="{{ runTravel }}" style="flex:1;text-align:left;background:#fff;border:none;border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(15,36,54,.05);cursor:pointer;font-family:inherit"><span style="display:flex;width:34px;height:34px;border-radius:10px;background:#e2ecfb;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 13l8-2 5-6 2 1-3 6 4 3-1 2-5-2-3 4-2-1 1-4-4-1 1-3z" fill="#4f8bff"></path></svg></span><span style="display:block;margin-top:10px;font-size:14px;font-weight:700;color:#0f2436;line-height:1.2">Travel Brief</span></button>
+                </div>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ galleryCreate }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;align-items:center;gap:10px">
+              <button onClick="{{ backToGallery }}" style="flex:none;width:34px;height:34px;border-radius:50%;background:#fff;border:none;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(15,36,54,.08);cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="#0f2436" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+              <h2 style="margin:0;font-size:22px;font-weight:800;color:#0f2436;letter-spacing:-.3px">New brief</h2>
+            </div>
+            <p style="margin:5px 0 14px;font-size:13px;line-height:1.4;color:#5f6b74;font-weight:400">Tell Wi what to gather. It'll build a reusable brief for you.</p>
+
+            <label style="display:block;font-size:12px;font-weight:700;color:#5b8f13;margin:0 0 7px 2px">Name it</label>
+            <input value="{{ nbName }}" onInput="{{ nbSetName }}" placeholder="e.g. Morning Money Check" style="width:100%;box-sizing:border-box;background:#fff;border:2px solid #cfe0a8;border-radius:14px;padding:12px 15px;font-family:inherit;font-size:15px;font-weight:500;color:#0f2436;outline:none">
+
+            <div style="margin:14px 0 8px 2px;font-size:12px;font-weight:700;color:#5b8f13">Sources</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <sc-for list="{{ nbSourceChips }}" as="chip" hint-placeholder-count="6">
+              <button onClick="{{ chip.toggle }}" style="background:{{ chip.bg }};color:{{ chip.color }};border:1.5px solid {{ chip.border }};border-radius:999px;padding:8px 13px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer">{{ chip.label }}</button>
+              </sc-for>
+            </div>
+
+            <div style="margin:14px 0 8px 2px;font-size:12px;font-weight:700;color:#5b8f13">When?</div>
+            <div style="display:flex;gap:6px">
+              <sc-for list="{{ nbWhenChips }}" as="w" hint-placeholder-count="4">
+              <button onClick="{{ w.set }}" style="flex:1;text-align:center;white-space:nowrap;background:{{ w.bg }};color:{{ w.color }};border:1.5px solid {{ w.border }};border-radius:999px;padding:9px 6px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer">{{ w.label }}</button>
+              </sc-for>
+            </div>
+
+            <div style="margin:14px 0 8px 2px;font-size:12px;font-weight:700;color:#5b8f13">Instructions</div>
+            <textarea value="{{ nbInstructions }}" onInput="{{ nbSetInstructions }}" placeholder="Tell Wi exactly what to do — e.g. Summarize my spending vs last month and flag anything over ₹2,000." rows="3" style="width:100%;box-sizing:border-box;background:#fff;border:2px solid #cfe0a8;border-radius:14px;padding:12px 15px;font-family:inherit;font-size:14px;font-weight:500;color:#0f2436;outline:none;resize:none;line-height:1.45"></textarea>
+
+            <button onClick="{{ nbCreate }}" style="margin-top:16px;width:100%;background:#2d6fdb;border:none;border-radius:22px;padding:15px;font-family:inherit;font-size:16px;font-weight:700;color:#fff;display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;opacity:{{ nbCreateOpacity }}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4L12 3z" fill="#fff"></path></svg>
+              Create &amp; run brief
+            </button>
+            </sc-if>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+      </sc-if>
+
+      <!-- Import overlay -->
+      <sc-if value="{{ importOpen }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;justify-content:flex-end">
+        <div onClick="{{ closeImport }}" style="position:absolute;inset:0;background:rgba(15,36,54,.45);animation:wiFade .25s ease both"></div>
+
+        <!-- bottom sheet -->
+        <div style="position:relative;background:#f2f1e9;border-top-left-radius:30px;border-top-right-radius:30px;padding:14px 24px 30px;box-shadow:0 -12px 40px rgba(15,36,54,.2);animation:sheetUp .32s cubic-bezier(.2,.8,.25,1) both">
+          <div style="width:44px;height:5px;border-radius:3px;background:rgba(15,36,54,.18);margin:0 auto 18px"></div>
+
+          <!-- Step: sources -->
+          <sc-if value="{{ impSources }}" hint-placeholder-val="{{ true }}">
+          <h2 style="margin:0;font-size:24px;font-weight:800;color:#0f2436;letter-spacing:-.3px">Personalize Wi</h2>
+          <p style="margin:8px 0 0;font-size:15px;line-height:1.45;color:#5f6b74;font-weight:400">Import what you choose so Wi understands your world. Everything stays on your device.</p>
+          <div style="margin-top:20px;display:flex;flex-direction:column;gap:12px">
+            <button onClick="{{ toggleMsg }}" style="display:flex;align-items:center;gap:14px;text-align:left;background:#fff;border:2px solid {{ msgBorder }};border-radius:20px;padding:16px 18px;cursor:pointer;font-family:inherit">
+              <div style="flex:none;width:44px;height:44px;border-radius:13px;background:#dfeaf7;display:flex;align-items:center;justify-content:center">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v7a2.5 2.5 0 01-2.5 2.5H9l-4 4V6.5z" stroke="#2d6fdb" stroke-width="2" stroke-linejoin="round"></path></svg>
+              </div>
+              <div style="flex:1">
+                <div style="font-size:16px;font-weight:700;color:#0f2436">Messages</div>
+                <div style="font-size:13px;color:#5f6b74;font-weight:400">Sort noise from what matters</div>
+              </div>
+              <div style="flex:none;width:26px;height:26px;border-radius:50%;border:2px solid {{ msgBorder }};background:{{ msgFill }};display:flex;align-items:center;justify-content:center">
+                <sc-if value="{{ srcMessages }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4 4 10-10" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+              </div>
+            </button>
+
+            <button onClick="{{ toggleCon }}" style="display:flex;align-items:center;gap:14px;text-align:left;background:#fff;border:2px solid {{ conBorder }};border-radius:20px;padding:16px 18px;cursor:pointer;font-family:inherit">
+              <div style="flex:none;width:44px;height:44px;border-radius:13px;background:#eaf3d6;display:flex;align-items:center;justify-content:center">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3.2" stroke="#5b8f13" stroke-width="2"></circle><path d="M3.5 19a5.5 5.5 0 0111 0M16 6.5a3 3 0 010 5.8M17.5 19a5.5 5.5 0 00-2-4.3" stroke="#5b8f13" stroke-width="2" stroke-linecap="round"></path></svg>
+              </div>
+              <div style="flex:1">
+                <div style="font-size:16px;font-weight:700;color:#0f2436">Contacts</div>
+                <div style="font-size:13px;color:#5f6b74;font-weight:400">Know who's who in your circle</div>
+              </div>
+              <div style="flex:none;width:26px;height:26px;border-radius:50%;border:2px solid {{ conBorder }};background:{{ conFill }};display:flex;align-items:center;justify-content:center">
+                <sc-if value="{{ srcContacts }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4 4 10-10" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+              </div>
+            </button>
+          </div>
+          <button onClick="{{ startImport }}" style="margin-top:22px;width:100%;background:#8cbf26;border:none;border-radius:30px;padding:18px;font-family:inherit;font-size:18px;font-weight:700;color:#173a12;cursor:pointer;box-shadow:0 8px 20px rgba(140,191,38,.38);opacity:{{ importReady }}">Import</button>
+          </sc-if>
+
+          <!-- Step: importing -->
+          <sc-if value="{{ impImporting }}" hint-placeholder-val="{{ false }}">
+          <div style="padding:8px 0 4px;text-align:center">
+            <div style="width:64px;height:64px;margin:0 auto;border:5px solid #dfe8c9;border-top-color:#8cbf26;border-radius:50%;animation:spin .8s linear infinite"></div>
+            <h2 style="margin:22px 0 0;font-size:22px;font-weight:800;color:#0f2436">Importing on your device…</h2>
+            <p style="margin:8px 0 0;font-size:14px;color:#5f6b74;font-weight:400">{{ impLabel }}</p>
+            <div style="margin-top:20px;height:8px;border-radius:5px;background:#e2e1d6;overflow:hidden">
+              <div style="height:100%;width:{{ progressPct }};background:#8cbf26;border-radius:5px;transition:width .3s ease"></div>
+            </div>
+          </div>
+          </sc-if>
+
+          <!-- Step: done -->
+          <sc-if value="{{ impDone }}" hint-placeholder-val="{{ false }}">
+          <div style="padding:8px 0 4px;text-align:center">
+            <div style="width:66px;height:66px;margin:0 auto;border-radius:50%;background:#8cbf26;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(140,191,38,.4)">
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4 4 10-10" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </div>
+            <h2 style="margin:20px 0 0;font-size:24px;font-weight:800;color:#0f2436">You're all set</h2>
+            <p style="margin:8px 0 0;font-size:15px;line-height:1.45;color:#5f6b74;font-weight:400">{{ doneSummary }} imported. Wi now understands your world — and it never left your phone.</p>
+            <button onClick="{{ closeImport }}" style="margin-top:24px;width:100%;background:#8cbf26;border:none;border-radius:30px;padding:18px;font-family:inherit;font-size:18px;font-weight:700;color:#173a12;cursor:pointer;box-shadow:0 8px 20px rgba(140,191,38,.38)">Done</button>
+          </div>
+          </sc-if>
+        </div>
+
+        <!-- iOS-style permission prompt -->
+        <sc-if value="{{ osPrompt }}" hint-placeholder-val="{{ false }}">
+        <div style="position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(15,36,54,.35);animation:wiFade .2s ease both">
+          <div style="width:270px;background:rgba(248,247,244,.96);backdrop-filter:blur(20px);border-radius:20px;overflow:hidden;text-align:center;animation:popIn .22s cubic-bezier(.2,.9,.3,1.2) both">
+            <div style="padding:20px 18px 16px">
+              <div style="font-size:16px;font-weight:700;color:#0f2436">“Wi” Would Like to Access Your {{ promptTitle }}</div>
+              <div style="margin-top:6px;font-size:13px;line-height:1.4;color:#3d4750;font-weight:400">{{ promptBody }}</div>
+            </div>
+            <div style="display:flex;border-top:1px solid rgba(15,36,54,.12)">
+              <button onClick="{{ denyPerm }}" style="flex:1;background:none;border:none;border-right:1px solid rgba(15,36,54,.12);padding:13px;font-family:inherit;font-size:16px;font-weight:400;color:#2d6fdb;cursor:pointer">Don't Allow</button>
+              <button onClick="{{ allowPerm }}" style="flex:1;background:none;border:none;padding:13px;font-family:inherit;font-size:16px;font-weight:700;color:#2d6fdb;cursor:pointer">Allow</button>
+            </div>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+      </sc-if>
+
+      <!-- home indicator -->
+      <div style="position:absolute;bottom:9px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:rgba(15,36,54,.28);z-index:15"></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  state = { screen: 'splash', code: '', filled: 0, smsIn: false, name: '', tab: 'assistant',
+    importOpen: false, impStep: 'sources', srcMessages: true, srcContacts: true,
+    osPrompt: null, granted: { messages: false, contacts: false }, progress: 0, impPhase: '', imported: false,
+    briefMenu: false, briefGallery: false, msgs: [], thinking: false, splashFrozen: false,
+    galleryView: 'list',
+    customBriefs: [{ label: 'Family & Friends Pulse', prompt: 'Summarize recent messages from my close family and friends, highlight anything that needs a reply or a follow-up, and flag important upcoming dates. Use these data sources: Messages, Contacts. Cadence: Each morning. Title this brief "Family & Friends Pulse".' }],
+    nb: { name: '', sources: [], when: 'On demand', instructions: '' } };
+  SOURCES = ['Messages', 'Emails', 'Calendar', 'Contacts', 'LinkedIn', 'Bank/UPI'];
+  WHENS = ['Morning', 'Evening', 'Weekly', 'On demand'];
+  bodyRef = React.createRef();
+  SYSTEM = "You are Wi, a warm, sharp personal AI assistant. The user is Riya, based in Hyderabad, India (currency is ₹). When asked for a 'brief', invent plausible, concrete personal details (specific meetings with names & times, real-sounding bills & amounts, a Goa trip ~12 days out, weather) so it feels like a real assistant that knows her life. Keep it tight: one short lead sentence, then 3-5 bullet lines each starting with '• '. Never mention that details are invented. Friendly, crisp, no fluff. Write plain text only — no Markdown, no asterisks, no bold or headers; bullet lines start with '• '.";
+  BRIEFS = {
+    day: "Give me my Day Ahead brief.",
+    recap: "Give me Yesterday's Recap.",
+    travel: "Give me my Travel Brief for my upcoming trip.",
+    meeting: "Give me my Weekly Meeting Brief.",
+    spending: "Give me my Monthly Spending Brief.",
+    payments: "Give me my Pending Payments Brief.",
+  };
+  LABELS = { day: 'Day Ahead Brief', recap: "Yesterday's Recap", travel: 'Travel Brief', meeting: 'Weekly Meeting Brief', spending: 'Monthly Spending Brief', payments: 'Pending Payments Brief' };
+  async sendBrief(key) {
+    this.setState(st => ({ briefMenu: false, briefGallery: false, thinking: true,
+      msgs: [...st.msgs, { role: 'user', text: this.LABELS[key] }] }));
+    let reply;
+    try {
+      reply = await window.claude.complete({ system: this.SYSTEM, max_tokens: 400,
+        messages: [{ role: 'user', content: this.BRIEFS[key] }] });
+    } catch (e) { reply = "I couldn't pull that brief just now — check your connection and try again."; }
+    const clean = (reply || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1').replace(/^#+\s*/gm, '').trim();
+    this.setState(st => ({ thinking: false, msgs: [...st.msgs, { role: 'wi', text: clean }] }));
+  }
+  async sendCustom(entry) {
+    this.setState(st => ({ briefMenu: false, briefGallery: false, galleryView: 'list', thinking: true,
+      msgs: [...st.msgs, { role: 'user', text: entry.label }] }));
+    let reply;
+    try {
+      reply = await window.claude.complete({ system: this.SYSTEM, max_tokens: 400,
+        messages: [{ role: 'user', content: entry.prompt }] });
+    } catch (e) { reply = "I couldn't pull that brief just now — check your connection and try again."; }
+    const clean = (reply || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/\*(.*?)\*/g, '$1').replace(/^#+\s*/gm, '').trim();
+    this.setState(st => ({ thinking: false, msgs: [...st.msgs, { role: 'wi', text: clean }] }));
+  }
+  createBrief() {
+    const nb = this.state.nb;
+    if (!nb.name.trim() || !nb.instructions.trim()) return;
+    const prompt = `${nb.instructions.trim()}`
+      + (nb.sources.length ? ` Use these data sources: ${nb.sources.join(', ')}.` : '')
+      + ` Cadence: ${nb.when}. Title this brief "${nb.name.trim()}".`;
+    const entry = { label: nb.name.trim(), prompt };
+    this.setState(st => ({ customBriefs: [...st.customBriefs, entry],
+      nb: { name: '', sources: [], when: 'On demand', instructions: '' } }));
+    this.sendCustom(entry);
+  }
+  componentDidUpdate() {
+    const el = this.bodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }
+  componentDidMount() {
+    const pre = new Image(); pre.src = 'assets/wi-logo.png'; // preload freeze frame
+    this._t = setTimeout(() => {
+      if (this.state.screen === 'splash') this.setState({ splashFrozen: true });
+    }, 2900);
+    this._t2 = setTimeout(() => {
+      if (this.state.screen === 'splash') this.setState({ screen: 'phone' });
+    }, 3600);
+  }
+  componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._t2); clearTimeout(this._sms); clearInterval(this._typer); clearTimeout(this._verifyT); clearInterval(this._prog); }
+  // request permission for the next selected-but-not-granted source
+  requestNext() {
+    const s = this.state;
+    const needMsg = s.srcMessages && !s.granted.messages;
+    const needCon = s.srcContacts && !s.granted.contacts;
+    if (needMsg || needCon) { this.setState({ osPrompt: 'combined' }); return true; }
+    return false;
+  }
+  runImport() {
+    this.setState({ impStep: 'importing', progress: 0, impPhase: this.state.srcMessages ? 'Reading messages' : 'Reading contacts' });
+    clearInterval(this._prog);
+    this._prog = setInterval(() => {
+      this.setState(st => {
+        const p = st.progress + 4;
+        let phase = st.impPhase;
+        if (p > 55 && st.srcContacts) phase = 'Reading contacts';
+        if (p >= 100) { clearInterval(this._prog); return { progress: 100, impStep: 'done', impPhase: phase, imported: true }; }
+        return { progress: p, impPhase: phase };
+      });
+    }, 90);
+  }
+  sendSms() {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    this.setState({ code, smsIn: false, filled: 0 });
+    clearTimeout(this._sms); clearInterval(this._typer);
+    // SMS "arrives" after a moment, then auto-fills digit by digit
+    this._sms = setTimeout(() => {
+      this.setState({ smsIn: true });
+      let n = 0;
+      this._typer = setInterval(() => {
+        n += 1;
+        this.setState({ filled: n });
+        if (n >= 6) {
+          clearInterval(this._typer);
+          this._verifyT = setTimeout(() => {
+            if (this.state.screen === 'otp') this.setState({ screen: 'meet' });
+          }, 650);
+        }
+      }, 260);
+    }, 1500);
+  }
+  renderVals() {
+    const s = this.state;
+    const digits = Array.from({ length: 6 }, (_, i) => (i < s.filled ? '•' : ''));
+    return {
+      isSplash: s.screen === 'splash',
+      isPhone: s.screen === 'phone',
+      isOtp: s.screen === 'otp',
+      isMeet: s.screen === 'meet',
+      isPrivacy: s.screen === 'privacy',
+      isHome: s.screen === 'home',
+      asstOpacity: s.tab === 'assistant' ? 1 : 0.45,
+      asstShadow: s.tab === 'assistant' ? '0 8px 20px rgba(140,191,38,.5)' : '0 2px 8px rgba(15,36,54,.08)',
+      chatOpacity: s.tab === 'chats' ? 1 : 0.45,
+      chatShadow: s.tab === 'chats' ? '0 8px 20px rgba(140,191,38,.5)' : '0 2px 8px rgba(15,36,54,.08)',
+      pickAssistant: () => this.setState({ tab: 'assistant' }),
+      pickChats: () => this.setState({ tab: 'chats' }),
+      splashPlaying: !s.splashFrozen,
+      splashFrozen: s.splashFrozen,
+      showPromo: !s.imported,
+      tabAssistant: s.tab === 'assistant',
+      tabChats: s.tab === 'chats',
+      briefMenu: s.briefMenu,
+      briefGallery: s.briefGallery,
+      thinking: s.thinking,
+      bodyRef: this.bodyRef,
+      messages: s.msgs.map(m => ({
+        text: m.text,
+        rowJustify: m.role === 'user' ? 'flex-end' : 'flex-start',
+        bubbleBg: m.role === 'user' ? '#8cbf26' : '#fff',
+        bubbleColor: m.role === 'user' ? '#173a12' : '#0f2436',
+        radius: m.role === 'user' ? '22px 22px 8px 22px' : '22px 22px 22px 8px',
+      })),
+      sparkleClick: () => this.setState(st => st.briefMenu ? { briefMenu: false, briefGallery: true, galleryView: 'list' } : { briefMenu: true }),
+      closeMenus: () => this.setState({ briefMenu: false, briefGallery: false }),
+      openGallery: () => this.setState({ briefMenu: false, briefGallery: true, galleryView: 'list' }),
+      galleryList: s.galleryView !== 'create',
+      galleryCreate: s.galleryView === 'create',
+      openCreate: () => this.setState({ galleryView: 'create' }),
+      backToGallery: () => this.setState({ galleryView: 'list' }),
+      hasCustom: s.customBriefs.length > 0,
+      customBriefs: s.customBriefs.map(c => ({ label: c.label, run: () => this.sendCustom(c) })),
+      nbName: s.nb.name,
+      nbInstructions: s.nb.instructions,
+      nbSetName: (e) => this.setState(st => ({ nb: { ...st.nb, name: e.target.value } })),
+      nbSetInstructions: (e) => this.setState(st => ({ nb: { ...st.nb, instructions: e.target.value } })),
+      nbCreate: () => this.createBrief(),
+      nbCreateOpacity: (s.nb.name.trim() && s.nb.instructions.trim()) ? 1 : 0.5,
+      nbSourceChips: this.SOURCES.map(src => {
+        const on = s.nb.sources.includes(src);
+        return { label: src, bg: on ? '#8cbf26' : '#fff', color: on ? '#173a12' : '#0f2436',
+          border: on ? '#8cbf26' : 'rgba(15,36,54,.14)',
+          toggle: () => this.setState(st => ({ nb: { ...st.nb, sources: st.nb.sources.includes(src) ? st.nb.sources.filter(x => x !== src) : [...st.nb.sources, src] } })) };
+      }),
+      nbWhenChips: this.WHENS.map(w => {
+        const on = s.nb.when === w;
+        return { label: w, bg: on ? '#0f2436' : '#fff', color: on ? '#fff' : '#0f2436',
+          border: on ? '#0f2436' : 'rgba(15,36,54,.14)',
+          set: () => this.setState(st => ({ nb: { ...st.nb, when: w } })) };
+      }),
+      runDay: () => this.sendBrief('day'),
+      runRecap: () => this.sendBrief('recap'),
+      runTravel: () => this.sendBrief('travel'),
+      runMeeting: () => this.sendBrief('meeting'),
+      runSpending: () => this.sendBrief('spending'),
+      runPayments: () => this.sendBrief('payments'),
+      liveThreads: [
+        { meta: '8 replies · 14m', title: 'Weekend brunch — Mission or Hayes?', quote: 'Marisol mentioned Plow has shorter waits now',
+          people: [{ i: 'S', bg: '#c0397a' }, { i: 'M', bg: '#d4881f' }, { i: 'L', bg: '#2d6fdb' }, { i: 'D', bg: '#4a7610' }] },
+        { meta: '12 replies · 3h', title: 'Help me pick a wedding venue', quote: 'Mom: outdoor in October is risky in NorCal',
+          people: [{ i: 'A', bg: '#c0397a' }, { i: 'D', bg: '#2d6fdb' }, { i: 'N', bg: '#1f7a5a' }, { i: 'J', bg: '#8a6a12' }] },
+      ],
+      coolThreads: [
+        { meta: '5 replies · 2d', title: 'Which laptop should I buy?', quote: 'Budget is around $1,500, mostly for design work' },
+        { meta: '3 replies · 4d', title: 'Plan a weekend near Hyderabad', quote: 'Somewhere green, under 4 hours drive' },
+      ],
+      // import overlay
+      importOpen: s.importOpen,
+      impSources: s.impStep === 'sources',
+      impImporting: s.impStep === 'importing',
+      impDone: s.impStep === 'done',
+      srcMessages: s.srcMessages,
+      srcContacts: s.srcContacts,
+      msgBorder: s.srcMessages ? '#8cbf26' : 'rgba(15,36,54,.12)',
+      msgFill: s.srcMessages ? '#8cbf26' : '#fff',
+      conBorder: s.srcContacts ? '#8cbf26' : 'rgba(15,36,54,.12)',
+      conFill: s.srcContacts ? '#8cbf26' : '#fff',
+      importReady: (s.srcMessages || s.srcContacts) ? 1 : 0.45,
+      progressPct: s.progress + '%',
+      impLabel: s.impPhase + '…',
+      doneSummary: [s.granted.messages && 'Messages', s.granted.contacts && 'Contacts'].filter(Boolean).join(' & ') || 'Nothing',
+      osPrompt: !!s.osPrompt,
+      promptTitle: [s.srcMessages && 'Messages', s.srcContacts && 'Contacts'].filter(Boolean).join(' & ') || 'Data',
+      promptBody: 'Wi reads them on-device to sort noise from what matters and know who\u2019s who. Nothing is uploaded.',
+      openImport: () => this.setState({ importOpen: true, impStep: 'sources', progress: 0, osPrompt: null, granted: { messages: false, contacts: false } }),
+      closeImport: () => this.setState({ importOpen: false }),
+      toggleMsg: () => this.setState(st => ({ srcMessages: !st.srcMessages })),
+      toggleCon: () => this.setState(st => ({ srcContacts: !st.srcContacts })),
+      startImport: () => { if (!(this.state.srcMessages || this.state.srcContacts)) return; if (!this.requestNext()) this.runImport(); },
+      allowPerm: () => {
+        this.setState(st => ({ osPrompt: null, granted: { messages: st.srcMessages, contacts: st.srcContacts } }), () => this.runImport());
+      },
+      denyPerm: () => {
+        this.setState({ osPrompt: null, impStep: 'sources' });
+      },
+      initial: (s.name.trim()[0] || 'R').toUpperCase(),
+      rawName: s.name,
+      name: s.name.trim() || 'there',
+      meetOpacity: s.name.trim() ? 1 : 0.5,
+      setName: (e) => this.setState({ name: e.target.value }),
+      goToPrivacy: () => { if (this.state.name.trim()) this.setState({ screen: 'privacy' }); },
+      goToHome: () => this.setState({ screen: 'home' }),
+      code: s.code,
+      digits,
+      smsIn: s.smsIn,
+      waiting: !s.smsIn || s.filled < 6,
+      done: s.filled >= 6,
+      goToPhone: () => { clearTimeout(this._t); this.setState({ screen: 'phone' }); },
+      goToOtp: () => { this.setState({ screen: 'otp' }); this.sendSms(); },
+      backToPhone: () => this.setState({ screen: 'phone' }),
+      resend: () => this.sendSms(),
+      verify: () => { if (s.filled >= 6) this.setState({ screen: 'meet' }); },
+    };
+  }
+}
+</script>
+</body>
+</html>
