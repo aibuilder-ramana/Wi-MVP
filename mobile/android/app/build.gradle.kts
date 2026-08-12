@@ -45,12 +45,15 @@ android {
 
 chaquopy {
     defaultConfig {
-        version = "3.11"
-        pip {
-            // wi_agent's own dependencies (see applications/wi_agent/requirements.txt).
-            install("anthropic")
-            install("sqlite-vec")
-        }
+        // Chaquopy 15.x supports Python up to 3.12; this machine's default
+        // Python is 3.14 whose bundled pip is incompatible (see vector_store.py
+        // docs). Pin the build Python explicitly.
+        version = "3.12"
+        buildPython("/opt/homebrew/opt/python@3.12/bin/python3.12")
+        // No pip dependencies: sqlite-vec has no Android wheel (wi_agent runs
+        // pure-Python vector mode, see wi_agent/vector_store.py) and the
+        // anthropic SDK (jiter) has no Android wheel either — the real-LLM
+        // path stays desktop/host-only. Offline mode is the app's default.
         sourceSets {
             getByName("main") {
                 // wi_agent lives outside the Android module so it stays a standalone,

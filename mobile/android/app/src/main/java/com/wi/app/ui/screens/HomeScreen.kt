@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -245,7 +246,7 @@ private fun LiveThreadCard(thread: LiveThread) {
             thread.people.forEachIndexed { i, p ->
                 Box(
                     modifier = Modifier
-                        .padding(start = if (i == 0) 0.dp else (-8).dp)
+                        .offset(x = if (i == 0) 0.dp else (-8).dp)
                         .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(p.colorHex))
