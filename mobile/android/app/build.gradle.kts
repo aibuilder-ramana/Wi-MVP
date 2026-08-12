@@ -50,10 +50,11 @@ chaquopy {
         // docs). Pin the build Python explicitly.
         version = "3.12"
         buildPython("/opt/homebrew/opt/python@3.12/bin/python3.12")
-        // No pip dependencies: sqlite-vec has no Android wheel (wi_agent runs
-        // pure-Python vector mode, see wi_agent/vector_store.py) and the
+        // No pip dependencies: sqlite-vec has no Android wheel, and the
         // anthropic SDK (jiter) has no Android wheel either — the real-LLM
-        // path stays desktop/host-only. Offline mode is the app's default.
+        // path stays desktop/host-only, and the on-device RAG import path is
+        // not active yet (simulated per docs/screens.md §7; revisit when real
+        // ingestion lands). Offline mode is the app's default.
         sourceSets {
             getByName("main") {
                 // wi_agent lives outside the Android module so it stays a standalone,
