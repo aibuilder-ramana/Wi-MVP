@@ -1,0 +1,34 @@
+package com.wi.backend.user.controller;
+
+import com.wi.backend.media.dto.MediaDtos.AttachMediaRequest;
+import com.wi.backend.media.dto.MediaDtos.MediaResponse;
+import com.wi.backend.user.dto.UserDtos.RegisterUserRequest;
+import com.wi.backend.user.dto.UserDtos.UserResponse;
+import com.wi.backend.user.service.UserService;
+import com.wi.backend.user.web.CurrentUser;
+import com.wi.backend.user.web.UserContext;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/users")
+public class UserController {
+
+    private final UserService userService;
+
+    public UserController(UserService userService) {
+        this.userService = userService;
+    }
+
+    @PostMapping
+    public UserResponse register(@RequestBody @Valid RegisterUserRequest request) {
+        return userService.register(request);
+    }
+
+    /** Attach a profile photo (or other media) to the current user. */
+    @PostMapping("/me/media")
+    public MediaResponse attachMedia(@CurrentUser UserContext me,
+                                     @RequestBody @Valid AttachMediaRequest request) {
+        return userService.attachMedia(me.id(), request);
+    }
+}
