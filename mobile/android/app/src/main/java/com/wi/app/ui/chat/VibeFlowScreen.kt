@@ -17,11 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,9 +35,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.White
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.RecommendationDto
 import com.wi.app.state.VibeFlow
 import com.wi.app.ui.components.PrimaryButton
@@ -59,13 +57,14 @@ fun VibeFlowScreen(
     vibe: VibeFlow?,
     onBack: () -> Unit,
     onCreate: (description: String) -> Unit,
-    onAddByPhone: (String) -> Unit,
+    onAddContacts: (List<Contact>) -> Unit,
     onRemove: (personId: Long) -> Unit,
     onDone: () -> Unit,
     error: String?,
 ) {
     var description by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(emptyList<Contact>()) }
 
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg)) {
         Row(
@@ -91,11 +90,17 @@ fun VibeFlowScreen(
         } else {
             RefineStep(
                 vibe = vibe,
-                phone = phone,
-                onPhoneChange = { phone = it },
-                onAddByPhone = {
-                    onAddByPhone(phone.trim())
-                    phone = ""
+                query = query,
+                onQueryChange = { query = it },
+                picked = picked,
+                onToggleContact = { c ->
+                    picked = if (picked.any { it.phone == c.phone }) picked.filterNot { it.phone == c.phone }
+                    else picked + c
+                },
+                onAddContacts = {
+                    onAddContacts(picked)
+                    picked = emptyList()
+                    query = ""
                 },
                 onRemove = onRemove,
                 onDone = onDone,
@@ -150,9 +155,11 @@ private fun DescribeStep(
 @Composable
 private fun RefineStep(
     vibe: VibeFlow,
-    phone: String,
-    onPhoneChange: (String) -> Unit,
-    onAddByPhone: () -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    picked: List<Contact>,
+    onToggleContact: (Contact) -> Unit,
+    onAddContacts: () -> Unit,
     onRemove: (Long) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier,
@@ -176,7 +183,7 @@ private fun RefineStep(
                         .background(White)
                         .padding(20.dp),
                 ) {
-                    Text("No suggestions yet — add people by phone below.", color = WiInkFaint, fontSize = 14.sp)
+                    Text("No suggestions yet — pick people from your contacts below.", color = WiInkFaint, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -187,32 +194,31 @@ private fun RefineStep(
             }
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(WiPrimaryButtonBg.copy(alpha = 0.15f)),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Search, contentDescription = null, tint = WiPrimaryButtonBg, modifier = Modifier.size(18.dp)) }
-                Spacer(Modifier.width(10.dp))
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = onPhoneChange,
-                    placeholder = { Text("Add by phone", color = WiInkFaintest) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.weight(1f),
+            Spacer(Modifier.height(2.dp))
+            Text("FROM YOUR CONTACTS", color = WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
+            Spacer(Modifier.height(10.dp))
+            ContactPicker(
+                query = query,
+                onQueryChange = onQueryChange,
+                isSelected = { c -> picked.any { it.phone == c.phone } },
+                onToggle = onToggleContact,
+                listHeight = 250,
+            )
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(WiPrimaryButtonBg)
+                    .clickable(enabled = picked.isNotEmpty() && !vibe.adding) { onAddContacts() }
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (vibe.adding) "Adding…" else if (picked.isEmpty()) "Add from contacts" else "Add ${picked.size} to this vibe",
+                    color = White,
+                    fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(WiPrimaryButtonBg)
-                        .clickable(enabled = phone.isNotBlank()) { onAddByPhone() }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Add", color = White, fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(22.dp))
             if (vibe.refined) {

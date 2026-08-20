@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
@@ -26,7 +25,6 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,9 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.White
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.MemberDto
 import com.wi.app.state.ThreadDetail
 import com.wi.app.ui.theme.WiGreenAccent
@@ -57,12 +55,11 @@ fun ThreadInfoScreen(
     detail: ThreadDetail?,
     myUserId: Long?,
     onBack: () -> Unit,
-    onResolvePhone: (String, (Long) -> Unit) -> Unit,
-    onAddMember: (Long) -> Unit,
+    onAddContact: (Contact) -> Unit,
     onRemoveMember: (Long) -> Unit,
     onLeave: () -> Unit,
 ) {
-    var phone by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     val me = detail?.members?.firstOrNull { it.userId == myUserId }
     val iCanAdd = me?.canAddMembers == true
 
@@ -99,29 +96,19 @@ fun ThreadInfoScreen(
                 item {
                     Spacer(Modifier.height(8.dp))
                     Text("ADD MEMBERS", color = com.wi.app.ui.theme.WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = phone,
-                            onValueChange = { phone = it },
-                            placeholder = { Text("Phone number", color = com.wi.app.ui.theme.WiInkFaintest) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(WiPrimaryButtonBg)
-                                .clickable(enabled = phone.isNotBlank()) {
-                                    onResolvePhone(phone.trim()) { userId -> onAddMember(userId) }
-                                    phone = ""
-                                }
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("Add", color = White, fontWeight = FontWeight.Bold) }
-                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("Tap a contact to invite them into this group.", color = WiInkFaint, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    ContactPicker(
+                        query = query,
+                        onQueryChange = { query = it },
+                        isSelected = { false },
+                        onToggle = { c ->
+                            onAddContact(c)
+                            query = ""
+                        },
+                        listHeight = 260,
+                    )
                 }
             }
         }

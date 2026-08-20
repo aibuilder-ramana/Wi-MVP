@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,9 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.ApprovalDto
 import com.wi.app.data.remote.ThreadDto
 import com.wi.app.state.ChatUiState
@@ -59,13 +57,13 @@ fun ChatListTab(
     chatState: ChatUiState,
     onOpenThread: (Long) -> Unit,
     onOpenInfo: (Long) -> Unit,
-    onStartDirect: (String) -> Unit,
-    onOpenNewGroup: () -> Unit,
+    onStartChat: (List<Contact>) -> Unit,
     onOpenVibe: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
     var directDialog by remember { mutableStateOf(false) }
-    var phoneInput by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(emptyList<Contact>()) }
 
     LazyColumn(modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
         if (chatState.approvals.isNotEmpty()) {
@@ -92,7 +90,7 @@ fun ChatListTab(
                         .background(Color.White)
                         .padding(22.dp),
                 ) {
-                    Text("No chats yet. Start a direct chat, create a group, or let a vibe find people for you.", color = WiInkFaint, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text("No chats yet. Start a direct chat with people from your contacts, or let a vibe find people for you.", color = WiInkFaint, fontSize = 14.sp, lineHeight = 20.sp)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -108,8 +106,11 @@ fun ChatListTab(
         }
         item {
             StartChatRow(
-                onDirect = { directDialog = true },
-                onGroup = onOpenNewGroup,
+                onDirect = {
+                    query = ""
+                    picked = emptyList()
+                    directDialog = true
+                },
                 onVibe = onOpenVibe,
             )
             Spacer(Modifier.height(16.dp))
@@ -119,26 +120,42 @@ fun ChatListTab(
     if (directDialog) {
         AlertDialog(
             onDismissRequest = { directDialog = false },
-            title = { Text("Start a direct chat") },
+            title = {
+                Text(
+                    if (picked.isEmpty()) "Start a chat"
+                    else "Start a chat (${picked.size} selected)",
+                    color = WiInk,
+                )
+            },
             text = {
                 Column {
-                    Text("Phone number of the person (e.g. +910000000002).", color = WiInkFaint, fontSize = 13.sp)
+                    Text("Pick people from your contacts. One person starts a direct chat; more than one starts a group.", color = WiInkFaint, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth(),
+                    ContactPicker(
+                        query = query,
+                        onQueryChange = { query = it },
+                        isSelected = { c -> picked.any { it.phone == c.phone } },
+                        onToggle = { c ->
+                            picked = if (picked.any { it.phone == c.phone }) picked.filterNot { it.phone == c.phone }
+                            else picked + c
+                        },
+                        listHeight = 300,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (picked.size > 1) "This will create a group with ${picked.take(2).joinToString { it.name }}${if (picked.size > 2) " +${picked.size - 2}" else ""}." else "Picking one person keeps it direct.",
+                        color = WiInkFaintest,
+                        fontSize = 12.sp,
                     )
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = phoneInput.isNotBlank(),
+                    enabled = picked.isNotEmpty(),
                     onClick = {
-                        onStartDirect(phoneInput.trim())
-                        phoneInput = ""
+                        onStartChat(picked)
+                        picked = emptyList()
+                        query = ""
                         directDialog = false
                     },
                 ) { Text("Start", color = WiPrimaryButtonBg) }
@@ -258,7 +275,7 @@ fun Avatar(seed: String, size: Int = 40, border: Boolean = false) {
 }
 
 @Composable
-private fun StartChatRow(onDirect: () -> Unit, onGroup: () -> Unit, onVibe: () -> Unit) {
+private fun StartChatRow(onDirect: () -> Unit, onVibe: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -269,7 +286,6 @@ private fun StartChatRow(onDirect: () -> Unit, onGroup: () -> Unit, onVibe: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StartPill(icon = { Icon(Icons.Filled.PersonAdd, null, tint = WiPurpleAccentLight, modifier = Modifier.size(20.dp)) }, label = "Direct", onClick = onDirect)
-        StartPill(icon = { Icon(Icons.Filled.Group, null, tint = Color(0xFF2D6FDB), modifier = Modifier.size(20.dp)) }, label = "Group", onClick = onGroup)
         StartPill(icon = { Icon(Icons.Filled.AutoAwesome, null, tint = Color(0xFF8A4FD6), modifier = Modifier.size(20.dp)) }, label = "Vibe", onClick = onVibe)
     }
 }

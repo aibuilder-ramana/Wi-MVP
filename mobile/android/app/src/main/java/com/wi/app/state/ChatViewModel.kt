@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wi.app.data.WiDatabase
+import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.ChatApi
 import com.wi.app.data.remote.ChatApiFactory
 import com.wi.app.data.remote.DirectRequest
@@ -88,12 +89,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshForCurrentRoute()
     }
 
-    fun openNewGroup() = _state.update { it.copy(route = ChatRoute.NewGroup) }
     fun openVibe() = _state.update { it.copy(route = ChatRoute.Vibe) }
 
     fun clearError() = _state.update { it.copy(error = null) }
 
     // ---- Threads ----
+
+    /** One picked contact starts a direct chat; more than one becomes a group. */
+    fun startChat(contacts: List<Contact>) {
+        if (contacts.isEmpty()) return
+        if (contacts.size == 1) {
+            startDirect(contacts[0].phone)
+        } else {
+            val title = contacts.take(2).joinToString(", ") { it.name } +
+                if (contacts.size > 2) " +${contacts.size - 2}" else ""
+            createGroup(title, contacts.map { it.phone })
+        }
+    }
 
     fun startDirect(inviteePhone: String) {
         val me = _state.value.myUserId ?: return
@@ -198,16 +210,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Add a person by phone number in the refine step. */
-    fun vibeAddByPhone(phone: String) {
-        resolvePhoneToUserId(phone) { userId ->
-            val vibeId = _state.value.vibe?.vibeId ?: return@resolvePhoneToUserId
-            val me = _state.value.myUserId ?: return@resolvePhoneToUserId
-            viewModelScope.launch {
+    /**
+     * Add contacts (picked from the searchable contact list) into the vibe:
+     * each is resolved to a Wi user by phone, then added via the decide API.
+     */
+    fun vibeAddContacts(contacts: List<Contact>) {
+        if (contacts.isEmpty()) return
+        val vibeId = _state.value.vibe?.vibeId ?: return
+        val me = _state.value.myUserId ?: return
+        _state.update { it.copy(vibe = it.vibe?.copy(adding = true)) }
+        viewModelScope.launch {
+            var failed: String? = null
+            for (c in contacts) {
+                val userId = runCatching { api.userByPhone(c.phone) }.getOrNull()?.id
+                if (userId == null) {
+                    failed = "Couldn't find ${c.name} on Wi yet — they need to join first."
+                    break
+                }
                 runCatching { api.decideVibe(me, vibeId, VibeDecisionRequest("add", userId)) }
-                    .onSuccess { loadRecommendations(vibeId) }
-                    .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                    .onFailure { t -> failed = ChatApiFactory.messageOf(t) }
+                if (failed != null) break
             }
+            _state.update { it.copy(vibe = it.vibe?.copy(adding = false), error = failed) }
+            if (failed == null) loadRecommendations(vibeId)
         }
     }
 

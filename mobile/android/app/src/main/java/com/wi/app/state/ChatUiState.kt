@@ -9,7 +9,6 @@ import com.wi.app.data.remote.ThreadDto
 /** Full-screen destinations layered on top of the Home tabs. */
 sealed interface ChatRoute {
     data object None : ChatRoute
-    data object NewGroup : ChatRoute
     data object Vibe : ChatRoute
     data class Thread(val threadId: Long) : ChatRoute
     data class Info(val threadId: Long) : ChatRoute
@@ -30,6 +29,7 @@ data class VibeFlow(
     val recommendations: List<RecommendationDto> = emptyList(),
     val finalizing: Boolean = false,
     val refined: Boolean = false,
+    val adding: Boolean = false,
 )
 
 data class ChatUiState(

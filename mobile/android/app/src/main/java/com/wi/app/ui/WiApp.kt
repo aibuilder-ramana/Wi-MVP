@@ -24,7 +24,6 @@ import com.wi.app.state.ChatViewModel
 import com.wi.app.state.Screen
 import com.wi.app.state.WiViewModel
 import com.wi.app.ui.chat.ChatScreen
-import com.wi.app.ui.chat.NewGroupScreen
 import com.wi.app.ui.chat.ThreadInfoScreen
 import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
@@ -82,23 +81,20 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         detail = chatState.detail,
                         myUserId = chatState.myUserId,
                         onBack = chatViewModel::backToChats,
-                        onResolvePhone = chatViewModel::resolvePhoneToUserId,
-                        onAddMember = { userId -> chatViewModel.addMemberByUserId(route.threadId, userId) },
+                        onAddContact = { contact ->
+                            chatViewModel.resolvePhoneToUserId(contact.phone) { userId ->
+                                chatViewModel.addMemberByUserId(route.threadId, userId)
+                            }
+                        },
                         onRemoveMember = { userId -> chatViewModel.removeMember(route.threadId, userId) },
                         onLeave = { chatViewModel.leaveThread(route.threadId) },
-                    )
-
-                    is ChatRoute.NewGroup -> NewGroupScreen(
-                        onBack = chatViewModel::backToChats,
-                        onCreate = chatViewModel::createGroup,
-                        error = chatState.error,
                     )
 
                     is ChatRoute.Vibe -> VibeFlowScreen(
                         vibe = chatState.vibe,
                         onBack = chatViewModel::backToChats,
                         onCreate = chatViewModel::createVibeFlow,
-                        onAddByPhone = chatViewModel::vibeAddByPhone,
+                        onAddContacts = chatViewModel::vibeAddContacts,
                         onRemove = chatViewModel::vibeRemove,
                         onDone = chatViewModel::finishVibe,
                         error = chatState.error,
@@ -113,8 +109,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onSparkleClick = viewModel::sparkleClick,
                         onOpenThread = chatViewModel::openThread,
                         onOpenInfo = chatViewModel::openInfo,
-                        onStartDirect = chatViewModel::startDirect,
-                        onOpenNewGroup = chatViewModel::openNewGroup,
+                        onStartChat = chatViewModel::startChat,
                         onOpenVibe = chatViewModel::openVibe,
                         onDecideApproval = chatViewModel::decideApproval,
                     )
