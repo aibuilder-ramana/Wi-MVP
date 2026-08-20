@@ -40,20 +40,6 @@ public final class ChatDtos {
             Long requestedBy, String requesterName, String status) {
     }
 
-    public record VibeResponse(
-            Long id,
-            String topic,
-            String description,
-            Long createdBy,
-            String status,
-            Long threadId) {
-    }
-
-    public record RecommendationResponse(
-            Long id, Long vibePostId, Long suggestedUserId, String displayName,
-            String phone, double score, String state) {
-    }
-
     public record PresenceEvent(
             Long threadId, Long userId, String status) {
     }

@@ -1,5 +1,6 @@
-package com.wi.backend.chat.repository;
-import com.wi.backend.chat.entity.Recommendation;
+package com.wi.vibe.repository;
+
+import com.wi.vibe.entity.Recommendation;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;

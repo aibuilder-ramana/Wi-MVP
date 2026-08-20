@@ -24,7 +24,12 @@ public final class RequestDtos {
 
     public record CreateGroupRequest(
             @NotBlank String title,
-            @NotEmpty List<@NotBlank String> memberPhones) {
+            List<@NotBlank String> memberPhones,
+            boolean approveFirst) {
+
+        public CreateGroupRequest {
+            memberPhones = memberPhones == null ? List.of() : memberPhones;
+        }
     }
 
     public record SendMessageRequest(
@@ -39,14 +44,6 @@ public final class RequestDtos {
     }
 
     public record AddMemberRequest(@NotNull Long newUserId) {
-    }
-
-    public record CreateVibeRequest(
-            @NotBlank String topic,
-            String description) {
-    }
-
-    public record VibeDecisionRequest(@NotBlank String action, Long personId) {
     }
 
     public record TypingRequest(boolean typing) {

@@ -76,9 +76,9 @@ class ChatReadApiIntegrationTest {
         long aliceId = register("+910000000041", "Alice");
         long bobId = register("+910000000042", "Bob");
 
-        long vibeId = createVibe(aliceId, "Morning run crew");
-        addRecommendation(vibeId, aliceId, bobId);
-        long threadId = endVibe(vibeId, aliceId);
+        // approve-first group (the vibe server's finalize path): Bob lands as
+        // a PENDING_APPROVAL member and sees an approval request.
+        long threadId = createGroup(aliceId, "running", "\"+910000000042\"", true);
 
         mvc.perform(get("/api/approvals/pending")
                         .header("X-User-Id", bobId))
@@ -149,10 +149,8 @@ class ChatReadApiIntegrationTest {
         long bobId = register("+910000000072", "Bob");
         long carolId = register("+910000000073", "Carol");
 
-        // Vibe creates Bob as a PENDING_APPROVAL member.
-        long vibeId = createVibe(aliceId, "Book club");
-        addRecommendation(vibeId, aliceId, bobId);
-        long threadId = endVibe(vibeId, aliceId);
+        // approve-first group: Bob is a PENDING_APPROVAL member.
+        long threadId = createGroup(aliceId, "Book club", "\"+910000000072\"", true);
         mvc.perform(get("/api/threads/" + threadId + "/members"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.userId == %d)].status".formatted(bobId))
@@ -252,49 +250,19 @@ class ChatReadApiIntegrationTest {
     }
 
     private long createGroup(long creatorId, String title, String memberPhonesJson) throws Exception {
+        return createGroup(creatorId, title, memberPhonesJson, false);
+    }
+
+    private long createGroup(long creatorId, String title, String memberPhonesJson,
+                             boolean approveFirst) throws Exception {
         String body = mvc.perform(post("/api/threads/groups")
                         .header("X-User-Id", creatorId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"title": "%s", "memberPhones": [%s]}
-                                """.formatted(title, memberPhonesJson)))
+                                {"title": "%s", "memberPhones": [%s], "approveFirst": %s}
+                                """.formatted(title, memberPhonesJson, approveFirst)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         return parseId(body);
-    }
-
-    private long createVibe(long creatorId, String description) throws Exception {
-        String body = mvc.perform(post("/api/vibes")
-                        .header("X-User-Id", creatorId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"topic": "running", "description": "%s"}
-                                """.formatted(description)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        return parseId(body);
-    }
-
-    private void addRecommendation(long vibeId, long creatorId, long personId) throws Exception {
-        mvc.perform(post("/api/vibes/" + vibeId + "/decide")
-                        .header("X-User-Id", creatorId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action": "add", "personId": %d}
-                                """.formatted(personId)))
-                .andExpect(status().isOk());
-    }
-
-    private long endVibe(long vibeId, long creatorId) throws Exception {
-        String body = mvc.perform(post("/api/vibes/" + vibeId + "/decide")
-                        .header("X-User-Id", creatorId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"action": "done"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.threadId").isNotEmpty())
-                .andReturn().getResponse().getContentAsString();
-        return Long.parseLong(body.split("\"threadId\":")[1].split("[},]")[0].trim());
     }
 }

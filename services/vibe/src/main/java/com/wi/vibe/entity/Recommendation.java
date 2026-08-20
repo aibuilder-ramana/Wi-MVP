@@ -1,11 +1,14 @@
-package com.wi.backend.chat.entity;
+package com.wi.vibe.entity;
 
 import jakarta.persistence.*;
 
-import com.wi.backend.user.entity.User;
-
 import java.time.Instant;
 
+/**
+ * A person held against a vibe. User identity lives in the chat backend, so we
+ * snapshot displayName/phone at add time; {@code personId} is the chat user id
+ * (or null when the person was invited by phone and has not signed up yet).
+ */
 @Entity
 @Table(name = "recommendation")
 public class Recommendation {
@@ -22,9 +25,14 @@ public class Recommendation {
     @JoinColumn(name = "vibe_post_id")
     private VibePost vibePost;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "suggested_user_id")
-    private User suggestedUser;
+    @Column(name = "person_id")
+    private Long personId;
+
+    @Column(name = "display_name", length = 200)
+    private String displayName;
+
+    @Column(name = "phone", length = 40)
+    private String phone;
 
     @Column(nullable = false)
     private double score;
@@ -39,9 +47,11 @@ public class Recommendation {
     protected Recommendation() {
     }
 
-    public Recommendation(VibePost vibePost, User suggestedUser, double score) {
+    public Recommendation(VibePost vibePost, Long personId, String displayName, String phone, double score) {
         this.vibePost = vibePost;
-        this.suggestedUser = suggestedUser;
+        this.personId = personId;
+        this.displayName = displayName;
+        this.phone = phone;
         this.score = score;
     }
 
@@ -53,8 +63,16 @@ public class Recommendation {
         return vibePost;
     }
 
-    public User getSuggestedUser() {
-        return suggestedUser;
+    public Long getPersonId() {
+        return personId;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getPhone() {
+        return phone;
     }
 
     public double getScore() {

@@ -1,8 +1,6 @@
-package com.wi.backend.chat.entity;
+package com.wi.vibe.entity;
 
 import jakarta.persistence.*;
-
-import com.wi.backend.user.entity.User;
 
 import java.time.Instant;
 
@@ -24,17 +22,17 @@ public class VibePost {
     @Column(length = 4000)
     private String description;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "created_by")
-    private User createdBy;
+    /** The creator's user id in the chat backend. */
+    @Column(name = "created_by", nullable = false)
+    private Long createdBy;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private Status status = Status.DRAFT;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "thread_id")
-    private ChatThread thread;
+    /** The group thread id created in the chat backend once finalized. */
+    @Column(name = "thread_id")
+    private Long threadId;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
@@ -42,7 +40,7 @@ public class VibePost {
     protected VibePost() {
     }
 
-    public VibePost(String topic, String description, User createdBy) {
+    public VibePost(String topic, String description, Long createdBy) {
         this.topic = topic;
         this.description = description;
         this.createdBy = createdBy;
@@ -60,7 +58,7 @@ public class VibePost {
         return description;
     }
 
-    public User getCreatedBy() {
+    public Long getCreatedBy() {
         return createdBy;
     }
 
@@ -72,12 +70,12 @@ public class VibePost {
         this.status = status;
     }
 
-    public ChatThread getThread() {
-        return thread;
+    public Long getThreadId() {
+        return threadId;
     }
 
-    public void setThread(ChatThread thread) {
-        this.thread = thread;
+    public void setThreadId(Long threadId) {
+        this.threadId = threadId;
     }
 
     public Instant getCreatedAt() {

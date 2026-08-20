@@ -1,5 +1,6 @@
 package com.wi.backend.chat.service;
 
+import com.wi.backend.chat.dao.ApprovalDao;
 import com.wi.backend.chat.dao.InvitationDao;
 import com.wi.backend.chat.dao.MessageDao;
 import com.wi.backend.chat.entity.Message;
@@ -33,13 +34,15 @@ public class ThreadService {
     private final ThreadDao threadDao;
     private final InvitationDao invitationDao;
     private final MessageDao messageDao;
+    private final ApprovalDao approvalDao;
 
     public ThreadService(UserDao userDao, ThreadDao threadDao, InvitationDao invitationDao,
-                         MessageDao messageDao) {
+                         MessageDao messageDao, ApprovalDao approvalDao) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.invitationDao = invitationDao;
         this.messageDao = messageDao;
+        this.approvalDao = approvalDao;
     }
 
     /**
@@ -62,7 +65,9 @@ public class ThreadService {
         return toResponse(thread);
     }
 
-    /** Create a group chat with a hard limit of 8 accepted members. */
+    /** Create a group chat with a hard limit of 8 accepted members.
+     *  With approveFirst, Wi users become pending members (approval request),
+     *  matching the vibe flow's opt-in semantics. */
     @Transactional
     public ThreadResponse createGroup(Long creatorId, CreateGroupRequest request) {
         User creator = userDao.getById(creatorId);
@@ -72,8 +77,13 @@ public class ThreadService {
         for (String inviteePhone : request.memberPhones()) {
             if (userDao.existsByPhone(inviteePhone)) {
                 requireCanAdd(thread.getId());
-                threadDao.addMember(thread, userDao.getByPhone(inviteePhone),
-                        ThreadMember.Status.ACCEPTED, false);
+                User person = userDao.getByPhone(inviteePhone);
+                if (request.approveFirst()) {
+                    threadDao.addMember(thread, person, ThreadMember.Status.PENDING_APPROVAL, false);
+                    approvalDao.request(thread, person, creator);
+                } else {
+                    threadDao.addMember(thread, person, ThreadMember.Status.ACCEPTED, false);
+                }
             } else {
                 invitationDao.send(thread, inviteePhone, creator);
             }

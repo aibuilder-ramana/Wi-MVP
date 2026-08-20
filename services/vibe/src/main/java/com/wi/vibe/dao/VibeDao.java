@@ -1,17 +1,14 @@
-package com.wi.backend.chat.dao;
+package com.wi.vibe.dao;
 
-import com.wi.backend.chat.entity.ChatThread;
-import com.wi.backend.chat.entity.Recommendation;
-import com.wi.backend.user.entity.User;
-import com.wi.backend.chat.entity.VibePost;
-import com.wi.backend.chat.repository.RecommendationRepository;
-import com.wi.backend.chat.repository.VibePostRepository;
-import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
+import com.wi.vibe.entity.Recommendation;
+import com.wi.vibe.entity.VibePost;
+import com.wi.vibe.repository.RecommendationRepository;
+import com.wi.vibe.repository.VibePostRepository;
+import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-@Repository
+@Component
 public class VibeDao {
 
     private final VibePostRepository vibeRepository;
@@ -23,8 +20,7 @@ public class VibeDao {
         this.recommendationRepository = recommendationRepository;
     }
 
-    @Transactional
-    public VibePost createVibe(String topic, String description, User createdBy) {
+    public VibePost createVibe(String topic, String description, Long createdBy) {
         return vibeRepository.save(new VibePost(topic, description, createdBy));
     }
 
@@ -33,29 +29,27 @@ public class VibeDao {
                 .orElseThrow(() -> new IllegalArgumentException("Vibe post not found: " + id));
     }
 
-    @Transactional
     public VibePost markBuilding(VibePost vibe) {
         vibe.setStatus(VibePost.Status.BUILDING);
         return vibeRepository.save(vibe);
     }
 
-    @Transactional
-    public VibePost markDone(VibePost vibe, ChatThread thread) {
+    public VibePost markDone(VibePost vibe, Long threadId) {
         vibe.setStatus(VibePost.Status.DONE);
-        vibe.setThread(thread);
+        vibe.setThreadId(threadId);
         return vibeRepository.save(vibe);
     }
 
-    @Transactional
-    public Recommendation recommend(VibePost vibe, User suggestedUser, double score) {
-        return recommendationRepository.save(new Recommendation(vibe, suggestedUser, score));
+    public Recommendation recommend(VibePost vibe, Long personId, String displayName,
+                                    String phone, double score) {
+        return recommendationRepository.save(
+                new Recommendation(vibe, personId, displayName, phone, score));
     }
 
     public List<Recommendation> listRecommendations(Long vibePostId) {
         return recommendationRepository.findByVibePostIdOrderByScoreDesc(vibePostId);
     }
 
-    @Transactional
     public void setRecommendationState(Recommendation recommendation, Recommendation.State state) {
         recommendation.setState(state);
         recommendationRepository.save(recommendation);
