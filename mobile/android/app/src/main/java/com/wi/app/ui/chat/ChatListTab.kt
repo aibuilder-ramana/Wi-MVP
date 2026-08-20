@@ -23,16 +23,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.ApprovalDto
 import com.wi.app.data.remote.ThreadDto
 import com.wi.app.state.ChatUiState
@@ -50,8 +43,6 @@ import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiInkFaintest
-import com.wi.app.ui.theme.WiPrimaryButtonBg
-import com.wi.app.ui.theme.WiPrimaryButtonText
 import com.wi.app.ui.theme.WiPurpleAccentLight
 
 /** The real Chats tab: pending approval requests + the user's threads. */
@@ -60,14 +51,10 @@ fun ChatListTab(
     chatState: ChatUiState,
     onOpenThread: (Long) -> Unit,
     onOpenInfo: (Long) -> Unit,
-    onStartChat: (List<Contact>) -> Unit,
+    onOpenDirect: () -> Unit,
     onOpenVibe: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
-    var directDialog by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(emptyList<Contact>()) }
-
     LazyColumn(modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
         if (chatState.approvals.isNotEmpty()) {
             item {
@@ -109,67 +96,11 @@ fun ChatListTab(
         }
         item {
             StartChatRow(
-                onDirect = {
-                    query = ""
-                    picked = emptyList()
-                    directDialog = true
-                },
+                onDirect = onOpenDirect,
                 onVibe = onOpenVibe,
             )
             Spacer(Modifier.height(16.dp))
         }
-    }
-
-    if (directDialog) {
-        AlertDialog(
-            onDismissRequest = { directDialog = false },
-            title = {
-                Text(
-                    if (picked.isEmpty()) "Start a chat"
-                    else "Start a chat (${picked.size} selected)",
-                    color = WiInk,
-                )
-            },
-            text = {
-                Column {
-                    Text("Pick people from your contacts. One person starts a direct chat; more than one starts a group.", color = WiInkFaint, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
-                    ContactPicker(
-                        query = query,
-                        onQueryChange = { query = it },
-                        isSelected = { c -> picked.any { it.phone == c.phone } },
-                        onToggle = { c ->
-                            picked = if (picked.any { it.phone == c.phone }) picked.filterNot { it.phone == c.phone }
-                            else picked + c
-                        },
-                        listHeight = 300,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (picked.size > 1) "This will create a group with ${picked.take(2).joinToString { it.name }}${if (picked.size > 2) " +${picked.size - 2}" else ""}." else "Picking one person keeps it direct.",
-                        color = WiInkFaintest,
-                        fontSize = 12.sp,
-                    )
-                }
-            },
-            confirmButton = {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(if (picked.isNotEmpty()) WiPrimaryButtonBg else WiPrimaryButtonBg.copy(alpha = 0.4f))
-                        .clickable(enabled = picked.isNotEmpty()) {
-                            onStartChat(picked)
-                            picked = emptyList()
-                            query = ""
-                            directDialog = false
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                ) { Text("Start", color = WiPrimaryButtonText, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { directDialog = false }) { Text("Cancel", color = WiInkFaint) }
-            },
-        )
     }
 }
 
@@ -291,13 +222,13 @@ private fun StartChatRow(onDirect: () -> Unit, onVibe: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StartPill(icon = { Icon(Icons.Filled.PersonAdd, null, tint = WiBlueAccentLight, modifier = Modifier.size(20.dp)) }, label = "Direct", onClick = onDirect)
-        StartPill(icon = { Icon(Icons.Filled.AutoAwesome, null, tint = WiPurpleAccentLight, modifier = Modifier.size(20.dp)) }, label = "Vibe", onClick = onVibe)
+        StartPill(icon = Icons.Filled.PersonAdd, tint = WiBlueAccentLight, label = "Direct", onClick = onDirect)
+        StartPill(icon = Icons.Filled.AutoAwesome, tint = WiPurpleAccentLight, label = "Vibe", onClick = onVibe)
     }
 }
 
 @Composable
-private fun StartPill(icon: @Composable () -> Unit, label: String, onClick: () -> Unit) {
+private fun StartPill(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, label: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -307,8 +238,16 @@ private fun StartPill(icon: @Composable () -> Unit, label: String, onClick: () -
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon()
-        Spacer(Modifier.width(7.dp))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(8.dp))
         Text(label, color = WiInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = MaterialTheme.typography.bodyMedium)
     }
 }

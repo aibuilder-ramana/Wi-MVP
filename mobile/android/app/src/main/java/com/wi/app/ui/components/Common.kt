@@ -54,7 +54,16 @@ fun PrimaryButton(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Text(text, color = WiPrimaryButtonText, fontWeight = FontWeight.Bold, fontSize = MaterialTheme.typography.labelLarge.fontSize)
             Spacer(10.dp)
-            Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = WiPrimaryButtonText)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .shadow(2.dp, CircleShape, clip = false, spotColor = WiPrimaryButtonText.copy(alpha = 0.25f))
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = WiPrimaryButtonText, modifier = Modifier.size(17.dp))
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ import com.wi.app.data.remote.ThreadDto
 sealed interface ChatRoute {
     data object None : ChatRoute
     data object Vibe : ChatRoute
+    data object Direct : ChatRoute
     data class Thread(val threadId: Long) : ChatRoute
     data class Info(val threadId: Long) : ChatRoute
 }

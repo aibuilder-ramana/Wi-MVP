@@ -92,19 +92,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openVibe() = _state.update { it.copy(route = ChatRoute.Vibe) }
 
+    fun openDirect() = _state.update { it.copy(route = ChatRoute.Direct) }
+
     fun clearError() = _state.update { it.copy(error = null) }
 
     // ---- Threads ----
 
-    /** One picked contact starts a direct chat; more than one becomes a group. */
-    fun startChat(contacts: List<Contact>) {
+    /** One picked contact starts a direct chat; more than one becomes a group named by the user. */
+    fun startChat(chatName: String, contacts: List<Contact>) {
         if (contacts.isEmpty()) return
         if (contacts.size == 1) {
             startDirect(contacts[0].phone)
         } else {
-            val title = contacts.take(2).joinToString(", ") { it.name } +
+            val fallback = contacts.take(2).joinToString(", ") { it.name } +
                 if (contacts.size > 2) " +${contacts.size - 2}" else ""
-            createGroup(title, contacts.map { it.phone })
+            createGroup(chatName.trim().ifEmpty { fallback }, contacts.map { it.phone })
         }
     }
 

@@ -63,7 +63,7 @@ fun HomeScreen(
     onSparkleClick: () -> Unit,
     onOpenThread: (Long) -> Unit,
     onOpenInfo: (Long) -> Unit,
-    onStartChat: (List<com.wi.app.data.local.Contact>) -> Unit,
+    onOpenDirect: () -> Unit,
     onOpenVibe: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
@@ -77,7 +77,7 @@ fun HomeScreen(
                     chatState = chatState,
                     onOpenThread = onOpenThread,
                     onOpenInfo = onOpenInfo,
-                    onStartChat = onStartChat,
+                    onOpenDirect = onOpenDirect,
                     onOpenVibe = onOpenVibe,
                     onDecideApproval = onDecideApproval,
                 )
@@ -215,7 +215,7 @@ private fun ChatsTab(
     chatState: com.wi.app.state.ChatUiState,
     onOpenThread: (Long) -> Unit,
     onOpenInfo: (Long) -> Unit,
-    onStartChat: (List<com.wi.app.data.local.Contact>) -> Unit,
+    onOpenDirect: () -> Unit,
     onOpenVibe: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
@@ -223,7 +223,7 @@ private fun ChatsTab(
         chatState = chatState,
         onOpenThread = onOpenThread,
         onOpenInfo = onOpenInfo,
-        onStartChat = onStartChat,
+        onOpenDirect = onOpenDirect,
         onOpenVibe = onOpenVibe,
         onDecideApproval = onDecideApproval,
     )

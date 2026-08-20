@@ -24,6 +24,7 @@ import com.wi.app.state.ChatViewModel
 import com.wi.app.state.Screen
 import com.wi.app.state.WiViewModel
 import com.wi.app.ui.chat.ChatScreen
+import com.wi.app.ui.chat.DirectChatScreen
 import com.wi.app.ui.chat.ThreadInfoScreen
 import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
@@ -98,6 +99,12 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         error = chatState.error,
                     )
 
+                    is ChatRoute.Direct -> DirectChatScreen(
+                        onBack = chatViewModel::backToChats,
+                        onCreate = chatViewModel::startChat,
+                        error = chatState.error,
+                    )
+
                     ChatRoute.None -> HomeScreen(
                         state = state,
                         chatState = chatState,
@@ -107,7 +114,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onSparkleClick = viewModel::sparkleClick,
                         onOpenThread = chatViewModel::openThread,
                         onOpenInfo = chatViewModel::openInfo,
-                        onStartChat = chatViewModel::startChat,
+                        onOpenDirect = chatViewModel::openDirect,
                         onOpenVibe = chatViewModel::openVibe,
                         onDecideApproval = chatViewModel::decideApproval,
                     )
