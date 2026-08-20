@@ -13,6 +13,7 @@ import com.wi.backend.chat.entity.ChatThread;
 import com.wi.backend.chat.entity.Message;
 import com.wi.backend.chat.entity.ThreadMember;
 import com.wi.backend.user.entity.User;
+import com.wi.backend.chat.websocket.ThreadEventsPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,13 +26,15 @@ public class MessageService {
     private final ThreadDao threadDao;
     private final MessageDao messageDao;
     private final MediaDao mediaDao;
+    private final ThreadEventsPublisher events;
 
     public MessageService(UserDao userDao, ThreadDao threadDao, MessageDao messageDao,
-                          MediaDao mediaDao) {
+                          MediaDao mediaDao, ThreadEventsPublisher events) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.messageDao = messageDao;
         this.mediaDao = mediaDao;
+        this.events = events;
     }
 
     @Transactional
@@ -40,7 +43,9 @@ public class MessageService {
         User sender = userDao.getById(senderId);
         requireAcceptedMember(threadId, sender.getId());
         Message message = messageDao.save(thread, sender, request.body());
-        return toResponse(message);
+        MessageResponse response = toResponse(message);
+        events.messageCreated(response);
+        return response;
     }
 
     /** Attach one or more media items to an existing message. */

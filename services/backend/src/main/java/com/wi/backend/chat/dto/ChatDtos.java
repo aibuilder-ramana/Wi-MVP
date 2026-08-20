@@ -43,4 +43,12 @@ public final class ChatDtos {
     public record RecommendationResponse(
             Long id, Long vibePostId, Long suggestedUserId, double score, String state) {
     }
+
+    public record PresenceEvent(
+            Long threadId, Long userId, String status) {
+    }
+
+    public record TypingEvent(
+            Long threadId, Long userId, boolean typing) {
+    }
 }

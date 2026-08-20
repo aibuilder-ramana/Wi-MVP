@@ -48,4 +48,7 @@ public final class RequestDtos {
 
     public record VibeDecisionRequest(@NotBlank String action, Long personId) {
     }
+
+    public record TypingRequest(boolean typing) {
+    }
 }
