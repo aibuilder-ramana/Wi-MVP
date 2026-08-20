@@ -28,6 +28,11 @@ public class UserService {
         return toResponse(user);
     }
 
+    @Transactional(readOnly = true)
+    public UserResponse getByPhone(String phone) {
+        return toResponse(userDao.getByPhone(phone));
+    }
+
     @Transactional
     public MediaResponse attachMedia(Long userId, AttachMediaRequest request) {
         User user = userDao.getById(userId);

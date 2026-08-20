@@ -1,8 +1,11 @@
 package com.wi.backend.chat.service;
 
 import com.wi.backend.chat.dao.InvitationDao;
+import com.wi.backend.chat.dao.MessageDao;
+import com.wi.backend.chat.entity.Message;
 import com.wi.backend.user.dao.UserDao;
 import com.wi.backend.chat.dao.ThreadDao;
+import com.wi.backend.chat.dto.ChatDtos.MemberResponse;
 import com.wi.backend.chat.dto.ChatDtos.ThreadResponse;
 import com.wi.backend.chat.dto.RequestDtos.CreateDirectThreadRequest;
 import com.wi.backend.chat.dto.RequestDtos.CreateGroupRequest;
@@ -12,6 +15,8 @@ import com.wi.backend.chat.entity.ThreadMember;
 import com.wi.backend.user.entity.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /**
  * Group chats are hard-capped at 8 accepted members (creator + up to 7
@@ -27,11 +32,14 @@ public class ThreadService {
     private final UserDao userDao;
     private final ThreadDao threadDao;
     private final InvitationDao invitationDao;
+    private final MessageDao messageDao;
 
-    public ThreadService(UserDao userDao, ThreadDao threadDao, InvitationDao invitationDao) {
+    public ThreadService(UserDao userDao, ThreadDao threadDao, InvitationDao invitationDao,
+                         MessageDao messageDao) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.invitationDao = invitationDao;
+        this.messageDao = messageDao;
     }
 
     /**
@@ -80,8 +88,31 @@ public class ThreadService {
         }
     }
 
+    /** All threads the user belongs to (accepted or awaiting approval). */
+    @Transactional(readOnly = true)
+    public List<ThreadResponse> myThreads(Long userId) {
+        return threadDao.getThreadsForUser(userId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    /** Every membership of a thread with the member's name and phone. */
+    @Transactional(readOnly = true)
+    public List<MemberResponse> members(Long threadId) {
+        ChatThread thread = threadDao.getById(threadId);
+        return threadDao.getMembers(threadId).stream()
+                .map(m -> new MemberResponse(m.getId(), m.getUser().getId(),
+                        m.getUser().getDisplayName(), m.getUser().getPhone(),
+                        m.getStatus().name(), m.isCanAddMembers(), m.getJoinedAt()))
+                .toList();
+    }
+
     private ThreadResponse toResponse(ChatThread thread) {
+        Message last = messageDao.lastMessage(thread.getId()).orElse(null);
         return new ThreadResponse(thread.getId(), thread.getKind().name(), thread.getTitle(),
-                thread.getCreatedBy().getId(), threadDao.countAccepted(thread.getId()));
+                thread.getCreatedBy().getId(), threadDao.countAccepted(thread.getId()),
+                last == null ? null : last.getBody(),
+                last == null ? null : last.getSender().getDisplayName(),
+                last == null ? null : last.getSentAt());
     }
 }

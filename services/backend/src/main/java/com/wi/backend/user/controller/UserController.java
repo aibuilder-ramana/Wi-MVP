@@ -25,6 +25,12 @@ public class UserController {
         return userService.register(request);
     }
 
+    /** Look up an existing user by phone (for invite / add flows). */
+    @GetMapping("/by-phone/{phone}")
+    public UserResponse byPhone(@PathVariable String phone) {
+        return userService.getByPhone(phone);
+    }
+
     /** Attach a profile photo (or other media) to the current user. */
     @PostMapping("/me/media")
     public MediaResponse attachMedia(@CurrentUser UserContext me,

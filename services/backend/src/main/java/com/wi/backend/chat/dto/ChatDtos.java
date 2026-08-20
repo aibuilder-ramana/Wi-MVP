@@ -15,7 +15,15 @@ public final class ChatDtos {
             String kind,
             String title,
             Long createdBy,
-            long acceptedMembers) {
+            long acceptedMembers,
+            String lastMessageBody,
+            String lastMessageSenderName,
+            Instant lastMessageAt) {
+    }
+
+    public record MemberResponse(
+            Long id, Long userId, String displayName, String phone,
+            String status, boolean canAddMembers, Instant joinedAt) {
     }
 
     public record MessageResponse(
@@ -28,7 +36,8 @@ public final class ChatDtos {
     }
 
     public record ApprovalResponse(
-            Long id, Long threadId, Long candidateId, Long requestedBy, String status) {
+            Long id, Long threadId, String threadTitle, Long candidateId,
+            Long requestedBy, String requesterName, String status) {
     }
 
     public record VibeResponse(
@@ -41,7 +50,8 @@ public final class ChatDtos {
     }
 
     public record RecommendationResponse(
-            Long id, Long vibePostId, Long suggestedUserId, double score, String state) {
+            Long id, Long vibePostId, Long suggestedUserId, String displayName,
+            String phone, double score, String state) {
     }
 
     public record PresenceEvent(

@@ -117,9 +117,12 @@ public class VibeService {
     }
 
     private RecommendationResponse toRecommendationResponse(Recommendation recommendation) {
+        User person = recommendation.getSuggestedUser();
         return new RecommendationResponse(recommendation.getId(),
                 recommendation.getVibePost().getId(),
-                recommendation.getSuggestedUser().getId(),
+                person.getId(),
+                person.getDisplayName(),
+                person.getPhone(),
                 recommendation.getScore(),
                 recommendation.getState().name());
     }

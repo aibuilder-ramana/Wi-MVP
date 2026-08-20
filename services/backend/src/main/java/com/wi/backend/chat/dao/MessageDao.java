@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class MessageDao {
@@ -25,5 +26,9 @@ public class MessageDao {
 
     public List<Message> listByThread(Long threadId) {
         return repository.findByThreadIdOrderBySentAtAsc(threadId);
+    }
+
+    public Optional<Message> lastMessage(Long threadId) {
+        return repository.findFirstByThreadIdOrderBySentAtDesc(threadId);
     }
 }

@@ -90,8 +90,21 @@ public class MembershipService {
         }
         events.presenceChanged(threadId, candidate.getId(),
                 request.approve() ? ThreadMember.Status.ACCEPTED.name() : ThreadMember.Status.REMOVED.name());
-        return new ApprovalResponse(approval.getId(), thread.getId(), candidate.getId(),
-                approval.getRequestedBy().getId(), approval.getStatus().name());
+        return new ApprovalResponse(approval.getId(), thread.getId(), thread.getTitle(),
+                candidate.getId(), approval.getRequestedBy().getId(),
+                approval.getRequestedBy().getDisplayName(), approval.getStatus().name());
+    }
+
+    /** Approval requests awaiting this user, with the thread title and requester name. */
+    @Transactional(readOnly = true)
+    public List<ApprovalResponse> pendingApprovals(Long candidateId) {
+        User candidate = userDao.getById(candidateId);
+        return approvalDao.listOpenForUser(candidate).stream()
+                .map(a -> new ApprovalResponse(a.getId(), a.getThread().getId(),
+                        a.getThread().getTitle(), a.getCandidate().getId(),
+                        a.getRequestedBy().getId(), a.getRequestedBy().getDisplayName(),
+                        a.getStatus().name()))
+                .toList();
     }
 
     /** Admin adds a member anytime. */
