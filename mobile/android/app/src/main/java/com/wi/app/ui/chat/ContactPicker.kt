@@ -71,8 +71,18 @@ fun ContactPicker(
             )
         }
         Spacer(Modifier.height(10.dp))
-        val results = MockContacts.search(query)
-        if (results.isEmpty()) {
+        val results = if (query.isBlank()) emptyList() else MockContacts.search(query)
+        if (query.isBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(White)
+                    .padding(18.dp),
+            ) {
+                Text("Type a name or number to find people.", color = WiInkFaint, fontSize = 13.sp)
+            }
+        } else if (results.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
