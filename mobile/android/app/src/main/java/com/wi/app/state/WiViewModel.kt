@@ -76,7 +76,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Phone / OTP ----
 
+    fun setPhone(value: String) = _state.update { it.copy(phone = value) }
+
     fun goToOtp() {
+        if (_state.value.phone.count { it.isDigit() } < 8) return
         _state.update { it.copy(screen = Screen.OTP) }
         sendSms()
     }
@@ -116,11 +119,13 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun goToHome() {
         val firstName = _state.value.name.trim()
+        val phoneDigits = _state.value.phone.filter { it.isDigit() }
         viewModelScope.launch {
             db.userProfileDao().insert(
                 UserProfileEntity(
                     firstName = firstName,
-                    phoneNumber = null, // OTP/phone entry is simulated — see docs/screens.md §7
+                    // The phone number is now real: it names this user on the chat backend.
+                    phoneNumber = "+91$phoneDigits".takeIf { phoneDigits.isNotEmpty() },
                     onboardedAt = System.currentTimeMillis(),
                     hasImported = false,
                 ),

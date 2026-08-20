@@ -19,8 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wi.app.state.ChatRoute
+import com.wi.app.state.ChatViewModel
 import com.wi.app.state.Screen
 import com.wi.app.state.WiViewModel
+import com.wi.app.ui.chat.ChatScreen
+import com.wi.app.ui.chat.NewGroupScreen
+import com.wi.app.ui.chat.ThreadInfoScreen
+import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
 import com.wi.app.ui.screens.BriefMenu
 import com.wi.app.ui.screens.HomeScreen
@@ -35,16 +41,23 @@ import com.wi.app.ui.screens.SplashScreen
 /**
  * Top-level screen router — switches on state.screen (docs/screens.md), then
  * layers Home's overlays (brief menu/gallery, import sheet, permission
- * dialog) on top, matching the mockup's stacked-overlay structure.
+ * dialog) on top, matching the mockup's stacked-overlay structure. The chat
+ * detail screens (thread, info, new group, vibe) replace the Home surface
+ * entirely while chatState.route is not None.
  */
 @Composable
-fun WiApp(viewModel: WiViewModel) {
+fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val chatState by chatViewModel.state.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.screen) {
             Screen.SPLASH -> SplashScreen(splashFrozen = state.splashFrozen, onTap = viewModel::goToPhone)
-            Screen.PHONE -> PhoneScreen(onNext = viewModel::goToOtp)
+            Screen.PHONE -> PhoneScreen(
+                phone = state.phone,
+                onPhoneChange = viewModel::setPhone,
+                onNext = viewModel::goToOtp,
+            )
             Screen.OTP -> OtpScreen(
                 filled = state.filled,
                 smsIn = state.smsIn,
@@ -54,13 +67,58 @@ fun WiApp(viewModel: WiViewModel) {
             Screen.MEET -> MeetScreen(name = state.name, onNameChange = viewModel::setName, onNext = viewModel::goToPrivacy)
             Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToHome)
             Screen.HOME -> {
-                HomeScreen(
-                    state = state,
-                    onPickAssistant = viewModel::pickAssistant,
-                    onPickChats = viewModel::pickChats,
-                    onOpenImport = viewModel::openImport,
-                    onSparkleClick = viewModel::sparkleClick,
-                )
+                when (val route = chatState.route) {
+                    is ChatRoute.Thread -> ChatScreen(
+                        detail = chatState.detail,
+                        myUserId = chatState.myUserId,
+                        sending = chatState.sending,
+                        onBack = chatViewModel::backToChats,
+                        onOpenInfo = { chatViewModel.openInfo(route.threadId) },
+                        onSend = chatViewModel::sendMessage,
+                        error = chatState.error,
+                    )
+
+                    is ChatRoute.Info -> ThreadInfoScreen(
+                        detail = chatState.detail,
+                        myUserId = chatState.myUserId,
+                        onBack = chatViewModel::backToChats,
+                        onResolvePhone = chatViewModel::resolvePhoneToUserId,
+                        onAddMember = { userId -> chatViewModel.addMemberByUserId(route.threadId, userId) },
+                        onRemoveMember = { userId -> chatViewModel.removeMember(route.threadId, userId) },
+                        onLeave = { chatViewModel.leaveThread(route.threadId) },
+                    )
+
+                    is ChatRoute.NewGroup -> NewGroupScreen(
+                        onBack = chatViewModel::backToChats,
+                        onCreate = chatViewModel::createGroup,
+                        error = chatState.error,
+                    )
+
+                    is ChatRoute.Vibe -> VibeFlowScreen(
+                        vibe = chatState.vibe,
+                        onBack = chatViewModel::backToChats,
+                        onCreate = chatViewModel::createVibeFlow,
+                        onAddByPhone = chatViewModel::vibeAddByPhone,
+                        onRemove = chatViewModel::vibeRemove,
+                        onDone = chatViewModel::finishVibe,
+                        error = chatState.error,
+                    )
+
+                    ChatRoute.None -> HomeScreen(
+                        state = state,
+                        chatState = chatState,
+                        onPickAssistant = viewModel::pickAssistant,
+                        onPickChats = viewModel::pickChats,
+                        onOpenImport = viewModel::openImport,
+                        onSparkleClick = viewModel::sparkleClick,
+                        onOpenThread = chatViewModel::openThread,
+                        onOpenInfo = chatViewModel::openInfo,
+                        onStartDirect = chatViewModel::startDirect,
+                        onOpenNewGroup = chatViewModel::openNewGroup,
+                        onOpenVibe = chatViewModel::openVibe,
+                        onDecideApproval = chatViewModel::decideApproval,
+                    )
+                }
 
                 if (state.briefMenu) {
                     Box(modifier = Modifier.fillMaxSize().clickable(onClick = viewModel::closeMenus))

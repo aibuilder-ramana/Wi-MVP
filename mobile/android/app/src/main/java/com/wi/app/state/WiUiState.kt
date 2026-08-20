@@ -38,6 +38,7 @@ data class WiUiState(
     val splashFrozen: Boolean = false,
 
     // Phone/OTP
+    val phone: String = "",
     val filled: Int = 0,
     val smsIn: Boolean = false,
 
@@ -96,35 +97,4 @@ val LABELS: Map<String, String> = mapOf(
     "meeting" to "Weekly Meeting Brief",
     "spending" to "Monthly Spending Brief",
     "payments" to "Pending Payments Brief",
-)
-
-// Static mock content for the Chats tab (docs/screens.md §6b — illustrative, not real device data).
-val LIVE_THREADS = listOf(
-    LiveThread(
-        meta = "8 replies · 14m",
-        title = "Weekend brunch — Mission or Hayes?",
-        quote = "Marisol mentioned Plow has shorter waits now",
-        people = listOf(
-            LiveThreadPerson("S", 0xFFC0397A),
-            LiveThreadPerson("M", 0xFFD4881F),
-            LiveThreadPerson("L", 0xFF2D6FDB),
-            LiveThreadPerson("D", 0xFF4A7610),
-        ),
-    ),
-    LiveThread(
-        meta = "12 replies · 3h",
-        title = "Help me pick a wedding venue",
-        quote = "Mom: outdoor in October is risky in NorCal",
-        people = listOf(
-            LiveThreadPerson("A", 0xFFC0397A),
-            LiveThreadPerson("D", 0xFF2D6FDB),
-            LiveThreadPerson("N", 0xFF1F7A5A),
-            LiveThreadPerson("J", 0xFF8A6A12),
-        ),
-    ),
-)
-
-val COOL_THREADS = listOf(
-    CoolThread("5 replies · 2d", "Which laptop should I buy?", "Budget is around \$1,500, mostly for design work"),
-    CoolThread("3 replies · 4d", "Plan a weekend near Hyderabad", "Somewhere green, under 4 hours drive"),
 )

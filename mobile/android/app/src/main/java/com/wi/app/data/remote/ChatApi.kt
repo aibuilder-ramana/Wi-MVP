@@ -1,0 +1,181 @@
+package com.wi.app.data.remote
+
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import com.wi.app.BuildConfig
+import org.json.JSONObject
+import retrofit2.Retrofit
+import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+// DTOs mirror the Wi-MVP backend records (ChatDtos / UserDtos) 1:1.
+data class UserDto(
+    val id: Long,
+    val phone: String,
+    val displayName: String,
+    val createdAt: String,
+    val media: List<MediaDto> = emptyList(),
+)
+
+data class MediaDto(val id: Long, val kind: String, val url: String, val contentType: String, val sizeBytes: Long, val createdAt: String)
+
+data class ThreadDto(
+    val id: Long,
+    val kind: String,
+    val title: String?,
+    val createdBy: Long,
+    val acceptedMembers: Long,
+    val lastMessageBody: String? = null,
+    val lastMessageSenderName: String? = null,
+    val lastMessageAt: String? = null,
+)
+
+data class MemberDto(
+    val id: Long,
+    val userId: Long,
+    val displayName: String,
+    val phone: String,
+    val status: String,
+    val canAddMembers: Boolean,
+    val joinedAt: String,
+)
+
+data class MessageDto(
+    val id: Long,
+    val threadId: Long,
+    val senderId: Long,
+    val body: String,
+    val sentAt: String,
+    val media: List<MediaDto> = emptyList(),
+)
+
+data class ApprovalDto(
+    val id: Long,
+    val threadId: Long,
+    val threadTitle: String?,
+    val candidateId: Long,
+    val requestedBy: Long,
+    val requesterName: String?,
+    val status: String,
+)
+
+data class VibeDto(
+    val id: Long,
+    val topic: String,
+    val description: String,
+    val createdBy: Long,
+    val status: String,
+    val threadId: Long? = null,
+)
+
+data class RecommendationDto(
+    val id: Long,
+    val vibePostId: Long,
+    val suggestedUserId: Long,
+    val displayName: String?,
+    val phone: String?,
+    val score: Double,
+    val state: String,
+)
+
+data class RegisterRequest(val phone: String, val displayName: String)
+data class DirectRequest(val inviteePhone: String)
+data class GroupRequest(val title: String, val memberPhones: List<String>)
+data class VibeRequest(val topic: String, val description: String)
+data class VibeDecisionRequest(val action: String, val personId: Long? = null)
+data class InviteRequest(val inviteePhone: String)
+data class ApproveRequest(val approve: Boolean)
+data class AddMemberRequest(val newUserId: Long)
+data class SendMessageRequest(val body: String)
+
+/** The /api contact surface of the Wi-MVP chat backend. */
+interface ChatApi {
+
+    @POST("api/users")
+    suspend fun register(@Body request: RegisterRequest): UserDto
+
+    /** Idempotent in the backend: re-registering with the same phone returns the same user. */
+    @GET("api/users/by-phone/{phone}")
+    suspend fun userByPhone(@Path("phone") phone: String): UserDto
+
+    @GET("api/threads")
+    suspend fun myThreads(@Header("X-User-Id") userId: Long?): List<ThreadDto>
+
+    @POST("api/threads/direct")
+    suspend fun startDirect(@Header("X-User-Id") userId: Long?, @Body request: DirectRequest): ThreadDto
+
+    @POST("api/threads/groups")
+    suspend fun createGroup(@Header("X-User-Id") userId: Long?, @Body request: GroupRequest): ThreadDto
+
+    @GET("api/threads/{threadId}/messages")
+    suspend fun messages(@Path("threadId") threadId: Long): List<MessageDto>
+
+    @POST("api/threads/{threadId}/messages")
+    suspend fun sendMessage(
+        @Header("X-User-Id") userId: Long?,
+        @Path("threadId") threadId: Long,
+        @Body request: SendMessageRequest,
+    ): MessageDto
+
+    @GET("api/threads/{threadId}/members")
+    suspend fun members(@Path("threadId") threadId: Long): List<MemberDto>
+
+    @POST("api/threads/{threadId}/members")
+    suspend fun addMember(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Body request: AddMemberRequest): Unit
+
+    @DELETE("api/threads/{threadId}/members/{memberUserId}")
+    suspend fun removeMember(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Path("memberUserId") memberUserId: Long): Unit
+
+    @POST("api/threads/{threadId}/leave")
+    suspend fun leaveThread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): Unit
+
+    @GET("api/approvals/pending")
+    suspend fun pendingApprovals(@Header("X-User-Id") userId: Long?): List<ApprovalDto>
+
+    @POST("api/threads/{threadId}/approvals/decide")
+    suspend fun decideApproval(
+        @Header("X-User-Id") userId: Long?,
+        @Path("threadId") threadId: Long,
+        @Body request: ApproveRequest,
+    ): ApprovalDto
+
+    @POST("api/vibes")
+    suspend fun createVibe(@Header("X-User-Id") userId: Long?, @Body request: VibeRequest): VibeDto
+
+    @GET("api/vibes/{vibeId}/recommendations")
+    suspend fun recommendations(@Path("vibeId") vibeId: Long): List<RecommendationDto>
+
+    @POST("api/vibes/{vibeId}/decide")
+    suspend fun decideVibe(@Header("X-User-Id") userId: Long?, @Path("vibeId") vibeId: Long, @Body request: VibeDecisionRequest): VibeDto
+
+    @POST("api/vibes/{vibeId}/invite")
+    suspend fun vibeInvite(@Header("X-User-Id") userId: Long?, @Path("vibeId") vibeId: Long, @Body request: InviteRequest): Unit
+}
+
+object ChatApiFactory {
+
+    fun create(): ChatApi {
+        val moshi = Moshi.Builder()
+            .add(KotlinJsonAdapterFactory())
+            .build()
+        return Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .addConverterFactory(MoshiConverterFactory.create(moshi))
+            .build()
+            .create(ChatApi::class.java)
+    }
+
+    /** Human-readable failure for the UI: strip the retrofit boilerplate. */
+    fun messageOf(t: Throwable): String =
+        runCatching {
+            val body = JSONObject(t.message?.substringAfter("body:")?.trim() ?: "")
+            body.optString("message")
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: t.message?.substringAfter(": ")?.take(120)
+            ?: "Something went wrong"
+}

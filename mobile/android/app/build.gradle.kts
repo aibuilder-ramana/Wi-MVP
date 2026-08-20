@@ -17,6 +17,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        // Chat backend base URL; override with -PwiApiBaseUrl=http://host:port/
+        buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("wiApiBaseUrl") ?: "http://10.0.2.2:8080/"}\"")
+
         ndk {
             // Keep the ABI list narrow for MVP build size/time; widen before release.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -40,6 +43,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -85,6 +89,14 @@ dependencies {
     // GIF playback for the splash screen's transition animation.
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-gif:2.6.0")
+
+    // Chat backend client (Wi-MVP /api + STOMP via REST polling for MVP).
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-moshi:2.11.0")
+    implementation("com.squareup.moshi:moshi:1.15.1")
+    implementation("com.squareup.moshi:moshi-kotlin:1.15.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

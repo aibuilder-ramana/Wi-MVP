@@ -2,7 +2,6 @@ package com.wi.app.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,8 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wi.app.R
-import com.wi.app.state.CoolThread
-import com.wi.app.state.LiveThread
 import com.wi.app.state.Tab
 import com.wi.app.state.WiUiState
 import com.wi.app.ui.components.ChatBubble
@@ -59,10 +56,17 @@ import com.wi.app.ui.theme.WiScreenBg
 @Composable
 fun HomeScreen(
     state: WiUiState,
+    chatState: com.wi.app.state.ChatUiState,
     onPickAssistant: () -> Unit,
     onPickChats: () -> Unit,
     onOpenImport: () -> Unit,
     onSparkleClick: () -> Unit,
+    onOpenThread: (Long) -> Unit,
+    onOpenInfo: (Long) -> Unit,
+    onStartDirect: (String) -> Unit,
+    onOpenNewGroup: () -> Unit,
+    onOpenVibe: () -> Unit,
+    onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg)) {
         HomeHeader(name = state.name)
@@ -70,7 +74,15 @@ fun HomeScreen(
         Box(modifier = Modifier.weight(1f)) {
             when (state.tab) {
                 Tab.ASSISTANT -> AssistantTab(state, onOpenImport = onOpenImport)
-                Tab.CHATS -> ChatsTab()
+                Tab.CHATS -> ChatsTab(
+                    chatState = chatState,
+                    onOpenThread = onOpenThread,
+                    onOpenInfo = onOpenInfo,
+                    onStartDirect = onStartDirect,
+                    onOpenNewGroup = onOpenNewGroup,
+                    onOpenVibe = onOpenVibe,
+                    onDecideApproval = onDecideApproval,
+                )
             }
         }
 
@@ -199,86 +211,26 @@ private fun PersonalizePromoCard(onClick: () -> Unit) {
     Spacer(Modifier.height(4.dp))
 }
 
+/** The Chats tab wires the real backend surface (threads, approvals, start flows). */
 @Composable
-private fun ChatsTab() {
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
-        item {
-            Text("BREWING", color = WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
-            Spacer(Modifier.height(12.dp))
-        }
-        items(com.wi.app.state.LIVE_THREADS) { thread -> LiveThreadCard(thread); Spacer(Modifier.height(14.dp)) }
-        item {
-            Spacer(Modifier.height(8.dp))
-            Text("COOLING", color = WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
-            Spacer(Modifier.height(12.dp))
-        }
-        items(com.wi.app.state.COOL_THREADS) { thread -> CoolThreadCard(thread); Spacer(Modifier.height(14.dp)) }
-    }
-}
-
-@Composable
-private fun LiveThreadCard(thread: LiveThread) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(WiPrimaryButtonBg.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(modifier = Modifier.size(7.dp).background(WiGreenDot, CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text("LIVE", color = WiGreenAccent, fontWeight = FontWeight.Black, fontSize = 11.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(thread.meta, color = WiInkFaint, fontSize = 13.sp)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(thread.title, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = WiInk)
-        Spacer(Modifier.height(8.dp))
-        Text("You: \"${thread.quote}\"", color = WiInkFaint, fontSize = 15.sp)
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            thread.people.forEachIndexed { i, p ->
-                Box(
-                    modifier = Modifier
-                        .offset(x = if (i == 0) 0.dp else (-8).dp)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color(p.colorHex))
-                        .border(2.dp, Color.White, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(p.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = WiPurpleAccentLight, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("+1 suggested", color = WiPurpleAccentLight, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        }
-    }
-}
-
-@Composable
-private fun CoolThreadCard(thread: CoolThread) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFFFBFAF6))
-            .padding(horizontal = 18.dp, vertical = 15.dp),
-    ) {
-        Text(thread.meta, color = WiInkFaint, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        Text(thread.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF3D4750))
-        Spacer(Modifier.height(6.dp))
-        Text("You: \"${thread.quote}\"", color = WiInkFaint, fontSize = 14.sp)
-    }
+private fun ChatsTab(
+    chatState: com.wi.app.state.ChatUiState,
+    onOpenThread: (Long) -> Unit,
+    onOpenInfo: (Long) -> Unit,
+    onStartDirect: (String) -> Unit,
+    onOpenNewGroup: () -> Unit,
+    onOpenVibe: () -> Unit,
+    onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
+) {
+    com.wi.app.ui.chat.ChatListTab(
+        chatState = chatState,
+        onOpenThread = onOpenThread,
+        onOpenInfo = onOpenInfo,
+        onStartDirect = onStartDirect,
+        onOpenNewGroup = onOpenNewGroup,
+        onOpenVibe = onOpenVibe,
+        onDecideApproval = onDecideApproval,
+    )
 }
 
 @Composable

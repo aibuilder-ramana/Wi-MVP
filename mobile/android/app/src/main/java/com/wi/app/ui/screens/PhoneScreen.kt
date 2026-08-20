@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wi.app.R
@@ -31,12 +34,18 @@ import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiGreenDot
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
+import com.wi.app.ui.theme.WiInkFaintest
 import com.wi.app.ui.theme.WiInkMuted
 import com.wi.app.ui.theme.WiScreenBg
 
-/** Screen 2: Phone number — mock SIM-detected number, no real telephony (docs/screens.md §2). */
+/** Screen 2: Phone number entry (docs/screens.md §2). The number becomes the user's identity on the chat backend via idempotent POST /api/users. */
 @Composable
-fun PhoneScreen(onNext: () -> Unit) {
+fun PhoneScreen(
+    phone: String,
+    onPhoneChange: (String) -> Unit,
+    onNext: () -> Unit,
+) {
+    val digits = phone.count { it.isDigit() }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -65,30 +74,30 @@ fun PhoneScreen(onNext: () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color.White)
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text("🇺🇸 +1", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = WiInk)
+                Text("🇮🇳 +91", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = WiInk)
             }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-            ) {
-                Text("(555) 012-3456", fontWeight = FontWeight.SemiBold, fontSize = 22.sp, color = WiInk)
-            }
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { onPhoneChange(it.filter { c -> c.isDigit() || c == '+' }.take(15)) },
+                placeholder = { Text("9876543210", color = WiInkFaintest) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(20.dp),
+            )
         }
 
         Spacer(Modifier.height(16.dp))
         Text("Carrier SMS rates may apply.", color = WiInkFaint, fontSize = 14.sp)
 
         Spacer(Modifier.weight(1f))
-        PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = digits >= 8)
     }
 }
