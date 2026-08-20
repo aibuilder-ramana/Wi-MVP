@@ -47,6 +47,7 @@ public class VibeService {
         return toVibeResponse(vibe);
     }
 
+    @Transactional(readOnly = true)
     public List<RecommendationResponse> recommendations(Long vibeId) {
         return vibeDao.listRecommendations(vibeId).stream()
                 .map(this::toRecommendationResponse).toList();
