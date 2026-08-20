@@ -14,6 +14,7 @@ import com.wi.backend.chat.entity.ChatThread;
 import com.wi.backend.chat.entity.Invitation;
 import com.wi.backend.chat.entity.ThreadMember;
 import com.wi.backend.user.entity.User;
+import com.wi.backend.chat.websocket.ThreadEventsPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,13 +31,16 @@ public class MembershipService {
     private final ThreadDao threadDao;
     private final InvitationDao invitationDao;
     private final ApprovalDao approvalDao;
+    private final ThreadEventsPublisher events;
 
     public MembershipService(UserDao userDao, ThreadDao threadDao,
-                             InvitationDao invitationDao, ApprovalDao approvalDao) {
+                             InvitationDao invitationDao, ApprovalDao approvalDao,
+                             ThreadEventsPublisher events) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.invitationDao = invitationDao;
         this.approvalDao = approvalDao;
+        this.events = events;
     }
 
     /**
@@ -56,6 +60,8 @@ public class MembershipService {
             requireCanAdd(invitation.getThread().getId());
             invitationDao.accept(invitation);
             threadDao.addMember(invitation.getThread(), invitee, ThreadMember.Status.ACCEPTED, false);
+            events.presenceChanged(invitation.getThread().getId(), invitee.getId(),
+                    ThreadMember.Status.ACCEPTED.name());
         }
         Invitation first = open.get(0);
         return new InvitationResponse(first.getId(), first.getThread().getId(),
@@ -82,6 +88,8 @@ public class MembershipService {
             threadDao.getMembership(threadId, candidate.getId())
                     .ifPresent(m -> threadDao.updateStatus(m, ThreadMember.Status.REMOVED));
         }
+        events.presenceChanged(threadId, candidate.getId(),
+                request.approve() ? ThreadMember.Status.ACCEPTED.name() : ThreadMember.Status.REMOVED.name());
         return new ApprovalResponse(approval.getId(), thread.getId(), candidate.getId(),
                 approval.getRequestedBy().getId(), approval.getStatus().name());
     }
@@ -94,6 +102,7 @@ public class MembershipService {
         User newUser = userDao.getById(request.newUserId());
         requireCanAdd(threadId);
         threadDao.addMember(thread, newUser, ThreadMember.Status.ACCEPTED, false);
+        events.presenceChanged(threadId, newUser.getId(), ThreadMember.Status.ACCEPTED.name());
     }
 
     /** Admin removes a member. */
@@ -102,6 +111,7 @@ public class MembershipService {
         requireAcceptedMember(threadId, adminId);
         ThreadMember target = requireAcceptedMember(threadId, memberUserId);
         threadDao.updateStatus(target, ThreadMember.Status.REMOVED);
+        events.presenceChanged(threadId, memberUserId, ThreadMember.Status.REMOVED.name());
     }
 
     /** Member leaves permanently. */
@@ -109,6 +119,7 @@ public class MembershipService {
     public void leaveThread(Long threadId, Long userId) {
         ThreadMember member = requireAcceptedMember(threadId, userId);
         threadDao.updateStatus(member, ThreadMember.Status.LEFT);
+        events.presenceChanged(threadId, userId, ThreadMember.Status.LEFT.name());
     }
 
     private void requireCanAdd(Long threadId) {
