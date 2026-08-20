@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiPrimaryButtonBg
 import com.wi.app.ui.theme.WiPrimaryButtonText
 
-/** Ported from the ".../button onClick=goTo..." primary-CTA style used across every screen. */
+/** Primary CTA in the mockup's btn-primary style: green pill, navy text, soft glow. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -43,10 +44,11 @@ fun PrimaryButton(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(34.dp))
-            .background(WiPrimaryButtonBg.copy(alpha = if (enabled) 1f else 0.5f))
+            .shadow(elevation = 10.dp, shape = RoundedCornerShape(28.dp), clip = false, spotColor = WiPrimaryButtonBg.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(28.dp))
+            .background(WiPrimaryButtonBg.copy(alpha = if (enabled) 1f else 0.45f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 22.dp),
+            .padding(vertical = 17.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {

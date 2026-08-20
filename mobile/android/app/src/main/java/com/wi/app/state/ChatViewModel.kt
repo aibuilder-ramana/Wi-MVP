@@ -230,8 +230,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun loadRecommendations(vibeId: Long) {
         viewModelScope.launch {
             runCatching { api.recommendations(vibeId) }
-                .onSuccess { recs -> _state.update { it.copy(vibe = it.vibe?.copy(recommendations = recs)) } }
-                .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                .onSuccess { recs -> _state.update { it.copy(vibe = it.vibe?.copy(recommendations = recs, loaded = true)) } }
+                .onFailure { t ->
+                    _state.update { it.copy(error = ChatApiFactory.messageOf(t), vibe = it.vibe?.copy(loaded = true)) }
+                }
         }
     }
 

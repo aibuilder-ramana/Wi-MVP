@@ -44,11 +44,14 @@ import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.ApprovalDto
 import com.wi.app.data.remote.ThreadDto
 import com.wi.app.state.ChatUiState
+import com.wi.app.ui.theme.WiBlueAccentLight
+import com.wi.app.ui.theme.WiBorder
 import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiInkFaintest
 import com.wi.app.ui.theme.WiPrimaryButtonBg
+import com.wi.app.ui.theme.WiPrimaryButtonText
 import com.wi.app.ui.theme.WiPurpleAccentLight
 
 /** The real Chats tab: pending approval requests + the user's threads. */
@@ -150,15 +153,18 @@ fun ChatListTab(
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = picked.isNotEmpty(),
-                    onClick = {
-                        onStartChat(picked)
-                        picked = emptyList()
-                        query = ""
-                        directDialog = false
-                    },
-                ) { Text("Start", color = WiPrimaryButtonBg) }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (picked.isNotEmpty()) WiPrimaryButtonBg else WiPrimaryButtonBg.copy(alpha = 0.4f))
+                        .clickable(enabled = picked.isNotEmpty()) {
+                            onStartChat(picked)
+                            picked = emptyList()
+                            query = ""
+                            directDialog = false
+                        }
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) { Text("Start", color = WiPrimaryButtonText, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { directDialog = false }) { Text("Cancel", color = WiInkFaint) }
@@ -285,8 +291,8 @@ private fun StartChatRow(onDirect: () -> Unit, onVibe: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StartPill(icon = { Icon(Icons.Filled.PersonAdd, null, tint = WiPurpleAccentLight, modifier = Modifier.size(20.dp)) }, label = "Direct", onClick = onDirect)
-        StartPill(icon = { Icon(Icons.Filled.AutoAwesome, null, tint = Color(0xFF8A4FD6), modifier = Modifier.size(20.dp)) }, label = "Vibe", onClick = onVibe)
+        StartPill(icon = { Icon(Icons.Filled.PersonAdd, null, tint = WiBlueAccentLight, modifier = Modifier.size(20.dp)) }, label = "Direct", onClick = onDirect)
+        StartPill(icon = { Icon(Icons.Filled.AutoAwesome, null, tint = WiPurpleAccentLight, modifier = Modifier.size(20.dp)) }, label = "Vibe", onClick = onVibe)
     }
 }
 
@@ -296,6 +302,7 @@ private fun StartPill(icon: @Composable () -> Unit, label: String, onClick: () -
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color.White)
+            .border(1.dp, WiBorder, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

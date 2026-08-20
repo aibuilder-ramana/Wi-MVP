@@ -27,6 +27,7 @@ data class VibeFlow(
     val topic: String,
     val description: String,
     val recommendations: List<RecommendationDto> = emptyList(),
+    val loaded: Boolean = false,
     val finalizing: Boolean = false,
     val refined: Boolean = false,
     val adding: Boolean = false,
