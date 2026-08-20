@@ -45,4 +45,5 @@ data class ChatUiState(
     val vibe: VibeFlow? = null,
     val sending: Boolean = false,
     val error: String? = null,
+    val notice: String? = null,
 )

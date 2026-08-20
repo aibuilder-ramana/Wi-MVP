@@ -9,6 +9,7 @@ import com.wi.app.data.remote.ChatApi
 import com.wi.app.data.remote.ChatApiFactory
 import com.wi.app.data.remote.DirectRequest
 import com.wi.app.data.remote.GroupRequest
+import com.wi.app.data.remote.InviteRequest
 import com.wi.app.data.remote.RegisterRequest
 import com.wi.app.data.remote.SendMessageRequest
 import com.wi.app.data.remote.ThreadDto
@@ -75,7 +76,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Navigation ----
 
     fun backToChats() {
-        _state.update { it.copy(route = ChatRoute.None, detail = null) }
+        _state.update { it.copy(route = ChatRoute.None, detail = null, notice = null) }
         refreshForCurrentRoute()
     }
 
@@ -163,6 +164,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { api.addMember(me, threadId, com.wi.app.data.remote.AddMemberRequest(userId)) }
                 .onSuccess { refreshForCurrentRoute() }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+        }
+    }
+
+    /**
+     * Add a picked contact to a thread: already on Wi -> member immediately;
+     * not on Wi yet -> an invitation is sent and resolves when they sign up.
+     */
+    fun addContactToThread(threadId: Long, contact: Contact) {
+        val me = _state.value.myUserId ?: return
+        viewModelScope.launch {
+            runCatching { api.userByPhone(contact.phone) }
+                .onSuccess { user ->
+                    runCatching { api.addMember(me, threadId, com.wi.app.data.remote.AddMemberRequest(user.id)) }
+                        .onSuccess {
+                            _state.update { it.copy(notice = "Added ${user.displayName} to the thread") }
+                            refreshForCurrentRoute()
+                        }
+                        .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                }
+                .onFailure {
+                    runCatching { api.inviteToThread(me, threadId, InviteRequest(contact.phone)) }
+                        .onSuccess { _state.update { it.copy(notice = "Invite sent to ${contact.name} — they join when they sign up") } }
+                        .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                }
         }
     }
 

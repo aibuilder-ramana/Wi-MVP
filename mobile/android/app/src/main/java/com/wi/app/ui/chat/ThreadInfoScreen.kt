@@ -58,6 +58,8 @@ fun ThreadInfoScreen(
     onAddContact: (Contact) -> Unit,
     onRemoveMember: (Long) -> Unit,
     onLeave: () -> Unit,
+    error: String?,
+    notice: String?,
 ) {
     var query by remember { mutableStateOf("") }
     val me = detail?.members?.firstOrNull { it.userId == myUserId }
@@ -86,7 +88,17 @@ fun ThreadInfoScreen(
                 Text("$total members", color = WiInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))
                 Text("Accepted join to chat; pending members show once they approve.", color = WiInkFaint, fontSize = 12.sp)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
+                if (error != null || notice != null) {
+                    Text(
+                        notice ?: error.orEmpty(),
+                        color = if (notice != null) WiGreenAccent else Color(0xFFB3261E),
+                        fontSize = 13.sp,
+                        maxLines = 3,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(4.dp))
             }
             items(detail?.members.orEmpty()) { member ->
                 MemberRow(member = member, isSelf = member.userId == myUserId, iCanAdd = iCanAdd, onRemove = { onRemoveMember(member.userId) })
@@ -97,7 +109,7 @@ fun ThreadInfoScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("ADD MEMBERS", color = com.wi.app.ui.theme.WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text("Tap a contact to invite them into this group.", color = WiInkFaint, fontSize = 12.sp)
+                    Text("Tap a contact to add them. People not on Wi get an invitation they can accept when they sign up.", color = WiInkFaint, fontSize = 12.sp)
                     Spacer(Modifier.height(10.dp))
                     ContactPicker(
                         query = query,

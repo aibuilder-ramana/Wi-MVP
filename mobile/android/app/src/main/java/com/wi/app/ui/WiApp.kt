@@ -81,13 +81,11 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         detail = chatState.detail,
                         myUserId = chatState.myUserId,
                         onBack = chatViewModel::backToChats,
-                        onAddContact = { contact ->
-                            chatViewModel.resolvePhoneToUserId(contact.phone) { userId ->
-                                chatViewModel.addMemberByUserId(route.threadId, userId)
-                            }
-                        },
+                        onAddContact = { contact -> chatViewModel.addContactToThread(route.threadId, contact) },
                         onRemoveMember = { userId -> chatViewModel.removeMember(route.threadId, userId) },
                         onLeave = { chatViewModel.leaveThread(route.threadId) },
+                        error = chatState.error,
+                        notice = chatState.notice,
                     )
 
                     is ChatRoute.Vibe -> VibeFlowScreen(
