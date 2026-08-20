@@ -110,7 +110,7 @@ public class MembershipService {
     /** Admin adds a member anytime. */
     @Transactional
     public void addMember(Long threadId, Long adminId, AddMemberRequest request) {
-        requireAcceptedMember(threadId, adminId);
+        requireAdmin(threadId, adminId);
         ChatThread thread = threadDao.getById(threadId);
         User newUser = userDao.getById(request.newUserId());
         requireCanAdd(threadId);
@@ -118,11 +118,38 @@ public class MembershipService {
         events.presenceChanged(threadId, newUser.getId(), ThreadMember.Status.ACCEPTED.name());
     }
 
-    /** Admin removes a member. */
+    /**
+     * Invite someone who is not on Wi yet: they get an open invitation that
+     * is honoured when they sign up (see {@link #acceptInvitation}).
+     */
+    @Transactional
+    public InvitationResponse sendInvitation(Long threadId, Long actorId, InviteRequest request) {
+        requireAdmin(threadId, actorId);
+        ChatThread thread = threadDao.getById(threadId);
+        if (userDao.existsByPhone(request.inviteePhone())) {
+            throw new IllegalArgumentException(
+                    request.inviteePhone() + " is already on Wi — add them directly");
+        }
+        Invitation invitation = invitationDao.findOpenForThread(thread, request.inviteePhone())
+                .orElseGet(() -> invitationDao.send(thread, request.inviteePhone(),
+                        userDao.getById(actorId)));
+        return new InvitationResponse(invitation.getId(), thread.getId(), request.inviteePhone(),
+                actorId, invitation.getStatus().name());
+    }
+
+    /**
+     * Admin removes a member — accepted or still pending (withdrawing an
+     * invite). Re-removing someone who already left is an error.
+     */
     @Transactional
     public void removeMember(Long threadId, Long adminId, Long memberUserId) {
-        requireAcceptedMember(threadId, adminId);
-        ThreadMember target = requireAcceptedMember(threadId, memberUserId);
+        requireAdmin(threadId, adminId);
+        ThreadMember target = threadDao.getMembership(threadId, memberUserId)
+                .orElseThrow(() -> new IllegalArgumentException("Not a member of thread " + threadId));
+        if (target.getStatus() == ThreadMember.Status.REMOVED
+                || target.getStatus() == ThreadMember.Status.LEFT) {
+            throw new IllegalArgumentException("This member already left the thread");
+        }
         threadDao.updateStatus(target, ThreadMember.Status.REMOVED);
         events.presenceChanged(threadId, memberUserId, ThreadMember.Status.REMOVED.name());
     }
@@ -130,7 +157,10 @@ public class MembershipService {
     /** Member leaves permanently. */
     @Transactional
     public void leaveThread(Long threadId, Long userId) {
-        ThreadMember member = requireAcceptedMember(threadId, userId);
+        ThreadMember member = threadDao.getMembership(threadId, userId)
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Not an accepted member of thread " + threadId));
         threadDao.updateStatus(member, ThreadMember.Status.LEFT);
         events.presenceChanged(threadId, userId, ThreadMember.Status.LEFT.name());
     }
@@ -142,10 +172,11 @@ public class MembershipService {
         }
     }
 
-    private ThreadMember requireAcceptedMember(Long threadId, Long userId) {
-        return threadDao.getMembership(threadId, userId)
-                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+    /** Adding/removing members is an admin (creator) action. */
+    private void requireAdmin(Long threadId, Long userId) {
+        threadDao.getMembership(threadId, userId)
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED && m.isCanAddMembers())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "Not an accepted member of thread " + threadId));
+                        "Only admins can change members of thread " + threadId));
     }
 }

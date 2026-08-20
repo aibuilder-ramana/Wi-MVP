@@ -77,6 +77,10 @@ public class ThreadMember {
         return canAddMembers;
     }
 
+    public void setCanAddMembers(boolean canAddMembers) {
+        this.canAddMembers = canAddMembers;
+    }
+
     public Instant getJoinedAt() {
         return joinedAt;
     }

@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -113,6 +114,113 @@ class ChatReadApiIntegrationTest {
                 .andExpect(jsonPath("$.displayName").value("Alice"));
 
         mvc.perform(get("/api/users/by-phone/+910000000099"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminCanInviteUnknownPhoneByNumber() throws Exception {
+        long aliceId = register("+910000000061", "Alice");
+        long bobId = register("+910000000062", "Bob");
+        long threadId = createGroup(aliceId, "Trip crew", "\"+910000000062\"");
+
+        mvc.perform(post("/api/threads/" + threadId + "/invitations")
+                        .header("X-User-Id", aliceId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteePhone": "+910000000099"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inviteePhone").value("+910000000099"))
+                .andExpect(jsonPath("$.status").value("SENT"));
+
+        // Inviting someone already on Wi is rejected: use the members endpoint instead.
+        mvc.perform(post("/api/threads/" + threadId + "/invitations")
+                        .header("X-User-Id", aliceId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteePhone": "+910000000062"}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminCanRemovePendingAndAcceptedMembers() throws Exception {
+        long aliceId = register("+910000000071", "Alice");
+        long bobId = register("+910000000072", "Bob");
+        long carolId = register("+910000000073", "Carol");
+
+        // Vibe creates Bob as a PENDING_APPROVAL member.
+        long vibeId = createVibe(aliceId, "Book club");
+        addRecommendation(vibeId, aliceId, bobId);
+        long threadId = endVibe(vibeId, aliceId);
+        mvc.perform(get("/api/threads/" + threadId + "/members"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == %d)].status".formatted(bobId))
+                        .value("PENDING_APPROVAL"));
+
+        // Withdraw the pending invite (this used to 400 with "Not an accepted member").
+        mvc.perform(delete("/api/threads/" + threadId + "/members/" + bobId)
+                        .header("X-User-Id", aliceId))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/threads/" + threadId + "/members"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == %d)].status".formatted(bobId))
+                        .value("REMOVED"));
+
+        // Bob re-added, approves, and can then be removed as an accepted member.
+        mvc.perform(post("/api/threads/" + threadId + "/members")
+                        .header("X-User-Id", aliceId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newUserId": %d}
+                                """.formatted(carolId)))
+                .andExpect(status().isOk());
+        mvc.perform(delete("/api/threads/" + threadId + "/members/" + carolId)
+                        .header("X-User-Id", aliceId))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/threads/" + threadId + "/members"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == %d)].status".formatted(carolId))
+                        .value("REMOVED"));
+
+        // A removed member can be re-added by an admin.
+        mvc.perform(post("/api/threads/" + threadId + "/members")
+                        .header("X-User-Id", aliceId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newUserId": %d}
+                                """.formatted(bobId)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/threads/" + threadId + "/members"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == %d)].status".formatted(bobId))
+                        .value("ACCEPTED"));
+    }
+
+    @Test
+    void nonAdminCannotAddOrRemoveMembers() throws Exception {
+        long aliceId = register("+910000000081", "Alice");
+        long bobId = register("+910000000082", "Bob");
+        long carolId = register("+910000000083", "Carol");
+        long threadId = createDirectThread(aliceId, "+910000000082");
+
+        // Bob is a plain member; removing Alice or adding Carol must be rejected.
+        mvc.perform(delete("/api/threads/" + threadId + "/members/" + aliceId)
+                        .header("X-User-Id", bobId))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/threads/" + threadId + "/members")
+                        .header("X-User-Id", bobId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newUserId": %d}
+                                """.formatted(carolId)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/threads/" + threadId + "/invitations")
+                        .header("X-User-Id", bobId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"inviteePhone": "+910000000099"}
+                                """))
                 .andExpect(status().isBadRequest());
     }
 
