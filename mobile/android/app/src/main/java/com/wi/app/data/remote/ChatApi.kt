@@ -93,7 +93,7 @@ data class RecommendationDto(
 )
 
 data class RegisterRequest(val phone: String, val displayName: String)
-data class DirectRequest(val inviteePhone: String)
+data class DirectRequest(val inviteePhone: String, val title: String? = null)
 data class GroupRequest(val title: String, val memberPhones: List<String>)
 data class VibeRequest(val topic: String, val description: String)
 data class VibeDecisionRequest(val action: String, val personId: Long? = null)

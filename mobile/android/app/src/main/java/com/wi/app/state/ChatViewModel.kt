@@ -101,19 +101,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** One picked contact starts a direct chat; more than one becomes a group named by the user. */
     fun startChat(chatName: String, contacts: List<Contact>) {
         if (contacts.isEmpty()) return
+        val trimmedName = chatName.trim()
         if (contacts.size == 1) {
-            startDirect(contacts[0].phone)
+            startDirect(contacts[0].phone, trimmedName.ifEmpty { null })
         } else {
             val fallback = contacts.take(2).joinToString(", ") { it.name } +
                 if (contacts.size > 2) " +${contacts.size - 2}" else ""
-            createGroup(chatName.trim().ifEmpty { fallback }, contacts.map { it.phone })
+            createGroup(trimmedName.ifEmpty { fallback }, contacts.map { it.phone })
         }
     }
 
-    fun startDirect(inviteePhone: String) {
+    fun startDirect(inviteePhone: String, title: String? = null) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {
-            runCatching { api.startDirect(me, DirectRequest(inviteePhone)) }
+            runCatching { api.startDirect(me, DirectRequest(inviteePhone, title)) }
                 .onSuccess { openThread(it.id) }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
         }
