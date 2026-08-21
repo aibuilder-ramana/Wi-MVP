@@ -49,7 +49,7 @@ public class ThreadController {
 
     @PutMapping("/threads/{threadId}")
     public ThreadResponse updateTitle(@CurrentUser UserContext me, @PathVariable Long threadId,
-                                      @Body @Valid UpdateTitleRequest request) {
+                                      @RequestBody @Valid UpdateTitleRequest request) {
         return threadService.updateTitle(threadId, me.id(), request.title());
     }
 
