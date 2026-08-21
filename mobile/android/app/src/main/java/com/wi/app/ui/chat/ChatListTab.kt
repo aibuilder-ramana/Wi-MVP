@@ -56,6 +56,13 @@ fun ChatListTab(
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
     LazyColumn(modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
+        item {
+            StartChatRow(
+                onDirect = onOpenDirect,
+                onVibe = onOpenVibe,
+            )
+            Spacer(Modifier.height(18.dp))
+        }
         if (chatState.approvals.isNotEmpty()) {
             item {
                 Text("PENDING REQUESTS", color = WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
@@ -93,13 +100,6 @@ fun ChatListTab(
                 )
                 Spacer(Modifier.height(14.dp))
             }
-        }
-        item {
-            StartChatRow(
-                onDirect = onOpenDirect,
-                onVibe = onOpenVibe,
-            )
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
