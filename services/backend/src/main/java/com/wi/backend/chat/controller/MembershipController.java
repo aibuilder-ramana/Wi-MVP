@@ -43,6 +43,14 @@ public class MembershipController {
         membershipService.addMember(threadId, me.id(), request);
     }
 
+    /** Admin invites someone not on Wi yet; the invite resolves on signup. */
+    @PostMapping("/invitations")
+    public InvitationResponse sendInvitation(@CurrentUser UserContext me,
+                                             @PathVariable Long threadId,
+                                             @RequestBody @Valid InviteRequest request) {
+        return membershipService.sendInvitation(threadId, me.id(), request);
+    }
+
     /** Admin removes a member. */
     @DeleteMapping("/members/{memberUserId}")
     public void removeMember(@CurrentUser UserContext me, @PathVariable Long threadId,
