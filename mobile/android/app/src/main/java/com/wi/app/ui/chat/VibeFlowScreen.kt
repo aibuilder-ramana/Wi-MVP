@@ -114,8 +114,9 @@ fun VibeFlowScreen(
                 onQueryChange = { query = it },
                 picked = picked,
                 onToggleContact = { c ->
-                    picked = if (picked.any { it.phone == c.phone }) picked.filterNot { it.phone == c.phone }
-                    else picked + c
+                    // Keep it direct — single pick only
+                    picked = if (picked.any { it.phone == c.phone }) emptyList()
+                    else listOf(c)
                 },
                 onAddContacts = {
                     onAddContacts(picked)
@@ -320,7 +321,7 @@ private fun RefineStep(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (vibe.adding) "Adding…" else if (picked.isEmpty()) "Add from contacts" else "Add ${picked.size} to this vibe",
+                    if (vibe.adding) "Adding…" else if (picked.isEmpty()) "Add to vibe" else "Add ${picked.first().name}",
                     color = WiPrimaryButtonText,
                     fontWeight = FontWeight.Bold,
                 )
