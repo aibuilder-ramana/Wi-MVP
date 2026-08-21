@@ -84,7 +84,7 @@ fun ChatListTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White)
+                        .background(Color.Transparent)
                         .padding(22.dp),
                 ) {
                     Text("No chats yet. Start a direct chat with people from your contacts, or let a vibe find people for you.", color = WiInkFaint, fontSize = 14.sp, lineHeight = 20.sp)
@@ -157,7 +157,7 @@ private fun ThreadListCard(thread: ThreadDto, onClick: () -> Unit, onInfo: () ->
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
+            .background(Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
