@@ -280,18 +280,7 @@ private fun RefineStep(
                 Spacer(Modifier.height(10.dp))
             }
         } else if (vibe.recommendations.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(White)
-                        .padding(20.dp),
-                ) {
-                    Text("No one in your circle fits yet — add people from your contacts below.", color = WiInkFaint, fontSize = 14.sp, lineHeight = 20.sp)
-                }
-                Spacer(Modifier.height(12.dp))
-            }
+            // No placeholder — keep it direct, show contacts picker below
         } else {
             items(vibe.recommendations) { rec ->
                 RecommendationCard(rec, onRemove = { onRemove(rec.id) })
