@@ -15,15 +15,7 @@ public final class ChatDtos {
             String kind,
             String title,
             Long createdBy,
-            long acceptedMembers,
-            String lastMessageBody,
-            String lastMessageSenderName,
-            Instant lastMessageAt) {
-    }
-
-    public record MemberResponse(
-            Long id, Long userId, String displayName, String phone,
-            String status, boolean canAddMembers, Instant joinedAt) {
+            long acceptedMembers) {
     }
 
     public record MessageResponse(
@@ -36,15 +28,8 @@ public final class ChatDtos {
     }
 
     public record ApprovalResponse(
-            Long id, Long threadId, String threadTitle, Long candidateId,
-            Long requestedBy, String requesterName, String status) {
+            Long id, Long threadId, Long candidateId, Long requestedBy, String status) {
     }
 
-    public record PresenceEvent(
-            Long threadId, Long userId, String status) {
-    }
-
-    public record TypingEvent(
-            Long threadId, Long userId, boolean typing) {
-    }
+    // Vibe DTOs canonical in com.wi.backend.vibe.dto.VibeDtos
 }

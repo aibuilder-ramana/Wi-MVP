@@ -24,12 +24,7 @@ public final class RequestDtos {
 
     public record CreateGroupRequest(
             @NotBlank String title,
-            List<@NotBlank String> memberPhones,
-            boolean approveFirst) {
-
-        public CreateGroupRequest {
-            memberPhones = memberPhones == null ? List.of() : memberPhones;
-        }
+            @NotEmpty List<@NotBlank String> memberPhones) {
     }
 
     public record SendMessageRequest(
@@ -46,6 +41,5 @@ public final class RequestDtos {
     public record AddMemberRequest(@NotNull Long newUserId) {
     }
 
-    public record TypingRequest(boolean typing) {
-    }
+    // Vibe DTOs canonical in com.wi.backend.vibe.dto.VibeDtos
 }
