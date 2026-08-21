@@ -203,6 +203,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateTitle(threadId: Long, newTitle: String) {
+        val me = _state.value.myUserId ?: return
+        if (newTitle.isBlank()) return
+        viewModelScope.launch {
+            runCatching { api.updateTitle(me, threadId, com.wi.app.data.remote.UpdateTitleRequest(newTitle)) }
+                .onSuccess { refreshForCurrentRoute() }
+                .onFailure { t -> _state.update { it.copy(error = com.wi.app.data.remote.ChatApiFactory.messageOf(t)) } }
+        }
+    }
+
     fun leaveThread(threadId: Long) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {

@@ -49,7 +49,7 @@ import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiPrimaryButtonBg
 import com.wi.app.ui.theme.WiScreenBg
 
-/** Group info: roster with statuses, admin add/remove, leave. */
+/** Group info: roster with statuses, admin add/remove, leave. Title/description editable only by admin. */
 @Composable
 fun ThreadInfoScreen(
     detail: ThreadDetail?,
@@ -58,10 +58,12 @@ fun ThreadInfoScreen(
     onAddContact: (Contact) -> Unit,
     onRemoveMember: (Long) -> Unit,
     onLeave: () -> Unit,
+    onUpdateTitle: (String) -> Unit = {},
     error: String?,
     notice: String?,
 ) {
     var query by remember { mutableStateOf("") }
+    var editTitle by remember(detail?.thread?.title) { mutableStateOf(detail?.thread?.title.orEmpty()) }
     val me = detail?.members?.firstOrNull { it.userId == myUserId }
     val iCanAdd = me?.canAddMembers == true
 
@@ -84,6 +86,32 @@ fun ThreadInfoScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp, vertical = 18.dp),
         ) {
             item {
+                // Title — visible for all, editable only by admin
+                if (detail != null) {
+                    if (iCanAdd) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = editTitle,
+                            onValueChange = { editTitle = it },
+                            label = { Text("Group name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row {
+                            Spacer(Modifier.weight(1f))
+                            androidx.compose.material3.TextButton(
+                                onClick = { onUpdateTitle(editTitle.trim()) },
+                                enabled = editTitle.trim().isNotEmpty() && editTitle.trim() != detail.thread.title,
+                            ) { Text("Save") }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    } else {
+                        if (!detail.thread.title.isNullOrBlank()) {
+                            Text(detail.thread.title.orEmpty(), color = WiInk, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                }
                 val total = detail?.members?.size ?: 0
                 Text("$total members", color = WiInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))

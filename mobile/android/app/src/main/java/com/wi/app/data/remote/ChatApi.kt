@@ -11,6 +11,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 
 // DTOs mirror the Wi-MVP backend records (ChatDtos / UserDtos) 1:1.
@@ -98,6 +99,7 @@ data class VibeRequest(val topic: String, val description: String)
 data class VibeDecisionRequest(val action: String, val personId: Long? = null)
 data class InviteRequest(val inviteePhone: String)
 data class ApproveRequest(val approve: Boolean)
+data class UpdateTitleRequest(val title: String)
 data class AddMemberRequest(val newUserId: Long)
 data class SendMessageRequest(val body: String)
 
@@ -132,6 +134,9 @@ interface ChatApi {
 
     @GET("api/threads/{threadId}/members")
     suspend fun members(@Path("threadId") threadId: Long): List<MemberDto>
+
+    @PUT("api/threads/{threadId}")
+    suspend fun updateTitle(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Body request: UpdateTitleRequest): ThreadDto
 
     @POST("api/threads/{threadId}/members")
     suspend fun addMember(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Body request: AddMemberRequest): Unit
