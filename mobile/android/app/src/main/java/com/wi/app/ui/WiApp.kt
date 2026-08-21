@@ -85,6 +85,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onAddContact = { contact -> chatViewModel.addContactToThread(route.threadId, contact) },
                         onRemoveMember = { userId -> chatViewModel.removeMember(route.threadId, userId) },
                         onLeave = { chatViewModel.leaveThread(route.threadId) },
+                        onDelete = { chatViewModel.deleteThread(route.threadId) },
                         onUpdateTitle = { newTitle -> chatViewModel.updateTitle(route.threadId, newTitle) },
                         error = chatState.error,
                         notice = chatState.notice,

@@ -223,6 +223,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteThread(threadId: Long) {
+        val me = _state.value.myUserId ?: return
+        viewModelScope.launch {
+            runCatching { api.deleteThread(me, threadId) }
+                .onSuccess { backToChats() }
+                .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+        }
+    }
+
     // ---- Vibe flow ----
 
     fun createVibeFlow(description: String) {

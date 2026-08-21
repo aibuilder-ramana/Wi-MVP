@@ -49,7 +49,7 @@ import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiPrimaryButtonBg
 import com.wi.app.ui.theme.WiScreenBg
 
-/** Group info: roster with statuses, admin add/remove, leave. Title/description editable only by admin. */
+/** Group info: roster with statuses, admin can edit title/description and add/remove, delete group; non-admin can only withdraw (leave). */
 @Composable
 fun ThreadInfoScreen(
     detail: ThreadDetail?,
@@ -58,6 +58,7 @@ fun ThreadInfoScreen(
     onAddContact: (Contact) -> Unit,
     onRemoveMember: (Long) -> Unit,
     onLeave: () -> Unit,
+    onDelete: () -> Unit = {},
     onUpdateTitle: (String) -> Unit = {},
     error: String?,
     notice: String?,
@@ -153,17 +154,32 @@ fun ThreadInfoScreen(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 16.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(White)
-                .clickable(onClick = onLeave)
-                .padding(vertical = 18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Leave thread", color = Color(0xFFB3261E), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (iCanAdd) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFFB3261E))
+                    .clickable(onClick = onDelete)
+                    .padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Delete group", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(White)
+                    .clickable(onClick = onLeave)
+                    .padding(vertical = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Leave thread", color = Color(0xFFB3261E), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
         }
     }
 }

@@ -150,6 +150,9 @@ interface ChatApi {
     @POST("api/threads/{threadId}/leave")
     suspend fun leaveThread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): Unit
 
+    @DELETE("api/threads/{threadId}")
+    suspend fun deleteThread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): Unit
+
     @GET("api/approvals/pending")
     suspend fun pendingApprovals(@Header("X-User-Id") userId: Long?): List<ApprovalDto>
 
