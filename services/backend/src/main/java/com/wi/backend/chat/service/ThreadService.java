@@ -104,7 +104,8 @@ public class ThreadService {
         if (!actor.isCanAddMembers()) {
             throw new IllegalArgumentException("Only admins can delete the group");
         }
-        // For direct or vibe, admin is creator; for group, admin is canAddMembers
+        // Delete members first to avoid FK constraint, then thread (invitations/messages cascade via orphanRemoval or manual)
+        threadDao.deleteAllMembers(threadId);
         threadDao.delete(thread);
     }
 

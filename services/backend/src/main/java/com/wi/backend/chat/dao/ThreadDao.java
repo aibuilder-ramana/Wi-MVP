@@ -78,6 +78,11 @@ public class ThreadDao {
     }
 
     @Transactional
+    public void deleteAllMembers(Long threadId) {
+        memberRepository.deleteByThreadId(threadId);
+    }
+
+    @Transactional
     public void delete(ChatThread thread) {
         threadRepository.delete(thread);
     }
