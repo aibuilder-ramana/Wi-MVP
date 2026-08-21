@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -67,6 +68,13 @@ public class ThreadDao {
 
     public List<ThreadMember> getMembers(Long threadId) {
         return memberRepository.findByThreadId(threadId);
+    }
+
+    public java.util.List<ChatThread> getThreadsForUser(Long userId) {
+        java.util.List<ThreadMember> memberships = new ArrayList<>();
+        memberships.addAll(memberRepository.findByUserIdAndStatus(userId, ThreadMember.Status.ACCEPTED));
+        memberships.addAll(memberRepository.findByUserIdAndStatus(userId, ThreadMember.Status.PENDING_APPROVAL));
+        return memberships.stream().map(ThreadMember::getThread).distinct().toList();
     }
 
     public long countAccepted(Long threadId) {

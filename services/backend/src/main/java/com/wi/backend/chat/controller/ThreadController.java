@@ -15,6 +15,8 @@ import com.wi.backend.user.web.UserContext;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
+import com.wi.backend.chat.dto.ChatDtos.MemberResponse;
+import com.wi.backend.chat.dto.RequestDtos.UpdateTitleRequest;
 import java.util.List;
 
 @RestController
@@ -29,10 +31,26 @@ public class ThreadController {
         this.vibeService = vibeService;
     }
 
+    @GetMapping("/threads")
+    public java.util.List<ThreadResponse> myThreads(@CurrentUser UserContext me) {
+        return threadService.myThreads(me.id());
+    }
+
+    @GetMapping("/threads/{threadId}/members")
+    public java.util.List<MemberResponse> members(@PathVariable Long threadId) {
+        return threadService.members(threadId);
+    }
+
     @PostMapping("/threads/direct")
     public ThreadResponse startDirect(@CurrentUser UserContext me,
                                       @RequestBody @Valid CreateDirectThreadRequest request) {
         return threadService.startDirectConversation(me.id(), request);
+    }
+
+    @PutMapping("/threads/{threadId}")
+    public ThreadResponse updateTitle(@CurrentUser UserContext me, @PathVariable Long threadId,
+                                      @Body @Valid UpdateTitleRequest request) {
+        return threadService.updateTitle(threadId, me.id(), request.title());
     }
 
     @PostMapping("/threads/groups")

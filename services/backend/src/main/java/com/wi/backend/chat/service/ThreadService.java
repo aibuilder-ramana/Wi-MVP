@@ -3,6 +3,7 @@ package com.wi.backend.chat.service;
 import com.wi.backend.chat.dao.InvitationDao;
 import com.wi.backend.user.dao.UserDao;
 import com.wi.backend.chat.dao.ThreadDao;
+import com.wi.backend.chat.dto.ChatDtos.MemberResponse;
 import com.wi.backend.chat.dto.ChatDtos.ThreadResponse;
 import com.wi.backend.chat.dto.RequestDtos.CreateDirectThreadRequest;
 import com.wi.backend.chat.dto.RequestDtos.CreateGroupRequest;
@@ -78,6 +79,33 @@ public class ThreadService {
             throw new IllegalArgumentException(
                     "Group limit reached: maximum " + GROUP_MAX_MEMBERS + " members per group");
         }
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<com.wi.backend.chat.dto.ChatDtos.ThreadResponse> myThreads(Long userId) {
+        return threadDao.getThreadsForUser(userId).stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<com.wi.backend.chat.dto.ChatDtos.MemberResponse> members(Long threadId) {
+        return threadDao.getMembers(threadId).stream()
+                .map(m -> new com.wi.backend.chat.dto.ChatDtos.MemberResponse(m.getId(), m.getUser().getId(),
+                        m.getUser().getDisplayName(), m.getUser().getPhone(),
+                        m.getStatus().name(), m.isCanAddMembers(), m.getJoinedAt().toString()))
+                .toList();
+    }
+
+    @Transactional
+    public ThreadResponse updateTitle(Long threadId, Long actorId, String newTitle) {
+        ChatThread thread = threadDao.getById(threadId);
+        ThreadMember actor = threadDao.getMembership(threadId, actorId)
+                .orElseThrow(() -> new IllegalArgumentException("Not a member"));
+        if (!actor.isCanAddMembers()) {
+            throw new IllegalArgumentException("Only admins can edit title");
+        }
+        thread.setTitle(newTitle);
+        // JPA will flush on commit
+        return toResponse(thread);
     }
 
     private ThreadResponse toResponse(ChatThread thread) {

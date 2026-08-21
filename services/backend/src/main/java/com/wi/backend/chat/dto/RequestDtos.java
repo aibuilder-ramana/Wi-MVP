@@ -38,6 +38,9 @@ public final class RequestDtos {
     public record ApproveRequest(boolean approve) {
     }
 
+    public record UpdateTitleRequest(@NotBlank String title) {
+    }
+
     public record AddMemberRequest(@NotNull Long newUserId) {
     }
 

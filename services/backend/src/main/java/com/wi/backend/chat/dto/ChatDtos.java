@@ -27,6 +27,16 @@ public final class ChatDtos {
             Long id, Long threadId, String inviteePhone, Long invitedBy, String status) {
     }
 
+    public record MemberResponse(
+            Long id,
+            Long userId,
+            String displayName,
+            String phone,
+            String status,
+            boolean canAddMembers,
+            String joinedAt) {
+    }
+
     public record ApprovalResponse(
             Long id, Long threadId, Long candidateId, Long requestedBy, String status) {
     }
