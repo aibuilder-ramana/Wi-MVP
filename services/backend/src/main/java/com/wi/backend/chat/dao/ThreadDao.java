@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,14 +47,15 @@ public class ThreadDao {
                 thread.getId(), user.getId());
         if (existing.isPresent()) {
             ThreadMember member = existing.get();
-            if (member.getStatus() == ThreadMember.Status.REMOVED
-                    || member.getStatus() == ThreadMember.Status.LEFT) {
+            if (member.getStatus() == ThreadMember.Status.LEFT) {
                 throw new IllegalArgumentException(
-                        "This user can no longer join this thread");
+                        "This user left this thread and cannot rejoin");
             }
-            if (member.getStatus() == ThreadMember.Status.PENDING_APPROVAL
+            if ((member.getStatus() == ThreadMember.Status.REMOVED
+                    || member.getStatus() == ThreadMember.Status.PENDING_APPROVAL)
                     && status == ThreadMember.Status.ACCEPTED) {
                 member.setStatus(ThreadMember.Status.ACCEPTED);
+                member.setCanAddMembers(canAddMembers);
                 return memberRepository.save(member);
             }
             throw new IllegalArgumentException("User is already a member of this thread");
@@ -67,6 +69,13 @@ public class ThreadDao {
 
     public List<ThreadMember> getMembers(Long threadId) {
         return memberRepository.findByThreadId(threadId);
+    }
+
+    public List<ChatThread> getThreadsForUser(Long userId) {
+        List<ThreadMember> memberships = new ArrayList<>();
+        memberships.addAll(memberRepository.findByUserIdAndStatus(userId, ThreadMember.Status.ACCEPTED));
+        memberships.addAll(memberRepository.findByUserIdAndStatus(userId, ThreadMember.Status.PENDING_APPROVAL));
+        return memberships.stream().map(ThreadMember::getThread).distinct().toList();
     }
 
     public long countAccepted(Long threadId) {
