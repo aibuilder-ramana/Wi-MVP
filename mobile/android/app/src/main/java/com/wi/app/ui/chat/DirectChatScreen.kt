@@ -75,9 +75,6 @@ fun DirectChatScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp),
         ) {
-            Text("Name this chat and pick the people. One person keeps it a 1:1 chat; more than one creates a group.", color = WiInkFaint, fontSize = 14.sp, lineHeight = 20.sp)
-            Spacer(Modifier.height(18.dp))
-
             Text("CHAT NAME (OPTIONAL)", color = WiInkFaintest, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
             Spacer(Modifier.height(8.dp))
             Box(
@@ -117,19 +114,6 @@ fun DirectChatScreen(
                     else picked + c
                 },
                 listHeight = 300,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                when {
-                    picked.isEmpty() -> "Picking one person keeps it direct."
-                    picked.size == 1 -> "Starting a direct chat with ${picked[0].name}."
-                    else -> {
-                        val title = name.trim().ifEmpty { picked.take(2).joinToString(", ") { it.name } + if (picked.size > 2) " +${picked.size - 2}" else "" }
-                        "Group \"$title\" with ${picked.size} people."
-                    }
-                },
-                color = WiInkFaintest,
-                fontSize = 12.sp,
             )
             Spacer(Modifier.height(20.dp))
             PrimaryButton(
