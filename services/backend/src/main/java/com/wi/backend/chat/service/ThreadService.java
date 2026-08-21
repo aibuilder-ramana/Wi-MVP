@@ -97,6 +97,18 @@ public class ThreadService {
     }
 
     @Transactional
+    public void deleteThread(Long threadId, Long actorId) {
+        ChatThread thread = threadDao.getById(threadId);
+        ThreadMember actor = threadDao.getMembership(threadId, actorId)
+                .orElseThrow(() -> new IllegalArgumentException("Not a member"));
+        if (!actor.isCanAddMembers()) {
+            throw new IllegalArgumentException("Only admins can delete the group");
+        }
+        // For direct or vibe, admin is creator; for group, admin is canAddMembers
+        threadDao.delete(thread);
+    }
+
+    @Transactional
     public ThreadResponse updateTitle(Long threadId, Long actorId, String newTitle) {
         ChatThread thread = threadDao.getById(threadId);
         ThreadMember actor = threadDao.getMembership(threadId, actorId)

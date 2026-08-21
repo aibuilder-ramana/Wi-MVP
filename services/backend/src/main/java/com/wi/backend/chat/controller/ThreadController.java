@@ -47,6 +47,11 @@ public class ThreadController {
         return threadService.startDirectConversation(me.id(), request);
     }
 
+    @DeleteMapping("/threads/{threadId}")
+    public void deleteThread(@CurrentUser UserContext me, @PathVariable Long threadId) {
+        threadService.deleteThread(threadId, me.id());
+    }
+
     @PutMapping("/threads/{threadId}")
     public ThreadResponse updateTitle(@CurrentUser UserContext me, @PathVariable Long threadId,
                                       @RequestBody @Valid UpdateTitleRequest request) {

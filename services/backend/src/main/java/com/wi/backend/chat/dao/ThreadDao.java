@@ -77,6 +77,11 @@ public class ThreadDao {
         return memberships.stream().map(ThreadMember::getThread).distinct().toList();
     }
 
+    @Transactional
+    public void delete(ChatThread thread) {
+        threadRepository.delete(thread);
+    }
+
     public long countAccepted(Long threadId) {
         return memberRepository.countByThreadIdAndStatus(threadId, ThreadMember.Status.ACCEPTED);
     }
