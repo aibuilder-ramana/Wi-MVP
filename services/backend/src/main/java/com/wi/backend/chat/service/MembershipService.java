@@ -14,6 +14,7 @@ import com.wi.backend.chat.entity.ChatThread;
 import com.wi.backend.chat.entity.Invitation;
 import com.wi.backend.chat.entity.ThreadMember;
 import com.wi.backend.user.entity.User;
+import com.wi.backend.chat.websocket.ThreadEventsPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,13 +31,16 @@ public class MembershipService {
     private final ThreadDao threadDao;
     private final InvitationDao invitationDao;
     private final ApprovalDao approvalDao;
+    private final ThreadEventsPublisher events;
 
     public MembershipService(UserDao userDao, ThreadDao threadDao,
-                             InvitationDao invitationDao, ApprovalDao approvalDao) {
+                             InvitationDao invitationDao, ApprovalDao approvalDao,
+                             ThreadEventsPublisher events) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.invitationDao = invitationDao;
         this.approvalDao = approvalDao;
+        this.events = events;
     }
 
     /**
@@ -56,6 +60,8 @@ public class MembershipService {
             requireCanAdd(invitation.getThread().getId());
             invitationDao.accept(invitation);
             threadDao.addMember(invitation.getThread(), invitee, ThreadMember.Status.ACCEPTED, false);
+            events.presenceChanged(invitation.getThread().getId(), invitee.getId(),
+                    ThreadMember.Status.ACCEPTED.name());
         }
         Invitation first = open.get(0);
         return new InvitationResponse(first.getId(), first.getThread().getId(),
@@ -82,33 +88,81 @@ public class MembershipService {
             threadDao.getMembership(threadId, candidate.getId())
                     .ifPresent(m -> threadDao.updateStatus(m, ThreadMember.Status.REMOVED));
         }
-        return new ApprovalResponse(approval.getId(), thread.getId(), candidate.getId(),
-                approval.getRequestedBy().getId(), approval.getStatus().name());
+        events.presenceChanged(threadId, candidate.getId(),
+                request.approve() ? ThreadMember.Status.ACCEPTED.name() : ThreadMember.Status.REMOVED.name());
+        return new ApprovalResponse(approval.getId(), thread.getId(), thread.getTitle(),
+                candidate.getId(), approval.getRequestedBy().getId(),
+                approval.getRequestedBy().getDisplayName(), approval.getStatus().name());
+    }
+
+    /** Approval requests awaiting this user, with the thread title and requester name. */
+    @Transactional(readOnly = true)
+    public List<ApprovalResponse> pendingApprovals(Long candidateId) {
+        User candidate = userDao.getById(candidateId);
+        return approvalDao.listOpenForUser(candidate).stream()
+                .map(a -> new ApprovalResponse(a.getId(), a.getThread().getId(),
+                        a.getThread().getTitle(), a.getCandidate().getId(),
+                        a.getRequestedBy().getId(), a.getRequestedBy().getDisplayName(),
+                        a.getStatus().name()))
+                .toList();
     }
 
     /** Admin adds a member anytime. */
     @Transactional
     public void addMember(Long threadId, Long adminId, AddMemberRequest request) {
-        requireAcceptedMember(threadId, adminId);
+        requireAdmin(threadId, adminId);
         ChatThread thread = threadDao.getById(threadId);
         User newUser = userDao.getById(request.newUserId());
         requireCanAdd(threadId);
         threadDao.addMember(thread, newUser, ThreadMember.Status.ACCEPTED, false);
+        events.presenceChanged(threadId, newUser.getId(), ThreadMember.Status.ACCEPTED.name());
     }
 
-    /** Admin removes a member. */
+    /**
+     * Invite someone who is not on Wi yet: they get an open invitation that
+     * is honoured when they sign up (see {@link #acceptInvitation}).
+     */
+    @Transactional
+    public InvitationResponse sendInvitation(Long threadId, Long actorId, InviteRequest request) {
+        requireAdmin(threadId, actorId);
+        ChatThread thread = threadDao.getById(threadId);
+        if (userDao.existsByPhone(request.inviteePhone())) {
+            throw new IllegalArgumentException(
+                    request.inviteePhone() + " is already on Wi — add them directly");
+        }
+        Invitation invitation = invitationDao.findOpenForThread(thread, request.inviteePhone())
+                .orElseGet(() -> invitationDao.send(thread, request.inviteePhone(),
+                        userDao.getById(actorId)));
+        return new InvitationResponse(invitation.getId(), thread.getId(), request.inviteePhone(),
+                actorId, invitation.getStatus().name());
+    }
+
+    /**
+     * Admin removes a member — accepted or still pending (withdrawing an
+     * invite). Re-removing someone who already left is an error.
+     */
     @Transactional
     public void removeMember(Long threadId, Long adminId, Long memberUserId) {
-        requireAcceptedMember(threadId, adminId);
-        ThreadMember target = requireAcceptedMember(threadId, memberUserId);
+        requireAdmin(threadId, adminId);
+        ThreadMember target = threadDao.getMembership(threadId, memberUserId)
+                .orElseThrow(() -> new IllegalArgumentException("Not a member of thread " + threadId));
+        if (target.getStatus() == ThreadMember.Status.REMOVED
+                || target.getStatus() == ThreadMember.Status.LEFT) {
+            throw new IllegalArgumentException("This member already left the thread");
+        }
         threadDao.updateStatus(target, ThreadMember.Status.REMOVED);
+        events.presenceChanged(threadId, memberUserId, ThreadMember.Status.REMOVED.name());
     }
 
     /** Member leaves permanently. */
     @Transactional
     public void leaveThread(Long threadId, Long userId) {
-        ThreadMember member = requireAcceptedMember(threadId, userId);
+        ThreadMember member = threadDao.getMembership(threadId, userId)
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Not an accepted member of thread " + threadId));
         threadDao.updateStatus(member, ThreadMember.Status.LEFT);
+        events.presenceChanged(threadId, userId, ThreadMember.Status.LEFT.name());
     }
 
     private void requireCanAdd(Long threadId) {
@@ -118,10 +172,11 @@ public class MembershipService {
         }
     }
 
-    private ThreadMember requireAcceptedMember(Long threadId, Long userId) {
-        return threadDao.getMembership(threadId, userId)
-                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+    /** Adding/removing members is an admin (creator) action. */
+    private void requireAdmin(Long threadId, Long userId) {
+        threadDao.getMembership(threadId, userId)
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED && m.isCanAddMembers())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "Not an accepted member of thread " + threadId));
+                        "Only admins can change members of thread " + threadId));
     }
 }

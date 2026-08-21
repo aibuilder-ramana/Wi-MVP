@@ -5,6 +5,8 @@ import com.wi.backend.user.repository.UserRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Repository
 public class UserDao {
 
@@ -32,5 +34,9 @@ public class UserDao {
     public User getByPhone(String phone) {
         return repository.findByPhone(phone)
                 .orElseThrow(() -> new IllegalArgumentException("User not on Wi: " + phone));
+    }
+
+    public List<User> findAll() {
+        return repository.findAll();
     }
 }

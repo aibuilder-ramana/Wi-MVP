@@ -11,6 +11,8 @@ import com.wi.backend.user.entity.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 public class UserService {
 
@@ -26,6 +28,21 @@ public class UserService {
     public UserResponse register(RegisterUserRequest request) {
         User user = userDao.findByPhoneOrCreate(request.phone(), request.displayName());
         return toResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse getByPhone(String phone) {
+        return toResponse(userDao.getByPhone(phone));
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse getById(Long userId) {
+        return toResponse(userDao.getById(userId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> list() {
+        return userDao.findAll().stream().map(this::toResponse).toList();
     }
 
     @Transactional
