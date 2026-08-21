@@ -1,13 +1,13 @@
 package com.wi.backend.chat.controller;
 
-import com.wi.backend.chat.dto.ChatDtos.RecommendationResponse;
 import com.wi.backend.chat.dto.ChatDtos.ThreadResponse;
-import com.wi.backend.chat.dto.ChatDtos.VibeResponse;
 import com.wi.backend.chat.dto.RequestDtos.CreateDirectThreadRequest;
 import com.wi.backend.chat.dto.RequestDtos.CreateGroupRequest;
-import com.wi.backend.chat.dto.RequestDtos.CreateVibeRequest;
 import com.wi.backend.chat.dto.RequestDtos.InviteRequest;
-import com.wi.backend.chat.dto.RequestDtos.VibeDecisionRequest;
+import com.wi.backend.vibe.dto.VibeDtos.CreateVibeRequest;
+import com.wi.backend.vibe.dto.VibeDtos.RecommendationResponse;
+import com.wi.backend.vibe.dto.VibeDtos.VibeDecisionRequest;
+import com.wi.backend.vibe.dto.VibeDtos.VibeResponse;
 import com.wi.backend.chat.service.ThreadService;
 import com.wi.backend.chat.service.VibeService;
 import com.wi.backend.user.web.CurrentUser;

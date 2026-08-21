@@ -31,18 +31,8 @@ public final class ChatDtos {
             Long id, Long threadId, Long candidateId, Long requestedBy, String status) {
     }
 
-    public record VibeResponse(
-            Long id,
-            String topic,
-            String description,
-            Long createdBy,
-            String status,
-            Long threadId) {
-    }
-
-    public record RecommendationResponse(
-            Long id, Long vibePostId, Long suggestedUserId, double score, String state) {
-    }
+    // Vibe DTOs moved to canonical com.wi.backend.vibe.dto.VibeDtos
+    // to avoid duplication — import vibe.VibeResponse / RecommendationResponse there.
 
     public record PresenceEvent(
             Long threadId, Long userId, String status) {

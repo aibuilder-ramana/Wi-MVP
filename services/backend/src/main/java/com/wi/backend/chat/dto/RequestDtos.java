@@ -41,14 +41,9 @@ public final class RequestDtos {
     public record AddMemberRequest(@NotNull Long newUserId) {
     }
 
-    public record CreateVibeRequest(
-            @NotBlank String topic,
-            String description) {
-    }
-
-    public record VibeDecisionRequest(@NotBlank String action, Long personId) {
-    }
-
     public record TypingRequest(boolean typing) {
     }
+
+    // Vibe DTOs moved to canonical com.wi.backend.vibe.dto.VibeDtos
+    // to avoid duplication — import vibe.CreateVibeRequest / VibeDecisionRequest there.
 }
