@@ -43,7 +43,8 @@ public class ThreadService {
     @Transactional
     public ThreadResponse startDirectConversation(Long creatorId, CreateDirectThreadRequest request) {
         User creator = userDao.getById(creatorId);
-        ChatThread thread = threadDao.create(ChatThread.Kind.DIRECT, null, creator);
+        String title = request.title() != null && !request.title().trim().isEmpty() ? request.title().trim() : null;
+        ChatThread thread = threadDao.create(ChatThread.Kind.DIRECT, title, creator);
         threadDao.addMember(thread, creator, ThreadMember.Status.ACCEPTED, true);
 
         if (userDao.existsByPhone(request.inviteePhone())) {

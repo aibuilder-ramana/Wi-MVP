@@ -19,7 +19,8 @@ public final class RequestDtos {
     }
 
     public record CreateDirectThreadRequest(
-            @NotBlank String inviteePhone) {
+            @NotBlank String inviteePhone,
+            String title) {
     }
 
     public record CreateGroupRequest(
