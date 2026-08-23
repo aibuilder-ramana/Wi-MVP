@@ -1,6 +1,12 @@
 package com.wi.app.state
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.telephony.SmsManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wi.app.data.WiDatabase
@@ -115,8 +121,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {
             runCatching { api.startDirect(me, DirectRequest(inviteePhone, title)) }
-                .onSuccess { openThread(it.id) }
+                .onSuccess {
+                    // If invitee not on Wi, backend created invitation (acceptedMembers==1). Fire device SMS invite.
+                    if (it.acceptedMembers <= 1) sendSmsInvite(inviteePhone, title ?: "a direct chat", it.id)
+                    openThread(it.id)
+                }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+        }
+    }
+
+    private fun sendSmsInvite(phone: String, threadTitle: String, threadId: Long) {
+        val ctx = getApplication<Application>()
+        val body = "${_state.value.myName} invited you to '$threadTitle' on Wi. Join: https://wi-backend-z5d0.onrender.com/invite/$threadId — Install Wi and sign up with this number to accept."
+        try {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+                SmsManager.getDefault().sendTextMessage(phone, null, body, null, null)
+                _state.update { it.copy(notice = "Invite SMS sent to $phone") }
+            } else {
+                // Fallback to SMS composer intent (no permission needed)
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
+                    putExtra("sms_body", body)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(intent)
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(notice = "Invite created for $phone — SMS not sent (${e.message})") }
         }
     }
 
@@ -188,7 +218,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure {
                     runCatching { api.inviteToThread(me, threadId, InviteRequest(contact.phone)) }
-                        .onSuccess { _state.update { it.copy(notice = "Invite sent to ${contact.name} — they join when they sign up") } }
+                        .onSuccess {
+                            _state.update { it.copy(notice = "Invite sent to ${contact.name} — they join when they sign up") }
+                            sendSmsInvite(contact.phone, "group chat", threadId)
+                        }
                         .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
                 }
         }
