@@ -71,33 +71,31 @@ fun ContactPicker(
             )
         }
         Spacer(Modifier.height(10.dp))
-        if (query.isNotBlank()) {
-            val results = MockContacts.search(query)
-            if (results.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(White)
-                        .padding(18.dp),
-                ) {
-                    Text("No contacts match \"$query\".", color = WiInkFaint, fontSize = 13.sp)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = listHeight.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(White),
-                ) {
-                    items(results, key = { it.phone }) { c ->
-                        ContactRow(
-                            contact = c,
-                            selected = isSelected(c),
-                            onClick = { onToggle(c) },
-                        )
-                    }
+        val results = MockContacts.search(query)
+        if (results.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(White)
+                    .padding(18.dp),
+            ) {
+                Text("No contacts match \"$query\".", color = WiInkFaint, fontSize = 13.sp)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = listHeight.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(White),
+            ) {
+                items(results, key = { it.phone }) { c ->
+                    ContactRow(
+                        contact = c,
+                        selected = isSelected(c),
+                        onClick = { onToggle(c) },
+                    )
                 }
             }
         }
