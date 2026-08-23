@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -24,16 +25,22 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wi.app.R
@@ -101,33 +108,39 @@ fun OtpScreen(
         }
 
         Spacer(Modifier.height(28.dp))
-        // 6 boxes visual + hidden text field for real input
-        OutlinedTextField(
-            value = otpCode,
-            onValueChange = { onCodeChange(it.filter { c -> c.isDigit() }.take(6)) },
-            placeholder = { Text("123456", color = WiInkFaintest) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-        )
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            repeat(6) { index ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .aspectRatio(1f / 1.15f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (index < otpCode.length) otpCode[index].toString() else if (index < filled) "•" else "",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 26.sp,
-                        color = WiInk,
-                    )
+        val focusRequester = remember { FocusRequester() }
+        // Single visible input: 6 boxes only. Hidden BasicTextField captures input.
+        Box(modifier = Modifier.fillMaxWidth().clickable { focusRequester.requestFocus() }) {
+            BasicTextField(
+                value = otpCode,
+                onValueChange = { onCodeChange(it.filter { c -> c.isDigit() }.take(6)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
+                cursorBrush = SolidColor(Color.Transparent),
+                modifier = Modifier
+                    .alpha(0.01f)
+                    .size(1.dp)
+                    .focusRequester(focusRequester),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(6) { index ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f / 1.15f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White)
+                            .clickable { focusRequester.requestFocus() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (index < otpCode.length) otpCode[index].toString() else "",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 26.sp,
+                            color = WiInk,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }
