@@ -22,17 +22,25 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import android.Manifest
+import android.content.pm.PackageManager
+import android.provider.ContactsContract
+import android.app.Activity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.White
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.wi.app.data.local.Contact
-import com.wi.app.data.local.MockContacts
 import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
@@ -71,8 +79,32 @@ fun ContactPicker(
             )
         }
         Spacer(Modifier.height(10.dp))
-        val results = MockContacts.search(query)
-        if (results.isEmpty()) {
+        val context = LocalContext.current
+        val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val activity = context as? Activity
+        LaunchedEffect(hasPermission) {
+            if (!hasPermission && activity != null) {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.READ_CONTACTS), 1001)
+            }
+        }
+        val deviceContacts = remember(context, hasPermission) {
+            if (!hasPermission) emptyList()
+            else loadDeviceContacts(context)
+        }
+        // If no real contacts (or no permission), fallback to empty (mocks removed)
+        val allContacts = deviceContacts
+        val results = remember(query, allContacts) {
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) allContacts
+            else {
+                val qDigits = q.filter { it.isDigit() }
+                allContacts.filter { c ->
+                    c.name.lowercase().contains(q) ||
+                        (qDigits.isNotEmpty() && c.phone.filter { it.isDigit() }.contains(qDigits))
+                }
+            }
+        }
+        if (!hasPermission) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -80,7 +112,17 @@ fun ContactPicker(
                     .background(White)
                     .padding(18.dp),
             ) {
-                Text("No contacts match \"$query\".", color = WiInkFaint, fontSize = 13.sp)
+                Text("Allow contacts permission to see people from your phone.", color = WiInkFaint, fontSize = 13.sp)
+            }
+        } else if (results.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(White)
+                    .padding(18.dp),
+            ) {
+                Text(if (query.isBlank()) "No contacts on this device." else "No contacts match \"$query\".", color = WiInkFaint, fontSize = 13.sp)
             }
         } else {
             LazyColumn(
@@ -128,6 +170,30 @@ private fun ContactRow(contact: Contact, selected: Boolean, onClick: () -> Unit)
             ) { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(15.dp)) }
         }
     }
+}
+
+private fun loadDeviceContacts(context: android.content.Context): List<Contact> {
+    val list = mutableListOf<Contact>()
+    val resolver = context.contentResolver
+    val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+    val projection = arrayOf(
+        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        ContactsContract.CommonDataKinds.Phone.NUMBER,
+    )
+    val sort = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+    resolver.query(uri, projection, null, null, sort)?.use { c ->
+        val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val phoneIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        while (c.moveToNext()) {
+            val name = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
+            val phone = if (phoneIdx >= 0) c.getString(phoneIdx) ?: "" else ""
+            if (name.isNotBlank() && phone.isNotBlank()) {
+                list.add(Contact(name.trim(), phone.trim()))
+            }
+        }
+    }
+    // De-dupe by phone digits, keep first name
+    return list.distinctBy { it.phone.filter { ch -> ch.isDigit() } }.sortedBy { it.name.lowercase() }
 }
 
 /** "+91 91000 00032" style display without changing the stored value. */
