@@ -56,12 +56,15 @@ fun PhoneScreen(
     onNext: () -> Unit,
     simNumbers: List<String> = emptyList(),
     onSimSelect: (String) -> Unit = {},
+    onPermissionResult: () -> Unit = {},
 ) {
     val digits = phone.count { it.isDigit() }
     val context = LocalContext.current
     val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) onPermissionResult()
+    }
     LaunchedEffect(Unit) {
         if (!hasPhonePerm) {
             launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
