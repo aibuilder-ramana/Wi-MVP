@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wi.app.data.ChatMessageCacheEntity
+import com.wi.app.data.ChatThreadCacheEntity
 import com.wi.app.data.WiDatabase
 import com.wi.app.data.local.Contact
 import com.wi.app.data.remote.ChatApi
@@ -12,6 +14,7 @@ import com.wi.app.data.remote.ChatApiFactory
 import com.wi.app.data.remote.DirectRequest
 import com.wi.app.data.remote.GroupRequest
 import com.wi.app.data.remote.InviteRequest
+import com.wi.app.data.remote.MessageDto
 import com.wi.app.data.remote.RegisterRequest
 import com.wi.app.data.remote.SendMessageRequest
 import com.wi.app.data.remote.ThreadDto
@@ -48,6 +51,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             db.userProfileDao().observe()
                 .filter { it != null && !it.phoneNumber.isNullOrBlank() }
                 .first()?.let { bootstrap(it.phoneNumber.orEmpty(), it.firstName) }
+        }
+        // Observe local thread cache for instant UI (number is unique id, name from local)
+        viewModelScope.launch {
+            db.chatThreadCacheDao().observeAll().collect { cached ->
+                val dtos = cached.map { e ->
+                    ThreadDto(id = e.id, kind = e.kind, title = e.title ?: e.inviteeName, createdBy = e.createdBy, acceptedMembers = e.acceptedMembers)
+                }
+                // Merge with any optimistic threads not yet in cache (negative ids)
+                _state.update { s ->
+                    val remoteIds = dtos.map { it.id }.toSet()
+                    val keepOptimistic = s.threads.filter { it.id < 0 && it.id !in remoteIds }
+                    s.copy(threads = (dtos + keepOptimistic).distinctBy { it.id })
+                }
+            }
         }
     }
 
@@ -115,14 +132,35 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startDirect(inviteePhone: String, title: String? = null) {
         val me = _state.value.myUserId ?: return
+        // Optimistic local: show thread instantly with phone as unique id + name from contacts
+        val inviteeName = _state.value.threads.firstOrNull { it.id == me }?.title // fallback, will resolve via contacts
+        val optimisticId = -System.currentTimeMillis()
+        val optimistic = ThreadDto(id = optimisticId, kind = "DIRECT", title = title ?: inviteeName, createdBy = me, acceptedMembers = 1)
         viewModelScope.launch {
+            // Save to local cache for instant UI + persistence
+            runCatching {
+                db.chatThreadCacheDao().upsert(
+                    ChatThreadCacheEntity(id = optimisticId, kind = "DIRECT", title = title, createdBy = me, acceptedMembers = 1, inviteeName = title, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
+                )
+            }
+            _state.update { it.copy(threads = listOf(optimistic) + it.threads) }
+            openThread(optimisticId)
             runCatching { api.startDirect(me, DirectRequest(inviteePhone, title)) }
-                .onSuccess {
-                    // If invitee not on Wi, backend created invitation (acceptedMembers==1). Fire device SMS invite.
-                    if (it.acceptedMembers <= 1) sendSmsInvite(inviteePhone, title ?: "a direct chat", it.id)
-                    openThread(it.id)
+                .onSuccess { real ->
+                    // Replace optimistic with real from backend, keep local name
+                    db.chatThreadCacheDao().deleteById(optimisticId)
+                    db.chatThreadCacheDao().upsert(
+                        ChatThreadCacheEntity(id = real.id, kind = real.kind, title = real.title ?: title, createdBy = real.createdBy, acceptedMembers = real.acceptedMembers, inviteeName = title, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
+                    )
+                    _state.update { s ->
+                        s.copy(threads = s.threads.map { if (it.id == optimisticId) real.copy(title = real.title ?: title) else it }, route = ChatRoute.Thread(real.id))
+                    }
+                    if (real.acceptedMembers <= 1) sendSmsInvite(inviteePhone, title ?: "a direct chat", real.id)
                 }
-                .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                .onFailure { t ->
+                    // Keep optimistic but mark error; will retry on poll
+                    _state.update { it.copy(error = ChatApiFactory.messageOf(t)) }
+                }
         }
     }
 
@@ -144,9 +182,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createGroup(title: String, memberPhones: List<String>) {
         val me = _state.value.myUserId ?: return
+        val optimisticId = -System.currentTimeMillis()
+        val optimistic = ThreadDto(id = optimisticId, kind = "GROUP", title = title, createdBy = me, acceptedMembers = 1)
         viewModelScope.launch {
+            db.chatThreadCacheDao().upsert(
+                ChatThreadCacheEntity(id = optimisticId, kind = "GROUP", title = title, createdBy = me, acceptedMembers = 1, updatedAt = System.currentTimeMillis())
+            )
+            _state.update { it.copy(threads = listOf(optimistic) + it.threads) }
+            openThread(optimisticId)
             runCatching { api.createGroup(me, GroupRequest(title, memberPhones)) }
-                .onSuccess { openThread(it.id) }
+                .onSuccess { real ->
+                    db.chatThreadCacheDao().deleteById(optimisticId)
+                    db.chatThreadCacheDao().upsert(
+                        ChatThreadCacheEntity(id = real.id, kind = real.kind, title = real.title, createdBy = real.createdBy, acceptedMembers = real.acceptedMembers, updatedAt = System.currentTimeMillis())
+                    )
+                    _state.update { s -> s.copy(threads = s.threads.map { if (it.id == optimisticId) real else it }, route = ChatRoute.Thread(real.id)) }
+                }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
         }
     }
@@ -155,10 +206,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val me = _state.value.myUserId ?: return
         val threadId = (_state.value.route as? ChatRoute.Thread)?.threadId ?: return
         if (text.isBlank() || _state.value.sending) return
-        _state.update { it.copy(sending = true) }
+        // Optimistic local message — number is unique id, show instantly via local cache
+        val optimisticMsg = MessageDto(id = -System.currentTimeMillis(), threadId = threadId, senderId = me, body = text, sentAt = java.time.Instant.now().toString(), media = emptyList())
         viewModelScope.launch {
+            db.chatMessageCacheDao().insert(ChatMessageCacheEntity(threadId = threadId, senderId = me, body = text, sentAt = System.currentTimeMillis(), pending = true))
+            _state.update { s ->
+                val d = s.detail
+                if (d != null && d.thread.id == threadId) {
+                    s.copy(detail = d.copy(messages = d.messages + optimisticMsg), sending = true)
+                } else s.copy(sending = true)
+            }
             runCatching { api.sendMessage(me, threadId, SendMessageRequest(text)) }
-                .onSuccess { refreshForCurrentRoute() }
+                .onSuccess { real ->
+                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(threadId = threadId, senderId = me, body = real.body, sentAt = System.currentTimeMillis(), pending = false))
+                    _state.update { s ->
+                        val d = s.detail
+                        if (d != null && d.thread.id == threadId) {
+                            s.copy(detail = d.copy(messages = d.messages.filter { it.id != optimisticMsg.id } + real))
+                        } else s
+                    }
+                    refreshForCurrentRoute()
+                }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
             _state.update { it.copy(sending = false) }
         }
@@ -359,6 +427,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val me = s.myUserId ?: return@launch
             val threads = runCatching { api.myThreads(me) }.getOrNull()
+            // Persist to local cache for next cold start / lag-free
+            threads?.let { list ->
+                val entities = list.map { t ->
+                    ChatThreadCacheEntity(id = t.id, kind = t.kind, title = t.title, createdBy = t.createdBy, acceptedMembers = t.acceptedMembers, updatedAt = System.currentTimeMillis())
+                }
+                runCatching { db.chatThreadCacheDao().upsertAll(entities) }
+            }
             val approvals = runCatching { api.pendingApprovals(me) }.getOrNull()
             val detail = when (val route = s.route) {
                 is ChatRoute.Thread -> fetchDetail(route.threadId)
@@ -369,6 +444,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (detail is DetailResult.Error) {
                 _state.update { it.copy(error = detail.message) }
                 return@launch
+            }
+            // Also cache messages locally for instant detail
+            refreshedDetail?.let { d ->
+                val msgs = d.messages.map { m -> ChatMessageCacheEntity(threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = System.currentTimeMillis(), pending = false) }
+                if (msgs.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgs) }
             }
             _state.update {
                 it.copy(
