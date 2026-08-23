@@ -28,11 +28,13 @@ public class ThreadService {
     private final UserDao userDao;
     private final ThreadDao threadDao;
     private final InvitationDao invitationDao;
+    private final SmsInviteService smsInviteService;
 
-    public ThreadService(UserDao userDao, ThreadDao threadDao, InvitationDao invitationDao) {
+    public ThreadService(UserDao userDao, ThreadDao threadDao, InvitationDao invitationDao, SmsInviteService smsInviteService) {
         this.userDao = userDao;
         this.threadDao = threadDao;
         this.invitationDao = invitationDao;
+        this.smsInviteService = smsInviteService;
     }
 
     /**
@@ -51,7 +53,8 @@ public class ThreadService {
             User invitee = userDao.getByPhone(request.inviteePhone());
             threadDao.addMember(thread, invitee, ThreadMember.Status.ACCEPTED, false);
         } else {
-            invitationDao.send(thread, request.inviteePhone(), creator);
+            Invitation inv = invitationDao.send(thread, request.inviteePhone(), creator);
+            smsInviteService.sendDirectInvite(thread, inv, creator);
         }
         return toResponse(thread);
     }
@@ -69,7 +72,8 @@ public class ThreadService {
                 threadDao.addMember(thread, userDao.getByPhone(inviteePhone),
                         ThreadMember.Status.ACCEPTED, false);
             } else {
-                invitationDao.send(thread, inviteePhone, creator);
+                Invitation inv = invitationDao.send(thread, inviteePhone, creator);
+                smsInviteService.sendDirectInvite(thread, inv, creator);
             }
         }
         return toResponse(thread);
