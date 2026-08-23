@@ -145,13 +145,12 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         smsJob?.cancel()
         smsJob = viewModelScope.launch {
             runCatching { api.sendOtp(SendOtpRequest(rawPhone)) }
-                .onSuccess {
-                    _state.update { s -> s.copy(otpSending = false, smsIn = true) }
-                    // Keep simulated filled animation for UI polish, but real code must be entered
-                    repeat(0) { }
+                .onSuccess { res ->
+                    // For testing without Twilio, backend returns code in message like "code: 123456"
+                    val hint = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 }
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = hint?.let { "Test code: $it (from SMS log)" }) }
                 }
                 .onFailure { t ->
-                    // Fallback to simulated for offline dev (no backend), else show error
                     _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t), smsIn = true) }
                 }
         }
@@ -167,7 +166,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         smsJob?.cancel()
         smsJob = viewModelScope.launch {
             runCatching { api.sendOtp(SendOtpRequest(phone)) }
-                .onSuccess { _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = null) } }
+                .onSuccess { res ->
+                    val hint = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 }
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = hint?.let { "Test code: $it" }) }
+                }
                 .onFailure { t -> _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) } }
         }
     }
