@@ -46,6 +46,7 @@ data class WiUiState(
     val otpError: String? = null,
     val verifiedUserId: Long? = null,
     val verifiedPhone: String? = null,
+    val simNumbers: List<String> = emptyList(),
 
     // Meet
     val name: String = "",

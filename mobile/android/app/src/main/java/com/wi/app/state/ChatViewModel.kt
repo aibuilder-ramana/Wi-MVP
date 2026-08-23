@@ -1,12 +1,8 @@
 package com.wi.app.state
 
-import android.Manifest
 import android.app.Application
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.telephony.SmsManager
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wi.app.data.WiDatabase
@@ -134,19 +130,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val body = "${_state.value.myName} invited you to '$threadTitle' on Wi. Join: https://wi-backend-z5d0.onrender.com/invite/$threadId — Install Wi and sign up with this number to accept."
         try {
-            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
-                SmsManager.getDefault().sendTextMessage(phone, null, body, null, null)
-                _state.update { it.copy(notice = "Invite SMS sent to $phone") }
-            } else {
-                // Fallback to SMS composer intent (no permission needed)
-                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
-                    putExtra("sms_body", body)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                ctx.startActivity(intent)
+            // No SEND_SMS permission needed — use system SMS composer (avoids sensitive permission warning)
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
+                putExtra("sms_body", body)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            ctx.startActivity(intent)
+            _state.update { it.copy(notice = "Invite SMS composer opened for $phone") }
         } catch (e: Exception) {
-            _state.update { it.copy(notice = "Invite created for $phone — SMS not sent (${e.message})") }
+            _state.update { it.copy(notice = "Invite created for $phone — open SMS to send (${e.message})") }
         }
     }
 

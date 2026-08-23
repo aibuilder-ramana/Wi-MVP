@@ -57,6 +57,8 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                 phone = state.phone,
                 onPhoneChange = viewModel::setPhone,
                 onNext = viewModel::goToOtp,
+                simNumbers = state.simNumbers,
+                onSimSelect = viewModel::selectSimNumber,
             )
             Screen.OTP -> OtpScreen(
                 phone = state.phone,

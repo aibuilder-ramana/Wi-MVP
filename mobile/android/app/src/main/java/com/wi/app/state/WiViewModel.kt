@@ -1,6 +1,12 @@
 package com.wi.app.state
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wi.app.ai.PythonBridge
@@ -78,6 +84,49 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
     fun goToPhone() {
         splashTimerJob?.cancel()
         _state.update { it.copy(screen = Screen.PHONE) }
+        loadSimNumbers()
+    }
+
+    fun loadSimNumbers() {
+        val ctx = getApplication<Application>()
+        val hasPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            _state.update { it.copy(simNumbers = emptyList()) }
+            return
+        }
+        val numbers = mutableListOf<String>()
+        try {
+            val sm = ctx.getSystemService(SubscriptionManager::class.java)
+            if (sm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                @Suppress("MissingPermission")
+                val infos = sm.activeSubscriptionInfoList
+                infos?.forEach { info ->
+                    val num = info.number
+                    if (!num.isNullOrBlank()) numbers.add(num)
+                }
+            }
+        } catch (_: Exception) {}
+        if (numbers.isEmpty()) {
+            try {
+                val tm = ctx.getSystemService(TelephonyManager::class.java)
+                @Suppress("MissingPermission")
+                val line = tm?.line1Number
+                if (!line.isNullOrBlank()) numbers.add(line)
+            } catch (_: Exception) {}
+        }
+        val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        _state.update { it.copy(simNumbers = distinct) }
+        // Auto-fill phone if empty and we have a SIM number
+        if (_state.value.phone.isBlank() && distinct.isNotEmpty()) {
+            val digits = distinct.first().filter { it.isDigit() }.takeLast(10)
+            if (digits.length >= 10) _state.update { it.copy(phone = digits.takeLast(10)) }
+        }
+    }
+
+    fun selectSimNumber(number: String) {
+        val digits = number.filter { it.isDigit() }.takeLast(10)
+        _state.update { it.copy(phone = digits) }
     }
 
     // ---- Phone / OTP — real OTP via POST /api/auth/send-otp + verify ----

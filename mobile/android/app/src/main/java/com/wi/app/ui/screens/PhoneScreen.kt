@@ -1,7 +1,12 @@
 package com.wi.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,21 +18,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.wi.app.R
 import com.wi.app.ui.components.PrimaryButton
 import com.wi.app.ui.theme.WiGreenAccent
@@ -44,8 +54,19 @@ fun PhoneScreen(
     phone: String,
     onPhoneChange: (String) -> Unit,
     onNext: () -> Unit,
+    simNumbers: List<String> = emptyList(),
+    onSimSelect: (String) -> Unit = {},
 ) {
     val digits = phone.count { it.isDigit() }
+    val context = LocalContext.current
+    val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    LaunchedEffect(Unit) {
+        if (!hasPhonePerm) {
+            launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -67,10 +88,33 @@ fun PhoneScreen(
         )
 
         Spacer(Modifier.height(34.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(8.dp).background(WiGreenDot, RoundedCornerShape(50)))
-            Spacer(Modifier.width(8.dp))
-            Text("Auto-detected from SIM card · SIM 1", color = WiGreenAccent, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        if (simNumbers.isNotEmpty()) {
+            Text("Tap a SIM number to use it:", color = WiInkFaint, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(simNumbers) { sim ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (phone.filter { it.isDigit() }.takeLast(10) == sim.filter { it.isDigit() }.takeLast(10)) WiGreenAccent else Color.White)
+                            .clickable { onSimSelect(sim) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(sim, color = if (phone.filter { it.isDigit() }.takeLast(10) == sim.filter { it.isDigit() }.takeLast(10)) Color.White else WiInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.size(8.dp).background(WiGreenDot, RoundedCornerShape(50)))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (hasPhonePerm) "No SIM numbers found — enter manually" else "Allow phone permission to auto-detect SIM",
+                    color = WiGreenAccent, fontWeight = FontWeight.Medium, fontSize = 13.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
 
         Spacer(Modifier.height(14.dp))
