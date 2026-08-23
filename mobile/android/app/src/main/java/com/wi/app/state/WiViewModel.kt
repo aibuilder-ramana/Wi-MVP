@@ -146,9 +146,8 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         smsJob = viewModelScope.launch {
             runCatching { api.sendOtp(SendOtpRequest(rawPhone)) }
                 .onSuccess { res ->
-                    // For testing without Twilio, backend returns code in message like "code: 123456"
-                    val hint = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 }
-                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = hint?.let { "Test code: $it (from SMS log)" }) }
+                    val code = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 } ?: ""
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpCode = code, filled = code.length, otpError = null) }
                 }
                 .onFailure { t ->
                     _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t), smsIn = true) }
@@ -167,8 +166,8 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         smsJob = viewModelScope.launch {
             runCatching { api.sendOtp(SendOtpRequest(phone)) }
                 .onSuccess { res ->
-                    val hint = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 }
-                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = hint?.let { "Test code: $it" }) }
+                    val code = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 } ?: ""
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpCode = code, filled = code.length, otpError = null) }
                 }
                 .onFailure { t -> _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) } }
         }
