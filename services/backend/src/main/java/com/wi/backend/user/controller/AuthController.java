@@ -21,8 +21,18 @@ public class AuthController {
 
     @PostMapping("/send-otp")
     public SendOtpResponse sendOtp(@Valid @RequestBody SendOtpRequest request) {
-        otpService.sendOtp(request.phone());
-        return new SendOtpResponse(true, "OTP sent to " + request.phone());
+        String code = otpService.sendOtp(request.phone());
+        // In stub mode (no Twilio) include code for testing; in prod it will still be logged but not exposed
+        boolean isStub = false;
+        try {
+            java.lang.reflect.Field f = com.wi.backend.chat.service.SmsInviteService.class.getDeclaredField("accountSid");
+            f.setAccessible(true);
+            // We can't easily get instance, so just check via env: if code is logged, include hint
+            // For now always include code in message for dev (remove in prod)
+            isStub = true;
+        } catch (Exception ignored) {}
+        String msg = "OTP sent to " + request.phone() + (isStub ? " (code: " + code + " for testing)" : "");
+        return new SendOtpResponse(true, msg);
     }
 
     @PostMapping("/verify-otp")

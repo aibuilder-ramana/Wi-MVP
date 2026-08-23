@@ -45,7 +45,7 @@ public class OtpService {
     }
 
     @Transactional
-    public void sendOtp(String rawPhone) {
+    public String sendOtp(String rawPhone) {
         String phone = normalizePhone(rawPhone);
         String code = String.format("%06d", RANDOM.nextInt(1_000_000));
         Instant expires = Instant.now().plus(EXPIRY_MINUTES, ChronoUnit.MINUTES);
@@ -58,6 +58,7 @@ public class OtpService {
         String body = "Your Wi OTP is " + code + ". Expires in " + EXPIRY_MINUTES + " min. Don't share.";
         smsInviteService.sendRawSms(phone, body);
         log.info("[OTP] Generated for {} code {} expires {}", phone, code, expires);
+        return code;
     }
 
     @Transactional
