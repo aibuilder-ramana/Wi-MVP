@@ -186,7 +186,7 @@ private fun ThreadListCard(thread: ThreadDto, onClick: () -> Unit, onInfo: () ->
                 )
             } else {
                 Text(
-                    "${thread.acceptedMembers} members • tap to chat",
+                    "${thread.acceptedMembers} members",
                     color = WiInkFaintest,
                     fontSize = 12.sp,
                     maxLines = 1,

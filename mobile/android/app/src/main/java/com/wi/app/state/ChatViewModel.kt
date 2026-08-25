@@ -145,33 +145,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openThread(threadId: Long) {
         currentThreadJob?.cancel()
-        // Instant from local cache (no lag) — show title/messages immediately, then background fetch with loader
+        _state.update { it.copy(route = ChatRoute.Thread(threadId), detailLoading = true) }
         currentThreadJob = viewModelScope.launch {
             val cachedThread = db.chatThreadCacheDao().getById(threadId)
             val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
-            // Only update if still on same thread (avoid quick switch showing wrong group)
-            if (_state.value.route !is ChatRoute.Thread || (_state.value.route as ChatRoute.Thread).threadId != threadId) {
-                // Route changed while loading cache, don't overwrite
-                if (cachedThread != null) {
-                    val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
-                    val msgs = cachedMsgs.map { MessageDto(id = it.id, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
-                        .sortedBy { it.sentAt }.distinctBy { it.id }
-                    val members = emptyList<com.wi.app.data.remote.MemberDto>()
-                    // Double-check still same thread before updating
-                    if ((_state.value.route as? ChatRoute.Thread)?.threadId == threadId) {
-                        _state.update { it.copy(detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
-                    }
-                }
-                return@launch
-            }
             if (cachedThread != null) {
                 val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
                 val msgs = cachedMsgs.map { MessageDto(id = it.id, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
                 val members = emptyList<com.wi.app.data.remote.MemberDto>()
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
-            } else {
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detailLoading = true) }
+                // Only update if still on same thread
+                if ((_state.value.route as? ChatRoute.Thread)?.threadId == threadId) {
+                    _state.update { it.copy(detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
+                }
             }
         }
         // Background fetch from backend (single server) then WS live
