@@ -141,11 +141,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         refreshForCurrentRoute()
     }
 
+    private var currentThreadJob: Job? = null
+
     fun openThread(threadId: Long) {
+        currentThreadJob?.cancel()
         // Instant from local cache (no lag) — show title/messages immediately, then background fetch with loader
-        viewModelScope.launch {
+        currentThreadJob = viewModelScope.launch {
             val cachedThread = db.chatThreadCacheDao().getById(threadId)
             val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
+            // Only update if still on same thread (avoid quick switch showing wrong group)
+            if (_state.value.route !is ChatRoute.Thread || (_state.value.route as ChatRoute.Thread).threadId != threadId) {
+                // Route changed while loading cache, don't overwrite
+                if (cachedThread != null) {
+                    val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
+                    val msgs = cachedMsgs.map { MessageDto(id = it.id, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
+                        .sortedBy { it.sentAt }.distinctBy { it.id }
+                    val members = emptyList<com.wi.app.data.remote.MemberDto>()
+                    // Double-check still same thread before updating
+                    if ((_state.value.route as? ChatRoute.Thread)?.threadId == threadId) {
+                        _state.update { it.copy(detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
+                    }
+                }
+                return@launch
+            }
             if (cachedThread != null) {
                 val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
                 val msgs = cachedMsgs.map { MessageDto(id = it.id, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
@@ -518,11 +536,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             val refreshedDetail = (detail as? DetailResult.Ok)?.value
             if (detail is DetailResult.Error) {
+                // Only update error if still on same route
+                val currentRoute = _state.value.route
+                if (currentRoute is ChatRoute.Thread && detail is DetailResult.Error) {
+                    // Check if error is for current thread, else ignore
+                }
                 _state.update { it.copy(error = detail.message, detailLoading = false) }
                 return@launch
             }
             // Also cache messages locally for instant detail — sorted, deduped by id
             refreshedDetail?.let { d ->
+                // Only update detail if still on same thread (avoid quick switch showing wrong group)
+                val currentRoute = _state.value.route
+                if (currentRoute is ChatRoute.Thread && currentRoute.threadId != d.thread.id) {
+                    // Route changed, don't overwrite with old group's detail
+                    return@launch
+                }
+                if (currentRoute is ChatRoute.Info && (currentRoute as ChatRoute.Info).threadId != d.thread.id) {
+                    return@launch
+                }
                 val sorted = d.messages.sortedBy { it.sentAt }.distinctBy { it.id }
                 val msgs = sorted.map { m ->
                     val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }

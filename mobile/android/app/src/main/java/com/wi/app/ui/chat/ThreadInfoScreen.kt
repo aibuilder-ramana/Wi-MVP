@@ -84,11 +84,6 @@ fun ThreadInfoScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = WiInk)
             }
             Text(groupName, color = WiInk, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
-            if (iCanAdd) {
-                IconButton(onClick = { onUpdateTitle(editTitle.trim()) }) {
-                    Icon(Icons.Filled.ChevronRight, contentDescription = "Edit", tint = WiGreenAccent)
-                }
-            }
         }
 
         LazyColumn(
