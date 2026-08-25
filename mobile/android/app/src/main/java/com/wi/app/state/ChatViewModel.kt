@@ -467,10 +467,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun fetchDetail(threadId: Long): DetailResult {
         return runCatching {
-            val thread = api.myThreads(_state.value.myUserId).firstOrNull { it.id == threadId }
+            val me = _state.value.myUserId
+            val thread = api.myThreads(me).firstOrNull { it.id == threadId }
                 ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
             val members = api.members(threadId)
-            val messages = api.messages(threadId)
+            val messages = api.messages(me, threadId)
             ThreadDetail(thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" }, messages)
         }.fold(
             onSuccess = { DetailResult.Ok(it) },

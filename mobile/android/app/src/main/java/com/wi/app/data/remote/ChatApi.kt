@@ -136,7 +136,7 @@ interface ChatApi {
     suspend fun createGroup(@Header("X-User-Id") userId: Long?, @Body request: GroupRequest): ThreadDto
 
     @GET("api/threads/{threadId}/messages")
-    suspend fun messages(@Path("threadId") threadId: Long): List<MessageDto>
+    suspend fun messages(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): List<MessageDto>
 
     @POST("api/threads/{threadId}/messages")
     suspend fun sendMessage(
@@ -209,11 +209,21 @@ object ChatApiFactory {
     }
 
     /** Human-readable failure for the UI: strip the retrofit boilerplate. */
-    fun messageOf(t: Throwable): String =
-        runCatching {
-            val body = JSONObject(t.message?.substringAfter("body:")?.trim() ?: "")
+    fun messageOf(t: Throwable): String {
+        val raw = t.message ?: ""
+        if (raw.contains("No address associated with hostname", ignoreCase = true) ||
+            raw.contains("Unable to resolve host", ignoreCase = true) ||
+            raw.contains("UnknownHostException", ignoreCase = true)
+        ) {
+            return "No internet — check WiFi/mobile data. Can't reach https://wi-backend-z5d0.onrender.com"
+        }
+        if (raw.contains("timeout", ignoreCase = true) || raw.contains("SocketTimeout", ignoreCase = true)) {
+            return "Request timed out (Render free wakes ~30s) — tap retry"
+        }
+        return runCatching {
+            val body = JSONObject(raw.substringAfter("body:").trim())
             body.optString("message")
         }.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: t.message?.substringAfter(": ")?.take(120)
-            ?: "Something went wrong"
+            ?: raw.substringAfter(": ").take(120).ifBlank { "Something went wrong" }
+    }
 }
