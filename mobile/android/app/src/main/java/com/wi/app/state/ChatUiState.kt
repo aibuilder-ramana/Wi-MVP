@@ -44,6 +44,7 @@ data class ChatUiState(
     val threads: List<ThreadDto> = emptyList(),
     val approvals: List<ApprovalDto> = emptyList(),
     val detail: ThreadDetail? = null,
+    val detailLoading: Boolean = false,
     val vibe: VibeFlow? = null,
     val sending: Boolean = false,
     val error: String? = null,

@@ -60,10 +60,11 @@ fun ChatScreen(
     onOpenInfo: () -> Unit,
     onSend: (String) -> Unit,
     error: String?,
+    loading: Boolean = false,
 ) {
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
-    val messages = detail?.messages ?: emptyList()
+    val messages = detail?.messages?.sortedBy { it.sentAt }?.distinctBy { it.id } ?: emptyList()
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
@@ -72,22 +73,34 @@ fun ChatScreen(
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg).imePadding()) {
         ChatHeader(detail = detail, myUserId = myUserId, onBack = onBack, onOpenInfo = onOpenInfo)
 
-        if (detail != null && detail.messages.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (detail.thread.kind == "VIBE" || detail.thread.kind == "GROUP") "Say hi to the group" else "Say hi — start the conversation",
-                    color = WiInkFaint,
-                    fontSize = 15.sp,
-                )
+        when {
+            loading && messages.isEmpty() -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(28.dp), color = WiPrimaryButtonBg)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Loading messages…", color = WiInkFaint, fontSize = 13.sp)
+                    }
+                }
             }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(messages) { msg -> MessageBubble(msg, mine = msg.senderId == myUserId) }
+            detail != null && messages.isEmpty() -> {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (detail.thread.kind == "VIBE" || detail.thread.kind == "GROUP") "Say hi to the group" else "Say hi — start the conversation",
+                        color = WiInkFaint,
+                        fontSize = 15.sp,
+                    )
+                }
+            }
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(messages, key = { it.id }) { msg -> MessageBubble(msg, mine = msg.senderId == myUserId) }
+                }
             }
         }
 

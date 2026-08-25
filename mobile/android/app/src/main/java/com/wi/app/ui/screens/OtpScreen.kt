@@ -146,19 +146,6 @@ fun OtpScreen(
         }
 
         Spacer(Modifier.height(22.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (done) {
-                Icon(Icons.Filled.Check, contentDescription = null, tint = WiPrimaryButtonBg)
-                Spacer(Modifier.width(10.dp))
-                Text("Verified — signing you in…", color = WiGreenAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            } else if (waiting) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.5.dp, color = WiPrimaryButtonBg)
-                Spacer(Modifier.width(10.dp))
-                Text("Sending…", color = WiGreenAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
         Text(
             "Didn't get it? Resend code",
             color = WiInkFaintest,

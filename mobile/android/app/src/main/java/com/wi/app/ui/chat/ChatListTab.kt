@@ -176,13 +176,22 @@ private fun ThreadListCard(thread: ThreadDto, onClick: () -> Unit, onInfo: () ->
                 )
             }
             Spacer(Modifier.height(4.dp))
-            val preview = thread.lastMessageBody ?: "No messages yet"
-            Text(
-                if (preview.startsWith("You:")) preview else "${thread.lastMessageSenderName ?: ""}: $preview".removePrefix(": "),
-                color = WiInkFaint,
-                fontSize = 13.sp,
-                maxLines = 1,
-            )
+            val preview = thread.lastMessageBody
+            if (!preview.isNullOrBlank()) {
+                Text(
+                    if (preview.startsWith("You:")) preview else "${thread.lastMessageSenderName ?: ""}: $preview".removePrefix(": "),
+                    color = WiInkFaint,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    "${thread.acceptedMembers} members • tap to chat",
+                    color = WiInkFaintest,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {

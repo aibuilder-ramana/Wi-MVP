@@ -140,17 +140,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openThread(threadId: Long) {
-        // Instant from local cache (no lag) — show title/messages immediately
+        // Instant from local cache (no lag) — show title/messages immediately, then background fetch with loader
         viewModelScope.launch {
             val cachedThread = db.chatThreadCacheDao().getById(threadId)
             val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
             if (cachedThread != null) {
                 val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
                 val msgs = cachedMsgs.map { MessageDto(id = it.localId, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
-                val members = emptyList<com.wi.app.data.remote.MemberDto>() // will be fetched in background
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs)) }
+                    .sortedBy { it.sentAt }
+                val members = emptyList<com.wi.app.data.remote.MemberDto>()
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
             } else {
-                _state.update { it.copy(route = ChatRoute.Thread(threadId)) }
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detailLoading = true) }
             }
         }
         // Background fetch from backend (single server) then WS live
@@ -486,6 +487,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshForCurrentRoute() {
         val s = _state.value
         if (!s.ready) return
+        // Show loader if we are in a thread and have no cached detail
+        if (s.route is ChatRoute.Thread && s.detail == null) {
+            _state.update { it.copy(detailLoading = true) }
+        }
         viewModelScope.launch {
             val me = s.myUserId ?: return@launch
             val threads = runCatching { api.myThreads(me) }.getOrNull()
@@ -504,19 +509,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             val refreshedDetail = (detail as? DetailResult.Ok)?.value
             if (detail is DetailResult.Error) {
-                _state.update { it.copy(error = detail.message) }
+                _state.update { it.copy(error = detail.message, detailLoading = false) }
                 return@launch
             }
-            // Also cache messages locally for instant detail
+            // Also cache messages locally for instant detail — sorted, deduped
             refreshedDetail?.let { d ->
-                val msgs = d.messages.map { m -> ChatMessageCacheEntity(threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = System.currentTimeMillis(), pending = false) }
+                val sorted = d.messages.sortedBy { it.sentAt }.distinctBy { it.id }
+                val msgs = sorted.map { m -> ChatMessageCacheEntity(threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = System.currentTimeMillis(), pending = false) }
                 if (msgs.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgs) }
+                // Ensure detail is sorted and deduped
+                val deduped = d.copy(messages = sorted)
+                _state.update {
+                    it.copy(
+                        threads = threads ?: it.threads,
+                        approvals = approvals ?: it.approvals,
+                        detail = deduped,
+                        detailLoading = false,
+                    )
+                }
+                return@launch
             }
             _state.update {
                 it.copy(
                     threads = threads ?: it.threads,
                     approvals = approvals ?: it.approvals,
                     detail = refreshedDetail ?: it.detail,
+                    detailLoading = false,
                 )
             }
         }

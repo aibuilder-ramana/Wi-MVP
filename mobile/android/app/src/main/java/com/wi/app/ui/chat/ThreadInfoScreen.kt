@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,9 @@ fun ThreadInfoScreen(
     var editTitle by remember(detail?.thread?.title) { mutableStateOf(detail?.thread?.title.orEmpty()) }
     val me = detail?.members?.firstOrNull { it.userId == myUserId }
     val iCanAdd = me?.canAddMembers == true
+    val groupName = detail?.thread?.title?.takeIf { it.isNotBlank() } ?: "Group"
+
+    BackHandler(onBack = onBack)
 
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg)) {
         Row(
@@ -79,7 +83,12 @@ fun ThreadInfoScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = WiInk)
             }
-            Text("Group info", color = WiInk, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(groupName, color = WiInk, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            if (iCanAdd) {
+                IconButton(onClick = { onUpdateTitle(editTitle.trim()) }) {
+                    Icon(Icons.Filled.ChevronRight, contentDescription = "Edit", tint = WiGreenAccent)
+                }
+            }
         }
 
         LazyColumn(
