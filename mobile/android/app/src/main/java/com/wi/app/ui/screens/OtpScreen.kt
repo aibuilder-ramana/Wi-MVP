@@ -163,7 +163,7 @@ fun OtpScreen(
 
         Spacer(Modifier.weight(1f))
         Text(
-            "Real OTP: code sent via SMS (Twilio) or stub 123456 if not configured. Expires in 5 min.",
+            "Code sent via SMS (Twilio). Expires in 5 min. Check logs if SMS not configured.",
             color = WiInkFaintest,
             fontSize = 11.sp,
             modifier = Modifier.fillMaxWidth(),
