@@ -102,9 +102,22 @@ data class ApproveRequest(val approve: Boolean)
 data class UpdateTitleRequest(val title: String)
 data class AddMemberRequest(val newUserId: Long)
 data class SendMessageRequest(val body: String)
+data class SendOtpRequest(val phone: String)
+data class SendOtpResponse(val sent: Boolean, val message: String)
+data class VerifyOtpRequest(val phone: String, val code: String, val displayName: String? = null)
+data class UpdateNameRequest(val displayName: String)
 
 /** The /api contact surface of the Wi-MVP chat backend. */
 interface ChatApi {
+
+    @POST("api/auth/send-otp")
+    suspend fun sendOtp(@Body request: SendOtpRequest): SendOtpResponse
+
+    @POST("api/auth/verify-otp")
+    suspend fun verifyOtp(@Body request: VerifyOtpRequest): UserDto
+
+    @PUT("api/auth/users/{userId}/name")
+    suspend fun updateName(@Path("userId") userId: Long, @Body request: UpdateNameRequest): UserDto
 
     @POST("api/users")
     suspend fun register(@Body request: RegisterRequest): UserDto

@@ -59,6 +59,12 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                 onNext = viewModel::goToOtp,
             )
             Screen.OTP -> OtpScreen(
+                phone = state.phone,
+                otpCode = state.otpCode,
+                otpSending = state.otpSending,
+                otpError = state.otpError,
+                onCodeChange = viewModel::setOtpCode,
+                onVerify = viewModel::verifyOtp,
                 filled = state.filled,
                 smsIn = state.smsIn,
                 onBack = viewModel::backToPhone,

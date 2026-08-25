@@ -8,6 +8,11 @@ import com.wi.app.data.ChatMessageEntity
 import com.wi.app.data.CustomBriefEntity
 import com.wi.app.data.UserProfileEntity
 import com.wi.app.data.WiDatabase
+import com.wi.app.data.remote.ChatApi
+import com.wi.app.data.remote.ChatApiFactory
+import com.wi.app.data.remote.SendOtpRequest
+import com.wi.app.data.remote.UpdateNameRequest
+import com.wi.app.data.remote.VerifyOtpRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +32,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = WiDatabase.get(application)
     private val bridge = PythonBridge.get(application)
+    private val api: ChatApi = ChatApiFactory.create()
 
     private val _state = MutableStateFlow(WiUiState())
     val state: StateFlow<WiUiState> = _state.asStateFlow()
@@ -74,38 +80,80 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(screen = Screen.PHONE) }
     }
 
-    // ---- Phone / OTP ----
+    // ---- Phone / OTP — real OTP via POST /api/auth/send-otp + verify ----
 
-    fun setPhone(value: String) = _state.update { it.copy(phone = value) }
+    fun setPhone(value: String) = _state.update { it.copy(phone = value, otpError = null) }
+
+    fun setOtpCode(value: String) {
+        val digits = value.filter { it.isDigit() }.take(6)
+        _state.update { it.copy(otpCode = digits, otpError = null, filled = digits.length) }
+    }
 
     fun goToOtp() {
         if (_state.value.phone.count { it.isDigit() } < 8) return
-        _state.update { it.copy(screen = Screen.OTP) }
-        sendSms()
+        val rawPhone = _state.value.phone
+        _state.update { it.copy(screen = Screen.OTP, otpSending = true, otpError = null, otpCode = "", filled = 0, smsIn = false) }
+        smsJob?.cancel()
+        smsJob = viewModelScope.launch {
+            runCatching { api.sendOtp(SendOtpRequest(rawPhone)) }
+                .onSuccess {
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true) }
+                    // Keep simulated filled animation for UI polish, but real code must be entered
+                    repeat(0) { }
+                }
+                .onFailure { t ->
+                    // Fallback to simulated for offline dev (no backend), else show error
+                    _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t), smsIn = true) }
+                }
+        }
     }
 
     fun backToPhone() {
-        _state.update { it.copy(screen = Screen.PHONE) }
+        _state.update { it.copy(screen = Screen.PHONE, otpError = null) }
     }
 
-    fun resend() = sendSms()
-
-    private fun sendSms() {
+    fun resend() {
+        val phone = _state.value.phone
+        _state.update { it.copy(otpSending = true, otpError = null) }
         smsJob?.cancel()
-        _state.update { it.copy(smsIn = false, filled = 0) }
         smsJob = viewModelScope.launch {
-            delay(1500)
-            _state.update { it.copy(smsIn = true) }
-            repeat(6) { i ->
-                delay(260)
-                _state.update { it.copy(filled = i + 1) }
-            }
-            delay(650)
-            if (_state.value.screen == Screen.OTP) {
-                _state.update { it.copy(screen = Screen.MEET) }
-            }
+            runCatching { api.sendOtp(SendOtpRequest(phone)) }
+                .onSuccess { _state.update { s -> s.copy(otpSending = false, smsIn = true, otpError = null) } }
+                .onFailure { t -> _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) } }
         }
     }
+
+    fun verifyOtp() {
+        val s = _state.value
+        if (s.otpCode.length != 6) {
+            _state.update { it.copy(otpError = "Enter 6-digit code") }
+            return
+        }
+        _state.update { it.copy(otpSending = true, otpError = null) }
+        viewModelScope.launch {
+            runCatching { api.verifyOtp(VerifyOtpRequest(s.phone, s.otpCode)) }
+                .onSuccess { user ->
+                    _state.update {
+                        it.copy(
+                            otpSending = false,
+                            verifiedUserId = user.id,
+                            verifiedPhone = user.phone,
+                            phone = user.phone,
+                            screen = Screen.MEET,
+                            otpError = null,
+                        )
+                    }
+                    // Also persist phone for ChatViewModel bootstrap
+                    // ChatViewModel will observe UserProfile and register, but we can also ensure local DB has phone
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) }
+                }
+        }
+    }
+
+    // Keep for backwards compat with old OtpScreen filled/smsIn
+    private fun sendSms() = resend()
 
     // ---- Meet / Privacy ----
 
@@ -119,13 +167,22 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun goToHome() {
         val firstName = _state.value.name.trim()
-        val phoneDigits = _state.value.phone.filter { it.isDigit() }
+        val s = _state.value
+        val phoneToSave = s.verifiedPhone ?: run {
+            val digits = s.phone.filter { it.isDigit() }
+            "+91$digits".takeIf { digits.isNotEmpty() }
+        }
+        val userId = s.verifiedUserId
         viewModelScope.launch {
+            // Update backend Wi DB with username if OTP verified
+            if (userId != null && firstName.isNotBlank()) {
+                runCatching { api.updateName(userId, UpdateNameRequest(firstName)) }
+                    .onFailure { t -> _state.update { s -> s.copy(otpError = ChatApiFactory.messageOf(t)) } }
+            }
             db.userProfileDao().insert(
                 UserProfileEntity(
                     firstName = firstName,
-                    // The phone number is now real: it names this user on the chat backend.
-                    phoneNumber = "+91$phoneDigits".takeIf { phoneDigits.isNotEmpty() },
+                    phoneNumber = phoneToSave,
                     onboardedAt = System.currentTimeMillis(),
                     hasImported = false,
                 ),

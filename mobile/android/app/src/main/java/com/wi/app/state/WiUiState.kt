@@ -37,10 +37,15 @@ data class WiUiState(
     val screen: Screen = Screen.SPLASH,
     val splashFrozen: Boolean = false,
 
-    // Phone/OTP
+    // Phone/OTP — real OTP via POST /api/auth/send-otp + verify
     val phone: String = "",
     val filled: Int = 0,
     val smsIn: Boolean = false,
+    val otpCode: String = "",
+    val otpSending: Boolean = false,
+    val otpError: String? = null,
+    val verifiedUserId: Long? = null,
+    val verifiedPhone: String? = null,
 
     // Meet
     val name: String = "",
