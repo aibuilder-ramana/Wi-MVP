@@ -46,7 +46,8 @@ class ChatApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.body").value("plans for the week?"));
         // Bob sees the message too — it was sent to the whole thread.
-        mvc.perform(get("/api/threads/" + threadId + "/messages"))
+        mvc.perform(get("/api/threads/" + threadId + "/messages")
+                        .header("X-User-Id", bobId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].senderId").value(aliceId));
     }

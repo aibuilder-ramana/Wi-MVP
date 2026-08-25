@@ -35,7 +35,7 @@ public class MessageController {
     }
 
     @GetMapping
-    public List<MessageResponse> list(@PathVariable Long threadId) {
-        return messageService.list(threadId);
+    public List<MessageResponse> list(@CurrentUser UserContext me, @PathVariable Long threadId) {
+        return messageService.list(threadId, me.id());
     }
 }

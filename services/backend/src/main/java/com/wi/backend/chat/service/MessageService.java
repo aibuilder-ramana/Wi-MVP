@@ -60,8 +60,15 @@ public class MessageService {
         return toMediaResponse(media);
     }
 
-    public List<MessageResponse> list(Long threadId) {
+    public List<MessageResponse> list(Long threadId, Long requesterId) {
         threadDao.getById(threadId); // 404-safe: unknown thread is a bad request
+        requireAcceptedMember(threadId, requesterId);
+        return messageDao.listByThread(threadId).stream().map(this::toResponse).toList();
+    }
+
+    // Backward compat for internal calls without membership check (tests)
+    public List<MessageResponse> list(Long threadId) {
+        threadDao.getById(threadId);
         return messageDao.listByThread(threadId).stream().map(this::toResponse).toList();
     }
 
