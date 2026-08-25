@@ -140,8 +140,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openThread(threadId: Long) {
-        _state.update { it.copy(route = ChatRoute.Thread(threadId)) }
-        // Single server: first fetch history via REST (lag-free via local cache) then WS for live
+        // Instant from local cache (no lag) — show title/messages immediately
+        viewModelScope.launch {
+            val cachedThread = db.chatThreadCacheDao().getById(threadId)
+            val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
+            if (cachedThread != null) {
+                val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
+                val msgs = cachedMsgs.map { MessageDto(id = it.localId, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
+                val members = emptyList<com.wi.app.data.remote.MemberDto>() // will be fetched in background
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs)) }
+            } else {
+                _state.update { it.copy(route = ChatRoute.Thread(threadId)) }
+            }
+        }
+        // Background fetch from backend (single server) then WS live
         refreshForCurrentRoute()
         connectWs(threadId)
     }
@@ -354,7 +366,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {
             runCatching { api.leaveThread(me, threadId) }
-                .onSuccess { backToChats() }
+                .onSuccess {
+                    // Remove from local cache instantly for lag-free UI
+                    runCatching { db.chatThreadCacheDao().deleteById(threadId) }
+                    backToChats()
+                }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
         }
     }
@@ -363,7 +379,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {
             runCatching { api.deleteThread(me, threadId) }
-                .onSuccess { backToChats() }
+                .onSuccess {
+                    runCatching { db.chatThreadCacheDao().deleteById(threadId) }
+                    backToChats()
+                }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
         }
     }
