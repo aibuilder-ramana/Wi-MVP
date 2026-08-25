@@ -19,7 +19,7 @@ data class ChatThreadCacheEntity(
 
 @Entity(tableName = "chat_message_cache")
 data class ChatMessageCacheEntity(
-    @PrimaryKey(autoGenerate = true) val localId: Long = 0,
+    @PrimaryKey val id: Long,
     val threadId: Long,
     val senderId: Long,
     val body: String,

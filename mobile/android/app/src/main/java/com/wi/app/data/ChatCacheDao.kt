@@ -38,6 +38,9 @@ interface ChatMessageCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(messages: List<ChatMessageCacheEntity>)
 
+    @Query("DELETE FROM chat_message_cache WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM chat_message_cache WHERE threadId = :threadId")
     suspend fun clearForThread(threadId: Long)
 }

@@ -97,9 +97,15 @@ fun ChatScreen(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(messages, key = { it.id }) { msg -> MessageBubble(msg, mine = msg.senderId == myUserId) }
+                    items(messages.size, key = { messages[it].id }) { idx ->
+                        val msg = messages[idx]
+                        val prev = messages.getOrNull(idx - 1)
+                        val showName = ! (msg.senderId == myUserId) && (prev == null || prev.senderId != msg.senderId)
+                        val senderName = if (showName) detail?.members?.firstOrNull { it.userId == msg.senderId }?.displayName else null
+                        MessageBubble(msg, mine = msg.senderId == myUserId, senderName = senderName, showName = showName)
+                    }
                 }
             }
         }
@@ -189,9 +195,12 @@ fun chatTitle(detail: ThreadDetail?, myUserId: Long?) = when {
 }
 
 @Composable
-private fun MessageBubble(msg: MessageDto, mine: Boolean) {
+private fun MessageBubble(msg: MessageDto, mine: Boolean, senderName: String? = null, showName: Boolean = true) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (showName && !mine && senderName != null) {
+                Text(senderName, color = WiGreenAccent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+            }
             Box(
                 modifier = Modifier
                     .clip(
