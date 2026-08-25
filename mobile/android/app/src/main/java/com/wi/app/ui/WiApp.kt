@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -50,6 +51,28 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val chatState by chatViewModel.state.collectAsStateWithLifecycle()
 
+    // System back: overlays first, then chat routes, then screens — only quit on Home with no overlay
+    BackHandler(enabled = true) {
+        when {
+            state.importOpen -> viewModel.closeImport()
+            state.briefGallery -> viewModel.closeMenus()
+            state.briefMenu -> viewModel.closeMenus()
+            chatState.route is ChatRoute.Info -> {
+                val id = (chatState.route as ChatRoute.Info).threadId
+                chatViewModel.openThread(id)
+            }
+            chatState.route != ChatRoute.None -> chatViewModel.backToChats()
+            state.screen == Screen.HOME -> {
+                // Don't quit automatically — stay on Home (user can press home button to leave app)
+            }
+            state.screen == Screen.PRIVACY -> viewModel.backToPhone()
+            state.screen == Screen.MEET -> viewModel.backToPhone()
+            state.screen == Screen.OTP -> viewModel.backToPhone()
+            state.screen == Screen.PHONE -> {} // Stay, don't quit
+            state.screen == Screen.SPLASH -> viewModel.goToPhone()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.screen) {
             Screen.SPLASH -> SplashScreen(splashFrozen = state.splashFrozen, onTap = viewModel::goToPhone)
@@ -85,6 +108,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onOpenInfo = { chatViewModel.openInfo(route.threadId) },
                         onSend = chatViewModel::sendMessage,
                         error = chatState.error,
+                        loading = chatState.detailLoading,
                     )
 
                     is ChatRoute.Info -> ThreadInfoScreen(
