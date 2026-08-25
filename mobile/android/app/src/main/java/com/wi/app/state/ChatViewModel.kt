@@ -45,6 +45,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
+    private var webSocket: com.wi.app.data.remote.ChatWebSocket? = null
 
     init {
         viewModelScope.launch {
@@ -66,6 +67,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun connectWs(threadId: Long) {
+        val me = _state.value.myUserId ?: return
+        webSocket?.disconnect()
+        webSocket = com.wi.app.data.remote.ChatWebSocket(me,
+            onHistory = { history ->
+                // History first (older messages), then live
+                _state.update { s ->
+                    val d = s.detail
+                    if (d != null && d.thread.id == threadId) {
+                        s.copy(detail = d.copy(messages = history))
+                    } else s
+                }
+                // Also cache to Room
+                viewModelScope.launch {
+                    val entities = history.map { m -> ChatMessageCacheEntity(threadId = threadId, senderId = m.senderId, body = m.body, sentAt = System.currentTimeMillis(), pending = false) }
+                    if (entities.isNotEmpty()) db.chatMessageCacheDao().insertAll(entities)
+                }
+            },
+            onNewMessage = { msg ->
+                _state.update { s ->
+                    val d = s.detail
+                    if (d != null && d.thread.id == threadId) {
+                        // Avoid duplicates
+                        if (d.messages.any { it.id == msg.id }) s else s.copy(detail = d.copy(messages = d.messages + msg))
+                    } else s
+                }
+                viewModelScope.launch {
+                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(threadId = threadId, senderId = msg.senderId, body = msg.body, sentAt = System.currentTimeMillis(), pending = false))
+                }
+            }
+        ).also { it.connect(threadId) }
+    }
+
+    private fun disconnectWs() {
+        webSocket?.disconnect()
+        webSocket = null
     }
 
     /** Registers on the backend (idempotent) and starts polling. */
@@ -95,16 +134,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Navigation ----
 
     fun backToChats() {
+        disconnectWs()
         _state.update { it.copy(route = ChatRoute.None, detail = null, notice = null) }
         refreshForCurrentRoute()
     }
 
     fun openThread(threadId: Long) {
         _state.update { it.copy(route = ChatRoute.Thread(threadId)) }
+        // Single server: first fetch history via REST (lag-free via local cache) then WS for live
         refreshForCurrentRoute()
+        connectWs(threadId)
     }
 
     fun openInfo(threadId: Long) {
+        disconnectWs()
         _state.update { it.copy(route = ChatRoute.Info(threadId)) }
         refreshForCurrentRoute()
     }
@@ -481,6 +524,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         pollJob?.cancel()
+        disconnectWs()
         super.onCleared()
     }
 }
