@@ -11,14 +11,19 @@ import androidx.room.RoomDatabase
 const val DB_FILE_NAME = "wi.db"
 
 @Database(
-    entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class],
-    version = 1,
+    entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class, ChatThreadCacheEntity::class, ChatMessageCacheEntity::class, ChatMemberCacheEntity::class, GmailMessageEntity::class, CalendarEventEntity::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class WiDatabase : RoomDatabase() {
     abstract fun userProfileDao(): UserProfileDao
     abstract fun chatMessageDao(): ChatMessageDao
     abstract fun customBriefDao(): CustomBriefDao
+    abstract fun chatThreadCacheDao(): ChatThreadCacheDao
+    abstract fun chatMessageCacheDao(): ChatMessageCacheDao
+    abstract fun chatMemberCacheDao(): ChatMemberCacheDao
+    abstract fun gmailMessageDao(): GmailMessageDao
+    abstract fun calendarEventDao(): CalendarEventDao
 
     companion object {
         @Volatile private var instance: WiDatabase? = null
@@ -29,7 +34,7 @@ abstract class WiDatabase : RoomDatabase() {
                     context.applicationContext,
                     WiDatabase::class.java,
                     DB_FILE_NAME,
-                ).build().also { instance = it }
+                ).fallbackToDestructiveMigration().build().also { instance = it }
             }
 
         fun filePath(context: Context): String =

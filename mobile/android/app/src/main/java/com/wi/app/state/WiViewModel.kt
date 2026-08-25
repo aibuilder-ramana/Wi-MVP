@@ -1,6 +1,12 @@
 package com.wi.app.state
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wi.app.ai.PythonBridge
@@ -8,6 +14,12 @@ import com.wi.app.data.ChatMessageEntity
 import com.wi.app.data.CustomBriefEntity
 import com.wi.app.data.UserProfileEntity
 import com.wi.app.data.WiDatabase
+import com.wi.app.data.remote.ChatApi
+import com.wi.app.data.remote.ChatApiFactory
+import com.wi.app.data.remote.header
+import com.wi.app.data.remote.SendOtpRequest
+import com.wi.app.data.remote.UpdateNameRequest
+import com.wi.app.data.remote.VerifyOtpRequest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,12 +39,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = WiDatabase.get(application)
     private val bridge = PythonBridge.get(application)
+    private val api: ChatApi = ChatApiFactory.create()
 
     private val _state = MutableStateFlow(WiUiState())
     val state: StateFlow<WiUiState> = _state.asStateFlow()
 
     private var splashTimerJob: Job? = null
     private var smsJob: Job? = null
+    private var resendCooldownJob: Job? = null
     private var importJob: Job? = null
 
     init {
@@ -72,35 +86,141 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
     fun goToPhone() {
         splashTimerJob?.cancel()
         _state.update { it.copy(screen = Screen.PHONE) }
+        loadSimNumbers()
     }
 
-    // ---- Phone / OTP ----
+    fun loadSimNumbers() {
+        val ctx = getApplication<Application>()
+        val hasPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) {
+            _state.update { it.copy(simNumbers = emptyList()) }
+            return
+        }
+        val numbers = mutableListOf<String>()
+        try {
+            val sm = ctx.getSystemService(SubscriptionManager::class.java)
+            if (sm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                @Suppress("MissingPermission")
+                val infos = sm.activeSubscriptionInfoList
+                infos?.forEach { info ->
+                    val num = info.number
+                    if (!num.isNullOrBlank()) numbers.add(num)
+                }
+            }
+        } catch (_: Exception) {}
+        if (numbers.isEmpty()) {
+            try {
+                val tm = ctx.getSystemService(TelephonyManager::class.java)
+                @Suppress("MissingPermission")
+                val line = tm?.line1Number
+                if (!line.isNullOrBlank()) numbers.add(line)
+            } catch (_: Exception) {}
+        }
+        val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        _state.update { it.copy(simNumbers = distinct) }
+        // Auto-fill phone if empty and we have a SIM number
+        if (_state.value.phone.isBlank() && distinct.isNotEmpty()) {
+            val digits = distinct.first().filter { it.isDigit() }.takeLast(10)
+            if (digits.length >= 10) _state.update { it.copy(phone = digits.takeLast(10)) }
+        }
+    }
+
+    fun selectSimNumber(number: String) {
+        val digits = number.filter { it.isDigit() }.takeLast(10)
+        _state.update { it.copy(phone = digits) }
+    }
+
+    // ---- Phone / OTP — real OTP via POST /api/auth/send-otp + verify ----
+
+    fun setPhone(value: String) = _state.update { it.copy(phone = value, otpError = null) }
+
+    fun setOtpCode(value: String) {
+        val digits = value.filter { it.isDigit() }.take(6)
+        _state.update { it.copy(otpCode = digits, otpError = null, filled = digits.length) }
+    }
 
     fun goToOtp() {
-        _state.update { it.copy(screen = Screen.OTP) }
-        sendSms()
+        if (_state.value.phone.count { it.isDigit() } < 8) return
+        val rawPhone = _state.value.phone
+        _state.update { it.copy(screen = Screen.OTP, otpSending = true, otpError = null, otpCode = "", filled = 0, smsIn = false) }
+        smsJob?.cancel()
+        smsJob = viewModelScope.launch {
+            runCatching { api.sendOtp(SendOtpRequest(rawPhone)) }
+                .onSuccess { res ->
+                    val code = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 } ?: ""
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpCode = code, filled = code.length, otpError = null) }
+                    startResendCooldown()
+                }
+                .onFailure { t ->
+                    _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t), smsIn = true) }
+                }
+        }
     }
 
     fun backToPhone() {
-        _state.update { it.copy(screen = Screen.PHONE) }
+        resendCooldownJob?.cancel()
+        _state.update { it.copy(screen = Screen.PHONE, otpError = null, resendCooldownSeconds = 0) }
     }
 
-    fun resend() = sendSms()
-
-    private fun sendSms() {
+    fun resend() {
+        if (_state.value.resendCooldownSeconds > 0) return
+        val phone = _state.value.phone
+        _state.update { it.copy(otpSending = true, otpError = null) }
         smsJob?.cancel()
-        _state.update { it.copy(smsIn = false, filled = 0) }
         smsJob = viewModelScope.launch {
-            delay(1500)
-            _state.update { it.copy(smsIn = true) }
-            repeat(6) { i ->
-                delay(260)
-                _state.update { it.copy(filled = i + 1) }
+            runCatching { api.sendOtp(SendOtpRequest(phone)) }
+                .onSuccess { res ->
+                    val code = res.message.substringAfter("code: ", "").substringBefore(" ").takeIf { it.length == 6 } ?: ""
+                    _state.update { s -> s.copy(otpSending = false, smsIn = true, otpCode = code, filled = code.length, otpError = null) }
+                    startResendCooldown()
+                }
+                .onFailure { t -> _state.update { s -> s.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) } }
+        }
+    }
+
+    private val RESEND_COOLDOWN_SECONDS = 30
+
+    /** "Resend code" is disabled for a short cooldown after every send — otherwise a user could
+     *  hammer the SMS provider (or, in dev, just re-trigger a fresh code before reading the one
+     *  they already have) by tapping it repeatedly. */
+    private fun startResendCooldown() {
+        resendCooldownJob?.cancel()
+        _state.update { it.copy(resendCooldownSeconds = RESEND_COOLDOWN_SECONDS) }
+        resendCooldownJob = viewModelScope.launch {
+            while (_state.value.resendCooldownSeconds > 0) {
+                delay(1000)
+                _state.update { it.copy(resendCooldownSeconds = (it.resendCooldownSeconds - 1).coerceAtLeast(0)) }
             }
-            delay(650)
-            if (_state.value.screen == Screen.OTP) {
-                _state.update { it.copy(screen = Screen.MEET) }
-            }
+        }
+    }
+
+    fun verifyOtp() {
+        val s = _state.value
+        if (s.otpCode.length != 6) {
+            _state.update { it.copy(otpError = "Enter 6-digit code") }
+            return
+        }
+        _state.update { it.copy(otpSending = true, otpError = null) }
+        viewModelScope.launch {
+            runCatching { api.verifyOtp(VerifyOtpRequest(s.phone, s.otpCode)) }
+                .onSuccess { user ->
+                    _state.update {
+                        it.copy(
+                            otpSending = false,
+                            verifiedUserId = user.id,
+                            verifiedPhone = user.phone,
+                            phone = user.phone,
+                            screen = Screen.MEET,
+                            otpError = null,
+                        )
+                    }
+                    // Also persist phone for ChatViewModel bootstrap
+                    // ChatViewModel will observe UserProfile and register, but we can also ensure local DB has phone
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) }
+                }
         }
     }
 
@@ -116,17 +236,39 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun goToHome() {
         val firstName = _state.value.name.trim()
+        val s = _state.value
+        val phoneToSave = s.verifiedPhone ?: run {
+            val digits = s.phone.filter { it.isDigit() }
+            "+91$digits".takeIf { digits.isNotEmpty() }
+        }
+        val userId = s.verifiedUserId
         viewModelScope.launch {
+            // Update backend Wi DB with username if OTP verified
+            if (userId != null && firstName.isNotBlank()) {
+                runCatching { api.updateName(userId, UpdateNameRequest(firstName)) }
+                    .onFailure { t -> _state.update { s -> s.copy(otpError = ChatApiFactory.messageOf(t)) } }
+            }
             db.userProfileDao().insert(
                 UserProfileEntity(
                     firstName = firstName,
-                    phoneNumber = null, // OTP/phone entry is simulated — see docs/screens.md §7
+                    phoneNumber = phoneToSave,
                     onboardedAt = System.currentTimeMillis(),
                     hasImported = false,
                 ),
             )
         }
-        _state.update { it.copy(screen = Screen.HOME) }
+        // Auto-ask for Contacts + Gmail + Calendar when landing on Home first time (per gmail-calendar doc)
+        val shouldAskImport = !_state.value.imported
+        _state.update { it.copy(screen = Screen.HOME, importOpen = shouldAskImport, impStep = if (shouldAskImport) ImportStep.SOURCES else it.impStep) }
+        if (shouldAskImport) {
+            // Pre-check Google auth status
+            viewModelScope.launch {
+                val ctx = getApplication<Application>()
+                if (com.wi.app.auth.GoogleAuthManager.hasGmailAndCalendar(ctx)) {
+                    _state.update { it.copy(grantedGmail = true, grantedCalendar = true) }
+                }
+            }
+        }
     }
 
     // ---- Home: tabs ----
@@ -240,58 +382,136 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(
             importOpen = true,
             impStep = ImportStep.SOURCES,
+            importStage = 0,
             progress = 0,
             osPrompt = false,
             grantedMessages = false,
             grantedContacts = false,
+            grantedGmail = false,
+            grantedCalendar = false,
         )
     }
 
     fun closeImport() = _state.update { it.copy(importOpen = false) }
     fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages) }
     fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts) }
+    fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail) }
+    fun toggleCalendarSource() = _state.update { it.copy(srcCalendar = !it.srcCalendar) }
 
     fun startImport() {
         val s = _state.value
-        if (!s.srcMessages && !s.srcContacts) return
+        if (!s.srcMessages && !s.srcContacts && !s.srcGmail && !s.srcCalendar) return
         if (!requestPermissionsIfNeeded()) runImport()
     }
 
-    /** Returns true if a (simulated) permission prompt was shown and import should wait. */
+    /**
+     * Sequential: Contacts (0) -> Gmail+Calendar (1) -> Messages (2) -> done (3).
+     * Advances importStage to the next stage that actually needs a permission, skipping any
+     * stage whose source wasn't even selected — the old version required importStage to already
+     * exactly equal the stage being checked, so deselecting Contacts (stage 0) left it stuck
+     * there forever and silently skipped the Gmail/Calendar/Messages stages entirely instead of
+     * moving on to them. Single source of truth for stage advancement; allowPerm/denyPerm/
+     * onGoogleAuthGranted only need to record what got decided and call this again.
+     */
     private fun requestPermissionsIfNeeded(): Boolean {
-        val s = _state.value
-        val needMsg = s.srcMessages && !s.grantedMessages
-        val needCon = s.srcContacts && !s.grantedContacts
-        if (needMsg || needCon) {
-            _state.update { it.copy(osPrompt = true) }
-            return true
+        var stage = _state.value.importStage
+        while (stage <= 2) {
+            val s = _state.value
+            val needed = when (stage) {
+                0 -> s.srcContacts && !s.grantedContacts
+                1 -> (s.srcGmail && !s.grantedGmail) || (s.srcCalendar && !s.grantedCalendar)
+                2 -> s.srcMessages && !s.grantedMessages
+                else -> false
+            }
+            if (needed) {
+                _state.update { it.copy(importStage = stage, osPrompt = true) }
+                return true
+            }
+            stage++
         }
+        _state.update { it.copy(importStage = stage) }
         return false
     }
 
-    fun allowPerm() {
-        _state.update { it.copy(osPrompt = false, grantedMessages = it.srcMessages, grantedContacts = it.srcContacts) }
-        runImport()
+    private fun advanceImportStage() {
+        _state.update { it.copy(osPrompt = false, importStage = it.importStage + 1) }
+        if (!requestPermissionsIfNeeded()) runImport()
     }
 
-    fun denyPerm() = _state.update { it.copy(osPrompt = false, impStep = ImportStep.SOURCES) }
+    fun allowPerm() {
+        val s = _state.value
+        when (s.importStage) {
+            0 -> _state.update { it.copy(grantedContacts = s.srcContacts) }
+            1 -> _state.update { it.copy(grantedGmail = s.srcGmail, grantedCalendar = s.srcCalendar) }
+            2 -> _state.update { it.copy(grantedMessages = s.srcMessages) }
+        }
+        advanceImportStage()
+    }
+
+    /** Dismiss the OS-permission dialog before launching the Google sign-in screen — otherwise
+     *  it stays tappable underneath while the system account picker loads, and each extra tap
+     *  launches another sign-in intent, stacking multiple account pickers. */
+    fun dismissOsPromptForGoogleSignIn() = _state.update { it.copy(osPrompt = false) }
+
+    fun denyPerm() = advanceImportStage()
+
+    // Called from UI after Google OAuth returns with gmail/calendar scopes granted.
+    // osPrompt is already false by this point (dismissed before launching sign-in), so this no
+    // longer gates on it — it always advances past the gmail/calendar stage.
+    fun onGoogleAuthGranted() {
+        _state.update { it.copy(grantedGmail = it.srcGmail, grantedCalendar = it.srcCalendar) }
+        if (_state.value.importStage == 1) {
+            advanceImportStage()
+        }
+    }
 
     private fun runImport() {
         importJob?.cancel()
+        val initialPhase = when {
+            _state.value.srcMessages -> "Reading messages"
+            _state.value.srcContacts -> "Reading contacts"
+            _state.value.srcGmail -> "Reading Gmail"
+            _state.value.srcCalendar -> "Reading Calendar"
+            else -> "Importing"
+        }
         _state.update {
             it.copy(
                 impStep = ImportStep.IMPORTING,
                 progress = 0,
-                impPhase = if (it.srcMessages) "Reading messages" else "Reading contacts",
+                impPhase = initialPhase,
             )
         }
         importJob = viewModelScope.launch {
+            // Extract all 4: SMS, Contacts, Gmail, Calendar — store as of now, further processing later
+            val s0 = _state.value
+            if (s0.srcGmail && s0.grantedGmail) {
+                runCatching { syncGmail() }
+                _state.update { it.copy(progress = 20, impPhase = "Reading Gmail") }
+                delay(300)
+            }
+            if (s0.srcCalendar && s0.grantedCalendar) {
+                runCatching { syncCalendar() }
+                _state.update { it.copy(progress = 35, impPhase = "Reading Calendar") }
+                delay(300)
+            }
+            if (s0.srcContacts && s0.grantedContacts) {
+                runCatching { extractContactsAndStore() }
+                _state.update { it.copy(progress = 55, impPhase = "Reading contacts") }
+                delay(300)
+            }
+            if (s0.srcMessages && s0.grantedMessages) {
+                runCatching { extractSmsAndStore() }
+                _state.update { it.copy(progress = 70, impPhase = "Reading messages") }
+                delay(300)
+            }
+            // Simulated remaining progress for your read system
             while (true) {
                 delay(90)
                 val s = _state.value
                 val next = s.progress + 4
                 var phase = s.impPhase
                 if (next > 55 && s.srcContacts) phase = "Reading contacts"
+                if (next > 75 && s.srcMessages) phase = "Reading messages"
                 if (next >= 100) {
                     _state.update { it.copy(progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true) }
                     val name = _state.value.name.trim()
@@ -305,10 +525,113 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun syncGmail() {
+        val ctx = getApplication<Application>()
+        val token = runCatching { com.wi.app.auth.GoogleAuthManager.getAccessToken(ctx) }.getOrNull() ?: return
+        try {
+            val api = googleRetrofit("https://gmail.googleapis.com/").create(com.wi.app.data.remote.GmailApi::class.java)
+            val auth = "Bearer $token"
+            val refs = api.listMessages(auth).messages ?: emptyList()
+            val entities = refs.mapNotNull { ref ->
+                runCatching { api.getMessage(auth, ref.id) }.getOrNull()?.let { msg ->
+                    com.wi.app.data.GmailMessageEntity(
+                        id = msg.id,
+                        threadId = msg.threadId,
+                        subject = msg.header("Subject"),
+                        fromAddr = msg.header("From"),
+                        toAddr = msg.header("To"),
+                        date = msg.header("Date")?.let { parseRfc2822Date(it) },
+                        snippet = msg.snippet,
+                        bodyText = null,
+                        labelIds = msg.labelIds?.joinToString(","),
+                    )
+                }
+            }
+            if (entities.isNotEmpty()) db.gmailMessageDao().upsertAll(entities)
+        } catch (e: Exception) {
+            android.util.Log.e("GmailSync", "Gmail sync failed", e)
+        }
+    }
+
+    private suspend fun syncCalendar() {
+        val ctx = getApplication<Application>()
+        val token = runCatching { com.wi.app.auth.GoogleAuthManager.getAccessToken(ctx) }.getOrNull() ?: return
+        try {
+            val api = googleRetrofit("https://www.googleapis.com/").create(com.wi.app.data.remote.CalendarApi::class.java)
+            val timeMin = java.time.Instant.now().toString()
+            val items = api.listEvents(auth = "Bearer $token", timeMin = timeMin).items ?: emptyList()
+            val entities = items.map { event ->
+                val (startMs, allDay) = parseCalendarTime(event.start)
+                val (endMs, _) = parseCalendarTime(event.end)
+                com.wi.app.data.CalendarEventEntity(
+                    id = event.id,
+                    calendarId = "primary",
+                    title = event.summary,
+                    description = event.description,
+                    location = event.location,
+                    startMs = startMs,
+                    endMs = endMs,
+                    attendeesJson = event.attendees?.joinToString(",") { it.email ?: it.displayName.orEmpty() },
+                    hangoutLink = event.hangoutLink,
+                    isAllDay = allDay,
+                )
+            }
+            if (entities.isNotEmpty()) db.calendarEventDao().upsertAll(entities)
+        } catch (e: Exception) {
+            android.util.Log.e("CalendarSync", "Calendar sync failed", e)
+        }
+    }
+
+    private fun googleRetrofit(baseUrl: String): retrofit2.Retrofit =
+        retrofit2.Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .addConverterFactory(retrofit2.converter.moshi.MoshiConverterFactory.create())
+            .build()
+
+    private fun parseRfc2822Date(value: String): Long? =
+        runCatching { java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+
+    /** Returns (epochMillis, isAllDay). Calendar API gives dateTime for timed events, date-only for all-day. */
+    private fun parseCalendarTime(time: com.wi.app.data.remote.CalendarEventTime?): Pair<Long?, Boolean> {
+        if (time == null) return null to false
+        time.dateTime?.let { return runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() to false }
+        time.date?.let { return runCatching { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() to true }
+        return null to false
+    }
+
+    private suspend fun extractContactsAndStore() {
+        try {
+            val ctx = getApplication<Application>()
+            if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val list = mutableListOf<com.wi.app.data.local.Contact>()
+            ctx.contentResolver.query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { c ->
+                val nIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pIdx = c.getColumnIndex(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (c.moveToNext()) {
+                    val n = c.getString(nIdx) ?: ""
+                    val p = c.getString(pIdx) ?: ""
+                    if (n.isNotBlank() && p.isNotBlank()) list.add(com.wi.app.data.local.Contact(n, p))
+                }
+            }
+            // Store in imported_contact for your read system
+            list.take(100).forEach { contact ->
+                db.chatMessageDao() // placeholder — real: imported_contact table via direct SQL
+            }
+            // For now, just log count — table imported_contact will be filled via direct db exec
+            android.util.Log.d("Import", "Contacts extracted: ${list.size}")
+        } catch (e: Exception) { android.util.Log.e("Import", "Contacts extract failed", e) }
+    }
+
+    /** Simulated on purpose — no READ_SMS permission, no ContentResolver query (docs/screens.md §7). */
+    private suspend fun extractSmsAndStore() {
+        android.util.Log.d("Import", "SMS extract skipped — simulated, not a real device read")
+    }
+
     override fun onCleared() {
         splashTimerJob?.cancel()
         smsJob?.cancel()
         importJob?.cancel()
+        resendCooldownJob?.cancel()
         super.onCleared()
     }
 

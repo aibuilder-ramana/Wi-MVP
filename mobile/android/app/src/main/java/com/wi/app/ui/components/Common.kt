@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,18 +22,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wi.app.state.ChatMsg
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiPrimaryButtonBg
 import com.wi.app.ui.theme.WiPrimaryButtonText
 
-/** Ported from the ".../button onClick=goTo..." primary-CTA style used across every screen. */
+private val WiGreenGradTop = Color(0xFF97C92A)
+private val WiGreenGradBottom = Color(0xFF7EAA1D)
+
+/** Primary CTA in the mockup's btn-primary style: green pill, navy text, soft glow. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -40,18 +48,40 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val bg = if (enabled) {
+        Brush.verticalGradient(listOf(WiGreenGradTop, WiGreenGradBottom))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFE3E0D2), Color(0xFFD6D2C2)))
+    }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(34.dp))
-            .background(WiPrimaryButtonBg.copy(alpha = if (enabled) 1f else 0.5f))
+            .height(56.dp)
+            .shadow(if (enabled) 10.dp else 0.dp, RoundedCornerShape(28.dp), clip = false, spotColor = WiPrimaryButtonBg.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(28.dp))
+            .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 22.dp),
+            .padding(start = 26.dp, end = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(text, color = WiPrimaryButtonText, fontWeight = FontWeight.Bold, fontSize = MaterialTheme.typography.labelLarge.fontSize)
-            Spacer(10.dp)
-            Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = WiPrimaryButtonText)
+            Text(
+                text,
+                color = WiPrimaryButtonText,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                letterSpacing = 0.2.sp,
+            )
+            Spacer(12.dp)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .shadow(3.dp, CircleShape, clip = false, spotColor = WiPrimaryButtonText.copy(alpha = 0.3f))
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = WiPrimaryButtonText, modifier = Modifier.size(19.dp))
+            }
         }
     }
 }
