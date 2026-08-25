@@ -47,8 +47,7 @@ public class OtpService {
     @Transactional
     public void sendOtp(String rawPhone) {
         String phone = normalizePhone(rawPhone);
-        boolean isStub = smsInviteService.isStub();
-        String code = isStub ? "123456" : String.format("%06d", RANDOM.nextInt(1_000_000));
+        String code = String.format("%06d", RANDOM.nextInt(1_000_000));
         Instant expires = Instant.now().plus(EXPIRY_MINUTES, ChronoUnit.MINUTES);
         // Invalidate previous unused OTPs for this phone (optional)
         otpRepository.findTopByPhoneAndUsedFalseOrderByCreatedAtDesc(phone).ifPresent(prev -> {
@@ -58,7 +57,7 @@ public class OtpService {
         otpRepository.save(new Otp(phone, code, expires));
         String body = "Your Wi OTP is " + code + ". Expires in " + EXPIRY_MINUTES + " min. Don't share.";
         smsInviteService.sendRawSms(phone, body);
-        log.info("[OTP] Generated for {} code {} expires {} (stub={})", phone, code, expires, isStub);
+        log.info("[OTP] Generated for {} code {} expires {}", phone, code, expires);
     }
 
     @Transactional
