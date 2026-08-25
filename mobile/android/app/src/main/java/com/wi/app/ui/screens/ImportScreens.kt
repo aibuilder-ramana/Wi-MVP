@@ -56,6 +56,12 @@ fun ImportSheet(
     onToggleContacts: () -> Unit,
     onStartImport: () -> Unit,
     onDone: () -> Unit,
+    srcGmail: Boolean = false,
+    srcCalendar: Boolean = false,
+    grantedGmail: Boolean = false,
+    grantedCalendar: Boolean = false,
+    onToggleGmail: () -> Unit = {},
+    onToggleCalendar: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -73,9 +79,9 @@ fun ImportSheet(
         ) { Box(modifier = Modifier.size(44.dp, 5.dp)) }
 
         when (step) {
-            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, onToggleMessages, onToggleContacts, onStartImport)
+            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar, onStartImport)
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
-            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, onDone)
+            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
         }
     }
 }
@@ -84,8 +90,12 @@ fun ImportSheet(
 private fun SourcesStep(
     srcMessages: Boolean,
     srcContacts: Boolean,
+    srcGmail: Boolean,
+    srcCalendar: Boolean,
     onToggleMessages: () -> Unit,
     onToggleContacts: () -> Unit,
+    onToggleGmail: () -> Unit,
+    onToggleCalendar: () -> Unit,
     onStartImport: () -> Unit,
 ) {
     Text("Personalize Wi", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = WiInk)
@@ -100,12 +110,14 @@ private fun SourcesStep(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SourceRow("Messages", "Sort noise from what matters", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcMessages, onToggleMessages)
         SourceRow("Contacts", "Know who's who in your circle", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcContacts, onToggleContacts)
+        SourceRow("Gmail", "Understand your emails", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcGmail, onToggleGmail)
+        SourceRow("Calendar", "Know your schedule", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
     }
     Spacer(Modifier.height(22.dp))
     PrimaryButton(
         text = "Import",
         onClick = onStartImport,
-        enabled = srcMessages || srcContacts,
+        enabled = srcMessages || srcContacts || srcGmail || srcCalendar,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -179,10 +191,12 @@ private fun ImportingStep(progress: Int, impPhase: String) {
 }
 
 @Composable
-private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, onDone: () -> Unit) {
+private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, grantedGmail: Boolean = false, grantedCalendar: Boolean = false, onDone: () -> Unit) {
     val summary = listOfNotNull(
         "Messages".takeIf { grantedMessages },
         "Contacts".takeIf { grantedContacts },
+        "Gmail".takeIf { grantedGmail },
+        "Calendar".takeIf { grantedCalendar },
     ).joinToString(" & ").ifEmpty { "Nothing" }
 
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
