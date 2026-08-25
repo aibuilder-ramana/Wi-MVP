@@ -39,6 +39,10 @@ public class SmsInviteService {
     @Value("${WI_INVITE_BASE_URL:https://wi-backend-z5d0.onrender.com/invite}")
     private String inviteBaseUrl;
 
+    public boolean isStub() {
+        return accountSid == null || accountSid.isBlank() || authToken == null || authToken.isBlank() || fromNumber == null || fromNumber.isBlank();
+    }
+
     public void sendDirectInvite(ChatThread thread, Invitation invitation, User invitedBy) {
         String inviteePhone = invitation.getInviteePhone();
         String inviterName = invitedBy.getDisplayName();
@@ -46,6 +50,10 @@ public class SmsInviteService {
         String link = inviteBaseUrl + "/" + invitation.getId() + "?thread=" + thread.getId();
         String body = inviterName + " invited you to " + threadTitle + " on Wi. Join: " + link + " — Install Wi and sign up with this number to accept.";
         sendSms(inviteePhone, body);
+    }
+
+    public void sendRawSms(String toPhone, String body) {
+        sendSms(toPhone, body);
     }
 
     private void sendSms(String toPhone, String body) {
