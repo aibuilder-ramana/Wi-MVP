@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wi.app.data.ChatMemberCacheEntity
 import com.wi.app.data.ChatMessageCacheEntity
 import com.wi.app.data.ChatThreadCacheEntity
 import com.wi.app.data.WiDatabase
@@ -14,6 +15,7 @@ import com.wi.app.data.remote.ChatApiFactory
 import com.wi.app.data.remote.DirectRequest
 import com.wi.app.data.remote.GroupRequest
 import com.wi.app.data.remote.InviteRequest
+import com.wi.app.data.remote.MemberDto
 import com.wi.app.data.remote.MessageDto
 import com.wi.app.data.remote.RegisterRequest
 import com.wi.app.data.remote.SendMessageRequest
@@ -149,15 +151,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         currentThreadJob = viewModelScope.launch {
             val cachedThread = db.chatThreadCacheDao().getById(threadId)
             val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
+            val cachedMembers = db.chatMemberCacheDao().getForThread(threadId)
             if (cachedThread != null) {
                 val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers)
-                val msgs = cachedMsgs.map { MessageDto(id = it.id, threadId = it.threadId, senderId = it.senderId, body = it.body, sentAt = java.time.Instant.ofEpochMilli(it.sentAt).toString(), media = emptyList()) }
+                val msgs = cachedMsgs.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
-                val members = emptyList<com.wi.app.data.remote.MemberDto>()
-                // Only update if still on same thread
-                if ((_state.value.route as? ChatRoute.Thread)?.threadId == threadId) {
-                    _state.update { it.copy(detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty()) }
-                }
+                val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt) }
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty() && members.isEmpty()) }
             }
         }
         // Background fetch from backend (single server) then WS live
@@ -530,23 +530,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(error = detail.message, detailLoading = false) }
                 return@launch
             }
-            // Also cache messages locally for instant detail — sorted, deduped by id
+            // Also cache messages and members locally for instant detail — sorted, deduped by id
             refreshedDetail?.let { d ->
                 // Only update detail if still on same thread (avoid quick switch showing wrong group)
                 val currentRoute = _state.value.route
                 if (currentRoute is ChatRoute.Thread && currentRoute.threadId != d.thread.id) {
-                    // Route changed, don't overwrite with old group's detail
                     return@launch
                 }
                 if (currentRoute is ChatRoute.Info && (currentRoute as ChatRoute.Info).threadId != d.thread.id) {
                     return@launch
                 }
                 val sorted = d.messages.sortedBy { it.sentAt }.distinctBy { it.id }
-                val msgs = sorted.map { m ->
+                val msgEntities = sorted.map { m: MessageDto -> 
                     val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                     ChatMessageCacheEntity(id = m.id, threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                 }
-                if (msgs.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgs) }
+                if (msgEntities.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgEntities) }
+                val memberEntities = d.members.map { m: MemberDto -> ChatMemberCacheEntity(threadId = d.thread.id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt) }
+                if (memberEntities.isNotEmpty()) runCatching { db.chatMemberCacheDao().upsertAll(memberEntities) }
                 val deduped = d.copy(messages = sorted)
                 _state.update {
                     it.copy(

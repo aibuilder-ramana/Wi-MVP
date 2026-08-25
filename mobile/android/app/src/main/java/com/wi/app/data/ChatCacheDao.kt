@@ -44,3 +44,15 @@ interface ChatMessageCacheDao {
     @Query("DELETE FROM chat_message_cache WHERE threadId = :threadId")
     suspend fun clearForThread(threadId: Long)
 }
+
+@Dao
+interface ChatMemberCacheDao {
+    @Query("SELECT * FROM chat_member_cache WHERE threadId = :threadId")
+    suspend fun getForThread(threadId: Long): List<ChatMemberCacheEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(members: List<ChatMemberCacheEntity>)
+
+    @Query("DELETE FROM chat_member_cache WHERE threadId = :threadId")
+    suspend fun clearForThread(threadId: Long)
+}

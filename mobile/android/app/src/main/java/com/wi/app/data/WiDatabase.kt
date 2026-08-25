@@ -11,8 +11,8 @@ import androidx.room.RoomDatabase
 const val DB_FILE_NAME = "wi.db"
 
 @Database(
-    entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class, ChatThreadCacheEntity::class, ChatMessageCacheEntity::class],
-    version = 2,
+    entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class, ChatThreadCacheEntity::class, ChatMessageCacheEntity::class, ChatMemberCacheEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class WiDatabase : RoomDatabase() {
@@ -21,6 +21,7 @@ abstract class WiDatabase : RoomDatabase() {
     abstract fun customBriefDao(): CustomBriefDao
     abstract fun chatThreadCacheDao(): ChatThreadCacheDao
     abstract fun chatMessageCacheDao(): ChatMessageCacheDao
+    abstract fun chatMemberCacheDao(): ChatMemberCacheDao
 
     companion object {
         @Volatile private var instance: WiDatabase? = null
