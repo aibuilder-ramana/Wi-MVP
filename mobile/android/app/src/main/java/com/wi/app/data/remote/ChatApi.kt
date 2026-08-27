@@ -206,8 +206,16 @@ object ChatApiFactory {
             .create(ChatApi::class.java)
     }
 
-    /** Human-readable failure for the UI: strip the retrofit boilerplate. */
-    fun messageOf(t: Throwable): String {
+    /**
+     * Human-readable failure for the UI, or null if there's nothing the user can act on and it
+     * should just fail silently instead of showing backend/plumbing noise. The backend's
+     * GlobalExceptionHandler draws the same line server-side: IllegalArgumentException/validation
+     * failures (400) carry a real reason as the plain-text body (e.g. "Group limit reached:
+     * maximum 8 members per group") — show that. Its catch-all handler (500) wraps whatever
+     * unexpected exception it caught as "Unexpected error: ..." — that's an internal bug detail,
+     * not something the user caused or can do anything about, so it's suppressed.
+     */
+    fun messageOf(t: Throwable): String? {
         val raw = t.message ?: ""
         if (raw.contains("No address associated with hostname", ignoreCase = true) ||
             raw.contains("Unable to resolve host", ignoreCase = true) ||
@@ -218,11 +226,11 @@ object ChatApiFactory {
         if (raw.contains("timeout", ignoreCase = true) || raw.contains("SocketTimeout", ignoreCase = true)) {
             return "Request timed out (Render free wakes ~30s) — tap retry"
         }
-        // For a real 4xx/5xx, retrofit2.HttpException.message is just the HTTP status line
-        // ("HTTP 400 Bad Request") — it never contains the actual server error. The backend's
-        // GlobalExceptionHandler returns the real reason as the plain-text response body
-        // (e.g. "Group limit reached: maximum 8 members per group") — read that instead.
         if (t is retrofit2.HttpException) {
+            if (t.code() >= 500) return null
+            // For a 4xx, retrofit2.HttpException.message is just the HTTP status line
+            // ("HTTP 400 Bad Request") — it never contains the actual server error; read the
+            // plain-text response body GlobalExceptionHandler attaches instead.
             val body = runCatching { t.response()?.errorBody()?.string() }.getOrNull()?.trim()
             if (!body.isNullOrBlank()) {
                 return if (body.startsWith("{")) {
@@ -232,7 +240,8 @@ object ChatApiFactory {
                     body.take(150)
                 }
             }
+            return null
         }
-        return raw.substringAfter(": ").take(120).ifBlank { "Something went wrong" }
+        return raw.substringAfter(": ").take(120).ifBlank { null }
     }
 }
