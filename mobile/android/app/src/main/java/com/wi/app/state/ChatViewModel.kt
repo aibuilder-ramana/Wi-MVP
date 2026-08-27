@@ -124,7 +124,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun bootstrap(phone: String, displayName: String) {
         _state.update { it.copy(bootstrapping = true, myPhone = phone, myName = displayName) }
         viewModelScope.launch {
-            runCatching { api.register(RegisterRequest(phone, displayName)) }
+            // App launch commonly races the device's WiFi/mobile data still coming up (post-boot,
+            // post-background-resume) — a DNS/connection blip here shouldn't block the whole app
+            // behind an error. register() is idempotent server-side, so retrying is safe even if
+            // the first attempt actually landed and only the response was lost.
+            retryOnTransientFailure { api.register(RegisterRequest(phone, displayName)) }
                 .onSuccess { user ->
                     _state.update {
                         it.copy(
@@ -358,7 +362,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun addContactToThread(threadId: Long, contact: Contact) {
         val me = _state.value.myUserId ?: return
         viewModelScope.launch {
-            runCatching { api.userByPhone(contact.phone) }
+            retryOnTransientFailure { api.userByPhone(contact.phone) }
                 .onSuccess { user ->
                     runCatching { api.addMember(me, threadId, com.wi.app.data.remote.AddMemberRequest(user.id)) }
                         .onSuccess {
@@ -463,18 +467,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(vibe = it.vibe?.copy(adding = true)) }
         viewModelScope.launch {
             var failed: String? = null
+            var hadFailure = false
             for (c in contacts) {
-                val userId = runCatching { api.userByPhone(c.phone) }.getOrNull()?.id
+                val userId = retryOnTransientFailure { api.userByPhone(c.phone) }.getOrNull()?.id
                 if (userId == null) {
                     failed = "Couldn't find ${c.name} on Wi yet — they need to join first."
+                    hadFailure = true
                     break
                 }
-                runCatching { api.decideVibe(me, vibeId, VibeDecisionRequest("add", userId)) }
-                    .onFailure { t -> failed = ChatApiFactory.messageOf(t) }
-                if (failed != null) break
+                val decideResult = runCatching { api.decideVibe(me, vibeId, VibeDecisionRequest("add", userId)) }
+                decideResult.onFailure { t -> failed = ChatApiFactory.messageOf(t) }
+                if (decideResult.isFailure) {
+                    hadFailure = true
+                    break
+                }
             }
             _state.update { it.copy(vibe = it.vibe?.copy(adding = false), error = failed) }
-            if (failed == null) loadRecommendations(vibeId)
+            if (!hadFailure) loadRecommendations(vibeId)
         }
     }
 
@@ -595,6 +604,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 is DetailResult.Error -> _state.update { it.copy(error = detail.message, detailLoading = false) }
+                is DetailResult.Silent -> _state.update { it.copy(detailLoading = false) }
                 is DetailResult.Ok -> {
                     val d = detail.value
                     val sorted = d.messages.sortedBy { it.sentAt }.distinctBy { it.id }
@@ -618,28 +628,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
          * stale local cache entry pointing at an id that no longer means what it used to. Retrying
          * won't help; the caller should drop it rather than show a permanent error. */
         object Stale : DetailResult
+        /** Failed, but messageOf() decided it's backend/plumbing noise (e.g. a raw 500) rather
+         * than something the user can act on — stop the loader and say nothing. */
+        object Silent : DetailResult
+    }
+
+    /**
+     * Runs a read-only call, retrying once after a brief delay on a transient failure (dropped
+     * connection, DNS blip, Render free-tier hiccup) before treating it as real — safe for reads
+     * since there's no duplicate-side-effect risk, unlike retrying a POST/DELETE. A deterministic
+     * HTTP rejection won't change on retry, so those pass through immediately.
+     */
+    private suspend fun <T> retryOnTransientFailure(block: suspend () -> T): Result<T> {
+        var result = runCatching { block() }
+        val firstFailure = result.exceptionOrNull()
+        if (firstFailure != null &&
+            firstFailure !is kotlinx.coroutines.CancellationException &&
+            firstFailure !is retrofit2.HttpException
+        ) {
+            delay(1500)
+            result = runCatching { block() }
+        }
+        return result
     }
 
     private suspend fun fetchDetail(threadId: Long): DetailResult {
-        suspend fun attempt() = runCatching {
+        val result = retryOnTransientFailure {
             val me = _state.value.myUserId
             val thread = api.myThreads(me).firstOrNull { it.id == threadId }
                 ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
             val members = api.members(me, threadId)
             val messages = api.messages(me, threadId)
             ThreadDetail(thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" }, messages)
-        }
-        var result = attempt()
-        val firstFailure = result.exceptionOrNull()
-        // A deterministic HTTP rejection won't change on retry. Anything else — a dropped
-        // connection, DNS blip, Render free-tier hiccup — often resolves itself a second later,
-        // so it deserves one quiet retry before we alarm the user with a network error.
-        if (firstFailure != null &&
-            firstFailure !is kotlinx.coroutines.CancellationException &&
-            firstFailure !is retrofit2.HttpException
-        ) {
-            delay(1500)
-            result = attempt()
         }
         return result.fold(
             onSuccess = { DetailResult.Ok(it) },
@@ -651,7 +671,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (it is retrofit2.HttpException && it.code() in intArrayOf(400, 403, 404)) {
                     DetailResult.Stale
                 } else {
-                    DetailResult.Error(ChatApiFactory.messageOf(it))
+                    ChatApiFactory.messageOf(it)?.let { msg -> DetailResult.Error(msg) } ?: DetailResult.Silent
                 }
             },
         )
