@@ -155,9 +155,6 @@ interface ChatApi {
     @POST("api/threads/{threadId}/members")
     suspend fun addMember(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Body request: AddMemberRequest): Unit
 
-    @POST("api/threads/{threadId}/invitations")
-    suspend fun inviteToThread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Body request: InviteRequest): InvitationResponse
-
     @DELETE("api/threads/{threadId}/members/{memberUserId}")
     suspend fun removeMember(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long, @Path("memberUserId") memberUserId: Long): Unit
 

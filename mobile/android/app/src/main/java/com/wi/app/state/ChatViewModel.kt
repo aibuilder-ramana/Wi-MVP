@@ -368,12 +368,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
                 }
                 .onFailure {
-                    runCatching { api.inviteToThread(me, threadId, InviteRequest(contact.phone)) }
-                        .onSuccess {
-                            _state.update { it.copy(notice = "Invite sent to ${contact.name} — they join when they sign up") }
-                            sendSmsInvite(contact.phone, "group chat", threadId)
-                        }
-                        .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
+                    // contact isn't registered yet — no backend endpoint to record this invite
+                    // against an existing thread, so just hand off to the SMS composer directly.
+                    _state.update { it.copy(notice = "Invite SMS opened for ${contact.name} — they join when they sign up") }
+                    sendSmsInvite(contact.phone, "group chat", threadId)
                 }
         }
     }
