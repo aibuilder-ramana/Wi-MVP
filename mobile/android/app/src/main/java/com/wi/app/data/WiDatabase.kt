@@ -12,7 +12,7 @@ const val DB_FILE_NAME = "wi.db"
 
 @Database(
     entities = [UserProfileEntity::class, ChatMessageEntity::class, CustomBriefEntity::class, ChatThreadCacheEntity::class, ChatMessageCacheEntity::class, ChatMemberCacheEntity::class, GmailMessageEntity::class, CalendarEventEntity::class],
-    version = 5,
+    version = 7,
     exportSchema = false,
 )
 abstract class WiDatabase : RoomDatabase() {

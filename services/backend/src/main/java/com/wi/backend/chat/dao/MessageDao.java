@@ -32,6 +32,10 @@ public class MessageDao {
         return repository.findFirstByThreadIdOrderBySentAtDesc(threadId);
     }
 
+    public long countForThread(Long threadId) {
+        return repository.countByThreadId(threadId);
+    }
+
     @Transactional
     public void deleteAllForThread(Long threadId) {
         repository.deleteByThreadId(threadId);

@@ -13,6 +13,8 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 
     Optional<Message> findFirstByThreadIdOrderBySentAtDesc(Long threadId);
 
+    long countByThreadId(Long threadId);
+
     @Modifying
     @Transactional
     void deleteByThreadId(Long threadId);

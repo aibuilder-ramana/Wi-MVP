@@ -11,6 +11,9 @@ data class ChatThreadCacheEntity(
     val createdBy: Long,
     val acceptedMembers: Long,
     val otherMemberName: String? = null,
+    /** Other accepted members' display names, comma-joined — backs the thread list's avatar stack. */
+    val memberNames: String = "",
+    val messageCount: Long = 0,
     val lastMessageBody: String? = null,
     val lastMessageSenderName: String? = null,
     /** Real last-activity time (server lastMessageAt, or a stable per-id fallback for empty

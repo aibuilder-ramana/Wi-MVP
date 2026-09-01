@@ -64,6 +64,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             throw new MessageDeliveryException(e.getMessage());
         }
         accessor.setUser(new SimpleStompUser(user.getId()));
+        userDao.touchLastActive(user.getId());
         Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
         if (sessionAttributes != null) {
             sessionAttributes.put(USER_ID_HEADER, user.getId());

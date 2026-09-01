@@ -20,6 +20,7 @@ data class UserDto(
     val phone: String,
     val displayName: String,
     val createdAt: String,
+    val lastActiveAt: String? = null,
     val media: List<MediaDto> = emptyList(),
 )
 
@@ -32,6 +33,8 @@ data class ThreadDto(
     val createdBy: Long,
     val acceptedMembers: Long,
     val otherMemberName: String? = null,
+    val memberNames: List<String> = emptyList(),
+    val messageCount: Long = 0,
     val lastMessageBody: String? = null,
     val lastMessageSenderName: String? = null,
     val lastMessageAt: String? = null,
@@ -45,6 +48,7 @@ data class MemberDto(
     val status: String,
     val canAddMembers: Boolean,
     val joinedAt: String,
+    val lastActiveAt: String? = null,
 )
 
 data class MessageDto(
@@ -126,6 +130,10 @@ interface ChatApi {
     /** Idempotent in the backend: re-registering with the same phone returns the same user. */
     @GET("api/users/by-phone/{phone}")
     suspend fun userByPhone(@Path("phone") phone: String): UserDto
+
+    /** All registered Wi users (with last-seen) — backs the "New chat" contact picker. */
+    @GET("api/users")
+    suspend fun listUsers(): List<UserDto>
 
     @GET("api/threads")
     suspend fun myThreads(@Header("X-User-Id") userId: Long?): List<ThreadDto>

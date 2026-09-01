@@ -62,8 +62,9 @@ chaquopy {
         sourceSets {
             getByName("main") {
                 // wi_agent lives outside the Android module so it stays a standalone,
-                // independently testable Python package per CRITERIA.md §4.
-                srcDir("../../applications/wi_agent")
+                // independently testable Python package per CRITERIA.md §4. Path is relative to
+                // this module dir (mobile/android/app) — three levels up reaches the repo root.
+                srcDir("../../../applications/wi_agent")
             }
         }
     }

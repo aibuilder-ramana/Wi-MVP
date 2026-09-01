@@ -21,6 +21,8 @@ public class User {
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
+    private Instant lastActiveAt;
+
     protected User() {
     }
 
@@ -47,5 +49,13 @@ public class User {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getLastActiveAt() {
+        return lastActiveAt;
+    }
+
+    public void setLastActiveAt(Instant lastActiveAt) {
+        this.lastActiveAt = lastActiveAt;
     }
 }

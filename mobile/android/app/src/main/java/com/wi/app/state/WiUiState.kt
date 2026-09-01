@@ -53,6 +53,7 @@ data class WiUiState(
     val messages: List<ChatMsg> = emptyList(),
     val thinking: Boolean = false,
     val imported: Boolean = false,
+    val askInput: String = "",
 
     // Brief menu / gallery
     val briefMenu: Boolean = false,
@@ -73,10 +74,10 @@ data class WiUiState(
     val importOpen: Boolean = false,
     val impStep: ImportStep = ImportStep.SOURCES,
     val importStage: Int = 0, // 0: Contacts, 1: Gmail+Calendar, 2: Messages, 3: Done
-    val srcMessages: Boolean = true,
-    val srcContacts: Boolean = true,
-    val srcGmail: Boolean = true,
-    val srcCalendar: Boolean = true,
+    val srcMessages: Boolean = false,
+    val srcContacts: Boolean = false,
+    val srcGmail: Boolean = false,
+    val srcCalendar: Boolean = false,
     val osPrompt: Boolean = false,
     val grantedMessages: Boolean = false,
     val grantedContacts: Boolean = false,

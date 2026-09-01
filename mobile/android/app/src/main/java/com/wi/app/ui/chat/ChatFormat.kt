@@ -32,6 +32,33 @@ fun relativeTime(iso: String?): String {
     }.getOrNull() ?: ""
 }
 
+/** True if a thread's last activity was within the last 24h — the "Brewing" vs "Cooling" split. */
+fun isBrewing(lastMessageAt: String?): Boolean {
+    // No messages yet = a freshly started thread waiting on its first message, not "gone cold".
+    if (lastMessageAt.isNullOrBlank()) return true
+    return runCatching {
+        ChronoUnit.HOURS.between(Instant.parse(lastMessageAt), Instant.now()) < 24
+    }.getOrDefault(true)
+}
+
+/** "Last seen today" / "Last seen 2h ago" / "Last seen yesterday" / "Last seen 3d ago" for chat headers. */
+fun lastSeenLabel(iso: String?): String {
+    if (iso.isNullOrBlank()) return "New to Wi"
+    return runCatching {
+        val then = Instant.parse(iso)
+        val minutes = ChronoUnit.MINUTES.between(then, Instant.now())
+        val hours = minutes / 60
+        val sameDay = then.atZone(ZoneId.systemDefault()).toLocalDate() == LocalDate.now()
+        "Last seen " + when {
+            minutes < 1 -> "just now"
+            minutes < 60 -> "${minutes}m ago"
+            sameDay -> "today"
+            hours < 48 -> "yesterday"
+            else -> "${hours / 24}d ago"
+        }
+    }.getOrDefault("New to Wi")
+}
+
 val AVATAR_COLORS = longArrayOf(0xFFC0397A, 0xFFD4881F, 0xFF2D6FDB, 0xFF4A7610, 0xFF1F7A5A, 0xFF8A6A12, 0xFF7B3FA0, 0xFFC25E3A)
 
 fun avatarColor(seed: String): Long = AVATAR_COLORS[((seed.hashCode() % AVATAR_COLORS.size) + AVATAR_COLORS.size) % AVATAR_COLORS.size]

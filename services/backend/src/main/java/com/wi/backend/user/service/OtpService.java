@@ -97,6 +97,7 @@ public class OtpService {
 
     private UserResponse toResponse(User user) {
         return new UserResponse(user.getId(), user.getPhone(), user.getDisplayName(), user.getCreatedAt(),
+                user.getLastActiveAt(),
                 mediaDao.listForUser(user.getId()).stream()
                         .map(m -> new com.wi.backend.media.dto.MediaDtos.MediaResponse(m.getId(), m.getKind().name(), m.getUrl(), m.getContentType(), m.getSizeBytes(), m.getCreatedAt()))
                         .toList());

@@ -257,16 +257,13 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
-        // Auto-ask for Contacts + Gmail + Calendar when landing on Home first time (per gmail-calendar doc)
-        val shouldAskImport = !_state.value.imported
-        _state.update { it.copy(screen = Screen.HOME, importOpen = shouldAskImport, impStep = if (shouldAskImport) ImportStep.SOURCES else it.impStep) }
-        if (shouldAskImport) {
-            // Pre-check Google auth status
-            viewModelScope.launch {
-                val ctx = getApplication<Application>()
-                if (com.wi.app.auth.GoogleAuthManager.hasGmailAndCalendar(ctx)) {
-                    _state.update { it.copy(grantedGmail = true, grantedCalendar = true) }
-                }
+        // No more forced first-run import prompt — personalizing is opt-in from the profile
+        // avatar's toggle panel now, not something the user is walked through on first launch.
+        _state.update { it.copy(screen = Screen.HOME) }
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            if (com.wi.app.auth.GoogleAuthManager.hasGmailAndCalendar(ctx)) {
+                _state.update { it.copy(grantedGmail = true, grantedCalendar = true) }
             }
         }
     }
@@ -338,6 +335,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         setThinking(true)
         viewModelScope.launch {
             val reply = runCatching { bridge.runBrief(key, userNameOrFallback()) }
+                .onFailure { android.util.Log.e("PythonBridge", "runBrief($key) failed", it) }
                 .getOrElse { FALLBACK_REPLY }
             setThinking(false)
             appendWiMessage(reply)
@@ -352,10 +350,25 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val reply = runCatching {
                 bridge.runCustomBrief(entry.label, entry.instructions, entry.sources, entry.cadence, userNameOrFallback())
-            }.getOrElse { FALLBACK_REPLY }
+            }.onFailure { android.util.Log.e("PythonBridge", "runCustomBrief(${entry.label}) failed", it) }
+                .getOrElse { FALLBACK_REPLY }
             setThinking(false)
             appendWiMessage(reply)
         }
+    }
+
+    fun setAskInput(value: String) = _state.update { it.copy(askInput = value) }
+
+    fun voiceInputUnavailable() = appendWiMessage("No voice input app found on this device.")
+
+    /** No LLM is wired up yet — this is a real, working input (not a decorative placeholder),
+     *  but until there's something to actually answer with, say so instead of faking a reply. */
+    fun submitAsk() {
+        val text = _state.value.askInput.trim()
+        if (text.isEmpty()) return
+        _state.update { it.copy(askInput = "") }
+        appendUserMessage(text)
+        appendWiMessage("Please connect an LLM to enable free-form chat — this is just a demo input for now.")
     }
 
     private fun closeAllMenus() = _state.update { it.copy(briefMenu = false, briefGallery = false) }
@@ -451,9 +464,18 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
     /** Dismiss the OS-permission dialog before launching the Google sign-in screen — otherwise
      *  it stays tappable underneath while the system account picker loads, and each extra tap
      *  launches another sign-in intent, stacking multiple account pickers. */
-    fun dismissOsPromptForGoogleSignIn() = _state.update { it.copy(osPrompt = false) }
+    fun dismissOsPrompt() = _state.update { it.copy(osPrompt = false) }
 
-    fun denyPerm() = advanceImportStage()
+    /** Denying must turn the toggle back off — otherwise the switch stays "on" for a source
+     *  that was never actually granted, and the next run treats it as already decided. */
+    fun denyPerm() {
+        when (_state.value.importStage) {
+            0 -> _state.update { it.copy(srcContacts = false) }
+            1 -> _state.update { it.copy(srcGmail = false, srcCalendar = false) }
+            2 -> _state.update { it.copy(srcMessages = false) }
+        }
+        advanceImportStage()
+    }
 
     // Called from UI after Google OAuth returns with gmail/calendar scopes granted.
     // osPrompt is already false by this point (dismissed before launching sign-in), so this no

@@ -33,4 +33,17 @@ public class UserDao {
         return repository.findByPhone(phone)
                 .orElseThrow(() -> new IllegalArgumentException("User not on Wi: " + phone));
     }
+
+    public java.util.List<User> listAll() {
+        return repository.findAll();
+    }
+
+    /** Called from every authenticated entry point (REST header, STOMP CONNECT) to drive "last seen". */
+    @Transactional
+    public void touchLastActive(Long id) {
+        repository.findById(id).ifPresent(u -> {
+            u.setLastActiveAt(java.time.Instant.now());
+            repository.save(u);
+        });
+    }
 }

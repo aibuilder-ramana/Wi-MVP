@@ -11,4 +11,5 @@ data class ChatMemberCacheEntity(
     val status: String,
     val canAddMembers: Boolean,
     val joinedAt: String,
+    val lastActiveAt: String? = null,
 )

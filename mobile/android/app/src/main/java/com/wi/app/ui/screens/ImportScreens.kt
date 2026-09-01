@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -54,7 +56,6 @@ fun ImportSheet(
     grantedContacts: Boolean,
     onToggleMessages: () -> Unit,
     onToggleContacts: () -> Unit,
-    onStartImport: () -> Unit,
     onDone: () -> Unit,
     srcGmail: Boolean = false,
     srcCalendar: Boolean = false,
@@ -79,7 +80,7 @@ fun ImportSheet(
         ) { Box(modifier = Modifier.size(44.dp, 5.dp)) }
 
         when (step) {
-            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar, onStartImport)
+            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar)
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
             ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
         }
@@ -96,12 +97,11 @@ private fun SourcesStep(
     onToggleContacts: () -> Unit,
     onToggleGmail: () -> Unit,
     onToggleCalendar: () -> Unit,
-    onStartImport: () -> Unit,
 ) {
     Text("Personalize Wi", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = WiInk)
     Spacer(Modifier.height(8.dp))
     Text(
-        "Import what you choose so Wi understands your world. Everything stays on your device.",
+        "Turn on what you want Wi to use. Everything stays on your device — flip a switch and it starts right away.",
         color = WiInkMuted,
         fontSize = 15.sp,
         lineHeight = 21.sp,
@@ -113,13 +113,6 @@ private fun SourcesStep(
         SourceRow("Gmail", "Understand your emails", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcGmail, onToggleGmail)
         SourceRow("Calendar", "Know your schedule", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
     }
-    Spacer(Modifier.height(22.dp))
-    PrimaryButton(
-        text = "Import",
-        onClick = onStartImport,
-        enabled = srcMessages || srcContacts || srcGmail || srcCalendar,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 @Composable
@@ -150,16 +143,11 @@ private fun SourceRow(
             Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = WiInk)
             Text(subtitle, fontSize = 13.sp, color = WiInkMuted)
         }
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(if (checked) WiPrimaryButtonBg else Color.White)
-                .border(2.dp, if (checked) WiPrimaryButtonBg else Color(0x1F0F2436), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onToggle() },
+            colors = SwitchDefaults.colors(checkedTrackColor = WiPrimaryButtonBg, checkedThumbColor = Color.White),
+        )
     }
 }
 

@@ -18,6 +18,6 @@ public final class UserDtos {
 
     public record UserResponse(
             Long id, String phone, String displayName, Instant createdAt,
-            List<MediaResponse> media) {
+            Instant lastActiveAt, List<MediaResponse> media) {
     }
 }

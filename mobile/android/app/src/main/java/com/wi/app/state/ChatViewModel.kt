@@ -1,6 +1,9 @@
 package com.wi.app.state
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -62,7 +65,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val dtos = cached.map { e ->
                     ThreadDto(
                         id = e.id, kind = e.kind, title = e.title ?: e.inviteeName, createdBy = e.createdBy, acceptedMembers = e.acceptedMembers,
-                        otherMemberName = e.otherMemberName, lastMessageBody = e.lastMessageBody, lastMessageSenderName = e.lastMessageSenderName,
+                        otherMemberName = e.otherMemberName,
+                        memberNames = e.memberNames.split(",").filter { it.isNotBlank() },
+                        messageCount = e.messageCount,
+                        lastMessageBody = e.lastMessageBody, lastMessageSenderName = e.lastMessageSenderName,
                         // e.updatedAt is a sort-order key only — for a thread with no messages yet
                         // it's a placeholder (Long.MIN_VALUE + id, not a real time), never a value
                         // to show the user. Only surface it as lastMessageAt when there's an
@@ -177,7 +183,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers, otherMemberName = cachedThread.otherMemberName)
                 val msgs = cachedMsgs.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
-                val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt) }
+                val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
                 _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty() && members.isEmpty()) }
             }
         }
@@ -198,6 +204,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearError() = _state.update { it.copy(error = null) }
 
+    // ---- New chat (device contacts — tap one to start a direct chat) ----
+
+    fun openNewChat() {
+        _state.update { it.copy(showNewChat = true, newChatQuery = "") }
+        // Purely to show real "Last seen" on contacts already on Wi — the picker itself still
+        // sources from device contacts, this just enriches rows when there's a phone match.
+        viewModelScope.launch {
+            runCatching { api.listUsers() }.onSuccess { users -> _state.update { it.copy(wiUsers = users) } }
+        }
+    }
+
+    fun closeNewChat() = _state.update { it.copy(showNewChat = false) }
+
+    fun onNewChatQueryChange(query: String) = _state.update { it.copy(newChatQuery = query) }
+
+    fun startChatWithContact(contact: Contact) {
+        closeNewChat()
+        startChat("", listOf(contact))
+    }
+
     // ---- Threads ----
 
     /** One picked contact starts a direct chat; more than one becomes a group named by the user. */
@@ -205,7 +231,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (contacts.isEmpty()) return
         val trimmedName = chatName.trim()
         if (contacts.size == 1) {
-            startDirect(contacts[0].phone, trimmedName.ifEmpty { null })
+            startDirect(contacts[0].phone, trimmedName.ifEmpty { null }, contacts[0].name)
         } else {
             val fallback = contacts.take(2).joinToString(", ") { it.name } +
                 if (contacts.size > 2) " +${contacts.size - 2}" else ""
@@ -213,12 +239,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startDirect(inviteePhone: String, title: String? = null) {
+    fun startDirect(inviteePhone: String, title: String? = null, contactName: String? = null) {
         val me = _state.value.myUserId ?: return
         // Optimistic local: show thread instantly with phone as unique id + name from contacts
-        val inviteeName = _state.value.threads.firstOrNull { it.id == me }?.title // fallback, will resolve via contacts
         val optimisticId = -System.currentTimeMillis()
-        val optimistic = ThreadDto(id = optimisticId, kind = "DIRECT", title = title ?: inviteeName, createdBy = me, acceptedMembers = 1)
+        val optimistic = ThreadDto(id = optimisticId, kind = "DIRECT", title = title ?: contactName, createdBy = me, acceptedMembers = 1)
         viewModelScope.launch {
             // Save to local cache for instant UI + persistence
             runCatching {
@@ -233,12 +258,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     // Replace optimistic with real from backend, keep local name
                     db.chatThreadCacheDao().deleteById(optimisticId)
                     db.chatThreadCacheDao().upsert(
-                        ChatThreadCacheEntity(id = real.id, kind = real.kind, title = real.title ?: title, createdBy = real.createdBy, acceptedMembers = real.acceptedMembers, inviteeName = title, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
+                        ChatThreadCacheEntity(id = real.id, kind = real.kind, title = real.title ?: title, createdBy = real.createdBy, acceptedMembers = real.acceptedMembers, inviteeName = title ?: contactName, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
                     )
                     _state.update { s ->
-                        s.copy(threads = s.threads.map { if (it.id == optimisticId) real.copy(title = real.title ?: title) else it }, route = ChatRoute.Thread(real.id))
+                        s.copy(threads = s.threads.map { if (it.id == optimisticId) real.copy(title = real.title ?: title ?: contactName) else it }, route = ChatRoute.Thread(real.id))
                     }
-                    if (real.acceptedMembers <= 1) sendSmsInvite(inviteePhone, title ?: "a direct chat", real.id)
+                    if (real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
                 }
                 .onFailure { t ->
                     // The create failed server-side — nothing will ever retry this on its own
@@ -257,19 +282,55 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun sendSmsInvite(phone: String, threadTitle: String, threadId: Long) {
+    /** The invitee isn't on Wi yet — offer copy-link/SMS/WhatsApp instead of guessing which the
+     *  user wants (a prior version auto-opened the SMS composer; not everyone uses SMS to invite). */
+    private fun offerInvite(phone: String, name: String, threadId: Long) {
+        val link = "${com.wi.app.BuildConfig.API_BASE_URL.trimEnd('/')}/invite/$threadId"
+        val message = "${_state.value.myName} invited you to chat on Wi. Join: $link — Install Wi and sign up with this number to accept."
+        _state.update { it.copy(pendingInvite = PendingInvite(phone = phone, name = name, message = message)) }
+    }
+
+    fun dismissPendingInvite() = _state.update { it.copy(pendingInvite = null) }
+
+    fun copyInviteLink() {
+        val invite = _state.value.pendingInvite ?: return
         val ctx = getApplication<Application>()
-        val body = "${_state.value.myName} invited you to '$threadTitle' on Wi. Join: https://wi-backend-z5d0.onrender.com/invite/$threadId — Install Wi and sign up with this number to accept."
+        val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Wi invite", invite.message))
+        // Android 13+ already shows its own "Copied" overlay on setPrimaryClip, but older
+        // versions don't — this Toast is the only feedback the user gets there.
+        android.widget.Toast.makeText(ctx, "Invite link copied", android.widget.Toast.LENGTH_SHORT).show()
+        _state.update { it.copy(notice = "Invite link copied", pendingInvite = null) }
+    }
+
+    fun sendInviteViaSms() {
+        val invite = _state.value.pendingInvite ?: return
+        val ctx = getApplication<Application>()
         try {
-            // No SEND_SMS permission needed — use system SMS composer (avoids sensitive permission warning)
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).apply {
-                putExtra("sms_body", body)
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${invite.phone}")).apply {
+                putExtra("sms_body", invite.message)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             ctx.startActivity(intent)
-            _state.update { it.copy(notice = "Invite SMS composer opened for $phone") }
+            _state.update { it.copy(notice = "Invite SMS composer opened for ${invite.phone}", pendingInvite = null) }
         } catch (e: Exception) {
-            _state.update { it.copy(notice = "Invite created for $phone — open SMS to send (${e.message})") }
+            _state.update { it.copy(notice = "Couldn't open SMS (${e.message})", pendingInvite = null) }
+        }
+    }
+
+    fun sendInviteViaWhatsApp() {
+        val invite = _state.value.pendingInvite ?: return
+        val ctx = getApplication<Application>()
+        try {
+            val digits = invite.phone.filter { it.isDigit() }
+            val encoded = java.net.URLEncoder.encode(invite.message, "UTF-8")
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=$encoded")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+            _state.update { it.copy(notice = "Opening WhatsApp for ${invite.phone}", pendingInvite = null) }
+        } catch (e: Exception) {
+            _state.update { it.copy(notice = "Couldn't open WhatsApp (${e.message})", pendingInvite = null) }
         }
     }
 
@@ -373,9 +434,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure {
                     // contact isn't registered yet — no backend endpoint to record this invite
-                    // against an existing thread, so just hand off to the SMS composer directly.
-                    _state.update { it.copy(notice = "Invite SMS opened for ${contact.name} — they join when they sign up") }
-                    sendSmsInvite(contact.phone, "group chat", threadId)
+                    // against an existing thread, so just offer the same copy-link/SMS/WhatsApp choice.
+                    offerInvite(contact.phone, contact.name, threadId)
                 }
         }
     }
@@ -555,11 +615,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ?: (Long.MIN_VALUE + t.id)
                     ChatThreadCacheEntity(
                         id = t.id, kind = t.kind, title = t.title, createdBy = t.createdBy, acceptedMembers = t.acceptedMembers,
-                        otherMemberName = t.otherMemberName, lastMessageBody = t.lastMessageBody, lastMessageSenderName = t.lastMessageSenderName,
+                        otherMemberName = t.otherMemberName, memberNames = t.memberNames.joinToString(","), messageCount = t.messageCount,
+                        lastMessageBody = t.lastMessageBody, lastMessageSenderName = t.lastMessageSenderName,
                         updatedAt = activityMs,
                     )
                 }
                 runCatching { db.chatThreadCacheDao().upsertAll(entities) }
+                // Warm every thread's messages/members in the background as soon as the list is
+                // known — not lazily on open — so tapping into a chat is a cache read, not a
+                // network round trip with a loading spinner.
+                prefetchThreadDetails(list.map { it.id })
             }
             val approvals = runCatching { api.pendingApprovals(me) }.getOrNull()
             // Pending approvals aren't tied to whichever single thread is open — always safe to
@@ -613,10 +678,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ChatMessageCacheEntity(id = m.id, threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                     }
                     if (msgEntities.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgEntities) }
-                    val memberEntities = d.members.map { m: MemberDto -> ChatMemberCacheEntity(threadId = d.thread.id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt) }
+                    val memberEntities = d.members.map { m: MemberDto -> ChatMemberCacheEntity(threadId = d.thread.id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt, lastActiveAt = m.lastActiveAt) }
                     if (memberEntities.isNotEmpty()) runCatching { db.chatMemberCacheDao().upsertAll(memberEntities) }
                     _state.update { it.copy(detail = d.copy(messages = sorted), detailLoading = false) }
                 }
+            }
+        }
+    }
+
+    private val prefetchedThreadIds = mutableSetOf<Long>()
+    private var prefetchJob: Job? = null
+
+    /** Background-hydrates every thread's messages/members into the local cache, one at a time
+     *  and staggered, so a user with many threads doesn't fire them all at once the moment the
+     *  app opens. Threads already warmed (cached or previously prefetched) are skipped. */
+    private fun prefetchThreadDetails(threadIds: List<Long>) {
+        val me = _state.value.myUserId ?: return
+        val toFetch = threadIds.filter { it !in prefetchedThreadIds }
+        if (toFetch.isEmpty() || prefetchJob?.isActive == true) return
+        prefetchJob = viewModelScope.launch {
+            for (id in toFetch) {
+                if (db.chatMessageCacheDao().getForThread(id).isNotEmpty()) {
+                    prefetchedThreadIds.add(id)
+                    continue
+                }
+                runCatching {
+                    val members = api.members(me, id)
+                    val messages = api.messages(me, id)
+                    val msgEntities = messages.map { m ->
+                        val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
+                        ChatMessageCacheEntity(id = m.id, threadId = id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
+                    }
+                    if (msgEntities.isNotEmpty()) db.chatMessageCacheDao().insertAll(msgEntities)
+                    val memberEntities = members.filter { it.status != "REMOVED" && it.status != "LEFT" }.map { m ->
+                        ChatMemberCacheEntity(threadId = id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt, lastActiveAt = m.lastActiveAt)
+                    }
+                    if (memberEntities.isNotEmpty()) db.chatMemberCacheDao().upsertAll(memberEntities)
+                }.onSuccess { prefetchedThreadIds.add(id) }
+                delay(150)
             }
         }
     }

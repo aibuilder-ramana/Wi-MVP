@@ -2,6 +2,7 @@ package com.wi.app.ui.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
@@ -59,6 +61,8 @@ fun ContactPicker(
     onToggle: (Contact) -> Unit,
     modifier: Modifier = Modifier,
     listHeight: Int = 320,
+    subtitle: (Contact) -> String = { formatPhone(it.phone) },
+    showChevron: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,14 +122,15 @@ fun ContactPicker(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = listHeight.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(White),
+                    .heightIn(max = listHeight.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(results, key = { it.phone }) { c ->
                     ContactRow(
                         contact = c,
+                        subtitle = subtitle(c),
                         selected = isSelected(c),
+                        showChevron = showChevron,
                         onClick = { onToggle(c) },
                     )
                 }
@@ -135,20 +140,22 @@ fun ContactPicker(
 }
 
 @Composable
-private fun ContactRow(contact: Contact, selected: Boolean, onClick: () -> Unit) {
+private fun ContactRow(contact: Contact, subtitle: String, selected: Boolean, showChevron: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(White)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(seed = contact.name, size = 38)
-        Spacer(Modifier.width(12.dp))
+        Avatar(seed = contact.name, size = 44)
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(contact.name, color = WiInk, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+            Text(contact.name, color = WiInk, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
             Spacer(Modifier.height(2.dp))
-            Text(formatPhone(contact.phone), color = WiInkFaint, fontSize = 12.sp)
+            Text(subtitle, color = WiInkFaint, fontSize = 13.sp)
         }
         if (selected) {
             Box(
@@ -158,6 +165,8 @@ private fun ContactRow(contact: Contact, selected: Boolean, onClick: () -> Unit)
                     .background(WiGreenAccent),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(15.dp)) }
+        } else if (showChevron) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = WiInkFaintest, modifier = Modifier.size(20.dp))
         }
     }
 }

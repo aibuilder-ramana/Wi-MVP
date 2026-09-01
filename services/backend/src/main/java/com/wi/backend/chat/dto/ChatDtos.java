@@ -18,6 +18,9 @@ public final class ChatDtos {
             long acceptedMembers,
             /** DIRECT threads only — the other participant's name, for when title is unset. */
             String otherMemberName,
+            /** Other accepted members' display names (excludes the requester) — backs the list's avatar stack. */
+            List<String> memberNames,
+            long messageCount,
             String lastMessageBody,
             String lastMessageSenderName,
             Instant lastMessageAt) {
@@ -39,7 +42,8 @@ public final class ChatDtos {
             String phone,
             String status,
             boolean canAddMembers,
-            String joinedAt) {
+            String joinedAt,
+            Instant lastActiveAt) {
     }
 
     public record ApprovalResponse(

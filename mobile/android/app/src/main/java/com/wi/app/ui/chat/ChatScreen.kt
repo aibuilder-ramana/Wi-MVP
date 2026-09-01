@@ -159,33 +159,47 @@ fun ChatScreen(
 @Composable
 private fun ChatHeader(detail: ThreadDetail?, myUserId: Long?, onBack: () -> Unit, onOpenInfo: () -> Unit) {
     val name = chatTitle(detail, myUserId)
-    // Only groups get a subtitle (member count) — a direct chat's header already shows the
-    // other person's name, so a "direct chat" label underneath is just redundant noise.
+    // Direct chats show the other person's last-seen; groups show a member count instead.
     val subtitle = when {
         detail == null -> "…"
-        detail.thread.kind == "DIRECT" -> null
+        detail.thread.kind == "DIRECT" -> {
+            val other = detail.members.firstOrNull { it.userId != myUserId }
+            if (other != null) lastSeenLabel(other.lastActiveAt) else null
+        }
         else -> "${detail.thread.acceptedMembers} members"
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color.White)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = WiInk)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(WiScreenBg)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = WiInk, modifier = Modifier.size(20.dp))
         }
-        Avatar(seed = name, size = 40)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+        Avatar(seed = name, size = 44)
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(name, color = WiInk, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = WiInk, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(subtitle, color = WiInkFaint, fontSize = 13.sp)
+                Text(subtitle, color = WiInkFaint, fontSize = 14.sp)
             }
         }
-        IconButton(onClick = onOpenInfo) {
-            Icon(Icons.Filled.Info, contentDescription = "Info", tint = WiInkFaint)
+        // Direct chats have nothing to manage here (it's just the two of you) — the info icon
+        // only earns its place for groups, where there's a roster to view/edit.
+        if (detail?.thread?.kind != "DIRECT") {
+            IconButton(onClick = onOpenInfo) {
+                Icon(Icons.Filled.Info, contentDescription = "Info", tint = WiInkFaint)
+            }
         }
     }
 }
@@ -219,7 +233,7 @@ private fun MessageBubble(msg: MessageDto, mine: Boolean, senderName: String? = 
                             bottomEnd = if (mine) 6.dp else 20.dp,
                         ),
                     )
-                    .background(if (mine) WiPrimaryButtonBg.copy(alpha = 0.14f) else Color.White)
+                    .background(if (mine) WiPrimaryButtonBg else Color.White)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Text(msg.body, color = WiInk, fontSize = 16.sp, lineHeight = 22.sp)

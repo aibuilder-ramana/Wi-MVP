@@ -9,8 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import android.app.Activity
 import androidx.activity.compose.BackHandler
@@ -30,10 +33,10 @@ import com.wi.app.state.Screen
 import com.wi.app.state.WiViewModel
 import com.wi.app.ui.chat.ChatScreen
 import com.wi.app.ui.chat.DirectChatScreen
+import com.wi.app.ui.chat.NewChatSheet
 import com.wi.app.ui.chat.ThreadInfoScreen
 import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
-import com.wi.app.ui.screens.BriefMenu
 import com.wi.app.ui.screens.HomeScreen
 import com.wi.app.ui.screens.ImportSheet
 import com.wi.app.ui.screens.MeetScreen
@@ -62,11 +65,41 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
             viewModel.denyPerm()
         }
     }
+    // System speech-to-text (handled by a separate app/activity — no RECORD_AUDIO permission
+    // needed in this manifest) — transcribes into the same real "Ask Wi anything" field.
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) viewModel.setAskInput(spoken)
+        }
+    }
+    // The real READ_CONTACTS grant — without this, toggling "Contacts" on in Personalize Wi only
+    // flips app state (the OsPermissionDialog below is themed UI, not an actual permission
+    // request), so ContactPicker elsewhere would still see the permission as ungranted and have
+    // to ask again from scratch.
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.allowPerm() else viewModel.denyPerm()
+    }
+    val onMicClick: () -> Unit = {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Ask Wi anything")
+        }
+        try {
+            speechLauncher.launch(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            viewModel.voiceInputUnavailable()
+        }
+    }
 
     // System back: overlays first, then chat routes, then screens — only quit on Home with no overlay
     BackHandler(enabled = true) {
         when {
             state.importOpen -> viewModel.closeImport()
+            chatState.pendingInvite != null -> chatViewModel.dismissPendingInvite()
+            chatState.showNewChat -> chatViewModel.closeNewChat()
             state.briefGallery -> viewModel.closeMenus()
             state.briefMenu -> viewModel.closeMenus()
             chatState.route is ChatRoute.Info -> {
@@ -160,33 +193,19 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onPickChats = viewModel::pickChats,
                         onOpenImport = viewModel::openImport,
                         onSparkleClick = viewModel::sparkleClick,
+                        onAskInputChange = viewModel::setAskInput,
+                        onSubmitAsk = viewModel::submitAsk,
+                        onMicClick = onMicClick,
+                        onRunCustom = viewModel::sendCustom,
+                        onRunDay = viewModel::runDay,
+                        onRunRecap = viewModel::runRecap,
+                        onRunTravel = viewModel::runTravel,
+                        onRunSpending = viewModel::runSpending,
+                        onOpenGallery = viewModel::openGallery,
                         onOpenThread = chatViewModel::openThread,
-                        onOpenInfo = chatViewModel::openInfo,
-                        onOpenDirect = chatViewModel::openDirect,
-                        onOpenVibe = chatViewModel::openVibe,
+                        onOpenNewChat = chatViewModel::openNewChat,
                         onDecideApproval = chatViewModel::decideApproval,
                     )
-                }
-
-                if (state.briefMenu) {
-                    Box(modifier = Modifier.fillMaxSize().clickable(onClick = viewModel::closeMenus))
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 22.dp)
-                            .padding(bottom = 190.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        BriefMenu(
-                            customBriefs = state.customBriefs,
-                            onRunCustom = viewModel::sendCustom,
-                            onRunDay = viewModel::runDay,
-                            onRunRecap = viewModel::runRecap,
-                            onRunTravel = viewModel::runTravel,
-                            onRunSpending = viewModel::runSpending,
-                            onOpenGallery = viewModel::openGallery,
-                        )
-                    }
                 }
 
                 AnimatedVisibility(
@@ -237,11 +256,13 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                             grantedContacts = state.grantedContacts,
                             grantedGmail = state.grantedGmail,
                             grantedCalendar = state.grantedCalendar,
-                            onToggleMessages = viewModel::toggleMsgSource,
-                            onToggleContacts = viewModel::toggleConSource,
-                            onToggleGmail = viewModel::toggleGmailSource,
-                            onToggleCalendar = viewModel::toggleCalendarSource,
-                            onStartImport = viewModel::startImport,
+                            // Toggling a source on immediately kicks off its permission + extraction —
+                            // no separate "Import" button to press (startImport() is a no-op once
+                            // nothing is selected, and idempotent for already-granted sources).
+                            onToggleMessages = { viewModel.toggleMsgSource(); viewModel.startImport() },
+                            onToggleContacts = { viewModel.toggleConSource(); viewModel.startImport() },
+                            onToggleGmail = { viewModel.toggleGmailSource(); viewModel.startImport() },
+                            onToggleCalendar = { viewModel.toggleCalendarSource(); viewModel.startImport() },
                             onDone = viewModel::closeImport,
                         )
                     }
@@ -267,17 +288,59 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                                     if (needsGoogle) {
                                         // Dismiss first — otherwise this dialog stays tappable while the
                                         // system account picker loads, and each extra tap launches another one.
-                                        viewModel.dismissOsPromptForGoogleSignIn()
+                                        viewModel.dismissOsPrompt()
                                         try {
                                             val intent = com.wi.app.auth.GoogleAuthManager.getSignInIntent(context)
                                             googleLauncher.launch(intent)
                                         } catch (_: Exception) {
                                             viewModel.allowPerm()
                                         }
+                                    } else if (state.importStage == 0) {
+                                        // Contacts stage — fire the real system permission request
+                                        // instead of just flipping app state.
+                                        viewModel.dismissOsPrompt()
+                                        contactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
                                     } else {
                                         viewModel.allowPerm()
                                     }
                                 }
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = chatState.showNewChat,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    SheetScrim(onDismiss = chatViewModel::closeNewChat) {
+                        NewChatSheet(
+                            query = chatState.newChatQuery,
+                            onQueryChange = chatViewModel::onNewChatQueryChange,
+                            wiUsers = chatState.wiUsers,
+                            onPick = chatViewModel::startChatWithContact,
+                            onClose = chatViewModel::closeNewChat,
+                        )
+                    }
+                }
+
+                val invite = chatState.pendingInvite
+                AnimatedVisibility(
+                    visible = invite != null,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (invite != null) {
+                        SheetScrim(onDismiss = chatViewModel::dismissPendingInvite) {
+                            com.wi.app.ui.chat.InviteOptionsSheet(
+                                invite = invite,
+                                onCopyLink = chatViewModel::copyInviteLink,
+                                onSendSms = chatViewModel::sendInviteViaSms,
+                                onSendWhatsApp = chatViewModel::sendInviteViaWhatsApp,
+                                onClose = chatViewModel::dismissPendingInvite,
                             )
                         }
                     }

@@ -33,6 +33,12 @@ public class UserService {
         return toResponse(userDao.getByPhone(phone));
     }
 
+    /** Registered Wi users, for the "New chat" contact picker. */
+    @Transactional(readOnly = true)
+    public java.util.List<UserResponse> listAll() {
+        return userDao.listAll().stream().map(this::toResponse).toList();
+    }
+
     @Transactional
     public MediaResponse attachMedia(Long userId, AttachMediaRequest request) {
         User user = userDao.getById(userId);
@@ -43,7 +49,7 @@ public class UserService {
 
     private UserResponse toResponse(User user) {
         return new UserResponse(user.getId(), user.getPhone(), user.getDisplayName(),
-                user.getCreatedAt(),
+                user.getCreatedAt(), user.getLastActiveAt(),
                 mediaDao.listForUser(user.getId()).stream().map(this::toMediaResponse).toList());
     }
 

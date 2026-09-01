@@ -58,6 +58,17 @@ public class ThreadService {
     @Transactional
     public ThreadResponse startDirectConversation(Long creatorId, CreateDirectThreadRequest request) {
         User creator = userDao.getById(creatorId);
+
+        // Reuse the existing direct thread with this person rather than forking a new,
+        // history-less one every time "message them" is tapped again.
+        if (userDao.existsByPhone(request.inviteePhone())) {
+            User invitee = userDao.getByPhone(request.inviteePhone());
+            java.util.Optional<ChatThread> existing = findExistingDirectThread(creatorId, invitee.getId());
+            if (existing.isPresent()) {
+                return toResponse(existing.get(), creatorId);
+            }
+        }
+
         String title = request.title() != null && !request.title().trim().isEmpty() ? request.title().trim() : null;
         ChatThread thread = threadDao.create(ChatThread.Kind.DIRECT, title, creator);
         threadDao.addMember(thread, creator, ThreadMember.Status.ACCEPTED, true);
@@ -70,6 +81,15 @@ public class ThreadService {
             smsInviteService.sendDirectInvite(thread, inv, creator);
         }
         return toResponse(thread, creatorId);
+    }
+
+    private java.util.Optional<ChatThread> findExistingDirectThread(Long userId, Long otherUserId) {
+        return threadDao.getThreadsForUser(userId).stream()
+                .filter(t -> t.getKind() == ChatThread.Kind.DIRECT)
+                .filter(t -> threadDao.getMembers(t.getId()).stream()
+                        .anyMatch(m -> m.getUser().getId().equals(otherUserId)
+                                && m.getStatus() == ThreadMember.Status.ACCEPTED))
+                .findFirst();
     }
 
     /** Create a group chat with a hard limit of 8 accepted members. */
@@ -117,7 +137,8 @@ public class ThreadService {
         return threadDao.getMembers(threadId).stream()
                 .map(m -> new com.wi.backend.chat.dto.ChatDtos.MemberResponse(m.getId(), m.getUser().getId(),
                         m.getUser().getDisplayName(), m.getUser().getPhone(),
-                        m.getStatus().name(), m.isCanAddMembers(), m.getJoinedAt().toString()))
+                        m.getStatus().name(), m.isCanAddMembers(), m.getJoinedAt().toString(),
+                        m.getUser().getLastActiveAt()))
                 .toList();
     }
 
@@ -154,20 +175,22 @@ public class ThreadService {
     }
 
     private ThreadResponse toResponse(ChatThread thread, Long requesterId) {
+        java.util.List<ThreadMember> otherMembers = threadDao.getMembers(thread.getId()).stream()
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+                .filter(m -> !m.getUser().getId().equals(requesterId))
+                .toList();
         String otherMemberName = null;
         if (thread.getKind() == ChatThread.Kind.DIRECT) {
-            otherMemberName = threadDao.getMembers(thread.getId()).stream()
-                    .filter(m -> !m.getUser().getId().equals(requesterId))
-                    .findFirst()
-                    .map(m -> m.getUser().getDisplayName())
-                    .orElse(null);
+            otherMemberName = otherMembers.stream().findFirst().map(m -> m.getUser().getDisplayName()).orElse(null);
         }
+        java.util.List<String> memberNames = otherMembers.stream().map(m -> m.getUser().getDisplayName()).toList();
         java.util.Optional<Message> lastMessage = messageDao.getLastMessage(thread.getId());
         String lastMessageBody = lastMessage.map(Message::getBody).orElse(null);
         String lastMessageSenderName = lastMessage.map(m -> m.getSender().getDisplayName()).orElse(null);
         Instant lastMessageAt = lastMessage.map(Message::getSentAt).orElse(null);
+        long messageCount = messageDao.countForThread(thread.getId());
         return new ThreadResponse(thread.getId(), thread.getKind().name(), thread.getTitle(),
                 thread.getCreatedBy().getId(), threadDao.countAccepted(thread.getId()),
-                otherMemberName, lastMessageBody, lastMessageSenderName, lastMessageAt);
+                otherMemberName, memberNames, messageCount, lastMessageBody, lastMessageSenderName, lastMessageAt);
     }
 }

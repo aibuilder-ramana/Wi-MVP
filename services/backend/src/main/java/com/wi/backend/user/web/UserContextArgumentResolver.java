@@ -47,6 +47,7 @@ public class UserContextArgumentResolver implements HandlerMethodArgumentResolve
             throw new IllegalArgumentException("Invalid " + USER_ID_HEADER + " header: " + header);
         }
         User user = userDao.getById(userId);
+        userDao.touchLastActive(user.getId());
         return new UserContext(user.getId(), user.getPhone(), user.getDisplayName());
     }
 }

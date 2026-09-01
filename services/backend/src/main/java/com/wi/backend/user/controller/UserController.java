@@ -10,6 +10,8 @@ import com.wi.backend.user.web.UserContext;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
@@ -29,6 +31,12 @@ public class UserController {
     @GetMapping("/by-phone/{phone}")
     public UserResponse byPhone(@PathVariable String phone) {
         return userService.getByPhone(phone);
+    }
+
+    /** All registered Wi users (with last-seen), for the "New chat" contact picker. */
+    @GetMapping
+    public List<UserResponse> list() {
+        return userService.listAll();
     }
 
     /** Attach a profile photo (or other media) to the current user. */

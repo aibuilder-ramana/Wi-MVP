@@ -2,6 +2,7 @@ package com.wi.app.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,11 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
@@ -34,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wi.app.R
@@ -43,13 +48,13 @@ import com.wi.app.state.Tab
 import com.wi.app.state.WiUiState
 import com.wi.app.ui.components.ChatBubble
 import com.wi.app.ui.components.DotPulse
+import com.wi.app.ui.theme.WiBorder
 import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiGreenDot
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiInkFaintest
 import com.wi.app.ui.theme.WiPrimaryButtonBg
-import com.wi.app.ui.theme.WiPurpleAccentLight
 import com.wi.app.ui.theme.WiScreenBg
 
 /** Screen 6: Home — header + two tabs + bottom nav (docs/screens.md §6). */
@@ -61,46 +66,68 @@ fun HomeScreen(
     onPickChats: () -> Unit,
     onOpenImport: () -> Unit,
     onSparkleClick: () -> Unit,
+    onAskInputChange: (String) -> Unit,
+    onSubmitAsk: () -> Unit,
+    onMicClick: () -> Unit,
+    onRunCustom: (com.wi.app.state.CustomBriefUi) -> Unit,
+    onRunDay: () -> Unit,
+    onRunRecap: () -> Unit,
+    onRunTravel: () -> Unit,
+    onRunSpending: () -> Unit,
+    onOpenGallery: () -> Unit,
     onOpenThread: (Long) -> Unit,
-    onOpenInfo: (Long) -> Unit,
-    onOpenDirect: () -> Unit,
-    onOpenVibe: () -> Unit,
+    onOpenNewChat: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg)) {
-        HomeHeader(name = state.name)
+        HomeHeader(name = state.name, onProfileClick = onOpenImport)
+        androidx.compose.material3.HorizontalDivider(color = WiBorder)
 
         Box(modifier = Modifier.weight(1f)) {
             when (state.tab) {
-                Tab.ASSISTANT -> AssistantTab(state, onOpenImport = onOpenImport)
+                Tab.ASSISTANT -> AssistantTab(
+                    state = state,
+                    onRunCustom = onRunCustom,
+                    onRunDay = onRunDay,
+                    onRunRecap = onRunRecap,
+                    onRunTravel = onRunTravel,
+                    onRunSpending = onRunSpending,
+                    onOpenGallery = onOpenGallery,
+                )
                 Tab.CHATS -> ChatsTab(
                     chatState = chatState,
                     onOpenThread = onOpenThread,
-                    onOpenInfo = onOpenInfo,
-                    onOpenDirect = onOpenDirect,
-                    onOpenVibe = onOpenVibe,
+                    onOpenNewChat = onOpenNewChat,
                     onDecideApproval = onDecideApproval,
                 )
             }
         }
 
         if (state.tab == Tab.ASSISTANT) {
-            InputBar(onSparkleClick = onSparkleClick)
+            InputBar(
+                value = state.askInput,
+                onValueChange = onAskInputChange,
+                onSubmit = onSubmitAsk,
+                onMicClick = onMicClick,
+                onSparkleClick = onSparkleClick,
+            )
         }
 
         BottomNav(tab = state.tab, onPickAssistant = onPickAssistant, onPickChats = onPickChats)
     }
 }
 
+/** The avatar doubles as the "Personalize Wi" entry point — toggling data sources there
+ *  replaces the old forced first-run import prompt (docs: no more blocking onboarding step). */
 @Composable
-private fun HomeHeader(name: String) {
+private fun HomeHeader(name: String, onProfileClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.height(30.dp))
+        Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.height(62.dp))
         Spacer(Modifier.width(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(8.dp).background(WiGreenDot, CircleShape))
@@ -114,7 +141,8 @@ private fun HomeHeader(name: String) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFF4F8BFF), Color(0xFF8A4FD6)))),
+                .background(Brush.linearGradient(listOf(Color(0xFF4F8BFF), Color(0xFF8A4FD6))))
+                .clickable(onClick = onProfileClick),
             contentAlignment = Alignment.Center,
         ) {
             Text((name.trim().firstOrNull() ?: 'R').uppercaseChar().toString(), color = Color.White, fontWeight = FontWeight.Bold)
@@ -123,20 +151,27 @@ private fun HomeHeader(name: String) {
 }
 
 @Composable
-private fun AssistantTab(state: WiUiState, onOpenImport: () -> Unit) {
+private fun AssistantTab(
+    state: WiUiState,
+    onRunCustom: (com.wi.app.state.CustomBriefUi) -> Unit,
+    onRunDay: () -> Unit,
+    onRunRecap: () -> Unit,
+    onRunTravel: () -> Unit,
+    onRunSpending: () -> Unit,
+    onOpenGallery: () -> Unit,
+) {
     LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
-        if (!state.imported) {
-            item {
-                Spacer(Modifier.height(6.dp))
-                PersonalizePromoCard(onClick = onOpenImport)
-            }
-        }
         item {
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("WI", color = WiInkFaint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Spacer(Modifier.height(0.dp))
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(1.5.dp, Brush.linearGradient(listOf(Color(0xFF4F8BFF), Color(0xFF8A4FD6), WiPrimaryButtonBg)), CircleShape)
+                    .padding(4.dp),
+            ) {
+                Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(10.dp))
             Box(
@@ -149,12 +184,29 @@ private fun AssistantTab(state: WiUiState, onOpenImport: () -> Unit) {
                 Text(
                     "Hey ${state.name.trim().ifEmpty { "there" }}! I'm Wi, your personal AI assistant.\n\nHow can I help? Ask me anything.",
                     color = WiInk,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
                     fontSize = 19.sp,
                     lineHeight = 28.sp,
                 )
             }
             Spacer(Modifier.height(16.dp))
+        }
+        // Rendered as a normal list item (not a screen-overlay popup) so it can never collide
+        // with the greeting bubble above it — it just takes its place in the flow like any
+        // other message.
+        if (state.briefMenu) {
+            item {
+                BriefMenu(
+                    customBriefs = state.customBriefs,
+                    onRunCustom = onRunCustom,
+                    onRunDay = onRunDay,
+                    onRunRecap = onRunRecap,
+                    onRunTravel = onRunTravel,
+                    onRunSpending = onRunSpending,
+                    onOpenGallery = onOpenGallery,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
         }
         items(state.messages) { msg ->
             ChatBubble(msg, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
@@ -176,73 +228,54 @@ private fun AssistantTab(state: WiUiState, onOpenImport: () -> Unit) {
     }
 }
 
-@Composable
-private fun PersonalizePromoCard(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFEFEAFB), Color(0xFFE4ECFB))))
-            .clickable(onClick = onClick)
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF8A4FD6), Color(0xFF6A5AE0)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Description, contentDescription = null, tint = Color.White)
-        }
-        Spacer(Modifier.width(15.dp))
-        Text(
-            "Personalize Wi, by importing your messages & contacts",
-            color = WiInkFaint,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = WiPurpleAccentLight)
-    }
-    Spacer(Modifier.height(4.dp))
-}
-
 /** The Chats tab wires the real backend surface (threads, approvals, start flows). */
 @Composable
 private fun ChatsTab(
     chatState: com.wi.app.state.ChatUiState,
     onOpenThread: (Long) -> Unit,
-    onOpenInfo: (Long) -> Unit,
-    onOpenDirect: () -> Unit,
-    onOpenVibe: () -> Unit,
+    onOpenNewChat: () -> Unit,
     onDecideApproval: (threadId: Long, approve: Boolean) -> Unit,
 ) {
     com.wi.app.ui.chat.ChatListTab(
         chatState = chatState,
         onOpenThread = onOpenThread,
-        onOpenInfo = onOpenInfo,
-        onOpenDirect = onOpenDirect,
-        onOpenVibe = onOpenVibe,
+        onOpenNewChat = onOpenNewChat,
         onDecideApproval = onDecideApproval,
     )
 }
 
 @Composable
-private fun InputBar(onSparkleClick: () -> Unit) {
+private fun InputBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, onMicClick: () -> Unit, onSparkleClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(30.dp))
             .background(Color.White)
-            .padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Ask Wi anything", color = WiInkFaintest, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text("Ask Wi anything", color = WiInkFaintest, fontSize = 17.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 17.sp, color = WiInk),
+                cursorBrush = SolidColor(WiInk),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSubmit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Box(
-            modifier = Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFEAF3D6)),
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFEAF3D6))
+                .clickable(onClick = onMicClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.Mic, contentDescription = "Voice input", tint = WiGreenAccent)
@@ -267,23 +300,24 @@ private fun BottomNav(tab: Tab, onPickAssistant: () -> Unit, onPickChats: () -> 
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
     ) {
-        NavCircle(selected = tab == Tab.ASSISTANT, onClick = onPickAssistant) {
-            Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Assistant", modifier = Modifier.size(34.dp))
+        NavCircle(selected = tab == Tab.ASSISTANT, bordered = true, onClick = onPickAssistant) {
+            Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Assistant", modifier = Modifier.size(62.dp))
         }
         Spacer(Modifier.width(40.dp))
         NavCircle(selected = tab == Tab.CHATS, onClick = onPickChats) {
-            Icon(Icons.Filled.ChatBubble, contentDescription = "Chats", tint = com.wi.app.ui.theme.WiPrimaryButtonText, modifier = Modifier.size(28.dp))
+            Icon(Icons.Filled.Forum, contentDescription = "Chats", tint = com.wi.app.ui.theme.WiPrimaryButtonText, modifier = Modifier.size(38.dp))
         }
     }
 }
 
 @Composable
-private fun NavCircle(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun NavCircle(selected: Boolean, onClick: () -> Unit, bordered: Boolean = false, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
-            .size(62.dp)
+            .size(78.dp)
             .clip(CircleShape)
             .background(WiPrimaryButtonBg.copy(alpha = if (selected) 1f else 0.45f))
+            .then(if (bordered) Modifier.border(2.5.dp, com.wi.app.ui.theme.WiBlueAccent, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
         content = { content() },

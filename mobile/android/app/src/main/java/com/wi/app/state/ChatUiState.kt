@@ -5,6 +5,7 @@ import com.wi.app.data.remote.MemberDto
 import com.wi.app.data.remote.MessageDto
 import com.wi.app.data.remote.RecommendationDto
 import com.wi.app.data.remote.ThreadDto
+import com.wi.app.data.remote.UserDto
 
 /** Full-screen destinations layered on top of the Home tabs. */
 sealed interface ChatRoute {
@@ -34,6 +35,13 @@ data class VibeFlow(
     val adding: Boolean = false,
 )
 
+/** A just-created direct thread whose invitee isn't on Wi yet — offers copy-link/SMS/WhatsApp. */
+data class PendingInvite(
+    val phone: String,
+    val name: String,
+    val message: String,
+)
+
 data class ChatUiState(
     val route: ChatRoute = ChatRoute.None,
     val ready: Boolean = false,
@@ -49,4 +57,10 @@ data class ChatUiState(
     val sending: Boolean = false,
     val error: String? = null,
     val notice: String? = null,
+    /** "New chat" bottom sheet — searchable device contacts, tap one to start a direct chat.
+     *  wiUsers is fetched purely to show real "Last seen" for contacts already on Wi. */
+    val showNewChat: Boolean = false,
+    val newChatQuery: String = "",
+    val wiUsers: List<UserDto> = emptyList(),
+    val pendingInvite: PendingInvite? = null,
 )
