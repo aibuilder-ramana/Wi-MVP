@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +49,6 @@ import com.wi.app.ui.components.ChatBubble
 import com.wi.app.ui.components.DotPulse
 import com.wi.app.ui.theme.WiBorder
 import com.wi.app.ui.theme.WiGreenAccent
-import com.wi.app.ui.theme.WiGreenDot
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiInkFaintest
@@ -128,15 +126,7 @@ private fun HomeHeader(name: String, onProfileClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.height(62.dp))
-        Spacer(Modifier.width(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.size(8.dp).background(WiGreenDot, CircleShape))
-            Spacer(Modifier.width(6.dp))
-            Text("ready", color = WiGreenAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        }
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Filled.MoreVert, contentDescription = null, tint = WiInk)
-        Spacer(Modifier.width(14.dp))
         Box(
             modifier = Modifier
                 .size(40.dp)
