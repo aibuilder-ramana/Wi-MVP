@@ -4,9 +4,12 @@ import com.wi.backend.chat.entity.ChatThread;
 import com.wi.backend.chat.entity.Message;
 import com.wi.backend.user.entity.User;
 import com.wi.backend.chat.repository.MessageRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +29,25 @@ public class MessageDao {
 
     public List<Message> listByThread(Long threadId) {
         return repository.findByThreadIdOrderBySentAtAsc(threadId);
+    }
+
+    /** A page of at most {@code limit} messages, oldest-first, plus whether older ones remain.
+     *  {@code beforeId} null means "most recent page"; otherwise "the page just before this id". */
+    public MessagePage listPage(Long threadId, Long beforeId, int limit) {
+        // Ask for one extra row purely to know whether more history exists past this page,
+        // without a separate count query.
+        PageRequest request = PageRequest.of(0, limit + 1);
+        List<Message> newestFirst = beforeId == null
+                ? repository.findByThreadIdOrderByIdDesc(threadId, request)
+                : repository.findByThreadIdAndIdLessThanOrderByIdDesc(threadId, beforeId, request);
+        boolean hasMore = newestFirst.size() > limit;
+        List<Message> page = hasMore ? newestFirst.subList(0, limit) : newestFirst;
+        List<Message> oldestFirst = new ArrayList<>(page);
+        Collections.reverse(oldestFirst);
+        return new MessagePage(oldestFirst, hasMore);
+    }
+
+    public record MessagePage(List<Message> messages, boolean hasMore) {
     }
 
     public Optional<Message> getLastMessage(Long threadId) {

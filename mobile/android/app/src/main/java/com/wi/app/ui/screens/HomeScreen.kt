@@ -124,7 +124,7 @@ private fun HomeHeader(name: String, onProfileClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 2.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.height(62.dp))
@@ -160,42 +160,60 @@ private fun AssistantTab(
     onRunSpending: () -> Unit,
     onOpenGallery: () -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
-        item {
-            Spacer(Modifier.height(0.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-                    .border(1.5.dp, Brush.linearGradient(listOf(Color(0xFF4F8BFF), Color(0xFF8A4FD6), WiPrimaryButtonBg)), CircleShape)
-                    .padding(4.dp),
-            ) {
-                Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp))
-                    .background(Color.White)
-                    .padding(horizontal = 22.dp, vertical = 20.dp),
-            ) {
-                Text(
-                    "Hey ${state.name.trim().ifEmpty { "there" }}! I'm Wi, your personal AI assistant.\n\nHow can I help? Ask me anything.",
-                    color = WiInk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 19.sp,
-                    lineHeight = 28.sp,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-        // Rendered as a normal list item (not a screen-overlay popup) so it can never collide
-        // with the greeting bubble above it — it just takes its place in the flow like any
-        // other message.
-        if (state.briefMenu) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp)) {
             item {
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(1.5.dp, Brush.linearGradient(listOf(Color(0xFF4F8BFF), Color(0xFF8A4FD6), WiPrimaryButtonBg)), CircleShape)
+                        .padding(4.dp),
+                ) {
+                    Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Wi", modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
+                ) {
+                    Text(
+                        "Hey ${state.name.trim().ifEmpty { "there" }}! I'm Wi, your personal AI assistant.\n\nHow can I help? Ask me anything.",
+                        color = WiInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        lineHeight = 28.sp,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            items(state.messages) { msg ->
+                ChatBubble(msg, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
+            }
+            if (state.thinking) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp))
+                            .background(Color.White)
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                    ) {
+                        DotPulse(color = Color(0xFFB7C08F), dotSize = 8.dp)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+        // Pinned below the scrollable conversation, just above the input bar (not a list item)
+        // so opening it never inserts itself between existing messages.
+        if (state.briefMenu) {
+            Box(modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp)) {
                 BriefMenu(
                     customBriefs = state.customBriefs,
                     onRunCustom = onRunCustom,
@@ -205,26 +223,8 @@ private fun AssistantTab(
                     onRunSpending = onRunSpending,
                     onOpenGallery = onOpenGallery,
                 )
-                Spacer(Modifier.height(16.dp))
             }
         }
-        items(state.messages) { msg ->
-            ChatBubble(msg, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp))
-        }
-        if (state.thinking) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 8.dp, bottomEnd = 22.dp))
-                        .background(Color.White)
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                ) {
-                    DotPulse(color = Color(0xFFB7C08F), dotSize = 8.dp)
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-        item { Spacer(Modifier.height(12.dp)) }
     }
 }
 
@@ -252,7 +252,7 @@ private fun InputBar(value: String, onValueChange: (String) -> Unit, onSubmit: (
             .padding(horizontal = 20.dp, vertical = 10.dp)
             .clip(RoundedCornerShape(30.dp))
             .background(Color.White)
-            .padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f)) {
@@ -301,11 +301,11 @@ private fun BottomNav(tab: Tab, onPickAssistant: () -> Unit, onPickChats: () -> 
         horizontalArrangement = Arrangement.Center,
     ) {
         NavCircle(selected = tab == Tab.ASSISTANT, bordered = true, onClick = onPickAssistant) {
-            Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Assistant", modifier = Modifier.size(62.dp))
+            Image(painter = painterResource(R.drawable.wi_logo), contentDescription = "Assistant", modifier = Modifier.size(44.dp))
         }
         Spacer(Modifier.width(40.dp))
         NavCircle(selected = tab == Tab.CHATS, onClick = onPickChats) {
-            Icon(Icons.Filled.Forum, contentDescription = "Chats", tint = com.wi.app.ui.theme.WiPrimaryButtonText, modifier = Modifier.size(38.dp))
+            Icon(Icons.Filled.Forum, contentDescription = "Chats", tint = com.wi.app.ui.theme.WiPrimaryButtonText, modifier = Modifier.size(30.dp))
         }
     }
 }
@@ -314,7 +314,7 @@ private fun BottomNav(tab: Tab, onPickAssistant: () -> Unit, onPickChats: () -> 
 private fun NavCircle(selected: Boolean, onClick: () -> Unit, bordered: Boolean = false, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
-            .size(78.dp)
+            .size(60.dp)
             .clip(CircleShape)
             .background(WiPrimaryButtonBg.copy(alpha = if (selected) 1f else 0.45f))
             .then(if (bordered) Modifier.border(2.5.dp, com.wi.app.ui.theme.WiBlueAccent, CircleShape) else Modifier)

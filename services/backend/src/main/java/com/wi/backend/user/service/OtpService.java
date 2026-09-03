@@ -40,12 +40,7 @@ public class OtpService {
     }
 
     private String normalizePhone(String raw) {
-        String digits = raw.replaceAll("[^0-9]", "");
-        if (raw.trim().startsWith("+")) return "+" + digits;
-        // Default to +91 for Indian numbers (app uses +91)
-        if (digits.length() == 10) return "+91" + digits;
-        if (digits.startsWith("91") && digits.length() == 12) return "+" + digits;
-        return raw.startsWith("+") ? raw : "+" + digits;
+        return com.wi.backend.user.PhoneUtils.normalize(raw);
     }
 
     @Transactional

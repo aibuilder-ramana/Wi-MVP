@@ -1,6 +1,7 @@
 package com.wi.app.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +28,14 @@ import androidx.compose.material3.Text
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
-import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.wi.app.data.local.Contact
 import com.wi.app.ui.theme.WiGreenAccent
@@ -65,31 +69,45 @@ fun ContactPicker(
     showChevron: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(WiGreenAccent.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Search, contentDescription = null, tint = WiGreenAccent, modifier = Modifier.size(18.dp)) }
-            Spacer(Modifier.width(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(White)
+                .border(1.dp, WiInkFaintest.copy(alpha = 0.3f), RoundedCornerShape(50))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = WiInkFaintest, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = { Text("Search contacts", color = WiInkFaintest) },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         Spacer(Modifier.height(10.dp))
         val context = LocalContext.current
-        val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        val activity = context as? Activity
-        LaunchedEffect(hasPermission) {
-            if (!hasPermission && activity != null) {
-                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.READ_CONTACTS), 1001)
-            }
+        // Seeded once from the real OS state, then only ever updated by the launcher's callback
+        // below — checking permission again on every recomposition and re-deriving "granted"
+        // from that is what silently stranded this at its very first (often false) reading,
+        // even after the user granted it, since nothing forced a recheck.
+        var hasPermission by remember {
+            mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+        }
+        val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            hasPermission = granted
+        }
+        LaunchedEffect(Unit) {
+            if (!hasPermission) permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
         val deviceContacts = remember(context, hasPermission) {
             if (!hasPermission) emptyList()

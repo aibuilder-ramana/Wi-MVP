@@ -17,8 +17,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // Chat backend base URL; override with -PwiApiBaseUrl=http://host:port/ (deployed: https://wi-backend-z5d0.onrender.com/)
-        buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("wiApiBaseUrl") ?: "https://wi-backend-z5d0.onrender.com/"}\"")
+        // Chat backend base URL; override with -PwiApiBaseUrl=http://host:port/ (deployed: https://backend-production-7b8e.up.railway.app/)
+        buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("wiApiBaseUrl") ?: "https://backend-production-7b8e.up.railway.app/"}\"")
 
         ndk {
             // Keep the ABI list narrow for MVP build size/time; widen before release.

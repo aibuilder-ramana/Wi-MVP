@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,6 +60,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenInfo: () -> Unit,
     onSend: (String) -> Unit,
+    onLoadMore: () -> Unit = {},
     error: String?,
     loading: Boolean = false,
 ) {
@@ -66,8 +68,21 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val messages = detail?.messages?.sortedBy { it.sentAt }?.distinctBy { it.id } ?: emptyList()
 
-    LaunchedEffect(messages.size) {
+    // Keyed on the newest message's id, not messages.size — prepending older history (loading
+    // more, on scroll-up) also grows the list, but must never yank the view back down to the
+    // bottom the way a genuinely new incoming/sent message should.
+    LaunchedEffect(messages.lastOrNull()?.id) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    // Ask for older history once the user scrolls near the top of what's loaded.
+    LaunchedEffect(listState, detail?.thread?.id) {
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { firstVisible ->
+                if (firstVisible <= 2 && detail?.hasMoreOlder == true && !detail.loadingOlder) {
+                    onLoadMore()
+                }
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(WiScreenBg).imePadding()) {
@@ -99,6 +114,13 @@ fun ChatScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    if (detail?.loadingOlder == true) {
+                        item(key = "loading-older") {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp), color = WiPrimaryButtonBg, strokeWidth = 2.dp)
+                            }
+                        }
+                    }
                     items(messages.size, key = { messages[it].id }) { idx ->
                         val msg = messages[idx]
                         val prev = messages.getOrNull(idx - 1)
@@ -225,6 +247,7 @@ private fun MessageBubble(msg: MessageDto, mine: Boolean, senderName: String? = 
             }
             Box(
                 modifier = Modifier
+                    .widthIn(max = 280.dp)
                     .clip(
                         RoundedCornerShape(
                             topStart = 20.dp,

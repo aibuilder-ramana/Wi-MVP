@@ -184,32 +184,31 @@ fun BriefGallery(
             Text("Insights about your day, meetings, finances, travel & more.", color = WiInkMuted, fontSize = 14.sp)
             Spacer(Modifier.height(18.dp))
 
-            LazyColumn {
+            // A plain Column, not LazyColumn — this is a short, fixed set of category cards, and
+            // an unbounded LazyColumn here was stretching to fill all available height (the full
+            // screen), instead of sizing itself to how much content it actually has.
+            Column {
                 if (customBriefs.isNotEmpty()) {
-                    item {
-                        SectionLabel("Your briefs")
-                        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            customBriefs.forEach { brief ->
-                                CustomBriefListRow(brief, onClick = { onRunCustom(brief) })
-                            }
+                    SectionLabel("Your briefs")
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        customBriefs.forEach { brief ->
+                            CustomBriefListRow(brief, onClick = { onRunCustom(brief) })
                         }
-                        Spacer(Modifier.height(16.dp))
-                        SectionLabel("By Wi", tint = WiGreenAccent)
                     }
+                    Spacer(Modifier.height(16.dp))
+                    SectionLabel("By Wi", tint = WiGreenAccent)
                 }
-                item {
-                    GalleryCategory("Your day") {
-                        GalleryTile("Day Ahead", Icons.Filled.WbSunny, WiAmberChip, WiAmberAccent, Modifier.weight(1f), onRunDay)
-                        GalleryTile("Yesterday's Recap", Icons.Filled.History, WiGreenChip, WiGreenAccent, Modifier.weight(1f), onRunRecap)
-                    }
-                    GalleryCategory("Meetings & travel") {
-                        GalleryTile("Weekly Meeting Brief", Icons.Filled.Groups, WiBlueChip, WiBlueAccent, Modifier.weight(1f), onRunMeeting)
-                        GalleryTile("Travel Brief", Icons.Filled.Flight, WiBlueChip, WiBlueAccent, Modifier.weight(1f), onRunTravel)
-                    }
-                    GalleryCategory("Money") {
-                        GalleryTile("Monthly Spending", Icons.Filled.AccountBalance, com.wi.app.ui.theme.WiPurpleChip, WiPurpleAccentLight, Modifier.weight(1f), onRunSpending)
-                        GalleryTile("Pending Payments", Icons.Filled.Receipt, WiRedChip, WiRedAccent, Modifier.weight(1f), onRunPayments)
-                    }
+                GalleryCategory("Your day") {
+                    GalleryTile("Day Ahead", Icons.Filled.WbSunny, WiAmberChip, WiAmberAccent, Modifier.weight(1f), onRunDay)
+                    GalleryTile("Yesterday's Recap", Icons.Filled.History, WiGreenChip, WiGreenAccent, Modifier.weight(1f), onRunRecap)
+                }
+                GalleryCategory("Meetings & travel") {
+                    GalleryTile("Weekly Meeting Brief", Icons.Filled.Groups, WiBlueChip, WiBlueAccent, Modifier.weight(1f), onRunMeeting)
+                    GalleryTile("Travel Brief", Icons.Filled.Flight, WiBlueChip, WiBlueAccent, Modifier.weight(1f), onRunTravel)
+                }
+                GalleryCategory("Money") {
+                    GalleryTile("Monthly Spending", Icons.Filled.AccountBalance, com.wi.app.ui.theme.WiPurpleChip, WiPurpleAccentLight, Modifier.weight(1f), onRunSpending)
+                    GalleryTile("Pending Payments", Icons.Filled.Receipt, WiRedChip, WiRedAccent, Modifier.weight(1f), onRunPayments)
                 }
             }
         } else {

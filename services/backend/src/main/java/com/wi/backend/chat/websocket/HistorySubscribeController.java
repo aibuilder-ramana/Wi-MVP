@@ -71,7 +71,9 @@ public class HistorySubscribeController {
         if (!accepted) {
             throw new IllegalArgumentException("Not a member of thread " + threadId);
         }
-        return messageService.list(threadId, userId);
+        // Same "latest page only" contract as the REST endpoint — scrolling up for older
+        // history goes through GET .../messages?before=..., not this subscribe-time push.
+        return messageService.list(threadId, userId, null, 100).messages();
     }
 
     private Long resolveUserId(Principal principal, StompHeaderAccessor accessor) {

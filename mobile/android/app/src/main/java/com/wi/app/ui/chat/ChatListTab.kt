@@ -60,7 +60,10 @@ fun ChatListTab(
         val q = query.trim().lowercase()
         if (q.isEmpty()) chatState.threads
         else chatState.threads.filter { t ->
-            (t.title ?: t.otherMemberName ?: "").lowercase().contains(q) ||
+            // Match the same fallback text each card actually displays (Direct/GroupThreadCard),
+            // so searching for what's on screen ("Direct chat", "Group chat") isn't a dead end.
+            val displayName = t.title ?: t.otherMemberName ?: if (t.kind == "DIRECT") "Direct chat" else "Group chat"
+            displayName.lowercase().contains(q) ||
                 t.memberNames.any { name -> name.lowercase().contains(q) } ||
                 (t.lastMessageBody ?: "").lowercase().contains(q)
         }

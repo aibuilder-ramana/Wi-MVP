@@ -16,11 +16,14 @@ sealed interface ChatRoute {
     data class Info(val threadId: Long) : ChatRoute
 }
 
-/** The thread the user is currently in, with its roster and messages. */
+/** The thread the user is currently in, with its roster and messages.
+ *  [hasMoreOlder] and [loadingOlder] back the "scroll to top loads more history" flow. */
 data class ThreadDetail(
     val thread: ThreadDto,
     val members: List<MemberDto> = emptyList(),
     val messages: List<MessageDto> = emptyList(),
+    val hasMoreOlder: Boolean = false,
+    val loadingOlder: Boolean = false,
 )
 
 /** The vibe flow in progress (docs: description -> recommendations -> refine -> done). */

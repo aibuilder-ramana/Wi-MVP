@@ -153,6 +153,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                         onBack = chatViewModel::backToChats,
                         onOpenInfo = { chatViewModel.openInfo(route.threadId) },
                         onSend = chatViewModel::sendMessage,
+                        onLoadMore = { chatViewModel.loadOlderMessages(route.threadId) },
                         error = chatState.error,
                         loading = chatState.detailLoading,
                     )

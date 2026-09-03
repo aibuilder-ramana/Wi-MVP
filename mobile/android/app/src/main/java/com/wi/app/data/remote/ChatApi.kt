@@ -13,6 +13,7 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 // DTOs mirror the Wi-MVP backend records (ChatDtos / UserDtos) 1:1.
 data class UserDto(
@@ -58,6 +59,11 @@ data class MessageDto(
     val body: String,
     val sentAt: String,
     val media: List<MediaDto> = emptyList(),
+)
+
+data class MessagePageDto(
+    val messages: List<MessageDto>,
+    val hasMore: Boolean,
 )
 
 data class ApprovalDto(
@@ -144,8 +150,14 @@ interface ChatApi {
     @POST("api/threads/groups")
     suspend fun createGroup(@Header("X-User-Id") userId: Long?, @Body request: GroupRequest): ThreadDto
 
+    /** [before] pages backward into history (a message id cursor); omit for the latest page. */
     @GET("api/threads/{threadId}/messages")
-    suspend fun messages(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): List<MessageDto>
+    suspend fun messages(
+        @Header("X-User-Id") userId: Long?,
+        @Path("threadId") threadId: Long,
+        @Query("before") before: Long? = null,
+        @Query("limit") limit: Int = 100,
+    ): MessagePageDto
 
     @POST("api/threads/{threadId}/messages")
     suspend fun sendMessage(
@@ -229,10 +241,10 @@ object ChatApiFactory {
             raw.contains("Unable to resolve host", ignoreCase = true) ||
             raw.contains("UnknownHostException", ignoreCase = true)
         ) {
-            return "No internet — check WiFi/mobile data. Can't reach https://wi-backend-z5d0.onrender.com"
+            return "No internet — check WiFi/mobile data. Can't reach ${com.wi.app.BuildConfig.API_BASE_URL}"
         }
         if (raw.contains("timeout", ignoreCase = true) || raw.contains("SocketTimeout", ignoreCase = true)) {
-            return "Request timed out (Render free wakes ~30s) — tap retry"
+            return "Request timed out — tap retry"
         }
         if (t is retrofit2.HttpException) {
             if (t.code() >= 500) return null

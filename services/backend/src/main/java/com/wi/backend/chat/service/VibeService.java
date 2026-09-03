@@ -104,12 +104,13 @@ public class VibeService {
             throw new IllegalArgumentException("Vibe " + vibeId + " has no group yet — finish building it first");
         }
         User actor = userDao.getById(invitedById);
-        if (userDao.existsByPhone(request.inviteePhone())) {
-            User person = userDao.getByPhone(request.inviteePhone());
+        String inviteePhone = com.wi.backend.user.PhoneUtils.normalize(request.inviteePhone());
+        if (userDao.existsByPhone(inviteePhone)) {
+            User person = userDao.getByPhone(inviteePhone);
             threadDao.addMember(thread, person, ThreadMember.Status.PENDING_APPROVAL, false);
             approvalDao.request(thread, person, actor);
         } else {
-            invitationDao.send(thread, request.inviteePhone(), actor);
+            invitationDao.send(thread, inviteePhone, actor);
         }
     }
 

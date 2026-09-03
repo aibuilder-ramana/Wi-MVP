@@ -58,11 +58,15 @@ public class ThreadService {
     @Transactional
     public ThreadResponse startDirectConversation(Long creatorId, CreateDirectThreadRequest request) {
         User creator = userDao.getById(creatorId);
+        // A device contact's number arrives in whatever format the phone's contacts app used
+        // (no country code, dashes, spaces...) — normalize it to the same "+91..." shape every
+        // registered user's phone is stored in, or an existing Wi user looks like a stranger.
+        String inviteePhone = com.wi.backend.user.PhoneUtils.normalize(request.inviteePhone());
 
         // Reuse the existing direct thread with this person rather than forking a new,
         // history-less one every time "message them" is tapped again.
-        if (userDao.existsByPhone(request.inviteePhone())) {
-            User invitee = userDao.getByPhone(request.inviteePhone());
+        if (userDao.existsByPhone(inviteePhone)) {
+            User invitee = userDao.getByPhone(inviteePhone);
             java.util.Optional<ChatThread> existing = findExistingDirectThread(creatorId, invitee.getId());
             if (existing.isPresent()) {
                 return toResponse(existing.get(), creatorId);
@@ -73,11 +77,11 @@ public class ThreadService {
         ChatThread thread = threadDao.create(ChatThread.Kind.DIRECT, title, creator);
         threadDao.addMember(thread, creator, ThreadMember.Status.ACCEPTED, true);
 
-        if (userDao.existsByPhone(request.inviteePhone())) {
-            User invitee = userDao.getByPhone(request.inviteePhone());
+        if (userDao.existsByPhone(inviteePhone)) {
+            User invitee = userDao.getByPhone(inviteePhone);
             threadDao.addMember(thread, invitee, ThreadMember.Status.ACCEPTED, false);
         } else {
-            Invitation inv = invitationDao.send(thread, request.inviteePhone(), creator);
+            Invitation inv = invitationDao.send(thread, inviteePhone, creator);
             smsInviteService.sendDirectInvite(thread, inv, creator);
         }
         return toResponse(thread, creatorId);
@@ -99,7 +103,8 @@ public class ThreadService {
         ChatThread thread = threadDao.create(ChatThread.Kind.GROUP, request.title(), creator);
         threadDao.addMember(thread, creator, ThreadMember.Status.ACCEPTED, true);
 
-        for (String inviteePhone : request.memberPhones()) {
+        for (String rawPhone : request.memberPhones()) {
+            String inviteePhone = com.wi.backend.user.PhoneUtils.normalize(rawPhone);
             if (userDao.existsByPhone(inviteePhone)) {
                 requireCanAdd(thread.getId());
                 threadDao.addMember(thread, userDao.getByPhone(inviteePhone),

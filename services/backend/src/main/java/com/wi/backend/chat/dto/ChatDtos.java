@@ -31,6 +31,11 @@ public final class ChatDtos {
             List<MediaResponse> media) {
     }
 
+    /** {@code hasMore} tells the client whether scrolling up should ask for another page,
+     *  instead of guessing from whether the page happened to come back full. */
+    public record MessagePageResponse(List<MessageResponse> messages, boolean hasMore) {
+    }
+
     public record InvitationResponse(
             Long id, Long threadId, String inviteePhone, Long invitedBy, String status) {
     }

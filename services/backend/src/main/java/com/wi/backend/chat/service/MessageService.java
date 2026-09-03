@@ -60,10 +60,14 @@ public class MessageService {
         return toMediaResponse(media);
     }
 
-    public List<MessageResponse> list(Long threadId, Long requesterId) {
+    /** {@code beforeId} null fetches the newest page; otherwise the page just older than that
+     *  message id — the client's "scrolled to the top, load more history" cursor. */
+    public com.wi.backend.chat.dto.ChatDtos.MessagePageResponse list(Long threadId, Long requesterId, Long beforeId, int limit) {
         threadDao.getById(threadId); // 404-safe: unknown thread is a bad request
         requireAcceptedMember(threadId, requesterId);
-        return messageDao.listByThread(threadId).stream().map(this::toResponse).toList();
+        var page = messageDao.listPage(threadId, beforeId, limit);
+        return new com.wi.backend.chat.dto.ChatDtos.MessagePageResponse(
+                page.messages().stream().map(this::toResponse).toList(), page.hasMore());
     }
 
     private void requireAcceptedMember(Long threadId, Long userId) {

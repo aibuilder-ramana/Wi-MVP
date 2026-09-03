@@ -184,12 +184,50 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val msgs = cachedMsgs.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
                 val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = cachedMsgs.isEmpty() && members.isEmpty()) }
+                // Having a cached thread row at all is enough to render — a brand-new chat with
+                // zero messages/members yet is a real, valid state (not "still loading"), and the
+                // background refresh below silently fills in anything actually missing. Treating
+                // emptiness itself as "loading" was stranding freshly-created chats on a spinner.
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = false) }
             }
         }
         // Background fetch from backend (single server) then WS live
         refreshForCurrentRoute()
         connectWs(threadId)
+    }
+
+    private var loadOlderJob: Job? = null
+
+    /** Called when the user scrolls to the top of an open thread — fetches the page of
+     *  history just before the oldest message currently loaded. No-op if there's nothing
+     *  older left, or a load is already in flight. */
+    fun loadOlderMessages(threadId: Long) {
+        val current = _state.value.detail
+        if (current == null || current.thread.id != threadId) return
+        if (!current.hasMoreOlder || current.loadingOlder) return
+        val me = _state.value.myUserId ?: return
+        val oldestId = current.messages.minByOrNull { it.sentAt }?.id ?: return
+        _state.update { s -> s.copy(detail = s.detail?.takeIf { it.thread.id == threadId }?.copy(loadingOlder = true) ?: s.detail) }
+        loadOlderJob?.cancel()
+        loadOlderJob = viewModelScope.launch {
+            val result = retryOnTransientFailure { api.messages(me, threadId, before = oldestId) }
+            result.onSuccess { page ->
+                _state.update { s ->
+                    val d = s.detail
+                    if (d == null || d.thread.id != threadId) return@update s
+                    val merged = (page.messages + d.messages).distinctBy { it.id }.sortedBy { it.sentAt }
+                    s.copy(detail = d.copy(messages = merged, hasMoreOlder = page.hasMore, loadingOlder = false))
+                }
+                val msgEntities = page.messages.map { m ->
+                    val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
+                    ChatMessageCacheEntity(id = m.id, threadId = threadId, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
+                }
+                if (msgEntities.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgEntities) }
+            }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                _state.update { s -> s.copy(detail = s.detail?.takeIf { d -> d.thread.id == threadId }?.copy(loadingOlder = false) ?: s.detail) }
+            }
+        }
     }
 
     fun openInfo(threadId: Long) {
@@ -261,7 +299,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         ChatThreadCacheEntity(id = real.id, kind = real.kind, title = real.title ?: title, createdBy = real.createdBy, acceptedMembers = real.acceptedMembers, inviteeName = title ?: contactName, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
                     )
                     _state.update { s ->
-                        s.copy(threads = s.threads.map { if (it.id == optimisticId) real.copy(title = real.title ?: title ?: contactName) else it }, route = ChatRoute.Thread(real.id))
+                        s.copy(threads = s.threads.map { if (it.id == optimisticId) real.copy(title = real.title ?: title ?: contactName) else it })
+                    }
+                    // Re-point the open thread at the real id instead of just patching route —
+                    // this also fetches its detail immediately (rather than waiting for the next
+                    // 2s poll tick) and reconnects the WebSocket, which until now was still
+                    // pointed at the optimistic id and would never receive live pushes. Only do
+                    // this if the user is still looking at the thread they just created.
+                    val currentRoute = _state.value.route
+                    if (currentRoute is ChatRoute.Thread && currentRoute.threadId == optimisticId) {
+                        openThread(real.id)
                     }
                     if (real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
                 }
@@ -672,15 +719,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 is DetailResult.Silent -> _state.update { it.copy(detailLoading = false) }
                 is DetailResult.Ok -> {
                     val d = detail.value
-                    val sorted = d.messages.sortedBy { it.sentAt }.distinctBy { it.id }
-                    val msgEntities = sorted.map { m: MessageDto ->
+                    // fetchDetail() only ever asks for the latest page — if the user has scrolled
+                    // up and loaded older history into the open thread, a plain replace here would
+                    // silently discard it on the next 2s poll tick. Merge instead of overwrite.
+                    val existing = _state.value.detail?.takeIf { it.thread.id == d.thread.id }?.messages ?: emptyList()
+                    val merged = (existing + d.messages).distinctBy { it.id }.sortedBy { it.sentAt }
+                    val msgEntities = merged.map { m: MessageDto ->
                         val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                         ChatMessageCacheEntity(id = m.id, threadId = d.thread.id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                     }
                     if (msgEntities.isNotEmpty()) runCatching { db.chatMessageCacheDao().insertAll(msgEntities) }
                     val memberEntities = d.members.map { m: MemberDto -> ChatMemberCacheEntity(threadId = d.thread.id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt, lastActiveAt = m.lastActiveAt) }
                     if (memberEntities.isNotEmpty()) runCatching { db.chatMemberCacheDao().upsertAll(memberEntities) }
-                    _state.update { it.copy(detail = d.copy(messages = sorted), detailLoading = false) }
+                    // If we already had more loaded than this fresh (latest-only) fetch returned,
+                    // trust the flag we already had — it reflects history further back than this
+                    // page's window even knows about.
+                    val hasMoreOlder = if (merged.size > d.messages.size) {
+                        _state.value.detail?.hasMoreOlder ?: d.hasMoreOlder
+                    } else d.hasMoreOlder
+                    _state.update { it.copy(detail = d.copy(messages = merged, hasMoreOlder = hasMoreOlder), detailLoading = false) }
                 }
             }
         }
@@ -704,7 +761,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 runCatching {
                     val members = api.members(me, id)
-                    val messages = api.messages(me, id)
+                    val messages = api.messages(me, id).messages
                     val msgEntities = messages.map { m ->
                         val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                         ChatMessageCacheEntity(id = m.id, threadId = id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
@@ -757,8 +814,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val thread = api.myThreads(me).firstOrNull { it.id == threadId }
                 ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
             val members = api.members(me, threadId)
-            val messages = api.messages(me, threadId)
-            ThreadDetail(thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" }, messages)
+            val page = api.messages(me, threadId)
+            ThreadDetail(
+                thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" },
+                page.messages, hasMoreOlder = page.hasMore,
+            )
         }
         return result.fold(
             onSuccess = { DetailResult.Ok(it) },
