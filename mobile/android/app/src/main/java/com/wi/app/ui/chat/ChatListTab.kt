@@ -62,14 +62,14 @@ fun ChatListTab(
         else chatState.threads.filter { t ->
             // Match the same fallback text each card actually displays (Direct/GroupThreadCard),
             // so searching for what's on screen ("Direct chat", "Group chat") isn't a dead end.
-            val displayName = t.title ?: t.otherMemberName ?: if (t.kind == "DIRECT") "Direct chat" else "Group chat"
+            val displayName = if (t.kind == "SELF") "You" else t.title ?: t.otherMemberName ?: if (t.kind == "DIRECT") "Direct chat" else "Group chat"
             displayName.lowercase().contains(q) ||
                 t.memberNames.any { name -> name.lowercase().contains(q) } ||
                 (t.lastMessageBody ?: "").lowercase().contains(q)
         }
     }
-    val directs = filtered.filter { it.kind == "DIRECT" }
-    val groups = filtered.filter { it.kind != "DIRECT" }
+    val directs = filtered.filter { it.kind == "DIRECT" || it.kind == "SELF" }
+    val groups = filtered.filter { it.kind != "DIRECT" && it.kind != "SELF" }
 
     LazyColumn(modifier = Modifier.padding(horizontal = 22.dp, vertical = 18.dp)) {
         item {
@@ -216,7 +216,7 @@ private fun ApprovalRequestCard(request: ApprovalDto, onDecide: (approve: Boolea
 
 @Composable
 private fun ThreadListCard(thread: ThreadDto, onClick: () -> Unit) {
-    val name = thread.title ?: thread.otherMemberName ?: "Direct chat"
+    val name = if (thread.kind == "SELF") "You" else thread.title ?: thread.otherMemberName ?: "Direct chat"
     Row(
         modifier = Modifier
             .fillMaxWidth()

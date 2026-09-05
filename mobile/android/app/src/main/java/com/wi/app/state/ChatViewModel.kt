@@ -339,7 +339,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (currentRoute is ChatRoute.Thread && currentRoute.threadId == optimisticId) {
                         openThread(real.id)
                     }
-                    if (real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
+                    // A SELF ("notes to self") thread only ever has one member — the creator —
+                    // by design, not because the invitee hasn't accepted yet, so it must never
+                    // trigger the invite sheet.
+                    if (real.kind == "DIRECT" && real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
                 }
                 .onFailure { t ->
                     // The create failed server-side — nothing will ever retry this on its own
@@ -692,17 +695,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val threads = runCatching { api.myThreads(me) }.getOrNull()
             // Persist to local cache for next cold start / lag-free
             threads?.let { list ->
+                // inviteeName/inviteePhone are local-only (never sent to the backend, since the
+                // shared ChatThread.title is visible to both members of a direct chat — writing
+                // your private contact-book name for someone into it would leak that name to
+                // them). upsertAll below does a full-row REPLACE, so without carrying these over
+                // from the existing cached row, every periodic refresh would silently wipe them
+                // back to null within a couple seconds of a chat being created.
+                val existingById = runCatching { db.chatThreadCacheDao().getAll() }.getOrDefault(emptyList()).associateBy { it.id }
                 val entities = list.map { t ->
                     // Real last-activity time, not "now" — keeps the list order stable across
                     // refreshes. Threads with no messages yet sort deterministically by id
                     // instead of jittering with a fresh timestamp every poll.
                     val activityMs = t.lastMessageAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
                         ?: (Long.MIN_VALUE + t.id)
+                    val existing = existingById[t.id]
                     ChatThreadCacheEntity(
                         id = t.id, kind = t.kind, title = t.title, createdBy = t.createdBy, acceptedMembers = t.acceptedMembers,
                         otherMemberName = t.otherMemberName, memberNames = t.memberNames.joinToString(","), messageCount = t.messageCount,
                         lastMessageBody = t.lastMessageBody, lastMessageSenderName = t.lastMessageSenderName,
                         updatedAt = activityMs,
+                        inviteeName = existing?.inviteeName, inviteePhone = existing?.inviteePhone,
                     )
                 }
                 runCatching { db.chatThreadCacheDao().upsertAll(entities) }

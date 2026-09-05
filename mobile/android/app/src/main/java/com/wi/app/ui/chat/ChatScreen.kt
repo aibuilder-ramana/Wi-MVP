@@ -184,6 +184,7 @@ private fun ChatHeader(detail: ThreadDetail?, myUserId: Long?, onBack: () -> Uni
     // Direct chats show the other person's last-seen; groups show a member count instead.
     val subtitle = when {
         detail == null -> "…"
+        detail.thread.kind == "SELF" -> "Notes to self"
         detail.thread.kind == "DIRECT" -> {
             val other = detail.members.firstOrNull { it.userId != myUserId }
             if (other != null) lastSeenLabel(other.lastActiveAt) else null
@@ -216,9 +217,10 @@ private fun ChatHeader(detail: ThreadDetail?, myUserId: Long?, onBack: () -> Uni
                 Text(subtitle, color = WiInkFaint, fontSize = 14.sp)
             }
         }
-        // Direct chats have nothing to manage here (it's just the two of you) — the info icon
-        // only earns its place for groups, where there's a roster to view/edit.
-        if (detail?.thread?.kind != "DIRECT") {
+        // Direct/self chats have nothing to manage here (it's just the two of you, or just
+        // you) — the info icon only earns its place for groups, where there's a roster to
+        // view/edit.
+        if (detail?.thread?.kind != "DIRECT" && detail?.thread?.kind != "SELF") {
             IconButton(onClick = onOpenInfo) {
                 Icon(Icons.Filled.Info, contentDescription = "Info", tint = WiInkFaint)
             }
@@ -228,6 +230,7 @@ private fun ChatHeader(detail: ThreadDetail?, myUserId: Long?, onBack: () -> Uni
 
 fun chatTitle(detail: ThreadDetail?, myUserId: Long?) = when {
     detail == null -> "Chat"
+    detail.thread.kind == "SELF" -> "You"
     !detail.thread.title.isNullOrBlank() -> detail.thread.title.orEmpty()
     else -> detail.members.firstOrNull { it.userId != myUserId && it.status == "ACCEPTED" }?.displayName
         ?: detail.members.firstOrNull { it.userId != myUserId }?.displayName
