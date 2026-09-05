@@ -23,6 +23,11 @@ public class User {
 
     private Instant lastActiveAt;
 
+    // Base64 Tink public keyset — clients encrypt messages to this user with it. Nullable: not
+    // every client has generated/uploaded a keypair yet (older app version, or a device that
+    // never opened the app after this shipped). Server never sees the matching private key.
+    private String publicKey;
+
     protected User() {
     }
 
@@ -57,5 +62,13 @@ public class User {
 
     public void setLastActiveAt(Instant lastActiveAt) {
         this.lastActiveAt = lastActiveAt;
+    }
+
+    public String getPublicKey() {
+        return publicKey;
+    }
+
+    public void setPublicKey(String publicKey) {
+        this.publicKey = publicKey;
     }
 }

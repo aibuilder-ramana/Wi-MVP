@@ -27,6 +27,11 @@ public class MessageDao {
         return repository.save(new Message(thread, sender, body));
     }
 
+    @Transactional
+    public Message save(ChatThread thread, User sender, String body, boolean encrypted) {
+        return repository.save(new Message(thread, sender, body, encrypted));
+    }
+
     public List<Message> listByThread(Long threadId) {
         return repository.findByThreadIdOrderBySentAtAsc(threadId);
     }

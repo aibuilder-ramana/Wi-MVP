@@ -18,6 +18,9 @@ public final class UserDtos {
 
     public record UserResponse(
             Long id, String phone, String displayName, Instant createdAt,
-            Instant lastActiveAt, List<MediaResponse> media) {
+            Instant lastActiveAt, List<MediaResponse> media, String publicKey) {
+    }
+
+    public record UpdatePublicKeyRequest(@NotBlank String publicKey) {
     }
 }
