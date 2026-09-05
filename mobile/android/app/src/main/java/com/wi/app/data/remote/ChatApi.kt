@@ -219,6 +219,27 @@ interface ChatApi {
     suspend fun vibeInvite(@Header("X-User-Id") userId: Long?, @Path("vibeId") vibeId: Long, @Body request: InviteRequest): Unit
 }
 
+/**
+ * DNS resolution failing (java.net.UnknownHostException) always happens before a single byte of
+ * the request is sent — unlike a timeout or dropped connection mid-request, there's no risk of a
+ * duplicate side effect (double-sent message, double-created thread) from retrying, regardless of
+ * HTTP method. This is the actual common case behind "No internet" showing up even on a real,
+ * working WiFi connection: a brief DNS blip (waking from doze, roaming between APs, router
+ * hiccup) that resolves itself within a second — every call site used to need its own explicit
+ * retry wrapper to tolerate this (most didn't have one); handling it once here covers all of them.
+ */
+private class DnsRetryInterceptor : okhttp3.Interceptor {
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val request = chain.request()
+        return try {
+            chain.proceed(request)
+        } catch (e: java.net.UnknownHostException) {
+            Thread.sleep(1000)
+            chain.proceed(request)
+        }
+    }
+}
+
 object ChatApiFactory {
 
     fun create(): ChatApi {
@@ -229,6 +250,7 @@ object ChatApiFactory {
             .connectTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .addInterceptor(DnsRetryInterceptor())
             .build()
         return Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
