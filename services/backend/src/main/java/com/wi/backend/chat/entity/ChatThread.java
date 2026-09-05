@@ -11,7 +11,7 @@ import java.time.Instant;
 public class ChatThread {
 
     public enum Kind {
-        DIRECT, GROUP, VIBE
+        DIRECT, GROUP, VIBE, SELF
     }
 
     @Id

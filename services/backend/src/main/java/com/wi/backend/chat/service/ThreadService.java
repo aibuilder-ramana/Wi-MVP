@@ -63,6 +63,23 @@ public class ThreadService {
         // registered user's phone is stored in, or an existing Wi user looks like a stranger.
         String inviteePhone = com.wi.backend.user.PhoneUtils.normalize(request.inviteePhone());
 
+        // Messaging your own number is a "notes to self" thread, not a DIRECT chat between two
+        // people — DIRECT's dedup/display logic (findExistingDirectThread, otherMemberName) all
+        // assume exactly one OTHER person, which breaks down when that other person is also you
+        // (findExistingDirectThread(id, id) would match ANY thread you're a member of). Route it
+        // to its own single-member Kind before any of that DIRECT-specific logic runs.
+        if (inviteePhone.equals(creator.getPhone())) {
+            java.util.Optional<ChatThread> existingSelf = threadDao.getThreadsForUser(creatorId).stream()
+                    .filter(t -> t.getKind() == ChatThread.Kind.SELF)
+                    .findFirst();
+            if (existingSelf.isPresent()) {
+                return toResponse(existingSelf.get(), creatorId);
+            }
+            ChatThread selfThread = threadDao.create(ChatThread.Kind.SELF, null, creator);
+            threadDao.addMember(selfThread, creator, ThreadMember.Status.ACCEPTED, true);
+            return toResponse(selfThread, creatorId);
+        }
+
         // Reuse the existing direct thread with this person rather than forking a new,
         // history-less one every time "message them" is tapped again.
         if (userDao.existsByPhone(inviteePhone)) {
