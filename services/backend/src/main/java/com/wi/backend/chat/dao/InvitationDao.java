@@ -30,6 +30,14 @@ public class InvitationDao {
                 .filter(i -> i.getStatus() == Invitation.Status.SENT);
     }
 
+    /** Is there already a pending direct-chat invitation from this creator to this phone? Used
+     *  to reuse the existing thread instead of forking a new one every time "message them" is
+     *  tapped again before the invitee has signed up. */
+    public Optional<Invitation> findOpenDirectInvitation(Long invitedById, String inviteePhone) {
+        return repository.findFirstByInvitedByIdAndInviteePhoneAndStatusAndThread_KindOrderByCreatedAtDesc(
+                invitedById, inviteePhone, Invitation.Status.SENT, ChatThread.Kind.DIRECT);
+    }
+
     public List<Invitation> listForPhone(String inviteePhone) {
         return repository.findByInviteePhone(inviteePhone);
     }
