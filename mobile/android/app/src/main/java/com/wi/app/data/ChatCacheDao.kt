@@ -24,6 +24,13 @@ interface ChatThreadCacheDao {
 
     @Query("DELETE FROM chat_thread_cache WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    // Reconciles the cache against the server's thread list — a thread deleted directly in the
+    // backend DB (or one the user is no longer a member of) has no other removal path, since
+    // upsertAll only ever adds/updates. Negative ids are optimistic, not-yet-confirmed threads
+    // that legitimately aren't in the server list yet, so they're excluded from the sweep.
+    @Query("DELETE FROM chat_thread_cache WHERE id > 0 AND id NOT IN (:keepIds)")
+    suspend fun deleteNotIn(keepIds: List<Long>)
 }
 
 @Dao

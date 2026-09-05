@@ -15,21 +15,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +71,8 @@ fun ImportSheet(
     grantedCalendar: Boolean = false,
     onToggleGmail: () -> Unit = {},
     onToggleCalendar: () -> Unit = {},
+    name: String = "",
+    onSaveName: (String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -80,7 +90,7 @@ fun ImportSheet(
         ) { Box(modifier = Modifier.size(44.dp, 5.dp)) }
 
         when (step) {
-            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar)
+            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar, name, onSaveName)
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
             ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
         }
@@ -97,6 +107,8 @@ private fun SourcesStep(
     onToggleContacts: () -> Unit,
     onToggleGmail: () -> Unit,
     onToggleCalendar: () -> Unit,
+    name: String,
+    onSaveName: (String) -> Unit,
 ) {
     Text("Personalize Wi", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = WiInk)
     Spacer(Modifier.height(8.dp))
@@ -107,11 +119,45 @@ private fun SourcesStep(
         lineHeight = 21.sp,
     )
     Spacer(Modifier.height(20.dp))
+    NameRow(name = name, onSave = onSaveName)
+    Spacer(Modifier.height(16.dp))
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SourceRow("Messages", "Sort noise from what matters", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcMessages, onToggleMessages)
         SourceRow("Contacts", "Know who's who in your circle", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcContacts, onToggleContacts)
         SourceRow("Gmail", "Understand your emails", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcGmail, onToggleGmail)
         SourceRow("Calendar", "Know your schedule", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
+    }
+}
+
+/** Editing this is the one place a name change happens — the backend stores it once on the
+ *  User row, so it's what every other person already sees you as in their chats too, no separate
+ *  per-chat update needed. */
+@Composable
+private fun NameRow(name: String, onSave: (String) -> Unit) {
+    var draft by remember(name) { mutableStateOf(name) }
+    val dirty = draft.trim().isNotEmpty() && draft.trim() != name
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text("Your name") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { if (dirty) onSave(draft.trim()) }),
+        )
+        if (dirty) {
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(WiPrimaryButtonBg)
+                    .clickable { onSave(draft.trim()) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
     }
 }
 

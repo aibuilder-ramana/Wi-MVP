@@ -59,6 +59,11 @@ fun lastSeenLabel(iso: String?): String {
     }.getOrDefault("New to Wi")
 }
 
+/** Last-10-digits comparison key — device contacts and Wi accounts carry the same number in
+ *  different formats (with/without country code, spaces, dashes), so an exact string match would
+ *  miss the same person under different formatting. */
+fun normPhone(phone: String) = phone.filter { it.isDigit() }.takeLast(10)
+
 val AVATAR_COLORS = longArrayOf(0xFFC0397A, 0xFFD4881F, 0xFF2D6FDB, 0xFF4A7610, 0xFF1F7A5A, 0xFF8A6A12, 0xFF7B3FA0, 0xFFC25E3A)
 
 fun avatarColor(seed: String): Long = AVATAR_COLORS[((seed.hashCode() % AVATAR_COLORS.size) + AVATAR_COLORS.size) % AVATAR_COLORS.size]

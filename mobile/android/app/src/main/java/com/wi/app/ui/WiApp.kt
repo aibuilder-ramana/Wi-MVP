@@ -125,12 +125,14 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                 phone = state.phone,
                 onPhoneChange = viewModel::setPhone,
                 onNext = viewModel::goToOtp,
+                countryCode = state.countryCode,
+                onCountryCodeChange = viewModel::setCountryCode,
                 simNumbers = state.simNumbers,
                 onSimSelect = viewModel::selectSimNumber,
                 onPermissionResult = viewModel::loadSimNumbers,
             )
             Screen.OTP -> OtpScreen(
-                phone = state.phone,
+                phone = "${state.countryCode} ${state.phone}",
                 otpCode = state.otpCode,
                 otpSending = state.otpSending,
                 otpError = state.otpError,
@@ -265,6 +267,11 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                             onToggleGmail = { viewModel.toggleGmailSource(); viewModel.startImport() },
                             onToggleCalendar = { viewModel.toggleCalendarSource(); viewModel.startImport() },
                             onDone = viewModel::closeImport,
+                            name = chatState.myName.ifBlank { state.name },
+                            onSaveName = { newName ->
+                                chatViewModel.updateMyDisplayName(newName)
+                                viewModel.setName(newName)
+                            },
                         )
                     }
 

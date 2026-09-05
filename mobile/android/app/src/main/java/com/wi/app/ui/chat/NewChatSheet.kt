@@ -34,15 +34,12 @@ import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiScreenBg
 
-/** Last 10 digits — tolerates +91/0/space formatting differences between device contacts and backend phones. */
-private fun normPhone(phone: String) = phone.filter { it.isDigit() }.takeLast(10)
-
 /**
  * "New chat" bottom sheet — imports the device's contacts (same picker used by the group-info
- * "add member" flow) and starts a direct conversation the moment one is tapped. wiUsers is only
- * used to show a real "Last seen" on contacts already on Wi; whether the tapped contact is
- * actually on Wi is resolved server-side by startDirect/startChat — if they're not, ChatViewModel
- * surfaces the copy-link/SMS/WhatsApp invite choice instead of guessing for them here.
+ * "add member" flow) and starts a direct conversation the moment one is tapped. wiUsers backs
+ * the "Last seen" subtitle here, and ChatViewModel uses the same list to decide, before ever
+ * calling the backend, whether the tapped contact is actually on Wi — if not, it skips creating
+ * any thread and goes straight to the copy-link/SMS/WhatsApp invite choice instead.
  */
 @Composable
 fun NewChatSheet(

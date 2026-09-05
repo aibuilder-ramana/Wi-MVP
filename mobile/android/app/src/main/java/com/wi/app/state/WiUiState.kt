@@ -35,6 +35,7 @@ data class WiUiState(
 
     // Phone/OTP — real OTP via POST /api/auth/send-otp + verify
     val phone: String = "",
+    val countryCode: String = "+91",
     val filled: Int = 0,
     val smsIn: Boolean = false,
     val otpCode: String = "",

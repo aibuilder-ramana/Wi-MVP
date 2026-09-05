@@ -23,8 +23,10 @@ import com.wi.app.data.remote.MessageDto
 import com.wi.app.data.remote.RegisterRequest
 import com.wi.app.data.remote.SendMessageRequest
 import com.wi.app.data.remote.ThreadDto
+import com.wi.app.data.remote.UpdateNameRequest
 import com.wi.app.data.remote.VibeRequest
 import com.wi.app.data.remote.VibeDecisionRequest
+import com.wi.app.ui.chat.normPhone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,6 +150,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { t ->
                     _state.update { it.copy(bootstrapping = false, error = ChatApiFactory.messageOf(t)) }
+                }
+        }
+    }
+
+    /** Changes the user's display name — the one thing every other person sees you as, in their
+     *  thread list and inside every conversation with you. The backend stores this once on the
+     *  User row itself and every thread/message response resolves it fresh at read time, so
+     *  there's no separate "propagate to every chat" step needed here: the moment this call
+     *  succeeds, every other person's next fetch already reflects it. */
+    fun updateMyDisplayName(newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty() || trimmed == _state.value.myName) return
+        val userId = _state.value.myUserId ?: return
+        viewModelScope.launch {
+            runCatching { api.updateName(userId, UpdateNameRequest(trimmed)) }
+                .onSuccess {
+                    _state.update { it.copy(myName = trimmed) }
+                    runCatching { db.userProfileDao().get()?.let { p -> db.userProfileDao().update(p.copy(firstName = trimmed)) } }
                 }
         }
     }
@@ -279,6 +299,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startDirect(inviteePhone: String, title: String? = null, contactName: String? = null) {
         val me = _state.value.myUserId ?: return
+        // This person isn't a registered Wi user — starting a "direct chat" against a phone
+        // number the backend has never seen just creates a permanently empty, creator-only
+        // thread (no one to ever accept it). Skip thread creation entirely and go straight to
+        // the invite flow instead.
+        val isOnWi = _state.value.wiUsers.any { normPhone(it.phone) == normPhone(inviteePhone) }
+        if (!isOnWi) {
+            offerInvite(inviteePhone, title ?: contactName ?: "them")
+            return
+        }
         // Optimistic local: show thread instantly with phone as unique id + name from contacts
         val optimisticId = -System.currentTimeMillis()
         val optimistic = ThreadDto(id = optimisticId, kind = "DIRECT", title = title ?: contactName, createdBy = me, acceptedMembers = 1)
@@ -331,9 +360,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The invitee isn't on Wi yet — offer copy-link/SMS/WhatsApp instead of guessing which the
      *  user wants (a prior version auto-opened the SMS composer; not everyone uses SMS to invite). */
-    private fun offerInvite(phone: String, name: String, threadId: Long) {
-        val link = "${com.wi.app.BuildConfig.API_BASE_URL.trimEnd('/')}/invite/$threadId"
-        val message = "${_state.value.myName} invited you to chat on Wi. Join: $link — Install Wi and sign up with this number to accept."
+    /** [threadId] null means no thread exists to link to at all — the direct-chat "this person
+     *  isn't on Wi yet" case, which (as of the fix below) never provisions one in the first
+     *  place. Non-null is the group "add member" case, where a real thread already exists and
+     *  is worth linking to directly. */
+    private fun offerInvite(phone: String, name: String, threadId: Long? = null) {
+        val base = com.wi.app.BuildConfig.API_BASE_URL.trimEnd('/')
+        val link = if (threadId != null) "$base/invite/$threadId" else base
+        val message = if (threadId != null) {
+            "${_state.value.myName} invited you to chat on Wi. Join: $link — Install Wi and sign up with this number to accept."
+        } else {
+            "${_state.value.myName} wants to chat with you on Wi. Install the app and sign up with this number to get started: $link"
+        }
         _state.update { it.copy(pendingInvite = PendingInvite(phone = phone, name = name, message = message)) }
     }
 
@@ -668,6 +706,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 runCatching { db.chatThreadCacheDao().upsertAll(entities) }
+                runCatching { db.chatThreadCacheDao().deleteNotIn(list.map { it.id }) }
                 // Warm every thread's messages/members in the background as soon as the list is
                 // known — not lazily on open — so tapping into a chat is a cache read, not a
                 // network round trip with a loading spinner.

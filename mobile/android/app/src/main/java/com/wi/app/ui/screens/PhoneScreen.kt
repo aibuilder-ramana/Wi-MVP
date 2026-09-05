@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.wi.app.ui.screens
 
 import android.Manifest
@@ -18,15 +20,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,11 +67,15 @@ fun PhoneScreen(
     phone: String,
     onPhoneChange: (String) -> Unit,
     onNext: () -> Unit,
+    countryCode: String = "+91",
+    onCountryCodeChange: (String) -> Unit = {},
     simNumbers: List<String> = emptyList(),
     onSimSelect: (String) -> Unit = {},
     onPermissionResult: () -> Unit = {},
 ) {
     val digits = phone.count { it.isDigit() }
+    var showCountryPicker by remember { mutableStateOf(false) }
+    val selectedFlag = COUNTRY_DIAL_CODES.firstOrNull { it.dialCode == countryCode }?.flag ?: "🌐"
     val context = LocalContext.current
     val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
@@ -98,9 +115,10 @@ fun PhoneScreen(
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color.White)
+                    .clickable { showCountryPicker = true }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text("🇮🇳 +91", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = WiInk)
+                Text("$selectedFlag $countryCode", fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = WiInk)
             }
             OutlinedTextField(
                 value = phone,
@@ -118,5 +136,63 @@ fun PhoneScreen(
 
         Spacer(Modifier.weight(1f))
         PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = digits >= 8)
+    }
+
+    if (showCountryPicker) {
+        CountryCodePickerSheet(
+            onPick = { onCountryCodeChange(it); showCountryPicker = false },
+            onClose = { showCountryPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun CountryCodePickerSheet(onPick: (String) -> Unit, onClose: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query) {
+        val q = query.trim()
+        if (q.isEmpty()) COUNTRY_DIAL_CODES
+        else COUNTRY_DIAL_CODES.filter { it.name.contains(q, ignoreCase = true) || it.dialCode.contains(q) }
+    }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Country", color = WiInk, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEFEBE3))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = WiInkFaint, modifier = Modifier.size(16.dp)) }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search country or code", color = WiInkFaintest) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(modifier = Modifier.height(420.dp)) {
+                items(filtered) { c ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(c.dialCode) }
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(c.flag, fontSize = 20.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c.name, color = WiInk, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text(c.dialCode, color = WiInkFaint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }

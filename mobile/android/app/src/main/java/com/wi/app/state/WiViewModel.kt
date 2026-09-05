@@ -86,7 +86,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             delay(2900)
             if (_state.value.screen == Screen.SPLASH) _state.update { it.copy(splashFrozen = true) }
             delay(700) // 3600ms total, matching the mockup
-            if (_state.value.screen == Screen.SPLASH) _state.update { it.copy(screen = Screen.PHONE) }
+            if (_state.value.screen == Screen.SPLASH) {
+                _state.update { it.copy(screen = Screen.PHONE) }
+                loadSimNumbers()
+            }
         }
     }
 
@@ -96,8 +99,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         loadSimNumbers()
     }
 
+    fun setCountryCode(value: String) = _state.update { it.copy(countryCode = value) }
+
     fun loadSimNumbers() {
         val ctx = getApplication<Application>()
+        // Auto-detect the SIM's country every time this screen is reached — not just once — so
+        // switching SIMs (or a fresh install on a different region's device) always defaults to
+        // the right dial code instead of silently sticking to whatever was hardcoded before.
+        detectSimCountryCode(ctx)?.let { code -> _state.update { it.copy(countryCode = code) } }
         val hasPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         if (!hasPerm) {
@@ -133,6 +142,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** SIM country ISO (works even without SIM number access) first, network country as a
+     *  fallback for SIM-less devices/emulators — neither call needs a runtime permission. */
+    private fun detectSimCountryCode(ctx: Application): String? {
+        val tm = try { ctx.getSystemService(TelephonyManager::class.java) } catch (_: Exception) { null } ?: return null
+        val iso = tm.simCountryIso?.takeIf { it.isNotBlank() } ?: tm.networkCountryIso?.takeIf { it.isNotBlank() }
+        return iso?.let { com.wi.app.ui.screens.dialCodeForIso(it) }
+    }
+
     fun selectSimNumber(number: String) {
         val digits = number.filter { it.isDigit() }.takeLast(10)
         _state.update { it.copy(phone = digits) }
@@ -142,6 +159,12 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPhone(value: String) = _state.update { it.copy(phone = value, otpError = null) }
 
+    /** Full E.164 number ("+91" + "9876543210") — every backend call must send this, not the
+     *  bare digits, since PhoneUtils.normalize() on the server only defaults to +91 when no "+"
+     *  prefix is present at all; without it, every non-Indian number would get silently
+     *  mis-normalized to +91. */
+    private fun fullPhone(s: WiUiState) = s.countryCode + s.phone.filter { it.isDigit() }
+
     fun setOtpCode(value: String) {
         val digits = value.filter { it.isDigit() }.take(6)
         _state.update { it.copy(otpCode = digits, otpError = null, filled = digits.length) }
@@ -149,7 +172,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun goToOtp() {
         if (_state.value.phone.count { it.isDigit() } < 8) return
-        val rawPhone = _state.value.phone
+        val rawPhone = fullPhone(_state.value)
         _state.update { it.copy(screen = Screen.OTP, otpSending = true, otpError = null, otpCode = "", filled = 0, smsIn = false) }
         smsJob?.cancel()
         smsJob = viewModelScope.launch {
@@ -172,7 +195,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resend() {
         if (_state.value.resendCooldownSeconds > 0) return
-        val phone = _state.value.phone
+        val phone = fullPhone(_state.value)
         _state.update { it.copy(otpSending = true, otpError = null) }
         smsJob?.cancel()
         smsJob = viewModelScope.launch {
@@ -210,20 +233,25 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update { it.copy(otpSending = true, otpError = null) }
         viewModelScope.launch {
-            runCatching { api.verifyOtp(VerifyOtpRequest(s.phone, s.otpCode)) }
+            runCatching { api.verifyOtp(VerifyOtpRequest(fullPhone(s), s.otpCode)) }
                 .onSuccess { user ->
+                    // The backend already has a real name for this phone (e.g. this device was
+                    // uninstalled and reinstalled, or a second device signed in with the same
+                    // number) — a brand-new user's displayName defaults to their bare phone
+                    // number (see OtpService.verifyOtp), so that's the signal a name was never
+                    // actually set, not just "empty". Skip re-asking for it in that case.
+                    val hasRealName = user.displayName.isNotBlank() && user.displayName != user.phone
                     _state.update {
                         it.copy(
                             otpSending = false,
                             verifiedUserId = user.id,
                             verifiedPhone = user.phone,
                             phone = user.phone,
-                            screen = Screen.MEET,
+                            name = if (hasRealName) user.displayName else it.name,
+                            screen = if (hasRealName) Screen.PRIVACY else Screen.MEET,
                             otpError = null,
                         )
                     }
-                    // Also persist phone for ChatViewModel bootstrap
-                    // ChatViewModel will observe UserProfile and register, but we can also ensure local DB has phone
                 }
                 .onFailure { t ->
                     _state.update { it.copy(otpSending = false, otpError = ChatApiFactory.messageOf(t)) }
@@ -246,7 +274,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         val s = _state.value
         val phoneToSave = s.verifiedPhone ?: run {
             val digits = s.phone.filter { it.isDigit() }
-            "+91$digits".takeIf { digits.isNotEmpty() }
+            "${s.countryCode}$digits".takeIf { digits.isNotEmpty() }
         }
         val userId = s.verifiedUserId
         viewModelScope.launch {
