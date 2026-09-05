@@ -978,8 +978,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fetchDetail(threadId: Long): DetailResult {
         val result = retryOnTransientFailure {
             val me = _state.value.myUserId
-            val thread = api.myThreads(me).firstOrNull { it.id == threadId }
+            val rawThread = api.myThreads(me).firstOrNull { it.id == threadId }
                 ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
+            // api.myThreads() returns the server's raw title, which is always null for a 1:1
+            // chat (the client never sends one) — without re-applying the same local-contact-name
+            // merge every other path in this file does, this periodic refresh (every ~2s) was
+            // clobbering an already-correctly-displayed saved contact name with the fallback
+            // (the other person's own live Wi display name) on the very next poll tick.
+            val cachedTitle = db.chatThreadCacheDao().getById(threadId)?.let { it.title ?: it.inviteeName }
+            val thread = rawThread.copy(title = rawThread.title ?: cachedTitle)
             val members = api.members(me, threadId)
             val page = api.messages(me, threadId)
             ThreadDetail(
