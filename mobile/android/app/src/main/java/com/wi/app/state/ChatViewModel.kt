@@ -30,6 +30,7 @@ import com.wi.app.data.remote.VibeRequest
 import com.wi.app.data.remote.VibeDecisionRequest
 import com.wi.app.ui.chat.normPhone
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
@@ -103,7 +104,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { s ->
                         val d = s.detail
                         if (d != null && d.thread.id == threadId) {
-                            s.copy(detail = d.copy(messages = sorted))
+                            val fresh = d.copy(messages = sorted)
+                            cacheDetail(fresh)
+                            s.copy(detail = fresh)
                         } else s
                     }
                     val entities = sorted.map { m ->
@@ -119,7 +122,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { s ->
                         val d = s.detail
                         if (d != null && d.thread.id == threadId) {
-                            if (d.messages.any { it.id == decrypted.id }) s else s.copy(detail = d.copy(messages = (d.messages + decrypted).sortedBy { it.sentAt }.distinctBy { it.id }))
+                            if (d.messages.any { it.id == decrypted.id }) {
+                                s
+                            } else {
+                                val fresh = d.copy(messages = (d.messages + decrypted).sortedBy { it.sentAt }.distinctBy { it.id })
+                                cacheDetail(fresh)
+                                s.copy(detail = fresh)
+                            }
                         } else s
                     }
                     val epoch = try { java.time.Instant.parse(decrypted.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
@@ -216,33 +225,55 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var currentThreadJob: Job? = null
 
+    // The last fully-loaded ThreadDetail seen for each thread this session — Compose tears down
+    // and rebuilds the whole chat screen (and its local "have I positioned this yet" state) every
+    // time you navigate away and back, so even re-opening a thread you were just looking at moments
+    // ago used to reset messages to empty and redo the whole "wait for the cache read, then
+    // scroll to bottom" dance from scratch, flashing blank in between. Keeping this here (survives
+    // navigation, unlike Compose's remember state) lets a revisit skip straight to the already-known
+    // content with no gap.
+    private val lastKnownDetail = mutableMapOf<Long, ThreadDetail>()
+    private fun cacheDetail(detail: ThreadDetail?) {
+        if (detail != null) lastKnownDetail[detail.thread.id] = detail
+    }
+
     fun openThread(threadId: Long) {
         currentThreadJob?.cancel()
         // Show the name/title instantly from what's already in memory (the home-screen list
         // that was just tapped from) — no reason to wait on an async DB read just to render the
-        // header when we already have it synchronously, right now.
+        // header when we already have it synchronously, right now. Prefer a full previously-loaded
+        // detail (this session) over the bare thread-list metadata, which carries no messages.
         val known = _state.value.threads.firstOrNull { it.id == threadId }
+        val remembered = lastKnownDetail[threadId]
         _state.update { s ->
             s.copy(
                 route = ChatRoute.Thread(threadId),
-                detail = known?.let { ThreadDetail(it, emptyList(), emptyList()) } ?: s.detail?.takeIf { it.thread.id == threadId },
-                detailLoading = true,
+                detail = remembered ?: known?.let { ThreadDetail(it, emptyList(), emptyList()) } ?: s.detail?.takeIf { it.thread.id == threadId },
+                detailLoading = remembered == null,
             )
         }
         currentThreadJob = viewModelScope.launch {
-            val cachedThread = db.chatThreadCacheDao().getById(threadId)
-            val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
-            val cachedMembers = db.chatMemberCacheDao().getForThread(threadId)
-            if (cachedThread != null) {
-                val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers, otherMemberName = cachedThread.otherMemberName)
-                val msgs = cachedMsgs.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
+            // Three independent reads — run them concurrently instead of one after another,
+            // since each one's overhead was compounding sequentially into the visible delay
+            // before a thread's messages appear.
+            val cachedThread = async { db.chatThreadCacheDao().getById(threadId) }
+            val cachedMsgs = async { db.chatMessageCacheDao().getForThread(threadId) }
+            val cachedMembers = async { db.chatMemberCacheDao().getForThread(threadId) }
+            val thread = cachedThread.await()
+            val msgsRaw = cachedMsgs.await()
+            val membersRaw = cachedMembers.await()
+            if (thread != null) {
+                val dto = ThreadDto(id = thread.id, kind = thread.kind, title = thread.title ?: thread.inviteeName, createdBy = thread.createdBy, acceptedMembers = thread.acceptedMembers, otherMemberName = thread.otherMemberName)
+                val msgs = msgsRaw.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
-                val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
+                val members = membersRaw.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
                 // Having a cached thread row at all is enough to render — a brand-new chat with
                 // zero messages/members yet is a real, valid state (not "still loading"), and the
                 // background refresh below silently fills in anything actually missing. Treating
                 // emptiness itself as "loading" was stranding freshly-created chats on a spinner.
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = false) }
+                val fresh = ThreadDetail(dto, members, msgs)
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = fresh, detailLoading = false) }
+                cacheDetail(fresh)
             }
         }
         // Background fetch from backend (single server) then WS live
@@ -271,7 +302,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val d = s.detail
                     if (d == null || d.thread.id != threadId) return@update s
                     val merged = (decryptedPage + d.messages).distinctBy { it.id }.sortedBy { it.sentAt }
-                    s.copy(detail = d.copy(messages = merged, hasMoreOlder = page.hasMore, loadingOlder = false))
+                    val fresh = d.copy(messages = merged, hasMoreOlder = page.hasMore, loadingOlder = false)
+                    cacheDetail(fresh)
+                    s.copy(detail = fresh)
                 }
                 val msgEntities = decryptedPage.map { m ->
                     val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
@@ -530,7 +563,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         val d = s.detail
                         if (d != null && d.thread.id == threadId) {
                             val filtered = d.messages.filter { it.id != optimisticId }
-                            s.copy(detail = d.copy(messages = (filtered + displayMsg).sortedBy { it.sentAt }.distinctBy { it.id }))
+                            val fresh = d.copy(messages = (filtered + displayMsg).sortedBy { it.sentAt }.distinctBy { it.id })
+                            cacheDetail(fresh)
+                            s.copy(detail = fresh)
                         } else s
                     }
                     refreshForCurrentRoute()
@@ -607,6 +642,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { db.chatThreadCacheDao().deleteById(threadId) }
                     runCatching { db.chatMessageCacheDao().clearForThread(threadId) }
                     runCatching { db.chatMemberCacheDao().clearForThread(threadId) }
+                    lastKnownDetail.remove(threadId)
                     backToChats()
                 }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
@@ -621,6 +657,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { db.chatThreadCacheDao().deleteById(threadId) }
                     runCatching { db.chatMessageCacheDao().clearForThread(threadId) }
                     runCatching { db.chatMemberCacheDao().clearForThread(threadId) }
+                    lastKnownDetail.remove(threadId)
                     backToChats()
                 }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
@@ -813,6 +850,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { db.chatThreadCacheDao().deleteById(staleId) }
                         runCatching { db.chatMessageCacheDao().clearForThread(staleId) }
                         runCatching { db.chatMemberCacheDao().clearForThread(staleId) }
+                        lastKnownDetail.remove(staleId)
                     }
                     _state.update {
                         it.copy(
@@ -846,7 +884,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val hasMoreOlder = if (merged.size > d.messages.size) {
                         _state.value.detail?.hasMoreOlder ?: d.hasMoreOlder
                     } else d.hasMoreOlder
-                    _state.update { it.copy(detail = d.copy(messages = merged, hasMoreOlder = hasMoreOlder), detailLoading = false) }
+                    val fresh = d.copy(messages = merged, hasMoreOlder = hasMoreOlder)
+                    _state.update { it.copy(detail = fresh, detailLoading = false) }
+                    cacheDetail(fresh)
                 }
             }
         }
