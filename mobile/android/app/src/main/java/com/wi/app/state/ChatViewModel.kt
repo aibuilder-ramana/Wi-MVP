@@ -31,6 +31,7 @@ import com.wi.app.data.remote.VibeDecisionRequest
 import com.wi.app.ui.chat.normPhone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
@@ -985,22 +986,33 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun fetchDetail(threadId: Long): DetailResult {
         val result = retryOnTransientFailure {
-            val me = _state.value.myUserId
-            val rawThread = api.myThreads(me).firstOrNull { it.id == threadId }
-                ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
-            // api.myThreads() returns the server's raw title, which is always null for a 1:1
-            // chat (the client never sends one) — without re-applying the same local-contact-name
-            // merge every other path in this file does, this periodic refresh (every ~2s) was
-            // clobbering an already-correctly-displayed saved contact name with the fallback
-            // (the other person's own live Wi display name) on the very next poll tick.
-            val cachedTitle = db.chatThreadCacheDao().getById(threadId)?.let { it.title ?: it.inviteeName }
-            val thread = rawThread.copy(title = rawThread.title ?: cachedTitle)
-            val members = api.members(me, threadId)
-            val page = api.messages(me, threadId)
-            ThreadDetail(
-                thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" },
-                page.messages, hasMoreOlder = page.hasMore,
-            )
+            coroutineScope {
+                val me = _state.value.myUserId
+                // Four independent reads (three network, one local) — run them concurrently
+                // instead of one after another. This path only ever runs a real network
+                // round-trip when a thread's messages aren't cached locally yet (a freshly
+                // created or newly-deduped direct chat, never one already warmed by
+                // prefetchThreadDetails) — three sequential round-trips here was exactly the
+                // "why does starting a chat with an existing number feel slower" latency.
+                val threadsDeferred = async { api.myThreads(me) }
+                val membersDeferred = async { api.members(me, threadId) }
+                val pageDeferred = async { api.messages(me, threadId) }
+                val cachedTitleDeferred = async { db.chatThreadCacheDao().getById(threadId)?.let { it.title ?: it.inviteeName } }
+                val rawThread = threadsDeferred.await().firstOrNull { it.id == threadId }
+                    ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
+                // api.myThreads() returns the server's raw title, which is always null for a 1:1
+                // chat (the client never sends one) — without re-applying the same local-contact-name
+                // merge every other path in this file does, this periodic refresh (every ~2s) was
+                // clobbering an already-correctly-displayed saved contact name with the fallback
+                // (the other person's own live Wi display name) on the very next poll tick.
+                val thread = rawThread.copy(title = rawThread.title ?: cachedTitleDeferred.await())
+                val members = membersDeferred.await()
+                val page = pageDeferred.await()
+                ThreadDetail(
+                    thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" },
+                    page.messages, hasMoreOlder = page.hasMore,
+                )
+            }
         }
         return result.fold(
             onSuccess = { DetailResult.Ok(it) },
