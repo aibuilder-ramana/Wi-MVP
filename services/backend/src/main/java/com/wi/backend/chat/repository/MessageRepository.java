@@ -23,6 +23,10 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 
     List<Message> findByThreadIdAndIdLessThanOrderByIdDesc(Long threadId, Long beforeId, Pageable pageable);
 
+    // Forward cursor — "what's newer than the last message I already have", ascending since
+    // there's no need to reverse a page that's already in the right order for appending.
+    List<Message> findByThreadIdAndIdGreaterThanOrderByIdAsc(Long threadId, Long afterId, Pageable pageable);
+
     @Modifying
     @Transactional
     void deleteByThreadId(Long threadId);

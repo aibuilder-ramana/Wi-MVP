@@ -671,7 +671,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 // Warm every thread's messages/members in the background as soon as the list is
                 // known — not lazily on open — so tapping into a chat is a cache read, not a
                 // network round trip with a loading spinner.
-                prefetchThreadDetails(list.map { it.id })
+                prefetchThreadDetails(list)
             }
             val approvals = runCatching { api.pendingApprovals(me) }.getOrNull()
             // Pending approvals aren't tied to whichever single thread is open — always safe to
@@ -743,35 +743,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val prefetchedThreadIds = mutableSetOf<Long>()
+    // Per-thread "what's the newest message we've actually pulled into the local cache" marker —
+    // not just a one-time "have we ever fetched this thread" flag. The cheap thread-list poll
+    // already reports each thread's lastMessageAt; comparing against this catches new activity
+    // in a thread the user isn't currently looking at and refreshes it in the background,
+    // instead of only ever hydrating a thread once and leaving it stale until manually reopened
+    // (which showed up as "the new message is visible in the chat list, but slow to appear once
+    // I actually open the chat" — the open-thread fetch was doing that catch-up fetch itself,
+    // instead of it having already happened before the user got there).
+    private val syncedMessageMarkers = mutableMapOf<Long, String?>()
+    // The highest message id we've actually pulled into the cache per thread — once set, a
+    // resync fetches only messages after this id instead of re-downloading the whole latest
+    // page just to pick up one new message.
+    private val lastSyncedMessageId = mutableMapOf<Long, Long>()
     private var prefetchJob: Job? = null
 
-    /** Background-hydrates every thread's messages/members into the local cache, one at a time
-     *  and staggered, so a user with many threads doesn't fire them all at once the moment the
-     *  app opens. Threads already warmed (cached or previously prefetched) are skipped. */
-    private fun prefetchThreadDetails(threadIds: List<Long>) {
+    /** Background-hydrates any thread whose reported last-message time has moved past what we've
+     *  already pulled into the local cache, one at a time and staggered so a user with many
+     *  threads doesn't fire them all at once. */
+    private fun prefetchThreadDetails(threads: List<ThreadDto>) {
         val me = _state.value.myUserId ?: return
-        val toFetch = threadIds.filter { it !in prefetchedThreadIds }
+        val toFetch = threads.filter { syncedMessageMarkers[it.id] != it.lastMessageAt }
         if (toFetch.isEmpty() || prefetchJob?.isActive == true) return
         prefetchJob = viewModelScope.launch {
-            for (id in toFetch) {
-                if (db.chatMessageCacheDao().getForThread(id).isNotEmpty()) {
-                    prefetchedThreadIds.add(id)
-                    continue
-                }
+            for (t in toFetch) {
                 runCatching {
-                    val members = api.members(me, id)
-                    val messages = api.messages(me, id).messages
+                    val afterId = lastSyncedMessageId[t.id]
+                    val messages = if (afterId == null) {
+                        // First time warming this thread — members rarely change, so this is
+                        // also the only point we bother fetching them at all here.
+                        val members = api.members(me, t.id)
+                        val memberEntities = members.filter { it.status != "REMOVED" && it.status != "LEFT" }.map { m ->
+                            ChatMemberCacheEntity(threadId = t.id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt, lastActiveAt = m.lastActiveAt)
+                        }
+                        if (memberEntities.isNotEmpty()) db.chatMemberCacheDao().upsertAll(memberEntities)
+                        api.messages(me, t.id).messages
+                    } else {
+                        // Already warmed — pull only what's new since the last message we cached.
+                        api.messages(me, t.id, after = afterId).messages
+                    }
                     val msgEntities = messages.map { m ->
                         val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
-                        ChatMessageCacheEntity(id = m.id, threadId = id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
+                        ChatMessageCacheEntity(id = m.id, threadId = t.id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                     }
                     if (msgEntities.isNotEmpty()) db.chatMessageCacheDao().insertAll(msgEntities)
-                    val memberEntities = members.filter { it.status != "REMOVED" && it.status != "LEFT" }.map { m ->
-                        ChatMemberCacheEntity(threadId = id, userId = m.userId, displayName = m.displayName, phone = m.phone, status = m.status, canAddMembers = m.canAddMembers, joinedAt = m.joinedAt, lastActiveAt = m.lastActiveAt)
-                    }
-                    if (memberEntities.isNotEmpty()) db.chatMemberCacheDao().upsertAll(memberEntities)
-                }.onSuccess { prefetchedThreadIds.add(id) }
+                    messages.maxOfOrNull { it.id }?.let { lastSyncedMessageId[t.id] = it }
+                }.onSuccess { syncedMessageMarkers[t.id] = t.lastMessageAt }
                 delay(150)
             }
         }

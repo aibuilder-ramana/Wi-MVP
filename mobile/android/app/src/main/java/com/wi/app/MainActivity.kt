@@ -7,6 +7,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.ViewModelProvider
 import com.wi.app.state.ChatViewModel
 import com.wi.app.state.WiViewModel
+import com.wi.app.sync.GmailCalendarSyncWorker
 import com.wi.app.ui.WiApp
 import com.wi.app.ui.theme.WiTheme
 
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GmailCalendarSyncWorker.schedule(applicationContext)
         setContent {
             WiTheme {
                 WiApp(viewModel = viewModel, chatViewModel = chatViewModel)

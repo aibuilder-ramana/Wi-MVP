@@ -50,6 +50,17 @@ public class MessageDao {
     public record MessagePage(List<Message> messages, boolean hasMore) {
     }
 
+    /** Messages strictly newer than {@code afterId}, oldest-first — the "what's new since I last
+     *  synced" cursor, as opposed to {@link #listPage} which pages backward into history. Used to
+     *  catch up a thread that already has cached messages without re-pulling the whole page. */
+    public MessagePage listAfter(Long threadId, Long afterId, int limit) {
+        PageRequest request = PageRequest.of(0, limit + 1);
+        List<Message> oldestFirst = repository.findByThreadIdAndIdGreaterThanOrderByIdAsc(threadId, afterId, request);
+        boolean hasMore = oldestFirst.size() > limit;
+        List<Message> page = hasMore ? oldestFirst.subList(0, limit) : oldestFirst;
+        return new MessagePage(page, hasMore);
+    }
+
     public Optional<Message> getLastMessage(Long threadId) {
         return repository.findFirstByThreadIdOrderBySentAtDesc(threadId);
     }

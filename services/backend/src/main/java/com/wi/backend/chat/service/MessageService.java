@@ -70,6 +70,17 @@ public class MessageService {
                 page.messages().stream().map(this::toResponse).toList(), page.hasMore());
     }
 
+    /** Everything strictly newer than {@code afterId} — the client's "I already have up through
+     *  this message, just give me what's new" cursor, so catching up a thread that already has
+     *  cached history doesn't mean re-downloading the whole latest page every time. */
+    public com.wi.backend.chat.dto.ChatDtos.MessagePageResponse listAfter(Long threadId, Long requesterId, Long afterId, int limit) {
+        threadDao.getById(threadId);
+        requireAcceptedMember(threadId, requesterId);
+        var page = messageDao.listAfter(threadId, afterId, limit);
+        return new com.wi.backend.chat.dto.ChatDtos.MessagePageResponse(
+                page.messages().stream().map(this::toResponse).toList(), page.hasMore());
+    }
+
     private void requireAcceptedMember(Long threadId, Long userId) {
         boolean accepted = threadDao.getMembership(threadId, userId)
                 .map(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)

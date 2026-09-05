@@ -22,7 +22,34 @@ interface GmailApi {
         @Query("format") format: String = "metadata",
         @Query("metadataHeaders") headers: List<String> = listOf("Subject", "From", "To", "Date"),
     ): GmailMessage
+
+    /** The mailbox's current historyId — the baseline to store right after a full sync, so the
+     *  next sync can ask [listHistory] for "what's changed since this" instead of a full pull. */
+    @GET("gmail/v1/users/me/profile")
+    suspend fun getProfile(@Header("Authorization") auth: String): GmailProfile
+
+    /** Incremental sync: only messages added since [startHistoryId]. Gmail only retains ~1 week
+     *  of history — a stale/unknown id fails with 404, and the caller should fall back to a
+     *  full [listMessages] pull plus a fresh [getProfile] baseline. */
+    @GET("gmail/v1/users/me/history")
+    suspend fun listHistory(
+        @Header("Authorization") auth: String,
+        @Query("startHistoryId") startHistoryId: String,
+        @Query("historyTypes") historyTypes: String = "messageAdded",
+        @Query("labelId") labelId: String = "INBOX",
+    ): GmailHistoryResponse
 }
+
+data class GmailProfile(val historyId: String? = null)
+
+data class GmailHistoryResponse(
+    val history: List<GmailHistoryRecord>? = null,
+    val historyId: String? = null,
+)
+
+data class GmailHistoryRecord(val messagesAdded: List<GmailHistoryMessageAdded>? = null)
+
+data class GmailHistoryMessageAdded(val message: GmailMessageRef? = null)
 
 data class GmailListResponse(
     val messages: List<GmailMessageRef>? = null,

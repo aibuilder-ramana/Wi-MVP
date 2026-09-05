@@ -33,11 +33,17 @@ public class MessageController {
         return messageService.attachMedia(threadId, messageId, request);
     }
 
-    /** {@code before} (a message id) pages backward into history; omit it for the latest page. */
+    /** {@code before} (a message id) pages backward into history; {@code after} fetches only
+     *  what's newer than a message id already held locally (mutually exclusive with before);
+     *  omit both for the latest page. */
     @GetMapping
     public MessagePageResponse list(@CurrentUser UserContext me, @PathVariable Long threadId,
                                     @RequestParam(required = false) Long before,
+                                    @RequestParam(required = false) Long after,
                                     @RequestParam(defaultValue = "100") int limit) {
+        if (after != null) {
+            return messageService.listAfter(threadId, me.id(), after, limit);
+        }
         return messageService.list(threadId, me.id(), before, limit);
     }
 }

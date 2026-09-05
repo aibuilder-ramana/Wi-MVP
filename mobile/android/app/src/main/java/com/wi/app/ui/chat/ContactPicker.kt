@@ -31,6 +31,7 @@ import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color.Companion.White
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,7 +113,19 @@ fun ContactPicker(
         LaunchedEffect(Unit) {
             if (!hasPermission) permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
-        val deviceContacts = remember(context, hasPermission) {
+        // Re-read the device's contacts every time this screen comes back into the foreground —
+        // e.g. the user backgrounds Wi, adds a contact in the Contacts app, then returns to this
+        // still-open picker — instead of only ever loading once when it was first shown.
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var resumeTick by remember { mutableStateOf(0) }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        val deviceContacts = remember(context, hasPermission, resumeTick) {
             if (!hasPermission) emptyList()
             else loadDeviceContacts(context)
         }

@@ -57,6 +57,11 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 val briefs = db.customBriefDao().observeAll().first().map {
                     CustomBriefUi(it.label, it.prompt, it.sources.split(",").filter(String::isNotBlank), it.cadence)
                 }
+                // The OS permission itself persists across app restarts even though this
+                // in-memory toggle state doesn't — without this check, Contacts would show as
+                // "off" in Personalize Wi every time the app is reopened, even though access was
+                // already granted and would work instantly if you just flipped it back on.
+                val hasContacts = ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
                 _state.update {
                     it.copy(
                         screen = Screen.HOME,
@@ -64,6 +69,8 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                         imported = profile.hasImported,
                         messages = msgs,
                         customBriefs = if (briefs.isEmpty()) it.customBriefs else briefs,
+                        srcContacts = hasContacts,
+                        grantedContacts = hasContacts,
                     )
                 }
             } else {
@@ -547,79 +554,11 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun syncGmail() {
-        val ctx = getApplication<Application>()
-        val token = runCatching { com.wi.app.auth.GoogleAuthManager.getAccessToken(ctx) }.getOrNull() ?: return
-        try {
-            val api = googleRetrofit("https://gmail.googleapis.com/").create(com.wi.app.data.remote.GmailApi::class.java)
-            val auth = "Bearer $token"
-            val refs = api.listMessages(auth).messages ?: emptyList()
-            val entities = refs.mapNotNull { ref ->
-                runCatching { api.getMessage(auth, ref.id) }.getOrNull()?.let { msg ->
-                    com.wi.app.data.GmailMessageEntity(
-                        id = msg.id,
-                        threadId = msg.threadId,
-                        subject = msg.header("Subject"),
-                        fromAddr = msg.header("From"),
-                        toAddr = msg.header("To"),
-                        date = msg.header("Date")?.let { parseRfc2822Date(it) },
-                        snippet = msg.snippet,
-                        bodyText = null,
-                        labelIds = msg.labelIds?.joinToString(","),
-                    )
-                }
-            }
-            if (entities.isNotEmpty()) db.gmailMessageDao().upsertAll(entities)
-        } catch (e: Exception) {
-            android.util.Log.e("GmailSync", "Gmail sync failed", e)
-        }
-    }
+    private suspend fun syncGmail() =
+        com.wi.app.sync.GmailCalendarSync.syncGmail(getApplication(), db)
 
-    private suspend fun syncCalendar() {
-        val ctx = getApplication<Application>()
-        val token = runCatching { com.wi.app.auth.GoogleAuthManager.getAccessToken(ctx) }.getOrNull() ?: return
-        try {
-            val api = googleRetrofit("https://www.googleapis.com/").create(com.wi.app.data.remote.CalendarApi::class.java)
-            val timeMin = java.time.Instant.now().toString()
-            val items = api.listEvents(auth = "Bearer $token", timeMin = timeMin).items ?: emptyList()
-            val entities = items.map { event ->
-                val (startMs, allDay) = parseCalendarTime(event.start)
-                val (endMs, _) = parseCalendarTime(event.end)
-                com.wi.app.data.CalendarEventEntity(
-                    id = event.id,
-                    calendarId = "primary",
-                    title = event.summary,
-                    description = event.description,
-                    location = event.location,
-                    startMs = startMs,
-                    endMs = endMs,
-                    attendeesJson = event.attendees?.joinToString(",") { it.email ?: it.displayName.orEmpty() },
-                    hangoutLink = event.hangoutLink,
-                    isAllDay = allDay,
-                )
-            }
-            if (entities.isNotEmpty()) db.calendarEventDao().upsertAll(entities)
-        } catch (e: Exception) {
-            android.util.Log.e("CalendarSync", "Calendar sync failed", e)
-        }
-    }
-
-    private fun googleRetrofit(baseUrl: String): retrofit2.Retrofit =
-        retrofit2.Retrofit.Builder()
-            .baseUrl(baseUrl)
-            .addConverterFactory(retrofit2.converter.moshi.MoshiConverterFactory.create())
-            .build()
-
-    private fun parseRfc2822Date(value: String): Long? =
-        runCatching { java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
-
-    /** Returns (epochMillis, isAllDay). Calendar API gives dateTime for timed events, date-only for all-day. */
-    private fun parseCalendarTime(time: com.wi.app.data.remote.CalendarEventTime?): Pair<Long?, Boolean> {
-        if (time == null) return null to false
-        time.dateTime?.let { return runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() to false }
-        time.date?.let { return runCatching { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() to true }
-        return null to false
-    }
+    private suspend fun syncCalendar() =
+        com.wi.app.sync.GmailCalendarSync.syncCalendar(getApplication(), db)
 
     private suspend fun extractContactsAndStore() {
         try {

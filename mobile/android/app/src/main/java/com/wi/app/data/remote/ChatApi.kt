@@ -150,12 +150,15 @@ interface ChatApi {
     @POST("api/threads/groups")
     suspend fun createGroup(@Header("X-User-Id") userId: Long?, @Body request: GroupRequest): ThreadDto
 
-    /** [before] pages backward into history (a message id cursor); omit for the latest page. */
+    /** [before] pages backward into history (a message id cursor); [after] fetches only what's
+     *  newer than a message id already held locally (mutually exclusive with before); omit both
+     *  for the latest page. */
     @GET("api/threads/{threadId}/messages")
     suspend fun messages(
         @Header("X-User-Id") userId: Long?,
         @Path("threadId") threadId: Long,
         @Query("before") before: Long? = null,
+        @Query("after") after: Long? = null,
         @Query("limit") limit: Int = 100,
     ): MessagePageDto
 
