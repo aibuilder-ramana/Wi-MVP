@@ -71,6 +71,16 @@ public class ThreadService {
             if (existing.isPresent()) {
                 return toResponse(existing.get(), creatorId);
             }
+        } else {
+            // Same reuse idea for someone who hasn't signed up yet: without this, tapping
+            // "message them" again before they join piles up a new empty thread + duplicate
+            // Invitation every time, and when they finally do sign up,
+            // MembershipService.acceptAllPendingInvitationsFor accepts every one of them at
+            // once, leaving several duplicate "accepted" threads with the same person.
+            java.util.Optional<Invitation> openInvite = invitationDao.findOpenDirectInvitation(creatorId, inviteePhone);
+            if (openInvite.isPresent()) {
+                return toResponse(openInvite.get().getThread(), creatorId);
+            }
         }
 
         String title = request.title() != null && !request.title().trim().isEmpty() ? request.title().trim() : null;
