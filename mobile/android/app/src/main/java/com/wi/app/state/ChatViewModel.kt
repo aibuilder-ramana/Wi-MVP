@@ -382,8 +382,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // Save to local cache for instant UI + persistence
             runCatching {
+                // inviteeName must fall back to contactName here, same as the in-memory
+                // `optimistic` ThreadDto above (title = title ?: contactName) — starting a chat
+                // by tapping a contact always has title == null (no explicit title was typed), so
+                // writing inviteeName = title alone persisted a blank name to the local cache.
+                // The always-running observeAll() Flow collector then immediately re-derived
+                // _state.threads from that same blank row, clobbering the correct in-memory name
+                // and showing the "Direct chat" fallback for a moment until the onSuccess handler
+                // corrected it moments later.
                 db.chatThreadCacheDao().upsert(
-                    ChatThreadCacheEntity(id = optimisticId, kind = "DIRECT", title = title, createdBy = me, acceptedMembers = 1, inviteeName = title, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
+                    ChatThreadCacheEntity(id = optimisticId, kind = "DIRECT", title = title, createdBy = me, acceptedMembers = 1, inviteeName = title ?: contactName, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
                 )
             }
             _state.update { it.copy(threads = listOf(optimistic) + it.threads) }
