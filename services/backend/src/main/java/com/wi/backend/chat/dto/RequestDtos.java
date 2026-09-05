@@ -30,7 +30,15 @@ public final class RequestDtos {
     }
 
     public record SendMessageRequest(
-            @NotBlank @Size(max = 4000) String body) {
+            @NotBlank @Size(max = 4500) String body,
+            // True when body is E2E ciphertext the client already encrypted — the server never
+            // decrypts it either way, this is purely passed through so recipients know whether
+            // to attempt decryption. Defaults false so existing plaintext-only callers/tests are
+            // unaffected.
+            boolean encrypted) {
+        public SendMessageRequest(String body) {
+            this(body, false);
+        }
     }
 
     public record InviteRequest(

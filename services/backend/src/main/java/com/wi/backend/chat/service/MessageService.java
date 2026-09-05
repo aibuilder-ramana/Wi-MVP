@@ -42,7 +42,7 @@ public class MessageService {
         ChatThread thread = threadDao.getById(threadId);
         User sender = userDao.getById(senderId);
         requireAcceptedMember(threadId, sender.getId());
-        Message message = messageDao.save(thread, sender, request.body());
+        Message message = messageDao.save(thread, sender, request.body(), request.encrypted());
         MessageResponse response = toResponse(message);
         events.messageCreated(response);
         return response;
@@ -96,7 +96,7 @@ public class MessageService {
                 .map(this::toMediaResponse)
                 .toList();
         return new MessageResponse(message.getId(), message.getThread().getId(),
-                message.getSender().getId(), message.getBody(), message.getSentAt(), media);
+                message.getSender().getId(), message.getBody(), message.isEncrypted(), message.getSentAt(), media);
     }
 
     private MediaResponse toMediaResponse(Media media) {

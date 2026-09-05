@@ -3,6 +3,7 @@ package com.wi.backend.user.controller;
 import com.wi.backend.media.dto.MediaDtos.AttachMediaRequest;
 import com.wi.backend.media.dto.MediaDtos.MediaResponse;
 import com.wi.backend.user.dto.UserDtos.RegisterUserRequest;
+import com.wi.backend.user.dto.UserDtos.UpdatePublicKeyRequest;
 import com.wi.backend.user.dto.UserDtos.UserResponse;
 import com.wi.backend.user.service.UserService;
 import com.wi.backend.user.web.CurrentUser;
@@ -44,5 +45,13 @@ public class UserController {
     public MediaResponse attachMedia(@CurrentUser UserContext me,
                                      @RequestBody @Valid AttachMediaRequest request) {
         return userService.attachMedia(me.id(), request);
+    }
+
+    /** Registers/updates this user's E2E public keyset — the server stores and hands this back
+     *  out via {@link #list()}/{@link #byPhone} so other clients can encrypt to it. The matching
+     *  private key never leaves the caller's device. */
+    @PutMapping("/{userId}/public-key")
+    public UserResponse updatePublicKey(@PathVariable Long userId, @RequestBody @Valid UpdatePublicKeyRequest request) {
+        return userService.updatePublicKey(userId, request.publicKey());
     }
 }

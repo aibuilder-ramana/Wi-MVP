@@ -23,6 +23,9 @@ data class UserDto(
     val createdAt: String,
     val lastActiveAt: String? = null,
     val media: List<MediaDto> = emptyList(),
+    /** Base64 Tink public keyset for E2E-encrypting direct messages to this user — null if
+     *  they haven't generated/uploaded one yet (older app version). */
+    val publicKey: String? = null,
 )
 
 data class MediaDto(val id: Long, val kind: String, val url: String, val contentType: String, val sizeBytes: Long, val createdAt: String)
@@ -39,6 +42,7 @@ data class ThreadDto(
     val lastMessageBody: String? = null,
     val lastMessageSenderName: String? = null,
     val lastMessageAt: String? = null,
+    val lastMessageEncrypted: Boolean = false,
 )
 
 data class MemberDto(
@@ -57,6 +61,7 @@ data class MessageDto(
     val threadId: Long,
     val senderId: Long,
     val body: String,
+    val encrypted: Boolean = false,
     val sentAt: String,
     val media: List<MediaDto> = emptyList(),
 )
@@ -112,7 +117,8 @@ data class InviteRequest(val inviteePhone: String)
 data class ApproveRequest(val approve: Boolean)
 data class UpdateTitleRequest(val title: String)
 data class AddMemberRequest(val newUserId: Long)
-data class SendMessageRequest(val body: String)
+data class SendMessageRequest(val body: String, val encrypted: Boolean = false)
+data class UpdatePublicKeyRequest(val publicKey: String)
 data class SendOtpRequest(val phone: String)
 data class SendOtpResponse(val sent: Boolean, val message: String)
 data class VerifyOtpRequest(val phone: String, val code: String, val displayName: String? = null)
@@ -129,6 +135,9 @@ interface ChatApi {
 
     @PUT("api/auth/users/{userId}/name")
     suspend fun updateName(@Path("userId") userId: Long, @Body request: UpdateNameRequest): UserDto
+
+    @PUT("api/users/{userId}/public-key")
+    suspend fun updatePublicKey(@Path("userId") userId: Long, @Body request: UpdatePublicKeyRequest): UserDto
 
     @POST("api/users")
     suspend fun register(@Body request: RegisterRequest): UserDto

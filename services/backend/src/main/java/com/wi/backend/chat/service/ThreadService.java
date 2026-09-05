@@ -220,9 +220,11 @@ public class ThreadService {
         String lastMessageBody = lastMessage.map(Message::getBody).orElse(null);
         String lastMessageSenderName = lastMessage.map(m -> m.getSender().getDisplayName()).orElse(null);
         Instant lastMessageAt = lastMessage.map(Message::getSentAt).orElse(null);
+        boolean lastMessageEncrypted = lastMessage.map(Message::isEncrypted).orElse(false);
         long messageCount = messageDao.countForThread(thread.getId());
         return new ThreadResponse(thread.getId(), thread.getKind().name(), thread.getTitle(),
                 thread.getCreatedBy().getId(), threadDao.countAccepted(thread.getId()),
-                otherMemberName, memberNames, messageCount, lastMessageBody, lastMessageSenderName, lastMessageAt);
+                otherMemberName, memberNames, messageCount, lastMessageBody, lastMessageSenderName, lastMessageAt,
+                lastMessageEncrypted);
     }
 }

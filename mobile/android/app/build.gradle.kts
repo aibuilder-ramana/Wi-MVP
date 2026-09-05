@@ -138,6 +138,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
+    // E2E encryption for direct-chat messages (public-key hybrid encryption).
+    implementation("com.google.crypto.tink:tink-android:1.14.1")
+
     // WebSocket for 2-3 person chatting, offline -> online resync (single server)
     implementation("com.github.NaikSoftware:StompProtocolAndroid:1.6.6")
     implementation("org.java-websocket:Java-WebSocket:1.5.3")
