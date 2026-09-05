@@ -6,16 +6,53 @@ the default so the app is fully demoable with no API key, and
 `AnthropicLLMClient` is a documented drop-in for a real model once a key is
 configured (env var `ANTHROPIC_API_KEY`, model overridable via
 `WI_AGENT_MODEL`, default `claude-opus-5`).
+
+`BridgeLLMClient` is a third option: every install of the app shares one
+hosted LLM reached through Wi-Bridge's relay (see CRITERIA.md §4a). No
+per-user auth — set `WI_BRIDGE_URL` to the relay's `/v1/ask` endpoint.
+
+`ControlPlaneLLMClient` is the real, production path: every install of the
+app is hardwired (see ai/PythonBridge.kt's BuildConfig defaults) to one
+shared pair on the already-deployed Wi Control Plane
+(https://connect.getwi.app, source: the wi-control-plane repo nested in
+Wi-Assistant), which relays to whichever wi-desktop-bridge is currently
+paired. This is the default for the actual Android app; `BridgeLLMClient`
+remains available for local-only testing against a plain wi-relay instance.
 """
 
+import json
 import os
+import urllib.error
+import urllib.parse
+import urllib.request
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
 
 
 class LLMClient(ABC):
     @abstractmethod
     def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
         """Return the assistant's reply text for a single-turn request."""
+
+    def complete_stream(
+        self,
+        system: str,
+        user_prompt: str,
+        on_delta: Callable[[str], None],
+        max_tokens: int = 400,
+    ) -> str:
+        """Streaming counterpart to complete(): calls `on_delta` zero or more
+        times as the reply arrives, then returns the full text — same as
+        complete()'s return value. Default implementation has no real
+        incremental streaming: it just calls complete() and invokes
+        `on_delta` once with the whole reply, so every client satisfies this
+        interface uniformly. Override where a client actually can stream
+        (currently only ControlPlaneLLMClient).
+        """
+        text = self.complete(system, user_prompt, max_tokens)
+        if text:
+            on_delta(text)
+        return text
 
 
 class OfflineTemplateLLMClient(LLMClient):
@@ -98,7 +135,217 @@ class AnthropicLLMClient(LLMClient):
         return "".join(block.text for block in response.content if block.type == "text")
 
 
+class BridgeLLMClient(LLMClient):
+    """Calls the one shared hosted LLM through a Wi-Bridge relay's `/v1/ask`.
+
+    No per-user auth: every install of the app hits the same relay, which
+    forwards to the one paired desktop bridge. See
+    ../../../services/wi-relay/README.md in the Wi-Bridge repo for the wire
+    protocol and CRITERIA.md §4a for why this is allowed to leave the device.
+    """
+
+    def __init__(self, bridge_url: str | None = None, timeout_s: float | None = None):
+        base_url = (bridge_url or os.environ.get("WI_BRIDGE_URL", "")).strip().rstrip("/")
+        if not base_url:
+            raise ValueError("WI_BRIDGE_URL is not set.")
+        self._ask_url = base_url if base_url.endswith("/v1/ask") else f"{base_url}/v1/ask"
+        self._timeout_s = timeout_s or float(os.environ.get("WI_BRIDGE_TIMEOUT_S", "60"))
+
+    def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
+        body = json.dumps({
+            "prompt": user_prompt,
+            "system": system,
+            "timeoutMs": int(self._timeout_s * 1000),
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            self._ask_url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s + 5) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach the Wi bridge: {error}") from error
+
+        if not result.get("success"):
+            raise RuntimeError(result.get("message") or "The Wi bridge could not answer that.")
+        return str(result.get("text", ""))
+
+
+def _iter_sse_events(response) -> Iterator[tuple[str, str]]:
+    """Yields (event, data) pairs from a `text/event-stream` HTTP response.
+
+    `response` just needs to be line-iterable (urllib's HTTPResponse is —
+    each `readline()` blocks for more socket data rather than buffering the
+    whole body, which is what makes this a real incremental read, not a
+    read-then-replay). Minimal by design: only the `event:`/`data:` fields
+    wi-control-plane's /ask/stream actually sends (see routes.js) — no id/
+    retry support, since nothing here needs reconnect-and-resume semantics.
+    """
+    event_name = "message"
+    data_lines: list[str] = []
+    for raw_line in response:
+        line = raw_line.decode("utf-8").rstrip("\r\n")
+        if line == "":
+            if data_lines:
+                yield event_name, "\n".join(data_lines)
+            event_name = "message"
+            data_lines = []
+            continue
+        if line.startswith("event:"):
+            event_name = line[len("event:"):].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[len("data:"):].strip())
+    if data_lines:
+        yield event_name, "\n".join(data_lines)
+
+
+class ControlPlaneLLMClient(LLMClient):
+    """Calls the shared hosted LLM through the real Wi Control Plane.
+
+    Speaks the same `AI_TEST_REQUEST`/`AI_TEST_RESPONSE`/`AI_TEST_ERROR`
+    protocol wi-desktop-bridge's WebSocket client uses, but via the control
+    plane's stateless HTTP counterpart (`POST /v1/pairs/{pairId}/ask`) — no
+    socket held open on this side; the control plane holds the live
+    connection to the paired desktop bridge and relays through. See
+    wi-control-plane/server/personal-ai-computer/service.js's `askViaHttp`
+    and README.md for the wire contract.
+
+    No per-user pairing: every install of the app is hardwired to the same
+    one pair (see CRITERIA.md §4a) — same tradeoff Wi-WebApp3 already made
+    for its own visitors.
+    """
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        pair_id: str | None = None,
+        mobile_token: str | None = None,
+        timeout_s: float | None = None,
+    ):
+        self._base = (base_url or os.environ.get("WI_CONTROL_PLANE_URL", "")).strip().rstrip("/")
+        self._pair_id = (pair_id or os.environ.get("WI_CONTROL_PLANE_PAIR_ID", "")).strip()
+        self._token = (mobile_token or os.environ.get("WI_CONTROL_PLANE_MOBILE_TOKEN", "")).strip()
+        if not (self._base and self._pair_id and self._token):
+            raise ValueError(
+                "WI_CONTROL_PLANE_URL / WI_CONTROL_PLANE_PAIR_ID / "
+                "WI_CONTROL_PLANE_MOBILE_TOKEN are not fully set."
+            )
+        self._timeout_s = timeout_s or float(os.environ.get("WI_CONTROL_PLANE_TIMEOUT_S", "60"))
+
+    def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
+        # The control plane's AI_TEST_REQUEST payload carries only `prompt` —
+        # no separate system field (see messageTypes.ts in wi-desktop-bridge)
+        # — so the persona has to be folded in here, same as BridgeLLMClient.
+        prompt = f"{system}\n\n{user_prompt}"
+        body = json.dumps({
+            "prompt": prompt,
+            "timeoutMs": int(self._timeout_s * 1000),
+        }).encode("utf-8")
+        pair_path = urllib.parse.quote(self._pair_id, safe="")
+        request = urllib.request.Request(
+            f"{self._base}/v1/pairs/{pair_path}/ask",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._token}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s + 5) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            # Auth/pairing failures (bad token, unknown/revoked pair) come
+            # back as a non-2xx status with {ok:false, code, message} — see
+            # errorBody() in wi-control-plane's routes.js.
+            try:
+                result = json.loads(error.read().decode("utf-8"))
+                message = result.get("message") or f"Wi Control Plane error (HTTP {error.code})."
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                message = f"Wi Control Plane error (HTTP {error.code})."
+            raise RuntimeError(message) from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach the Wi Control Plane: {error}") from error
+
+        # In-band failures (desktop offline, timeout, invalid prompt) come
+        # back as HTTP 200 with success:false — see askViaHttp in service.js.
+        if not result.get("success"):
+            raise RuntimeError(result.get("message") or "Your Personal AI Computer could not answer that.")
+        return str(result.get("text", ""))
+
+    def complete_stream(
+        self,
+        system: str,
+        user_prompt: str,
+        on_delta: Callable[[str], None],
+        max_tokens: int = 400,
+    ) -> str:
+        """Real streaming: POSTs to /ask/stream and reads the SSE response
+        incrementally, calling `on_delta` for each `delta` event as it
+        arrives over the wire — genuine token-by-token delivery, not a
+        replay of an already-complete string (see routes.js's SSE endpoint
+        and ollamaClient.ts's chatWithOllamaStream on the other end).
+        """
+        prompt = f"{system}\n\n{user_prompt}"
+        body = json.dumps({
+            "prompt": prompt,
+            "timeoutMs": int(self._timeout_s * 1000),
+        }).encode("utf-8")
+        pair_path = urllib.parse.quote(self._pair_id, safe="")
+        request = urllib.request.Request(
+            f"{self._base}/v1/pairs/{pair_path}/ask/stream",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "text/event-stream",
+            },
+            method="POST",
+        )
+
+        final_success: bool | None = None
+        final_text = ""
+        final_message: str | None = None
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s + 5) as response:
+                for event, data in _iter_sse_events(response):
+                    try:
+                        payload = json.loads(data)
+                    except json.JSONDecodeError:
+                        continue
+                    if event == "delta":
+                        delta = str(payload.get("delta", ""))
+                        if delta:
+                            on_delta(delta)
+                    elif event == "done":
+                        final_success = bool(payload.get("success"))
+                        final_text = str(payload.get("text", ""))
+                        final_message = payload.get("message")
+        except urllib.error.HTTPError as error:
+            try:
+                result = json.loads(error.read().decode("utf-8"))
+                message = result.get("message") or f"Wi Control Plane error (HTTP {error.code})."
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                message = f"Wi Control Plane error (HTTP {error.code})."
+            raise RuntimeError(message) from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach the Wi Control Plane: {error}") from error
+
+        if final_success is None:
+            raise RuntimeError("The Wi Control Plane closed the stream without a final response.")
+        if not final_success:
+            raise RuntimeError(final_message or "Your Personal AI Computer could not answer that.")
+        return final_text
+
+
 def get_default_client() -> LLMClient:
+    if os.environ.get("WI_BRIDGE_URL"):
+        return BridgeLLMClient()
+    if os.environ.get("WI_CONTROL_PLANE_PAIR_ID") and os.environ.get("WI_CONTROL_PLANE_MOBILE_TOKEN"):
+        return ControlPlaneLLMClient()
     if os.environ.get("ANTHROPIC_API_KEY"):
         return AnthropicLLMClient()
     return OfflineTemplateLLMClient()

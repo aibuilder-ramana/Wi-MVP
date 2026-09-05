@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-build-only: lets wi_agent's BridgeLLMClient (CRITERIA.md §4a) reach
+     a Wi-Bridge relay running in plaintext on your dev machine while you're
+     iterating. 10.0.2.2 is the Android emulator's alias for the host
+     machine's localhost. Add your Mac's LAN IP here too if you're testing
+     from a real device on the same network; use an https:// relay URL
+     instead for anything beyond local dev. Merged only into debug builds —
+     see the debug/AndroidManifest.xml overlay and app/build.gradle.kts. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <!-- This Mac's current LAN IP, for testing from a real device over
+             Wi-Fi — matches local.properties' wiBridgeUrl. Update both if it
+             changes. -->
+        <domain includeSubdomains="false">192.168.1.178</domain>
+    </domain-config>
+</network-security-config>

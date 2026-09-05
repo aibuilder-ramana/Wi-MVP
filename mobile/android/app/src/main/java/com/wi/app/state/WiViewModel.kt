@@ -364,30 +364,36 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
     fun runPayments() = sendBrief("payments")
 
     fun sendBrief(key: String) {
+        if (_state.value.awaitingResponse) return
         val label = LABELS[key] ?: return
         closeAllMenus()
         appendUserMessage(label)
         setThinking(true)
+        setAwaiting(true)
         viewModelScope.launch {
             val reply = runCatching { bridge.runBrief(key, userNameOrFallback()) }
                 .onFailure { android.util.Log.e("PythonBridge", "runBrief($key) failed", it) }
                 .getOrElse { FALLBACK_REPLY }
             setThinking(false)
+            setAwaiting(false)
             appendWiMessage(reply)
         }
     }
 
     fun sendCustom(entry: CustomBriefUi) {
+        if (_state.value.awaitingResponse) return
         closeAllMenus()
         _state.update { it.copy(galleryView = GalleryView.LIST) }
         appendUserMessage(entry.label)
         setThinking(true)
+        setAwaiting(true)
         viewModelScope.launch {
             val reply = runCatching {
                 bridge.runCustomBrief(entry.label, entry.instructions, entry.sources, entry.cadence, userNameOrFallback())
             }.onFailure { android.util.Log.e("PythonBridge", "runCustomBrief(${entry.label}) failed", it) }
                 .getOrElse { FALLBACK_REPLY }
             setThinking(false)
+            setAwaiting(false)
             appendWiMessage(reply)
         }
     }
@@ -396,18 +402,55 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun voiceInputUnavailable() = appendWiMessage("No voice input app found on this device.")
 
-    /** No LLM is wired up yet — this is a real, working input (not a decorative placeholder),
-     *  but until there's something to actually answer with, say so instead of faking a reply. */
+    /** Same-request-in-flight guard, ChatGPT-style: typing stays free (askInput
+     *  is never disabled), but a new ask/brief is refused — not queued, not
+     *  cancelling the one in progress — until [awaitingResponse] drops back to
+     *  false, which only happens once the in-flight call actually finishes
+     *  (reply, fallback, or its own network timeout). See WiUiState.awaitingResponse. */
     fun submitAsk() {
         val text = _state.value.askInput.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || _state.value.awaitingResponse) return
+        closeAllMenus()
         _state.update { it.copy(askInput = "") }
         appendUserMessage(text)
-        appendWiMessage("Please connect an LLM to enable free-form chat — this is just a demo input for now.")
+        setThinking(true)
+        setAwaiting(true)
+        viewModelScope.launch {
+            // Set once the first delta arrives, from inside the onDelta
+            // callback below — null the whole time if the client never
+            // streams (offline/Anthropic/plain-HTTP-bridge fallback) or
+            // fails before producing anything.
+            var streamingId: Long? = null
+            val result = runCatching {
+                bridge.runPromptStreaming(text, userNameOrFallback()) { delta ->
+                    // Turn off "thinking" the instant real content starts
+                    // arriving, not after the whole stream finishes — the
+                    // dots render unconditionally after the last message, so
+                    // leaving them on during streaming would show a growing
+                    // answer AND "still thinking" at the same time. Note this
+                    // does NOT clear awaitingResponse — Send stays blocked
+                    // until the reply is fully done, not just first-token.
+                    val id = streamingId ?: startStreamingWiMessage().also {
+                        streamingId = it
+                        setThinking(false)
+                    }
+                    appendStreamingDelta(id, delta)
+                }
+            }.onFailure { android.util.Log.e("PythonBridge", "runPromptStreaming failed", it) }
+            setThinking(false) // no-op if a delta already turned it off; needed if none ever arrived
+            setAwaiting(false)
+            val finalText = result.getOrNull()
+            when {
+                finalText != null -> finalizeWiMessage(streamingId, finalText)
+                streamingId != null -> finalizeWiMessage(streamingId, FALLBACK_REPLY)
+                else -> appendWiMessage(FALLBACK_REPLY)
+            }
+        }
     }
 
     private fun closeAllMenus() = _state.update { it.copy(briefMenu = false, briefGallery = false) }
     private fun setThinking(value: Boolean) = _state.update { it.copy(thinking = value) }
+    private fun setAwaiting(value: Boolean) = _state.update { it.copy(awaitingResponse = value) }
     private fun userNameOrFallback() = _state.value.name.trim().ifEmpty { "there" }
 
     private fun appendUserMessage(text: String) {
@@ -421,6 +464,39 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(messages = it.messages + ChatMsg("wi", text)) }
         viewModelScope.launch {
             db.chatMessageDao().insert(ChatMessageEntity(role = "wi", body = text, briefKey = null, createdAt = System.currentTimeMillis()))
+        }
+    }
+
+    /** Adds an empty Wi bubble to reveal deltas into; returns its id so later
+     *  deltas (and the final text) can target it precisely rather than by
+     *  list position. Not persisted here — see [finalizeWiMessage], which
+     *  writes the one Room row once the full reply is known, same as
+     *  [appendWiMessage] does for non-streaming replies. */
+    private fun startStreamingWiMessage(): Long {
+        val msg = ChatMsg(role = "wi", text = "")
+        _state.update { it.copy(messages = it.messages + msg) }
+        return msg.id
+    }
+
+    private fun appendStreamingDelta(id: Long, delta: String) {
+        _state.update { state ->
+            state.copy(messages = state.messages.map { if (it.id == id) it.copy(text = it.text + delta) else it })
+        }
+    }
+
+    /** Sets a streaming bubble's final (markdown-cleaned) text and persists
+     *  it — the same single Room write [appendWiMessage] does, run exactly
+     *  once here regardless of how many deltas arrived. */
+    private fun finalizeWiMessage(id: Long?, finalText: String) {
+        if (id == null) {
+            appendWiMessage(finalText)
+            return
+        }
+        _state.update { state ->
+            state.copy(messages = state.messages.map { if (it.id == id) it.copy(text = finalText) else it })
+        }
+        viewModelScope.launch {
+            db.chatMessageDao().insert(ChatMessageEntity(role = "wi", body = finalText, briefKey = null, createdAt = System.currentTimeMillis()))
         }
     }
 

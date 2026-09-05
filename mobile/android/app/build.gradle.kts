@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,30 @@ plugins {
     id("com.google.devtools.ksp")
     id("com.chaquo.python")
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+// Wi-Bridge relay URL — local-only testing against a plain wi-relay
+// instance (see CRITERIA.md §4a). A per-developer setting, not a secret, so
+// it's read from the gitignored local.properties rather than checked in.
+// Empty by default: with no relay configured, get_default_client() skips it.
+val wiBridgeUrl: String = (localProperties.getProperty("wiBridgeUrl") ?: "").trim()
+
+// Wi Control Plane — the real, production default: every install of this
+// app is hardwired to the same one pair on the already-deployed
+// https://connect.getwi.app (source: wi-control-plane, nested in the
+// Wi-Assistant repo). mobileWsToken only grants "ask this pair's desktop a
+// question" / "read its status" — never "act as the desktop" — but it is
+// still a real standing credential baked into every APK; anyone who
+// installs or decompiles the app can use it indefinitely until the pair is
+// revoked. Overridable per-developer via local.properties for testing
+// against a different pair without touching checked-in source.
+val controlPlaneUrl: String = (localProperties.getProperty("controlPlaneUrl") ?: "https://connect.getwi.app").trim()
+val controlPlanePairId: String = (localProperties.getProperty("controlPlanePairId") ?: "pair_423f54ff1b1a2c52").trim()
+val controlPlaneMobileToken: String = (localProperties.getProperty("controlPlaneMobileToken") ?: "mws_56312545e9c9ae80332fc2d3b04a6060").trim()
 
 android {
     namespace = "com.wi.app"
@@ -19,6 +45,11 @@ android {
 
         // Chat backend base URL; override with -PwiApiBaseUrl=http://host:port/ (deployed: https://backend-production-7b8e.up.railway.app/)
         buildConfigField("String", "API_BASE_URL", "\"${project.findProperty("wiApiBaseUrl") ?: "https://backend-production-7b8e.up.railway.app/"}\"")
+
+        buildConfigField("String", "WI_BRIDGE_URL", "\"$wiBridgeUrl\"")
+        buildConfigField("String", "CONTROL_PLANE_URL", "\"$controlPlaneUrl\"")
+        buildConfigField("String", "CONTROL_PLANE_PAIR_ID", "\"$controlPlanePairId\"")
+        buildConfigField("String", "CONTROL_PLANE_MOBILE_TOKEN", "\"$controlPlaneMobileToken\"")
 
         ndk {
             // Keep the ABI list narrow for MVP build size/time; widen before release.

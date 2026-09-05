@@ -106,6 +106,7 @@ fun HomeScreen(
                 value = state.askInput,
                 onValueChange = onAskInputChange,
                 onSubmit = onSubmitAsk,
+                sendEnabled = !state.awaitingResponse,
                 onMicClick = onMicClick,
                 onSparkleClick = onSparkleClick,
             )
@@ -235,7 +236,14 @@ private fun ChatsTab(
 }
 
 @Composable
-private fun InputBar(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, onMicClick: () -> Unit, onSparkleClick: () -> Unit) {
+private fun InputBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    sendEnabled: Boolean,
+    onMicClick: () -> Unit,
+    onSparkleClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -249,14 +257,20 @@ private fun InputBar(value: String, onValueChange: (String) -> Unit, onSubmit: (
             if (value.isEmpty()) {
                 Text("Ask Wi anything", color = WiInkFaintest, fontSize = 17.sp)
             }
+            // Typing is always allowed, including while a reply is in flight
+            // (ChatGPT-style queueing of the *next* thought) — only the Send
+            // affordance is gated. While a reply is pending, the field drops
+            // its IME "Send" action (imeAction = None) so the keyboard can't
+            // fire a submit on top of the in-flight one; WiViewModel.submitAsk
+            // enforces the same guard server-side of this UI as a backstop.
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, color = WiInk),
                 cursorBrush = SolidColor(WiInk),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSubmit() }),
+                keyboardOptions = KeyboardOptions(imeAction = if (sendEnabled) ImeAction.Send else ImeAction.None),
+                keyboardActions = KeyboardActions(onSend = { if (sendEnabled) onSubmit() }),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
