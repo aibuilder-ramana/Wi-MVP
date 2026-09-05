@@ -17,3 +17,6 @@ applications/wi_agent/*.egg-info/
 
 # OS
 .DS_Store
+# Android Studio / Gradle caches
+.kotlin/
+deploy.sh

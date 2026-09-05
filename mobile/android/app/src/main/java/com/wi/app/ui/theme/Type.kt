@@ -2,14 +2,21 @@ package com.wi.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.wi.app.R
 
-// The design uses Google Fonts "Poppins" (400/500/600/700/800). Swapping in
-// the real Poppins family via the Downloadable Fonts API is a follow-up —
-// this uses the system default so the app runs with no extra setup for now.
-val WiFontFamily = FontFamily.Default
+// The design uses Google Fonts "Poppins" (400/500/600/700/800), bundled here
+// as static .ttf resources so the app's text matches the source mockup.
+val WiFontFamily = FontFamily(
+    Font(R.font.poppins_regular, FontWeight.Normal),
+    Font(R.font.poppins_medium, FontWeight.Medium),
+    Font(R.font.poppins_semibold, FontWeight.SemiBold),
+    Font(R.font.poppins_bold, FontWeight.Bold),
+    Font(R.font.poppins_extrabold, FontWeight.ExtraBold),
+)
 
 val WiTypography = Typography(
     headlineLarge = TextStyle(fontFamily = WiFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, letterSpacing = (-0.5).sp),

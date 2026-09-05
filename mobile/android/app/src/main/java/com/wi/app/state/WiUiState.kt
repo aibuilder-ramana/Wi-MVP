@@ -29,17 +29,22 @@ data class NewBriefForm(
     val instructions: String = "",
 )
 
-data class LiveThreadPerson(val initial: String, val colorHex: Long)
-data class LiveThread(val meta: String, val title: String, val quote: String, val people: List<LiveThreadPerson>)
-data class CoolThread(val meta: String, val title: String, val quote: String)
-
 data class WiUiState(
     val screen: Screen = Screen.SPLASH,
     val splashFrozen: Boolean = false,
 
-    // Phone/OTP
+    // Phone/OTP — real OTP via POST /api/auth/send-otp + verify
+    val phone: String = "",
+    val countryCode: String = "+91",
     val filled: Int = 0,
     val smsIn: Boolean = false,
+    val otpCode: String = "",
+    val otpSending: Boolean = false,
+    val otpError: String? = null,
+    val resendCooldownSeconds: Int = 0,
+    val verifiedUserId: Long? = null,
+    val verifiedPhone: String? = null,
+    val simNumbers: List<String> = emptyList(),
 
     // Meet
     val name: String = "",
@@ -49,6 +54,7 @@ data class WiUiState(
     val messages: List<ChatMsg> = emptyList(),
     val thinking: Boolean = false,
     val imported: Boolean = false,
+    val askInput: String = "",
 
     // Brief menu / gallery
     val briefMenu: Boolean = false,
@@ -65,14 +71,19 @@ data class WiUiState(
     ),
     val nb: NewBriefForm = NewBriefForm(),
 
-    // Import sheet
+    // Import sheet — per gmail-calendar-android-production-plan.md ask for Contacts + Gmail + Calendar when moving to Home
     val importOpen: Boolean = false,
     val impStep: ImportStep = ImportStep.SOURCES,
-    val srcMessages: Boolean = true,
-    val srcContacts: Boolean = true,
+    val importStage: Int = 0, // 0: Contacts, 1: Gmail+Calendar, 2: Messages, 3: Done
+    val srcMessages: Boolean = false,
+    val srcContacts: Boolean = false,
+    val srcGmail: Boolean = false,
+    val srcCalendar: Boolean = false,
     val osPrompt: Boolean = false,
     val grantedMessages: Boolean = false,
     val grantedContacts: Boolean = false,
+    val grantedGmail: Boolean = false,
+    val grantedCalendar: Boolean = false,
     val progress: Int = 0,
     val impPhase: String = "",
 )
@@ -80,14 +91,6 @@ data class WiUiState(
 val SOURCES = listOf("Messages", "Emails", "Calendar", "Contacts", "LinkedIn", "Bank/UPI")
 val WHENS = listOf("Morning", "Evening", "Weekly", "On demand")
 
-val BRIEFS: Map<String, String> = mapOf(
-    "day" to "Give me my Day Ahead brief.",
-    "recap" to "Give me Yesterday's Recap.",
-    "travel" to "Give me my Travel Brief for my upcoming trip.",
-    "meeting" to "Give me my Weekly Meeting Brief.",
-    "spending" to "Give me my Monthly Spending Brief.",
-    "payments" to "Give me my Pending Payments Brief.",
-)
 
 val LABELS: Map<String, String> = mapOf(
     "day" to "Day Ahead Brief",
@@ -96,35 +99,4 @@ val LABELS: Map<String, String> = mapOf(
     "meeting" to "Weekly Meeting Brief",
     "spending" to "Monthly Spending Brief",
     "payments" to "Pending Payments Brief",
-)
-
-// Static mock content for the Chats tab (docs/screens.md §6b — illustrative, not real device data).
-val LIVE_THREADS = listOf(
-    LiveThread(
-        meta = "8 replies · 14m",
-        title = "Weekend brunch — Mission or Hayes?",
-        quote = "Marisol mentioned Plow has shorter waits now",
-        people = listOf(
-            LiveThreadPerson("S", 0xFFC0397A),
-            LiveThreadPerson("M", 0xFFD4881F),
-            LiveThreadPerson("L", 0xFF2D6FDB),
-            LiveThreadPerson("D", 0xFF4A7610),
-        ),
-    ),
-    LiveThread(
-        meta = "12 replies · 3h",
-        title = "Help me pick a wedding venue",
-        quote = "Mom: outdoor in October is risky in NorCal",
-        people = listOf(
-            LiveThreadPerson("A", 0xFFC0397A),
-            LiveThreadPerson("D", 0xFF2D6FDB),
-            LiveThreadPerson("N", 0xFF1F7A5A),
-            LiveThreadPerson("J", 0xFF8A6A12),
-        ),
-    ),
-)
-
-val COOL_THREADS = listOf(
-    CoolThread("5 replies · 2d", "Which laptop should I buy?", "Budget is around \$1,500, mostly for design work"),
-    CoolThread("3 replies · 4d", "Plan a weekend near Hyderabad", "Somewhere green, under 4 hours drive"),
 )

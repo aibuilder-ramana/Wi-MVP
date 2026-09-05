@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Needed only for the (pluggable, optional) real-model LLM path in
-         wi_agent.llm_client.AnthropicLLMClient. Offline mode (the default)
-         makes no network calls. Real Contacts/SMS permissions are
-         deliberately NOT requested here — the Import flow is simulated
-         per docs/screens.md §7; add them only when that ingestion is
-         actually implemented. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Contacts for picker — shows real device contacts (MockContacts removed). Optional. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- SIM numbers for auto-detect on PhoneScreen — optional, no SEND_SMS needed (uses Intent). -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
         android:name=".WiApplication"
@@ -16,12 +16,14 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@style/Theme.Wi"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.Wi">
+            android:theme="@style/Theme.Wi"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

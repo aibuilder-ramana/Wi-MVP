@@ -9,20 +9,34 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wi.app.state.ChatRoute
+import com.wi.app.state.ChatViewModel
 import com.wi.app.state.Screen
 import com.wi.app.state.WiViewModel
+import com.wi.app.ui.chat.ChatScreen
+import com.wi.app.ui.chat.DirectChatScreen
+import com.wi.app.ui.chat.NewChatSheet
+import com.wi.app.ui.chat.ThreadInfoScreen
+import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
-import com.wi.app.ui.screens.BriefMenu
 import com.wi.app.ui.screens.HomeScreen
 import com.wi.app.ui.screens.ImportSheet
 import com.wi.app.ui.screens.MeetScreen
@@ -35,52 +49,166 @@ import com.wi.app.ui.screens.SplashScreen
 /**
  * Top-level screen router — switches on state.screen (docs/screens.md), then
  * layers Home's overlays (brief menu/gallery, import sheet, permission
- * dialog) on top, matching the mockup's stacked-overlay structure.
+ * dialog) on top, matching the mockup's stacked-overlay structure. The chat
+ * detail screens (thread, info, new group, vibe) replace the Home surface
+ * entirely while chatState.route is not None.
  */
 @Composable
-fun WiApp(viewModel: WiViewModel) {
+fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val chatState by chatViewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.onGoogleAuthGranted()
+        } else {
+            viewModel.denyPerm()
+        }
+    }
+    // System speech-to-text (handled by a separate app/activity — no RECORD_AUDIO permission
+    // needed in this manifest) — transcribes into the same real "Ask Wi anything" field.
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) viewModel.setAskInput(spoken)
+        }
+    }
+    // The real READ_CONTACTS grant — without this, toggling "Contacts" on in Personalize Wi only
+    // flips app state (the OsPermissionDialog below is themed UI, not an actual permission
+    // request), so ContactPicker elsewhere would still see the permission as ungranted and have
+    // to ask again from scratch.
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.allowPerm() else viewModel.denyPerm()
+    }
+    val onMicClick: () -> Unit = {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Ask Wi anything")
+        }
+        try {
+            speechLauncher.launch(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            viewModel.voiceInputUnavailable()
+        }
+    }
+
+    // System back: overlays first, then chat routes, then screens — only quit on Home with no overlay
+    BackHandler(enabled = true) {
+        when {
+            state.importOpen -> viewModel.closeImport()
+            chatState.pendingInvite != null -> chatViewModel.dismissPendingInvite()
+            chatState.showNewChat -> chatViewModel.closeNewChat()
+            state.briefGallery -> viewModel.closeMenus()
+            state.briefMenu -> viewModel.closeMenus()
+            chatState.route is ChatRoute.Info -> {
+                val id = (chatState.route as ChatRoute.Info).threadId
+                chatViewModel.openThread(id)
+            }
+            chatState.route != ChatRoute.None -> chatViewModel.backToChats()
+            state.screen == Screen.HOME -> {
+                // Don't quit automatically — stay on Home (user can press home button to leave app)
+            }
+            state.screen == Screen.PRIVACY -> viewModel.backToPhone()
+            state.screen == Screen.MEET -> viewModel.backToPhone()
+            state.screen == Screen.OTP -> viewModel.backToPhone()
+            state.screen == Screen.PHONE -> {} // Stay, don't quit
+            state.screen == Screen.SPLASH -> viewModel.goToPhone()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.screen) {
             Screen.SPLASH -> SplashScreen(splashFrozen = state.splashFrozen, onTap = viewModel::goToPhone)
-            Screen.PHONE -> PhoneScreen(onNext = viewModel::goToOtp)
+            Screen.PHONE -> PhoneScreen(
+                phone = state.phone,
+                onPhoneChange = viewModel::setPhone,
+                onNext = viewModel::goToOtp,
+                countryCode = state.countryCode,
+                onCountryCodeChange = viewModel::setCountryCode,
+                simNumbers = state.simNumbers,
+                onSimSelect = viewModel::selectSimNumber,
+                onPermissionResult = viewModel::loadSimNumbers,
+            )
             Screen.OTP -> OtpScreen(
+                phone = "${state.countryCode} ${state.phone}",
+                otpCode = state.otpCode,
+                otpSending = state.otpSending,
+                otpError = state.otpError,
+                onCodeChange = viewModel::setOtpCode,
+                onVerify = viewModel::verifyOtp,
                 filled = state.filled,
                 smsIn = state.smsIn,
+                resendCooldownSeconds = state.resendCooldownSeconds,
                 onBack = viewModel::backToPhone,
                 onResend = viewModel::resend,
             )
             Screen.MEET -> MeetScreen(name = state.name, onNameChange = viewModel::setName, onNext = viewModel::goToPrivacy)
             Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToHome)
             Screen.HOME -> {
-                HomeScreen(
-                    state = state,
-                    onPickAssistant = viewModel::pickAssistant,
-                    onPickChats = viewModel::pickChats,
-                    onOpenImport = viewModel::openImport,
-                    onSparkleClick = viewModel::sparkleClick,
-                )
+                when (val route = chatState.route) {
+                    is ChatRoute.Thread -> ChatScreen(
+                        detail = chatState.detail,
+                        myUserId = chatState.myUserId,
+                        sending = chatState.sending,
+                        onBack = chatViewModel::backToChats,
+                        onOpenInfo = { chatViewModel.openInfo(route.threadId) },
+                        onSend = chatViewModel::sendMessage,
+                        onLoadMore = { chatViewModel.loadOlderMessages(route.threadId) },
+                        error = chatState.error,
+                        loading = chatState.detailLoading,
+                    )
 
-                if (state.briefMenu) {
-                    Box(modifier = Modifier.fillMaxSize().clickable(onClick = viewModel::closeMenus))
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 22.dp)
-                            .padding(bottom = 190.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        BriefMenu(
-                            customBriefs = state.customBriefs,
-                            onRunCustom = viewModel::sendCustom,
-                            onRunDay = viewModel::runDay,
-                            onRunRecap = viewModel::runRecap,
-                            onRunTravel = viewModel::runTravel,
-                            onRunSpending = viewModel::runSpending,
-                            onOpenGallery = viewModel::openGallery,
-                        )
-                    }
+                    is ChatRoute.Info -> ThreadInfoScreen(
+                        detail = chatState.detail,
+                        myUserId = chatState.myUserId,
+                        onBack = chatViewModel::backToChats,
+                        onAddContact = { contact -> chatViewModel.addContactToThread(route.threadId, contact) },
+                        onRemoveMember = { userId -> chatViewModel.removeMember(route.threadId, userId) },
+                        onLeave = { chatViewModel.leaveThread(route.threadId) },
+                        onDelete = { chatViewModel.deleteThread(route.threadId) },
+                        onUpdateTitle = { newTitle -> chatViewModel.updateTitle(route.threadId, newTitle) },
+                        error = chatState.error,
+                        notice = chatState.notice,
+                    )
+
+                    is ChatRoute.Vibe -> VibeFlowScreen(
+                        vibe = chatState.vibe,
+                        onBack = chatViewModel::backToChats,
+                        onCreate = chatViewModel::createVibeFlow,
+                        onAddContacts = chatViewModel::vibeAddContacts,
+                        onRemove = chatViewModel::vibeRemove,
+                        onDone = chatViewModel::finishVibe,
+                        error = chatState.error,
+                    )
+
+                    is ChatRoute.Direct -> DirectChatScreen(
+                        onBack = chatViewModel::backToChats,
+                        onCreate = chatViewModel::startChat,
+                        error = chatState.error,
+                    )
+
+                    ChatRoute.None -> HomeScreen(
+                        state = state,
+                        chatState = chatState,
+                        onPickAssistant = viewModel::pickAssistant,
+                        onPickChats = viewModel::pickChats,
+                        onOpenImport = viewModel::openImport,
+                        onSparkleClick = viewModel::sparkleClick,
+                        onAskInputChange = viewModel::setAskInput,
+                        onSubmitAsk = viewModel::submitAsk,
+                        onMicClick = onMicClick,
+                        onRunCustom = viewModel::sendCustom,
+                        onRunDay = viewModel::runDay,
+                        onRunRecap = viewModel::runRecap,
+                        onRunTravel = viewModel::runTravel,
+                        onRunSpending = viewModel::runSpending,
+                        onOpenGallery = viewModel::openGallery,
+                        onOpenThread = chatViewModel::openThread,
+                        onOpenNewChat = chatViewModel::openNewChat,
+                        onDecideApproval = chatViewModel::decideApproval,
+                    )
                 }
 
                 AnimatedVisibility(
@@ -123,24 +251,105 @@ fun WiApp(viewModel: WiViewModel) {
                             step = state.impStep,
                             srcMessages = state.srcMessages,
                             srcContacts = state.srcContacts,
+                            srcGmail = state.srcGmail,
+                            srcCalendar = state.srcCalendar,
                             progress = state.progress,
                             impPhase = state.impPhase,
                             grantedMessages = state.grantedMessages,
                             grantedContacts = state.grantedContacts,
-                            onToggleMessages = viewModel::toggleMsgSource,
-                            onToggleContacts = viewModel::toggleConSource,
-                            onStartImport = viewModel::startImport,
+                            grantedGmail = state.grantedGmail,
+                            grantedCalendar = state.grantedCalendar,
+                            // Toggling a source on immediately kicks off its permission + extraction —
+                            // no separate "Import" button to press (startImport() is a no-op once
+                            // nothing is selected, and idempotent for already-granted sources).
+                            onToggleMessages = { viewModel.toggleMsgSource(); viewModel.startImport() },
+                            onToggleContacts = { viewModel.toggleConSource(); viewModel.startImport() },
+                            onToggleGmail = { viewModel.toggleGmailSource(); viewModel.startImport() },
+                            onToggleCalendar = { viewModel.toggleCalendarSource(); viewModel.startImport() },
                             onDone = viewModel::closeImport,
+                            name = chatState.myName.ifBlank { state.name },
+                            onSaveName = { newName ->
+                                chatViewModel.updateMyDisplayName(newName)
+                                viewModel.setName(newName)
+                            },
                         )
                     }
 
                     if (state.osPrompt) {
-                        val title = listOfNotNull(
-                            "Messages".takeIf { state.srcMessages },
-                            "Contacts".takeIf { state.srcContacts },
-                        ).joinToString(" & ").ifEmpty { "Data" }
+                        // Scoped to whichever stage is actually active — NOT every toggled
+                        // source. Otherwise this dialog's "needs Google?" check reads stale
+                        // Gmail/Calendar state and launches the real Google sign-in during the
+                        // Contacts stage, and its wording keeps mentioning Gmail/Calendar on a
+                        // later, unrelated retry too.
+                        val needsGoogle = state.importStage == 1
+                        val title = when (state.importStage) {
+                            0 -> listOfNotNull("Contacts".takeIf { state.srcContacts })
+                            1 -> listOfNotNull("Gmail".takeIf { state.srcGmail }, "Calendar".takeIf { state.srcCalendar })
+                            2 -> listOfNotNull("Messages".takeIf { state.srcMessages })
+                            else -> emptyList()
+                        }.joinToString(" & ").ifEmpty { "Data" }
                         Box(modifier = Modifier.fillMaxSize().background(Color(0x590F2436)), contentAlignment = Alignment.Center) {
-                            OsPermissionDialog(title = title, onDeny = viewModel::denyPerm, onAllow = viewModel::allowPerm)
+                            OsPermissionDialog(
+                                title = title,
+                                onDeny = viewModel::denyPerm,
+                                onAllow = {
+                                    if (needsGoogle) {
+                                        // Dismiss first — otherwise this dialog stays tappable while the
+                                        // system account picker loads, and each extra tap launches another one.
+                                        viewModel.dismissOsPrompt()
+                                        try {
+                                            val intent = com.wi.app.auth.GoogleAuthManager.getSignInIntent(context)
+                                            googleLauncher.launch(intent)
+                                        } catch (_: Exception) {
+                                            viewModel.allowPerm()
+                                        }
+                                    } else if (state.importStage == 0) {
+                                        // Contacts stage — fire the real system permission request
+                                        // instead of just flipping app state.
+                                        viewModel.dismissOsPrompt()
+                                        contactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                                    } else {
+                                        viewModel.allowPerm()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = chatState.showNewChat,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    SheetScrim(onDismiss = chatViewModel::closeNewChat) {
+                        NewChatSheet(
+                            query = chatState.newChatQuery,
+                            onQueryChange = chatViewModel::onNewChatQueryChange,
+                            wiUsers = chatState.wiUsers,
+                            onPick = chatViewModel::startChatWithContact,
+                            onClose = chatViewModel::closeNewChat,
+                        )
+                    }
+                }
+
+                val invite = chatState.pendingInvite
+                AnimatedVisibility(
+                    visible = invite != null,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (invite != null) {
+                        SheetScrim(onDismiss = chatViewModel::dismissPendingInvite) {
+                            com.wi.app.ui.chat.InviteOptionsSheet(
+                                invite = invite,
+                                onCopyLink = chatViewModel::copyInviteLink,
+                                onSendSms = chatViewModel::sendInviteViaSms,
+                                onSendWhatsApp = chatViewModel::sendInviteViaWhatsApp,
+                                onClose = chatViewModel::dismissPendingInvite,
+                            )
                         }
                     }
                 }

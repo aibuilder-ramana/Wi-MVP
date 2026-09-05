@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -40,65 +43,72 @@ fun MeetScreen(name: String, onNameChange: (String) -> Unit, onNext: () -> Unit)
         modifier = Modifier
             .fillMaxSize()
             .background(WiScreenBg)
-            .padding(horizontal = 30.dp, vertical = 24.dp),
+            .imePadding(),
     ) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(R.drawable.wi_logo),
-                contentDescription = "Wi",
-                modifier = Modifier.width(150.dp),
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 30.dp, vertical = 24.dp),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Image(
+                    painter = painterResource(R.drawable.wi_logo),
+                    contentDescription = "Wi",
+                    modifier = Modifier.width(150.dp),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Meet Wi.",
+                style = MaterialTheme.typography.headlineMedium,
+                color = WiInk,
+                fontSize = 36.sp,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Your personal AI assistant that understands your world.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = WiInkMuted,
+                fontSize = 18.sp,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(Modifier.height(40.dp))
+            Text(
+                "WHAT SHOULD I CALL YOU?",
+                color = WiGreenAccent,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            TextField(
+                value = name,
+                onValueChange = onNameChange,
+                placeholder = { Text("Your first name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(2.dp, WiInputBorderFocus, RoundedCornerShape(20.dp)),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                shape = RoundedCornerShape(20.dp),
             )
         }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Meet Wi.",
-            style = MaterialTheme.typography.headlineMedium,
-            color = WiInk,
-            fontSize = 36.sp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Your personal AI assistant that understands your world.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = WiInkMuted,
-            fontSize = 18.sp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(Modifier.height(40.dp))
-        Text(
-            "WHAT SHOULD I CALL YOU?",
-            color = WiGreenAccent,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        TextField(
-            value = name,
-            onValueChange = onNameChange,
-            placeholder = { Text("Your first name") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(2.dp, WiInputBorderFocus, RoundedCornerShape(20.dp)),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.White,
-                unfocusedContainerColor = Color.White,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            shape = RoundedCornerShape(20.dp),
-        )
-
-        Spacer(Modifier.weight(1f))
         PrimaryButton(
             text = "That's me",
             onClick = onNext,
             enabled = name.trim().isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 30.dp, vertical = 24.dp),
         )
     }
 }

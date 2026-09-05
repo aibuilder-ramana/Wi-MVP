@@ -18,10 +18,13 @@ val WiGreenAccent = Color(0xFF5B8F13)
 val WiGreenAccentHover = Color(0xFF4A7610)
 val WiGreenDot = Color(0xFF7FB800)
 val WiGreenChip = Color(0xFFEAF3D6)
+val WiGreenChipText = Color(0xFF41780D)
 
 val WiPrimaryButtonBg = Color(0xFF8CBF26)
 val WiPrimaryButtonText = Color(0xFF173A12)
 val WiInputBorderFocus = Color(0xFFCFE0A8)
+
+val WiBorder = Color(0xFFE6E8E0)
 
 val WiBlueAccent = Color(0xFF2D6FDB)
 val WiBlueAccentLight = Color(0xFF4F8BFF)
