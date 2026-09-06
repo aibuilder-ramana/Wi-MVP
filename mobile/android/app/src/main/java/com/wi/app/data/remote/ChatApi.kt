@@ -153,6 +153,12 @@ interface ChatApi {
     @GET("api/threads")
     suspend fun myThreads(@Header("X-User-Id") userId: Long?): List<ThreadDto>
 
+    /** A single thread by id — avoids fetching the whole thread list just to read one entry,
+     *  used wherever the caller already knows which thread it wants (e.g. re-fetching an open
+     *  conversation's detail). */
+    @GET("api/threads/{threadId}")
+    suspend fun thread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): ThreadDto
+
     @POST("api/threads/direct")
     suspend fun startDirect(@Header("X-User-Id") userId: Long?, @Body request: DirectRequest): ThreadDto
 

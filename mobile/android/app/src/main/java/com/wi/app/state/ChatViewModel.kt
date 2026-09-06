@@ -988,19 +988,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val result = retryOnTransientFailure {
             coroutineScope {
                 val me = _state.value.myUserId
-                // Four independent reads (three network, one local) — run them concurrently
+                // Three independent reads (two network, one local) — run them concurrently
                 // instead of one after another. This path only ever runs a real network
                 // round-trip when a thread's messages aren't cached locally yet (a freshly
                 // created or newly-deduped direct chat, never one already warmed by
-                // prefetchThreadDetails) — three sequential round-trips here was exactly the
-                // "why does starting a chat with an existing number feel slower" latency.
-                val threadsDeferred = async { api.myThreads(me) }
+                // prefetchThreadDetails) — sequential round-trips here was exactly the "why does
+                // starting a chat with an existing number feel slower" latency. api.thread() (a
+                // single thread by id) also replaces fetching the requester's ENTIRE thread list
+                // just to find one entry, which was wasted server work and payload on every call.
+                val threadDeferred = async { api.thread(me, threadId) }
                 val membersDeferred = async { api.members(me, threadId) }
                 val pageDeferred = async { api.messages(me, threadId) }
                 val cachedTitleDeferred = async { db.chatThreadCacheDao().getById(threadId)?.let { it.title ?: it.inviteeName } }
-                val rawThread = threadsDeferred.await().firstOrNull { it.id == threadId }
-                    ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
-                // api.myThreads() returns the server's raw title, which is always null for a 1:1
+                val rawThread = threadDeferred.await()
+                // api.thread() returns the server's raw title, which is always null for a 1:1
                 // chat (the client never sends one) — without re-applying the same local-contact-name
                 // merge every other path in this file does, this periodic refresh (every ~2s) was
                 // clobbering an already-correctly-displayed saved contact name with the fallback

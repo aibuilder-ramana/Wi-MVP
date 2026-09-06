@@ -40,6 +40,13 @@ public class ThreadController {
         return threadService.myThreads(me.id());
     }
 
+    /** A single thread by id, for a client that already knows which one it wants — avoids
+     *  fetching the requester's entire thread list just to read one entry. */
+    @GetMapping("/threads/{threadId}")
+    public ThreadResponse getThread(@CurrentUser UserContext me, @PathVariable Long threadId) {
+        return threadService.getThread(threadId, me.id());
+    }
+
     /** Groups you've been added to via a vibe (or invite) that you haven't accepted/declined yet. */
     @GetMapping("/approvals/pending")
     public List<ApprovalResponse> pendingApprovals(@CurrentUser UserContext me) {
