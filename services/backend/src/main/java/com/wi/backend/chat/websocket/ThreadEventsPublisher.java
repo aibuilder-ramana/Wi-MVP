@@ -36,6 +36,16 @@ public class ThreadEventsPublisher {
         template.convertAndSend(messageTopic(message.threadId()), message);
     }
 
+    /**
+     * Same message, additionally broadcast to one accepted member's personal topic — lets that
+     * member's thread LIST update the instant it arrives (new preview, reordered), even while
+     * they're just browsing the list and have no per-thread subscription open. Call once per
+     * accepted member of the thread.
+     */
+    public void threadListUpdated(Long userId, MessageResponse message) {
+        template.convertAndSend("/topic/users/" + userId + "/messages", message);
+    }
+
     public void presenceChanged(Long threadId, Long userId, String status) {
         template.convertAndSend("/topic/threads/" + threadId + "/presence",
                 new PresenceEvent(threadId, userId, status));
