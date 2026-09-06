@@ -248,7 +248,11 @@ private class DnsRetryInterceptor : okhttp3.Interceptor {
 
 object ChatApiFactory {
 
-    fun create(): ChatApi {
+    // ChatViewModel and WiViewModel each used to call create() independently, so every instance
+    // got its own OkHttpClient/connection pool — neither could reuse the other's warm keep-alive
+    // connection to the same host, doubling TLS handshakes for no reason. One shared client fixes
+    // that; built lazily so it's only spun up once something actually needs it.
+    private val instance: ChatApi by lazy {
         val moshi = Moshi.Builder()
             .add(KotlinJsonAdapterFactory())
             .build()
@@ -258,13 +262,15 @@ object ChatApiFactory {
             .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .addInterceptor(DnsRetryInterceptor())
             .build()
-        return Retrofit.Builder()
+        Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(ChatApi::class.java)
     }
+
+    fun create(): ChatApi = instance
 
     /**
      * Human-readable failure for the UI, or null if there's nothing the user can act on and it

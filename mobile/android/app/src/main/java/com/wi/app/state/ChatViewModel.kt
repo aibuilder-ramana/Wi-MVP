@@ -58,6 +58,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var pollJob: Job? = null
     private var refreshJob: Job? = null
     private var webSocket: com.wi.app.data.remote.ChatWebSocket? = null
+    private var userEventsSocket: com.wi.app.data.remote.UserEventsSocket? = null
 
     init {
         viewModelScope.launch {
@@ -182,6 +183,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     startPolling()
+                    // Independent of the per-thread WebSocket (connectWs/disconnectWs), which only
+                    // ever runs while a specific thread is open — this one stays connected for the
+                    // whole session so the thread LIST can update the moment a message lands
+                    // anywhere, not just wait for the next poll tick.
+                    com.wi.app.data.remote.UserEventsSocket(user.id) { refreshForCurrentRoute() }
+                        .also { userEventsSocket = it }
+                        .connect()
                     // Generating a keypair (if this device doesn't have one yet) and publishing
                     // the public half is a one-time, best-effort setup step for E2E-encrypting
                     // direct messages — a failure here just means this device falls back to
@@ -533,6 +541,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Recipient's E2E public key, keyed by userId — a fresh lookup on every single send (the
+    // previous behavior) added a full network round-trip to the highest-frequency action in the
+    // app, for a key that essentially never changes. Refetched if the cached entry is older than
+    // recipientKeyTtlMs, bounding how long a key rotation could stay stale instead of caching it
+    // forever.
+    private val recipientKeyCache = mutableMapOf<Long, Pair<String?, Long>>()
+    private val recipientKeyTtlMs = 5 * 60_000L
+
+    private suspend fun recipientPublicKey(otherUserId: Long, otherPhone: String): String? {
+        val cached = recipientKeyCache[otherUserId]
+        if (cached != null && System.currentTimeMillis() - cached.second < recipientKeyTtlMs) return cached.first
+        val key = runCatching { api.userByPhone(otherPhone) }.getOrNull()?.publicKey
+        recipientKeyCache[otherUserId] = key to System.currentTimeMillis()
+        return key
+    }
+
     fun sendMessage(text: String) {
         val me = _state.value.myUserId ?: return
         val threadId = (_state.value.route as? ChatRoute.Thread)?.threadId ?: return
@@ -552,8 +576,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             // failure, just falls back to sending plaintext rather than blocking the send.
             val detail = _state.value.detail
             val (bodyToSend, encrypted) = if (detail?.thread?.id == threadId && detail.thread.kind == "DIRECT") {
-                val otherPhone = detail.members.firstOrNull { it.userId != me }?.phone
-                val recipientKey = otherPhone?.let { phone -> runCatching { api.userByPhone(phone) }.getOrNull()?.publicKey }
+                val otherMember = detail.members.firstOrNull { it.userId != me }
+                val recipientKey = otherMember?.let { m -> recipientPublicKey(m.userId, m.phone) }
                 val ciphertext = recipientKey?.let { E2eCrypto.encrypt(text, it) }
                 if (ciphertext != null) ciphertext to true else text to false
             } else {
@@ -1035,6 +1059,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         pollJob?.cancel()
         refreshJob?.cancel()
         disconnectWs()
+        userEventsSocket?.disconnect()
         super.onCleared()
     }
 }

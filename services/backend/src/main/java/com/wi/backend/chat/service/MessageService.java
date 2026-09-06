@@ -45,6 +45,13 @@ public class MessageService {
         Message message = messageDao.save(thread, sender, request.body(), request.encrypted());
         MessageResponse response = toResponse(message);
         events.messageCreated(response);
+        // Also push to every accepted member's personal topic, so their thread list updates
+        // immediately even if they're not currently inside this thread (and so have no
+        // subscription on messageTopic above) — otherwise a new message elsewhere only shows up
+        // in the list on the next ~2s poll tick.
+        threadDao.getMembers(threadId).stream()
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+                .forEach(m -> events.threadListUpdated(m.getUser().getId(), response));
         return response;
     }
 

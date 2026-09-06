@@ -1,6 +1,7 @@
 package com.wi.app.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "chat_thread_cache")
@@ -25,7 +26,10 @@ data class ChatThreadCacheEntity(
     val inviteePhone: String? = null,
 )
 
-@Entity(tableName = "chat_message_cache")
+// getForThread()/clearForThread() both filter by threadId on every thread open and every
+// message send/receive — with no index, that's a full table scan once history grows past a
+// handful of threads.
+@Entity(tableName = "chat_message_cache", indices = [Index("threadId")])
 data class ChatMessageCacheEntity(
     @PrimaryKey val id: Long,
     val threadId: Long,
