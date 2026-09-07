@@ -269,6 +269,20 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun goToContacts() = _state.update { it.copy(screen = Screen.CONTACTS) }
+
+    /** Result of the real READ_CONTACTS request from the onboarding Contacts screen — a
+     *  single-source, one-shot version of the "Personalize Wi" multi-stage import wizard
+     *  (allowPerm/denyPerm below), since this screen only ever asks about contacts and always
+     *  proceeds straight to Home afterward either way. Setting srcContacts/grantedContacts here
+     *  is what keeps the Personalize Wi toggle panel showing Contacts as already on, and is also
+     *  why the New Chat contact picker won't ask for this permission again — it checks the real
+     *  OS grant fresh each time, not a copy of this flag. */
+    fun onboardContactsResult(granted: Boolean) {
+        _state.update { it.copy(srcContacts = granted, grantedContacts = granted) }
+        goToHome()
+    }
+
     fun goToHome() {
         val firstName = _state.value.name.trim()
         val s = _state.value
@@ -292,8 +306,9 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
-        // No more forced first-run import prompt — personalizing is opt-in from the profile
-        // avatar's toggle panel now, not something the user is walked through on first launch.
+        // The onboarding Contacts screen (Screen.CONTACTS) already asked about contacts
+        // specifically before this ever runs; Gmail/Calendar/Messages stay opt-in from the
+        // profile avatar's Personalize Wi toggle panel, not asked during onboarding.
         _state.update { it.copy(screen = Screen.HOME) }
         viewModelScope.launch {
             val ctx = getApplication<Application>()

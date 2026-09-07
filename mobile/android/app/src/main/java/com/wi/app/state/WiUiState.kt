@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicLong
 // design/Wi-MVP.dc.html's script block — see docs/screens.md for the
 // human-readable screen-by-screen walkthrough this state drives.
 
-enum class Screen { SPLASH, PHONE, OTP, MEET, PRIVACY, HOME }
+enum class Screen { SPLASH, PHONE, OTP, MEET, PRIVACY, CONTACTS, HOME }
 enum class Tab { ASSISTANT, CHATS }
 enum class ImportStep { SOURCES, IMPORTING, DONE }
 enum class GalleryView { LIST, CREATE }
