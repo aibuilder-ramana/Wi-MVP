@@ -134,12 +134,9 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {}
         }
         val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        // Never silently auto-fill, even with just one candidate — always show the picker and
+        // only fill the field once the user actually taps one.
         _state.update { it.copy(simNumbers = distinct) }
-        // Auto-fill phone if empty and we have a SIM number
-        if (_state.value.phone.isBlank() && distinct.isNotEmpty()) {
-            val digits = distinct.first().filter { it.isDigit() }.takeLast(10)
-            if (digits.length >= 10) _state.update { it.copy(phone = digits.takeLast(10)) }
-        }
     }
 
     /** SIM country ISO (works even without SIM number access) first, network country as a

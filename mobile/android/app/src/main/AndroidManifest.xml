@@ -6,7 +6,12 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- SIM numbers for auto-detect on PhoneScreen — optional, no SEND_SMS needed (uses Intent). -->
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" android:maxSdkVersion="30" />
+    <!-- No maxSdkVersion cap: SubscriptionManager.getActiveSubscriptionInfoList() (needed to
+         enumerate every active SIM, not just line1Number's single default line) requires this
+         permission on modern Android too — capping it here silently broke the dual-SIM picker
+         on any device above API 30, since Android ignores a uses-permission entry entirely once
+         the device's SDK exceeds its maxSdkVersion. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
