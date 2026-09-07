@@ -61,7 +61,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 // in-memory toggle state doesn't — without this check, Contacts would show as
                 // "off" in Personalize Wi every time the app is reopened, even though access was
                 // already granted and would work instantly if you just flipped it back on.
-                val hasContacts = ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                val hasContacts = hasRealContactsPermission()
                 _state.update {
                     it.copy(
                         screen = Screen.HOME,
@@ -517,18 +517,29 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Import sheet ----
 
-    fun openImport() = _state.update {
-        it.copy(
-            importOpen = true,
-            impStep = ImportStep.SOURCES,
-            importStage = 0,
-            progress = 0,
-            osPrompt = false,
-            grantedMessages = false,
-            grantedContacts = false,
-            grantedGmail = false,
-            grantedCalendar = false,
-        )
+    private fun hasRealContactsPermission() =
+        ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    fun openImport() {
+        // Contacts may have been granted from somewhere else entirely (e.g. the New Chat
+        // contact picker, or the onboarding Contacts screen) since this panel was last open —
+        // re-check the real OS grant here instead of blindly resetting to false, otherwise the
+        // toggle shows Contacts as off even though it's actually already granted and working.
+        val hasContacts = hasRealContactsPermission()
+        _state.update {
+            it.copy(
+                importOpen = true,
+                impStep = ImportStep.SOURCES,
+                importStage = 0,
+                progress = 0,
+                osPrompt = false,
+                srcContacts = hasContacts,
+                grantedMessages = false,
+                grantedContacts = hasContacts,
+                grantedGmail = false,
+                grantedCalendar = false,
+            )
+        }
     }
 
     fun closeImport() = _state.update { it.copy(importOpen = false) }
