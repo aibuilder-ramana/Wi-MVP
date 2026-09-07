@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wi.app.R
 import com.wi.app.ui.components.PrimaryButton
-import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
 import com.wi.app.ui.theme.WiInkFaintest
@@ -145,7 +144,7 @@ fun OtpScreen(
         val canResend = resendCooldownSeconds <= 0
         Text(
             if (canResend) "Didn't get it? Resend code" else "Resend code in ${resendCooldownSeconds}s",
-            color = if (canResend) WiGreenAccent else WiInkFaintest,
+            color = if (canResend) WiInkMuted else WiInkFaintest,
             fontSize = 14.sp,
             fontWeight = if (canResend) FontWeight.SemiBold else FontWeight.Normal,
             modifier = if (canResend) Modifier.clickable(onClick = onResend) else Modifier,

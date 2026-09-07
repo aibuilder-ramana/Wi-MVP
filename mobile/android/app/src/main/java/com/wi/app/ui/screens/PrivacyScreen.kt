@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,15 +80,20 @@ fun PrivacyScreen(name: String, onNext: () -> Unit) {
                 icon = Icons.Filled.Lock,
                 iconBg = WiGreenChip,
                 iconTint = WiGreenAccent,
-                title = "Your data stays on your device",
-                body = "Everything lives here — always, only on your phone.",
+                title = "Your imported data stays on your phone.",
+            )
+            PrivacyInfoCard(
+                icon = Icons.Filled.Message,
+                iconBg = WiPurpleChip,
+                iconTint = WiPurpleAccent,
+                title = "All conversations are encrypted and secure.",
             )
             PrivacyInfoCard(
                 icon = Icons.Filled.Shield,
                 iconBg = WiBlueChip,
                 iconTint = WiBlueAccent,
                 title = "Never stored or trained on",
-                body = "Wi's AI models never persist or train on your data. You can also run local AI.",
+                body = "Wi's AI models never persist or train on your data.",
             )
             PrivacyInfoCard(
                 icon = Icons.Filled.AccountCircle,
@@ -109,7 +115,7 @@ private fun PrivacyInfoCard(
     iconBg: Color,
     iconTint: Color,
     title: String,
-    body: String,
+    body: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -117,6 +123,7 @@ private fun PrivacyInfoCard(
             .clip(RoundedCornerShape(18.dp))
             .background(Color.White)
             .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
@@ -130,8 +137,10 @@ private fun PrivacyInfoCard(
         Spacer(Modifier.width(13.dp))
         Column {
             Text(title, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = WiInk)
-            Spacer(Modifier.height(3.dp))
-            Text(body, fontSize = 13.5.sp, color = WiInkMuted, lineHeight = 18.sp)
+            if (body != null) {
+                Spacer(Modifier.height(3.dp))
+                Text(body, fontSize = 13.5.sp, color = WiInkMuted, lineHeight = 18.sp)
+            }
         }
     }
 }

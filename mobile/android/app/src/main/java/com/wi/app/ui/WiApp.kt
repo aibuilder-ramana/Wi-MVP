@@ -37,6 +37,7 @@ import com.wi.app.ui.chat.NewChatSheet
 import com.wi.app.ui.chat.ThreadInfoScreen
 import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
+import com.wi.app.ui.screens.ContactsIntroScreen
 import com.wi.app.ui.screens.HomeScreen
 import com.wi.app.ui.screens.ImportSheet
 import com.wi.app.ui.screens.MeetScreen
@@ -82,6 +83,12 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.allowPerm() else viewModel.denyPerm()
     }
+    // A separate launcher from the one above: the onboarding Contacts screen only ever asks
+    // about contacts and always proceeds to Home next, unlike the Personalize Wi wizard's
+    // multi-stage allowPerm/denyPerm (which advances to Gmail/Calendar afterward).
+    val onboardContactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.onboardContactsResult(granted)
+    }
     val onMicClick: () -> Unit = {
         val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -110,6 +117,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
             state.screen == Screen.HOME -> {
                 // Don't quit automatically — stay on Home (user can press home button to leave app)
             }
+            state.screen == Screen.CONTACTS -> viewModel.backToPhone()
             state.screen == Screen.PRIVACY -> viewModel.backToPhone()
             state.screen == Screen.MEET -> viewModel.backToPhone()
             state.screen == Screen.OTP -> viewModel.backToPhone()
@@ -145,7 +153,11 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                 onResend = viewModel::resend,
             )
             Screen.MEET -> MeetScreen(name = state.name, onNameChange = viewModel::setName, onNext = viewModel::goToPrivacy)
-            Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToHome)
+            Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToContacts)
+            Screen.CONTACTS -> ContactsIntroScreen(
+                onImport = { onboardContactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS) },
+                onSkip = viewModel::goToHome,
+            )
             Screen.HOME -> {
                 when (val route = chatState.route) {
                     is ChatRoute.Thread -> ChatScreen(
