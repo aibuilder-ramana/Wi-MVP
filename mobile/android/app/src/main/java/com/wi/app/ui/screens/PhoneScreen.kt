@@ -77,10 +77,15 @@ fun PhoneScreen(
     var showSimPicker by remember { mutableStateOf(false) }
     val selectedFlag = COUNTRY_DIAL_CODES.firstOrNull { it.dialCode == countryCode }?.flag ?: "🌐"
     val context = LocalContext.current
-    val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+    // Both matter for different reasons: READ_PHONE_NUMBERS for SubscriptionInfo.getNumber()'s
+    // actual digits, READ_PHONE_STATE for getActiveSubscriptionInfoList() to enumerate every SIM
+    // in the first place — having only one granted (e.g. from an older install of this app that
+    // requested just one of them) silently limited the list to a single line, since the missing
+    // permission was never re-requested. Both are required before treating this as "already set".
+    val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) onPermissionResult()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        onPermissionResult()
     }
     // Ask as soon as the screen opens — the OS's "Allow Wi to make and manage phone calls?"
     // wording is fixed by the platform for this permission group and can't be reworded here.
@@ -157,23 +162,12 @@ fun PhoneScreen(
 }
 
 /** Dual-SIM devices report more than one line — rather than silently guessing which one the
- *  user meant, let them pick. */
+ *  user meant, let them pick. The sheet's own drag handle already lets the user swipe it back
+ *  down without picking anything, so no extra close affordance is needed here. */
 @Composable
 private fun SimPickerSheet(numbers: List<String>, onPick: (String) -> Unit, onClose: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState()) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Which number is yours?", color = WiInk, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEFEBE3))
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = WiInkFaint, modifier = Modifier.size(16.dp)) }
-            }
-            Spacer(Modifier.height(12.dp))
             numbers.forEach { number ->
                 Row(
                     modifier = Modifier

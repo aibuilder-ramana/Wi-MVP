@@ -134,10 +134,8 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {}
         }
         val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        // Never silently auto-fill, even with just one candidate — the whole point of tapping
-        // "Use my number" is to pick from what the system found, not have it guess for you. The
-        // UI shows every detected number (one or several) and only fills the field once the user
-        // actually taps one.
+        // Never silently auto-fill, even with just one candidate — always show the picker and
+        // only fill the field once the user actually taps one.
         _state.update { it.copy(simNumbers = distinct) }
     }
 
