@@ -23,8 +23,12 @@ object GmailCalendarSync {
      *  mailbox's current historyId as the baseline. Every sync after that: ask the History API
      *  for only what's been added since that baseline — a stale/unknown id (Gmail keeps ~1 week
      *  of history) falls back to a fresh full pull instead of failing outright. */
-    suspend fun syncGmail(context: Context, db: WiDatabase) {
-        val token = runCatching { GoogleAuthManager.getAccessToken(context) }.getOrNull() ?: return
+    suspend fun syncGmail(context: Context, db: WiDatabase): Boolean {
+        val token = runCatching { GoogleAuthManager.getAccessToken(context) }.getOrNull()
+        if (token == null) {
+            android.util.Log.w("GmailSync", "No access token — consent likely not granted or needs to be re-confirmed")
+            return false
+        }
         try {
             val api = googleRetrofit("https://gmail.googleapis.com/").create(GmailApi::class.java)
             val auth = "Bearer $token"
@@ -65,16 +69,22 @@ object GmailCalendarSync {
             }
             if (entities.isNotEmpty()) db.gmailMessageDao().upsertAll(entities)
             newHistoryId?.let { hid -> db.userProfileDao().get()?.let { db.userProfileDao().update(it.copy(gmailHistoryId = hid)) } }
+            return true
         } catch (e: Exception) {
             android.util.Log.e("GmailSync", "Gmail sync failed", e)
+            return false
         }
     }
 
     /** Same shape as [syncGmail]: first sync captures Calendar's nextSyncToken as a baseline,
      *  every sync after that passes it back for an incremental "what changed" pull. A 410 means
      *  the token expired (Google's documented signal) — clear it and fall back to a full pull. */
-    suspend fun syncCalendar(context: Context, db: WiDatabase) {
-        val token = runCatching { GoogleAuthManager.getAccessToken(context) }.getOrNull() ?: return
+    suspend fun syncCalendar(context: Context, db: WiDatabase): Boolean {
+        val token = runCatching { GoogleAuthManager.getAccessToken(context) }.getOrNull()
+        if (token == null) {
+            android.util.Log.w("CalendarSync", "No access token — consent likely not granted or needs to be re-confirmed")
+            return false
+        }
         try {
             val api = googleRetrofit("https://www.googleapis.com/").create(CalendarApi::class.java)
             val auth = "Bearer $token"
@@ -114,8 +124,10 @@ object GmailCalendarSync {
             }
             if (entities.isNotEmpty()) db.calendarEventDao().upsertAll(entities)
             response.nextSyncToken?.let { newToken -> db.userProfileDao().get()?.let { db.userProfileDao().update(it.copy(calendarSyncToken = newToken)) } }
+            return true
         } catch (e: Exception) {
             android.util.Log.e("CalendarSync", "Calendar sync failed", e)
+            return false
         }
     }
 

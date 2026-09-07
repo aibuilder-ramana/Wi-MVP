@@ -272,10 +272,14 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                             // already granted from before (and so is silently active again via
                             // openImport()'s real-permission resync) shows up as "just imported"
                             // even when the user only meant to toggle something else this time.
+                            // Gmail/Calendar are further gated on the sync itself having actually
+                            // succeeded — consent (grantedX) can be true while the data pull still
+                            // fails (bad token, network), which used to still claim "imported".
                             grantedMessages = state.grantedMessages && state.touchedMessages,
                             grantedContacts = state.grantedContacts && state.touchedContacts,
-                            grantedGmail = state.grantedGmail && state.touchedGmail,
-                            grantedCalendar = state.grantedCalendar && state.touchedCalendar,
+                            grantedGmail = state.grantedGmail && state.touchedGmail && !state.impFailedGmail,
+                            grantedCalendar = state.grantedCalendar && state.touchedCalendar && !state.impFailedCalendar,
+                            impError = state.impError,
                             // Toggling a source on immediately kicks off its permission + extraction —
                             // no separate "Import" button to press (startImport() is a no-op once
                             // nothing is selected, and idempotent for already-granted sources).

@@ -539,6 +539,9 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 touchedContacts = false,
                 touchedGmail = false,
                 touchedCalendar = false,
+                impFailedGmail = false,
+                impFailedCalendar = false,
+                impError = null,
             )
         }
     }
@@ -627,11 +630,15 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun runImport() {
         importJob?.cancel()
+        // Match the actual execution order below (Gmail, Calendar, Contacts, Messages) — this
+        // used to check Messages/Contacts before Gmail/Calendar, so toggling Gmail while Contacts
+        // was already active (e.g. granted earlier) showed "Reading contacts…" first even though
+        // Gmail was what was actually about to run, and Contacts wasn't touched this session.
         val initialPhase = when {
-            _state.value.srcMessages -> "Reading messages"
-            _state.value.srcContacts -> "Reading contacts"
             _state.value.srcGmail -> "Reading Gmail"
             _state.value.srcCalendar -> "Reading Calendar"
+            _state.value.srcContacts -> "Reading contacts"
+            _state.value.srcMessages -> "Reading messages"
             else -> "Importing"
         }
         _state.update {
@@ -639,18 +646,20 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 impStep = ImportStep.IMPORTING,
                 progress = 0,
                 impPhase = initialPhase,
+                impError = null,
             )
         }
         importJob = viewModelScope.launch {
             // Extract all 4: SMS, Contacts, Gmail, Calendar — store as of now, further processing later
             val s0 = _state.value
+            val failed = mutableListOf<String>()
             if (s0.srcGmail && s0.grantedGmail) {
-                runCatching { syncGmail() }
+                if (runCatching { syncGmail() }.getOrDefault(false) != true) failed += "Gmail"
                 _state.update { it.copy(progress = 20, impPhase = "Reading Gmail") }
                 delay(300)
             }
             if (s0.srcCalendar && s0.grantedCalendar) {
-                runCatching { syncCalendar() }
+                if (runCatching { syncCalendar() }.getOrDefault(false) != true) failed += "Calendar"
                 _state.update { it.copy(progress = 35, impPhase = "Reading Calendar") }
                 delay(300)
             }
@@ -664,6 +673,15 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(progress = 70, impPhase = "Reading messages") }
                 delay(300)
             }
+            // Only sources this session actually touched are worth mentioning in a failure —
+            // a stale/expired Gmail token failing silently in the background shouldn't surface
+            // as an error on a completion screen the user didn't ask this session to show.
+            val relevantFailures = failed.filter {
+                (it == "Gmail" && s0.touchedGmail) || (it == "Calendar" && s0.touchedCalendar)
+            }
+            val impError = if (relevantFailures.isNotEmpty()) {
+                "Couldn't reach ${relevantFailures.joinToString(" or ")} — check your connection and Google account, then try again."
+            } else null
             // Simulated remaining progress for your read system
             while (true) {
                 delay(90)
@@ -673,7 +691,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 if (next > 55 && s.srcContacts) phase = "Reading contacts"
                 if (next > 75 && s.srcMessages) phase = "Reading messages"
                 if (next >= 100) {
-                    _state.update { it.copy(progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true) }
+                    _state.update {
+                        it.copy(
+                            progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true,
+                            impError = impError,
+                            impFailedGmail = failed.contains("Gmail"),
+                            impFailedCalendar = failed.contains("Calendar"),
+                        )
+                    }
                     val name = _state.value.name.trim()
                     if (name.isNotEmpty()) {
                         db.userProfileDao().get()?.let { db.userProfileDao().update(it.copy(hasImported = true)) }

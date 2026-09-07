@@ -51,6 +51,7 @@ import com.wi.app.ui.theme.WiGreenChip
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkMuted
 import com.wi.app.ui.theme.WiPrimaryButtonBg
+import com.wi.app.ui.theme.WiRedAccent
 import com.wi.app.ui.theme.WiScreenBg
 
 /** The "Personalize Wi" import bottom sheet — sources → (simulated) permission → progress → done. */
@@ -74,6 +75,7 @@ fun ImportSheet(
     onToggleCalendar: () -> Unit = {},
     name: String = "",
     onSaveName: (String) -> Unit = {},
+    impError: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -93,7 +95,7 @@ fun ImportSheet(
         when (step) {
             ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar, name, onSaveName)
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
-            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
+            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone, impError)
         }
     }
 }
@@ -226,7 +228,14 @@ private fun ImportingStep(progress: Int, impPhase: String) {
 }
 
 @Composable
-private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, grantedGmail: Boolean = false, grantedCalendar: Boolean = false, onDone: () -> Unit) {
+private fun DoneStep(
+    grantedMessages: Boolean,
+    grantedContacts: Boolean,
+    grantedGmail: Boolean = false,
+    grantedCalendar: Boolean = false,
+    onDone: () -> Unit,
+    impError: String? = null,
+) {
     val summary = listOfNotNull(
         "Messages".takeIf { grantedMessages },
         "Contacts".takeIf { grantedContacts },
@@ -250,6 +259,10 @@ private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, granted
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
         )
+        if (impError != null) {
+            Spacer(Modifier.height(14.dp))
+            Text(impError, color = WiRedAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        }
         Spacer(Modifier.height(24.dp))
         PrimaryButton(text = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth())
     }

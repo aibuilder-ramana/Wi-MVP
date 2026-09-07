@@ -113,6 +113,13 @@ data class WiUiState(
     val touchedContacts: Boolean = false,
     val touchedGmail: Boolean = false,
     val touchedCalendar: Boolean = false,
+    // Set when this session's own Gmail/Calendar sync actually failed (bad/expired token,
+    // network, API error) — consent (grantedX) can be genuinely true while the data pull itself
+    // still fails, so this is tracked separately to stop the completion screen from claiming a
+    // source was imported when it wasn't.
+    val impFailedGmail: Boolean = false,
+    val impFailedCalendar: Boolean = false,
+    val impError: String? = null,
     val progress: Int = 0,
     val impPhase: String = "",
 )
