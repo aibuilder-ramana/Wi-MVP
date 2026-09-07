@@ -9,6 +9,8 @@ import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.auth.api.signin.GoogleSignInStatusCodes
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,6 +36,31 @@ object GoogleAuthManager {
 
     fun getLastAccount(context: Context): GoogleSignInAccount? =
         GoogleSignIn.getLastSignedInAccount(context)
+
+    /**
+     * The sign-in launcher's ActivityResultContract only ever hands back a resultCode (OK vs.
+     * not-OK) — that alone can't tell "user tapped Cancel" apart from a real configuration
+     * problem (e.g. this app's package name + signing certificate isn't registered as an OAuth
+     * Android client in Google Cloud Console, which fails near-instantly with DEVELOPER_ERROR
+     * and never even shows the account picker). Actually parsing the result via
+     * GoogleSignIn.getSignedInAccountFromIntent surfaces the real ApiException status instead of
+     * silently treating every non-OK result as a plain decline.
+     */
+    fun resultToOutcome(data: Intent?): SignInOutcome {
+        return try {
+            GoogleSignIn.getSignedInAccountFromIntent(data).getResult(ApiException::class.java)
+            SignInOutcome.Success
+        } catch (e: ApiException) {
+            val reason = GoogleSignInStatusCodes.getStatusCodeString(e.statusCode)
+            Log.e("GoogleAuth", "Sign-in failed: $reason (code ${e.statusCode})", e)
+            SignInOutcome.Failure(reason)
+        }
+    }
+
+    sealed class SignInOutcome {
+        object Success : SignInOutcome()
+        data class Failure(val reason: String) : SignInOutcome()
+    }
 
     fun hasGmailAndCalendar(context: Context): Boolean {
         val acc = getLastAccount(context) ?: return false

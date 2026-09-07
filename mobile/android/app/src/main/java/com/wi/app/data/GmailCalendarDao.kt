@@ -15,3 +15,12 @@ interface CalendarEventDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(events: List<CalendarEventEntity>)
 }
+
+@Dao
+interface ImportedContactDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(contacts: List<ImportedContactEntity>)
+
+    @androidx.room.Query("SELECT COUNT(*) FROM imported_contact")
+    suspend fun count(): Int
+}

@@ -104,6 +104,27 @@ data class WiUiState(
     val grantedContacts: Boolean = false,
     val grantedGmail: Boolean = false,
     val grantedCalendar: Boolean = false,
+    // Which sources the user actually flipped a switch on/off during the CURRENT panel-open
+    // session — reset each time the panel opens. A source can be "on and granted" just because
+    // it was already granted from a previous session (openImport() re-syncs it truthfully), not
+    // because the user did anything with it just now — the "You're all set" summary should only
+    // ever mention what this session's actions actually affected, not everything that's active.
+    val touchedMessages: Boolean = false,
+    val touchedContacts: Boolean = false,
+    val touchedGmail: Boolean = false,
+    val touchedCalendar: Boolean = false,
+    // Set when this session's own Gmail/Calendar sync actually failed (bad/expired token,
+    // network, API error) — consent (grantedX) can be genuinely true while the data pull itself
+    // still fails, so this is tracked separately to stop the completion screen from claiming a
+    // source was imported when it wasn't.
+    val impFailedGmail: Boolean = false,
+    val impFailedCalendar: Boolean = false,
+    val impError: String? = null,
+    // Set when the real Google Sign-In activity result itself failed (parsed via
+    // GoogleAuthManager.resultToOutcome) — kept separate from impError since runImport() resets
+    // that field at the start of every run, but a sign-in failure happens before runImport() is
+    // even reached and needs to survive to reach the Done screen.
+    val signInFailureReason: String? = null,
     val progress: Int = 0,
     val impPhase: String = "",
 )
