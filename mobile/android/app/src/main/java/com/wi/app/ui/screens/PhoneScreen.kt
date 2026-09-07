@@ -75,17 +75,23 @@ fun PhoneScreen(
 ) {
     val digits = phone.count { it.isDigit() }
     var showCountryPicker by remember { mutableStateOf(false) }
+    var showSimPicker by remember { mutableStateOf(false) }
     val selectedFlag = COUNTRY_DIAL_CODES.firstOrNull { it.dialCode == countryCode }?.flag ?: "🌐"
     val context = LocalContext.current
     val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+    // Requesting this on every visit to the screen, unprompted, showed the OS's generic "Allow Wi
+    // to make and manage phone calls?" wording (Android's fixed label for this permission group)
+    // before the user had done anything — alarming for an app that never makes calls, just reads
+    // the SIM's own number. Now only requested from an explicit tap below, where a permission
+    // prompt following a tap on "Use my number" is expected instead of surprising.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) onPermissionResult()
     }
-    LaunchedEffect(Unit) {
-        if (!hasPhonePerm) {
-            launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
-        }
+    // Multiple SIMs detected (dual-SIM device) and nothing auto-filled — offer a picker instead
+    // of silently guessing which line the user meant.
+    LaunchedEffect(simNumbers) {
+        if (simNumbers.size > 1 && phone.isBlank()) showSimPicker = true
     }
     Column(
         modifier = Modifier
@@ -134,6 +140,18 @@ fun PhoneScreen(
         Spacer(Modifier.height(16.dp))
         Text("Carrier SMS rates may apply.", color = WiInkFaint, fontSize = 14.sp)
 
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Use my number",
+            color = WiGreenAccent,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            modifier = Modifier.clickable {
+                if (hasPhonePerm) onPermissionResult()
+                else launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
+            },
+        )
+
         Spacer(Modifier.weight(1f))
         PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = digits >= 8)
     }
@@ -143,6 +161,48 @@ fun PhoneScreen(
             onPick = { onCountryCodeChange(it); showCountryPicker = false },
             onClose = { showCountryPicker = false },
         )
+    }
+
+    if (showSimPicker) {
+        SimPickerSheet(
+            numbers = simNumbers,
+            onPick = { onSimSelect(it); showSimPicker = false },
+            onClose = { showSimPicker = false },
+        )
+    }
+}
+
+/** Dual-SIM devices report more than one line — rather than silently guessing which one the
+ *  user meant, let them pick. */
+@Composable
+private fun SimPickerSheet(numbers: List<String>, onPick: (String) -> Unit, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Which number is yours?", color = WiInk, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEFEBE3))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = WiInkFaint, modifier = Modifier.size(16.dp)) }
+            }
+            Spacer(Modifier.height(12.dp))
+            numbers.forEach { number ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(number) }
+                        .padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(number, color = WiInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
