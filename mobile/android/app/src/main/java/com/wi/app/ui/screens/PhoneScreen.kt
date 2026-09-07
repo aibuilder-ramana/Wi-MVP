@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.wi.app.R
 import com.wi.app.ui.components.PrimaryButton
-import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiGreenDot
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
@@ -80,13 +79,13 @@ fun PhoneScreen(
     val context = LocalContext.current
     val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-    // Requesting this on every visit to the screen, unprompted, showed the OS's generic "Allow Wi
-    // to make and manage phone calls?" wording (Android's fixed label for this permission group)
-    // before the user had done anything — alarming for an app that never makes calls, just reads
-    // the SIM's own number. Now only requested from an explicit tap below, where a permission
-    // prompt following a tap on "Use my number" is expected instead of surprising.
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) onPermissionResult()
+    }
+    // Ask as soon as the screen opens — the OS's "Allow Wi to make and manage phone calls?"
+    // wording is fixed by the platform for this permission group and can't be reworded here.
+    LaunchedEffect(Unit) {
+        if (hasPhonePerm) onPermissionResult() else launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
     }
     // Show every number the system found (one or several) and let the user tap the one they
     // want — never silently pre-fill, even when there's only a single candidate.
@@ -136,21 +135,6 @@ fun PhoneScreen(
                 shape = RoundedCornerShape(20.dp),
             )
         }
-
-        Spacer(Modifier.height(16.dp))
-        Text("Carrier SMS rates may apply.", color = WiInkFaint, fontSize = 14.sp)
-
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Use my number",
-            color = WiGreenAccent,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-            modifier = Modifier.clickable {
-                if (hasPhonePerm) onPermissionResult()
-                else launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
-            },
-        )
 
         Spacer(Modifier.weight(1f))
         PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = digits >= 8)
