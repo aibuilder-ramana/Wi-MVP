@@ -267,10 +267,15 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                             srcCalendar = state.srcCalendar,
                             progress = state.progress,
                             impPhase = state.impPhase,
-                            grantedMessages = state.grantedMessages,
-                            grantedContacts = state.grantedContacts,
-                            grantedGmail = state.grantedGmail,
-                            grantedCalendar = state.grantedCalendar,
+                            // Only report a source as part of "You're all set" if this session's
+                            // own actions actually touched it — otherwise a source that was
+                            // already granted from before (and so is silently active again via
+                            // openImport()'s real-permission resync) shows up as "just imported"
+                            // even when the user only meant to toggle something else this time.
+                            grantedMessages = state.grantedMessages && state.touchedMessages,
+                            grantedContacts = state.grantedContacts && state.touchedContacts,
+                            grantedGmail = state.grantedGmail && state.touchedGmail,
+                            grantedCalendar = state.grantedCalendar && state.touchedCalendar,
                             // Toggling a source on immediately kicks off its permission + extraction —
                             // no separate "Import" button to press (startImport() is a no-op once
                             // nothing is selected, and idempotent for already-granted sources).

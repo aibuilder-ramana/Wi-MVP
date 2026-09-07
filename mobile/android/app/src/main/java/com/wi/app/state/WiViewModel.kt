@@ -535,15 +535,19 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 grantedContacts = hasContacts,
                 grantedGmail = false,
                 grantedCalendar = false,
+                touchedMessages = false,
+                touchedContacts = false,
+                touchedGmail = false,
+                touchedCalendar = false,
             )
         }
     }
 
     fun closeImport() = _state.update { it.copy(importOpen = false) }
-    fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages) }
-    fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts) }
-    fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail) }
-    fun toggleCalendarSource() = _state.update { it.copy(srcCalendar = !it.srcCalendar) }
+    fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages, touchedMessages = true) }
+    fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts, touchedContacts = true) }
+    fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail, touchedGmail = true) }
+    fun toggleCalendarSource() = _state.update { it.copy(srcCalendar = !it.srcCalendar, touchedCalendar = true) }
 
     fun startImport() {
         val s = _state.value
@@ -701,12 +705,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                     if (n.isNotBlank() && p.isNotBlank()) list.add(com.wi.app.data.local.Contact(n, p))
                 }
             }
-            // Store in imported_contact for your read system
-            list.take(100).forEach { contact ->
-                db.chatMessageDao() // placeholder — real: imported_contact table via direct SQL
-            }
-            // For now, just log count — table imported_contact will be filled via direct db exec
-            android.util.Log.d("Import", "Contacts extracted: ${list.size}")
+            val entities = list
+                .distinctBy { it.phone }
+                .map { com.wi.app.data.ImportedContactEntity(phone = it.phone, name = it.name) }
+            db.importedContactDao().upsertAll(entities)
         } catch (e: Exception) { android.util.Log.e("Import", "Contacts extract failed", e) }
     }
 

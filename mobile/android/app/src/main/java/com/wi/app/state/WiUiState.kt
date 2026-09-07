@@ -104,6 +104,15 @@ data class WiUiState(
     val grantedContacts: Boolean = false,
     val grantedGmail: Boolean = false,
     val grantedCalendar: Boolean = false,
+    // Which sources the user actually flipped a switch on/off during the CURRENT panel-open
+    // session — reset each time the panel opens. A source can be "on and granted" just because
+    // it was already granted from a previous session (openImport() re-syncs it truthfully), not
+    // because the user did anything with it just now — the "You're all set" summary should only
+    // ever mention what this session's actions actually affected, not everything that's active.
+    val touchedMessages: Boolean = false,
+    val touchedContacts: Boolean = false,
+    val touchedGmail: Boolean = false,
+    val touchedCalendar: Boolean = false,
     val progress: Int = 0,
     val impPhase: String = "",
 )
