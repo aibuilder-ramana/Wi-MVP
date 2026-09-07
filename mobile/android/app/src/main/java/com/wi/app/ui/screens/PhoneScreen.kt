@@ -88,10 +88,10 @@ fun PhoneScreen(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted.values.any { it }) onPermissionResult()
     }
-    // Multiple SIMs detected (dual-SIM device) and nothing auto-filled — offer a picker instead
-    // of silently guessing which line the user meant.
+    // Show every number the system found (one or several) and let the user tap the one they
+    // want — never silently pre-fill, even when there's only a single candidate.
     LaunchedEffect(simNumbers) {
-        if (simNumbers.size > 1 && phone.isBlank()) showSimPicker = true
+        if (simNumbers.isNotEmpty()) showSimPicker = true
     }
     Column(
         modifier = Modifier

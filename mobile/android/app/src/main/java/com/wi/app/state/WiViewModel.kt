@@ -134,15 +134,11 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {}
         }
         val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        // Never silently auto-fill, even with just one candidate — the whole point of tapping
+        // "Use my number" is to pick from what the system found, not have it guess for you. The
+        // UI shows every detected number (one or several) and only fills the field once the user
+        // actually taps one.
         _state.update { it.copy(simNumbers = distinct) }
-        // Auto-fill only when there's exactly one SIM number to pick from — silently taking
-        // "the first one" on a dual-SIM device meant the number that actually got used was
-        // whichever the OS happened to list first, not necessarily the one the user meant. With
-        // more than one candidate, leave phone blank and let the UI offer a picker instead.
-        if (_state.value.phone.isBlank() && distinct.size == 1) {
-            val digits = distinct.first().filter { it.isDigit() }.takeLast(10)
-            if (digits.length >= 10) _state.update { it.copy(phone = digits.takeLast(10)) }
-        }
     }
 
     /** SIM country ISO (works even without SIM number access) first, network country as a
