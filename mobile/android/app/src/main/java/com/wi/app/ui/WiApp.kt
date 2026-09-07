@@ -60,10 +60,13 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val chatState by chatViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.onGoogleAuthGranted()
-        } else {
-            viewModel.denyPerm()
+        // resultCode alone can't distinguish "user tapped Cancel" from a real failure (e.g. an
+        // unregistered OAuth client failing near-instantly with DEVELOPER_ERROR, no account
+        // picker ever shown) — parse the actual outcome so a real problem surfaces visibly
+        // instead of just being treated as a plain decline.
+        when (val outcome = com.wi.app.auth.GoogleAuthManager.resultToOutcome(result.data)) {
+            is com.wi.app.auth.GoogleAuthManager.SignInOutcome.Success -> viewModel.onGoogleAuthGranted()
+            is com.wi.app.auth.GoogleAuthManager.SignInOutcome.Failure -> viewModel.denyPermWithReason(outcome.reason)
         }
     }
     // System speech-to-text (handled by a separate app/activity — no RECORD_AUDIO permission

@@ -542,6 +542,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 impFailedGmail = false,
                 impFailedCalendar = false,
                 impError = null,
+                signInFailureReason = null,
             )
         }
     }
@@ -618,6 +619,17 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         advanceImportStage()
     }
 
+    /** Same as [denyPerm], but for when the real Google sign-in activity result came back with
+     *  an actual failure reason (not just resultCode != OK) — e.g. DEVELOPER_ERROR, meaning this
+     *  app's package name + signing certificate isn't registered as an OAuth Android client for
+     *  the Google Cloud project backing these scopes. Recorded separately from impError since
+     *  runImport() (which may still run right after, e.g. for an already-granted Contacts) resets
+     *  that field at its start. */
+    fun denyPermWithReason(reason: String) {
+        _state.update { it.copy(srcGmail = false, srcCalendar = false, signInFailureReason = reason) }
+        advanceImportStage()
+    }
+
     // Called from UI after Google OAuth returns with gmail/calendar scopes granted.
     // osPrompt is already false by this point (dismissed before launching sign-in), so this no
     // longer gates on it — it always advances past the gmail/calendar stage.
@@ -679,9 +691,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             val relevantFailures = failed.filter {
                 (it == "Gmail" && s0.touchedGmail) || (it == "Calendar" && s0.touchedCalendar)
             }
-            val impError = if (relevantFailures.isNotEmpty()) {
-                "Couldn't reach ${relevantFailures.joinToString(" or ")} — check your connection and Google account, then try again."
-            } else null
+            val impError = s0.signInFailureReason?.let { "Google sign-in failed: $it" }
+                ?: if (relevantFailures.isNotEmpty()) {
+                    "Couldn't reach ${relevantFailures.joinToString(" or ")} — check your connection and Google account, then try again."
+                } else null
             // Simulated remaining progress for your read system
             while (true) {
                 delay(90)

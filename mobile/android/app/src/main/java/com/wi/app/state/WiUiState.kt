@@ -120,6 +120,11 @@ data class WiUiState(
     val impFailedGmail: Boolean = false,
     val impFailedCalendar: Boolean = false,
     val impError: String? = null,
+    // Set when the real Google Sign-In activity result itself failed (parsed via
+    // GoogleAuthManager.resultToOutcome) — kept separate from impError since runImport() resets
+    // that field at the start of every run, but a sign-in failure happens before runImport() is
+    // even reached and needs to survive to reach the Done screen.
+    val signInFailureReason: String? = null,
     val progress: Int = 0,
     val impPhase: String = "",
 )
