@@ -16,6 +16,9 @@ interface ChatThreadCacheDao {
     @Query("SELECT * FROM chat_thread_cache WHERE id = :id")
     suspend fun getById(id: Long): ChatThreadCacheEntity?
 
+    @Query("SELECT * FROM chat_thread_cache")
+    suspend fun getAll(): List<ChatThreadCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(thread: ChatThreadCacheEntity)
 
@@ -37,6 +40,9 @@ interface ChatThreadCacheDao {
 interface ChatMessageCacheDao {
     @Query("SELECT * FROM chat_message_cache WHERE threadId = :threadId ORDER BY sentAt ASC")
     suspend fun getForThread(threadId: Long): List<ChatMessageCacheEntity>
+
+    @Query("SELECT * FROM chat_message_cache WHERE id = :id")
+    suspend fun getById(id: Long): ChatMessageCacheEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageCacheEntity): Long

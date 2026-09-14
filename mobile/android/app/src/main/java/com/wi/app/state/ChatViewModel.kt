@@ -24,10 +24,14 @@ import com.wi.app.data.remote.RegisterRequest
 import com.wi.app.data.remote.SendMessageRequest
 import com.wi.app.data.remote.ThreadDto
 import com.wi.app.data.remote.UpdateNameRequest
+import com.wi.app.data.remote.UpdatePublicKeyRequest
+import com.wi.app.crypto.E2eCrypto
 import com.wi.app.data.remote.VibeRequest
 import com.wi.app.data.remote.VibeDecisionRequest
 import com.wi.app.ui.chat.normPhone
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
@@ -54,6 +58,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var pollJob: Job? = null
     private var refreshJob: Job? = null
     private var webSocket: com.wi.app.data.remote.ChatWebSocket? = null
+    private var userEventsSocket: com.wi.app.data.remote.UserEventsSocket? = null
 
     init {
         viewModelScope.launch {
@@ -93,14 +98,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         webSocket?.disconnect()
         webSocket = com.wi.app.data.remote.ChatWebSocket(me,
             onHistory = { history ->
-                val sorted = history.sortedBy { it.sentAt }.distinctBy { it.id }
-                _state.update { s ->
-                    val d = s.detail
-                    if (d != null && d.thread.id == threadId) {
-                        s.copy(detail = d.copy(messages = sorted))
-                    } else s
-                }
+                // Decryption needs a suspend DB read (own-message fallback to the local cache),
+                // so both the UI update and the cache write move inside one coroutine instead of
+                // updating the UI synchronously with still-encrypted bodies.
                 viewModelScope.launch {
+                    val sorted = decryptAll(history.sortedBy { it.sentAt }.distinctBy { it.id })
+                    _state.update { s ->
+                        val d = s.detail
+                        if (d != null && d.thread.id == threadId) {
+                            val fresh = d.copy(messages = sorted)
+                            cacheDetail(fresh)
+                            s.copy(detail = fresh)
+                        } else s
+                    }
                     val entities = sorted.map { m ->
                         val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                         ChatMessageCacheEntity(id = m.id, threadId = threadId, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
@@ -109,15 +119,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             onNewMessage = { msg ->
-                _state.update { s ->
-                    val d = s.detail
-                    if (d != null && d.thread.id == threadId) {
-                        if (d.messages.any { it.id == msg.id }) s else s.copy(detail = d.copy(messages = (d.messages + msg).sortedBy { it.sentAt }.distinctBy { it.id }))
-                    } else s
-                }
                 viewModelScope.launch {
-                    val epoch = try { java.time.Instant.parse(msg.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
-                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(id = msg.id, threadId = threadId, senderId = msg.senderId, body = msg.body, sentAt = epoch, pending = false))
+                    val decrypted = if (msg.encrypted) msg.copy(body = decryptedBody(msg)) else msg
+                    _state.update { s ->
+                        val d = s.detail
+                        if (d != null && d.thread.id == threadId) {
+                            if (d.messages.any { it.id == decrypted.id }) {
+                                s
+                            } else {
+                                val fresh = d.copy(messages = (d.messages + decrypted).sortedBy { it.sentAt }.distinctBy { it.id })
+                                cacheDetail(fresh)
+                                s.copy(detail = fresh)
+                            }
+                        } else s
+                    }
+                    val epoch = try { java.time.Instant.parse(decrypted.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
+                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(id = decrypted.id, threadId = threadId, senderId = decrypted.senderId, body = decrypted.body, sentAt = epoch, pending = false))
                 }
             }
         ).also { it.connect(threadId) }
@@ -127,6 +144,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         webSocket?.disconnect()
         webSocket = null
     }
+
+    /** Resolves what to actually show/cache for a message — the server never decrypts anything,
+     *  so every message arriving from it (REST or WebSocket) passes through this before being
+     *  displayed or written to the local cache. Plaintext (and any un-encrypted GROUP/VIBE/SELF
+     *  message) passes through unchanged. For your OWN encrypted messages, only the local cache
+     *  written at send time can supply the plaintext back — E2E means only the RECIPIENT's key
+     *  can decrypt it, not yours — so this falls back to a placeholder if that local copy is gone
+     *  (e.g. a different device). Any other decrypt failure (corrupt data, key mismatch) also
+     *  fails soft rather than crashing the message list. */
+    private suspend fun decryptedBody(msg: MessageDto): String {
+        if (!msg.encrypted) return msg.body
+        if (msg.senderId == _state.value.myUserId) {
+            return db.chatMessageCacheDao().getById(msg.id)?.body ?: "🔒 Sent from another device"
+        }
+        return E2eCrypto.decrypt(getApplication(), msg.body) ?: "🔒 Unable to decrypt this message"
+    }
+
+    private suspend fun decryptAll(list: List<MessageDto>): List<MessageDto> =
+        list.map { if (it.encrypted) it.copy(body = decryptedBody(it)) else it }
 
     /** Registers on the backend (idempotent) and starts polling. */
     fun bootstrap(phone: String, displayName: String) {
@@ -147,6 +183,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     startPolling()
+                    // Independent of the per-thread WebSocket (connectWs/disconnectWs), which only
+                    // ever runs while a specific thread is open — this one stays connected for the
+                    // whole session so the thread LIST can update the moment a message lands
+                    // anywhere, not just wait for the next poll tick.
+                    com.wi.app.data.remote.UserEventsSocket(user.id) { refreshForCurrentRoute() }
+                        .also { userEventsSocket = it }
+                        .connect()
+                    // Generating a keypair (if this device doesn't have one yet) and publishing
+                    // the public half is a one-time, best-effort setup step for E2E-encrypting
+                    // direct messages — a failure here just means this device falls back to
+                    // sending/receiving plaintext, not a reason to block startup.
+                    val ctx = getApplication<Application>()
+                    E2eCrypto.ensureKeypair(ctx)
+                    E2eCrypto.publicKeyBase64(ctx)?.let { pubKey ->
+                        runCatching { api.updatePublicKey(user.id, UpdatePublicKeyRequest(pubKey)) }
+                    }
                 }
                 .onFailure { t ->
                     _state.update { it.copy(bootstrapping = false, error = ChatApiFactory.messageOf(t)) }
@@ -182,33 +234,55 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var currentThreadJob: Job? = null
 
+    // The last fully-loaded ThreadDetail seen for each thread this session — Compose tears down
+    // and rebuilds the whole chat screen (and its local "have I positioned this yet" state) every
+    // time you navigate away and back, so even re-opening a thread you were just looking at moments
+    // ago used to reset messages to empty and redo the whole "wait for the cache read, then
+    // scroll to bottom" dance from scratch, flashing blank in between. Keeping this here (survives
+    // navigation, unlike Compose's remember state) lets a revisit skip straight to the already-known
+    // content with no gap.
+    private val lastKnownDetail = mutableMapOf<Long, ThreadDetail>()
+    private fun cacheDetail(detail: ThreadDetail?) {
+        if (detail != null) lastKnownDetail[detail.thread.id] = detail
+    }
+
     fun openThread(threadId: Long) {
         currentThreadJob?.cancel()
         // Show the name/title instantly from what's already in memory (the home-screen list
         // that was just tapped from) — no reason to wait on an async DB read just to render the
-        // header when we already have it synchronously, right now.
+        // header when we already have it synchronously, right now. Prefer a full previously-loaded
+        // detail (this session) over the bare thread-list metadata, which carries no messages.
         val known = _state.value.threads.firstOrNull { it.id == threadId }
+        val remembered = lastKnownDetail[threadId]
         _state.update { s ->
             s.copy(
                 route = ChatRoute.Thread(threadId),
-                detail = known?.let { ThreadDetail(it, emptyList(), emptyList()) } ?: s.detail?.takeIf { it.thread.id == threadId },
-                detailLoading = true,
+                detail = remembered ?: known?.let { ThreadDetail(it, emptyList(), emptyList()) } ?: s.detail?.takeIf { it.thread.id == threadId },
+                detailLoading = remembered == null,
             )
         }
         currentThreadJob = viewModelScope.launch {
-            val cachedThread = db.chatThreadCacheDao().getById(threadId)
-            val cachedMsgs = db.chatMessageCacheDao().getForThread(threadId)
-            val cachedMembers = db.chatMemberCacheDao().getForThread(threadId)
-            if (cachedThread != null) {
-                val dto = ThreadDto(id = cachedThread.id, kind = cachedThread.kind, title = cachedThread.title ?: cachedThread.inviteeName, createdBy = cachedThread.createdBy, acceptedMembers = cachedThread.acceptedMembers, otherMemberName = cachedThread.otherMemberName)
-                val msgs = cachedMsgs.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
+            // Three independent reads — run them concurrently instead of one after another,
+            // since each one's overhead was compounding sequentially into the visible delay
+            // before a thread's messages appear.
+            val cachedThread = async { db.chatThreadCacheDao().getById(threadId) }
+            val cachedMsgs = async { db.chatMessageCacheDao().getForThread(threadId) }
+            val cachedMembers = async { db.chatMemberCacheDao().getForThread(threadId) }
+            val thread = cachedThread.await()
+            val msgsRaw = cachedMsgs.await()
+            val membersRaw = cachedMembers.await()
+            if (thread != null) {
+                val dto = ThreadDto(id = thread.id, kind = thread.kind, title = thread.title ?: thread.inviteeName, createdBy = thread.createdBy, acceptedMembers = thread.acceptedMembers, otherMemberName = thread.otherMemberName)
+                val msgs = msgsRaw.map { e: ChatMessageCacheEntity -> MessageDto(id = e.id, threadId = e.threadId, senderId = e.senderId, body = e.body, sentAt = java.time.Instant.ofEpochMilli(e.sentAt).toString(), media = emptyList()) }
                     .sortedBy { it.sentAt }.distinctBy { it.id }
-                val members = cachedMembers.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
+                val members = membersRaw.map { e: ChatMemberCacheEntity -> MemberDto(id = e.userId, userId = e.userId, displayName = e.displayName, phone = e.phone, status = e.status, canAddMembers = e.canAddMembers, joinedAt = e.joinedAt, lastActiveAt = e.lastActiveAt) }
                 // Having a cached thread row at all is enough to render — a brand-new chat with
                 // zero messages/members yet is a real, valid state (not "still loading"), and the
                 // background refresh below silently fills in anything actually missing. Treating
                 // emptiness itself as "loading" was stranding freshly-created chats on a spinner.
-                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = ThreadDetail(dto, members, msgs), detailLoading = false) }
+                val fresh = ThreadDetail(dto, members, msgs)
+                _state.update { it.copy(route = ChatRoute.Thread(threadId), detail = fresh, detailLoading = false) }
+                cacheDetail(fresh)
             }
         }
         // Background fetch from backend (single server) then WS live
@@ -232,13 +306,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         loadOlderJob = viewModelScope.launch {
             val result = retryOnTransientFailure { api.messages(me, threadId, before = oldestId) }
             result.onSuccess { page ->
+                val decryptedPage = decryptAll(page.messages)
                 _state.update { s ->
                     val d = s.detail
                     if (d == null || d.thread.id != threadId) return@update s
-                    val merged = (page.messages + d.messages).distinctBy { it.id }.sortedBy { it.sentAt }
-                    s.copy(detail = d.copy(messages = merged, hasMoreOlder = page.hasMore, loadingOlder = false))
+                    val merged = (decryptedPage + d.messages).distinctBy { it.id }.sortedBy { it.sentAt }
+                    val fresh = d.copy(messages = merged, hasMoreOlder = page.hasMore, loadingOlder = false)
+                    cacheDetail(fresh)
+                    s.copy(detail = fresh)
                 }
-                val msgEntities = page.messages.map { m ->
+                val msgEntities = decryptedPage.map { m ->
                     val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                     ChatMessageCacheEntity(id = m.id, threadId = threadId, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                 }
@@ -314,8 +391,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             // Save to local cache for instant UI + persistence
             runCatching {
+                // inviteeName must fall back to contactName here, same as the in-memory
+                // `optimistic` ThreadDto above (title = title ?: contactName) — starting a chat
+                // by tapping a contact always has title == null (no explicit title was typed), so
+                // writing inviteeName = title alone persisted a blank name to the local cache.
+                // The always-running observeAll() Flow collector then immediately re-derived
+                // _state.threads from that same blank row, clobbering the correct in-memory name
+                // and showing the "Direct chat" fallback for a moment until the onSuccess handler
+                // corrected it moments later.
                 db.chatThreadCacheDao().upsert(
-                    ChatThreadCacheEntity(id = optimisticId, kind = "DIRECT", title = title, createdBy = me, acceptedMembers = 1, inviteeName = title, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
+                    ChatThreadCacheEntity(id = optimisticId, kind = "DIRECT", title = title, createdBy = me, acceptedMembers = 1, inviteeName = title ?: contactName, inviteePhone = inviteePhone, updatedAt = System.currentTimeMillis())
                 )
             }
             _state.update { it.copy(threads = listOf(optimistic) + it.threads) }
@@ -339,7 +424,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (currentRoute is ChatRoute.Thread && currentRoute.threadId == optimisticId) {
                         openThread(real.id)
                     }
-                    if (real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
+                    // A SELF ("notes to self") thread only ever has one member — the creator —
+                    // by design, not because the invitee hasn't accepted yet, so it must never
+                    // trigger the invite sheet.
+                    if (real.kind == "DIRECT" && real.acceptedMembers <= 1) offerInvite(inviteePhone, title ?: contactName ?: "them", real.id)
                 }
                 .onFailure { t ->
                     // The create failed server-side — nothing will ever retry this on its own
@@ -453,6 +541,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Recipient's E2E public key, keyed by userId — a fresh lookup on every single send (the
+    // previous behavior) added a full network round-trip to the highest-frequency action in the
+    // app, for a key that essentially never changes. Refetched if the cached entry is older than
+    // recipientKeyTtlMs, bounding how long a key rotation could stay stale instead of caching it
+    // forever.
+    private val recipientKeyCache = mutableMapOf<Long, Pair<String?, Long>>()
+    private val recipientKeyTtlMs = 5 * 60_000L
+
+    private suspend fun recipientPublicKey(otherUserId: Long, otherPhone: String): String? {
+        val cached = recipientKeyCache[otherUserId]
+        if (cached != null && System.currentTimeMillis() - cached.second < recipientKeyTtlMs) return cached.first
+        val key = runCatching { api.userByPhone(otherPhone) }.getOrNull()?.publicKey
+        recipientKeyCache[otherUserId] = key to System.currentTimeMillis()
+        return key
+    }
+
     fun sendMessage(text: String) {
         val me = _state.value.myUserId ?: return
         val threadId = (_state.value.route as? ChatRoute.Thread)?.threadId ?: return
@@ -467,17 +571,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     s.copy(detail = d.copy(messages = (d.messages + optimisticMsg).sortedBy { it.sentAt }.distinctBy { it.id }), sending = true)
                 } else s.copy(sending = true)
             }
-            runCatching { api.sendMessage(me, threadId, SendMessageRequest(text)) }
+            // Encrypt to the other member's public key for DIRECT threads only (group/self/vibe
+            // threads stay plaintext in this phase). Best-effort: no key yet, or any crypto
+            // failure, just falls back to sending plaintext rather than blocking the send.
+            val detail = _state.value.detail
+            val (bodyToSend, encrypted) = if (detail?.thread?.id == threadId && detail.thread.kind == "DIRECT") {
+                val otherMember = detail.members.firstOrNull { it.userId != me }
+                val recipientKey = otherMember?.let { m -> recipientPublicKey(m.userId, m.phone) }
+                val ciphertext = recipientKey?.let { E2eCrypto.encrypt(text, it) }
+                if (ciphertext != null) ciphertext to true else text to false
+            } else {
+                text to false
+            }
+            runCatching { api.sendMessage(me, threadId, SendMessageRequest(bodyToSend, encrypted)) }
                 .onSuccess { real ->
                     val epoch = try { java.time.Instant.parse(real.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
-                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(id = real.id, threadId = threadId, senderId = me, body = real.body, sentAt = epoch, pending = false))
+                    // Cache/display the plaintext already held locally — `real.body` is ciphertext
+                    // when `encrypted` is true (only the recipient's key can decrypt it, not ours).
+                    db.chatMessageCacheDao().insert(ChatMessageCacheEntity(id = real.id, threadId = threadId, senderId = me, body = text, sentAt = epoch, pending = false))
                     // Remove optimistic and add real, sorted
                     runCatching { db.chatMessageCacheDao().deleteById(optimisticId) }
+                    val displayMsg = real.copy(body = text)
                     _state.update { s ->
                         val d = s.detail
                         if (d != null && d.thread.id == threadId) {
                             val filtered = d.messages.filter { it.id != optimisticId }
-                            s.copy(detail = d.copy(messages = (filtered + real).sortedBy { it.sentAt }.distinctBy { it.id }))
+                            val fresh = d.copy(messages = (filtered + displayMsg).sortedBy { it.sentAt }.distinctBy { it.id })
+                            cacheDetail(fresh)
+                            s.copy(detail = fresh)
                         } else s
                     }
                     refreshForCurrentRoute()
@@ -554,6 +675,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { db.chatThreadCacheDao().deleteById(threadId) }
                     runCatching { db.chatMessageCacheDao().clearForThread(threadId) }
                     runCatching { db.chatMemberCacheDao().clearForThread(threadId) }
+                    lastKnownDetail.remove(threadId)
                     backToChats()
                 }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
@@ -568,6 +690,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { db.chatThreadCacheDao().deleteById(threadId) }
                     runCatching { db.chatMessageCacheDao().clearForThread(threadId) }
                     runCatching { db.chatMemberCacheDao().clearForThread(threadId) }
+                    lastKnownDetail.remove(threadId)
                     backToChats()
                 }
                 .onFailure { t -> _state.update { it.copy(error = ChatApiFactory.messageOf(t)) } }
@@ -692,17 +815,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val threads = runCatching { api.myThreads(me) }.getOrNull()
             // Persist to local cache for next cold start / lag-free
             threads?.let { list ->
+                // inviteeName/inviteePhone are local-only (never sent to the backend, since the
+                // shared ChatThread.title is visible to both members of a direct chat — writing
+                // your private contact-book name for someone into it would leak that name to
+                // them). upsertAll below does a full-row REPLACE, so without carrying these over
+                // from the existing cached row, every periodic refresh would silently wipe them
+                // back to null within a couple seconds of a chat being created.
+                val existingById = runCatching { db.chatThreadCacheDao().getAll() }.getOrDefault(emptyList()).associateBy { it.id }
                 val entities = list.map { t ->
                     // Real last-activity time, not "now" — keeps the list order stable across
                     // refreshes. Threads with no messages yet sort deterministically by id
                     // instead of jittering with a fresh timestamp every poll.
                     val activityMs = t.lastMessageAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
                         ?: (Long.MIN_VALUE + t.id)
+                    val existing = existingById[t.id]
+                    // The list preview snippet needs the same decrypt-or-placeholder treatment as
+                    // an open thread's messages — this response's lastMessageBody is ciphertext
+                    // whenever lastMessageEncrypted is set. (Own outgoing messages fall back to
+                    // the placeholder here rather than the local cache, unlike decryptedBody() for
+                    // an open thread — cheap enough to accept for a list snippet.)
+                    val lastMessageBody = if (t.lastMessageEncrypted && t.lastMessageBody != null) {
+                        E2eCrypto.decrypt(getApplication(), t.lastMessageBody) ?: "🔒 Encrypted message"
+                    } else t.lastMessageBody
                     ChatThreadCacheEntity(
                         id = t.id, kind = t.kind, title = t.title, createdBy = t.createdBy, acceptedMembers = t.acceptedMembers,
                         otherMemberName = t.otherMemberName, memberNames = t.memberNames.joinToString(","), messageCount = t.messageCount,
-                        lastMessageBody = t.lastMessageBody, lastMessageSenderName = t.lastMessageSenderName,
+                        lastMessageBody = lastMessageBody, lastMessageSenderName = t.lastMessageSenderName,
                         updatedAt = activityMs,
+                        inviteeName = existing?.inviteeName, inviteePhone = existing?.inviteePhone,
                     )
                 }
                 runCatching { db.chatThreadCacheDao().upsertAll(entities) }
@@ -743,6 +883,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         runCatching { db.chatThreadCacheDao().deleteById(staleId) }
                         runCatching { db.chatMessageCacheDao().clearForThread(staleId) }
                         runCatching { db.chatMemberCacheDao().clearForThread(staleId) }
+                        lastKnownDetail.remove(staleId)
                     }
                     _state.update {
                         it.copy(
@@ -757,7 +898,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 is DetailResult.Error -> _state.update { it.copy(error = detail.message, detailLoading = false) }
                 is DetailResult.Silent -> _state.update { it.copy(detailLoading = false) }
                 is DetailResult.Ok -> {
-                    val d = detail.value
+                    val d = detail.value.let { it.copy(messages = decryptAll(it.messages)) }
                     // fetchDetail() only ever asks for the latest page — if the user has scrolled
                     // up and loaded older history into the open thread, a plain replace here would
                     // silently discard it on the next 2s poll tick. Merge instead of overwrite.
@@ -776,7 +917,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     val hasMoreOlder = if (merged.size > d.messages.size) {
                         _state.value.detail?.hasMoreOlder ?: d.hasMoreOlder
                     } else d.hasMoreOlder
-                    _state.update { it.copy(detail = d.copy(messages = merged, hasMoreOlder = hasMoreOlder), detailLoading = false) }
+                    val fresh = d.copy(messages = merged, hasMoreOlder = hasMoreOlder)
+                    _state.update { it.copy(detail = fresh, detailLoading = false) }
+                    cacheDetail(fresh)
                 }
             }
         }
@@ -821,7 +964,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         // Already warmed — pull only what's new since the last message we cached.
                         api.messages(me, t.id, after = afterId).messages
                     }
-                    val msgEntities = messages.map { m ->
+                    val decryptedMessages = decryptAll(messages)
+                    val msgEntities = decryptedMessages.map { m ->
                         val epoch = try { java.time.Instant.parse(m.sentAt).toEpochMilli() } catch (_: Exception) { System.currentTimeMillis() }
                         ChatMessageCacheEntity(id = m.id, threadId = t.id, senderId = m.senderId, body = m.body, sentAt = epoch, pending = false)
                     }
@@ -866,15 +1010,34 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun fetchDetail(threadId: Long): DetailResult {
         val result = retryOnTransientFailure {
-            val me = _state.value.myUserId
-            val thread = api.myThreads(me).firstOrNull { it.id == threadId }
-                ?: ThreadDto(id = threadId, kind = "", title = null, createdBy = -1, acceptedMembers = 0)
-            val members = api.members(me, threadId)
-            val page = api.messages(me, threadId)
-            ThreadDetail(
-                thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" },
-                page.messages, hasMoreOlder = page.hasMore,
-            )
+            coroutineScope {
+                val me = _state.value.myUserId
+                // Three independent reads (two network, one local) — run them concurrently
+                // instead of one after another. This path only ever runs a real network
+                // round-trip when a thread's messages aren't cached locally yet (a freshly
+                // created or newly-deduped direct chat, never one already warmed by
+                // prefetchThreadDetails) — sequential round-trips here was exactly the "why does
+                // starting a chat with an existing number feel slower" latency. api.thread() (a
+                // single thread by id) also replaces fetching the requester's ENTIRE thread list
+                // just to find one entry, which was wasted server work and payload on every call.
+                val threadDeferred = async { api.thread(me, threadId) }
+                val membersDeferred = async { api.members(me, threadId) }
+                val pageDeferred = async { api.messages(me, threadId) }
+                val cachedTitleDeferred = async { db.chatThreadCacheDao().getById(threadId)?.let { it.title ?: it.inviteeName } }
+                val rawThread = threadDeferred.await()
+                // api.thread() returns the server's raw title, which is always null for a 1:1
+                // chat (the client never sends one) — without re-applying the same local-contact-name
+                // merge every other path in this file does, this periodic refresh (every ~2s) was
+                // clobbering an already-correctly-displayed saved contact name with the fallback
+                // (the other person's own live Wi display name) on the very next poll tick.
+                val thread = rawThread.copy(title = rawThread.title ?: cachedTitleDeferred.await())
+                val members = membersDeferred.await()
+                val page = pageDeferred.await()
+                ThreadDetail(
+                    thread, members.filter { it.status != "REMOVED" && it.status != "LEFT" },
+                    page.messages, hasMoreOlder = page.hasMore,
+                )
+            }
         }
         return result.fold(
             onSuccess = { DetailResult.Ok(it) },
@@ -896,6 +1059,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         pollJob?.cancel()
         refreshJob?.cancel()
         disconnectWs()
+        userEventsSocket?.disconnect()
         super.onCleared()
     }
 }

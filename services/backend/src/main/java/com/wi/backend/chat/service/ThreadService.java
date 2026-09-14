@@ -63,6 +63,23 @@ public class ThreadService {
         // registered user's phone is stored in, or an existing Wi user looks like a stranger.
         String inviteePhone = com.wi.backend.user.PhoneUtils.normalize(request.inviteePhone());
 
+        // Messaging your own number is a "notes to self" thread, not a DIRECT chat between two
+        // people — DIRECT's dedup/display logic (findExistingDirectThread, otherMemberName) all
+        // assume exactly one OTHER person, which breaks down when that other person is also you
+        // (findExistingDirectThread(id, id) would match ANY thread you're a member of). Route it
+        // to its own single-member Kind before any of that DIRECT-specific logic runs.
+        if (inviteePhone.equals(creator.getPhone())) {
+            java.util.Optional<ChatThread> existingSelf = threadDao.getThreadsForUser(creatorId).stream()
+                    .filter(t -> t.getKind() == ChatThread.Kind.SELF)
+                    .findFirst();
+            if (existingSelf.isPresent()) {
+                return toResponse(existingSelf.get(), creatorId);
+            }
+            ChatThread selfThread = threadDao.create(ChatThread.Kind.SELF, null, creator);
+            threadDao.addMember(selfThread, creator, ThreadMember.Status.ACCEPTED, true);
+            return toResponse(selfThread, creatorId);
+        }
+
         // Reuse the existing direct thread with this person rather than forking a new,
         // history-less one every time "message them" is tapped again.
         if (userDao.existsByPhone(inviteePhone)) {
@@ -139,6 +156,22 @@ public class ThreadService {
         return threadDao.getThreadsForUser(userId).stream().map(t -> toResponse(t, userId)).toList();
     }
 
+    /** A single thread by id — for a client that already knows which thread it wants (e.g.
+     *  re-fetching an open conversation's detail), fetching the requester's entire thread list
+     *  just to find one entry is wasted server work and payload for every such call. Same
+     *  membership check as {@link #members}: only someone with a real relationship to the thread
+     *  can look it up, not an arbitrary authenticated user guessing ids. */
+    @Transactional(readOnly = true)
+    public com.wi.backend.chat.dto.ChatDtos.ThreadResponse getThread(Long threadId, Long requesterId) {
+        boolean allowed = threadDao.getMembership(threadId, requesterId)
+                .map(m -> m.getStatus() == ThreadMember.Status.ACCEPTED || m.getStatus() == ThreadMember.Status.PENDING_APPROVAL)
+                .orElse(false);
+        if (!allowed) {
+            throw new IllegalArgumentException("Not a member of thread " + threadId);
+        }
+        return toResponse(threadDao.getById(threadId), requesterId);
+    }
+
     /** Only someone with SOME relationship to the thread (accepted, or deciding a pending
      *  approval) can see its roster — not an arbitrary authenticated user guessing thread ids. */
     @Transactional(readOnly = true)
@@ -203,9 +236,11 @@ public class ThreadService {
         String lastMessageBody = lastMessage.map(Message::getBody).orElse(null);
         String lastMessageSenderName = lastMessage.map(m -> m.getSender().getDisplayName()).orElse(null);
         Instant lastMessageAt = lastMessage.map(Message::getSentAt).orElse(null);
+        boolean lastMessageEncrypted = lastMessage.map(Message::isEncrypted).orElse(false);
         long messageCount = messageDao.countForThread(thread.getId());
         return new ThreadResponse(thread.getId(), thread.getKind().name(), thread.getTitle(),
                 thread.getCreatedBy().getId(), threadDao.countAccepted(thread.getId()),
-                otherMemberName, memberNames, messageCount, lastMessageBody, lastMessageSenderName, lastMessageAt);
+                otherMemberName, memberNames, messageCount, lastMessageBody, lastMessageSenderName, lastMessageAt,
+                lastMessageEncrypted);
     }
 }

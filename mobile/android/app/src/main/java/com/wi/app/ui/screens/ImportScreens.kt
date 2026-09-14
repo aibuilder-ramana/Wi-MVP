@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
@@ -54,6 +55,7 @@ import com.wi.app.ui.theme.WiGreenChip
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkMuted
 import com.wi.app.ui.theme.WiPrimaryButtonBg
+import com.wi.app.ui.theme.WiRedAccent
 import com.wi.app.ui.theme.WiScreenBg
 
 /** The "Personalize Wi" import bottom sheet — sources → (simulated) permission → progress → done. */
@@ -87,6 +89,7 @@ fun ImportSheet(
     onByokDraftChange: (String) -> Unit = {},
     onVerifyByok: () -> Unit = {},
     onRemoveByok: () -> Unit = {},
+    impError: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -113,7 +116,7 @@ fun ImportSheet(
                 onByokDraftChange, onVerifyByok, onRemoveByok,
             )
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
-            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
+            ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone, impError)
         }
     }
 }
@@ -156,7 +159,7 @@ private fun SourcesStep(
         SourceRow("Messages", "Sort noise from what matters", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcMessages, onToggleMessages)
         SourceRow("Contacts", "Know who's who in your circle", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcContacts, onToggleContacts)
         SourceRow("Gmail", "Understand your emails", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcGmail, onToggleGmail)
-        SourceRow("Calendar", "Know your schedule", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
+        SourceRow("Calendar", "Know your schedule", Icons.Filled.CalendarMonth, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
     }
     Spacer(Modifier.height(24.dp))
     ByokSettings(
@@ -361,7 +364,14 @@ private fun ImportingStep(progress: Int, impPhase: String) {
 }
 
 @Composable
-private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, grantedGmail: Boolean = false, grantedCalendar: Boolean = false, onDone: () -> Unit) {
+private fun DoneStep(
+    grantedMessages: Boolean,
+    grantedContacts: Boolean,
+    grantedGmail: Boolean = false,
+    grantedCalendar: Boolean = false,
+    onDone: () -> Unit,
+    impError: String? = null,
+) {
     val summary = listOfNotNull(
         "Messages".takeIf { grantedMessages },
         "Contacts".takeIf { grantedContacts },
@@ -385,6 +395,10 @@ private fun DoneStep(grantedMessages: Boolean, grantedContacts: Boolean, granted
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
         )
+        if (impError != null) {
+            Spacer(Modifier.height(14.dp))
+            Text(impError, color = WiRedAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        }
         Spacer(Modifier.height(24.dp))
         PrimaryButton(text = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth())
     }

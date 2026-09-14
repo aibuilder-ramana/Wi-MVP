@@ -42,9 +42,16 @@ public class MessageService {
         ChatThread thread = threadDao.getById(threadId);
         User sender = userDao.getById(senderId);
         requireAcceptedMember(threadId, sender.getId());
-        Message message = messageDao.save(thread, sender, request.body());
+        Message message = messageDao.save(thread, sender, request.body(), request.encrypted());
         MessageResponse response = toResponse(message);
         events.messageCreated(response);
+        // Also push to every accepted member's personal topic, so their thread list updates
+        // immediately even if they're not currently inside this thread (and so have no
+        // subscription on messageTopic above) — otherwise a new message elsewhere only shows up
+        // in the list on the next ~2s poll tick.
+        threadDao.getMembers(threadId).stream()
+                .filter(m -> m.getStatus() == ThreadMember.Status.ACCEPTED)
+                .forEach(m -> events.threadListUpdated(m.getUser().getId(), response));
         return response;
     }
 
@@ -96,7 +103,7 @@ public class MessageService {
                 .map(this::toMediaResponse)
                 .toList();
         return new MessageResponse(message.getId(), message.getThread().getId(),
-                message.getSender().getId(), message.getBody(), message.getSentAt(), media);
+                message.getSender().getId(), message.getBody(), message.isEncrypted(), message.getSentAt(), media);
     }
 
     private MediaResponse toMediaResponse(Media media) {

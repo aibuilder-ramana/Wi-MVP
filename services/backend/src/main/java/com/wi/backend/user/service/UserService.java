@@ -47,10 +47,18 @@ public class UserService {
         return toMediaResponse(media);
     }
 
+    @Transactional
+    public UserResponse updatePublicKey(Long userId, String publicKey) {
+        User user = userDao.getById(userId);
+        user.setPublicKey(publicKey);
+        return toResponse(user);
+    }
+
     private UserResponse toResponse(User user) {
         return new UserResponse(user.getId(), user.getPhone(), user.getDisplayName(),
                 user.getCreatedAt(), user.getLastActiveAt(),
-                mediaDao.listForUser(user.getId()).stream().map(this::toMediaResponse).toList());
+                mediaDao.listForUser(user.getId()).stream().map(this::toMediaResponse).toList(),
+                user.getPublicKey());
     }
 
     private MediaResponse toMediaResponse(Media media) {

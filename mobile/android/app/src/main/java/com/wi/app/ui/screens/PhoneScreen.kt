@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.wi.app.R
 import com.wi.app.ui.components.PrimaryButton
-import com.wi.app.ui.theme.WiGreenAccent
 import com.wi.app.ui.theme.WiGreenDot
 import com.wi.app.ui.theme.WiInk
 import com.wi.app.ui.theme.WiInkFaint
@@ -75,17 +74,28 @@ fun PhoneScreen(
 ) {
     val digits = phone.count { it.isDigit() }
     var showCountryPicker by remember { mutableStateOf(false) }
+    var showSimPicker by remember { mutableStateOf(false) }
     val selectedFlag = COUNTRY_DIAL_CODES.firstOrNull { it.dialCode == countryCode }?.flag ?: "🌐"
     val context = LocalContext.current
-    val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED ||
+    // Both matter for different reasons: READ_PHONE_NUMBERS for SubscriptionInfo.getNumber()'s
+    // actual digits, READ_PHONE_STATE for getActiveSubscriptionInfoList() to enumerate every SIM
+    // in the first place — having only one granted (e.g. from an older install of this app that
+    // requested just one of them) silently limited the list to a single line, since the missing
+    // permission was never re-requested. Both are required before treating this as "already set".
+    val hasPhonePerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) onPermissionResult()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        onPermissionResult()
     }
+    // Ask as soon as the screen opens — the OS's "Allow Wi to make and manage phone calls?"
+    // wording is fixed by the platform for this permission group and can't be reworded here.
     LaunchedEffect(Unit) {
-        if (!hasPhonePerm) {
-            launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
-        }
+        if (hasPhonePerm) onPermissionResult() else launcher.launch(arrayOf(Manifest.permission.READ_PHONE_NUMBERS, Manifest.permission.READ_PHONE_STATE))
+    }
+    // Show every number the system found (one or several) and let the user tap the one they
+    // want — never silently pre-fill, even when there's only a single candidate.
+    LaunchedEffect(simNumbers) {
+        if (simNumbers.isNotEmpty()) showSimPicker = true
     }
     Column(
         modifier = Modifier
@@ -131,9 +141,6 @@ fun PhoneScreen(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text("Carrier SMS rates may apply.", color = WiInkFaint, fontSize = 14.sp)
-
         Spacer(Modifier.weight(1f))
         PrimaryButton(text = "Next", onClick = onNext, modifier = Modifier.fillMaxWidth(), enabled = digits >= 8)
     }
@@ -143,6 +150,37 @@ fun PhoneScreen(
             onPick = { onCountryCodeChange(it); showCountryPicker = false },
             onClose = { showCountryPicker = false },
         )
+    }
+
+    if (showSimPicker) {
+        SimPickerSheet(
+            numbers = simNumbers,
+            onPick = { onSimSelect(it); showSimPicker = false },
+            onClose = { showSimPicker = false },
+        )
+    }
+}
+
+/** Dual-SIM devices report more than one line — rather than silently guessing which one the
+ *  user meant, let them pick. The sheet's own drag handle already lets the user swipe it back
+ *  down without picking anything, so no extra close affordance is needed here. */
+@Composable
+private fun SimPickerSheet(numbers: List<String>, onPick: (String) -> Unit, onClose: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)) {
+            numbers.forEach { number ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(number) }
+                        .padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(number, color = WiInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }
 

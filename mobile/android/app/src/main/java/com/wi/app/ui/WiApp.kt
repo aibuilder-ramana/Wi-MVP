@@ -37,6 +37,7 @@ import com.wi.app.ui.chat.NewChatSheet
 import com.wi.app.ui.chat.ThreadInfoScreen
 import com.wi.app.ui.chat.VibeFlowScreen
 import com.wi.app.ui.screens.BriefGallery
+import com.wi.app.ui.screens.ContactsIntroScreen
 import com.wi.app.ui.screens.HomeScreen
 import com.wi.app.ui.screens.ImportSheet
 import com.wi.app.ui.screens.MeetScreen
@@ -59,10 +60,13 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     val chatState by chatViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.onGoogleAuthGranted()
-        } else {
-            viewModel.denyPerm()
+        // resultCode alone can't distinguish "user tapped Cancel" from a real failure (e.g. an
+        // unregistered OAuth client failing near-instantly with DEVELOPER_ERROR, no account
+        // picker ever shown) — parse the actual outcome so a real problem surfaces visibly
+        // instead of just being treated as a plain decline.
+        when (val outcome = com.wi.app.auth.GoogleAuthManager.resultToOutcome(result.data)) {
+            is com.wi.app.auth.GoogleAuthManager.SignInOutcome.Success -> viewModel.onGoogleAuthGranted()
+            is com.wi.app.auth.GoogleAuthManager.SignInOutcome.Failure -> viewModel.denyPermWithReason(outcome.reason)
         }
     }
     // System speech-to-text (handled by a separate app/activity — no RECORD_AUDIO permission
@@ -81,6 +85,12 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
     // to ask again from scratch.
     val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.allowPerm() else viewModel.denyPerm()
+    }
+    // A separate launcher from the one above: the onboarding Contacts screen only ever asks
+    // about contacts and always proceeds to Home next, unlike the Personalize Wi wizard's
+    // multi-stage allowPerm/denyPerm (which advances to Gmail/Calendar afterward).
+    val onboardContactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.onboardContactsResult(granted)
     }
     val onMicClick: () -> Unit = {
         val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -110,6 +120,7 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
             state.screen == Screen.HOME -> {
                 // Don't quit automatically — stay on Home (user can press home button to leave app)
             }
+            state.screen == Screen.CONTACTS -> viewModel.backToPhone()
             state.screen == Screen.PRIVACY -> viewModel.backToPhone()
             state.screen == Screen.MEET -> viewModel.backToPhone()
             state.screen == Screen.OTP -> viewModel.backToPhone()
@@ -145,7 +156,11 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                 onResend = viewModel::resend,
             )
             Screen.MEET -> MeetScreen(name = state.name, onNameChange = viewModel::setName, onNext = viewModel::goToPrivacy)
-            Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToHome)
+            Screen.PRIVACY -> PrivacyScreen(name = state.name.trim().ifEmpty { "there" }, onNext = viewModel::goToContacts)
+            Screen.CONTACTS -> ContactsIntroScreen(
+                onImport = { onboardContactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS) },
+                onSkip = viewModel::goToHome,
+            )
             Screen.HOME -> {
                 when (val route = chatState.route) {
                     is ChatRoute.Thread -> ChatScreen(
@@ -255,10 +270,19 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                             srcCalendar = state.srcCalendar,
                             progress = state.progress,
                             impPhase = state.impPhase,
-                            grantedMessages = state.grantedMessages,
-                            grantedContacts = state.grantedContacts,
-                            grantedGmail = state.grantedGmail,
-                            grantedCalendar = state.grantedCalendar,
+                            // Only report a source as part of "You're all set" if this session's
+                            // own actions actually touched it — otherwise a source that was
+                            // already granted from before (and so is silently active again via
+                            // openImport()'s real-permission resync) shows up as "just imported"
+                            // even when the user only meant to toggle something else this time.
+                            // Gmail/Calendar are further gated on the sync itself having actually
+                            // succeeded — consent (grantedX) can be true while the data pull still
+                            // fails (bad token, network), which used to still claim "imported".
+                            grantedMessages = state.grantedMessages && state.touchedMessages,
+                            grantedContacts = state.grantedContacts && state.touchedContacts,
+                            grantedGmail = state.grantedGmail && state.touchedGmail && !state.impFailedGmail,
+                            grantedCalendar = state.grantedCalendar && state.touchedCalendar && !state.impFailedCalendar,
+                            impError = state.impError,
                             // Toggling a source on immediately kicks off its permission + extraction —
                             // no separate "Import" button to press (startImport() is a no-op once
                             // nothing is selected, and idempotent for already-granted sources).

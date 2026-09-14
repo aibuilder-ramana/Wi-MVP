@@ -69,7 +69,7 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 // in-memory toggle state doesn't — without this check, Contacts would show as
                 // "off" in Personalize Wi every time the app is reopened, even though access was
                 // already granted and would work instantly if you just flipped it back on.
-                val hasContacts = ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                val hasContacts = hasRealContactsPermission()
                 _state.update {
                     it.copy(
                         screen = Screen.HOME,
@@ -142,12 +142,9 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {}
         }
         val distinct = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        // Never silently auto-fill, even with just one candidate — always show the picker and
+        // only fill the field once the user actually taps one.
         _state.update { it.copy(simNumbers = distinct) }
-        // Auto-fill phone if empty and we have a SIM number
-        if (_state.value.phone.isBlank() && distinct.isNotEmpty()) {
-            val digits = distinct.first().filter { it.isDigit() }.takeLast(10)
-            if (digits.length >= 10) _state.update { it.copy(phone = digits.takeLast(10)) }
-        }
     }
 
     /** SIM country ISO (works even without SIM number access) first, network country as a
@@ -277,6 +274,20 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun goToContacts() = _state.update { it.copy(screen = Screen.CONTACTS) }
+
+    /** Result of the real READ_CONTACTS request from the onboarding Contacts screen — a
+     *  single-source, one-shot version of the "Personalize Wi" multi-stage import wizard
+     *  (allowPerm/denyPerm below), since this screen only ever asks about contacts and always
+     *  proceeds straight to Home afterward either way. Setting srcContacts/grantedContacts here
+     *  is what keeps the Personalize Wi toggle panel showing Contacts as already on, and is also
+     *  why the New Chat contact picker won't ask for this permission again — it checks the real
+     *  OS grant fresh each time, not a copy of this flag. */
+    fun onboardContactsResult(granted: Boolean) {
+        _state.update { it.copy(srcContacts = granted, grantedContacts = granted) }
+        goToHome()
+    }
+
     fun goToHome() {
         val firstName = _state.value.name.trim()
         val s = _state.value
@@ -300,8 +311,9 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
-        // No more forced first-run import prompt — personalizing is opt-in from the profile
-        // avatar's toggle panel now, not something the user is walked through on first launch.
+        // The onboarding Contacts screen (Screen.CONTACTS) already asked about contacts
+        // specifically before this ever runs; Gmail/Calendar/Messages stay opt-in from the
+        // profile avatar's Personalize Wi toggle panel, not asked during onboarding.
         _state.update { it.copy(screen = Screen.HOME) }
         viewModelScope.launch {
             val ctx = getApplication<Application>()
@@ -510,18 +522,37 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Import sheet ----
 
-    fun openImport() = _state.update {
-        it.copy(
-            importOpen = true,
-            impStep = ImportStep.SOURCES,
-            importStage = 0,
-            progress = 0,
-            osPrompt = false,
-            grantedMessages = false,
-            grantedContacts = false,
-            grantedGmail = false,
-            grantedCalendar = false,
-        )
+    private fun hasRealContactsPermission() =
+        ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+    fun openImport() {
+        // Contacts may have been granted from somewhere else entirely (e.g. the New Chat
+        // contact picker, or the onboarding Contacts screen) since this panel was last open —
+        // re-check the real OS grant here instead of blindly resetting to false, otherwise the
+        // toggle shows Contacts as off even though it's actually already granted and working.
+        val hasContacts = hasRealContactsPermission()
+        _state.update {
+            it.copy(
+                importOpen = true,
+                impStep = ImportStep.SOURCES,
+                importStage = 0,
+                progress = 0,
+                osPrompt = false,
+                srcContacts = hasContacts,
+                grantedMessages = false,
+                grantedContacts = hasContacts,
+                grantedGmail = false,
+                grantedCalendar = false,
+                touchedMessages = false,
+                touchedContacts = false,
+                touchedGmail = false,
+                touchedCalendar = false,
+                impFailedGmail = false,
+                impFailedCalendar = false,
+                impError = null,
+                signInFailureReason = null,
+            )
+        }
     }
 
     fun closeImport() = _state.update { it.copy(importOpen = false, byokStatus = null) }
@@ -602,10 +633,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages) }
-    fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts) }
-    fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail) }
-    fun toggleCalendarSource() = _state.update { it.copy(srcCalendar = !it.srcCalendar) }
+    fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages, touchedMessages = true) }
+    fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts, touchedContacts = true) }
+    fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail, touchedGmail = true) }
+    fun toggleCalendarSource() = _state.update { it.copy(srcCalendar = !it.srcCalendar, touchedCalendar = true) }
 
     fun startImport() {
         val s = _state.value
@@ -673,6 +704,17 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         advanceImportStage()
     }
 
+    /** Same as [denyPerm], but for when the real Google sign-in activity result came back with
+     *  an actual failure reason (not just resultCode != OK) — e.g. DEVELOPER_ERROR, meaning this
+     *  app's package name + signing certificate isn't registered as an OAuth Android client for
+     *  the Google Cloud project backing these scopes. Recorded separately from impError since
+     *  runImport() (which may still run right after, e.g. for an already-granted Contacts) resets
+     *  that field at its start. */
+    fun denyPermWithReason(reason: String) {
+        _state.update { it.copy(srcGmail = false, srcCalendar = false, signInFailureReason = reason) }
+        advanceImportStage()
+    }
+
     // Called from UI after Google OAuth returns with gmail/calendar scopes granted.
     // osPrompt is already false by this point (dismissed before launching sign-in), so this no
     // longer gates on it — it always advances past the gmail/calendar stage.
@@ -685,11 +727,15 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun runImport() {
         importJob?.cancel()
+        // Match the actual execution order below (Gmail, Calendar, Contacts, Messages) — this
+        // used to check Messages/Contacts before Gmail/Calendar, so toggling Gmail while Contacts
+        // was already active (e.g. granted earlier) showed "Reading contacts…" first even though
+        // Gmail was what was actually about to run, and Contacts wasn't touched this session.
         val initialPhase = when {
-            _state.value.srcMessages -> "Reading messages"
-            _state.value.srcContacts -> "Reading contacts"
             _state.value.srcGmail -> "Reading Gmail"
             _state.value.srcCalendar -> "Reading Calendar"
+            _state.value.srcContacts -> "Reading contacts"
+            _state.value.srcMessages -> "Reading messages"
             else -> "Importing"
         }
         _state.update {
@@ -697,18 +743,20 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 impStep = ImportStep.IMPORTING,
                 progress = 0,
                 impPhase = initialPhase,
+                impError = null,
             )
         }
         importJob = viewModelScope.launch {
             // Extract all 4: SMS, Contacts, Gmail, Calendar — store as of now, further processing later
             val s0 = _state.value
+            val failed = mutableListOf<String>()
             if (s0.srcGmail && s0.grantedGmail) {
-                runCatching { syncGmail() }
+                if (runCatching { syncGmail() }.getOrDefault(false) != true) failed += "Gmail"
                 _state.update { it.copy(progress = 20, impPhase = "Reading Gmail") }
                 delay(300)
             }
             if (s0.srcCalendar && s0.grantedCalendar) {
-                runCatching { syncCalendar() }
+                if (runCatching { syncCalendar() }.getOrDefault(false) != true) failed += "Calendar"
                 _state.update { it.copy(progress = 35, impPhase = "Reading Calendar") }
                 delay(300)
             }
@@ -722,6 +770,16 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(progress = 70, impPhase = "Reading messages") }
                 delay(300)
             }
+            // Only sources this session actually touched are worth mentioning in a failure —
+            // a stale/expired Gmail token failing silently in the background shouldn't surface
+            // as an error on a completion screen the user didn't ask this session to show.
+            val relevantFailures = failed.filter {
+                (it == "Gmail" && s0.touchedGmail) || (it == "Calendar" && s0.touchedCalendar)
+            }
+            val impError = s0.signInFailureReason?.let { "Google sign-in failed: $it" }
+                ?: if (relevantFailures.isNotEmpty()) {
+                    "Couldn't reach ${relevantFailures.joinToString(" or ")} — check your connection and Google account, then try again."
+                } else null
             // Simulated remaining progress for your read system
             while (true) {
                 delay(90)
@@ -731,7 +789,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                 if (next > 55 && s.srcContacts) phase = "Reading contacts"
                 if (next > 75 && s.srcMessages) phase = "Reading messages"
                 if (next >= 100) {
-                    _state.update { it.copy(progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true) }
+                    _state.update {
+                        it.copy(
+                            progress = 100, impStep = ImportStep.DONE, impPhase = phase, imported = true,
+                            impError = impError,
+                            impFailedGmail = failed.contains("Gmail"),
+                            impFailedCalendar = failed.contains("Calendar"),
+                        )
+                    }
                     val name = _state.value.name.trim()
                     if (name.isNotEmpty()) {
                         db.userProfileDao().get()?.let { db.userProfileDao().update(it.copy(hasImported = true)) }
@@ -763,12 +828,10 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
                     if (n.isNotBlank() && p.isNotBlank()) list.add(com.wi.app.data.local.Contact(n, p))
                 }
             }
-            // Store in imported_contact for your read system
-            list.take(100).forEach { contact ->
-                db.chatMessageDao() // placeholder — real: imported_contact table via direct SQL
-            }
-            // For now, just log count — table imported_contact will be filled via direct db exec
-            android.util.Log.d("Import", "Contacts extracted: ${list.size}")
+            val entities = list
+                .distinctBy { it.phone }
+                .map { com.wi.app.data.ImportedContactEntity(phone = it.phone, name = it.name) }
+            db.importedContactDao().upsertAll(entities)
         } catch (e: Exception) { android.util.Log.e("Import", "Contacts extract failed", e) }
     }
 

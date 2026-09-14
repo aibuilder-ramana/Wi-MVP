@@ -23,6 +23,9 @@ data class UserDto(
     val createdAt: String,
     val lastActiveAt: String? = null,
     val media: List<MediaDto> = emptyList(),
+    /** Base64 Tink public keyset for E2E-encrypting direct messages to this user — null if
+     *  they haven't generated/uploaded one yet (older app version). */
+    val publicKey: String? = null,
 )
 
 data class MediaDto(val id: Long, val kind: String, val url: String, val contentType: String, val sizeBytes: Long, val createdAt: String)
@@ -39,6 +42,7 @@ data class ThreadDto(
     val lastMessageBody: String? = null,
     val lastMessageSenderName: String? = null,
     val lastMessageAt: String? = null,
+    val lastMessageEncrypted: Boolean = false,
 )
 
 data class MemberDto(
@@ -57,6 +61,7 @@ data class MessageDto(
     val threadId: Long,
     val senderId: Long,
     val body: String,
+    val encrypted: Boolean = false,
     val sentAt: String,
     val media: List<MediaDto> = emptyList(),
 )
@@ -112,7 +117,8 @@ data class InviteRequest(val inviteePhone: String)
 data class ApproveRequest(val approve: Boolean)
 data class UpdateTitleRequest(val title: String)
 data class AddMemberRequest(val newUserId: Long)
-data class SendMessageRequest(val body: String)
+data class SendMessageRequest(val body: String, val encrypted: Boolean = false)
+data class UpdatePublicKeyRequest(val publicKey: String)
 data class SendOtpRequest(val phone: String)
 data class SendOtpResponse(val sent: Boolean, val message: String)
 data class VerifyOtpRequest(val phone: String, val code: String, val displayName: String? = null)
@@ -130,6 +136,9 @@ interface ChatApi {
     @PUT("api/auth/users/{userId}/name")
     suspend fun updateName(@Path("userId") userId: Long, @Body request: UpdateNameRequest): UserDto
 
+    @PUT("api/users/{userId}/public-key")
+    suspend fun updatePublicKey(@Path("userId") userId: Long, @Body request: UpdatePublicKeyRequest): UserDto
+
     @POST("api/users")
     suspend fun register(@Body request: RegisterRequest): UserDto
 
@@ -143,6 +152,12 @@ interface ChatApi {
 
     @GET("api/threads")
     suspend fun myThreads(@Header("X-User-Id") userId: Long?): List<ThreadDto>
+
+    /** A single thread by id — avoids fetching the whole thread list just to read one entry,
+     *  used wherever the caller already knows which thread it wants (e.g. re-fetching an open
+     *  conversation's detail). */
+    @GET("api/threads/{threadId}")
+    suspend fun thread(@Header("X-User-Id") userId: Long?, @Path("threadId") threadId: Long): ThreadDto
 
     @POST("api/threads/direct")
     suspend fun startDirect(@Header("X-User-Id") userId: Long?, @Body request: DirectRequest): ThreadDto
@@ -210,9 +225,34 @@ interface ChatApi {
     suspend fun vibeInvite(@Header("X-User-Id") userId: Long?, @Path("vibeId") vibeId: Long, @Body request: InviteRequest): Unit
 }
 
+/**
+ * DNS resolution failing (java.net.UnknownHostException) always happens before a single byte of
+ * the request is sent — unlike a timeout or dropped connection mid-request, there's no risk of a
+ * duplicate side effect (double-sent message, double-created thread) from retrying, regardless of
+ * HTTP method. This is the actual common case behind "No internet" showing up even on a real,
+ * working WiFi connection: a brief DNS blip (waking from doze, roaming between APs, router
+ * hiccup) that resolves itself within a second — every call site used to need its own explicit
+ * retry wrapper to tolerate this (most didn't have one); handling it once here covers all of them.
+ */
+private class DnsRetryInterceptor : okhttp3.Interceptor {
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val request = chain.request()
+        return try {
+            chain.proceed(request)
+        } catch (e: java.net.UnknownHostException) {
+            Thread.sleep(1000)
+            chain.proceed(request)
+        }
+    }
+}
+
 object ChatApiFactory {
 
-    fun create(): ChatApi {
+    // ChatViewModel and WiViewModel each used to call create() independently, so every instance
+    // got its own OkHttpClient/connection pool — neither could reuse the other's warm keep-alive
+    // connection to the same host, doubling TLS handshakes for no reason. One shared client fixes
+    // that; built lazily so it's only spun up once something actually needs it.
+    private val instance: ChatApi by lazy {
         val moshi = Moshi.Builder()
             .add(KotlinJsonAdapterFactory())
             .build()
@@ -220,14 +260,17 @@ object ChatApiFactory {
             .connectTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
             .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .addInterceptor(DnsRetryInterceptor())
             .build()
-        return Retrofit.Builder()
+        Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(ChatApi::class.java)
     }
+
+    fun create(): ChatApi = instance
 
     /**
      * Human-readable failure for the UI, or null if there's nothing the user can act on and it

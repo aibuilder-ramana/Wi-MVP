@@ -27,8 +27,15 @@ public class Message {
     @JoinColumn(name = "sender_id")
     private User sender;
 
-    @Column(nullable = false, length = 4000)
+    @Column(nullable = false, length = 6000)
     private String body;
+
+    // True when body is E2E ciphertext (base64) the server never decrypts — as opposed to a
+    // plaintext message from before this existed, or from a GROUP/VIBE/SELF thread, which stay
+    // plaintext in phase 1. Purely a display hint for clients; the server treats body as an
+    // opaque string either way.
+    @Column(nullable = false)
+    private boolean encrypted = false;
 
     @Column(name = "sent_at", nullable = false)
     private Instant sentAt = Instant.now();
@@ -37,9 +44,14 @@ public class Message {
     }
 
     public Message(ChatThread thread, User sender, String body) {
+        this(thread, sender, body, false);
+    }
+
+    public Message(ChatThread thread, User sender, String body, boolean encrypted) {
         this.thread = thread;
         this.sender = sender;
         this.body = body;
+        this.encrypted = encrypted;
     }
 
     public Long getId() {
@@ -56,6 +68,10 @@ public class Message {
 
     public String getBody() {
         return body;
+    }
+
+    public boolean isEncrypted() {
+        return encrypted;
     }
 
     public Instant getSentAt() {

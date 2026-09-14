@@ -23,11 +23,14 @@ public final class ChatDtos {
             long messageCount,
             String lastMessageBody,
             String lastMessageSenderName,
-            Instant lastMessageAt) {
+            Instant lastMessageAt,
+            /** Whether lastMessageBody is E2E ciphertext the client needs to decrypt before
+             *  showing it as a list preview, rather than plain text. */
+            boolean lastMessageEncrypted) {
     }
 
     public record MessageResponse(
-            Long id, Long threadId, Long senderId, String body, Instant sentAt,
+            Long id, Long threadId, Long senderId, String body, boolean encrypted, Instant sentAt,
             List<MediaResponse> media) {
     }
 
