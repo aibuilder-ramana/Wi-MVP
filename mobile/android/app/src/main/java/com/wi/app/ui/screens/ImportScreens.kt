@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Chat
@@ -27,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,12 +77,23 @@ fun ImportSheet(
     onToggleCalendar: () -> Unit = {},
     name: String = "",
     onSaveName: (String) -> Unit = {},
+    cloudLlm: String = "ANTHROPIC",
+    byokDraft: String = "",
+    byokConfigured: Boolean = false,
+    byokVerified: Boolean = false,
+    byokVerifying: Boolean = false,
+    byokStatus: String? = null,
+    onCloudLlmChange: (String) -> Unit = {},
+    onByokDraftChange: (String) -> Unit = {},
+    onVerifyByok: () -> Unit = {},
+    onRemoveByok: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
             .background(WiScreenBg)
+            .verticalScroll(rememberScrollState())
             .padding(24.dp, 14.dp, 24.dp, 30.dp),
     ) {
         Box(
@@ -90,7 +105,13 @@ fun ImportSheet(
         ) { Box(modifier = Modifier.size(44.dp, 5.dp)) }
 
         when (step) {
-            ImportStep.SOURCES -> SourcesStep(srcMessages, srcContacts, srcGmail, srcCalendar, onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar, name, onSaveName)
+            ImportStep.SOURCES -> SourcesStep(
+                srcMessages, srcContacts, srcGmail, srcCalendar,
+                onToggleMessages, onToggleContacts, onToggleGmail, onToggleCalendar,
+                name, onSaveName, cloudLlm, byokDraft, byokConfigured,
+                byokVerified, byokVerifying, byokStatus, onCloudLlmChange,
+                onByokDraftChange, onVerifyByok, onRemoveByok,
+            )
             ImportStep.IMPORTING -> ImportingStep(progress, impPhase)
             ImportStep.DONE -> DoneStep(grantedMessages, grantedContacts, grantedGmail, grantedCalendar, onDone)
         }
@@ -109,6 +130,16 @@ private fun SourcesStep(
     onToggleCalendar: () -> Unit,
     name: String,
     onSaveName: (String) -> Unit,
+    cloudLlm: String,
+    byokDraft: String,
+    byokConfigured: Boolean,
+    byokVerified: Boolean,
+    byokVerifying: Boolean,
+    byokStatus: String?,
+    onCloudLlmChange: (String) -> Unit,
+    onByokDraftChange: (String) -> Unit,
+    onVerifyByok: () -> Unit,
+    onRemoveByok: () -> Unit,
 ) {
     Text("Personalize Wi", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, color = WiInk)
     Spacer(Modifier.height(8.dp))
@@ -126,6 +157,111 @@ private fun SourcesStep(
         SourceRow("Contacts", "Know who's who in your circle", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcContacts, onToggleContacts)
         SourceRow("Gmail", "Understand your emails", Icons.Filled.Chat, WiBlueChip, WiBlueAccent, srcGmail, onToggleGmail)
         SourceRow("Calendar", "Know your schedule", Icons.Filled.Contacts, WiGreenChip, WiGreenAccent, srcCalendar, onToggleCalendar)
+    }
+    Spacer(Modifier.height(24.dp))
+    ByokSettings(
+        cloudLlm = cloudLlm,
+        keyDraft = byokDraft,
+        configured = byokConfigured,
+        verified = byokVerified,
+        verifying = byokVerifying,
+        status = byokStatus,
+        onProviderChange = onCloudLlmChange,
+        onKeyChange = onByokDraftChange,
+        onVerify = onVerifyByok,
+        onRemove = onRemoveByok,
+    )
+}
+
+@Composable
+private fun ByokSettings(
+    cloudLlm: String,
+    keyDraft: String,
+    configured: Boolean,
+    verified: Boolean,
+    verifying: Boolean,
+    status: String?,
+    onProviderChange: (String) -> Unit,
+    onKeyChange: (String) -> Unit,
+    onVerify: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Text("Cloud AI (BYOK)", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = WiInk)
+    Spacer(Modifier.height(5.dp))
+    Text(
+        "Use your own verified cloud key. If that provider fails, Wi automatically uses your hosted AI.",
+        color = WiInkMuted,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+    )
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("ANTHROPIC", "OPENAI").forEach { provider ->
+            val selected = cloudLlm == provider
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (selected) WiPrimaryButtonBg else Color.White)
+                    .border(1.dp, if (selected) WiPrimaryButtonBg else Color(0x330F2436), RoundedCornerShape(18.dp))
+                    .clickable(enabled = !verifying) { onProviderChange(provider) }
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    if (provider == "ANTHROPIC") "Anthropic" else "OpenAI",
+                    color = if (selected) Color.White else WiInk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = keyDraft,
+        onValueChange = onKeyChange,
+        label = { Text(if (configured && verified) "Replace verified API key" else "API key") },
+        placeholder = { Text(if (configured && verified) "Verified key is stored securely" else "Paste your key") },
+        singleLine = true,
+        enabled = !verifying,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth(),
+        trailingIcon = {
+            if (verified && keyDraft.isEmpty()) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "API key verified",
+                    tint = WiGreenAccent,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (keyDraft.isNotBlank()) onVerify() }),
+    )
+    Spacer(Modifier.height(10.dp))
+    PrimaryButton(
+        text = if (verifying) "Verifying…" else "Verify key",
+        onClick = onVerify,
+        enabled = keyDraft.isNotBlank() && !verifying,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (configured) {
+        TextButton(onClick = onRemove, enabled = !verifying) {
+            Text("Remove BYOK")
+        }
+    }
+    val currentStatus: String? = status ?: when {
+        verified -> null
+        configured -> "Key is stored but not verified"
+        else -> "No BYOK configured — Wi hosted AI is active"
+    }
+    if (currentStatus != null) {
+        Text(
+            currentStatus,
+            color = if (verified) WiGreenAccent else WiInkMuted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

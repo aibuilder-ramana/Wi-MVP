@@ -341,6 +341,180 @@ class ControlPlaneLLMClient(LLMClient):
         return final_text
 
 
+class AnthropicBYOKLLMClient(LLMClient):
+    """Anthropic Messages API client used only for a user's verified BYOK key.
+
+    Uses urllib rather than the Anthropic SDK because this module is embedded
+    in Android with Chaquopy, where the SDK's native dependencies have no
+    compatible wheel. The key is held only on this instance for the request.
+    """
+
+    def __init__(self, api_key: str, model: str | None = None, timeout_s: float = 60):
+        api_key = _normalize_byok_key(api_key)
+        if not api_key:
+            raise ValueError("Anthropic API key is empty.")
+        self._api_key = api_key
+        self._model = model or os.environ.get("WI_ANTHROPIC_BYOK_MODEL", "claude-sonnet-4-5")
+        self._timeout_s = timeout_s
+
+    def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
+        body = json.dumps({
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user_prompt}],
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            "https://api.anthropic.com/v1/messages",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Api-Key": self._api_key,
+                "Anthropic-Version": "2023-06-01",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"Anthropic rejected the request (HTTP {error.code}).") from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach Anthropic: {error}") from error
+        return "".join(
+            str(block.get("text", ""))
+            for block in result.get("content", [])
+            if block.get("type") == "text"
+        )
+
+
+class OpenAIBYOKLLMClient(LLMClient):
+    """OpenAI Chat Completions client used only for a verified BYOK key."""
+
+    def __init__(self, api_key: str, model: str | None = None, timeout_s: float = 60):
+        api_key = _normalize_byok_key(api_key)
+        if not api_key:
+            raise ValueError("OpenAI API key is empty.")
+        self._api_key = api_key
+        self._model = model or os.environ.get("WI_OPENAI_BYOK_MODEL", "gpt-4.1-mini")
+        self._timeout_s = timeout_s
+
+    def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
+        body = json.dumps({
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_prompt},
+            ],
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self._api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout_s) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"OpenAI rejected the request (HTTP {error.code}).") from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach OpenAI: {error}") from error
+        choices = result.get("choices", [])
+        if not choices:
+            return ""
+        return str(choices[0].get("message", {}).get("content", ""))
+
+
+def _normalize_byok_key(api_key: str) -> str:
+    """Remove common rich-text copy artifacts without changing key content."""
+    return (
+        api_key.strip()
+        .replace("\\_", "_")
+        .replace("\u200b", "")
+        .replace("\u200c", "")
+        .replace("\u200d", "")
+        .replace("\ufeff", "")
+    )
+
+
+def get_byok_client(provider: str, api_key: str) -> LLMClient:
+    normalized = provider.strip().upper()
+    if normalized == "ANTHROPIC":
+        return AnthropicBYOKLLMClient(api_key)
+    if normalized == "OPENAI":
+        return OpenAIBYOKLLMClient(api_key)
+    raise ValueError(f"Unsupported cloud LLM provider: {provider}")
+
+
+def verify_byok(provider: str, api_key: str) -> bool:
+    """Validate a BYOK credential with the smallest useful inference call."""
+    reply = get_byok_client(provider, api_key).complete(
+        "You are verifying an API credential.",
+        "Reply with OK.",
+        max_tokens=8,
+    )
+    return bool(reply.strip())
+
+
+class LLMGatewayClient(LLMClient):
+    """Routes verified BYOK traffic to cloud, falling back to Wi's client.
+
+    Cloud completion is deliberately assembled before invoking on_delta. If
+    the cloud request fails, no partial cloud answer has reached the UI and
+    the existing Wi streaming client can safely take over without mixing two
+    providers' responses in one message bubble.
+    """
+
+    def __init__(
+        self,
+        fallback: LLMClient,
+        cloud_provider: str = "",
+        api_key: str = "",
+        verified: bool = False,
+    ):
+        self._fallback = fallback
+        self._cloud = None
+        if api_key.strip() and verified:
+            try:
+                self._cloud = get_byok_client(cloud_provider, api_key)
+            except (TypeError, ValueError):
+                # Corrupt or future settings must not strand inference: the
+                # established Wi route is always the safe operational path.
+                self._cloud = None
+
+    def complete(self, system: str, user_prompt: str, max_tokens: int = 400) -> str:
+        if self._cloud is not None:
+            try:
+                reply = self._cloud.complete(system, user_prompt, max_tokens)
+                if reply.strip():
+                    return reply
+            except Exception:
+                pass
+        return self._fallback.complete(system, user_prompt, max_tokens)
+
+    def complete_stream(
+        self,
+        system: str,
+        user_prompt: str,
+        on_delta: Callable[[str], None],
+        max_tokens: int = 400,
+    ) -> str:
+        if self._cloud is not None:
+            try:
+                reply = self._cloud.complete(system, user_prompt, max_tokens)
+                if reply.strip():
+                    on_delta(reply)
+                    return reply
+            except Exception:
+                pass
+        return self._fallback.complete_stream(system, user_prompt, on_delta, max_tokens)
+
+
 def get_default_client() -> LLMClient:
     if os.environ.get("WI_BRIDGE_URL"):
         return BridgeLLMClient()

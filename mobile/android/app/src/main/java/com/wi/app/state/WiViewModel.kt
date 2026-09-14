@@ -50,6 +50,14 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
     private var importJob: Job? = null
 
     init {
+        val byok = bridge.byokSettings()
+        _state.update {
+            it.copy(
+                cloudLlm = byok.cloudLlm,
+                byokConfigured = byok.configured,
+                byokVerified = byok.verified,
+            )
+        }
         viewModelScope.launch {
             val profile = db.userProfileDao().get()
             if (profile != null) {
@@ -516,7 +524,84 @@ class WiViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun closeImport() = _state.update { it.copy(importOpen = false) }
+    fun closeImport() = _state.update { it.copy(importOpen = false, byokStatus = null) }
+
+    fun setCloudLlm(provider: String) {
+        if (provider == _state.value.cloudLlm) return
+        bridge.clearByok()
+        _state.update {
+            it.copy(
+                cloudLlm = provider,
+                byokDraft = "",
+                byokConfigured = false,
+                byokVerified = false,
+                byokStatus = "Enter and verify a key for $provider.",
+            )
+        }
+    }
+
+    fun setByokDraft(value: String) = _state.update {
+        it.copy(byokDraft = value, byokStatus = null)
+    }
+
+    fun verifyByok() {
+        val provider = _state.value.cloudLlm
+        val key = _state.value.byokDraft.trim()
+        val previouslyConfigured = _state.value.byokConfigured
+        val previouslyVerified = _state.value.byokVerified
+        if (key.isEmpty() || _state.value.byokVerifying) return
+        _state.update { it.copy(byokVerifying = true, byokStatus = null) }
+        viewModelScope.launch {
+            val result = runCatching { bridge.verifyAndSaveByok(provider, key) }
+            if (result.getOrDefault(false)) {
+                _state.update {
+                    it.copy(
+                        byokDraft = "",
+                        byokConfigured = true,
+                        byokVerified = true,
+                        byokVerifying = false,
+                        byokStatus = "Verification successful — ${if (provider == "ANTHROPIC") "Anthropic" else "OpenAI"} key is valid.",
+                    )
+                }
+            } else {
+                val failure = result.exceptionOrNull()
+                if (failure != null) {
+                    android.util.Log.e("BYOK", "Cloud key verification failed", failure)
+                }
+                val detail = failure
+                    ?.let { error -> generateSequence(error) { it.cause }.last().message }
+                    ?.takeIf { it.isNotBlank() }
+                _state.update {
+                    it.copy(
+                        byokConfigured = previouslyConfigured,
+                        byokVerified = previouslyVerified,
+                        byokVerifying = false,
+                        byokStatus = if (previouslyVerified) {
+                            "New key verification failed. Your previous verified key remains active."
+                        } else if (detail != null) {
+                            "Key verification failed: $detail"
+                        } else {
+                            "Key verification failed. Wi hosted AI will continue to be used."
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeByok() {
+        bridge.clearByok()
+        _state.update {
+            it.copy(
+                byokDraft = "",
+                byokConfigured = false,
+                byokVerified = false,
+                byokVerifying = false,
+                byokStatus = "BYOK removed. Wi hosted AI is active.",
+            )
+        }
+    }
+
     fun toggleMsgSource() = _state.update { it.copy(srcMessages = !it.srcMessages) }
     fun toggleConSource() = _state.update { it.copy(srcContacts = !it.srcContacts) }
     fun toggleGmailSource() = _state.update { it.copy(srcGmail = !it.srcGmail) }

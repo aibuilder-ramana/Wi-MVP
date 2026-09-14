@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 class PythonBridge private constructor(context: Context) {
 
     private val dbPath = WiDatabase.filePath(context)
+    private val byokStore = ByokStore(context)
     private val api: PyObject by lazy {
         Python.getInstance().getModule("wi_agent.api")
     }
@@ -43,8 +44,19 @@ class PythonBridge private constructor(context: Context) {
         )
     }
 
+    fun byokSettings(): ByokSettings = byokStore.load()
+
+    suspend fun verifyAndSaveByok(cloudLlm: String, apiKey: String): Boolean = withContext(Dispatchers.IO) {
+        val verified = api.callAttr("verify_byok", cloudLlm, apiKey).toBoolean()
+        if (verified) byokStore.saveVerified(cloudLlm, apiKey)
+        verified
+    }
+
+    fun clearByok() = byokStore.clear()
+
     suspend fun runBrief(briefKey: String, userName: String): String = withContext(Dispatchers.IO) {
-        api.callAttr("run_brief", briefKey, userName).toString()
+        val settings = byokStore.load()
+        api.callAttr("run_brief", briefKey, userName, settings.cloudLlm, settings.apiKey, settings.verified).toString()
     }
 
     suspend fun runCustomBrief(
@@ -54,6 +66,7 @@ class PythonBridge private constructor(context: Context) {
         cadence: String,
         userName: String,
     ): String = withContext(Dispatchers.IO) {
+        val settings = byokStore.load()
         api.callAttr(
             "run_custom_brief",
             name,
@@ -61,11 +74,15 @@ class PythonBridge private constructor(context: Context) {
             sources.joinToString(","),
             cadence,
             userName,
+            settings.cloudLlm,
+            settings.apiKey,
+            settings.verified,
         ).toString()
     }
 
     suspend fun runPrompt(prompt: String, userName: String): String = withContext(Dispatchers.IO) {
-        api.callAttr("run_prompt", prompt, userName).toString()
+        val settings = byokStore.load()
+        api.callAttr("run_prompt", prompt, userName, settings.cloudLlm, settings.apiKey, settings.verified).toString()
     }
 
     /**
@@ -79,7 +96,16 @@ class PythonBridge private constructor(context: Context) {
      */
     suspend fun runPromptStreaming(prompt: String, userName: String, onDelta: (String) -> Unit): String =
         withContext(Dispatchers.IO) {
-            api.callAttr("run_prompt_streaming", prompt, userName, StreamingDeltaCallback(onDelta)).toString()
+            val settings = byokStore.load()
+            api.callAttr(
+                "run_prompt_streaming",
+                prompt,
+                userName,
+                StreamingDeltaCallback(onDelta),
+                settings.cloudLlm,
+                settings.apiKey,
+                settings.verified,
+            ).toString()
         }
 
     /** Reserved for the on-device RAG path once real import ingestion lands (docs/screens.md §7). */

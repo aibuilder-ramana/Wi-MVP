@@ -46,25 +46,38 @@ def _get_client() -> llm_client.LLMClient:
     return _client
 
 
-def run_brief(brief_key: str, user_name: str) -> str:
+def _get_gateway(cloud_llm: str = "", byok_key: str = "", byok_verified: bool = False) -> llm_client.LLMClient:
+    return llm_client.LLMGatewayClient(
+        fallback=_get_client(),
+        cloud_provider=cloud_llm,
+        api_key=byok_key,
+        verified=bool(byok_verified),
+    )
+
+
+def verify_byok(cloud_llm: str, byok_key: str) -> bool:
+    return llm_client.verify_byok(cloud_llm, byok_key)
+
+
+def run_brief(brief_key: str, user_name: str, cloud_llm: str = "", byok_key: str = "", byok_verified: bool = False) -> str:
     """Run one of the fixed briefs (day/recap/travel/meeting/spending/payments)."""
     if brief_key not in briefs.BRIEFS:
         raise ValueError(f"unknown brief key: {brief_key}")
     system = system_prompt.build_system_prompt(user_name)
-    reply = _get_client().complete(system, briefs.BRIEFS[brief_key])
+    reply = _get_gateway(cloud_llm, byok_key, byok_verified).complete(system, briefs.BRIEFS[brief_key])
     return briefs.clean_markdown(reply)
 
 
-def run_custom_brief(name: str, instructions: str, sources_csv: str, cadence: str, user_name: str) -> str:
+def run_custom_brief(name: str, instructions: str, sources_csv: str, cadence: str, user_name: str, cloud_llm: str = "", byok_key: str = "", byok_verified: bool = False) -> str:
     """Run a user-created brief (see the gallery's "Brew a brief" form)."""
     sources = [s.strip() for s in sources_csv.split(",") if s.strip()]
     prompt = briefs.build_custom_brief_prompt(instructions, sources, cadence, name)
     system = system_prompt.build_system_prompt(user_name)
-    reply = _get_client().complete(system, prompt)
+    reply = _get_gateway(cloud_llm, byok_key, byok_verified).complete(system, prompt)
     return briefs.clean_markdown(reply)
 
 
-def run_prompt(prompt: str, user_name: str) -> str:
+def run_prompt(prompt: str, user_name: str, cloud_llm: str = "", byok_key: str = "", byok_verified: bool = False) -> str:
     """Free-text chat — the Home screen's "Ask Wi anything" input bar
     (docs/screens.md §6a). Same client as the fixed/custom briefs, but its
     own honest system prompt — build_system_prompt's "invent plausible
@@ -72,11 +85,11 @@ def run_prompt(prompt: str, user_name: str) -> str:
     must not leak into open-ended chat.
     """
     system = system_prompt.build_chat_system_prompt(user_name)
-    reply = _get_client().complete(system, prompt)
+    reply = _get_gateway(cloud_llm, byok_key, byok_verified).complete(system, prompt)
     return briefs.clean_markdown(reply)
 
 
-def run_prompt_streaming(prompt: str, user_name: str, on_delta) -> str:
+def run_prompt_streaming(prompt: str, user_name: str, on_delta, cloud_llm: str = "", byok_key: str = "", byok_verified: bool = False) -> str:
     """Streaming counterpart to run_prompt — same honest chat system prompt,
     but the reply arrives incrementally instead of only once at the end.
 
@@ -92,5 +105,9 @@ def run_prompt_streaming(prompt: str, user_name: str, on_delta) -> str:
     streaming chat UIs accept rather than solve perfectly.
     """
     system = system_prompt.build_chat_system_prompt(user_name)
-    raw_reply = _get_client().complete_stream(system, prompt, lambda delta: on_delta.onDelta(delta))
+    raw_reply = _get_gateway(cloud_llm, byok_key, byok_verified).complete_stream(
+        system,
+        prompt,
+        lambda delta: on_delta.onDelta(delta),
+    )
     return briefs.clean_markdown(raw_reply)

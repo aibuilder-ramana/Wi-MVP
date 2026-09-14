@@ -51,9 +51,10 @@ pytest
 python.org/framework build and macOS's `/usr/bin/python3` ship without loadable-extension support
 and will fail inside `vector_store.connect()`. See the comment atop `pyproject.toml`.
 
-The LLM call is pluggable (`llm_client.py`): offline by default (deterministic canned responses,
-no key needed, matching the design mockup's own "Demo mockup" framing), or a real
-`claude-opus-5` call once `ANTHROPIC_API_KEY` is set.
+The LLM call is routed by `llm_client.py`. A verified user BYOK credential uses its selected
+Anthropic or OpenAI cloud provider; an absent, unverified, or failing BYOK route falls back to the
+existing Wi Control Plane → paired desktop bridge path. Android keeps BYOK credentials in
+Keystore-backed encrypted preferences rather than Room, BuildConfig, or source control.
 
 ## Backend (`services/backend`)
 
@@ -69,7 +70,8 @@ Deliberately thin — see CRITERIA.md §5 for what it's allowed to own.
 ## What's real vs. simulated
 
 Chat history, custom briefs, and the user profile are genuinely persisted (Room) and the LLM path
-is genuinely wired end-to-end (Kotlin → Chaquopy → wi_agent → Anthropic API or offline templates).
+is genuinely wired end-to-end (Kotlin → Chaquopy → wi_agent → verified BYOK cloud provider or the
+Wi Control Plane/desktop bridge fallback).
 OTP verification and the Messages/Contacts import pipeline are faithfully simulated, matching the
 original design's own "Demo mockup" framing — see `docs/screens.md` §7 for the full list of what's
 intentionally not real yet, and why.
