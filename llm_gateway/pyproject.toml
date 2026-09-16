@@ -1,0 +1,33 @@
+[project]
+name = "llm-gateway"
+version = "0.1.0"
+description = "LLM Gateway - chat completions and embeddings for every Wi service"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.4.0",
+    "anthropic>=0.40.0",
+    "openai>=1.50.0",
+    "structlog>=24.1.0",
+    "tenacity>=8.2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
+
+[tool.setuptools]
+packages = [
+    "llm_gateway",
+    "llm_gateway.clients",
+    "llm_gateway.config",
+]
+
+[tool.setuptools.package-dir]
+llm_gateway = "."
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

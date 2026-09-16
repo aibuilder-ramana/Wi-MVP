@@ -1,0 +1,133 @@
+"""Runs an incremental sync for every active connection, directly - the one
+piece of "scheduling" this service owns.
+
+This does not schedule itself. Something external (Railway Cron, a
+Kubernetes CronJob, a cloud scheduler hitting the HTTP endpoint below) is
+expected to call run_due_syncs() periodically (e.g. every 3 hours); this
+module just answers "what's due right now" and runs it - there is no queue
+in between, each connection's sync happens in this same process, one at a
+time.
+
+"Due" here means every active connection, every registered connector type
+it has scopes for, every time this runs - there is no per-connection
+cadence/backoff yet. An incremental sync against an unchanged mailbox is
+cheap (Gmail/Calendar return an empty diff for an unchanged historyId/
+syncToken), so over-running is not itself a correctness problem, just a
+future efficiency one - not needed for the current scale.
+
+Connections are processed concurrently, bounded by SYNC_MAX_CONCURRENT_SYNCS (config.SyncTuningConfig),
+rather than one at a time. This workload is I/O-bound - each sync spends
+almost all its time waiting on the Google API, Neo4j and the LLM gateway,
+not burning CPU - so asyncio concurrency within this one process is the
+right tool: it overlaps that waiting across users instead of a Python
+thread pool, which would fight the GIL for no benefit here. The semaphore
+caps how many connections are in flight at once so a sweep over many users
+doesn't slam Google's per-user rate limits or exhaust the Postgres/Neo4j
+connection pools. (If this process's single core ever becomes the actual
+bottleneck - not the case for an I/O-bound workload - the fix is running
+more replica processes of this service, not threads inside one.)
+
+One connection's failure doesn't stop the rest - each gets its own
+try/except so a single stuck or erroring account can't block the sweep.
+"""
+import asyncio
+import logging
+import uuid
+from typing import Dict, List
+
+from sqlalchemy import select
+
+from wi_data_access.graphiti import get_graph_service
+from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+from wi_data_access.utils.database import db_manager
+
+from ..config import get_settings
+from .pipeline import IngestionPipeline
+from ..sync import connector_types_for_connection
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("wi_ingestion.scheduler")
+
+
+async def _sync_connection(
+    conn: GoogleConnection, connector_types: List[str], semaphore: asyncio.Semaphore
+) -> bool:
+    """Runs one connection's incremental sync. Returns True on success,
+    False if it raised - callers count failures without letting one
+    connection's problem propagate and stop the sweep.
+
+    Holds the semaphore for the duration of the sync, so at most
+    SYNC_MAX_CONCURRENT_SYNCS (config.SyncTuningConfig) of these are actually running Google/Neo4j/LLM
+    calls at once, however many are queued up waiting.
+    """
+    async with semaphore:
+        try:
+            pipeline = IngestionPipeline()
+            await pipeline.initialize_connectors(conn.user_id, [conn])
+            await pipeline.run_incremental_sync(conn.user_id, connector_types=connector_types)
+            return True
+        except Exception:
+            logger.exception(
+                "incremental sync failed for connection=%s user=%s", conn.id, conn.user_id
+            )
+            return False
+
+
+async def run_due_syncs() -> Dict[str, int]:
+    """Run an incremental sync for every (active connection, connector type).
+
+    Runs up to SYNC_MAX_CONCURRENT_SYNCS (config.SyncTuningConfig) connections concurrently (see module
+    docstring for why concurrency, not threads). Returns a small summary
+    (connections seen, succeeded, failed) - useful both for the CLI's own
+    printout and for the HTTP endpoint's response body. Blocks until every
+    connection has been attempted.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(GoogleConnection).where(
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE
+            )
+        )
+        connections = result.scalars().all()
+
+    semaphore = asyncio.Semaphore(get_settings().sync.max_concurrent_syncs)
+    tasks = []
+    connections_seen = 0
+
+    for conn in connections:
+        connector_types = connector_types_for_connection(conn)
+        if not connector_types:
+            continue
+        connections_seen += 1
+        tasks.append(_sync_connection(conn, connector_types, semaphore))
+
+    results = await asyncio.gather(*tasks) if tasks else []
+    succeeded = sum(1 for ok in results if ok)
+    failed = len(results) - succeeded
+
+    logger.info(
+        "run_due_syncs: %d active connection(s), %d succeeded, %d failed",
+        connections_seen, succeeded, failed,
+    )
+    return {"connections_seen": connections_seen, "succeeded": succeeded, "failed": failed}
+
+
+async def _main() -> None:
+    """Standalone entry point (`python -m wi_ingestion.scheduler`, e.g. from
+    Railway Cron). Unlike the HTTP endpoint, which reuses the already-
+    running API process's initialized GraphService, this process is its
+    own short-lived script - it has to initialize (and close) the graph
+    connection itself.
+    """
+    graph_service = get_graph_service()
+    await graph_service.initialize()
+    try:
+        summary = await run_due_syncs()
+        print(summary)
+    finally:
+        await graph_service.close()
+        await db_manager.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(_main())

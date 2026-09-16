@@ -1,0 +1,96 @@
+"""Configuration local to the ingestion pipeline.
+
+Google OAuth client config, Neo4j/Graphiti, and encryption all live in
+wi_data_access - GoogleOAuthManager and GraphService (also in
+wi_data_access) are what actually use them, shared with wi_web_service.
+This only covers the service's own host/port/logging plus connector tuning.
+"""
+from functools import lru_cache
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .connector_config import ConnectorSettings
+
+
+class AppConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+
+    env: str = Field(default="development", alias="APP_ENV")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_format: str = Field(default="json", alias="LOG_FORMAT")
+    host: str = Field(default="0.0.0.0", alias="HOST")
+    port: int = Field(default=8004, alias="PORT")
+
+
+class SyncTuningConfig(BaseSettings):
+    """Every hardcoded number/limit in the actual sync/fetch path
+    (scheduler.py, connectors/base.py, connectors/gmail.py, sync/
+    connections.py, processors/gmail.py) - moved here so each can be
+    tuned per-deployment without a code change. See each field's use site
+    for why its default is what it is.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="SYNC_", extra="ignore")
+
+    # How many (user, connector) syncs run at once in one scheduler sweep -
+    # bounded so a sweep over many connections doesn't overwhelm Google's
+    # per-user API quota or exhaust the Postgres/Neo4j connection pools.
+    max_concurrent_syncs: int = Field(default=5, ge=1)
+
+    max_results_per_page: int = Field(default=100, ge=1, le=500)
+    batch_size: int = Field(default=50, ge=1)
+
+    # Connector retry policy (connectors/base.py ConnectorConfig, threaded
+    # through to connectors/retry.py's call_with_retry).
+    rate_limit_per_minute: int = Field(default=100, ge=1)
+    max_retries: int = Field(default=3, ge=0)
+    retry_backoff_base: float = Field(default=2.0, gt=0)
+    retry_max_backoff: float = Field(default=60.0, gt=0)
+
+    # Gmail categories excluded at the Gmail search level (via -category:x
+    # in the query string) - comma-separated. "promotions" and "social" by
+    # default; "updates"/"forums" stay in since real transactional mail
+    # (order confirmations, bank alerts) lives in "updates" too.
+    exclude_gmail_categories: str = Field(default="promotions,social")
+
+    # Below this length, skip the LLM cleaning pass entirely (see
+    # processors/gmail.py's _clean_content) - a short email has little to
+    # no boilerplate worth removing, so the extra LLM call would just be
+    # latency and cost for no benefit.
+    gmail_content_clean_min_chars: int = Field(default=200, ge=0)
+
+    # max_tokens for the cleaning call - no hard input cap (see
+    # _clean_content), so this needs enough headroom for a large but
+    # still real email; the model still won't invent length since the
+    # prompt requires copying text verbatim rather than generating new text.
+    gmail_content_clean_max_tokens: int = Field(default=4000, ge=1)
+
+    @property
+    def exclude_gmail_categories_list(self) -> list[str]:
+        return [c.strip() for c in self.exclude_gmail_categories.split(",") if c.strip()]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app: AppConfig = AppConfig()
+    sync: SyncTuningConfig = SyncTuningConfig()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+@lru_cache
+def get_connector_settings() -> ConnectorSettings:
+    return ConnectorSettings()
+
+
+settings = get_settings()
+connector_settings = get_connector_settings()

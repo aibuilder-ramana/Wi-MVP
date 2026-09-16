@@ -1,0 +1,181 @@
+"""Configuration for the storage backends wi-data-access owns: Postgres, Neo4j, S3, encryption."""
+from functools import lru_cache
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class DatabaseConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DATABASE_", extra="ignore")
+
+    url: str = Field(default="postgresql+asyncpg://wi_user:wi_password@localhost:5432/wi")
+    url_sync: str = Field(default="postgresql+psycopg2://wi_user:wi_password@localhost:5432/wi")
+    pool_size: int = Field(default=20, ge=1, le=100)
+    max_overflow: int = Field(default=10, ge=0, le=50)
+    pool_timeout: int = Field(default=30, ge=1)
+    pool_recycle: int = Field(default=3600, ge=300)
+    echo: bool = Field(default=False)
+
+
+class Neo4jConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="NEO4J_", extra="ignore")
+
+    uri: str = Field(default="bolt://localhost:7687")
+    user: str = Field(default="neo4j")
+    password: str = Field(default="password")
+    database: str = Field(default="neo4j")
+    max_connection_pool_size: int = Field(default=50, ge=1, le=200)
+    connection_timeout: int = Field(default=30, ge=5)
+
+
+class S3Config(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="S3_", extra="ignore")
+
+    endpoint_url: str = Field(default="http://localhost:9000")
+    access_key: str = Field(default="minioadmin")
+    secret_key: str = Field(default="minioadmin")
+    bucket: str = Field(default="wi-data")
+    region: str = Field(default="us-east-1")
+
+
+class EncryptionConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", extra="ignore")
+
+    key: str = Field(default="your-32-byte-encryption-key-here")
+    algorithm: str = Field(default="Fernet")
+
+    @field_validator("key")
+    @classmethod
+    def validate_key(cls, v: str) -> str:
+        if len(v) not in (32, 44):
+            raise ValueError("Encryption key must be 32 bytes or 44 chars base64")
+        return v
+
+
+class GoogleConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="GOOGLE_", extra="ignore")
+
+    client_id: str = Field(default="")
+    client_secret: str = Field(default="")
+    redirect_uri: str = Field(default="http://localhost:8003/auth/callback")
+
+
+class GraphitiConfig(BaseSettings):
+    """Tuning for GraphService's own retrieval calls (graphiti/service.py,
+    graphiti/reranker.py) - not Neo4j connection settings, which live in
+    Neo4jConfig above.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="GRAPHITI_", extra="ignore")
+
+    # Cap on episodes matched by search_by_keyword's name/content substring
+    # search - guards against a keyword broad enough to match a large
+    # fraction of a user's episodes (e.g. "bank") ballooning the eventual
+    # LLM prompt; a specific merchant/person name won't come close to it.
+    keyword_search_episode_limit: int = Field(default=200, ge=1)
+
+    # Minimum cosine similarity (0-1) between a keyword-matched fact/
+    # entity/message's embedding and the actual question's embedding for
+    # it to survive - not a count cap. search_by_keyword's episode match
+    # is a broad recall net (matches anywhere in an episode's content), so
+    # a common keyword can pull in a lot of content genuinely unrelated to
+    # what's actually being asked (e.g. a bank name appearing once in an
+    # unrelated newsletter). Embedding similarity was chosen over an LLM-
+    # based relevance score here (see reranker.py, still used by the
+    # ranked search() path): one batched embeddings call covers the
+    # question plus every candidate at once, versus one-LLM-call-per-
+    # passage (or per batch) - far cheaper and faster for what's ultimately
+    # a coarse "is this even on-topic" filter, not a fine-grained ranking
+    # judgment. Threshold picked empirically against real data with
+    # text-embedding-3-small; may need retuning for a different embedding
+    # model (see OPENAI_EMBEDDING_MODEL). Verified against a real, noisy
+    # inbox: genuinely relevant emails (personal account alerts, statements)
+    # scored 0.44-0.65 against a merchant/topic question, while unrelated
+    # content sharing surface vocabulary (a newsletter mentioning the same
+    # bank as one of many stock tickers) scored 0.23-0.34 - a clear gap,
+    # with this threshold set in the middle of it.
+    keyword_search_min_cosine_similarity: float = Field(default=0.40, ge=-1, le=1)
+
+    # Full raw episode text (name + entire body) scores lower on cosine
+    # similarity than a short, clean fact/entity summary for the same
+    # underlying event, even when genuinely relevant - a long email's
+    # signal gets diluted by boilerplate (footers, tool branding) folded
+    # into the same embedding. A fixed threshold tuned for facts/entities
+    # (see keyword_search_min_cosine_similarity) was verified to reject
+    # every one of 5 real, on-topic emails for a real query ("what is the
+    # message from Aaron Desai" - scores 0.28-0.39, all below 0.40) even
+    # though they were exactly what the question asked about. Episodes
+    # use a rank-and-cap policy instead: take the top-N by similarity,
+    # not a threshold - still score-ordered (never picks the wrong N out
+    # of N), naturally returns fewer than N when fewer episodes exist for
+    # a keyword, but unlike a threshold cannot return zero when nothing
+    # is actually relevant (see keyword_search_min_cosine_similarity's own
+    # verified case: 19 of 22 raw HDFC matches were stock-newsletter noise
+    # correctly rejected by the threshold - a top-N with no floor would
+    # still have forced 2 of those in).
+    keyword_search_episode_top_k: int = Field(default=5, ge=1)
+
+    # max_tokens allotted per passage within one reranker call - the
+    # response for a batch is one number per passage, so this scales with
+    # batch size (see rerank_batch_size), not used as a flat per-call cap.
+    # Only used by the ranked search() path's cross-encoder reranking
+    # (graphiti-core's own recipe) - search_by_keyword uses cosine
+    # similarity instead, see keyword_search_min_cosine_similarity above.
+    rerank_max_tokens: int = Field(default=5, ge=1)
+
+    # How many passages get scored in a single reranker LLM call, instead
+    # of one call per passage - same reasoning as rerank_max_tokens above,
+    # only applies to the ranked search() path's reranking.
+    rerank_batch_size: int = Field(default=20, ge=1)
+
+
+class IngestionConfig(BaseSettings):
+    """Shared by every caller that triggers a sync on wi_ingestion directly
+    over HTTP (wi_web_service on connect, wi_super_root's future agent
+    tools, wi_ingestion's own scheduler) - there is no queue in between,
+    so this is both "where is wi_ingestion" and "how many days back does a
+    full/backfill sync default to."
+
+    default_full_sync_days is only used at trigger time, by whichever
+    caller is resolving a relative request into an explicit
+    (from_date, to_date) window - the ingestion pipeline itself never
+    reads this, it only ever receives the resulting absolute dates.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="INGESTION_", extra="ignore")
+
+    pipeline_url: str = Field(default="http://localhost:8004")
+    default_full_sync_days: int = Field(default=30, ge=1)
+
+
+class AppConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+
+    env: str = Field(default="development", alias="APP_ENV")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    log_format: str = Field(default="json", alias="LOG_FORMAT")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    database: DatabaseConfig = DatabaseConfig()
+    neo4j: Neo4jConfig = Neo4jConfig()
+    graphiti: GraphitiConfig = GraphitiConfig()
+    s3: S3Config = S3Config()
+    encryption: EncryptionConfig = EncryptionConfig()
+    google: GoogleConfig = GoogleConfig()
+    ingestion: IngestionConfig = IngestionConfig()
+    app: AppConfig = AppConfig()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

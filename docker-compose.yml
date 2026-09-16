@@ -1,0 +1,185 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: wi_user
+      POSTGRES_PASSWORD: wi_password
+      POSTGRES_DB: wi
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wi_user -d wi"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  neo4j:
+    image: neo4j:5.26.2
+    environment:
+      NEO4J_AUTH: neo4j/password
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: quay.io/minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # Services
+  llm-gateway:
+    build:
+      context: .
+      dockerfile: llm_gateway/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_MODEL=gpt-4o-mini
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+    depends_on:
+      - redis
+    volumes:
+      - ./llm_gateway:/app
+    profiles:
+      - services
+
+  # wi-data-access is a library, not a service: wi-web-service, ingestion-
+  # pipeline and wi-super-root all `pip install -e` it and import its
+  # models/DB session/GraphService in-process (see each Dockerfile). It has
+  # no main.py/Dockerfile of its own and nothing runs or calls it over HTTP.
+
+  wi-web-service:
+    build:
+      context: .
+      dockerfile: wi_web_service/Dockerfile
+    ports:
+      - "8003:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
+      - REDIS_URL=redis://redis:6379/0
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_REDIRECT_URI=http://localhost:8003/auth/callback
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - INGESTION_PIPELINE_URL=http://ingestion-pipeline:8000
+      - INGESTION_DEFAULT_FULL_SYNC_DAYS=30
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./wi_web_service:/app
+    profiles:
+      - services
+
+  ingestion-pipeline:
+    build:
+      context: .
+      dockerfile: wi_ingestion/Dockerfile
+    ports:
+      - "8004:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=password
+      - REDIS_URL=redis://redis:6379/0
+      # GraphService (imported from wi_data_access) calls llm_gateway's SDK
+      # in-process (see wi_data_access/graph/llm_adapter.py) - same direct
+      # provider keys llm_gateway itself would need, no HTTP hop to it.
+      - OPENAI_MODEL=gpt-4o-mini
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - INGESTION_DEFAULT_FULL_SYNC_DAYS=30
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./wi_ingestion:/app
+    profiles:
+      - services
+
+  wi-super-root:
+    build:
+      context: .
+      dockerfile: wi_super_root/Dockerfile
+    ports:
+      - "8002:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=password
+      # GraphService.search() embeds the query and reranks results - both
+      # go through llm_gateway's SDK in-process now (see wi_data_access/
+      # graph/llm_adapter.py), so this process needs the same provider
+      # key llm_gateway itself would, even though it does no LLM
+      # "reasoning" of its own yet.
+      - OPENAI_MODEL=gpt-4o-mini
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    volumes:
+      - ./wi_super_root:/app
+    profiles:
+      - services
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  redis_data:
+  minio_data:

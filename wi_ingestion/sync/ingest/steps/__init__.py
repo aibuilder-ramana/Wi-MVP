@@ -1,0 +1,35 @@
+"""One file per step (see wi_data_access.pipeline for the interface each
+implements). INGEST_PIPELINE is the order they run in - reorder, add, or
+remove a step by editing this list; nothing else needs to change.
+"""
+from wi_data_access.pipeline import Step
+
+from ..context import IngestionContext
+from .step01_process_raw_item import ProcessRawItem
+from .step02_persist_source_row import PersistSourceRow
+from .step03_upload_to_cold_storage import UploadToColdStorage
+from .step04_record_ingestion_document import RecordIngestionDocument
+from .step05_push_to_graph import PushToGraph
+from .step06_mark_graph_synced import MarkGraphSynced
+from .step07_build_ingested_result import BuildIngestedResult
+
+INGEST_PIPELINE: list[Step[IngestionContext]] = [
+    ProcessRawItem(),
+    PersistSourceRow(),
+    UploadToColdStorage(),
+    RecordIngestionDocument(),
+    PushToGraph(),
+    MarkGraphSynced(),
+    BuildIngestedResult(),  # always last - guarantees ctx.result is never None
+]
+
+__all__ = [
+    "INGEST_PIPELINE",
+    "BuildIngestedResult",
+    "MarkGraphSynced",
+    "PersistSourceRow",
+    "ProcessRawItem",
+    "PushToGraph",
+    "RecordIngestionDocument",
+    "UploadToColdStorage",
+]

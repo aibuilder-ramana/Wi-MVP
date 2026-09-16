@@ -1,0 +1,92 @@
+.PHONY: help up down logs build test clean
+
+# Default target
+help:
+	@echo "Wi MVP - Available commands:"
+	@echo "  make up          - Start all services"
+	@echo "  make down        - Stop all services"
+	@echo "  make logs        - View logs"
+	@echo "  make build       - Build all images"
+	@echo "  make test        - Run tests"
+	@echo "  make clean       - Clean up volumes and containers"
+	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis, MinIO)"
+	@echo "  make services    - Start all application services"
+	@echo "  make dev         - Start in development mode with hot reload"
+
+# Start all services
+up:
+	docker-compose up -d --build
+
+# Start only infrastructure
+infra:
+	docker-compose up -d postgres neo4j redis minio
+
+# Start all application services
+services:
+	docker-compose --profile services up -d
+
+# Start in development mode with hot reload
+dev:
+	docker-compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+
+# Stop all services
+down:
+	docker-compose down
+
+# View logs
+logs:
+	docker-compose logs -f
+
+# View specific service logs
+logs-%:
+	docker-compose logs -f $*
+
+# Build all images
+build:
+	docker-compose build
+
+# Run tests
+test:
+	docker-compose run --rm ingestion-pipeline pytest
+	docker-compose run --rm wi-data-access pytest
+	docker-compose run --rm wi-web-service pytest
+	docker-compose run --rm wi-super-root pytest
+	docker-compose run --rm llm-gateway pytest
+
+# Clean up
+clean:
+	docker-compose down -v
+	docker system prune -f
+
+# Reset database
+reset-db:
+	docker-compose exec postgres psql -U wi_user -d wi -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+	docker-compose exec ingestion-pipeline python -m alembic upgrade head
+
+# Run migrations
+migrate:
+	docker-compose run --rm ingestion-pipeline alembic upgrade head
+
+# Create new migration
+migration:
+	docker-compose run --rm ingestion-pipeline alembic revision --autogenerate -m "$(msg)"
+
+# Run specific service in foreground
+run-%:
+	docker-compose run --rm --service-ports $*
+
+# Open shell in service
+shell-%:
+	docker-compose exec $* bash
+
+# Database shell
+psql:
+	docker-compose exec postgres psql -U wi_user -d wi
+
+# Neo4j shell
+cypher:
+	docker-compose exec neo4j cypher-shell -u neo4j -p password
+
+# Redis CLI
+redis-cli:
+	docker-compose exec redis redis-cli

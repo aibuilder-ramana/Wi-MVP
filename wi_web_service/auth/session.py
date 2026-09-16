@@ -1,0 +1,80 @@
+"""Signed session cookie: a JWT (python-jose - already a declared dependency,
+unused until now) rather than a hand-rolled signing scheme. Stateless by
+design (no server-side session table) - the trade-off is that a session
+can't be revoked early (e.g. before its 30-day expiry) without adding one;
+acceptable for this account-settings surface, worth revisiting if that
+changes.
+"""
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import Depends, HTTPException, Request, Response
+from jose import JWTError, jwt
+from sqlalchemy import select
+
+from wi_data_access.models import User
+from wi_data_access.utils.database import db_manager
+
+from ..config import get_settings
+
+SESSION_COOKIE = "wi_session"
+JWT_ALGORITHM = "HS256"
+
+
+def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
+    settings = get_settings().session
+    now = datetime.now(timezone.utc)
+    max_age = timedelta(days=settings.max_age_days)
+    token = jwt.encode(
+        {"sub": str(user_id), "iat": now, "exp": now + max_age},
+        settings.secret_key,
+        algorithm=JWT_ALGORITHM,
+    )
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(max_age.total_seconds()),
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE)
+
+
+def _decode_user_id(token: str) -> uuid.UUID:
+    settings = get_settings().session
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[JWT_ALGORITHM])
+    except JWTError as error:
+        raise HTTPException(status_code=401, detail="Invalid or expired session") from error
+    subject = payload.get("sub")
+    if not subject:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    return uuid.UUID(subject)
+
+
+async def get_current_user(request: Request) -> User:
+    """FastAPI dependency - every /api/* route in settings.py/workspace.py
+    takes this. Verifies the JWT's signature and expiry (jose.jwt.decode
+    checks `exp` itself, so an expired-but-otherwise-valid token still
+    raises JWTError above), then loads the real User row - a session for a
+    since-deleted user fails here too, not just a forged/expired token.
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    user_id = _decode_user_id(token)
+
+    async with db_manager.session() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        user: Optional[User] = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Session refers to a deleted account")
+    return user
+
+
+CurrentUser = Depends(get_current_user)
