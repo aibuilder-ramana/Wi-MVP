@@ -1,0 +1,25 @@
+# Dev note: create the venv with a Python whose sqlite3 build supports
+# enable_load_extension() (required by sqlite-vec) — e.g. Anaconda's python3
+# or Homebrew's python3. The python.org/framework build and /usr/bin/python3
+# on macOS ship sqlite3 without loadable-extension support and will fail at
+# `sqlite_vec.load(conn)`.
+
+[project]
+name = "wi-agent"
+version = "0.1.0"
+description = "On-device AI application layer for Wi-MVP — prompt orchestration, sqlite-vec RAG, brief generation. Embedded into the Android app via Chaquopy per CRITERIA.md."
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=0.40.0",
+    "sqlite-vec>=0.1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[tool.setuptools.packages.find]
+include = ["wi_agent*"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

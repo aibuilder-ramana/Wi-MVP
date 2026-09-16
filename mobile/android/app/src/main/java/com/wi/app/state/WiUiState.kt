@@ -127,6 +127,15 @@ data class WiUiState(
     val signInFailureReason: String? = null,
     val progress: Int = 0,
     val impPhase: String = "",
+
+    // BYOK — the secret itself is held only in the Keystore-backed ByokStore.
+    // byokDraft exists in memory only while the user types a replacement.
+    val cloudLlm: String = "ANTHROPIC",
+    val byokDraft: String = "",
+    val byokConfigured: Boolean = false,
+    val byokVerified: Boolean = false,
+    val byokVerifying: Boolean = false,
+    val byokStatus: String? = null,
 )
 
 val SOURCES = listOf("Messages", "Emails", "Calendar", "Contacts", "LinkedIn", "Bank/UPI")

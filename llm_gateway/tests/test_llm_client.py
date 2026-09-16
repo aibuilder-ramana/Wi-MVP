@@ -294,3 +294,96 @@ def test_get_default_client_prefers_control_plane_over_anthropic(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     client = llm_client.get_default_client()
     assert isinstance(client, llm_client.ControlPlaneLLMClient)
+
+
+def test_llm_gateway_uses_verified_byok():
+    class _Cloud(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            return "cloud reply"
+
+    class _Fallback(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            raise AssertionError("fallback should not be called")
+
+    with patch("wi_agent.llm_client.get_byok_client", return_value=_Cloud()):
+        gateway = llm_client.LLMGatewayClient(_Fallback(), "ANTHROPIC", "secret", True)
+        assert gateway.complete("system", "prompt") == "cloud reply"
+
+
+def test_llm_gateway_skips_unverified_byok():
+    class _Fallback(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            return "wi reply"
+
+    gateway = llm_client.LLMGatewayClient(_Fallback(), "ANTHROPIC", "secret", False)
+    assert gateway.complete("system", "prompt") == "wi reply"
+
+
+def test_llm_gateway_falls_back_when_cloud_fails():
+    class _Cloud(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            raise RuntimeError("provider unavailable")
+
+    class _Fallback(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            return "wi reply"
+
+    with patch("wi_agent.llm_client.get_byok_client", return_value=_Cloud()):
+        gateway = llm_client.LLMGatewayClient(_Fallback(), "ANTHROPIC", "secret", True)
+        assert gateway.complete("system", "prompt") == "wi reply"
+
+
+def test_llm_gateway_stream_falls_back_without_mixing_partial_text():
+    class _Cloud(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            raise RuntimeError("provider unavailable")
+
+    class _Fallback(llm_client.LLMClient):
+        def complete(self, system, user_prompt, max_tokens=400):
+            return "unused"
+
+        def complete_stream(self, system, user_prompt, on_delta, max_tokens=400):
+            on_delta("Wi ")
+            on_delta("reply")
+            return "Wi reply"
+
+    deltas = []
+    with patch("wi_agent.llm_client.get_byok_client", return_value=_Cloud()):
+        gateway = llm_client.LLMGatewayClient(_Fallback(), "ANTHROPIC", "secret", True)
+        result = gateway.complete_stream("system", "prompt", deltas.append)
+    assert deltas == ["Wi ", "reply"]
+    assert result == "Wi reply"
+
+
+def test_anthropic_byok_client_uses_messages_api_without_leaking_key():
+    response = _fake_response({"content": [{"type": "text", "text": "hello"}]})
+    with patch("urllib.request.urlopen", return_value=response) as mock_urlopen:
+        reply = llm_client.AnthropicBYOKLLMClient("private-key").complete("system", "prompt", 12)
+    assert reply == "hello"
+    request = mock_urlopen.call_args.args[0]
+    assert request.full_url == "https://api.anthropic.com/v1/messages"
+    assert request.get_header("X-api-key") == "private-key"
+    sent = json.loads(request.data.decode("utf-8"))
+    assert sent["system"] == "system"
+    assert sent["messages"] == [{"role": "user", "content": "prompt"}]
+    assert sent["max_tokens"] == 12
+
+
+def test_anthropic_byok_normalizes_rich_text_copy_artifacts():
+    response = _fake_response({"content": [{"type": "text", "text": "OK"}]})
+    with patch("urllib.request.urlopen", return_value=response) as mock_urlopen:
+        llm_client.AnthropicBYOKLLMClient("  sk-test\\_part\u200b  ").complete("system", "prompt")
+    request = mock_urlopen.call_args.args[0]
+    assert request.get_header("X-api-key") == "sk-test_part"
+
+
+def test_openai_byok_client_uses_chat_completions_api():
+    response = _fake_response({"choices": [{"message": {"content": "hello"}}]})
+    with patch("urllib.request.urlopen", return_value=response) as mock_urlopen:
+        reply = llm_client.OpenAIBYOKLLMClient("private-key").complete("system", "prompt", 12)
+    assert reply == "hello"
+    request = mock_urlopen.call_args.args[0]
+    assert request.full_url == "https://api.openai.com/v1/chat/completions"
+    sent = json.loads(request.data.decode("utf-8"))
+    assert sent["messages"][0] == {"role": "system", "content": "system"}
+    assert sent["max_tokens"] == 12

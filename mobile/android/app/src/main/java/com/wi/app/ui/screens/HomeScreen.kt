@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,18 +31,24 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.wi.app.R
 import com.wi.app.state.Tab
 import com.wi.app.state.WiUiState
@@ -152,7 +159,27 @@ private fun AssistantTab(
     onOpenGallery: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp)) {
+        val listState = rememberLazyListState()
+        // header(1) + messages + thinking-dots(0 or 1) + trailing spacer(1) —
+        // the index of that trailing spacer is always the true bottom.
+        val bottomIndex = 1 + state.messages.size + (if (state.thinking) 1 else 0)
+        // Re-fires on every new message AND on every streamed delta (the last
+        // message's text growing word-by-word), so the view follows the
+        // reply as it's typed rather than only jumping down once it's
+        // finished — same "stays pinned to the newest content" feel as
+        // ChatGPT. Keying on size+thinking+lastText (not the message list
+        // itself) keeps this from re-triggering on unrelated recompositions.
+        // Instant, not animated: an animation restarting on every single
+        // streamed word (several times a second) fights itself and looks
+        // jittery rather than smooth — a plain jump keeps the bottom
+        // pinned cleanly as content grows.
+        LaunchedEffect(state.messages.size, state.thinking, state.messages.lastOrNull()?.text) {
+            listState.scrollToItem(bottomIndex)
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp),
+        ) {
             item {
                 Spacer(Modifier.height(14.dp))
                 Box(
@@ -244,6 +271,16 @@ private fun InputBar(
     onMicClick: () -> Unit,
     onSparkleClick: () -> Unit,
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // A harmless place to send focus on submit. hide() alone doesn't reliably
+    // keep the IME down while the text field still holds focus (Android tends
+    // to re-show it), so focus has to actually move - but focusManager.
+    // clearFocus() hands it to the next focusable view in the hierarchy (the
+    // header's profile avatar), and the same Enter keypress that fired Send
+    // goes on to activate whatever's now focused, which opened Personalize Wi.
+    // Routing focus onto this zero-size, non-interactive sink instead avoids
+    // landing on anything a stray key event could trigger.
+    val focusSink = remember { FocusRequester() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -257,6 +294,12 @@ private fun InputBar(
             if (value.isEmpty()) {
                 Text("Ask Wi anything", color = WiInkFaintest, fontSize = 17.sp)
             }
+            Box(
+                modifier = Modifier
+                    .size(0.dp)
+                    .focusRequester(focusSink)
+                    .focusable(),
+            )
             // Typing is always allowed, including while a reply is in flight
             // (ChatGPT-style queueing of the *next* thought) — only the Send
             // affordance is gated. While a reply is pending, the field drops
@@ -270,7 +313,18 @@ private fun InputBar(
                 textStyle = TextStyle(fontSize = 17.sp, color = WiInk),
                 cursorBrush = SolidColor(WiInk),
                 keyboardOptions = KeyboardOptions(imeAction = if (sendEnabled) ImeAction.Send else ImeAction.None),
-                keyboardActions = KeyboardActions(onSend = { if (sendEnabled) onSubmit() }),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (sendEnabled) {
+                        onSubmit()
+                        // Dismiss on send - the reply streams into the
+                        // conversation, not back into this field, so there's
+                        // nothing left to type into until the next thought;
+                        // keeping the keyboard up just eats screen space the
+                        // reply needs.
+                        focusSink.requestFocus()
+                        keyboardController?.hide()
+                    }
+                }),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

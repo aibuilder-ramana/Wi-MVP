@@ -296,6 +296,16 @@ fun WiApp(viewModel: WiViewModel, chatViewModel: ChatViewModel) {
                                 chatViewModel.updateMyDisplayName(newName)
                                 viewModel.setName(newName)
                             },
+                            cloudLlm = state.cloudLlm,
+                            byokDraft = state.byokDraft,
+                            byokConfigured = state.byokConfigured,
+                            byokVerified = state.byokVerified,
+                            byokVerifying = state.byokVerifying,
+                            byokStatus = state.byokStatus,
+                            onCloudLlmChange = viewModel::setCloudLlm,
+                            onByokDraftChange = viewModel::setByokDraft,
+                            onVerifyByok = viewModel::verifyByok,
+                            onRemoveByok = viewModel::removeByok,
                         )
                     }
 
