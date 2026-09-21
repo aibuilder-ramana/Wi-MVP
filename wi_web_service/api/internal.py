@@ -649,6 +649,24 @@ function ingestionTable(ing) {
     </table>`;
 }
 
+function connectorStatCard(ing, connectorType) {
+  const row = connectorType
+    ? ing.by_resource_type.find(r => r.resource_type.toLowerCase() === connectorType)
+    : null;
+  const succeeded = row ? row.succeeded : ing.succeeded;
+  const failed = row ? row.failed : ing.failed;
+  const total = row ? row.total : ing.total;
+  return `
+    <div class="card">
+      <h2>${connectorType ? connectorLabel(connectorType) : 'Ingestion'}</h2>
+      <div class="stat-row">
+        <div class="stat ok"><div class="num">${succeeded}</div><div class="label">Succeeded</div></div>
+        <div class="stat bad"><div class="num">${failed}</div><div class="label">Failed</div></div>
+        <div class="stat"><div class="num">${total}</div><div class="label">Total runs</div></div>
+      </div>
+    </div>`;
+}
+
 function stuckJobsBanner(stuckJobs) {
   if (!stuckJobs.length) return '';
   const rows = stuckJobs.map(j => `
@@ -738,11 +756,28 @@ function queryLogTable(log) {
     </table>`;
 }
 
-function itemsTable(items, userId, label, connectorType) {
-  const connectorTypes = [...new Set(items.map(i => i.connector_type))];
-  const filterButtons = connectorTypes.map(c => `
-    <button class="tab ${c === connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}', '${c}')">${esc(c)}</button>
+const CONNECTOR_LABELS = { gmail: 'Email', calendar: 'Calendar', drive: 'Drive' };
+
+function connectorLabel(c) {
+  return CONNECTOR_LABELS[c] || esc(c);
+}
+
+// One tab per connector this user actually has runs for (from ing.by_resource_type,
+// which is never itself connector-filtered) plus "All" - not a fixed source list,
+// since only gmail/calendar/drive exist as real connectors today.
+function sourceTabs(ing, userId, label, connectorType) {
+  const sources = [...new Set(ing.by_resource_type.map(r => r.resource_type.toLowerCase()))];
+  const buttons = sources.map(c => `
+    <button class="tab ${c === connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}', '${c}')">${connectorLabel(c)}</button>
   `).join('');
+  return `
+    <div class="tabs" style="margin-bottom:14px;">
+      <button class="tab ${!connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}')">All</button>
+      ${buttons}
+    </div>`;
+}
+
+function itemsTable(items, connectorType) {
   const rows = items.length ? items.map(i => `
     <tr>
       <td>${new Date(i.created_at).toLocaleString()}</td>
@@ -751,12 +786,8 @@ function itemsTable(items, userId, label, connectorType) {
       <td><span class="pill ${i.status === 'SUCCESS' ? 'ok' : 'bad'}">${esc(i.status)}</span></td>
       <td>${i.duration_ms !== null ? i.duration_ms + 'ms' : '—'}</td>
       <td>${esc(i.error_message || '')}</td>
-    </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No individual item events recorded in this window${connectorType ? ' for ' + esc(connectorType) : ''}.</p></td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No individual item events recorded in this window${connectorType ? ' for ' + esc(connectorLabel(connectorType)) : ''}.</p></td></tr>`;
   return `
-    <div class="tabs">
-      <button class="tab ${!connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}')">All</button>
-      ${filterButtons}
-    </div>
     <table>
       <thead><tr><th>When</th><th>Connector</th><th>Item</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
       <tbody>${rows}</tbody>
@@ -775,25 +806,21 @@ function renderUserDetail(userId, label, connectorType, data) {
     </div>
 
     <div id="udIngestion">
+      ${sourceTabs(ing, userId, label, connectorType)}
+
       <div class="grid">
-        <div class="card">
-          <h2>Ingestion</h2>
-          <div class="stat-row">
-            <div class="stat ok"><div class="num">${ing.succeeded}</div><div class="label">Succeeded</div></div>
-            <div class="stat bad"><div class="num">${ing.failed}</div><div class="label">Failed</div></div>
-            <div class="stat"><div class="num">${ing.total}</div><div class="label">Total runs</div></div>
-          </div>
-        </div>
+        ${connectorStatCard(ing, connectorType)}
       </div>
 
+      ${!connectorType ? `
       <div class="section">
         <h2>Ingestion by connector</h2>
         ${ingestionTable(ing)}
-      </div>
+      </div>` : ''}
 
       <div class="section">
-        <h2>Ingestion items</h2>
-        ${itemsTable(data.items, userId, label, connectorType)}
+        <h2>${connectorType ? connectorLabel(connectorType) + ' items' : 'Ingestion items'}</h2>
+        ${itemsTable(data.items, connectorType)}
       </div>
     </div>
 
