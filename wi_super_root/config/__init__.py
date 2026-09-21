@@ -95,10 +95,15 @@ class QueryConfig(BaseSettings):
     general_knowledge_max_tokens: int = Field(default=300, ge=1)
 
     # Total attempts (not retries - includes the first) at the synthesize
-    # call before giving up on a NOT_FOUND verdict. 2 catches most of the
-    # sampling-noise NOT_FOUNDs observed above without masking a genuine
-    # one (which would need to reproduce twice in a row to still show).
-    synthesize_max_attempts: int = Field(default=2, ge=1)
+    # call before giving up on a NOT_FOUND verdict. Bumped from 2 to 4
+    # after live tracing (2026-09) showed real, present facts still
+    # occasionally getting a NOT_FOUND verdict at attempt 2 - the model's
+    # literal-vs-lenient read of a request naming a document/format (e.g.
+    # "statement") isn't perfectly consistent call-to-call even at
+    # llm_temperature=0.0. A genuine NOT_FOUND still needs to reproduce on
+    # every attempt to surface, so this only spends more retries on
+    # borderline cases, not a blanket slowdown.
+    synthesize_max_attempts: int = Field(default=4, ge=1)
 
 
 class AppConfig(BaseSettings):

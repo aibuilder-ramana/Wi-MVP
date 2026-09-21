@@ -3,6 +3,7 @@ Steps (see steps/) call these; the steps are what know the order and the
 short-circuiting.
 """
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -162,6 +163,41 @@ async def answer_from_general_knowledge(question: str) -> str:
     return result.strip() or NOT_FOUND_MESSAGE
 
 
+def _format_structured_answer(raw: str) -> Optional[str]:
+    """Parses the synthesis call's {"headline", "bullets", "caveat"} JSON
+    (see build_synthesize_prompt) into the plain WhatsApp text actually
+    sent - a model occasionally wraps the object in markdown fences or
+    returns a shape missing "headline" despite the prompt, so this returns
+    None (not a raw/garbled string) on any failure, letting the caller
+    retry same as an empty/NOT_FOUND response would.
+    """
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        logger.warning("synthesize_grounded_answer: non-JSON response", extra={"raw_preview": raw[:200]})
+        return None
+
+    headline = (data.get("headline") or "").strip() if isinstance(data, dict) else ""
+    if not headline or headline.upper() == NOT_FOUND_SENTINEL:
+        return None
+
+    lines = [headline]
+    for bullet in data.get("bullets") or []:
+        bullet = str(bullet).strip()
+        if bullet:
+            lines.append(f"• {bullet}")
+    caveat = data.get("caveat")
+    if caveat:
+        lines.append(str(caveat).strip())
+    return "\n".join(lines)
+
+
 async def synthesize_grounded_answer(
     question: str,
     facts: List[str],
@@ -197,11 +233,15 @@ async def synthesize_grounded_answer(
                 system_prompt,
                 prompt,
                 query_settings.synthesize_max_tokens,
-                temperature=query_settings.llm_temperature,
+                {"type": "json_object"},
+                query_settings.llm_temperature,
             )
             result = result.strip()
-            if result and result.upper() != NOT_FOUND_SENTINEL:
-                return result
+            if not result:
+                continue
+            formatted = _format_structured_answer(result)
+            if formatted:
+                return formatted
         return None
     except Exception:
         # None, not a message string - the old fallback here dumped the
