@@ -334,6 +334,15 @@ async def create_sync_job(
     return job
 
 
+async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
+    """Cheap poll for SyncRunner.sync_connector's item loop - see
+    wi_ingestion/main.py's POST /sync/cancel/{user_id}, the only writer of
+    this flag.
+    """
+    job = await session.get(SyncJob, job_id)
+    return bool(job and job.cancel_requested)
+
+
 async def finish_sync_job(
     session: AsyncSession,
     job_id: uuid.UUID,

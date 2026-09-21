@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UUIDMixin, TimestampMixin
@@ -32,6 +32,12 @@ class SyncJob(Base, UUIDMixin, TimestampMixin):
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
     sync_type: Mapped[str] = mapped_column(default="INCREMENTAL", nullable=False)
     status: Mapped[str] = mapped_column(default="QUEUED", nullable=False)
+    # Set by wi_ingestion's POST /sync/cancel/{user_id} on a RUNNING row;
+    # SyncRunner.sync_connector polls this between items and, once seen,
+    # stops pulling new ones (already-dispatched items still finish) and
+    # finalizes status as CANCELLED instead of COMPLETED/FAILED - see
+    # sync/runner.py. Never set on a non-RUNNING row.
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     records_processed: Mapped[int] = mapped_column(default=0, nullable=False)

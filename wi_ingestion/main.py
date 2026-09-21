@@ -95,6 +95,10 @@ class SyncRequest(BaseModel):
     max_days: Optional[int] = None
 
 
+class CancelSyncRequest(BaseModel):
+    connector_types: Optional[List[str]] = None
+
+
 class SyncResponse(BaseModel):
     status: str
     results: Dict
@@ -189,6 +193,40 @@ async def full_sync(request: SyncRequest, background_tasks: BackgroundTasks):
         },
         timestamp=datetime.utcnow()
     )
+
+
+@app.post("/sync/cancel/{user_id}")
+async def cancel_sync(user_id: str, request: Optional[CancelSyncRequest] = None):
+    """Requests cancellation of whichever sync(s) are currently RUNNING for
+    this user (optionally scoped to connector_types). Sets cancel_requested
+    on the matching sync_jobs row(s) - SyncRunner.sync_connector polls this
+    between items and stops pulling new ones once it sees it, letting
+    already-dispatched items finish (see sync/runner.py). Not instant: the
+    job only actually finalizes as CANCELLED once the runner next checks.
+    """
+    from sqlalchemy import select, update
+    from wi_data_access.models import SyncJob
+
+    user_uuid = uuid.UUID(user_id)
+    connector_types = (request or CancelSyncRequest()).connector_types
+
+    async with db_manager.session() as session:
+        conditions = [SyncJob.user_id == user_uuid, SyncJob.status == "RUNNING"]
+        if connector_types:
+            conditions.append(SyncJob.resource_type.in_([c.upper() for c in connector_types]))
+
+        result = await session.execute(select(SyncJob.id, SyncJob.resource_type).where(*conditions))
+        matched = result.all()
+        if matched:
+            await session.execute(
+                update(SyncJob).where(SyncJob.id.in_([row[0] for row in matched])).values(cancel_requested=True)
+            )
+
+    return {
+        "user_id": user_id,
+        "cancelled_job_ids": [str(row[0]) for row in matched],
+        "resource_types": [row[1] for row in matched],
+    }
 
 
 @app.get("/sync/status/{user_id}")

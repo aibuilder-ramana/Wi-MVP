@@ -74,6 +74,7 @@ class SyncJobStatus(str, enum.Enum):
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
 
 
 class SyncJobType(str, enum.Enum):

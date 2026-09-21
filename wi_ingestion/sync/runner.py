@@ -178,8 +178,14 @@ class SyncRunner:
         semaphore = asyncio.Semaphore(item_concurrency)
         in_flight: set[asyncio.Task] = set()
         item_iterator = items.__aiter__()
+        cancelled = False
 
         while True:
+            async with db_manager.session() as session:
+                cancelled = await persistence.is_cancel_requested(session, job_id)
+            if cancelled:
+                break
+
             await semaphore.acquire()
             try:
                 raw_item = await item_iterator.__anext__()
@@ -215,7 +221,12 @@ class SyncRunner:
         if in_flight:
             await asyncio.gather(*in_flight)
 
-        if errors == 0:
+        if cancelled:
+            # Same as a failure re: not advancing the cursor - the next run
+            # safely re-covers this window - but not an actual error, so
+            # skip mark_sync_attempt_failed's error-tracking entirely.
+            status = "CANCELLED"
+        elif errors == 0:
             new_sync_state = await connector.get_sync_state()
             await sync_state.save_sync_state(connection_id, connector_type, new_sync_state)
             status = "COMPLETED"
@@ -236,5 +247,6 @@ class SyncRunner:
             "created": created_count,
             "updated": updated_count,
             "errors": errors,
+            "cancelled": cancelled,
             "last_sync": datetime.utcnow().isoformat(),
         }
