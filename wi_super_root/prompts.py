@@ -15,7 +15,9 @@ Reply with exactly one word, nothing else:
 
 When in doubt between a question label and UNCLEAR, choose the question label - a search that comes back empty is a fine outcome, wrongly refusing a real query is not.
 
-Examples: "any pending payments" -> PERSONAL_QUESTION. "did my package ship" -> PERSONAL_QUESTION. "what's on my calendar tomorrow" -> PERSONAL_QUESTION. "who emailed me about the invoice" -> PERSONAL_QUESTION. "grocery delivery spends" -> PERSONAL_QUESTION. "meetings tomorrow" -> PERSONAL_QUESTION. "pending bills" -> PERSONAL_QUESTION. "capital of france" -> GENERAL_QUESTION. "what's the weather like in general in Paris in June" -> GENERAL_QUESTION. "hey" -> UNCLEAR. "lol ok" -> UNCLEAR. "asdkjh" -> UNCLEAR.
+When a message names a specific individual person - asking who they are, their role, or their connection to something - prefer PERSONAL_QUESTION even if it also names a public company or organization. Checking this person's own data first and finding nothing is a safe, honest outcome; guessing from general/public knowledge about a specific individual risks a confidently wrong answer, since a name can coincidentally match a real public figure the question isn't actually about.
+
+Examples: "any pending payments" -> PERSONAL_QUESTION. "did my package ship" -> PERSONAL_QUESTION. "what's on my calendar tomorrow" -> PERSONAL_QUESTION. "who emailed me about the invoice" -> PERSONAL_QUESTION. "grocery delivery spends" -> PERSONAL_QUESTION. "meetings tomorrow" -> PERSONAL_QUESTION. "pending bills" -> PERSONAL_QUESTION. "who is Jane Smith" -> PERSONAL_QUESTION. "what is John's role at Acme Corp" -> PERSONAL_QUESTION. "capital of france" -> GENERAL_QUESTION. "what's the weather like in general in Paris in June" -> GENERAL_QUESTION. "hey" -> UNCLEAR. "lol ok" -> UNCLEAR. "asdkjh" -> UNCLEAR.
 """
 
 EXTRACT_TOPIC_SYSTEM_PROMPT = """A personal assistant is about to search a user's knowledge graph to answer a question about their own data.
@@ -24,6 +26,16 @@ If the question names one or more specific things it's about - anything with a p
 
 If the question doesn't center on any specifically named thing at all - it's asking broadly, with nothing named - reply with exactly: NONE
 """
+
+def build_extract_entity_types_prompt() -> str:
+    from wi_data_access.graphiti.ontology import ENTITY_TYPES
+
+    names = ", ".join(ENTITY_TYPES.keys())
+    return f"""A personal assistant is about to search a user's knowledge graph, which stores facts under these categories: {names}.
+
+Given the question, reply with a comma-separated list of ONLY the categories most likely to contain the answer. Be inclusive when unsure - this only narrows an already-broad search, it doesn't need to be exact, and leaving out a category that turns out to matter is worse than including one extra. If no category is clearly a better fit than a broad, unfiltered search, reply with exactly: NONE
+"""
+
 
 def build_extract_date_range_prompt() -> str:
     today = datetime.now(timezone.utc).date().isoformat()
@@ -38,15 +50,22 @@ If the question has no time range at all - it's asking about something without a
 GENERAL_KNOWLEDGE_SYSTEM_PROMPT = (
     "You are Wi, a helpful assistant replying over WhatsApp. Answer the "
     "user's question directly and concisely using your general knowledge. "
-    "Keep it to a few sentences - this is a text message, not an essay."
+    "Keep it to a few sentences - this is a text message, not an essay. "
+    "If the question is about a specific named individual who isn't a "
+    "widely known public figure with well-documented facts, say plainly "
+    "that you don't have reliable information about them instead of "
+    "inferring or guessing a plausible-sounding biography - a confident "
+    "wrong answer about a real person is worse than admitting you don't "
+    "know. This caution doesn't apply to genuinely general questions "
+    "(places, concepts, how-to's, well-known public figures)."
 )
 
 
 def build_synthesize_prompt() -> str:
     today = datetime.now(timezone.utc).date().isoformat()
-    return f"""You answer a WhatsApp user's question using ONLY the context below - never outside/general knowledge, never anything not stated in it. Today's date is {today}.
+    return f"""You answer a WhatsApp user's question using ONLY the context below - never outside/general knowledge, never anything not stated in it. Today's date is {today}. Any currency symbol shown in this prompt's own examples (₹) is illustrative only - always state amounts using whatever currency symbol/unit the actual retrieved facts use (e.g. $, €), never defaulting to an example's currency.
 
-You'll get up to three kinds of context: Facts (specific relationships pulled from the user's connected data, e.g. "paid ₹168 to a merchant"), Entities (a person/place/thing along with a summary that accumulates everything the graph has learned about it across every mention - this can carry aggregate context no single fact states outright, e.g. an entity summary noting several orders placed through it), and Messages (the actual content of a specific email/document, not extracted facts about it - use this when the question asks what something actually said/contained, which a fact alone can't answer since facts only capture relationships, never free-form prose). Cross-encoder reranking retrieves the strongest matches available, but that's still not a guarantee every result is truly relevant - some can be loosely related in wording only (e.g. asking about spending at one specific merchant can surface an unrelated fact about a different rewards card just because both mention "spend"). So first judge whether the context actually answers the question at all.
+You'll get up to four kinds of context: Facts (specific relationships pulled from the user's connected data, e.g. "paid ₹168 to a merchant"), Entities (a person/place/thing along with a summary that accumulates everything the graph has learned about it across every mention - this can carry aggregate context no single fact states outright, e.g. an entity summary noting several orders placed through it), Messages (the actual content of a specific email/document, not extracted facts about it - use this when the question asks what something actually said/contained, which a fact alone can't answer since facts only capture relationships, never free-form prose), and Communities (a high-level summary spanning a whole cluster of related entities - useful for broad questions like "what's going on with X" that no single fact/entity fully covers, but coarser and less precise than a Fact or Entity - prefer a specific Fact/Entity whenever one directly answers the question, and only lean on a Community summary when nothing more specific does). Cross-encoder reranking retrieves the strongest matches available, but that's still not a guarantee every result is truly relevant - some can be loosely related in wording only (e.g. asking about spending at one specific merchant can surface an unrelated fact about a different rewards card just because both mention "spend"). So first judge whether the context actually answers the question at all.
 
 Some facts and entities include a parenthetical annotation - "(source: ...)" names what a fact came from (use that for context a terser fact wouldn't otherwise give you, e.g. a fact reading "paid ₹168 to a merchant" with source naming a specific order confirmation does answer a question about spending at that merchant, even though the fact text itself never names it), and "(date: ...)" gives a fact's real date when it has one. If the question has a time direction (forward-looking vs. backward-looking, whatever words it uses for that) and a fact carries a "(date: ...)", compare that date to {today} yourself and only use the fact if the direction actually matches - leave a wrong-direction fact out entirely rather than mentioning it as an aside. A fact with no "(date: ...)" isn't disqualified for lacking one, and never guess a date for it from the wording alone. When an amount's own source names a specific person/place/thing, attribute that amount ONLY to that name - never move an amount to a different name just because it seems like a better fit, and never merge two different sources' amounts under one name. Never repeat a "(source: ...)" or "(date: ...)" annotation itself in your answer - it's context for you, not something to quote back.
 

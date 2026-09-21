@@ -128,6 +128,43 @@ class GraphitiConfig(BaseSettings):
     rerank_batch_size: int = Field(default=20, ge=1)
 
 
+class LLMConfig(BaseSettings):
+    """Explicit LLM backend choice for GraphService's own calls (extraction
+    via graphiti/llm_adapter.py, reranking via graphiti/reranker.py, and
+    wi_ingestion's Gmail content cleaning) - one named provider, not
+    inferred from which of several possible provider keys happens to be
+    set (see llm_gateway.clients.llm_client for why that guessing was
+    removed).
+
+    Only `provider`/`model` are new pass-through config - the key itself
+    stays on each provider's own existing variable (OPENAI_API_KEY,
+    ANTHROPIC_API_KEY) rather than a new generic one, so no secret value
+    ever needs to be copied into a second variable.
+    """
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    provider: str = Field(default="offline", alias="LLM_PROVIDER")
+    model: str = Field(default="", alias="LLM_MODEL")
+    # Graphiti's own entity/relationship extraction (llm_adapter.py) - errors
+    # here propagate into every future query on that data, unlike a one-off
+    # call, so it gets its own (better) model instead of riding on `model`.
+    extraction_model: str = Field(default="", alias="LLM_EXTRACTION_MODEL")
+    base_url: str = Field(default="", alias="LLM_BASE_URL")
+
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+    embedding_model: str = Field(default="text-embedding-3-small", alias="OPENAI_EMBEDDING_MODEL")
+
+    @property
+    def api_key(self) -> str:
+        return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
+
+    @property
+    def embedding_api_key(self) -> str:
+        return self.openai_api_key
+
+
 class IngestionConfig(BaseSettings):
     """Shared by every caller that triggers a sync on wi_ingestion directly
     over HTTP (wi_web_service on connect, wi_super_root's future agent
@@ -169,6 +206,7 @@ class Settings(BaseSettings):
     s3: S3Config = S3Config()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
+    llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
 

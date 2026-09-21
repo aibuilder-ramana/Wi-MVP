@@ -57,6 +57,25 @@ def _decode_user_id(token: str) -> uuid.UUID:
     return uuid.UUID(subject)
 
 
+async def get_signed_in_user_or_none(request: Request) -> Optional[User]:
+    """Same lookup as get_current_user, but returns None instead of raising
+    on any failure (missing cookie, bad signature, expired, deleted user) -
+    for a route that behaves differently based on whether someone happens
+    to be signed in, rather than requiring it.
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return None
+    try:
+        user_id = _decode_user_id(token)
+    except HTTPException:
+        return None
+
+    async with db_manager.session() as session:
+        result = await session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+
 async def get_current_user(request: Request) -> User:
     """FastAPI dependency - every /api/* route in settings.py/workspace.py
     takes this. Verifies the JWT's signature and expiry (jose.jwt.decode

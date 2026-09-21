@@ -8,10 +8,7 @@ from .llm_client import (
     OfflineTemplateLLMClient,
     AnthropicLLMClient,
     OpenAIChatLLMClient,
-    BridgeLLMClient,
-    ControlPlaneLLMClient,
-    ControlPlaneWithFallbackLLMClient,
-    get_default_client,
+    build_client,
     split_system_and_prompt,
 )
 
@@ -20,10 +17,7 @@ __all__ = [
     "OfflineTemplateLLMClient",
     "AnthropicLLMClient",
     "OpenAIChatLLMClient",
-    "BridgeLLMClient",
-    "ControlPlaneLLMClient",
-    "ControlPlaneWithFallbackLLMClient",
-    "get_default_client",
+    "build_client",
     "get_embeddings",
     "split_system_and_prompt",
 ]

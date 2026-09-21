@@ -2,10 +2,21 @@
 construction, shared by wi_web_service (grants the connection) and
 wi_ingestion (uses it to fetch data).
 """
+import os
 from dataclasses import dataclass
 from typing import Optional, Dict, List, Tuple
 from datetime import datetime
 import uuid
+
+# Google returns every scope a user has EVER granted this app, not just
+# the ones this specific request asked for - so a user who granted
+# gmail.metadata/calendar.readonly before those were dropped in favor of
+# gmail.readonly/calendar.calendarlist.readonly still gets them back on
+# every subsequent consent, until they revoke access on Google's own
+# account-permissions page. oauthlib treats that mismatch as a hard error
+# by default; this is the standard, documented fix (not a workaround) -
+# must be set before Flow is ever constructed below.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
 from googleapiclient.discovery import build
 from google.oauth2.credentials import Credentials
@@ -71,6 +82,7 @@ class GoogleProfile:
     email: str
     email_verified: bool
     name: Optional[str] = None
+    picture: Optional[str] = None
 
 
 class GoogleOAuthManager:
@@ -82,16 +94,25 @@ class GoogleOAuthManager:
     IDENTITY_SCOPES = [
         "openid",
         "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/userinfo.profile",
     ]
 
     # Scopes for different Google services.
     SCOPES = {
+        # gmail.metadata dropped - gmail.readonly alone already covers full
+        # message content, which the connector actually reads (see
+        # processors/gmail.py); requesting both together is a documented
+        # Google review anti-pattern (metadata is an *alternative* to
+        # content access, not an addition to it).
         'gmail': [
             'https://www.googleapis.com/auth/gmail.readonly',
-            'https://www.googleapis.com/auth/gmail.metadata'
         ],
+        # calendar.calendarlist.readonly (not the broader calendar.readonly)
+        # for _get_calendars()'s calendarList().list() call, plus
+        # calendar.events.readonly for reading events - narrower than one
+        # scope that would grant both list and events access.
         'calendar': [
-            'https://www.googleapis.com/auth/calendar.readonly',
+            'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
             'https://www.googleapis.com/auth/calendar.events.readonly'
         ],
         'drive': [
@@ -192,6 +213,7 @@ class GoogleOAuthManager:
             email=claims["email"],
             email_verified=bool(claims.get("email_verified", False)),
             name=claims.get("name"),
+            picture=claims.get("picture"),
         )
 
     async def refresh_access_token(

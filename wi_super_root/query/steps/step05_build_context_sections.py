@@ -21,6 +21,8 @@ class BuildContextSections(Step[QueryContext]):
         facts: List[str] = []
         seen = set()
         for edge in results.edges:
+            if edge.invalid_at is not None:
+                continue
             fact = edge.fact
             if fact in seen:
                 continue
@@ -56,3 +58,9 @@ class BuildContextSections(Step[QueryContext]):
         ctx.entities = entities
 
         ctx.messages = [f"{episode.name}: {episode.content}" for episode in results.episodes]
+
+        ctx.communities = [
+            f"{community.name}: {community.summary}"
+            for community in results.communities
+            if community.summary
+        ]

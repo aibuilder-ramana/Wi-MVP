@@ -1,27 +1,30 @@
-"""/settings mockup's endpoints - GET/PATCH the current user's profile, plus
-proving ownership of a new sign-in phone before changing it, per the
-production-grade checklist in ARCHITECTURE.md's wi_web_service section.
+"""/settings mockup's endpoints - GET/PATCH the current user's profile,
+plus account deletion. The sign-in phone number is not user-changeable
+here - it's fixed once set at login.
 """
+import logging
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+import httpx
+from fastapi import APIRouter, Response
+from pydantic import BaseModel
 
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.phone import normalize_phone_number
 
-from ..auth import otp
-from ..auth.session import CurrentUser
+from ..auth.session import CurrentUser, clear_session_cookie
+
+logger = logging.getLogger("wi_web_service")
 
 router = APIRouter(prefix="/api/me", tags=["settings"])
 
 
 class MeResponse(BaseModel):
     name: Optional[str]
+    avatar_url: Optional[str]
     phone_number: Optional[str]
     icloud_email: Optional[str]
-    whatsapp_number: Optional[str]
     reply_channel: str
     preferences: Dict[str, Any]
 
@@ -29,9 +32,9 @@ class MeResponse(BaseModel):
     def from_user(cls, user: User) -> "MeResponse":
         return cls(
             name=user.name,
+            avatar_url=user.avatar_url,
             phone_number=user.phone_number,
             icloud_email=user.icloud_email,
-            whatsapp_number=user.whatsapp_number,
             reply_channel=user.reply_channel,
             preferences=user.preferences,
         )
@@ -43,7 +46,6 @@ async def get_me(user: User = CurrentUser):
 
 
 class UpdateMeRequest(BaseModel):
-    name: Optional[str] = Field(default=None, max_length=255)
     preferences: Optional[Dict[str, Any]] = None
 
 
@@ -51,8 +53,6 @@ class UpdateMeRequest(BaseModel):
 async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
-        if body.name is not None:
-            db_user.name = body.name
         if body.preferences is not None:
             # Merge, don't replace - a client saving one toggle shouldn't
             # silently wipe every other preference it didn't send.
@@ -62,73 +62,21 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
     return result
 
 
-class IcloudEmailRequest(BaseModel):
-    email: EmailStr
-
-
-@router.post("/icloud-email", response_model=MeResponse)
-async def link_icloud_email(body: IcloudEmailRequest, user: User = CurrentUser):
+@router.delete("")
+async def delete_account(response: Response, user: User = CurrentUser):
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
-        db_user.icloud_email = str(body.email)
-        await session.flush()
-        result = MeResponse.from_user(db_user)
-    return result
+        await session.delete(db_user)
 
-
-class WhatsappNumberRequest(BaseModel):
-    whatsapp_number: str
-
-
-@router.patch("/whatsapp-number", response_model=MeResponse)
-async def set_whatsapp_number(body: WhatsappNumberRequest, user: User = CurrentUser):
+    pipeline_url = get_data_access_settings().ingestion.pipeline_url
     try:
-        normalized = normalize_phone_number(body.whatsapp_number)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.delete(f"{pipeline_url}/users/{user.id}/graph")
+    except httpx.HTTPError:
+        logger.error(
+            "account deleted but could not reach wi_ingestion to delete graph data for user=%s",
+            user.id, exc_info=True,
+        )
 
-    async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
-        db_user.whatsapp_number = normalized
-        await session.flush()
-        result = MeResponse.from_user(db_user)
-    return result
-
-
-class PhoneChangeRequestBody(BaseModel):
-    new_phone_number: str
-
-
-@router.post("/phone/change/request")
-async def request_phone_change(body: PhoneChangeRequestBody, user: User = CurrentUser):
-    """Sends an OTP to the NEW number - phone_number only changes once that
-    code is verified below, so this alone never mutates the account.
-    """
-    try:
-        await otp.generate_and_send_otp(body.new_phone_number)
-    except otp.OTPRateLimited as error:
-        raise HTTPException(status_code=429, detail=str(error)) from error
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
-    return {"status": "sent"}
-
-
-class PhoneChangeVerifyBody(BaseModel):
-    new_phone_number: str
-    code: str
-
-
-@router.post("/phone/change/verify", response_model=MeResponse)
-async def verify_phone_change(body: PhoneChangeVerifyBody, user: User = CurrentUser):
-    try:
-        await otp.verify_otp(body.new_phone_number, body.code)
-    except otp.OTPInvalid as error:
-        raise HTTPException(status_code=401, detail=str(error)) from error
-
-    normalized = normalize_phone_number(body.new_phone_number)
-    async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
-        db_user.phone_number = normalized
-        await session.flush()
-        result = MeResponse.from_user(db_user)
-    return result
+    clear_session_cookie(response)
+    return {"status": "deleted"}

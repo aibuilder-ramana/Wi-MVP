@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_data_access.models import (
@@ -68,8 +69,25 @@ async def persist_gmail_message(
             connection_id=connection_id,
             google_thread_id=raw_data.get("thread_id", ""),
         )
-        session.add(thread)
-        await session.flush()  # assigns thread.id for the message FK below
+        try:
+            # A SAVEPOINT, not the outer transaction - sync/runner.py now
+            # processes several items concurrently (item_concurrency), so
+            # two messages from the same thread can both see no existing
+            # thread row above and both attempt this insert. The unique
+            # constraint on (connection_id, google_thread_id) catches the
+            # loser; on a real conflict-free path this savepoint just
+            # commits along with everything else, no extra round trip.
+            async with session.begin_nested():
+                session.add(thread)
+                await session.flush()  # assigns thread.id for the message FK below
+        except IntegrityError:
+            thread_result = await session.execute(
+                select(GmailThread).where(
+                    GmailThread.connection_id == connection_id,
+                    GmailThread.google_thread_id == raw_data.get("thread_id", ""),
+                )
+            )
+            thread = thread_result.scalar_one()
     thread.subject = raw_data.get("subject") or thread.subject
     thread.snippet = raw_data.get("snippet") or thread.snippet
     thread.labels = raw_data.get("labels", [])
@@ -106,6 +124,38 @@ async def persist_gmail_message(
         thread.message_count = (thread.message_count or 0) + 1
     await session.flush()  # assigns message.id for the caller's IngestionDocument link
     return message, is_new_message, message.internal_date
+
+
+async def get_fully_ingested_gmail_message_ids(
+    session: AsyncSession, connection_id: uuid.UUID, google_message_ids: List[str],
+) -> set[str]:
+    """Which of these message IDs already have a completed graph episode -
+    safe to skip re-fetching entirely, not just re-processing, since Gmail
+    messages are immutable once received. Only requires gmail.readonly
+    (messages.list already returned these IDs) - this is a local dedup
+    check, not an extra Gmail API scope/call.
+
+    Deliberately checks graphiti_episode_uuid IS NOT NULL, not just "a
+    GmailMessage row exists" - a row can exist from a sync that persisted
+    the source row and then crashed before completing graph ingestion, and
+    that message still needs its full content re-fetched to finish.
+    """
+    if not google_message_ids:
+        return set()
+    result = await session.execute(
+        select(GmailMessage.google_message_id)
+        .join(
+            IngestionDocument,
+            (IngestionDocument.source_type == SourceType.GMAIL_MESSAGE)
+            & (IngestionDocument.source_id == GmailMessage.id),
+        )
+        .where(
+            GmailMessage.connection_id == connection_id,
+            GmailMessage.google_message_id.in_(google_message_ids),
+            IngestionDocument.graphiti_episode_uuid.is_not(None),
+        )
+    )
+    return {row[0] for row in result.all()}
 
 
 async def persist_calendar_event(

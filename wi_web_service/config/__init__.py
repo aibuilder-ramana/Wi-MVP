@@ -15,6 +15,10 @@ class AppConfig(BaseSettings):
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8003, alias="PORT")
+    # Total active-account ceiling for signup (see auth/invites.py) - a
+    # config value rather than hardcoded like the initial cohort, since
+    # this is the number you'll actually want to tune without a redeploy.
+    max_users: int = Field(default=100, alias="MAX_USERS")
 
 
 class TwilioConfig(BaseSettings):
@@ -28,13 +32,27 @@ class TwilioConfig(BaseSettings):
 
     # Real outbound-send credentials, needed for OTP delivery (auth/otp.py)
     # - distinct from wi_super_root's TWILIO_AUTH_TOKEN, which only verifies
-    # *inbound* webhook signatures and never calls Twilio's REST API. These
-    # three together are what let this service actually send an SMS;
-    # from_number must be a real Twilio SMS-capable number (an account
-    # provisioning step outside this codebase, not just an env var).
+    # *inbound* webhook signatures and never calls Twilio's REST API.
     account_sid: str = Field(default="")
     auth_token: str = Field(default="")
+    # Unused by the OTP flow itself now (Verify's WhatsApp channel sends
+    # from whatever WhatsApp sender is attached to the Verify Service in
+    # the Twilio console, not this number) - kept for any other direct-SMS
+    # sends this service might add later.
     from_number: str = Field(default="")
+
+    # A Twilio Verify Service SID (see auth/otp.py) - Verify owns code
+    # generation/expiry/matching itself instead of this codebase's old
+    # stateless HMAC scheme, and its WhatsApp channel sends through
+    # Twilio's pre-approved authentication template rather than a freeform
+    # message, which WhatsApp would otherwise reject for a first-contact
+    # OTP. Empty means "Verify isn't configured" - otp.py then falls back
+    # to the old HMAC dev-mode code instead of actually sending anything.
+    verify_service_sid: str = Field(default="")
+    # "whatsapp" or "sms" - which channel Verify sends the code through.
+    # A pure config flip, not a code change, since the plan is WhatsApp now
+    # and possibly SMS (or a per-user choice) later.
+    otp_channel: str = Field(default="whatsapp")
 
 
 class RedisConfig(BaseSettings):
@@ -64,6 +82,26 @@ class SessionConfig(BaseSettings):
     otp_secret_key: str = Field(default="dev-only-change-me-otp")
 
 
+class InternalDashboardConfig(BaseSettings):
+    """The /internal/dashboard ops page - a single shared token instead of a
+    real admin-role system, since this is read-only monitoring for the
+    team, not a feature end users ever see. Service URLs default to
+    Railway's private-networking hostnames (<service>.railway.internal),
+    the same pattern wi_data_access.config's IngestionConfig.pipeline_url
+    already uses - no public domain dependency, no extra latency/cost from
+    routing through the edge.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="ADMIN_", extra="ignore")
+
+    # Empty by default so the dashboard is refused, not silently open, on
+    # any deployment that hasn't set this.
+    token: str = Field(default="")
+    ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
+    super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
+    llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -76,6 +114,7 @@ class Settings(BaseSettings):
     twilio: TwilioConfig = TwilioConfig()
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
+    admin: InternalDashboardConfig = InternalDashboardConfig()
 
 
 @lru_cache

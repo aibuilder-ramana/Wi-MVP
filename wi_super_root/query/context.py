@@ -21,8 +21,10 @@ class QueryContext:
     keywords: List[str] = field(default_factory=list)
     since: Optional[datetime] = None
     until: Optional[datetime] = None
+    entity_types: List[str] = field(default_factory=list)
     results: Optional[SearchResults] = None
     facts: List[str] = field(default_factory=list)
     entities: List[str] = field(default_factory=list)
     messages: List[str] = field(default_factory=list)
+    communities: List[str] = field(default_factory=list)
     answer: Optional[str] = None

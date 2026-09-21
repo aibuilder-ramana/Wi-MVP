@@ -1,12 +1,12 @@
-"""Embeddings backend: real OpenAI embeddings when OPENAI_API_KEY is set,
-deterministic feature-hashing fallback otherwise - same graceful-degradation
-pattern as clients/llm_client.get_default_client() for chat.
+"""Embeddings backend: real OpenAI embeddings when a caller passes an
+api_key, deterministic feature-hashing fallback otherwise. Takes api_key/
+model as explicit arguments - see llm_client.build_client for why nothing
+here reads an environment variable itself.
 """
 import hashlib
 import math
-import os
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 DEFAULT_DIM = 384
 
@@ -26,20 +26,21 @@ def feature_hash_embedding(text: str, dim: int = DEFAULT_DIM) -> List[float]:
     return [v / norm for v in vec]
 
 
-async def get_embeddings(texts: List[str]) -> Tuple[List[List[float]], str]:
+async def get_embeddings(
+    texts: List[str], api_key: Optional[str] = None, model: str = "text-embedding-3-small"
+) -> Tuple[List[List[float]], str]:
     """Return (embeddings, model_name_actually_used)."""
     if not texts:
         return [], "none"
-    if os.environ.get("OPENAI_API_KEY"):
-        model = os.environ.get("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-        return await _openai_embeddings(texts, model), model
+    if api_key:
+        return await _openai_embeddings(texts, model, api_key), model
     return [feature_hash_embedding(t) for t in texts], f"feature-hash-{DEFAULT_DIM}"
 
 
-async def _openai_embeddings(texts: List[str], model: str) -> List[List[float]]:
+async def _openai_embeddings(texts: List[str], model: str, api_key: str) -> List[List[float]]:
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI()
+    client = AsyncOpenAI(api_key=api_key)
     response = await client.embeddings.create(model=model, input=texts)
     by_index = sorted(response.data, key=lambda item: item.index)
     return [item.embedding for item in by_index]

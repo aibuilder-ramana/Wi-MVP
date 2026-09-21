@@ -16,6 +16,7 @@ from .base import (
     ConnectorConfig as BaseConnectorConfig
 )
 from .retry import RateLimiter, call_with_retry
+from wi_data_access.config import get_settings as get_data_access_settings
 from ..processors.calendar import CalendarProcessor
 from .. import persistence
 
@@ -24,8 +25,10 @@ class CalendarConnector(BaseConnector):
     """Google Calendar connector with generic sync tracking."""
     
     CONNECTOR_TYPE = "calendar"
+    # calendar.calendarlist.readonly (not the broader calendar.readonly)
+    # for _get_calendars()'s calendarList().list() call.
     REQUIRED_SCOPES = [
-        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
         "https://www.googleapis.com/auth/calendar.events.readonly"
     ]
     
@@ -48,6 +51,7 @@ class CalendarConnector(BaseConnector):
             max_backoff=self.config.retry_max_backoff,
             rate_limiter=self._rate_limiter,
             description=description,
+            service=self.CONNECTOR_TYPE,
         )
     
     def _load_connector_config(self):
@@ -69,12 +73,13 @@ class CalendarConnector(BaseConnector):
     async def authenticate(self) -> bool:
         """Authenticate and build Calendar service."""
         try:
+            google_config = get_data_access_settings().google
             self._credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
                 token_uri="https://oauth2.googleapis.com/token",
-                client_id=None,
-                client_secret=None,
+                client_id=google_config.client_id,
+                client_secret=google_config.client_secret,
                 scopes=self.config.scopes
             )
             
@@ -198,8 +203,17 @@ class CalendarConnector(BaseConnector):
         """Fetch recent events as fallback, newest first (see
         _fetch_all_events for why this reverses the API's ascending-only
         orderBy instead of using it directly)."""
-        time_min = window.start.isoformat() + 'Z'
-        time_max = window.end.isoformat() + 'Z'
+        # window.start/end are already timezone-aware UTC datetimes
+        # (see orchestration/pipeline.py) - .isoformat() on those already
+        # ends in "+00:00", a valid RFC3339 UTC designator Google's
+        # Calendar API accepts. Appending a literal "Z" on top of that (the
+        # old code here) produced "...+00:00Z", which isn't valid RFC3339
+        # at all, and Google rejected every such request with a 400 - this
+        # broke every full sync and every sync-token-expiry recovery,
+        # regardless of the OAuth credential bug fixed separately in
+        # authenticate().
+        time_min = window.start.isoformat()
+        time_max = window.end.isoformat()
 
         events_result = await self._call(
             lambda: self._service.events().list(
@@ -229,8 +243,9 @@ class CalendarConnector(BaseConnector):
         the whole window is fine; this isn't meant to scale to unbounded
         history the way Gmail's per-day streaming does.
         """
-        time_min = window.start.isoformat() + 'Z'
-        time_max = window.end.isoformat() + 'Z'
+        # No "+ 'Z'" here - see _fetch_recent_events for why.
+        time_min = window.start.isoformat()
+        time_max = window.end.isoformat()
 
         events: List[Dict] = []
         page_token = window.page_token

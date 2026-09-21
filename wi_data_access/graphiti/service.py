@@ -2,7 +2,7 @@
 import asyncio
 import uuid
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -11,16 +11,40 @@ from graphiti_core.graphiti import AddEpisodeResults
 from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.search.search_config_recipes import COMBINED_HYBRID_SEARCH_CROSS_ENCODER
+from graphiti_core.search.search_filters import SearchFilters
 from llm_gateway.clients import get_embeddings
 
 from ..config import get_settings
 from .embedder_adapter import GatewaySDKEmbedder
 from .llm_adapter import GatewaySDKLLMClient
+from .ontology import EDGE_TYPE_MAP, EDGE_TYPES, ENTITY_TYPES
 from .reranker import GatewayRerankerClient
 
 
 async def _empty() -> list:
     return []
+
+
+# A per-minute token-rate-limit hit (openai.RateLimitError) mid-extraction
+# used to just fail the whole add_episode call - confirmed against a real
+# account under sustained load: 70 of 200 real episodes lost this way in
+# one run, worsening as the graph grows (each dedup comparison touches more
+# existing entities, so later episodes use more tokens per call). The
+# bucket is per-minute, so a full 60s wait is what actually clears it -
+# the sub-second wait the error itself suggests is for a different,
+# already-draining case, not a bucket that's fully spent. attempts=3 (2
+# minutes of retry budget) still lost 5/200 episodes to throttling that
+# stayed saturated longer than that - raised to 6 (5 minutes of budget).
+async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
+    import openai
+
+    for attempt in range(attempts):
+        try:
+            return await coro_fn()
+        except openai.RateLimitError:
+            if attempt == attempts - 1:
+                raise
+            await asyncio.sleep(60)
 
 
 def _cosine_similarity(a: List[float], b: List[float]) -> float:
@@ -68,25 +92,53 @@ class GraphService:
         reference_time: datetime,
         source: EpisodeType = EpisodeType.text,
     ) -> AddEpisodeResults:
-        return await self._graphiti.add_episode(
+        return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
             name=name,
             episode_body=episode_body,
             source_description=source_description,
             reference_time=reference_time,
             source=source,
             group_id=group_id_for_user(user_id),
-        )
+            entity_types=ENTITY_TYPES,
+            edge_types=EDGE_TYPES,
+            edge_type_map=EDGE_TYPE_MAP,
+            # graphiti-core 0.30.2's incremental community update
+            # (`communities, community_edges = await semaphore_gather(...)`
+            # in graphiti_core/graphiti.py) unpacks a list with one result
+            # per extracted entity into exactly 2 variables - it only works
+            # by coincidence when an episode extracts exactly 2 entities,
+            # and raises ValueError("too many values to unpack") for any
+            # other count. Off until that's fixed upstream; the periodic
+            # full build_communities() rebuild (see orchestration/scheduler.py)
+            # is already this app's source of truth for communities anyway.
+            update_communities=False,
+        ))
+
+    async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
+        """Full community rebuild - see wi_ingestion.orchestration.scheduler's
+        nightly cron entry point. update_communities=True on add_episode
+        above keeps communities incrementally current between rebuilds via
+        label propagation, but Graphiti's own docs say that drifts from
+        optimal grouping over time and recommend a periodic full rebuild.
+        """
+        nodes, edges = await self._graphiti.build_communities(group_ids=group_ids)
+        return {"communities": len(nodes), "community_edges": len(edges)}
 
     async def search(
         self,
         user_id: uuid.UUID,
         query: str,
         num_results: int = 10,
+        node_labels: Optional[List[str]] = None,
     ) -> SearchResults:
         config = COMBINED_HYBRID_SEARCH_CROSS_ENCODER.model_copy(deep=True)
         config.limit = num_results
+        search_filter = SearchFilters(node_labels=node_labels) if node_labels else None
         return await self._graphiti.search_(
-            query=query, config=config, group_ids=[group_id_for_user(user_id)]
+            query=query,
+            config=config,
+            group_ids=[group_id_for_user(user_id)],
+            search_filter=search_filter,
         )
 
     async def search_by_keyword(
@@ -174,8 +226,10 @@ class GraphService:
         if not edge_passages and not node_passages and not episode_passages:
             return SearchResults(edges=[], nodes=[], episodes=[])
 
+        llm_cfg = get_settings().llm
         all_embeddings, _ = await get_embeddings(
-            [question, *edge_passages, *node_passages, *episode_passages]
+            [question, *edge_passages, *node_passages, *episode_passages],
+            llm_cfg.embedding_api_key, llm_cfg.embedding_model,
         )
         question_embedding, rest = all_embeddings[0], all_embeddings[1:]
         edge_embeddings, rest = rest[: len(edge_passages)], rest[len(edge_passages) :]
@@ -222,6 +276,82 @@ class GraphService:
             entity_uuid: [ep.name for ep in episodes]
             for entity_uuid, episodes in zip(entity_uuids, results)
         }
+
+    async def get_graph_stats(self) -> Dict[str, Any]:
+        totals, _, _ = await self._graphiti.driver.execute_query(
+            """
+            OPTIONAL MATCH (n) WITH count(n) AS nodes
+            OPTIONAL MATCH ()-[r]->() WITH nodes, count(r) AS edges
+            OPTIONAL MATCH (ep:Episodic) WITH nodes, edges, count(ep) AS episodes
+            OPTIONAL MATCH (c:Community) RETURN nodes, edges, episodes, count(c) AS communities
+            """
+        )
+        by_type, _, _ = await self._graphiti.driver.execute_query(
+            """
+            MATCH (n:Entity)
+            UNWIND [l IN labels(n) WHERE l <> 'Entity'] AS entity_type
+            RETURN entity_type, count(*) AS count
+            ORDER BY count DESC
+            """
+        )
+        node_dims, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH (n) WHERE n.name_embedding IS NOT NULL RETURN DISTINCT size(n.name_embedding) AS dim"
+        )
+        edge_dims, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH ()-[r]->() WHERE r.fact_embedding IS NOT NULL RETURN DISTINCT size(r.fact_embedding) AS dim"
+        )
+        node_dims_list = [r["dim"] for r in node_dims]
+        edge_dims_list = [r["dim"] for r in edge_dims]
+        row = totals[0] if totals else {"nodes": 0, "edges": 0, "episodes": 0, "communities": 0}
+        return {
+            "total_nodes": row["nodes"],
+            "total_edges": row["edges"],
+            "total_episodes": row["episodes"],
+            "total_communities": row["communities"],
+            "entity_type_counts": [dict(r) for r in by_type],
+            "node_embedding_dims": node_dims_list,
+            "edge_embedding_dims": edge_dims_list,
+            "embedding_dims_consistent": len(set(node_dims_list + edge_dims_list)) <= 1,
+        }
+
+    async def get_ontology_gaps(self, limit: int = 20) -> Dict[str, Any]:
+        entity_count, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH (n:Entity) WHERE size(labels(n)) = 1 RETURN count(n) AS count"
+        )
+        entity_samples, _, _ = await self._graphiti.driver.execute_query(
+            """
+            MATCH (n:Entity) WHERE size(labels(n)) = 1
+            RETURN n.uuid AS uuid, n.name AS name, n.summary AS summary, n.created_at AS created_at
+            ORDER BY n.created_at DESC LIMIT $limit
+            """,
+            limit=limit,
+        )
+        edge_count, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH ()-[r:RELATES_TO]->() RETURN count(r) AS count"
+        )
+        edge_samples, _, _ = await self._graphiti.driver.execute_query(
+            """
+            MATCH ()-[r:RELATES_TO]->()
+            RETURN r.fact AS fact, r.created_at AS created_at
+            ORDER BY r.created_at DESC LIMIT $limit
+            """,
+            limit=limit,
+        )
+        return {
+            "untyped_entity_count": entity_count[0]["count"],
+            "untyped_entity_samples": [dict(r) for r in entity_samples],
+            "untyped_edge_count": edge_count[0]["count"],
+            "untyped_edge_samples": [dict(r) for r in edge_samples],
+        }
+
+    async def reclassify_entities(self, entity_uuids: List[str], new_type: str) -> int:
+        if new_type not in ENTITY_TYPES:
+            raise ValueError(f"Unknown entity type: {new_type}")
+        result, _, _ = await self._graphiti.driver.execute_query(
+            f"MATCH (n:Entity) WHERE n.uuid IN $uuids SET n:{new_type} RETURN count(n) AS count",
+            uuids=entity_uuids,
+        )
+        return result[0]["count"]
 
     async def delete_user(self, user_id: uuid.UUID) -> None:
         await self._graphiti.driver.execute_query(

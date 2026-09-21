@@ -17,17 +17,24 @@ from .base import (
 )
 from .retry import RateLimiter, call_with_retry
 from ..config import get_settings
+from wi_data_access.config import get_settings as get_data_access_settings
+from wi_data_access.utils.database import db_manager
 from ..processors.gmail import GmailProcessor
 from .. import persistence
 
 
 class GmailConnector(BaseConnector):
     """Gmail connector for fetching emails with generic sync tracking."""
-    
+
     CONNECTOR_TYPE = "gmail"
+    # gmail.readonly alone - it already covers everything gmail.metadata
+    # would (metadata is an alternative to content access, not an addition
+    # to it; requesting both is a documented Google review anti-pattern).
+    # The "avoid unnecessary full-content fetches" goal this used to be
+    # justified by is handled instead by _skip_already_ingested() below,
+    # a local DB dedup check that needs no extra scope at all.
     REQUIRED_SCOPES = [
         "https://www.googleapis.com/auth/gmail.readonly",
-        "https://www.googleapis.com/auth/gmail.metadata"
     ]
     
     def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):
@@ -50,6 +57,7 @@ class GmailConnector(BaseConnector):
             max_backoff=self.config.retry_max_backoff,
             rate_limiter=self._rate_limiter,
             description=description,
+            service=self.CONNECTOR_TYPE,
         )
     
     def _load_connector_config(self):
@@ -91,12 +99,13 @@ class GmailConnector(BaseConnector):
     async def authenticate(self) -> bool:
         """Authenticate and build Gmail service."""
         try:
+            google_config = get_data_access_settings().google
             self._credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
                 token_uri="https://oauth2.googleapis.com/token",
-                client_id=None,
-                client_secret=None,
+                client_id=google_config.client_id,
+                client_secret=google_config.client_secret,
                 scopes=self.config.scopes
             )
             
@@ -199,8 +208,12 @@ class GmailConnector(BaseConnector):
                     "gmail messages.list",
                 )
 
-                for msg in results.get('messages', []):
-                    raw_data = await self._fetch_message(msg['id'])
+                page_ids = [msg['id'] for msg in results.get('messages', [])]
+                already_ingested = await self._already_ingested_ids(page_ids)
+                for msg_id in page_ids:
+                    if msg_id in already_ingested:
+                        continue
+                    raw_data = await self._fetch_message(msg_id)
                     if raw_data:
                         yield raw_data
 
@@ -241,10 +254,25 @@ class GmailConnector(BaseConnector):
             "gmail messages.list (fallback)",
         )
 
-        for msg in results.get('messages', []):
-            raw_data = await self._fetch_message(msg['id'])
+        page_ids = [msg['id'] for msg in results.get('messages', [])]
+        already_ingested = await self._already_ingested_ids(page_ids)
+        for msg_id in page_ids:
+            if msg_id in already_ingested:
+                continue
+            raw_data = await self._fetch_message(msg_id)
             if raw_data:
                 yield raw_data
+
+    async def _already_ingested_ids(self, message_ids: List[str]) -> set:
+        """Message IDs already fully graphed for this connection - safe to
+        skip re-fetching (not just re-processing) entirely, since Gmail
+        messages are immutable once received. Uses only the message IDs
+        messages.list already returned - no extra Gmail API call or scope.
+        """
+        async with db_manager.session() as session:
+            return await persistence.get_fully_ingested_gmail_message_ids(
+                session, self.config.connection_id, message_ids,
+            )
 
     async def _fetch_message(self, msg_id: str) -> Optional[Dict]:
         """Fetch a single message by ID.

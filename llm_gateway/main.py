@@ -1,22 +1,26 @@
 """LLM Gateway - chat completions and embeddings for every other Wi service."""
 import asyncio
 import json
+import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from .clients import LLMClient, OpenAIChatLLMClient, ControlPlaneWithFallbackLLMClient, get_default_client
+from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
 from .clients.llm_client import split_system_and_prompt
 from .config import get_settings
+from .logging_config import configure_logging
 
 settings = get_settings()
+configure_logging("llm-gateway")
+logger = logging.getLogger("llm_gateway")
 
 
 @asynccontextmanager
@@ -40,6 +44,15 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request: Request, exc: Exception):
+    logger.error(
+        "unhandled exception", exc_info=exc,
+        extra={"path": request.url.path, "method": request.method},
+    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str
@@ -51,11 +64,33 @@ class ChatCompletionRequest(BaseModel):
     max_tokens: int = 400
     stream: bool = False
     response_format: Optional[Dict[str, Any]] = None
+    # BYOK / per-request override: when api_key is set, this one request
+    # gets a freshly-built client using exactly these credentials instead of
+    # this process's own configured default - lets a caller bring its own
+    # Anthropic/OpenAI(-compatible) key and model without redeploying the
+    # gateway. provider picks which; if omitted it's inferred from base_url
+    # (present => "openai", since that's the only client with a
+    # configurable endpoint - absent => "anthropic").
+    provider: Optional[Literal["anthropic", "openai"]] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
 
 
 class EmbeddingsRequest(BaseModel):
     input: str | List[str]
     model: Optional[str] = None
+
+
+def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
+    """This process's own configured default, unless the caller brought its
+    own key - then build a one-off client for just this request. See
+    ChatCompletionRequest's docstring for the provider-inference rule.
+    """
+    if not request.api_key:
+        cfg = get_settings().llm
+        return build_client(cfg.provider, request.model or cfg.model, cfg.api_key, cfg.base_url)
+    provider = request.provider or ("openai" if request.base_url else "anthropic")
+    return build_client(provider, request.model or "", request.api_key, request.base_url or "")
 
 
 @app.get("/health")
@@ -65,7 +100,8 @@ async def health_check():
 
 @app.get("/v1/models")
 async def list_models():
-    client = get_default_client()
+    cfg = get_settings().llm
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
     return {"data": [{"id": type(client).__name__, "object": "model"}]}
 
 
@@ -75,7 +111,7 @@ async def chat_completions(request: ChatCompletionRequest):
         raise HTTPException(status_code=400, detail="messages must not be empty")
 
     system, prompt = split_system_and_prompt(request.messages)
-    client = get_default_client()
+    client = _resolve_client(request)
 
     if request.stream:
         return StreamingResponse(
@@ -84,9 +120,7 @@ async def chat_completions(request: ChatCompletionRequest):
         )
 
     complete_kwargs: Dict[str, Any] = {}
-    if request.response_format is not None and isinstance(
-        client, (OpenAIChatLLMClient, ControlPlaneWithFallbackLLMClient)
-    ):
+    if request.response_format is not None:
         complete_kwargs["response_format"] = request.response_format
 
     try:
@@ -173,7 +207,10 @@ async def create_embeddings(request: EmbeddingsRequest):
     with the real openai SDK, not a hand-rolled client.
     """
     inputs = request.input if isinstance(request.input, list) else [request.input]
-    embeddings, model_used = await get_embeddings(inputs)
+    cfg = get_settings().llm
+    embeddings, model_used = await get_embeddings(
+        inputs, cfg.embedding_api_key, request.model or cfg.embedding_model
+    )
     data = [
         {"object": "embedding", "index": i, "embedding": embedding}
         for i, embedding in enumerate(embeddings)

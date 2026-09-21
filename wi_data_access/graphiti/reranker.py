@@ -4,7 +4,7 @@ import re
 from typing import List, Tuple
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
-from llm_gateway.clients import get_default_client
+from llm_gateway.clients import build_client
 
 from ..config import get_settings
 
@@ -26,7 +26,8 @@ class GatewayRerankerClient(CrossEncoderClient):
     async def rank(self, query: str, passages: List[str]) -> List[Tuple[str, float]]:
         if not passages:
             return []
-        client = get_default_client()
+        cfg = get_settings().llm
+        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
         batch_size = get_settings().graphiti.rerank_batch_size
         batches = _chunk(passages, batch_size)
         batch_results = await asyncio.gather(

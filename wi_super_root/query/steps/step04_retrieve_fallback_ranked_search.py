@@ -17,6 +17,17 @@ class RetrieveFallbackRankedSearch(Step[QueryContext]):
         if ctx.results is not None and (ctx.results.edges or ctx.results.nodes):
             return
         graph = get_graph_service()
+        num_results = get_settings().query.max_facts_in_reply
+
+        if ctx.entity_types:
+            filtered = await graph.search(
+                user_id=ctx.user_id, query=ctx.question, num_results=num_results,
+                node_labels=ctx.entity_types,
+            )
+            if filtered.edges or filtered.nodes:
+                ctx.results = filtered
+                return
+
         ctx.results = await graph.search(
-            user_id=ctx.user_id, query=ctx.question, num_results=get_settings().query.max_facts_in_reply
+            user_id=ctx.user_id, query=ctx.question, num_results=num_results
         )

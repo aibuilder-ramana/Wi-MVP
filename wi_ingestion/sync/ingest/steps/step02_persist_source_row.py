@@ -41,6 +41,13 @@ class PersistSourceRow(Step[IngestionContext]):
                     "is_new": is_new,
                     "document_id": str(existing.id),
                     "graphiti_episode_uuid": existing.graphiti_episode_uuid,
+                    # Same title/source_id fields step07 sets for the normal
+                    # path - see its comment for why. Without these here too,
+                    # every already-graphed item (the common case on a
+                    # repeat sync) showed up in the dashboard's item-level
+                    # view with no title at all.
+                    "title": (ctx.processed or {}).get("title"),
+                    "source_id": (ctx.processed or {}).get("source_id"),
                 }
                 return
             ctx.doc_id = existing.id if existing is not None else uuid.uuid4()

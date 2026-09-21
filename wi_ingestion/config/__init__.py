@@ -37,6 +37,16 @@ class SyncTuningConfig(BaseSettings):
     # per-user API quota or exhaust the Postgres/Neo4j connection pools.
     max_concurrent_syncs: int = Field(default=5, ge=1)
 
+    # How many items within ONE connector's own stream (sync/runner.py)
+    # process concurrently, instead of strictly one at a time. Each item
+    # pays for a cold-storage upload plus Graphiti's ~5-10 sequential LLM
+    # calls, so a large backfill for one account was the single biggest
+    # latency lever left after max_concurrent_syncs already parallelizes
+    # across accounts - bounded independently from it since it's throttling
+    # a different resource (one account's own item stream, not how many
+    # accounts run at once).
+    item_concurrency: int = Field(default=4, ge=1)
+
     max_results_per_page: int = Field(default=100, ge=1, le=500)
     batch_size: int = Field(default=50, ge=1)
 
@@ -59,10 +69,19 @@ class SyncTuningConfig(BaseSettings):
     # latency and cost for no benefit.
     gmail_content_clean_min_chars: int = Field(default=200, ge=0)
 
-    # max_tokens for the cleaning call - no hard input cap (see
-    # _clean_content), so this needs enough headroom for a large but
-    # still real email; the model still won't invent length since the
-    # prompt requires copying text verbatim rather than generating new text.
+    # Above this length, skip the LLM cleaning pass entirely instead of
+    # risking a truncated response or exceeding a smaller self-hosted
+    # model's context window (see _clean_content) - a noisier-but-complete
+    # email is safer than a clean-but-cut-off one for content this large.
+    gmail_content_clean_max_chars: int = Field(default=20000, ge=0)
+
+    # Ceiling on max_tokens for the cleaning call - the actual per-call
+    # value is sized proportionally to the input instead of using this
+    # fixed constant directly (see _clean_content), since a fixed value
+    # silently truncated the response mid-sentence for any email whose
+    # cleaned text ran longer than it - real content loss with no error or
+    # log. The model still won't invent length since the prompt requires
+    # copying text verbatim rather than generating new text.
     gmail_content_clean_max_tokens: int = Field(default=4000, ge=1)
 
     @property

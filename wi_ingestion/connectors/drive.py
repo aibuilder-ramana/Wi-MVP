@@ -14,6 +14,7 @@ from .base import (
     SyncWindow as BaseSyncWindow, RawData as BaseRawData,
     ConnectorConfig as BaseConnectorConfig
 )
+from wi_data_access.config import get_settings as get_data_access_settings
 
 
 class DriveConnector(BaseConnector):
@@ -50,12 +51,13 @@ class DriveConnector(BaseConnector):
     async def authenticate(self) -> bool:
         """Authenticate and build Drive service."""
         try:
+            google_config = get_data_access_settings().google
             self._credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
                 token_uri="https://oauth2.googleapis.com/token",
-                client_id=None,
-                client_secret=None,
+                client_id=google_config.client_id,
+                client_secret=google_config.client_secret,
                 scopes=self.config.scopes
             )
             

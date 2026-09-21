@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from graphiti_core.search.search_config import SearchResults
-from llm_gateway.clients import get_default_client
+from llm_gateway.clients import LLMClient, build_client
+from wi_data_access.graphiti.ontology import ENTITY_TYPES
 
 from ..config import get_settings
 from ..prompts import (
@@ -17,10 +18,22 @@ from ..prompts import (
     GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
     NOT_FOUND_SENTINEL,
     build_extract_date_range_prompt,
+    build_extract_entity_types_prompt,
     build_synthesize_prompt,
 )
 
 logger = logging.getLogger("wi_super_root")
+
+
+def _default_client() -> LLMClient:
+    cfg = get_settings().llm
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+
+
+def _fast_client() -> LLMClient:
+    cfg = get_settings().llm
+    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+
 
 NOT_FOUND_MESSAGE = (
     "I don't have any information about that yet. Try asking again once "
@@ -34,7 +47,7 @@ WRITE_ACTION_MESSAGE = "I don't support write actions as of now."
 
 async def classify_message(text: str) -> str:
     try:
-        client = get_default_client()
+        client = _fast_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -47,13 +60,19 @@ async def classify_message(text: str) -> str:
         if label in ("WRITE_ACTION", "PERSONAL_QUESTION", "GENERAL_QUESTION", "UNCLEAR"):
             return label
     except Exception:
-        pass
+        # Silently defaulting to PERSONAL_QUESTION used to hide exactly
+        # this: a control-plane failure here (the same flakiness that can
+        # also make synthesize_grounded_answer fail) meant a plainly
+        # generic question like "give me info about world war 2" got
+        # defaulted into the personal-data retrieval path instead of
+        # GeneralKnowledgeFallback, with no trace of why in the logs.
+        logger.exception("classify_message failed, defaulting to PERSONAL_QUESTION")
     return "PERSONAL_QUESTION"
 
 
 async def extract_topic_keywords(question: str) -> List[str]:
     try:
-        client = get_default_client()
+        client = _fast_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -70,9 +89,31 @@ async def extract_topic_keywords(question: str) -> List[str]:
         return []
 
 
+async def extract_relevant_entity_types(question: str) -> List[str]:
+    try:
+        client = _fast_client()
+        query_settings = get_settings().query
+        result = await asyncio.to_thread(
+            client.complete,
+            build_extract_entity_types_prompt(),
+            question,
+            query_settings.extract_topic_max_tokens,
+            temperature=query_settings.llm_temperature,
+        )
+        result = result.strip()
+        if not result or result.upper() == "NONE":
+            return []
+        candidates = [c.strip() for c in result.split(",") if c.strip()]
+        return [c for c in candidates if c in ENTITY_TYPES]
+    except Exception:
+        return []
+
+
 async def extract_date_range(question: str) -> Optional[Tuple[datetime, datetime]]:
     try:
-        client = get_default_client()
+        # Narrow, low-ambiguity parsing ("last week" -> dates) - the fast
+        # tier, not the model reserved for the harder synthesis step below.
+        client = _fast_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -111,7 +152,7 @@ def merge_search_results(results_list: List[SearchResults]) -> SearchResults:
 
 
 async def answer_from_general_knowledge(question: str) -> str:
-    client = get_default_client()
+    client = _fast_client()
     result = await asyncio.to_thread(
         client.complete,
         GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
@@ -122,18 +163,15 @@ async def answer_from_general_knowledge(question: str) -> str:
 
 
 async def synthesize_grounded_answer(
-    question: str, facts: List[str], entities: List[str], messages: List[str]
+    question: str,
+    facts: List[str],
+    entities: List[str],
+    messages: List[str],
+    communities: Optional[List[str]] = None,
 ) -> Optional[str]:
-    if not facts and not entities and not messages:
+    communities = communities or []
+    if not facts and not entities and not messages and not communities:
         return None
-
-    def _raw_dump() -> Optional[str]:
-        lines = (
-            [f"- {fact}" for fact in facts]
-            + [f"- {entity}" for entity in entities]
-            + [f"- {message}" for message in messages]
-        )
-        return "\n".join(lines) if lines else None
 
     sections = []
     if facts:
@@ -145,11 +183,14 @@ async def synthesize_grounded_answer(
     if messages:
         numbered = "\n".join(f"{i + 1}. {message}" for i, message in enumerate(messages))
         sections.append(f"Messages:\n{numbered}")
+    if communities:
+        numbered = "\n".join(f"{i + 1}. {community}" for i, community in enumerate(communities))
+        sections.append(f"Communities:\n{numbered}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
     system_prompt = build_synthesize_prompt()
     query_settings = get_settings().query
     try:
-        client = get_default_client()
+        client = _default_client()
         for _ in range(query_settings.synthesize_max_attempts):
             result = await asyncio.to_thread(
                 client.complete,
@@ -163,5 +204,17 @@ async def synthesize_grounded_answer(
                 return result
         return None
     except Exception:
-        logger.exception("synthesize_grounded_answer failed, falling back to raw dump")
-        return _raw_dump()
+        # None, not a message string - the old fallback here dumped the
+        # raw retrieved facts/entities/messages verbatim, which for a
+        # question the retrieval step only loosely matched (e.g. a
+        # generic, off-topic question that still pulled in some unrelated
+        # personal-data fragments) read as confusing noise, not an answer.
+        # Returning None instead of a string lets the pipeline fall
+        # through correctly: GeneralKnowledgeFallback still gets a chance
+        # for a GENERAL_QUESTION (and _answer_and_reply's own catch-all
+        # gives a clear apology if that also fails), and NotFoundFallback's
+        # message covers a PERSONAL_QUESTION - returning any string here
+        # would short-circuit both and strand a general question on a
+        # personal-data-flavored failure.
+        logger.exception("synthesize_grounded_answer failed")
+        return None

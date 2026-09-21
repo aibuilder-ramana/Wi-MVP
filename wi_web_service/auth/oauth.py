@@ -4,20 +4,17 @@ and "connect a source" step from the architecture diagram - Google is the
 only identity provider, so granting the first connection also creates the
 User row.
 """
-import logging
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
-import httpx
 from sqlalchemy import select
 
 from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.config import get_settings
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.encryption import TokenEncryption
+from wi_data_access.utils.phone import generate_unique_invite_code
 
 # Sources this service knows how to request consent for. Matches
 # GoogleOAuthManager.SCOPES's keys, minus 'drive' (not surfaced yet - no
@@ -26,7 +23,6 @@ AVAILABLE_SOURCES = ["gmail", "calendar"]
 
 oauth_manager = GoogleOAuthManager()
 encryption = TokenEncryption()
-logger = logging.getLogger(__name__)
 
 
 def generate_state() -> str:
@@ -75,7 +71,9 @@ async def complete_connection(
     encrypted_refresh_token = encryption.encrypt({"refresh_token": token_data["refresh_token"]})
 
     async with db_manager.session() as session:
-        user = await _find_or_create_user(session, profile.email, profile.name, onboarding_user_id)
+        user = await _find_or_create_user(
+            session, profile.email, profile.name, profile.picture, onboarding_user_id,
+        )
         connection = await _upsert_connection(
             session, user.id, profile.subject_id, profile.email,
             profile.name, encrypted_refresh_token, token_data["scopes"],
@@ -83,44 +81,12 @@ async def complete_connection(
         await session.flush()
         await session.refresh(connection)
 
-    # The sources just granted (not necessarily everything on the
-    # connection, if this was a re-consent adding one more source) are
-    # ready to backfill now - ask wi_ingestion to start one, directly over
-    # HTTP (no queue in between: wi_ingestion runs it via BackgroundTasks
-    # and this call returns as soon as it's accepted, not once it finishes).
-    #
-    # This is the boundary that resolves "now" - wi_ingestion's pipeline
-    # only ever sees the resulting absolute dates, never computes a window
-    # itself. A failure to reach wi_ingestion here doesn't fail the
-    # connection itself (it's already durably saved above) - the next
-    # scheduled sweep (run_due_syncs, every few hours) will pick this
-    # connection up regardless.
-    to_date = datetime.now(timezone.utc)
-    from_date = to_date - timedelta(days=get_settings().ingestion.default_full_sync_days)
-    pipeline_url = get_settings().ingestion.pipeline_url
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            for source in sources:
-                await client.post(
-                    f"{pipeline_url}/sync/full",
-                    json={
-                        "user_id": str(user.id),
-                        "connector_types": [source],
-                        "from_date": from_date.isoformat(),
-                        "to_date": to_date.isoformat(),
-                    },
-                )
-    except httpx.HTTPError:
-        logger.warning(
-            "could not reach wi_ingestion to trigger backfill for user=%s - "
-            "the next scheduled sweep will pick it up", user.id, exc_info=True,
-        )
-
     return connection
 
 
 async def _find_or_create_user(
-    session, email: str, name: Optional[str], onboarding_user_id: Optional[uuid.UUID] = None
+    session, email: str, name: Optional[str], picture: Optional[str],
+    onboarding_user_id: Optional[uuid.UUID] = None,
 ) -> User:
     if onboarding_user_id is not None:
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
@@ -128,8 +94,9 @@ async def _find_or_create_user(
         if user is not None:
             if not user.email:
                 user.email = email
-            if not user.name:
-                user.name = name or email.split("@")[0]
+            user.name = name or email.split("@")[0]
+            if picture:
+                user.avatar_url = picture
             return user
         # Cookie pointed at a row that no longer exists (e.g. deleted
         # between onboarding and callback) - fall through to the normal
@@ -138,9 +105,21 @@ async def _find_or_create_user(
     result = await session.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(email=email, name=name or email.split("@")[0])
+        # No invited_by_id here deliberately: this is the "onboarding
+        # cookie pointed at a deleted row" recovery path, not a real
+        # invite-flow signup - see wi_web_service.auth.invites for where
+        # the invite cap/code is actually enforced (the phone+OTP /login
+        # flow this path can't reach).
+        user = User(
+            email=email, name=name or email.split("@")[0], avatar_url=picture,
+            invite_code=await generate_unique_invite_code(session),
+        )
         session.add(user)
         await session.flush()
+    else:
+        user.name = name or email.split("@")[0]
+        if picture:
+            user.avatar_url = picture
     return user
 
 
@@ -169,9 +148,14 @@ async def _upsert_connection(
         )
         session.add(connection)
     else:
-        # Re-consent (e.g. adding a source): merge rather than drop scopes
-        # already granted in an earlier pass.
-        granted_scopes = sorted(set(connection.granted_scopes) | set(granted_scopes))
+        # Replaced outright, not merged with the old set - /connect/google
+        # always requests every AVAILABLE_SOURCES scope (never a single
+        # incremental source), so whatever Google just granted IS the
+        # complete current set. Merging used to let a scope this app no
+        # longer even requests (e.g. gmail.metadata, dropped in favor of
+        # gmail.readonly alone) linger in granted_scopes forever after a
+        # reconnect, since a union can only add, never drop, a stale entry.
+        granted_scopes = sorted(set(granted_scopes))
         connection.encrypted_refresh_token = encrypted_refresh_token
 
     connection.display_name = display_name

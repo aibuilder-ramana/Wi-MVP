@@ -5,13 +5,14 @@ implementations is exactly how they'd quietly drift out of sync with each
 other.
 """
 import re
+import secrets
 import uuid
 from typing import Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import User
+from ..models import User, UserStatus
 
 # National-significant-number length used for country-code-agnostic
 # matching. 10 covers India, the US, and most other countries' subscriber
@@ -67,18 +68,61 @@ async def find_user_by_phone(session: AsyncSession, phone_number: str) -> Option
     return result.scalars().first()
 
 
-async def find_or_create_user_by_phone(session: AsyncSession, raw_phone_number: str) -> User:
+async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> Optional[User]:
+    result = await session.execute(select(User).where(User.invite_code == invite_code))
+    return result.scalars().first()
+
+
+async def count_active_users(session: AsyncSession) -> int:
+    """Everyone except soft-deleted accounts - what wi_web_service's invite
+    cap (see auth/invites.py) measures itself against, so a deleted account
+    frees its slot for someone else rather than counting forever.
+    """
+    result = await session.execute(
+        select(func.count()).select_from(User).where(User.status != UserStatus.DELETED)
+    )
+    return result.scalar_one()
+
+
+async def generate_unique_invite_code(session: AsyncSession) -> str:
+    """Public so any code path that creates a User row (find_or_create_user_by_phone
+    below, and oauth.py's rare "cookie pointed at a deleted row" fallback)
+    can satisfy invite_code's NOT NULL/unique constraint the same way.
+    8 hex chars - collision odds are negligible at this app's scale, but
+    retry a few times against the DB's unique constraint rather than trust
+    that blindly.
+    """
+    for _ in range(5):
+        code = secrets.token_hex(4)
+        if await find_user_by_invite_code(session, code) is None:
+            return code
+    raise RuntimeError("Could not generate a unique invite code")
+
+
+async def find_or_create_user_by_phone(
+    session: AsyncSession, raw_phone_number: str, invited_by_id: Optional[uuid.UUID] = None,
+) -> User:
     """Onboarding's entry point: a phone number is the first thing collected,
     before Google is ever connected - so this may well be creating a User
     row with no email/name yet (see models/user.py, both now nullable).
     complete_connection() fills those in later once Google consent happens.
+
+    invited_by_id is only consulted when actually creating a row - whether
+    a brand-new phone number is even allowed to create one (invite cap,
+    invite-code validity) is wi_web_service's call, not this function's;
+    see auth/invites.py.resolve_inviter, which callers run first and pass
+    the result straight through here.
     """
     phone = normalize_phone_number(raw_phone_number)
     user = await find_user_by_phone(session, phone)
     if user is not None:
         return user
 
-    user = User(phone_number=phone)
+    user = User(
+        phone_number=phone,
+        invite_code=await generate_unique_invite_code(session),
+        invited_by_id=invited_by_id,
+    )
     session.add(user)
     await session.flush()
     return user

@@ -3,7 +3,7 @@ import asyncio
 from wi_data_access.pipeline import Step
 
 from ..context import QueryContext
-from ..helpers import extract_date_range, extract_topic_keywords
+from ..helpers import extract_date_range, extract_relevant_entity_types, extract_topic_keywords
 
 
 class ExtractKeywordsAndDates(Step[QueryContext]):
@@ -17,8 +17,11 @@ class ExtractKeywordsAndDates(Step[QueryContext]):
     async def run(self, ctx: QueryContext) -> None:
         if ctx.intent != "PERSONAL_QUESTION":
             return
-        keywords, date_range = await asyncio.gather(
-            extract_topic_keywords(ctx.question), extract_date_range(ctx.question)
+        keywords, date_range, entity_types = await asyncio.gather(
+            extract_topic_keywords(ctx.question),
+            extract_date_range(ctx.question),
+            extract_relevant_entity_types(ctx.question),
         )
         ctx.keywords = keywords
         ctx.since, ctx.until = date_range if date_range else (None, None)
+        ctx.entity_types = entity_types

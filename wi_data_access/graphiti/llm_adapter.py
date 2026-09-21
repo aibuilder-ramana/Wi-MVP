@@ -8,13 +8,10 @@ from enum import Enum
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.config import LLMConfig, ModelSize
 from graphiti_core.prompts.models import Message
-from llm_gateway.clients import (
-    ControlPlaneWithFallbackLLMClient,
-    OpenAIChatLLMClient,
-    get_default_client,
-    split_system_and_prompt,
-)
+from llm_gateway.clients import build_client, split_system_and_prompt
 from pydantic import BaseModel
+
+from ..config import get_settings
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
@@ -60,6 +57,52 @@ def _example_value(annotation: object) -> object:
     return "value"
 
 
+def _backfill_missing_list_fields(parsed: dict, response_model: type[BaseModel]) -> dict:
+    """A required list field documented "empty list if none" (a common
+    pattern across Graphiti's own structured-extraction schemas, e.g.
+    EdgeDuplicate.contradicted_facts - confirmed via a real validation
+    failure: gpt-4o-mini omitted it entirely rather than writing []) is
+    safe to default rather than crash an otherwise-successful extraction
+    over one omitted empty list. Only list-typed fields get this treatment -
+    anything else missing is a genuine problem, not this one.
+    """
+    for name, field in response_model.model_fields.items():
+        if name in parsed or not field.is_required():
+            continue
+        if typing.get_origin(field.annotation) in (list, typing.List):
+            parsed[name] = []
+    return parsed
+
+
+def _unwrap_schema_fragment_values(parsed: dict) -> dict:
+    """A field's value is sometimes a nested object instead of the actual
+    scalar value - Neo4j rejects a nested object as a property value
+    outright (primitives/arrays only), crashing the whole episode over one
+    malformed field. Two confirmed real shapes:
+    - an echoed JSON-Schema fragment: {"anyOf": [{"type": "string",
+      "value": "Manager"}, {"type": "null"}], "default": null} instead of
+      plain "Manager".
+    - self-referential nesting: {"title": {"title": "Former VP Risk..."}}
+      instead of {"title": "Former VP Risk..."} - the model wrapped the
+      value in another object keyed by the same field name.
+    Unwraps the real value out of either shape; falls back to None (the
+    type's own null branch) if nothing recognizable is found.
+    """
+    for name, value in list(parsed.items()):
+        if not isinstance(value, dict):
+            continue
+        if "anyOf" in value:
+            unwrapped = None
+            for option in value["anyOf"]:
+                if isinstance(option, dict) and "value" in option:
+                    unwrapped = option["value"]
+                    break
+            parsed[name] = unwrapped
+        elif name in value:
+            parsed[name] = value[name]
+    return parsed
+
+
 def _example_instance(model: type[BaseModel]) -> dict:
     """A concrete filled-in example of `model`, not its JSON Schema.
 
@@ -99,16 +142,22 @@ class GatewaySDKLLMClient(LLMClient):
             )
 
         system, prompt = split_system_and_prompt(messages)
-        client = get_default_client()
+        cfg = get_settings().llm
+        client = build_client(cfg.provider, cfg.extraction_model or cfg.model, cfg.api_key, cfg.base_url)
 
+        # Every LLMClient now accepts response_format uniformly (a client
+        # with no native JSON mode folds it into a prompt instruction
+        # instead - see llm_client._fold_response_format_into_system), so
+        # this no longer needs an isinstance check per backend.
         complete_kwargs = {}
-        if response_model is not None and isinstance(
-            client, (OpenAIChatLLMClient, ControlPlaneWithFallbackLLMClient)
-        ):
+        if response_model is not None:
             complete_kwargs["response_format"] = {"type": "json_object"}
 
         last_error: str | None = None
-        for attempt in range(2):
+        # 2 attempts (1 corrective retry) still lost 1/200 real episodes to
+        # a model that echoed the schema twice in a row - 3 attempts (2
+        # corrective retries) gives it one more chance before giving up.
+        for attempt in range(3):
             result = await asyncio.to_thread(
                 client.complete, system, prompt, max_tokens, **complete_kwargs
             )
@@ -117,7 +166,7 @@ class GatewaySDKLLMClient(LLMClient):
             parsed = json.loads(_strip_code_fences(result))
             if response_model is not None and _looks_like_schema_echo(parsed):
                 last_error = "model returned the JSON Schema definition instead of filled-in data"
-                if attempt == 0:
+                if attempt < 2:
                     prompt = (
                         f"{prompt}\n\nYour previous reply returned a JSON Schema "
                         "definition (it had \"$defs\"/\"properties\"/\"type\": "
@@ -127,4 +176,7 @@ class GatewaySDKLLMClient(LLMClient):
                     )
                     continue
                 raise ValueError(f"LLM response invalid after retry: {last_error}")
+            if response_model is not None:
+                parsed = _backfill_missing_list_fields(parsed, response_model)
+                parsed = _unwrap_schema_fragment_values(parsed)
             return parsed

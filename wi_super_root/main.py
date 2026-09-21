@@ -12,22 +12,31 @@ prototype at ~/Desktop/rag-kg/whatsapp_bot/app/services/twilio.py - the
 query/answer logic there was a separate mock KG+RAG demo unrelated to our
 real GraphService, so only the Twilio plumbing carried over.
 """
+import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from twilio.request_validator import RequestValidator
 from twilio.twiml.messaging_response import MessagingResponse
 
 from wi_data_access.graphiti import get_graph_service
+from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.endpoint_logging import install_endpoint_logging
+from wi_data_access.utils.logging import configure_logging
 
 from .config import get_settings
 from .query import answer_query, get_user_by_phone, not_linked_message
+from .whatsapp_sender import send_whatsapp_message
 
-logging.basicConfig(level=logging.INFO)
+configure_logging("wi-super-root")
 logger = logging.getLogger("wi_super_root")
+
+SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
+ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
 
 
 @asynccontextmanager
@@ -45,10 +54,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+install_endpoint_logging(app, "wi-super-root")
+
 
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "service": "wi-super-root"}
+
+
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request: Request, exc: Exception):
+    logger.error(
+        "unhandled exception", exc_info=exc,
+        extra={"path": request.url.path, "method": request.method},
+    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 def _request_url(request: Request) -> str:
@@ -75,19 +95,83 @@ async def _verify_twilio_signature(request: Request, form: dict) -> None:
         raise HTTPException(status_code=403, detail="Invalid Twilio signature")
 
 
+async def _record_query_event(
+    from_number: str, body: str, status: str, duration_ms: int, error_message: str | None,
+    user_id=None,
+) -> None:
+    """Feeds the internal monitoring dashboard (wi_web_service/internal/) -
+    the only place a WhatsApp question's outcome and timing get recorded
+    anywhere. A failure here is logged, never allowed to block the reply
+    itself (see the caller's try/except).
+    """
+    try:
+        async with db_manager.session() as session:
+            session.add(QueryEvent(
+                user_id=user_id,
+                phone_number=from_number,
+                question_preview=body[:200],
+                status=status,
+                duration_ms=duration_ms,
+                error_message=error_message[:2000] if error_message else None,
+            ))
+    except Exception:
+        logger.error("failed to record query_event", exc_info=True)
+
+
+async def _answer_and_reply(from_number: str, body: str) -> None:
+    """Runs after the webhook has already returned to Twilio - a real
+    graph+LLM answer (the LLM call goes through a relay to a paired
+    desktop's local model) routinely takes well past Twilio's synchronous
+    webhook window (observed: 30s-2min+ for a single answer, against a
+    window commonly cited around 15s), so the only way to reliably deliver
+    an answer at all is to ack the webhook immediately and send the real
+    reply as its own outbound message once it's ready.
+    """
+    start = time.monotonic()
+    user_id = None
+    status = "SUCCESS"
+    error_message = None
+    try:
+        user = await get_user_by_phone(from_number)
+        if user is None:
+            status = "NOT_LINKED"
+            answer = not_linked_message()
+        else:
+            user_id = user.id
+            answer = await answer_query(user.id, body)
+    except Exception as error:
+        status = "FAILED"
+        error_message = f"{type(error).__name__}: {error}"
+        logger.error(
+            "whatsapp query failed", exc_info=True,
+            extra={"from_number": from_number, "body_preview": body[:80]},
+        )
+        answer = SOMETHING_WENT_WRONG
+
+    duration_ms = int((time.monotonic() - start) * 1000)
+    await _record_query_event(from_number, body, status, duration_ms, error_message, user_id)
+    await asyncio.to_thread(send_whatsapp_message, from_number, answer)
+
+
 @app.post("/webhooks/whatsapp")
-async def whatsapp_webhook(request: Request):
-    """Twilio calls this on every inbound WhatsApp message. Replies inline
-    via TwiML in this same response - no outbound Twilio API call, no
-    background task, since a graph search is fast enough to answer
-    synchronously within Twilio's webhook timeout.
+async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
+    """Twilio calls this on every inbound WhatsApp message. Acks
+    immediately via TwiML so Twilio doesn't time out and drop the reply,
+    then answers the actual question in the background and sends it as a
+    separate outbound message via Twilio's REST API (see _answer_and_reply
+    and whatsapp_sender.py) - requires TWILIO_ACCOUNT_SID/FROM_NUMBER to be
+    set, not just TWILIO_AUTH_TOKEN (that alone only covers verifying
+    inbound signatures, see config.py's TwilioConfig).
     """
     form = dict(await request.form())
     await _verify_twilio_signature(request, form)
 
     from_number = form.get("From", "").removeprefix("whatsapp:")
     body = (form.get("Body") or "").strip()
-    logger.info("whatsapp message from=%s body=%r", from_number, body[:80])
+    logger.info(
+        "whatsapp message received",
+        extra={"from_number": from_number, "body_preview": body[:80]},
+    )
 
     reply = MessagingResponse()
 
@@ -95,13 +179,8 @@ async def whatsapp_webhook(request: Request):
         reply.message("Send a question and I'll look it up.")
         return Response(content=str(reply), media_type="application/xml")
 
-    user = await get_user_by_phone(from_number)
-    if user is None:
-        reply.message(not_linked_message())
-        return Response(content=str(reply), media_type="application/xml")
-
-    answer = await answer_query(user.id, body)
-    reply.message(answer)
+    background_tasks.add_task(_answer_and_reply, from_number, body)
+    reply.message(ACK_MESSAGE)
     return Response(content=str(reply), media_type="application/xml")
 
 

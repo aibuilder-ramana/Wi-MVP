@@ -16,7 +16,8 @@ from typing import Any, Dict, Optional
 from datetime import datetime
 
 from bs4 import BeautifulSoup
-from llm_gateway.clients import get_default_client
+from llm_gateway.clients import build_client
+from wi_data_access.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
 from ..config.connector_config import GmailConnectorConfig
@@ -46,14 +47,39 @@ def _html_to_text(html: str) -> str:
     return soup.get_text(separator=" ", strip=True)
 
 
+# Rough, deliberately conservative chars-per-token estimate for English
+# text - used only to size max_tokens proportionally to input, never for
+# any truncation decision itself.
+_CHARS_PER_TOKEN_ESTIMATE = 3
+
+
 async def _clean_content(text: str) -> str:
     settings = get_settings().sync
     if len(text) < settings.gmail_content_clean_min_chars:
         return text
+    if len(text) > settings.gmail_content_clean_max_chars:
+        # Too large to safely round-trip through one completion call: a
+        # fixed output cap here previously truncated the response
+        # mid-sentence for any email whose cleaned text ran long (real,
+        # silent content loss - see gmail_content_clean_max_tokens' history
+        # below), and an even larger email risks exceeding a smaller
+        # self-hosted model's whole context window. A noisier-but-complete
+        # email is safer than a clean-but-cut-off one, so skip cleaning
+        # entirely above this size rather than gamble on either failure
+        # mode.
+        return text
     try:
-        client = get_default_client()
+        cfg = get_data_access_settings().llm
+        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        # max_tokens sized to the input, not the old fixed constant - the
+        # prompt requires copying text verbatim (never generating new
+        # text), so cleaned output is at most slightly smaller than input,
+        # never meaningfully larger. gmail_content_clean_max_tokens is now
+        # a ceiling on that, not the value itself.
+        estimated_input_tokens = len(text) // _CHARS_PER_TOKEN_ESTIMATE
+        max_tokens = min(settings.gmail_content_clean_max_tokens, estimated_input_tokens + 200)
         cleaned = await asyncio.to_thread(
-            client.complete, _CLEAN_SYSTEM_PROMPT, text, settings.gmail_content_clean_max_tokens
+            client.complete, _CLEAN_SYSTEM_PROMPT, text, max_tokens
         )
         cleaned = cleaned.strip()
         return cleaned or text

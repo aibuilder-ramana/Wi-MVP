@@ -38,14 +38,16 @@ from typing import Dict, List
 from sqlalchemy import select
 
 from wi_data_access.graphiti import get_graph_service
+from wi_data_access.graphiti.service import group_id_for_user
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.logging import configure_logging
 
 from ..config import get_settings
 from .pipeline import IngestionPipeline
 from ..sync import connector_types_for_connection
 
-logging.basicConfig(level=logging.INFO)
+configure_logging("wi-ingestion")
 logger = logging.getLogger("wi_ingestion.scheduler")
 
 
@@ -112,17 +114,47 @@ async def run_due_syncs() -> Dict[str, int]:
     return {"connections_seen": connections_seen, "succeeded": succeeded, "failed": failed}
 
 
+async def rebuild_communities() -> Dict[str, int]:
+    """Full Graphiti community rebuild across every user with an active
+    connection. Meant to run on its own, less-frequent Railway Cron trigger
+    (e.g. nightly) than run_due_syncs - add_episode already passes
+    update_communities=True for cheap incremental upkeep between rebuilds,
+    but Graphiti's docs note that drifts from optimal grouping over time.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(GoogleConnection.user_id)
+            .where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
+            .distinct()
+        )
+        user_ids = [row[0] for row in result.all()]
+
+    group_ids = [group_id_for_user(user_id) for user_id in user_ids]
+    summary = await get_graph_service().build_communities(group_ids=group_ids or None)
+    logger.info("rebuild_communities: %d user(s), %s", len(user_ids), summary)
+    return summary
+
+
 async def _main() -> None:
     """Standalone entry point (`python -m wi_ingestion.scheduler`, e.g. from
     Railway Cron). Unlike the HTTP endpoint, which reuses the already-
     running API process's initialized GraphService, this process is its
     own short-lived script - it has to initialize (and close) the graph
     connection itself.
+
+    `--rebuild-communities` runs the nightly community rebuild instead of
+    the default incremental-sync sweep - point a second, separately-timed
+    Railway Cron trigger at `python -m wi_ingestion.scheduler --rebuild-communities`.
     """
+    import sys
+
     graph_service = get_graph_service()
     await graph_service.initialize()
     try:
-        summary = await run_due_syncs()
+        if "--rebuild-communities" in sys.argv:
+            summary = await rebuild_communities()
+        else:
+            summary = await run_due_syncs()
         print(summary)
     finally:
         await graph_service.close()

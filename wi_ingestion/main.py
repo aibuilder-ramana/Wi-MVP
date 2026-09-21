@@ -1,27 +1,32 @@
 """Ingestion Pipeline - Main entry point with API routes."""
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta, timezone
 import uuid
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Depends
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .config import get_settings
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import Base
 from wi_data_access.utils.database import db_manager, get_db
+from wi_data_access.utils.endpoint_logging import install_endpoint_logging
+from wi_data_access.utils.logging import configure_logging
 from wi_data_access.graphiti import get_graph_service
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .orchestration.pipeline import IngestionPipeline
-from .connectors.base import ConnectorRegistry, ConnectorType
-from .orchestration.scheduler import run_due_syncs
+from .connectors.base import ConnectorRegistry
+from wi_data_access.graphiti.ontology import ENTITY_TYPES
+from llm_gateway.clients import build_client
 
 import logging
 
-logging.basicConfig(level=logging.INFO)
+configure_logging("wi-ingestion")
 logger = logging.getLogger("wi_ingestion")
 
 settings = get_settings()
@@ -62,6 +67,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+install_endpoint_logging(app, "wi-ingestion")
+
+
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request: Request, exc: Exception):
+    logger.error(
+        "unhandled exception", exc_info=exc,
+        extra={"path": request.url.path, "method": request.method},
+    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
 
 # Request/Response models
 class SyncRequest(BaseModel):
@@ -78,39 +94,16 @@ class SyncRequest(BaseModel):
     max_days: Optional[int] = None
 
 
-class ProcessItemRequest(BaseModel):
-    user_id: str
-    connection_id: str
-    connector_type: str
-    item_data: dict
-
-
 class SyncResponse(BaseModel):
     status: str
     results: Dict
     timestamp: datetime
 
 
-# Dependency injection
-def get_pipeline() -> IngestionPipeline:
-    return IngestionPipeline()
-
-
 # Health check
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "service": "ingestion-pipeline"}
-
-
-@app.post("/scheduler/run-due-syncs")
-async def trigger_run_due_syncs():
-    """For an external scheduler (Railway Cron, k8s CronJob) to call every
-    few hours - runs an incremental sync directly, one connection at a
-    time, for every active connection. See scheduler.py; this process does
-    not schedule itself. Blocks until every connection is done, so the
-    scheduler invoking this should expect a long-running request (minutes,
-    not seconds) rather than an instant response."""
-    return await run_due_syncs()
 
 
 # Ingestion endpoints - run the sync directly, in-process, via
@@ -197,51 +190,6 @@ async def full_sync(request: SyncRequest, background_tasks: BackgroundTasks):
     )
 
 
-@app.post("/process/gmail", response_model=Dict)
-async def process_gmail_message(
-    request: ProcessItemRequest,
-    pipeline: IngestionPipeline = Depends(get_pipeline)
-):
-    """Process a single Gmail message."""
-    result = await pipeline.process_single_item(
-        user_id=uuid.UUID(request.user_id),
-        connection_id=uuid.UUID(request.connection_id),
-        connector_type="gmail",
-        item_data=request.item_data
-    )
-    return result
-
-
-@app.post("/process/calendar", response_model=Dict)
-async def process_calendar_event(
-    request: ProcessItemRequest,
-    pipeline: IngestionPipeline = Depends(get_pipeline)
-):
-    """Process a single Calendar event."""
-    result = await pipeline.process_single_item(
-        user_id=uuid.UUID(request.user_id),
-        connection_id=uuid.UUID(request.connection_id),
-        connector_type="calendar",
-        item_data=request.item_data
-    )
-    return result
-
-
-@app.post("/process/drive", response_model=Dict)
-async def process_drive_file(
-    request: ProcessItemRequest,
-    pipeline: IngestionPipeline = Depends(get_pipeline)
-):
-    """Process a single Drive file."""
-    result = await pipeline.process_single_item(
-        user_id=uuid.UUID(request.user_id),
-        connection_id=uuid.UUID(request.connection_id),
-        connector_type="drive",
-        item_data=request.item_data
-    )
-    return result
-
-
 @app.get("/sync/status/{user_id}")
 async def get_sync_status(user_id: str):
     """Return the most recent sync job per resource type for this user."""
@@ -276,6 +224,68 @@ async def get_sync_status(user_id: str):
     return {"user_id": user_id, "connectors": latest_by_resource}
 
 
+@app.delete("/users/{user_id}/graph")
+async def delete_user_graph(user_id: str):
+    """Wipes everything this user's episodes/entities/edges/communities
+    hold in Neo4j - called by wi_web_service's account-deletion endpoint,
+    since wi_web_service has no direct GraphService/Neo4j access itself.
+    """
+    await get_graph_service().delete_user(uuid.UUID(user_id))
+    return {"status": "deleted"}
+
+
+@app.get("/graph/stats")
+async def graph_stats():
+    return await get_graph_service().get_graph_stats()
+
+
+@app.get("/graph/ontology-gaps")
+async def graph_ontology_gaps(limit: int = 20):
+    gaps = await get_graph_service().get_ontology_gaps(limit=limit)
+    gaps["known_entity_types"] = list(ENTITY_TYPES.keys())
+    return gaps
+
+
+class ReclassifyRequest(BaseModel):
+    entity_uuids: List[str]
+    new_type: str
+
+
+@app.post("/graph/reclassify")
+async def graph_reclassify(request: ReclassifyRequest):
+    try:
+        count = await get_graph_service().reclassify_entities(request.entity_uuids, request.new_type)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"reclassified": count}
+
+
+_SUGGEST_PROMPT = (
+    "These are facts extracted from a personal assistant's knowledge graph "
+    "that did not match any of its known entity/edge types, so they were "
+    "stored generically. Group them into candidate new type names if any "
+    "clear, recurring pattern exists (e.g. several look like job "
+    "applications, or gym memberships). For each group, give a short "
+    "PascalCase type name, how many items fit it, and one example. If "
+    "nothing forms a clear group, say so plainly. Be concise."
+)
+
+
+@app.post("/graph/ontology-gaps/suggest")
+async def graph_ontology_gaps_suggest():
+    gaps = await get_graph_service().get_ontology_gaps(limit=50)
+    lines = [
+        s["summary"] or s["name"] for s in gaps["untyped_entity_samples"] if s.get("summary") or s.get("name")
+    ]
+    lines += [s["fact"] for s in gaps["untyped_edge_samples"] if s.get("fact")]
+    if not lines:
+        return {"suggestion": "No untyped items to analyze."}
+    cfg = get_data_access_settings().llm
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    suggestion = await asyncio.to_thread(client.complete, _SUGGEST_PROMPT, "\n".join(lines), 500)
+    return {"suggestion": suggestion}
+
+
 @app.get("/connectors")
 async def list_connectors():
     """List available connector types."""
@@ -286,14 +296,13 @@ async def list_connectors():
                 "name": "Gmail",
                 "required_scopes": [
                     "https://www.googleapis.com/auth/gmail.readonly",
-                    "https://www.googleapis.com/auth/gmail.metadata"
                 ]
             },
             {
                 "type": "calendar",
                 "name": "Google Calendar",
                 "required_scopes": [
-                    "https://www.googleapis.com/auth/calendar.readonly",
+                    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
                     "https://www.googleapis.com/auth/calendar.events.readonly"
                 ]
             },

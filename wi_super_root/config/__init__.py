@@ -8,19 +8,59 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class TwilioConfig(BaseSettings):
-    """auth_token is used only to verify that an incoming webhook request
-    genuinely came from Twilio (HMAC signature check) - this service never
-    calls Twilio's REST API outbound, it replies inline via TwiML in the
-    same webhook response, so no account_sid/client is needed.
+    """auth_token verifies that an incoming webhook request genuinely came
+    from Twilio (HMAC signature check). account_sid/from_number are for the
+    *outbound* REST send used to deliver the real answer asynchronously
+    (see main.py's whatsapp_webhook) - a synchronous TwiML reply within the
+    webhook response was the original design, but a real graph+LLM answer
+    routinely takes well past Twilio's synchronous webhook window, so the
+    webhook now acks immediately and the real answer is sent as a separate
+    outbound message once it's ready.
     """
 
     model_config = SettingsConfigDict(env_prefix="TWILIO_", extra="ignore")
 
+    account_sid: str = Field(default="")
     auth_token: str = Field(default="")
+    # WhatsApp-enabled sender, e.g. "+14155238886" for Twilio's sandbox
+    # number - the "whatsapp:" wire prefix is added at send time, not
+    # stored here, so this stays a plain E.164 number like every other
+    # phone field in this codebase.
+    from_number: str = Field(default="")
     # Skips signature verification when unset - convenient for local dev
     # against a plain `curl`, but leave auth_token set in any real
     # deployment or every request is accepted as genuine.
     validate_signatures: bool = Field(default=True)
+
+
+class LLMConfig(BaseSettings):
+    """Explicit LLM backend choice for this service's query pipeline - one
+    named provider, not inferred from which of several possible provider
+    keys happens to be set (see llm_gateway.clients.llm_client for why that
+    guessing was removed). fast_model is a second, cheaper model on the
+    same provider/key for the pipeline's small classification/extraction
+    calls (see query/helpers.py) - synthesis and graph extraction use
+    `model` instead.
+
+    Only `provider`/`model`/`fast_model` are new pass-through config - the
+    key itself stays on each provider's own existing variable
+    (OPENAI_API_KEY, ANTHROPIC_API_KEY) rather than a new generic one, so
+    no secret value ever needs to be copied into a second variable.
+    """
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    provider: str = Field(default="offline", alias="LLM_PROVIDER")
+    model: str = Field(default="", alias="LLM_MODEL")
+    fast_model: str = Field(default="", alias="LLM_FAST_MODEL")
+    base_url: str = Field(default="", alias="LLM_BASE_URL")
+
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+
+    @property
+    def api_key(self) -> str:
+        return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
 
 
 class QueryConfig(BaseSettings):
@@ -85,6 +125,7 @@ class Settings(BaseSettings):
 
     twilio: TwilioConfig = TwilioConfig()
     query: QueryConfig = QueryConfig()
+    llm: LLMConfig = LLMConfig()
     app: AppConfig = AppConfig()
 
 

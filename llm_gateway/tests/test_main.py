@@ -1,0 +1,41 @@
+"""Covers main.py's request-level behavior not already exercised via
+clients/llm_client.py's own tests - specifically _resolve_client's BYOK
+per-request override (ChatCompletionRequest.api_key/provider/base_url).
+"""
+from llm_gateway.clients import AnthropicLLMClient, OpenAIChatLLMClient
+from llm_gateway.main import ChatCompletionRequest, _resolve_client
+
+
+def _request(**overrides) -> ChatCompletionRequest:
+    return ChatCompletionRequest(messages=[{"role": "user", "content": "hi"}], **overrides)
+
+
+def test_resolve_client_uses_default_client_without_an_api_key(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    client = _resolve_client(_request())
+    from llm_gateway.clients import OfflineTemplateLLMClient
+
+    assert isinstance(client, OfflineTemplateLLMClient)
+
+
+def test_resolve_client_defaults_to_anthropic_when_api_key_given_with_no_base_url():
+    client = _resolve_client(_request(api_key="sk-ant-byok", model="claude-haiku-4-5-20251001"))
+    assert isinstance(client, AnthropicLLMClient)
+    assert client._model == "claude-haiku-4-5-20251001"
+    assert client._client.api_key == "sk-ant-byok"
+
+
+def test_resolve_client_defaults_to_openai_when_base_url_given():
+    client = _resolve_client(_request(
+        api_key="vast-instance-key",
+        base_url="http://203.0.113.10:8000/v1",
+        model="Qwen2.5-32B-Instruct",
+    ))
+    assert isinstance(client, OpenAIChatLLMClient)
+    assert client._model == "Qwen2.5-32B-Instruct"
+    assert str(client._client.base_url) == "http://203.0.113.10:8000/v1/"
+
+
+def test_resolve_client_respects_explicit_provider_override():
+    client = _resolve_client(_request(api_key="sk-ant-byok", provider="anthropic"))
+    assert isinstance(client, AnthropicLLMClient)

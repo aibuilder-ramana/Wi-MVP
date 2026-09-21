@@ -18,17 +18,24 @@ mark_graph_synced.py for exactly where each of the three short
 transactions starts and ends, and how a crash between them is safely
 resumable without re-fetching or re-uploading already-durable work.
 """
+import asyncio
 from datetime import datetime
+import logging
+import time
 from typing import Any, Dict, Optional
 import uuid
 
 from wi_data_access.graphiti import GraphService
+from wi_data_access.models import IngestionItemEvent
 from wi_data_access.utils.database import db_manager
 
 from .. import persistence
+from ..config import get_settings
 from ..connectors.base import BaseConnector
 from . import state as sync_state
 from .ingest import IngestionContext, run_ingest_pipeline
+
+logger = logging.getLogger("wi_ingestion.sync.runner")
 
 
 class SyncRunner:
@@ -62,6 +69,40 @@ class SyncRunner:
         await run_ingest_pipeline(ctx)
         return ctx.result
 
+    @staticmethod
+    def _best_effort_item_title(raw_item: Any) -> Optional[str]:
+        """A failed item never reaches step07_build_ingested_result (the
+        exception happens somewhere in the pipeline before ctx.result is
+        set), so there's no processed["title"] to fall back on - both
+        connectors we have use a plain "id" key on the raw item itself
+        (see processors/gmail.py, processors/calendar.py), so this is a
+        best-effort label for the dashboard, not a guaranteed one.
+        """
+        try:
+            return str(raw_item.get("id")) if isinstance(raw_item, dict) else None
+        except Exception:
+            return None
+
+    @staticmethod
+    async def _record_item_event(
+        sync_job_id: uuid.UUID, user_id: uuid.UUID, connector_type: str,
+        item_title: Optional[str], status: str, item_start: float, error_message: Optional[str],
+    ) -> None:
+        duration_ms = int((time.monotonic() - item_start) * 1000)
+        try:
+            async with db_manager.session() as session:
+                session.add(IngestionItemEvent(
+                    sync_job_id=sync_job_id,
+                    user_id=user_id,
+                    connector_type=connector_type,
+                    item_title=item_title,
+                    status=status,
+                    duration_ms=duration_ms,
+                    error_message=error_message[:2000] if error_message else None,
+                ))
+        except Exception:
+            logger.exception("Failed to record ingestion item event")
+
     async def sync_connector(
         self,
         user_id: uuid.UUID,
@@ -77,6 +118,18 @@ class SyncRunner:
         waiting to be persisted. The checkpoint only advances if every item
         in this pass succeeded; a partial failure leaves it where it was, so
         the next run safely retries the same window.
+
+        Up to `item_concurrency` (config.SyncTuningConfig) items are
+        in-flight at once - each pays for a cold-storage upload plus
+        Graphiti's ~5-10 sequential LLM calls, so processing one at a time
+        made a large backfill for a single account far slower than it
+        needed to be. Only this one coroutine ever calls
+        `item_iterator.__anext__()` (concurrent iteration of the same async
+        generator from multiple places is unsafe) - it acquires a semaphore
+        slot *before* pulling the next item, so at most `item_concurrency`
+        items are ever fetched-and-not-yet-processed at once, same
+        streaming property as before, just with overlap instead of strict
+        sequencing.
         """
         connection_id = connector.config.connection_id
 
@@ -92,11 +145,46 @@ class SyncRunner:
         errors = 0
         last_error: Optional[str] = None
 
+        # Safe to mutate these plain ints from multiple concurrently-running
+        # coroutines below without a lock: asyncio is single-threaded and
+        # cooperative, and none of these updates has an `await` between
+        # reading and writing, so each one completes atomically with
+        # respect to every other coroutine on this event loop.
+        async def process_one(raw_item: Any) -> None:
+            nonlocal created_count, updated_count, errors, last_error
+            item_start = time.monotonic()
+            try:
+                result = await self.process_and_ingest(
+                    user_id, connection_id, connector_type, raw_item
+                )
+                if result.get("is_new"):
+                    created_count += 1
+                elif result.get("status") == "ingested":
+                    updated_count += 1
+                await self._record_item_event(
+                    job_id, user_id, connector_type, result.get("title"),
+                    "SUCCESS", item_start, None,
+                )
+            except Exception as e:
+                errors += 1
+                last_error = str(e)
+                logger.exception("Error processing %s item", connector_type)
+                await self._record_item_event(
+                    job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
+                    "FAILED", item_start, last_error,
+                )
+
+        item_concurrency = get_settings().sync.item_concurrency
+        semaphore = asyncio.Semaphore(item_concurrency)
+        in_flight: set[asyncio.Task] = set()
         item_iterator = items.__aiter__()
+
         while True:
+            await semaphore.acquire()
             try:
                 raw_item = await item_iterator.__anext__()
             except StopAsyncIteration:
+                semaphore.release()
                 break
             except Exception as e:
                 # Failed to even fetch the next item (rate limit exhausted,
@@ -106,24 +194,26 @@ class SyncRunner:
                 # iteration isn't guaranteed usable afterwards), then fall
                 # through to the same failed-job accounting below instead
                 # of leaving this SyncJob stuck in RUNNING forever.
+                semaphore.release()
                 errors += 1
                 last_error = str(e)
-                print(f"Error fetching next {connector_type} item: {e}")
+                logger.exception("Error fetching next %s item", connector_type)
                 break
 
             processed_count += 1  # counts every item examined, success or not
-            try:
-                result = await self.process_and_ingest(
-                    user_id, connection_id, connector_type, raw_item
-                )
-                if result.get("is_new"):
-                    created_count += 1
-                elif result.get("status") == "ingested":
-                    updated_count += 1
-            except Exception as e:
-                errors += 1
-                last_error = str(e)
-                print(f"Error processing {connector_type} item: {e}")
+
+            async def _run(item=raw_item) -> None:
+                try:
+                    await process_one(item)
+                finally:
+                    semaphore.release()
+
+            task = asyncio.create_task(_run())
+            in_flight.add(task)
+            task.add_done_callback(in_flight.discard)
+
+        if in_flight:
+            await asyncio.gather(*in_flight)
 
         if errors == 0:
             new_sync_state = await connector.get_sync_state()

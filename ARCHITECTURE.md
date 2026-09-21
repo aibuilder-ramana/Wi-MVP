@@ -32,10 +32,11 @@ signature verification.
 
 Twilio calls this on every inbound WhatsApp message. Replies inline via
 TwiML in this same response — no outbound Twilio API call, no background
-task, since a graph search is fast enough to answer synchronously within
-Twilio's webhook timeout (this budget is also why the qwen/control-plane
-latency numbers noted below are a real product concern, not just an
-engineering detail).
+task, since a graph search plus a few sequential LLM calls needs to answer
+synchronously within Twilio's webhook timeout. This process is configured
+to use Anthropic's Haiku model (`claude-haiku-4-5-20251001`) for exactly
+that reason - see "LLM/embeddings backend" below for why the earlier
+control-plane path couldn't reliably meet this budget.
 
 ## `config/__init__.py`
 
@@ -242,15 +243,32 @@ today) since it was never a personal-data lookup to begin with.
 `PERSONAL_QUESTION` gets the grounded-only `NOT_FOUND_MESSAGE` instead —
 never fabricate personal facts.
 
-## LLM/embeddings backend — the control-plane experiment
+## LLM/embeddings backend — retired the control-plane experiment
 
-`llm_gateway.clients.get_default_client()` (used by every LLM call in both
-`wi_super_root` and `wi_ingestion`) picks a backend by priority: a
-Wi-Bridge relay, then the Wi Control Plane (a relay to one paired desktop
-running a local model via Ollama, `qwen3:32b` at time of writing), then
-Anthropic, then OpenAI, then an offline demo placeholder. Two real,
-confirmed correctness issues surfaced when routing production traffic
-through the control-plane/qwen path instead of OpenAI:
+**Current setup:** `llm_gateway.clients.get_default_client()` (used by
+every LLM call in both `wi_super_root` and `wi_ingestion`) now picks a
+backend by priority: Anthropic, then any OpenAI-compatible endpoint, then
+an offline demo placeholder - no relay to a paired desktop anymore.
+`wi_super_root` (the synchronous WhatsApp query path) is configured with
+`ANTHROPIC_API_KEY` and `LLM_GATEWAY_MODEL=claude-haiku-4-5-20251001` -
+fast and predictable, which the webhook timeout budget above needs.
+`wi_ingestion` (no hard latency budget - it's a background cron sweep) is
+configured with `OPENAI_API_KEY`/`OPENAI_BASE_URL` pointed at a GPU rented
+on-demand (vast.ai), rather than a hosted API, for cost. A caller can also
+override api_key/model/base_url per-request instead of using either
+process's env default (`ChatCompletionRequest` in `llm_gateway/main.py`,
+ported from the old on-device app's BYOK feature - see
+`applications/wi_agent/wi_agent/llm_client.py`).
+
+**What follows is a postmortem, kept for the record.** The Wi-Bridge relay
+and the Wi Control Plane (a relay to one paired desktop running a local
+model via Ollama, `qwen3:32b` at time of writing) used to sit ahead of
+Anthropic/OpenAI in that priority list. Both were removed entirely
+(`BridgeLLMClient`/`ControlPlaneLLMClient`/`ControlPlaneWithFallbackLLMClient`
+no longer exist in `llm_gateway/clients/llm_client.py`) once it was
+non-viable in practice - kept below because it's real, measured evidence
+for why. Two real, confirmed correctness issues surfaced when routing
+production traffic through the control-plane/qwen path instead of OpenAI:
 
 - **Schema-echo**: `GatewaySDKLLMClient._generate_response`
   (`wi_data_access/graphiti/llm_adapter.py`) asks for structured JSON by
@@ -289,9 +307,10 @@ which chat-completion backend is active elsewhere.
 control-plane/qwen path uncontended, vs. a few seconds under OpenAI.
 Ingestion is worse — Graphiti's own extraction fires ~5-10 LLM calls per
 episode, observed at 51.6s-599.3s per email under the same setup, and a
-concurrency semaphore (`WI_CONTROL_PLANE_MAX_CONCURRENT`, default 2) caps
-how many of those run at once against the one paired desktop, since it has
-nowhere near a hosted API's concurrency headroom. Real correctness
+concurrency semaphore (`WI_CONTROL_PLANE_MAX_CONCURRENT`, default 2, since
+removed along with the client that read it) capped how many of those ran
+at once against the one paired desktop, since it had nowhere near a hosted
+API's concurrency headroom. Real correctness
 regressions were also observed on simple, non-JSON extraction calls under
 qwen (date-range extraction silently returning no range for "last 1
 week", a write-action request misclassified as a personal question, empty

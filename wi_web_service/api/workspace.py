@@ -2,19 +2,24 @@
 connectors list (today: just Google - see AVAILABLE_SOURCES in auth/oauth.py
 for the only connector type that exists).
 """
+import logging
 from datetime import datetime, timezone
 from typing import List
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
+from ..config import get_settings
 
 router = APIRouter(prefix="/api", tags=["workspace"])
+logger = logging.getLogger("wi_web_service")
 
 REPLY_CHANNELS = ("messages", "whatsapp")
 
@@ -27,7 +32,11 @@ class ConnectorInfo(BaseModel):
 
 
 class WorkspaceResponse(BaseModel):
+    name: str | None
+    avatar_url: str | None
     reply_channel: str
+    phone_number: str | None
+    wi_whatsapp_number: str
     connectors: List[ConnectorInfo]
     connected_count: int
 
@@ -52,7 +61,11 @@ async def get_workspace(user: User = CurrentUser):
         )
     ]
     return WorkspaceResponse(
+        name=user.name,
+        avatar_url=user.avatar_url,
         reply_channel=user.reply_channel,
+        phone_number=user.phone_number,
+        wi_whatsapp_number=get_settings().twilio.whatsapp_number,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
     )
@@ -72,7 +85,7 @@ async def set_contact_channel(body: ContactChannelRequest, user: User = CurrentU
         db_user = await session.get(User, user.id)
         db_user.reply_channel = body.reply_channel
         await session.flush()
-    return await get_workspace(user)
+    return await get_workspace(db_user)
 
 
 @router.post("/connectors/google/disconnect", response_model=WorkspaceResponse)
@@ -89,5 +102,20 @@ async def disconnect_google(user: User = CurrentUser):
             raise HTTPException(status_code=404, detail="No active Google connection")
         connection.status = GoogleConnectionStatus.DISCONNECTED
         connection.disconnected_at = datetime.now(timezone.utc)
+
+        db_user = await session.get(User, user.id)
+        db_user.avatar_url = None
+        db_user.name = None
         await session.flush()
-    return await get_workspace(user)
+
+    pipeline_url = get_data_access_settings().ingestion.pipeline_url
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.delete(f"{pipeline_url}/users/{user.id}/graph")
+    except httpx.HTTPError:
+        logger.error(
+            "google disconnected but could not reach wi_ingestion to delete graph data for user=%s",
+            user.id, exc_info=True,
+        )
+
+    return await get_workspace(db_user)
