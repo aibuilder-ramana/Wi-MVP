@@ -11,4 +11,5 @@ To add someone: put their phone number below in E.164 (e.g. "+14155551234")
 and redeploy.
 """
 INITIAL_USER_PHONE_NUMBERS: frozenset[str] = frozenset({
+    "+918307952536",  # founder - first account, testing OTP
 })
