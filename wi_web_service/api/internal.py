@@ -31,12 +31,11 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from wi_data_access.models import (
     EndpointCheckEvent,
     GoogleConnection,
-    GoogleConnectionStatus,
     IngestionItemEvent,
     OAuthEvent,
     QueryEvent,
@@ -374,14 +373,15 @@ _DASHBOARD_EXCLUDED_EMAILS = {"avantoaiplus@gmail.com"}
 
 
 async def _connected_users() -> List[Dict[str, Any]]:
+    """Every Google connection - not just ACTIVE ones - so a disconnected
+    account is still visible/manageable here (trigger/stop a sync, see
+    whether one's still running from before the disconnect).
+    """
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection, User)
             .join(User, User.id == GoogleConnection.user_id)
-            .where(
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-                User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS),
-            )
+            .where(User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS))
             .order_by(GoogleConnection.connected_at.desc())
         )
         rows = result.all()
@@ -408,7 +408,9 @@ async def _connected_users() -> List[Dict[str, Any]]:
             "email": user.email,
             "phone_number": user.phone_number,
             "google_email": connection.google_email,
+            "status": connection.status.value if hasattr(connection.status, "value") else connection.status,
             "connected_at": connection.connected_at.isoformat() if connection.connected_at else None,
+            "disconnected_at": connection.disconnected_at.isoformat() if connection.disconnected_at else None,
             "syncing": user.id in syncing_user_ids,
         }
         for connection, user in rows
@@ -422,6 +424,17 @@ async def _trigger_sync(user_id: str, connector_types: Optional[List[str]] = Non
         body["connector_types"] = connector_types
     async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.post(f"{admin.ingestion_url}/sync/full", json=body)
+    response.raise_for_status()
+    return response.json()
+
+
+async def _cancel_sync(user_id: str, connector_types: Optional[List[str]] = None) -> Dict[str, Any]:
+    admin = get_settings().admin
+    body: Dict[str, Any] = {}
+    if connector_types is not None:
+        body["connector_types"] = connector_types
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(f"{admin.ingestion_url}/sync/cancel/{user_id}", json=body)
     response.raise_for_status()
     return response.json()
 
@@ -461,7 +474,12 @@ async def _user_ingestion_items(
         IngestionItemEvent.created_at <= until,
     ]
     if connector_type:
-        conditions.append(IngestionItemEvent.connector_type == connector_type.upper())
+        # IngestionItemEvent.connector_type is stored lowercase (it's
+        # ConnectorRegistry's own key, e.g. "gmail" - see runner.py's
+        # _record_item_event), unlike SyncJob.resource_type (uppercase,
+        # what drives which tabs even show up) - comparing lowercase on
+        # both sides here regardless of how the caller cased it.
+        conditions.append(func.lower(IngestionItemEvent.connector_type) == connector_type.lower())
 
     async with db_manager.session() as session:
         result = await session.execute(
@@ -1104,6 +1122,18 @@ async function triggerSync(userId, btn) {
   }
 }
 
+async function stopSync(userId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Stopping…';
+  try {
+    const res = await fetch(`/internal/dashboard/users/${userId}/cancel-sync?token=${encodeURIComponent(token)}`, { method: 'POST' });
+    if (res.ok) { btn.textContent = 'Stop requested ✓'; }
+    else { btn.textContent = 'Failed'; btn.disabled = false; }
+  } catch (e) {
+    btn.textContent = 'Failed'; btn.disabled = false;
+  }
+}
+
 async function loadUsers() {
   currentDetailUserId = null; currentDetailLabel = null; currentDetailConnectorType = null;
   const el = document.getElementById('usersContent');
@@ -1117,14 +1147,18 @@ async function loadUsers() {
         <td>${esc(userLabel(u))}</td>
         <td>${esc(u.google_email || '—')}</td>
         <td>${u.connected_at ? new Date(u.connected_at).toLocaleString() : '—'}</td>
+        <td>${u.status === 'ACTIVE' ? '<span class="pill ok">Active</span>' : `<span class="pill">${esc(u.status || 'Disconnected')}</span>`}</td>
         <td>${u.syncing ? '<span class="pill ok">Syncing&hellip;</span>' : '<span class="pill">Idle</span>'}</td>
-        <td><button onclick="event.stopPropagation(); triggerSync('${u.user_id}', this)" ${u.syncing ? 'disabled' : ''}>${u.syncing ? 'Syncing…' : 'Trigger sync'}</button></td>
-      </tr>`).join('') : `<tr><td colspan="5"><p class="empty">No connected Google accounts.</p></td></tr>`;
+        <td>
+          <button onclick="event.stopPropagation(); triggerSync('${u.user_id}', this)" ${u.syncing ? 'disabled' : ''}>${u.syncing ? 'Syncing…' : 'Trigger sync'}</button>
+          <button onclick="event.stopPropagation(); stopSync('${u.user_id}', this)" ${u.syncing ? '' : 'disabled'}>Stop sync</button>
+        </td>
+      </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No Google accounts.</p></td></tr>`;
     el.innerHTML = `
       <div class="section">
         <h2>Connected accounts</h2>
         <table>
-          <thead><tr><th>User</th><th>Google account</th><th>Connected</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>User</th><th>Google account</th><th>Connected</th><th>Connection</th><th>Sync</th><th></th></tr></thead>
           <tbody>${connectedRows}</tbody>
         </table>
       </div>`;
@@ -1245,6 +1279,15 @@ async def dashboard_trigger_sync(user_id: str, token: str = Query(...)):
     _require_token(token)
     try:
         return await _trigger_sync(user_id)
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+
+
+@router.post("/dashboard/users/{user_id}/cancel-sync")
+async def dashboard_cancel_sync(user_id: str, token: str = Query(...)):
+    _require_token(token)
+    try:
+        return await _cancel_sync(user_id)
     except httpx.HTTPError as error:
         raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
 

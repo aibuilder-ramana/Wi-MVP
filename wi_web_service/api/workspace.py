@@ -108,13 +108,24 @@ async def disconnect_google(user: User = CurrentUser):
         db_user.name = None
         await session.flush()
 
+    # Graph data is deliberately NOT deleted on disconnect (was: DELETE
+    # /users/{id}/graph) - a disconnect is not "forget this user," it's
+    # "stop pulling new data for now." Reconnecting later resumes against
+    # the same, already-built knowledge graph instead of starting over.
+    #
+    # Any sync still mid-run for this user needs to actually stop, though -
+    # a disconnect used to leave it running blind, still writing episodes
+    # for a connection that's no longer supposed to be active (see
+    # sync_jobs.cancel_requested / POST /sync/cancel, wi_ingestion/main.py).
+    # Best-effort like the old graph-delete call was: never fail the
+    # disconnect itself over an unreachable wi_ingestion.
     pipeline_url = get_data_access_settings().ingestion.pipeline_url
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.delete(f"{pipeline_url}/users/{user.id}/graph")
+            await client.post(f"{pipeline_url}/sync/cancel/{user.id}")
     except httpx.HTTPError:
         logger.error(
-            "google disconnected but could not reach wi_ingestion to delete graph data for user=%s",
+            "google disconnected but could not reach wi_ingestion to cancel any running sync for user=%s",
             user.id, exc_info=True,
         )
 
