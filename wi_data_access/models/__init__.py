@@ -28,6 +28,7 @@ from .calendar import CalendarSyncState, CalendarEvent
 from .drive import DriveSyncState, DriveFile
 from .ingestion import IngestionDocument
 from .operational import SyncJob, OAuthEvent, QueryEvent, IngestionItemEvent, EndpointCheckEvent
+from .waitlist import WaitlistEntry
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
@@ -38,5 +39,5 @@ __all__ = [
     "User", "GoogleConnection", "GmailThread", "GmailMessage", "GmailSyncState",
     "CalendarEvent", "CalendarSyncState", "DriveFile", "DriveSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
-    "EndpointCheckEvent",
+    "EndpointCheckEvent", "WaitlistEntry",
 ]

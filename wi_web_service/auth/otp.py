@@ -77,16 +77,6 @@ def _compute_code(phone_number: str, time_step: int) -> str:
     return str(number).zfill(CODE_LENGTH)
 
 
-def _verify_wire_number(phone_number: str, channel: str) -> str:
-    """Verify's WhatsApp channel requires the "whatsapp:" wire prefix on
-    `to` (same convention as wi_super_root's own outbound sends) - plain
-    E.164 for every other channel.
-    """
-    if channel == "whatsapp" and not phone_number.startswith("whatsapp:"):
-        return f"whatsapp:{phone_number}"
-    return phone_number
-
-
 async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
     """Returns the code only when Twilio Verify isn't configured (dev mode)
     - the real-Verify path returns None since the whole point there is that
@@ -101,7 +91,8 @@ async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
         f"otp_send:{phone_number}", MAX_SENDS_PER_HOUR, 3600
     )
     if not allowed:
-        raise OTPRateLimited(f"Too many OTP requests for {phone_number}")
+        logger.info("OTP send rate limit hit for %s", phone_number)
+        raise OTPRateLimited("Too many codes requested for this number. Please wait a while and try again.")
 
     settings = get_settings().twilio
     if not (settings.account_sid and settings.auth_token and settings.verify_service_sid):
@@ -114,9 +105,12 @@ async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
 
     try:
         client = Client(settings.account_sid, settings.auth_token)
+        # Plain E.164, no "whatsapp:" wire prefix - unlike the raw Messaging
+        # API (wi_super_root's outbound sends), Verify routes the send by
+        # `channel` alone and rejects a prefixed `to` with error 60200
+        # ("Invalid parameter `To`"), confirmed against the live API.
         client.verify.v2.services(settings.verify_service_sid).verifications.create(
-            to=_verify_wire_number(phone_number, settings.otp_channel),
-            channel=settings.otp_channel,
+            to=phone_number, channel=settings.otp_channel,
         )
     except TwilioException as error:
         logger.error("Twilio Verify failed to send an OTP to %s: %s", phone_number, error)
@@ -131,7 +125,8 @@ async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
         f"otp_verify:{phone_number}", MAX_VERIFY_ATTEMPTS_PER_HOUR, 3600
     )
     if not allowed:
-        raise OTPRateLimited(f"Too many verification attempts for {phone_number}")
+        logger.info("OTP verify rate limit hit for %s", phone_number)
+        raise OTPRateLimited("Too many incorrect attempts. Please wait a while, or request a new code.")
 
     submitted = submitted_code.strip()
     settings = get_settings().twilio
@@ -146,8 +141,7 @@ async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
     try:
         client = Client(settings.account_sid, settings.auth_token)
         check = client.verify.v2.services(settings.verify_service_sid).verification_checks.create(
-            to=_verify_wire_number(phone_number, settings.otp_channel),
-            code=submitted,
+            to=phone_number, code=submitted,
         )
     except TwilioException as error:
         # Twilio 404s a check against an expired/already-consumed/nonexistent

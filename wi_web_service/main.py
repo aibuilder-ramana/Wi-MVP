@@ -19,9 +19,11 @@ from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui
+from .api.internal import _trigger_sync
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.settings import router as settings_router
+from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
@@ -74,6 +76,7 @@ async def log_unhandled_exception(request: Request, exc: Exception):
 app.include_router(settings_router)
 app.include_router(workspace_router)
 app.include_router(invite_router)
+app.include_router(waitlist_router)
 app.include_router(internal_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
@@ -189,11 +192,22 @@ async def google_callback(
 
     settings = get_data_access_settings()
     try:
-        await oauth.complete_connection(
+        connection, is_new = await oauth.complete_connection(
             code, settings.google.redirect_uri, sources, code_verifier, onboarding_user_id
         )
     except ValueError as error:
         return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
+
+    if is_new:
+        # Kick off the 90-day historical backfill the moment a brand-new
+        # Google account is connected - not on every reconnect, which would
+        # otherwise needlessly redo a full backfill each time. /sync/full
+        # accepts immediately and runs in the background (see wi_ingestion's
+        # own endpoint), so this doesn't hold up the redirect below.
+        try:
+            await _trigger_sync(str(connection.user_id), connector_types=sources)
+        except Exception:
+            logger.exception("failed to trigger initial backfill for user=%s", connection.user_id)
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session
@@ -237,7 +251,7 @@ async def request_otp(body: OTPRequestBody):
     try:
         await _check_signup_allowed(body.phone_number, body.invite_code)
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
 
     try:
         dev_code = await otp.generate_and_send_otp(body.phone_number)
@@ -246,7 +260,7 @@ async def request_otp(body: OTPRequestBody):
     except otp.OTPDeliveryFailed as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
     result = {"status": "sent"}
     if dev_code is not None:
         # generate_and_send_otp only returns a code when Twilio isn't

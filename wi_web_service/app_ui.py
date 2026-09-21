@@ -342,10 +342,24 @@ def render_login_page() -> str:
       &nbsp;or <a onclick="backToPhone()">change number</a>.
     </div>
   </div>
+
+  <div id="waitlistStep" style="display:none">
+    <h1>You're not in yet</h1>
+    <p class="login-sub" id="waitlistReason">Wi is invite-only right now.</p>
+    <p class="login-error" id="waitlistError" style="display:none"></p>
+    <div class="phone-field">
+      <input type="email" id="waitlistEmailInput" placeholder="you@example.com">
+    </div>
+    <button class="btn-dark" id="waitlistBtn" onclick="joinWaitlist()">Join the waitlist</button>
+    <p class="login-links">
+      <a onclick="backToPhoneFromWaitlist()">Use a different number</a>
+    </p>
+  </div>
 </div>
 """
     script = r"""
 let currentPhone = '';
+let currentWaitlistPhone = '';
 let resendTimer = null;
 
 // [name, ISO 3166-1 alpha-2, E.164 calling code] - the flag is derived from
@@ -476,6 +490,45 @@ function inviteCodeFromUrl() {
   return new URLSearchParams(location.search).get('invite') || null;
 }
 
+function escapeHtmlLogin(s) {
+  const d = document.createElement('div'); d.innerText = s || ''; return d.innerHTML;
+}
+
+function showWaitlist(phone, reason) {
+  currentWaitlistPhone = phone;
+  document.getElementById('phoneStep').style.display = 'none';
+  document.getElementById('waitlistStep').style.display = 'block';
+  document.getElementById('waitlistReason').textContent = reason || "Wi is invite-only right now.";
+}
+
+function backToPhoneFromWaitlist() {
+  document.getElementById('waitlistStep').style.display = 'none';
+  document.getElementById('phoneStep').style.display = 'block';
+}
+
+async function joinWaitlist() {
+  const email = document.getElementById('waitlistEmailInput').value.trim();
+  const btn = document.getElementById('waitlistBtn');
+  setError('waitlistError', '');
+  if (!email) { setError('waitlistError', 'Please enter your email.'); return; }
+  btn.disabled = true;
+  try {
+    const res = await fetch('/waitlist', {
+      method: 'POST', credentials: 'include',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({phone_number: currentWaitlistPhone, email}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { setError('waitlistError', data.detail || 'Could not join the waitlist - try again shortly'); return; }
+    document.getElementById('waitlistStep').innerHTML = `
+      <h1>You're on the list</h1>
+      <p class="login-sub">We'll email you at ${escapeHtmlLogin(email)} as soon as you're invited.</p>
+    `;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function sendCode() {
   const phone = fullPhone();
   const btn = document.getElementById('sendBtn');
@@ -488,7 +541,11 @@ async function sendCode() {
       body: JSON.stringify({phone_number: phone, invite_code: inviteCodeFromUrl()}),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { setError('phoneError', data.detail || 'Could not send the code'); return; }
+    if (!res.ok) {
+      if (res.status === 403) { showWaitlist(phone, data.detail); return; }
+      setError('phoneError', data.detail || 'Could not send the code');
+      return;
+    }
     currentPhone = phone;
     document.getElementById('codePhoneDisplay').textContent = phone;
     document.getElementById('phoneStep').style.display = 'none';

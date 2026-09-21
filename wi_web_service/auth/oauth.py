@@ -50,9 +50,12 @@ async def complete_connection(
     sources: List[str],
     code_verifier: Optional[str] = None,
     onboarding_user_id: Optional[uuid.UUID] = None,
-) -> GoogleConnection:
+) -> Tuple[GoogleConnection, bool]:
     """Exchange the callback's code for tokens, then upsert the User and
-    GoogleConnection rows. Returns the (created or updated) connection.
+    GoogleConnection rows. Returns (the created or updated connection,
+    whether this Google account was newly connected - False for a
+    reconnect of an already-linked account) - the caller uses the second
+    value to decide whether to kick off an initial backfill.
 
     onboarding_user_id, when given, is the User row already created from a
     phone number collected earlier in onboarding (see wi_web_service.main's
@@ -74,14 +77,14 @@ async def complete_connection(
         user = await _find_or_create_user(
             session, profile.email, profile.name, profile.picture, onboarding_user_id,
         )
-        connection = await _upsert_connection(
+        connection, is_new = await _upsert_connection(
             session, user.id, profile.subject_id, profile.email,
             profile.name, encrypted_refresh_token, token_data["scopes"],
         )
         await session.flush()
         await session.refresh(connection)
 
-    return connection
+    return connection, is_new
 
 
 async def _find_or_create_user(
@@ -131,7 +134,7 @@ async def _upsert_connection(
     display_name: Optional[str],
     encrypted_refresh_token: str,
     granted_scopes: List[str],
-) -> GoogleConnection:
+) -> Tuple[GoogleConnection, bool]:
     result = await session.execute(
         select(GoogleConnection).where(
             GoogleConnection.user_id == user_id,
@@ -139,6 +142,7 @@ async def _upsert_connection(
         )
     )
     connection = result.scalar_one_or_none()
+    is_new = connection is None
     if connection is None:
         connection = GoogleConnection(
             user_id=user_id,
@@ -161,4 +165,4 @@ async def _upsert_connection(
     connection.display_name = display_name
     connection.granted_scopes = granted_scopes
     connection.status = GoogleConnectionStatus.ACTIVE
-    return connection
+    return connection, is_new

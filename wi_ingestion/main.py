@@ -17,6 +17,7 @@ from wi_data_access.utils.database import db_manager, get_db
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.graphiti import get_graph_service
+from wi_data_access.graphiti.service import group_id_for_user
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .orchestration.pipeline import IngestionPipeline
@@ -235,13 +236,15 @@ async def delete_user_graph(user_id: str):
 
 
 @app.get("/graph/stats")
-async def graph_stats():
-    return await get_graph_service().get_graph_stats()
+async def graph_stats(user_id: Optional[str] = None):
+    group_id = group_id_for_user(uuid.UUID(user_id)) if user_id else None
+    return await get_graph_service().get_graph_stats(group_id=group_id)
 
 
 @app.get("/graph/ontology-gaps")
-async def graph_ontology_gaps(limit: int = 20):
-    gaps = await get_graph_service().get_ontology_gaps(limit=limit)
+async def graph_ontology_gaps(limit: int = 20, user_id: Optional[str] = None):
+    group_id = group_id_for_user(uuid.UUID(user_id)) if user_id else None
+    gaps = await get_graph_service().get_ontology_gaps(limit=limit, group_id=group_id)
     gaps["known_entity_types"] = list(ENTITY_TYPES.keys())
     return gaps
 

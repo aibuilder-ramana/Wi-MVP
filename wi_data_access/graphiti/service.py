@@ -277,22 +277,32 @@ class GraphService:
             for entity_uuid, episodes in zip(entity_uuids, results)
         }
 
-    async def get_graph_stats(self) -> Dict[str, Any]:
+    async def get_graph_stats(self, group_id: Optional[str] = None) -> Dict[str, Any]:
+        """group_id, when given, scopes every count to one user's own data
+        (see group_id_for_user) instead of the whole graph - the dashboard's
+        per-user detail view uses this so "entities by type" etc. reflect
+        just that user, not everyone.
+        """
+        node_filter = "{group_id: $group_id}" if group_id else ""
+        rel_filter = "{group_id: $group_id}" if group_id else ""
+        params = {"group_id": group_id} if group_id else {}
         totals, _, _ = await self._graphiti.driver.execute_query(
-            """
-            OPTIONAL MATCH (n) WITH count(n) AS nodes
-            OPTIONAL MATCH ()-[r]->() WITH nodes, count(r) AS edges
-            OPTIONAL MATCH (ep:Episodic) WITH nodes, edges, count(ep) AS episodes
-            OPTIONAL MATCH (c:Community) RETURN nodes, edges, episodes, count(c) AS communities
-            """
+            f"""
+            OPTIONAL MATCH (n {node_filter}) WITH count(n) AS nodes
+            OPTIONAL MATCH ()-[r {rel_filter}]->() WITH nodes, count(r) AS edges
+            OPTIONAL MATCH (ep:Episodic {node_filter}) WITH nodes, edges, count(ep) AS episodes
+            OPTIONAL MATCH (c:Community {node_filter}) RETURN nodes, edges, episodes, count(c) AS communities
+            """,
+            **params,
         )
         by_type, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity)
+            f"""
+            MATCH (n:Entity {node_filter})
             UNWIND [l IN labels(n) WHERE l <> 'Entity'] AS entity_type
             RETURN entity_type, count(*) AS count
             ORDER BY count DESC
-            """
+            """,
+            **params,
         )
         node_dims, _, _ = await self._graphiti.driver.execute_query(
             "MATCH (n) WHERE n.name_embedding IS NOT NULL RETURN DISTINCT size(n.name_embedding) AS dim"
@@ -314,28 +324,35 @@ class GraphService:
             "embedding_dims_consistent": len(set(node_dims_list + edge_dims_list)) <= 1,
         }
 
-    async def get_ontology_gaps(self, limit: int = 20) -> Dict[str, Any]:
+    async def get_ontology_gaps(self, limit: int = 20, group_id: Optional[str] = None) -> Dict[str, Any]:
+        """group_id, when given, scopes gaps to one user's own data instead
+        of the whole graph - see get_graph_stats' docstring for why."""
+        node_filter = "AND n.group_id = $group_id" if group_id else ""
+        rel_filter = "WHERE r.group_id = $group_id" if group_id else ""
+        params = {"group_id": group_id} if group_id else {}
         entity_count, _, _ = await self._graphiti.driver.execute_query(
-            "MATCH (n:Entity) WHERE size(labels(n)) = 1 RETURN count(n) AS count"
+            f"MATCH (n:Entity) WHERE size(labels(n)) = 1 {node_filter} RETURN count(n) AS count",
+            **params,
         )
         entity_samples, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity) WHERE size(labels(n)) = 1
+            f"""
+            MATCH (n:Entity) WHERE size(labels(n)) = 1 {node_filter}
             RETURN n.uuid AS uuid, n.name AS name, n.summary AS summary, n.created_at AS created_at
             ORDER BY n.created_at DESC LIMIT $limit
             """,
-            limit=limit,
+            limit=limit, **params,
         )
         edge_count, _, _ = await self._graphiti.driver.execute_query(
-            "MATCH ()-[r:RELATES_TO]->() RETURN count(r) AS count"
+            f"MATCH ()-[r:RELATES_TO]->() {rel_filter} RETURN count(r) AS count",
+            **params,
         )
         edge_samples, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH ()-[r:RELATES_TO]->()
+            f"""
+            MATCH ()-[r:RELATES_TO]->() {rel_filter}
             RETURN r.fact AS fact, r.created_at AS created_at
             ORDER BY r.created_at DESC LIMIT $limit
             """,
-            limit=limit,
+            limit=limit, **params,
         )
         return {
             "untyped_entity_count": entity_count[0]["count"],

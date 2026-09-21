@@ -1,7 +1,7 @@
 """The internal ops dashboard - GET /internal/dashboard (the page), plus one
-data endpoint per tab/section (/dashboard/summary, /dashboard/ingestion-overview,
-/dashboard/endpoints, /dashboard/connected-users, /dashboard/users) so each
-loads and refreshes independently instead of one monolithic fetch. Every
+data endpoint per tab/section (/dashboard/summary, /dashboard/users/{id}/detail,
+/dashboard/endpoints, /dashboard/connected-users) so each loads and
+refreshes independently instead of one monolithic fetch. Every
 fetch is deliberately on-demand, not live/websocket, to avoid running a
 constant polling cost: this is read-only monitoring for the team, not a
 product feature, and it answers "is everything working, and if not, why"
@@ -189,11 +189,14 @@ def _duration_seconds(job: SyncJob) -> Optional[float]:
 STUCK_JOB_THRESHOLD_MINUTES = 30
 
 
-async def _stuck_jobs() -> List[Dict[str, Any]]:
+async def _stuck_jobs(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     now = datetime.now(timezone.utc)
+    conditions = [SyncJob.status == "RUNNING"]
+    if user_id:
+        conditions.append(SyncJob.user_id == user_id)
     async with db_manager.session() as session:
         result = await session.execute(
-            select(SyncJob).where(SyncJob.status == "RUNNING").order_by(SyncJob.started_at)
+            select(SyncJob).where(*conditions).order_by(SyncJob.started_at)
         )
         jobs = list(result.scalars().all())
 
@@ -214,12 +217,15 @@ async def _stuck_jobs() -> List[Dict[str, Any]]:
     return stuck
 
 
-async def _ingestion_summary(since: datetime, until: datetime) -> Dict[str, Any]:
+async def _ingestion_summary(
+    since: datetime, until: datetime, user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    conditions = [SyncJob.created_at >= since, SyncJob.created_at <= until]
+    if user_id:
+        conditions.append(SyncJob.user_id == user_id)
     async with db_manager.session() as session:
         result = await session.execute(
-            select(SyncJob)
-            .where(SyncJob.created_at >= since, SyncJob.created_at <= until)
-            .order_by(SyncJob.created_at.desc())
+            select(SyncJob).where(*conditions).order_by(SyncJob.created_at.desc())
         )
         jobs = list(result.scalars().all())
 
@@ -335,74 +341,36 @@ async def _oauth_summary(since: datetime, until: datetime) -> Dict[str, Any]:
     }
 
 
-async def _ontology_gaps() -> Dict[str, Any]:
+async def _ontology_gaps(user_id: Optional[str] = None) -> Dict[str, Any]:
     admin = get_settings().admin
+    params: Dict[str, Any] = {"limit": 20}
+    if user_id:
+        params["user_id"] = user_id
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(f"{admin.ingestion_url}/graph/ontology-gaps", params={"limit": 20})
+            response = await client.get(f"{admin.ingestion_url}/graph/ontology-gaps", params=params)
         response.raise_for_status()
         return response.json()
     except Exception as error:
         return {"error": f"{type(error).__name__}: {error}"}
 
 
-async def _graph_stats() -> Dict[str, Any]:
+async def _graph_stats(user_id: Optional[str] = None) -> Dict[str, Any]:
     admin = get_settings().admin
+    params: Dict[str, Any] = {"user_id": user_id} if user_id else {}
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(f"{admin.ingestion_url}/graph/stats")
+            response = await client.get(f"{admin.ingestion_url}/graph/stats", params=params)
         response.raise_for_status()
         return response.json()
     except Exception as error:
         return {"error": f"{type(error).__name__}: {error}"}
 
 
-async def _users_summary(since: datetime, until: datetime) -> List[Dict[str, Any]]:
-    """One row per user who had any activity (sync or query) in the
-    window - the dashboard's entry point into per-user, per-connector
-    drill-down. Users with zero activity in the window aren't listed;
-    this is an activity view, not a full user directory.
-    """
-    async with db_manager.session() as session:
-        sync_rows = await session.execute(
-            select(SyncJob.user_id, SyncJob.status)
-            .where(SyncJob.created_at >= since, SyncJob.created_at <= until)
-        )
-        sync_by_user: Dict[Any, List[str]] = {}
-        for user_id, status in sync_rows.all():
-            sync_by_user.setdefault(user_id, []).append(status)
-
-        query_rows = await session.execute(
-            select(QueryEvent.user_id)
-            .where(
-                QueryEvent.created_at >= since, QueryEvent.created_at <= until,
-                QueryEvent.user_id.is_not(None),
-            )
-        )
-        queries_by_user: Dict[Any, int] = {}
-        for (user_id,) in query_rows.all():
-            queries_by_user[user_id] = queries_by_user.get(user_id, 0) + 1
-
-        user_ids = set(sync_by_user) | set(queries_by_user)
-        if not user_ids:
-            return []
-        users_result = await session.execute(select(User).where(User.id.in_(user_ids)))
-        users_by_id = {u.id: u for u in users_result.scalars().all()}
-
-    rows = []
-    for user_id in user_ids:
-        user = users_by_id.get(user_id)
-        statuses = sync_by_user.get(user_id, [])
-        rows.append({
-            "user_id": str(user_id),
-            "email": user.email if user else None,
-            "phone_number": user.phone_number if user else None,
-            "sync_runs": len(statuses),
-            "sync_failed": sum(1 for s in statuses if s == "FAILED"),
-            "queries": queries_by_user.get(user_id, 0),
-        })
-    rows.sort(key=lambda r: r["sync_runs"] + r["queries"], reverse=True)
-    return rows
+# The operator's own account, connected for manual testing rather than as
+# a real user - excluded from the ops dashboard so it doesn't read as a
+# customer to monitor.
+_DASHBOARD_EXCLUDED_EMAILS = {"avantoaiplus@gmail.com"}
 
 
 async def _connected_users() -> List[Dict[str, Any]]:
@@ -410,7 +378,10 @@ async def _connected_users() -> List[Dict[str, Any]]:
         result = await session.execute(
             select(GoogleConnection, User)
             .join(User, User.id == GoogleConnection.user_id)
-            .where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
+            .where(
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+                User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS),
+            )
             .order_by(GoogleConnection.connected_at.desc())
         )
         rows = result.all()
@@ -444,10 +415,13 @@ async def _connected_users() -> List[Dict[str, Any]]:
     ]
 
 
-async def _trigger_sync(user_id: str) -> Dict[str, Any]:
+async def _trigger_sync(user_id: str, connector_types: Optional[List[str]] = None) -> Dict[str, Any]:
     admin = get_settings().admin
+    body: Dict[str, Any] = {"user_id": user_id}
+    if connector_types is not None:
+        body["connector_types"] = connector_types
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(f"{admin.ingestion_url}/sync/full", json={"user_id": user_id})
+        response = await client.post(f"{admin.ingestion_url}/sync/full", json=body)
     response.raise_for_status()
     return response.json()
 
@@ -625,11 +599,6 @@ _PAGE = """<!doctype html>
       <span id="usersUpdatedAt" class="svc-detail"></span>
     </div>
     <div id="usersContent"><div class="loading">Loading&hellip;</div></div>
-    <div class="range-row" style="margin:18px 0 14px;">
-      <button onclick="loadIngestionOverview()">Refresh ingestion overview</button>
-      <span id="ingestionUpdatedAt" class="svc-detail"></span>
-    </div>
-    <div id="ingestionContent"><div class="loading">Loading&hellip;</div></div>
   </div>
   <div id="endpointsView" hidden>
     <div class="range-row" style="margin-bottom:14px;">
@@ -678,15 +647,6 @@ function ingestionTable(ing) {
       <thead><tr><th>Connector</th><th>Runs</th><th>OK</th><th>Failed</th><th>Avg time</th><th>Avg / item</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
-}
-
-function failureList(failures, fields) {
-  if (!failures.length) return '<p class="empty">None in this window.</p>';
-  return failures.map(f => `
-    <div class="failure">
-      <div class="meta">${new Date(f.created_at).toLocaleString()} &middot; ${fields.map(k => esc(String(f[k] ?? ''))).join(' &middot; ')}</div>
-      ${esc(f.error_message || 'No error message recorded')}
-    </div>`).join('');
 }
 
 function stuckJobsBanner(stuckJobs) {
@@ -778,51 +738,96 @@ function queryLogTable(log) {
     </table>`;
 }
 
-function renderIngestionSummary(data) {
-  const el = document.getElementById('ingestionContent');
+function itemsTable(items, userId, label, connectorType) {
+  const connectorTypes = [...new Set(items.map(i => i.connector_type))];
+  const filterButtons = connectorTypes.map(c => `
+    <button class="tab ${c === connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}', '${c}')">${esc(c)}</button>
+  `).join('');
+  const rows = items.length ? items.map(i => `
+    <tr>
+      <td>${new Date(i.created_at).toLocaleString()}</td>
+      <td>${esc(i.connector_type)}</td>
+      <td>${esc(i.item_title || '—')}</td>
+      <td><span class="pill ${i.status === 'SUCCESS' ? 'ok' : 'bad'}">${esc(i.status)}</span></td>
+      <td>${i.duration_ms !== null ? i.duration_ms + 'ms' : '—'}</td>
+      <td>${esc(i.error_message || '')}</td>
+    </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No individual item events recorded in this window${connectorType ? ' for ' + esc(connectorType) : ''}.</p></td></tr>`;
+  return `
+    <div class="tabs">
+      <button class="tab ${!connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}')">All</button>
+      ${filterButtons}
+    </div>
+    <table>
+      <thead><tr><th>When</th><th>Connector</th><th>Item</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function renderUserDetail(userId, label, connectorType, data) {
   const ing = data.ingestion;
-  el.innerHTML = `
+  return `
+    <button class="back-link" onclick="loadUsers()">&larr; Back to users</button>
+    <h2 style="margin:4px 0 14px;">${esc(label)}</h2>
     ${stuckJobsBanner(data.stuck_jobs)}
-    <div class="grid">
-      ${graphStatsCard(data.graph_stats)}
-      <div class="card">
-        <h2>Ingestion</h2>
-        <div class="stat-row">
-          <div class="stat ok"><div class="num">${ing.succeeded}</div><div class="label">Succeeded</div></div>
-          <div class="stat bad"><div class="num">${ing.failed}</div><div class="label">Failed</div></div>
-          <div class="stat"><div class="num">${ing.total}</div><div class="label">Total runs</div></div>
+    <div class="tabs" style="margin-bottom:14px;">
+      <button class="tab active" id="udTabIngestion" onclick="showUserDetailTab('ingestion')">Ingestion</button>
+      <button class="tab" id="udTabOntology" onclick="showUserDetailTab('ontology')">Ontology &amp; knowledge graph</button>
+    </div>
+
+    <div id="udIngestion">
+      <div class="grid">
+        <div class="card">
+          <h2>Ingestion</h2>
+          <div class="stat-row">
+            <div class="stat ok"><div class="num">${ing.succeeded}</div><div class="label">Succeeded</div></div>
+            <div class="stat bad"><div class="num">${ing.failed}</div><div class="label">Failed</div></div>
+            <div class="stat"><div class="num">${ing.total}</div><div class="label">Total runs</div></div>
+          </div>
         </div>
       </div>
-      <div class="card">
-        <h2>Ontology gaps</h2>
-        ${data.ontology_gaps.error ? `<p class="empty">${esc(data.ontology_gaps.error)}</p>` : `
-        <div class="stat-row">
-          <div class="stat"><div class="num">${data.ontology_gaps.untyped_entity_count}</div><div class="label">Untyped entities</div></div>
-          <div class="stat"><div class="num">${data.ontology_gaps.untyped_edge_count}</div><div class="label">Untyped edges</div></div>
-        </div>`}
+
+      <div class="section">
+        <h2>Ingestion by connector</h2>
+        ${ingestionTable(ing)}
+      </div>
+
+      <div class="section">
+        <h2>Ingestion items</h2>
+        ${itemsTable(data.items, userId, label, connectorType)}
       </div>
     </div>
 
-    <div class="section">
-      <h2>Ingestion by connector</h2>
-      ${ingestionTable(ing)}
-    </div>
+    <div id="udOntology" hidden>
+      <div class="grid">
+        ${graphStatsCard(data.graph_stats)}
+        <div class="card">
+          <h2>Ontology gaps</h2>
+          ${data.ontology_gaps.error ? `<p class="empty">${esc(data.ontology_gaps.error)}</p>` : `
+          <div class="stat-row">
+            <div class="stat"><div class="num">${data.ontology_gaps.untyped_entity_count}</div><div class="label">Untyped entities</div></div>
+            <div class="stat"><div class="num">${data.ontology_gaps.untyped_edge_count}</div><div class="label">Untyped edges</div></div>
+          </div>`}
+        </div>
+      </div>
 
-    <div class="section">
-      <h2>Recent ingestion failures</h2>
-      ${failureList(ing.recent_failures, ['resource_type'])}
-    </div>
+      <div class="section">
+        <h2>Ontology gaps &mdash; sample untyped items</h2>
+        ${renderOntologyGaps(data.ontology_gaps)}
+      </div>
 
-    <div class="section">
-      <h2>Ontology gaps &mdash; sample untyped items</h2>
-      ${renderOntologyGaps(data.ontology_gaps)}
-    </div>
-
-    <div class="section">
-      <h2>Entities by type</h2>
-      ${entityTypeTable(data.graph_stats)}
+      <div class="section">
+        <h2>Entities by type</h2>
+        ${entityTypeTable(data.graph_stats)}
+      </div>
     </div>
   `;
+}
+
+function showUserDetailTab(tab) {
+  document.getElementById('udIngestion').hidden = tab !== 'ingestion';
+  document.getElementById('udOntology').hidden = tab !== 'ontology';
+  document.getElementById('udTabIngestion').classList.toggle('active', tab === 'ingestion');
+  document.getElementById('udTabOntology').classList.toggle('active', tab === 'ontology');
 }
 
 function renderOntologyGaps(gaps) {
@@ -877,7 +882,7 @@ async function reclassifySelected() {
     });
     const data = await res.json();
     alert(`Reclassified ${data.reclassified ?? 0} item(s) as ${newType}.`);
-    loadIngestionOverview();
+    if (currentDetailUserId) loadUserDetail(currentDetailUserId, currentDetailLabel, currentDetailConnectorType);
   } catch (e) {
     alert('Could not reach the server.');
   }
@@ -1009,21 +1014,6 @@ async function loadSummary() {
   }
 }
 
-async function loadIngestionOverview() {
-  const el = document.getElementById('ingestionContent');
-  el.innerHTML = '<div class="loading">Loading&hellip;</div>';
-  try {
-    const res = await fetch(`/internal/dashboard/ingestion-overview?${buildQuery()}`);
-    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
-    const data = await res.json();
-    renderIngestionSummary(data);
-    document.getElementById('ingestionUpdatedAt').textContent = 'Updated ' + new Date(data.generated_at).toLocaleString();
-    ingestionLoaded = true;
-  } catch (e) {
-    el.innerHTML = '<div class="loading">Could not reach the server.</div>';
-  }
-}
-
 async function loadEndpointsTab() {
   const el = document.getElementById('endpointsGrid');
   el.innerHTML = '<div class="loading">Loading&hellip;</div>';
@@ -1041,11 +1031,12 @@ async function loadEndpointsTab() {
 
 let currentView = 'summary';
 let autoRefreshTimer = null;
-let summaryLoaded = false, ingestionLoaded = false, endpointsLoaded = false, usersLoaded = false;
+let summaryLoaded = false, endpointsLoaded = false, usersLoaded = false;
+let currentDetailUserId = null, currentDetailLabel = null, currentDetailConnectorType = null;
 
 function refreshCurrent() {
   if (currentView === 'summary') loadSummary();
-  else if (currentView === 'ingestion') { loadUsers(); loadIngestionOverview(); }
+  else if (currentView === 'ingestion') loadUsers();
   else if (currentView === 'endpoints') loadEndpointsTab();
 }
 
@@ -1067,7 +1058,6 @@ function showView(view) {
   // not all three up front - use the tab's own Refresh button afterward.
   if (view === 'summary' && !summaryLoaded) loadSummary();
   if (view === 'ingestion' && !usersLoaded) loadUsers();
-  if (view === 'ingestion' && !ingestionLoaded) loadIngestionOverview();
   if (view === 'endpoints' && !endpointsLoaded) loadEndpointsTab();
 }
 
@@ -1088,52 +1078,27 @@ async function triggerSync(userId, btn) {
 }
 
 async function loadUsers() {
+  currentDetailUserId = null; currentDetailLabel = null; currentDetailConnectorType = null;
   const el = document.getElementById('usersContent');
   el.innerHTML = '<div class="loading">Loading&hellip;</div>';
   try {
-    const [connectedRes, activityRes] = await Promise.all([
-      fetch(`/internal/dashboard/connected-users?token=${encodeURIComponent(token)}`),
-      fetch(`/internal/dashboard/users?${buildQuery()}`),
-    ]);
-    const connected = connectedRes.ok ? (await connectedRes.json()).users : [];
+    const res = await fetch(`/internal/dashboard/connected-users?token=${encodeURIComponent(token)}`);
+    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
+    const connected = (await res.json()).users;
     const connectedRows = connected.length ? connected.map(u => `
-      <tr>
-        <td>${esc(u.email || u.phone_number || u.user_id)}</td>
+      <tr class="clickable" onclick="loadUserDetail('${u.user_id}', '${esc(userLabel(u)).replace(/'/g, "\\'")}')">
+        <td>${esc(userLabel(u))}</td>
         <td>${esc(u.google_email || '—')}</td>
         <td>${u.connected_at ? new Date(u.connected_at).toLocaleString() : '—'}</td>
         <td>${u.syncing ? '<span class="pill ok">Syncing&hellip;</span>' : '<span class="pill">Idle</span>'}</td>
-        <td><button onclick="triggerSync('${u.user_id}', this)" ${u.syncing ? 'disabled' : ''}>${u.syncing ? 'Syncing…' : 'Trigger sync'}</button></td>
+        <td><button onclick="event.stopPropagation(); triggerSync('${u.user_id}', this)" ${u.syncing ? 'disabled' : ''}>${u.syncing ? 'Syncing…' : 'Trigger sync'}</button></td>
       </tr>`).join('') : `<tr><td colspan="5"><p class="empty">No connected Google accounts.</p></td></tr>`;
-
-    if (!activityRes.ok) {
-      el.innerHTML = `
-        <div class="section"><h2>Connected accounts</h2><table>
-          <thead><tr><th>User</th><th>Google account</th><th>Connected</th><th>Status</th><th></th></tr></thead>
-          <tbody>${connectedRows}</tbody>
-        </table></div>`;
-      return;
-    }
-    const data = await activityRes.json();
-    const activityRows = data.users.length ? data.users.map(u => `
-      <tr class="clickable" onclick="loadUserDetail('${u.user_id}', '${esc(userLabel(u)).replace(/'/g, "\\'")}')">
-        <td>${esc(userLabel(u))}</td>
-        <td>${u.sync_runs}</td>
-        <td>${u.sync_failed}</td>
-        <td>${u.queries}</td>
-      </tr>`).join('') : `<tr><td colspan="4"><p class="empty">No activity in this window.</p></td></tr>`;
     el.innerHTML = `
       <div class="section">
         <h2>Connected accounts</h2>
         <table>
           <thead><tr><th>User</th><th>Google account</th><th>Connected</th><th>Status</th><th></th></tr></thead>
           <tbody>${connectedRows}</tbody>
-        </table>
-      </div>
-      <div class="section">
-        <h2>Users with activity in this window</h2>
-        <table>
-          <thead><tr><th>User</th><th>Sync runs</th><th>Sync failed</th><th>Queries</th></tr></thead>
-          <tbody>${activityRows}</tbody>
         </table>
       </div>`;
     document.getElementById('usersUpdatedAt').textContent = 'Updated ' + new Date().toLocaleString();
@@ -1144,40 +1109,16 @@ async function loadUsers() {
 }
 
 async function loadUserDetail(userId, label, connectorType) {
+  currentDetailUserId = userId; currentDetailLabel = label; currentDetailConnectorType = connectorType || null;
   const el = document.getElementById('usersContent');
   el.innerHTML = '<div class="loading">Loading&hellip;</div>';
   try {
     const params = new URLSearchParams(buildQuery());
     if (connectorType) params.set('connector_type', connectorType);
-    const res = await fetch(`/internal/dashboard/users/${userId}/items?${params.toString()}`);
+    const res = await fetch(`/internal/dashboard/users/${userId}/detail?${params.toString()}`);
     if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
     const data = await res.json();
-    const connectorTypes = [...new Set(data.items.map(i => i.connector_type))];
-    const filterButtons = connectorTypes.map(c => `
-      <button class="tab ${c === connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}', '${c}')">${esc(c)}</button>
-    `).join('');
-    const rows = data.items.length ? data.items.map(i => `
-      <tr>
-        <td>${new Date(i.created_at).toLocaleString()}</td>
-        <td>${esc(i.connector_type)}</td>
-        <td>${esc(i.item_title || '—')}</td>
-        <td><span class="pill ${i.status === 'SUCCESS' ? 'ok' : 'bad'}">${esc(i.status)}</span></td>
-        <td>${i.duration_ms !== null ? i.duration_ms + 'ms' : '—'}</td>
-        <td>${esc(i.error_message || '')}</td>
-      </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No individual item events recorded in this window${connectorType ? ' for ' + esc(connectorType) : ''}.</p></td></tr>`;
-    el.innerHTML = `
-      <button class="back-link" onclick="loadUsers()">&larr; Back to users</button>
-      <div class="section">
-        <h2>${esc(label)} &mdash; ingestion items</h2>
-        <div class="tabs">
-          <button class="tab ${!connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\\'")}')">All</button>
-          ${filterButtons}
-        </div>
-        <table>
-          <thead><tr><th>When</th><th>Connector</th><th>Item</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>`;
+    el.innerHTML = renderUserDetail(userId, label, connectorType, data);
   } catch (e) {
     el.innerHTML = '<div class="loading">Could not reach the server.</div>';
   }
@@ -1233,28 +1174,6 @@ async def dashboard_summary(
     }
 
 
-@router.get("/dashboard/ingestion-overview")
-async def dashboard_ingestion_overview(
-    token: str = Query(...),
-    days: Optional[int] = Query(default=None, ge=1, le=90),
-    since: Optional[datetime] = Query(default=None),
-    until: Optional[datetime] = Query(default=None),
-):
-    _require_token(token)
-    since, until = _resolve_range(days, since, until)
-    ingestion = await _ingestion_summary(since, until)
-    ontology_gaps = await _ontology_gaps()
-    graph_stats = await _graph_stats()
-    stuck_jobs = await _stuck_jobs()
-    return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "ingestion": ingestion,
-        "ontology_gaps": ontology_gaps,
-        "graph_stats": graph_stats,
-        "stuck_jobs": stuck_jobs,
-    }
-
-
 @router.get("/dashboard/endpoints")
 async def dashboard_endpoints_route(token: str = Query(...)):
     _require_token(token)
@@ -1286,18 +1205,6 @@ async def dashboard_suggest(token: str = Query(...)):
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(f"{admin.ingestion_url}/graph/ontology-gaps/suggest")
     return response.json()
-
-
-@router.get("/dashboard/users")
-async def dashboard_users(
-    token: str = Query(...),
-    days: Optional[int] = Query(default=None, ge=1, le=90),
-    since: Optional[datetime] = Query(default=None),
-    until: Optional[datetime] = Query(default=None),
-):
-    _require_token(token)
-    since, until = _resolve_range(days, since, until)
-    return {"users": await _users_summary(since, until)}
 
 
 @router.get("/dashboard/connected-users")
@@ -1339,3 +1246,28 @@ async def dashboard_user_items(
     _require_token(token)
     since, until = _resolve_range(days, since, until)
     return {"items": await _user_ingestion_items(user_id, since, until, connector_type)}
+
+
+@router.get("/dashboard/users/{user_id}/detail")
+async def dashboard_user_detail(
+    user_id: str,
+    token: str = Query(...),
+    connector_type: Optional[str] = Query(default=None),
+    days: Optional[int] = Query(default=None, ge=1, le=90),
+    since: Optional[datetime] = Query(default=None),
+    until: Optional[datetime] = Query(default=None),
+):
+    """Everything ingestion-related for one user, scoped to just their own
+    data - the dashboard's per-user detail page, replacing the old
+    all-users-mixed-together ingestion overview section.
+    """
+    _require_token(token)
+    since, until = _resolve_range(days, since, until)
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "ingestion": await _ingestion_summary(since, until, user_id=user_id),
+        "ontology_gaps": await _ontology_gaps(user_id=user_id),
+        "graph_stats": await _graph_stats(user_id=user_id),
+        "stuck_jobs": await _stuck_jobs(user_id=user_id),
+        "items": await _user_ingestion_items(user_id, since, until, connector_type),
+    }
