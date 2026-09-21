@@ -27,9 +27,16 @@ class CalendarConnector(BaseConnector):
     CONNECTOR_TYPE = "calendar"
     # calendar.calendarlist.readonly (not the broader calendar.readonly)
     # for _get_calendars()'s calendarList().list() call.
+    #
+    # The broad "calendar" scope added 2026-09 (new connections now request
+    # it instead of the two narrow ones, ahead of write-capable use cases)
+    # - the narrow scopes kept here too so an already-granted connection's
+    # scope still matches and this connector keeps getting initialized
+    # without forcing a reconnect. This connector itself still only reads.
     REQUIRED_SCOPES = [
         "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-        "https://www.googleapis.com/auth/calendar.events.readonly"
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+        "https://www.googleapis.com/auth/calendar",
     ]
     
     def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):

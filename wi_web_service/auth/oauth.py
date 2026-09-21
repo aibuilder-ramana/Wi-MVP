@@ -17,9 +17,11 @@ from wi_data_access.utils.encryption import TokenEncryption
 from wi_data_access.utils.phone import generate_unique_invite_code
 
 # Sources this service knows how to request consent for. Matches
-# GoogleOAuthManager.SCOPES's keys, minus 'drive' (not surfaced yet - no
-# connector/processor reads it end-to-end).
-AVAILABLE_SOURCES = ["gmail", "calendar"]
+# GoogleOAuthManager.SCOPES's keys - all requested now (2026-09) even
+# though drive/tasks/documents/spreadsheets/presentations have no
+# connector yet, so the scopes are already granted once those get built
+# instead of needing every user to reconnect again.
+AVAILABLE_SOURCES = ["gmail", "calendar", "drive", "tasks", "documents", "spreadsheets", "presentations"]
 
 oauth_manager = GoogleOAuthManager()
 encryption = TokenEncryption()

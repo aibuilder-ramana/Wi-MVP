@@ -97,26 +97,35 @@ class GoogleOAuthManager:
         "https://www.googleapis.com/auth/userinfo.profile",
     ]
 
-    # Scopes for different Google services.
+    # Scopes for different Google services. Widened 2026-09 to gmail.modify/
+    # the broad calendar/drive scopes (was gmail.readonly + two narrow
+    # calendar scopes + drive.readonly) - requested explicitly ahead of the
+    # connectors/processors that will use them, so they're already granted
+    # once those get built instead of needing every user to reconnect
+    # again. Connectors still only read today (see REQUIRED_SCOPES on each
+    # connector class, widened to accept either the old or new scope
+    # string so an already-granted narrow-scope connection keeps working).
     SCOPES = {
-        # gmail.metadata dropped - gmail.readonly alone already covers full
-        # message content, which the connector actually reads (see
-        # processors/gmail.py); requesting both together is a documented
-        # Google review anti-pattern (metadata is an *alternative* to
-        # content access, not an addition to it).
         'gmail': [
-            'https://www.googleapis.com/auth/gmail.readonly',
+            'https://www.googleapis.com/auth/gmail.modify',
         ],
-        # calendar.calendarlist.readonly (not the broader calendar.readonly)
-        # for _get_calendars()'s calendarList().list() call, plus
-        # calendar.events.readonly for reading events - narrower than one
-        # scope that would grant both list and events access.
         'calendar': [
-            'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
-            'https://www.googleapis.com/auth/calendar.events.readonly'
+            'https://www.googleapis.com/auth/calendar',
         ],
         'drive': [
-            'https://www.googleapis.com/auth/drive.readonly'
+            'https://www.googleapis.com/auth/drive',
+        ],
+        'tasks': [
+            'https://www.googleapis.com/auth/tasks',
+        ],
+        'documents': [
+            'https://www.googleapis.com/auth/documents',
+        ],
+        'spreadsheets': [
+            'https://www.googleapis.com/auth/spreadsheets',
+        ],
+        'presentations': [
+            'https://www.googleapis.com/auth/presentations',
         ],
     }
 

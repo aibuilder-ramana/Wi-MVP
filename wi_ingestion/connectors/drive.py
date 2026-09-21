@@ -21,8 +21,14 @@ class DriveConnector(BaseConnector):
     """Google Drive connector with generic sync tracking."""
     
     CONNECTOR_TYPE = "drive"
+    # The broad "drive" scope added 2026-09 (new connections now request it
+    # instead of drive.readonly, ahead of write-capable use cases) -
+    # drive.readonly kept here too so an already-granted connection's scope
+    # still matches and this connector keeps getting initialized without
+    # forcing a reconnect. This connector itself still only reads.
     REQUIRED_SCOPES = [
-        "https://www.googleapis.com/auth/drive.readonly"
+        "https://www.googleapis.com/auth/drive.readonly",
+        "https://www.googleapis.com/auth/drive",
     ]
     
     def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):

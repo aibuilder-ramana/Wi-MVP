@@ -33,8 +33,15 @@ class GmailConnector(BaseConnector):
     # The "avoid unnecessary full-content fetches" goal this used to be
     # justified by is handled instead by _skip_already_ingested() below,
     # a local DB dedup check that needs no extra scope at all.
+    #
+    # gmail.modify added 2026-09 (new connections now request it instead of
+    # gmail.readonly, ahead of write-capable use cases) - readonly kept
+    # here too so an already-granted connection's scope still matches and
+    # this connector keeps getting initialized without forcing a reconnect.
+    # This connector itself still only reads.
     REQUIRED_SCOPES = [
         "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.modify",
     ]
     
     def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):
