@@ -21,7 +21,7 @@ from wi_data_access.utils.phone import generate_unique_invite_code
 # though drive/tasks/documents/spreadsheets/presentations have no
 # connector yet, so the scopes are already granted once those get built
 # instead of needing every user to reconnect again.
-AVAILABLE_SOURCES = ["gmail", "calendar", "drive", "tasks", "documents", "spreadsheets", "presentations"]
+AVAILABLE_SOURCES = ["gmail", "calendar", "drive", "contacts", "tasks", "documents", "spreadsheets", "presentations"]
 
 oauth_manager = GoogleOAuthManager()
 encryption = TokenEncryption()

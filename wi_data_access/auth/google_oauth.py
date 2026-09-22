@@ -115,6 +115,9 @@ class GoogleOAuthManager:
         'drive': [
             'https://www.googleapis.com/auth/drive',
         ],
+        'contacts': [
+            'https://www.googleapis.com/auth/contacts',
+        ],
         'tasks': [
             'https://www.googleapis.com/auth/tasks',
         ],

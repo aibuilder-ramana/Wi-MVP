@@ -10,11 +10,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import base64
+from email.mime.text import MIMEText
+
 from sqlalchemy import select
 
 from .config import get_settings
+from wi_data_access.auth import GoogleOAuthManager
 from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import Base, User
+from wi_data_access.models import Base, GoogleConnection, GoogleConnectionStatus, User
 from wi_data_access.utils.database import db_manager, get_db
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
@@ -410,6 +414,175 @@ async def undo_seed_sample_data(body: SeedSampleDataRequest):
     await graph.initialize()
     result = await graph.delete_episodes_by_source_description(user.id, _SAMPLE_DATA_SOURCE_DESCRIPTION)
     return {"status": "undone", "user_id": str(user.id), **result}
+
+
+_CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts"
+
+
+def _sample_gmail_raw_messages() -> List[Dict[str, str]]:
+    """(from, subject, body) for each synthetic message - kept as plain
+    MIMEText, inserted via messages.insert (not .send), which just adds a
+    fully-formed message straight into the mailbox with no outbound
+    delivery, no real recipient, and no sender-verification requirement -
+    the standard approach for mail-migration-style tools.
+    """
+    return [
+        {
+            "from": "noreply@delta.com", "subject": "Your flight confirmation - Delta DL1421",
+            "body": (
+                "This confirms your upcoming flight.\n\n"
+                "Delta DL1421, San Francisco (SFO) to New York (JFK).\n"
+                "Departure: Oct 14, 2026, 8:05 AM. Arrival: 4:32 PM.\n"
+                "Confirmation code: WZQXRT. Seat 14C, Economy."
+            ),
+        },
+        {
+            "from": "billing@acmecorp.com", "subject": "Invoice #4471 from Acme Corp - $2,400 due",
+            "body": (
+                "Invoice #4471 for consulting services rendered in September.\n"
+                "Amount due: $2,400.00. Due date: October 5, 2026."
+            ),
+        },
+        {
+            "from": "priya.sharma@company.com", "subject": "Notes - Q3 planning sync",
+            "body": (
+                "Recap from today's Q3 planning meeting with the team.\n"
+                "Priya Sharma will own the roadmap doc. Launch target moved to Nov 3.\n"
+                "Budget approved for two additional engineers."
+            ),
+        },
+        {
+            "from": "reminders@brightsmiledental.com", "subject": "Appointment reminder - Dr. Chen's office",
+            "body": (
+                "Reminder of your upcoming dental cleaning appointment with "
+                "Dr. Chen on October 3, 2026 at 2:00 PM.\n"
+                "Location: Bright Smile Dental, 220 Market St."
+            ),
+        },
+        {
+            "from": "management@parkviewapartments.com", "subject": "Rent due October 1st",
+            "body": (
+                "Reminder that your rent of $1,850.00 is due October 1, 2026.\n"
+                "Please pay through the tenant portal to avoid a late fee."
+            ),
+        },
+    ]
+
+
+def _sample_calendar_events(now: datetime) -> List[Dict[str, Any]]:
+    def _event(summary: str, days_from_now: int, hour: int, minutes: int, location: str = "") -> Dict[str, Any]:
+        start = (now + timedelta(days=days_from_now)).replace(hour=hour, minute=0, second=0, microsecond=0)
+        return {
+            "summary": summary,
+            "location": location,
+            "start": {"dateTime": start.isoformat(), "timeZone": "UTC"},
+            "end": {"dateTime": (start + timedelta(minutes=minutes)).isoformat(), "timeZone": "UTC"},
+        }
+
+    return [
+        _event("Dentist appointment - Dr. Chen", 11, 14, 60, "Bright Smile Dental, 220 Market St"),
+        _event("1:1 with Sarah Kim", 14, 10, 30),
+        _event("Q3 planning follow-up sync", 7, 15, 45),
+    ]
+
+
+def _sample_contacts() -> List[Dict[str, Any]]:
+    def _contact(given: str, family: str, email: str, phone: str) -> Dict[str, Any]:
+        return {
+            "names": [{"givenName": given, "familyName": family}],
+            "emailAddresses": [{"value": email}],
+            "phoneNumbers": [{"value": phone}],
+        }
+
+    return [
+        _contact("Priya", "Sharma", "priya.sharma@company.com", "+1-415-555-0148"),
+        _contact("Sarah", "Kim", "sarah.kim@company.com", "+1-415-555-0172"),
+        _contact("", "Dr. Chen", "reminders@brightsmiledental.com", "+1-415-555-0199"),
+    ]
+
+
+class SeedRealGoogleDataRequest(BaseModel):
+    email: str
+
+
+@app.post("/admin/seed-real-google-data")
+async def seed_real_google_data(body: SeedRealGoogleDataRequest):
+    """Writes real synthetic content into the user's actual connected
+    Google account - real Gmail messages (via messages.insert, not send -
+    no outbound delivery), real Calendar events, and real Contacts if the
+    connection has been granted the contacts scope (added alongside this
+    endpoint; an already-connected account needs to reconnect Google to
+    pick it up - see AVAILABLE_SOURCES in wi_web_service/auth/oauth.py).
+    Distinct from /admin/seed-sample-data, which writes straight into this
+    app's own knowledge graph and touches nothing in Google.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(select(User).where(User.email == body.email))
+        user = result.scalars().first()
+        if user is None:
+            raise HTTPException(status_code=404, detail=f"No user found with email {body.email}")
+
+        conn_result = await session.execute(
+            select(GoogleConnection).where(
+                GoogleConnection.user_id == user.id,
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            )
+        )
+        connection = conn_result.scalars().first()
+    if connection is None:
+        raise HTTPException(status_code=404, detail="No active Google connection for this user")
+
+    oauth_manager = GoogleOAuthManager()
+    token_data = await oauth_manager.refresh_access_token(
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+    )
+    if token_data is None:
+        raise HTTPException(status_code=502, detail="Could not refresh this account's Google access token")
+    access_token = token_data["access_token"]
+
+    now = datetime.now(timezone.utc)
+    gmail_written = 0
+    calendar_written = 0
+    contacts_written = 0
+    contacts_skipped_reason = None
+
+    gmail_service = oauth_manager.build_service(connection, access_token, "gmail", "v1")
+    for item in _sample_gmail_raw_messages():
+        mime = MIMEText(item["body"])
+        mime["From"] = item["from"]
+        mime["Subject"] = item["subject"]
+        raw = base64.urlsafe_b64encode(mime.as_bytes()).decode("utf-8")
+        gmail_service.users().messages().insert(
+            userId="me", body={"raw": raw, "labelIds": ["INBOX", "UNREAD"]},
+        ).execute()
+        gmail_written += 1
+
+    calendar_service = oauth_manager.build_service(connection, access_token, "calendar", "v3")
+    for event in _sample_calendar_events(now):
+        calendar_service.events().insert(calendarId="primary", body=event).execute()
+        calendar_written += 1
+
+    if _CONTACTS_SCOPE in connection.granted_scopes:
+        people_service = oauth_manager.build_service(connection, access_token, "people", "v1")
+        for contact in _sample_contacts():
+            people_service.people().createContact(
+                body=contact, personFields="names,emailAddresses,phoneNumbers",
+            ).execute()
+            contacts_written += 1
+    else:
+        contacts_skipped_reason = (
+            "Contacts scope not granted on this connection - reconnect Google "
+            "(disconnect then /connect/google again) to grant it, then retry."
+        )
+
+    return {
+        "status": "seeded",
+        "user_id": str(user.id),
+        "gmail_messages": gmail_written,
+        "calendar_events": calendar_written,
+        "contacts": contacts_written,
+        "contacts_skipped_reason": contacts_skipped_reason,
+    }
 
 
 @app.get("/graph/stats")

@@ -1325,6 +1325,16 @@ async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, token: st
     return await _proxy_to_ingestion("/admin/undo-seed-sample-data", body)
 
 
+@router.post("/dashboard/seed-real-google-data")
+async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, token: str = Query(...)):
+    """Proxies to wi_ingestion's POST /admin/seed-real-google-data - writes
+    real Gmail messages/Calendar events/Contacts into the user's actual
+    connected Google account, not this app's own graph.
+    """
+    _require_token(token)
+    return await _proxy_to_ingestion("/admin/seed-real-google-data", body, timeout=60.0)
+
+
 @router.get("/dashboard/endpoint-history")
 async def dashboard_endpoint_history(
     service_name: str = Query(...),
