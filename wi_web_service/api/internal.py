@@ -1296,6 +1296,19 @@ class SeedSampleDataRequest(BaseModel):
     email: str
 
 
+async def _proxy_to_ingestion(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> Dict[str, Any]:
+    admin = get_settings().admin
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(f"{admin.ingestion_url}{path}", json=body.model_dump())
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(status_code=error.response.status_code, detail=error.response.text) from error
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+
+
 @router.post("/dashboard/seed-sample-data")
 async def dashboard_seed_sample_data(body: SeedSampleDataRequest, token: str = Query(...)):
     """Thin proxy to wi_ingestion's POST /admin/seed-sample-data - only
@@ -1303,16 +1316,13 @@ async def dashboard_seed_sample_data(body: SeedSampleDataRequest, token: str = Q
     private networking only), same reason _trigger_sync exists.
     """
     _require_token(token)
-    admin = get_settings().admin
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(f"{admin.ingestion_url}/admin/seed-sample-data", json=body.model_dump())
-        response.raise_for_status()
-        return response.json()
-    except httpx.HTTPStatusError as error:
-        raise HTTPException(status_code=error.response.status_code, detail=error.response.text) from error
-    except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+    return await _proxy_to_ingestion("/admin/seed-sample-data", body)
+
+
+@router.post("/dashboard/undo-seed-sample-data")
+async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, token: str = Query(...)):
+    _require_token(token)
+    return await _proxy_to_ingestion("/admin/undo-seed-sample-data", body)
 
 
 @router.get("/dashboard/endpoint-history")

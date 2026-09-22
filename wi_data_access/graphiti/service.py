@@ -404,6 +404,43 @@ class GraphService:
             "orphaned_entities_deleted": orphan_result[0]["deleted"],
         }
 
+    async def delete_episodes_by_source_description(
+        self, user_id: uuid.UUID, source_description: str,
+    ) -> Dict[str, int]:
+        """Same shape as delete_episodes_before, filtered by exact
+        source_description instead of a time cutoff - for undoing a
+        specific batch of episodes (e.g. synthetic test data tagged with
+        its own source_description) without touching anything else in the
+        user's graph, including entities/edges genuinely shared with real
+        episodes (only orphaned ones - no remaining real episode mentions
+        them - are cleaned up).
+        """
+        group_id = group_id_for_user(user_id)
+        episode_result, _, _ = await self._graphiti.driver.execute_query(
+            """
+            MATCH (ep:Episodic {group_id: $group_id, source_description: $source_description})
+            WITH ep, ep.uuid AS uuid
+            DETACH DELETE ep
+            RETURN count(uuid) AS deleted
+            """,
+            group_id=group_id,
+            source_description=source_description,
+        )
+        orphan_result, _, _ = await self._graphiti.driver.execute_query(
+            """
+            MATCH (n:Entity {group_id: $group_id})
+            WHERE NOT (:Episodic)-[:MENTIONS]->(n)
+            WITH n, n.uuid AS uuid
+            DETACH DELETE n
+            RETURN count(uuid) AS deleted
+            """,
+            group_id=group_id,
+        )
+        return {
+            "episodes_deleted": episode_result[0]["deleted"],
+            "orphaned_entities_deleted": orphan_result[0]["deleted"],
+        }
+
     async def close(self) -> None:
         await self._graphiti.close()
 

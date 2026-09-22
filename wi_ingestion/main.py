@@ -279,6 +279,9 @@ class SeedSampleDataRequest(BaseModel):
     email: str
 
 
+_SAMPLE_DATA_SOURCE_DESCRIPTION = "synthetic sample data"
+
+
 # A handful of varied, realistic-looking episodes (not real Gmail/Calendar
 # rows - straight into the graph via add_episode, same call step05 of the
 # real pipeline makes) so a fresh test account has something to actually
@@ -382,11 +385,31 @@ async def seed_sample_data(body: SeedSampleDataRequest):
             user_id=user.id,
             name=episode["name"],
             episode_body=episode["body"],
-            source_description="synthetic sample data",
+            source_description=_SAMPLE_DATA_SOURCE_DESCRIPTION,
             reference_time=episode["reference_time"],
         )
         seeded += 1
     return {"status": "seeded", "user_id": str(user.id), "episodes": seeded}
+
+
+@app.post("/admin/undo-seed-sample-data")
+async def undo_seed_sample_data(body: SeedSampleDataRequest):
+    """Removes exactly what POST /admin/seed-sample-data added for this
+    user (matched by source_description) and nothing else - real episodes
+    from an actual Gmail/Calendar sync are untouched, including any
+    entities/edges they share with the removed synthetic episodes (only
+    entities orphaned by the removal are cleaned up).
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(select(User).where(User.email == body.email))
+        user = result.scalars().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"No user found with email {body.email}")
+
+    graph = get_graph_service()
+    await graph.initialize()
+    result = await graph.delete_episodes_by_source_description(user.id, _SAMPLE_DATA_SOURCE_DESCRIPTION)
+    return {"status": "undone", "user_id": str(user.id), **result}
 
 
 @app.get("/graph/stats")
