@@ -10,9 +10,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from sqlalchemy import select
+
 from .config import get_settings
 from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import Base
+from wi_data_access.models import Base, User
 from wi_data_access.utils.database import db_manager, get_db
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
@@ -271,6 +273,120 @@ async def delete_user_graph(user_id: str):
     """
     await get_graph_service().delete_user(uuid.UUID(user_id))
     return {"status": "deleted"}
+
+
+class SeedSampleDataRequest(BaseModel):
+    email: str
+
+
+# A handful of varied, realistic-looking episodes (not real Gmail/Calendar
+# rows - straight into the graph via add_episode, same call step05 of the
+# real pipeline makes) so a fresh test account has something to actually
+# ask the WhatsApp assistant about without waiting on a real Google sync.
+# Covers different domains (work, finance, health, travel) since a demo
+# query could reasonably be about any of them.
+def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
+    return [
+        {
+            "name": "Flight confirmation - SFO to JFK",
+            "body": (
+                "Subject: Your flight confirmation - Delta DL1421\n"
+                "From: noreply@delta.com\n\n"
+                "Hi, this confirms your upcoming flight.\n"
+                "Delta DL1421, San Francisco (SFO) to New York (JFK).\n"
+                "Departure: Oct 14, 2026, 8:05 AM. Arrival: 4:32 PM.\n"
+                "Confirmation code: WZQXRT. Seat 14C, Economy.\n"
+            ),
+            "reference_time": now - timedelta(days=2),
+        },
+        {
+            "name": "Invoice from Acme Corp",
+            "body": (
+                "Subject: Invoice #4471 from Acme Corp - $2,400 due\n"
+                "From: billing@acmecorp.com\n\n"
+                "Invoice #4471 for consulting services rendered in September.\n"
+                "Amount due: $2,400.00. Due date: October 5, 2026.\n"
+                "Please remit payment to the account on file.\n"
+            ),
+            "reference_time": now - timedelta(days=5),
+        },
+        {
+            "name": "Team meeting notes - Q3 planning",
+            "body": (
+                "Subject: Notes - Q3 planning sync\n"
+                "From: priya.sharma@company.com\n\n"
+                "Recap from today's Q3 planning meeting with the team.\n"
+                "Priya Sharma will own the roadmap doc. Launch target moved to "
+                "Nov 3. Budget approved for two additional engineers.\n"
+                "Next sync: same time next week.\n"
+            ),
+            "reference_time": now - timedelta(days=1),
+        },
+        {
+            "name": "Dentist appointment reminder",
+            "body": (
+                "Subject: Appointment reminder - Dr. Chen's office\n"
+                "From: reminders@brightsmiledental.com\n\n"
+                "This is a reminder of your upcoming dental cleaning "
+                "appointment with Dr. Chen on October 3, 2026 at 2:00 PM.\n"
+                "Location: Bright Smile Dental, 220 Market St.\n"
+            ),
+            "reference_time": now - timedelta(hours=6),
+        },
+        {
+            "name": "Rent payment reminder",
+            "body": (
+                "Subject: Rent due October 1st\n"
+                "From: management@parkviewapartments.com\n\n"
+                "This is a reminder that your rent of $1,850.00 is due "
+                "October 1, 2026. Please pay through the tenant portal to "
+                "avoid a late fee.\n"
+            ),
+            "reference_time": now - timedelta(days=3),
+        },
+        {
+            "name": "Calendar: 1:1 with manager",
+            "body": (
+                "Calendar event: 1:1 with Sarah Kim\n"
+                "October 6, 2026, 10:00 AM - 10:30 AM\n"
+                "Weekly one-on-one sync. Agenda: Q3 planning follow-up, "
+                "performance review timeline, project blockers.\n"
+            ),
+            "reference_time": now - timedelta(hours=12),
+        },
+    ]
+
+
+@app.post("/admin/seed-sample-data")
+async def seed_sample_data(body: SeedSampleDataRequest):
+    """Injects a handful of synthetic emails/calendar-style episodes for an
+    existing user, straight into the graph - the same add_episode call the
+    real pipeline's step05 makes, just skipping the Gmail/Calendar API and
+    the Postgres source-row mirror entirely (the query pipeline only ever
+    reads the graph - see wi_super_root/query/steps - so that's all a demo
+    account needs). Not reachable from outside Railway's private network;
+    see wi_web_service's admin-token-gated proxy for the public path.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(select(User).where(User.email == body.email))
+        user = result.scalars().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"No user found with email {body.email}")
+
+    graph = get_graph_service()
+    await graph.initialize()
+    now = datetime.now(timezone.utc)
+    seeded = 0
+    for episode in _sample_episodes(now):
+        await graph.add_episode(
+            user_id=user.id,
+            name=episode["name"],
+            episode_body=episode["body"],
+            source_description="synthetic sample data",
+            reference_time=episode["reference_time"],
+        )
+        seeded += 1
+    return {"status": "seeded", "user_id": str(user.id), "episodes": seeded}
 
 
 @app.get("/graph/stats")
