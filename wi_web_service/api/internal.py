@@ -28,11 +28,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
+from ..auth.session import get_signed_in_user_or_none
 from wi_data_access.models import (
     EndpointCheckEvent,
     GoogleConnection,
@@ -49,10 +50,21 @@ from ..config import get_settings
 router = APIRouter(prefix="/internal", tags=["internal"])
 
 
-def _require_token(token: str) -> None:
+async def _require_admin(request: Request, token: Optional[str]) -> None:
+    """Two ways in - see InternalDashboardConfig's docstring: a matching
+    signed-in session (normal browser use - open the page while logged in,
+    nothing to paste), or the shared token (this codebase's own automated
+    admin calls, which have no session cookie to present). Neither
+    configured means refused, not silently open.
+    """
     admin = get_settings().admin
-    if not admin.token or token != admin.token:
-        raise HTTPException(status_code=403, detail="Invalid or missing token")
+    if admin.phone_number:
+        user = await get_signed_in_user_or_none(request)
+        if user is not None and user.phone_number == admin.phone_number:
+            return
+    if admin.token and token == admin.token:
+        return
+    raise HTTPException(status_code=403, detail="Not authorized - sign in as the admin account, or provide a valid token")
 
 
 async def _check_service(name: str, url: str) -> Dict[str, Any]:
@@ -1210,19 +1222,20 @@ def _resolve_range(
 
 
 @router.get("/dashboard")
-async def dashboard_page(token: str = Query(...)):
-    _require_token(token)
+async def dashboard_page(request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     return HTMLResponse(_PAGE)
 
 
 @router.get("/dashboard/summary")
 async def dashboard_summary(
-    token: str = Query(...),
+    request: Request,
+    token: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
 ):
-    _require_token(token)
+    await _require_admin(request, token)
     since, until = _resolve_range(days, since, until)
     services = await _service_health()
     queries = await _query_summary(since, until)
@@ -1236,8 +1249,8 @@ async def dashboard_summary(
 
 
 @router.get("/dashboard/endpoints")
-async def dashboard_endpoints_route(token: str = Query(...)):
-    _require_token(token)
+async def dashboard_endpoints_route(request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     endpoints = await _all_service_endpoints()
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1251,8 +1264,8 @@ class ReclassifyBody(BaseModel):
 
 
 @router.post("/dashboard/ontology-gaps/reclassify")
-async def dashboard_reclassify(body: ReclassifyBody, token: str = Query(...)):
-    _require_token(token)
+async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.post(f"{admin.ingestion_url}/graph/reclassify", json=body.model_dump())
@@ -1260,8 +1273,8 @@ async def dashboard_reclassify(body: ReclassifyBody, token: str = Query(...)):
 
 
 @router.post("/dashboard/ontology-gaps/suggest")
-async def dashboard_suggest(token: str = Query(...)):
-    _require_token(token)
+async def dashboard_suggest(request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.post(f"{admin.ingestion_url}/graph/ontology-gaps/suggest")
@@ -1269,14 +1282,14 @@ async def dashboard_suggest(token: str = Query(...)):
 
 
 @router.get("/dashboard/connected-users")
-async def dashboard_connected_users(token: str = Query(...)):
-    _require_token(token)
+async def dashboard_connected_users(request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     return {"users": await _connected_users()}
 
 
 @router.post("/dashboard/users/{user_id}/trigger-sync")
-async def dashboard_trigger_sync(user_id: str, token: str = Query(...)):
-    _require_token(token)
+async def dashboard_trigger_sync(user_id: str, request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     try:
         return await _trigger_sync(user_id)
     except httpx.HTTPError as error:
@@ -1284,8 +1297,8 @@ async def dashboard_trigger_sync(user_id: str, token: str = Query(...)):
 
 
 @router.post("/dashboard/users/{user_id}/cancel-sync")
-async def dashboard_cancel_sync(user_id: str, token: str = Query(...)):
-    _require_token(token)
+async def dashboard_cancel_sync(user_id: str, request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     try:
         return await _cancel_sync(user_id)
     except httpx.HTTPError as error:
@@ -1310,53 +1323,55 @@ async def _proxy_to_ingestion(path: str, body: SeedSampleDataRequest, timeout: f
 
 
 @router.post("/dashboard/seed-sample-data")
-async def dashboard_seed_sample_data(body: SeedSampleDataRequest, token: str = Query(...)):
+async def dashboard_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
     """Thin proxy to wi_ingestion's POST /admin/seed-sample-data - only
     wi_web_service has a public domain, wi_ingestion doesn't (Railway
     private networking only), same reason _trigger_sync exists.
     """
-    _require_token(token)
+    await _require_admin(request, token)
     return await _proxy_to_ingestion("/admin/seed-sample-data", body)
 
 
 @router.post("/dashboard/undo-seed-sample-data")
-async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, token: str = Query(...)):
-    _require_token(token)
+async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
+    await _require_admin(request, token)
     return await _proxy_to_ingestion("/admin/undo-seed-sample-data", body)
 
 
 @router.post("/dashboard/seed-real-google-data")
-async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, token: str = Query(...)):
+async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
     """Proxies to wi_ingestion's POST /admin/seed-real-google-data - writes
     real Gmail messages/Calendar events/Contacts into the user's actual
     connected Google account, not this app's own graph.
     """
-    _require_token(token)
+    await _require_admin(request, token)
     return await _proxy_to_ingestion("/admin/seed-real-google-data", body, timeout=60.0)
 
 
 @router.get("/dashboard/endpoint-history")
 async def dashboard_endpoint_history(
+    request: Request,
     service_name: str = Query(...),
     method: str = Query(...),
     path: str = Query(...),
-    token: str = Query(...),
+    token: Optional[str] = Query(default=None),
     limit: int = Query(default=10, ge=1, le=200),
 ):
-    _require_token(token)
+    await _require_admin(request, token)
     return {"history": await _endpoint_history(service_name, method, path, limit=limit)}
 
 
 @router.get("/dashboard/users/{user_id}/items")
 async def dashboard_user_items(
     user_id: str,
-    token: str = Query(...),
+    request: Request,
+    token: Optional[str] = Query(default=None),
     connector_type: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
 ):
-    _require_token(token)
+    await _require_admin(request, token)
     since, until = _resolve_range(days, since, until)
     return {"items": await _user_ingestion_items(user_id, since, until, connector_type)}
 
@@ -1364,7 +1379,8 @@ async def dashboard_user_items(
 @router.get("/dashboard/users/{user_id}/detail")
 async def dashboard_user_detail(
     user_id: str,
-    token: str = Query(...),
+    request: Request,
+    token: Optional[str] = Query(default=None),
     connector_type: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
@@ -1374,7 +1390,7 @@ async def dashboard_user_detail(
     data - the dashboard's per-user detail page, replacing the old
     all-users-mixed-together ingestion overview section.
     """
-    _require_token(token)
+    await _require_admin(request, token)
     since, until = _resolve_range(days, since, until)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),

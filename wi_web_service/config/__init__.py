@@ -83,20 +83,25 @@ class SessionConfig(BaseSettings):
 
 
 class InternalDashboardConfig(BaseSettings):
-    """The /internal/dashboard ops page - a single shared token instead of a
-    real admin-role system, since this is read-only monitoring for the
-    team, not a feature end users ever see. Service URLs default to
-    Railway's private-networking hostnames (<service>.railway.internal),
-    the same pattern wi_data_access.config's IngestionConfig.pipeline_url
-    already uses - no public domain dependency, no extra latency/cost from
-    routing through the edge.
+    """The /internal/dashboard ops page - no real admin-role system, since
+    this is read-only-mostly monitoring for the team, not a feature end
+    users ever see. Two ways in: phone_number, matched against the
+    caller's own signed-in Wi session (auth/session.py) - open the page
+    while already logged in, no token to copy/mistype - or token, a
+    shared secret for non-browser callers (this codebase's own automated
+    admin calls) that have no session cookie to present. Service URLs
+    default to Railway's private-networking hostnames
+    (<service>.railway.internal), the same pattern wi_data_access.config's
+    IngestionConfig.pipeline_url already uses - no public domain
+    dependency, no extra latency/cost from routing through the edge.
     """
 
     model_config = SettingsConfigDict(env_prefix="ADMIN_", extra="ignore")
 
     # Empty by default so the dashboard is refused, not silently open, on
-    # any deployment that hasn't set this.
+    # any deployment that hasn't set at least one of these.
     token: str = Field(default="")
+    phone_number: str = Field(default="", alias="ADMIN_PHONE_NUMBER")
     ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
     llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")

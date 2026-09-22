@@ -97,8 +97,11 @@ async def _find_or_create_user(
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
         user = result.scalar_one_or_none()
         if user is not None:
-            if not user.email:
-                user.email = email
+            # Always update, not just fill-when-empty: User.email tracks
+            # whichever Google account is most recently connected, so a
+            # disconnect-then-reconnect-a-different-account doesn't leave
+            # this pointing at a stale, no-longer-connected address.
+            user.email = email
             user.name = name or email.split("@")[0]
             if picture:
                 user.avatar_url = picture
