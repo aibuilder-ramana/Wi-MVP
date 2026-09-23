@@ -60,9 +60,9 @@ class User(Base, UUIDMixin, TimestampMixin):
     # has exactly one; there's no separate invites table because an
     # invitation *is* a user, not something a user creates.
     invite_code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False, index=True)
-    # Whoever's invite_code this account signed up through - null for the
-    # hardcoded initial cohort (see wi_web_service.auth.initial_users), who
-    # by definition joined before anyone existed to invite them.
+    # Whoever's invite_code this account signed up through - null for an
+    # invite-less signup (see wi_web_service.auth.invites.resolve_inviter),
+    # which open signup allows as long as the user cap isn't full.
     # ON DELETE SET NULL: if the inviter's account is later deleted, their
     # invitees stay - they just lose an attributed inviter.
     invited_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(

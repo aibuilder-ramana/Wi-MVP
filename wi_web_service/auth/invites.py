@@ -1,8 +1,9 @@
 """Signup eligibility for a brand-new phone number: is there room under the
-user cap, and do they have a valid invite (or are they one of the
-hardcoded initial-cohort numbers)? A *returning* user (one find_user_by_phone
-already finds) never goes through this - the cap and invite requirement
-only ever gate account creation, not logging back in.
+user cap, and - only if an invite code was actually given - does it
+resolve to a real inviter? Open signup otherwise: no code at all is fine,
+as long as the cap isn't full. A *returning* user (one find_user_by_phone
+already finds) never goes through this - the cap and invite check only
+ever gate account creation, not logging back in.
 """
 import uuid
 from typing import Optional
@@ -12,13 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_data_access.utils.phone import count_active_users, find_user_by_invite_code
 
 from ..config import get_settings
-from .initial_users import INITIAL_USER_PHONE_NUMBERS
 
 
 class SignupNotAllowed(Exception):
     """Raised when a new phone number can't create an account: the cap is
-    full, or the invite code doesn't resolve and the number isn't on the
-    hardcoded initial-cohort list.
+    full, or an invite code was given but doesn't resolve to anything.
     """
 
 
@@ -28,9 +27,12 @@ async def resolve_inviter(
     """phone_number must already be normalized E.164 (see
     wi_data_access.utils.phone.normalize_phone_number) - callers run this
     before find_or_create_user_by_phone and pass the result straight
-    through as invited_by_id. Returns None for the initial cohort (no
-    inviter to record); raises SignupNotAllowed otherwise if the number
-    can't join.
+    through as invited_by_id. Returns None for an invite-less signup (no
+    inviter to record); raises SignupNotAllowed if the cap is full, or if
+    a *given* invite code doesn't resolve to a real inviter - a typo'd or
+    fabricated code is rejected outright rather than silently treated as
+    no code, since that's more likely a genuine mistake worth surfacing
+    than an anonymous signup in disguise.
 
     Read-only - safe to call twice for the same signup (once to validate at
     OTP-request time, again at verify time before actually creating the
@@ -39,11 +41,8 @@ async def resolve_inviter(
     if await count_active_users(session) >= get_settings().app.max_users:
         raise SignupNotAllowed("Wi is full right now - check back soon")
 
-    if phone_number in INITIAL_USER_PHONE_NUMBERS:
-        return None
-
     if not invite_code:
-        raise SignupNotAllowed("You need an invite link to join Wi")
+        return None
 
     inviter = await find_user_by_invite_code(session, invite_code)
     if inviter is None:

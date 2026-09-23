@@ -18,7 +18,7 @@ class AppConfig(BaseSettings):
     # Total active-account ceiling for signup (see auth/invites.py) - a
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
-    max_users: int = Field(default=100, alias="MAX_USERS")
+    max_users: int = Field(default=200, alias="MAX_USERS")
 
 
 class TwilioConfig(BaseSettings):
