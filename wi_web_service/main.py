@@ -152,6 +152,17 @@ async def google_consent_disclosure(
     return app_ui.render_google_consent_page(sources)
 
 
+@app.get("/connect/google/choose", response_class=HTMLResponse)
+async def google_choose_page(user: User = CurrentUser):
+    """Reached from /workspace's "Connect" button when a demo account is
+    configured - offers demo vs. real before committing to either. Picking
+    real proceeds to the normal /connect/google disclosure above; picking
+    demo calls /api/connectors/google/connect-demo directly and never
+    touches Google's OAuth flow at all.
+    """
+    return app_ui.render_google_choose_page()
+
+
 @app.get("/api/connectors/google/connect")
 async def connect_google_from_workspace(
     sources: str = Query(default=",".join(AVAILABLE_SOURCES)),

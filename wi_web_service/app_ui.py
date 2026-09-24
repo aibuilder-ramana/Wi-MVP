@@ -300,6 +300,46 @@ def render_google_consent_page(sources: str) -> str:
     return _app_page("Connect Google", body, extra_head=_LOGIN_STYLE)
 
 
+def render_google_choose_page() -> str:
+    """Reached from /workspace's "Connect" button (see connectorRow's
+    demoAvailable branch) instead of going straight to /connect/google -
+    the demo option needs its own step since picking it skips OAuth
+    entirely (see /api/connectors/google/connect-demo).
+    """
+    body = f"""
+<div class="login-wrap">
+  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+  <h1>Connect Google</h1>
+  <p class="login-sub">Try Wi instantly with a demo account already loaded with
+  sample email and calendar data, or connect your own Google account.</p>
+  <p class="login-error" id="chooseError" style="display:none"></p>
+  <button class="btn-primary" style="width:100%;border:none;cursor:pointer;margin-bottom:12px" id="demoBtn" onclick="chooseDemo()">Use demo account</button>
+  <button class="btn" style="width:100%;cursor:pointer" onclick="location.href='/connect/google'">Connect your Google account</button>
+  <p class="login-links" style="margin-top:20px;text-align:center"><a href="/workspace">Cancel</a></p>
+</div>
+"""
+    script = r"""
+async function chooseDemo() {
+  const btn = document.getElementById('demoBtn');
+  const err = document.getElementById('chooseError');
+  err.style.display = 'none';
+  btn.disabled = true;
+  btn.textContent = 'Setting up…';
+  try {
+    const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
+    if (res.ok) { location.href = '/workspace'; return; }
+    const data = await res.json().catch(() => ({}));
+    err.textContent = data.detail || 'Could not set up the demo account';
+    err.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Use demo account';
+  }
+}
+"""
+    return _app_page("Connect Google", body, script, extra_head=_LOGIN_STYLE)
+
+
 def render_login_page() -> str:
     """One page, one URL - phoneStep/codeStep toggle via JS instead of a
     server round-trip per step, and both fetch() the real JSON endpoints
@@ -776,24 +816,7 @@ function connectorRow(c, demoAvailable) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  if (c.key === 'google' && demoAvailable) {
-    return `
-      <div class="connector" style="flex-direction:column;align-items:stretch;gap:14px">
-        <div style="display:flex;align-items:flex-start;gap:12px">
-          <span class="connector-tile">${icon}</span>
-          <span style="flex:1;min-width:0">
-            <span class="row-label">${escapeHtml(c.name)}</span>
-            <span class="row-sub">Not connected yet</span>
-          </span>
-        </div>
-        <button class="btn-primary" style="width:100%;border:none;cursor:pointer" onclick="connectDemoGoogle(this)">
-          Try demo account
-        </button>
-        <button class="btn" style="width:100%;cursor:pointer" onclick="location.href='/connect/google'">
-          Connect your account
-        </button>
-      </div>`;
-  }
+  const connectHref = (c.key === 'google' && demoAvailable) ? '/connect/google/choose' : '/connect/google';
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -801,7 +824,7 @@ function connectorRow(c, demoAvailable) {
         <span class="row-label">${escapeHtml(c.name)}</span>
         <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="location.href='/connect/google'">Connect</button>
+      <button class="btn" onclick="location.href='${connectHref}'">Connect</button>
     </div>`;
 }
 
@@ -883,20 +906,6 @@ async function disconnectConnector(key) {
   if (!confirm('This will stop Wi from accessing this account and permanently delete everything Wi has learned from it. This cannot be undone.')) return;
   const res = await fetch(`/api/connectors/${key}/disconnect`, {method: 'POST', credentials: 'include'});
   if (res.ok) render(await res.json()); else alert('Could not disconnect');
-}
-
-async function connectDemoGoogle(btn) {
-  btn.disabled = true;
-  btn.textContent = 'Setting up…';
-  try {
-    const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
-    if (res.ok) { render(await res.json()); return; }
-    const data = await res.json().catch(() => ({}));
-    alert(data.detail || 'Could not set up the demo account');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Use demo account';
-  }
 }
 
 loadWorkspace();
