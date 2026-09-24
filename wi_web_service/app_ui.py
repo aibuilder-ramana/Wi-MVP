@@ -772,16 +772,23 @@ function connectorRow(c, demoAvailable) {
   }
   if (c.key === 'google' && demoAvailable) {
     return `
-      <div class="connector">
-        <span class="connector-tile">${icon}</span>
-        <span style="flex:1;min-width:0">
-          <span class="row-label">${escapeHtml(c.name)}</span>
-          <span class="row-sub">Not connected - try it instantly with a demo account, or connect your own</span>
-        </span>
-        <span style="display:flex;gap:8px;flex:none">
-          <button class="btn" onclick="connectDemoGoogle(this)">Use demo account</button>
-          <button class="btn btn-primary" onclick="location.href='/connect/google'">Connect your account</button>
-        </span>
+      <div class="connector" style="flex-direction:column;align-items:stretch;gap:14px">
+        <div style="display:flex;align-items:flex-start;gap:12px">
+          <span class="connector-tile">${icon}</span>
+          <span style="flex:1;min-width:0">
+            <span class="row-label">${escapeHtml(c.name)}</span>
+            <span class="row-sub">Not connected yet</span>
+          </span>
+        </div>
+        <div>
+          <button class="btn-primary" style="width:100%;border:none;cursor:pointer" onclick="connectDemoGoogle(this)">
+            Try it instantly with a demo account
+          </button>
+          <span class="row-sub" style="display:block;text-align:center;margin-top:8px">
+            No setup, no waiting - loaded with sample email/calendar data.
+            <a href="#" onclick="location.href='/connect/google';return false" style="font-weight:600">Connect your own account instead</a>
+          </span>
+        </div>
       </div>`;
   }
   return `
