@@ -19,6 +19,11 @@ class AppConfig(BaseSettings):
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
     max_users: int = Field(default=200, alias="MAX_USERS")
+    # The Google account new users can try instead of connecting their own
+    # (see /api/connectors/google/connect-demo) - whichever GoogleConnection
+    # row currently holds this email, ACTIVE, is the one cloned. Empty means
+    # the "use a demo account" option is unavailable, not silently broken.
+    demo_google_email: str = Field(default="", alias="DEMO_GOOGLE_EMAIL")
 
 
 class TwilioConfig(BaseSettings):

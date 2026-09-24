@@ -280,7 +280,24 @@ async def delete_user_graph(user_id: str):
 
 
 class SeedSampleDataRequest(BaseModel):
-    email: str
+    # Either identifies the user - user_id for callers that already know it
+    # (e.g. wi_web_service's own signed-in-user flows, which may have no
+    # reliable User.email to look up), email for admin/manual calls.
+    email: Optional[str] = None
+    user_id: Optional[str] = None
+
+
+async def _resolve_user(session: AsyncSession, body: "SeedSampleDataRequest") -> User:
+    if body.user_id:
+        user = await session.get(User, uuid.UUID(body.user_id))
+    elif body.email:
+        result = await session.execute(select(User).where(User.email == body.email))
+        user = result.scalars().first()
+    else:
+        raise HTTPException(status_code=400, detail="email or user_id is required")
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"No user found for {body.user_id or body.email}")
+    return user
 
 
 _SAMPLE_DATA_SOURCE_DESCRIPTION = "synthetic sample data"
@@ -375,10 +392,7 @@ async def seed_sample_data(body: SeedSampleDataRequest):
     see wi_web_service's admin-token-gated proxy for the public path.
     """
     async with db_manager.session() as session:
-        result = await session.execute(select(User).where(User.email == body.email))
-        user = result.scalars().first()
-    if user is None:
-        raise HTTPException(status_code=404, detail=f"No user found with email {body.email}")
+        user = await _resolve_user(session, body)
 
     graph = get_graph_service()
     await graph.initialize()
@@ -405,10 +419,7 @@ async def undo_seed_sample_data(body: SeedSampleDataRequest):
     entities orphaned by the removal are cleaned up).
     """
     async with db_manager.session() as session:
-        result = await session.execute(select(User).where(User.email == body.email))
-        user = result.scalars().first()
-    if user is None:
-        raise HTTPException(status_code=404, detail=f"No user found with email {body.email}")
+        user = await _resolve_user(session, body)
 
     graph = get_graph_service()
     await graph.initialize()

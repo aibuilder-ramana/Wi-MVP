@@ -756,19 +756,42 @@ const CONNECTOR_ICONS = {
   google: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#4285F4" d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z"/><path fill="#34A853" d="M24 46c5.94 0 10.92-1.97 14.56-5.33l-7.11-5.52c-1.97 1.32-4.49 2.1-7.45 2.1-5.73 0-10.58-3.87-12.31-9.07H4.34v5.7C7.96 41.07 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.69 28.18C11.25 26.86 11 25.45 11 24s.25-2.86.69-4.18v-5.7H4.34C2.85 17.09 2 20.45 2 24s.85 6.91 2.34 9.88l7.35-5.7z"/><path fill="#EA4335" d="M24 10.75c3.23 0 6.13 1.11 8.41 3.29l6.31-6.31C34.91 4.18 29.93 2 24 2 15.4 2 7.96 6.93 4.34 14.12l7.35 5.7c1.73-5.2 6.58-9.07 12.31-9.07z"/></svg>',
 };
 
-function connectorRow(c) {
-  const label = c.connected ? 'Disconnect' : 'Connect';
-  const action = c.connected ? `disconnectConnector('${c.key}')` : `location.href='/connect/google'`;
-  const desc = c.connected ? `Connected as ${escapeHtml(c.google_email || '')}` : 'Not connected';
+function connectorRow(c, demoAvailable) {
   const icon = CONNECTOR_ICONS[c.key] || escapeHtml(c.name[0]);
+  if (c.connected) {
+    const desc = `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
+    return `
+      <div class="connector">
+        <span class="connector-tile">${icon}</span>
+        <span style="flex:1;min-width:0">
+          <span class="row-label">${escapeHtml(c.name)}</span>
+          <span class="row-sub">${desc}</span>
+        </span>
+        <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
+      </div>`;
+  }
+  if (c.key === 'google' && demoAvailable) {
+    return `
+      <div class="connector">
+        <span class="connector-tile">${icon}</span>
+        <span style="flex:1;min-width:0">
+          <span class="row-label">${escapeHtml(c.name)}</span>
+          <span class="row-sub">Not connected - try it instantly with a demo account, or connect your own</span>
+        </span>
+        <span style="display:flex;gap:8px;flex:none">
+          <button class="btn" onclick="connectDemoGoogle(this)">Use demo account</button>
+          <button class="btn btn-primary" onclick="location.href='/connect/google'">Connect your account</button>
+        </span>
+      </div>`;
+  }
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
       <span style="flex:1;min-width:0">
         <span class="row-label">${escapeHtml(c.name)}</span>
-        <span class="row-sub">${desc}</span>
+        <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="${action}">${label}</button>
+      <button class="btn" onclick="location.href='/connect/google'">Connect</button>
     </div>`;
 }
 
@@ -817,7 +840,7 @@ function render(ws) {
     <div class="section">
       <span class="section-title">Sources</span>
       <span class="section-hint">Tools your Wi agent can use</span>
-      ${ws.connectors.map(connectorRow).join('')}
+      ${ws.connectors.map(c => connectorRow(c, ws.demo_account_available)).join('')}
       ${COMING_SOON_SOURCES.map(comingSoonRow).join('')}
     </div>
   `;
@@ -850,6 +873,20 @@ async function disconnectConnector(key) {
   if (!confirm('This will stop Wi from accessing this account and permanently delete everything Wi has learned from it. This cannot be undone.')) return;
   const res = await fetch(`/api/connectors/${key}/disconnect`, {method: 'POST', credentials: 'include'});
   if (res.ok) render(await res.json()); else alert('Could not disconnect');
+}
+
+async function connectDemoGoogle(btn) {
+  btn.disabled = true;
+  btn.textContent = 'Setting up…';
+  try {
+    const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
+    if (res.ok) { render(await res.json()); return; }
+    const data = await res.json().catch(() => ({}));
+    alert(data.detail || 'Could not set up the demo account');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Use demo account';
+  }
 }
 
 loadWorkspace();
