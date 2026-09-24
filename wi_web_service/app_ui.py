@@ -780,12 +780,14 @@ function connectorRow(c, demoAvailable) {
             <span class="row-sub">Not connected yet</span>
           </span>
         </div>
-        <button class="btn-primary" style="width:100%;border:none;cursor:pointer" onclick="connectDemoGoogle(this)">
-          Try it instantly with a demo account
-        </button>
-        <button class="btn" style="width:100%;cursor:pointer" onclick="location.href='/connect/google'">
-          Connect your Google account
-        </button>
+        <div style="display:flex;gap:10px">
+          <button class="btn-primary" style="flex:1;border:none;cursor:pointer" onclick="connectDemoGoogle(this)">
+            Try demo account
+          </button>
+          <button class="btn" style="flex:1;cursor:pointer" onclick="location.href='/connect/google'">
+            Connect your account
+          </button>
+        </div>
       </div>`;
   }
   return `
