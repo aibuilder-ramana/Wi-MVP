@@ -66,8 +66,14 @@ _APP_HEAD = """
   .btn {
     background: #f3f4f2; border: none; border-radius: 10px; padding: 9px 14px;
     font-family: inherit; font-size: 12.5px; font-weight: 700; color: #0f2436; cursor: pointer;
+    transition: background .12s;
   }
-  .btn-primary { background: #0f2436; color: #fff; border-radius: 11px; padding: 10px 20px; font-size: 13px; }
+  .btn:hover:not(:disabled) { background: #e7e8e4; }
+  .btn-primary {
+    background: #0f2436; color: #fff; border-radius: 11px; padding: 10px 20px; font-size: 13px;
+    transition: background .12s;
+  }
+  .btn-primary:hover:not(:disabled) { background: #1c3a55; }
   .btn-danger { background: #e0483e; color: #fff; }
   .btn-danger:hover { background: #c93e35; color: #fff; }
   .connector { border: 1px solid rgba(15,36,54,.1); border-radius: 16px; padding: 15px; display: flex; align-items: flex-start; gap: 12px; }
