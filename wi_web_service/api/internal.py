@@ -31,7 +31,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from ..auth.session import get_signed_in_user_or_none
 from wi_data_access.models import (
@@ -393,7 +393,11 @@ async def _connected_users() -> List[Dict[str, Any]]:
         result = await session.execute(
             select(GoogleConnection, User)
             .join(User, User.id == GoogleConnection.user_id)
-            .where(User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS))
+            # SQL's NULL NOT IN (...) evaluates to NULL, not true, so a
+            # plain .not_in() here would silently drop every user with no
+            # User.email - which now includes every demo-account user (see
+            # connect_demo_google, which deliberately never sets it).
+            .where(or_(User.email.is_(None), User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS)))
             .order_by(GoogleConnection.connected_at.desc())
         )
         rows = result.all()
