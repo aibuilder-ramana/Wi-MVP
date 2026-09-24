@@ -313,7 +313,7 @@ def render_google_choose_page() -> str:
   <p class="login-sub">Try Wi instantly with a demo account already loaded with
   sample email and calendar data, or connect your own Google account.</p>
   <p class="login-error" id="chooseError" style="display:none"></p>
-  <button class="btn-primary" style="width:100%;border:none;cursor:pointer;margin-bottom:12px" id="demoBtn" onclick="chooseDemo()">Use demo account</button>
+  <button class="btn btn-primary" style="width:100%;border:none;cursor:pointer;margin-bottom:12px" id="demoBtn" onclick="chooseDemo()">Use demo account</button>
   <button class="btn" style="width:100%;cursor:pointer" onclick="location.href='/connect/google'">Connect your Google account</button>
   <p class="login-links" style="margin-top:20px;text-align:center"><a href="/workspace">Cancel</a></p>
 </div>
