@@ -9,7 +9,7 @@ from ..helpers import merge_search_results
 
 class RetrieveByKeyword(Step[QueryContext]):
     async def run(self, ctx: QueryContext) -> None:
-        if not ctx.keywords:
+        if not ctx.keywords or ctx.structured_result is not None:
             return
         graph = get_graph_service()
         keyword_results = await asyncio.gather(

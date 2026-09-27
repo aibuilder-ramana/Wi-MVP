@@ -63,6 +63,18 @@ class SyncTuningConfig(BaseSettings):
     # (order confirmations, bank alerts) lives in "updates" too.
     exclude_gmail_categories: str = Field(default="promotions,social")
 
+    # LLM-based noise classification (see connectors/gmail.py's
+    # _classify_with_llm) - catches promotional/newsletter/low-value-
+    # automated mail that isn't already excluded by category (an OTP or
+    # delivery-tracking email rarely lands in Gmail's Promotions tab).
+    # Judges each email directly rather than via a keyword list - a prior
+    # keyword-based version was replaced after live data proved it
+    # unreliable in both directions. Runs after the message is fetched,
+    # since it needs the body/sender, not just the category label - a
+    # toggle here lets it be turned off without a redeploy if it ever
+    # proves too aggressive (or too costly).
+    enable_gmail_noise_filter: bool = Field(default=True)
+
     # Below this length, skip the LLM cleaning pass entirely (see
     # processors/gmail.py's _clean_content) - a short email has little to
     # no boilerplate worth removing, so the extra LLM call would just be

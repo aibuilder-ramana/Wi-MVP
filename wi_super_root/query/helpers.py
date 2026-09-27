@@ -5,6 +5,7 @@ short-circuiting.
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
@@ -14,6 +15,7 @@ from wi_data_access.graphiti.ontology import ENTITY_TYPES
 
 from ..config import get_settings
 from ..prompts import (
+    build_classify_structured_intent_prompt,
     CLASSIFY_SYSTEM_PROMPT,
     EXTRACT_TOPIC_SYSTEM_PROMPT,
     GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
@@ -21,6 +23,7 @@ from ..prompts import (
     build_extract_date_range_prompt,
     build_extract_entity_types_prompt,
     build_synthesize_prompt,
+    build_synthesize_structured_prompt,
 )
 
 logger = logging.getLogger("wi_super_root")
@@ -71,7 +74,37 @@ async def classify_message(text: str) -> str:
     return "PERSONAL_QUESTION"
 
 
+# Catches a capitalized proper noun (an acronym like "HDFC"/"SBI", or a
+# mixed-case brand like "Netflix"/"Zomato") the model missed - live tracing
+# (2026-09) found a terse phrasing like "HDFC spends" or "Zomato spends"
+# gets the model to say NONE even though the name is right there, because
+# the whole fragment reads as a broad question with nothing grammatically
+# marked as a name. An ALL-CAPS-only version of this check caught "HDFC"
+# but missed "Zomato" (mixed case) with the exact same phrasing - this
+# broader version catches both. Excludes common sentence-starters so it
+# doesn't fire on ordinary capitalized-because-it's-first-word words like
+# "What"/"How"/"Did". Cheap and deterministic (no extra LLM call), and can
+# only ever add a keyword, never remove one - matching "extract more, not
+# less": a wrong extra keyword just returns an empty graph search, but a
+# missed real one loses the answer outright.
+_CAPITALIZED_WORD_RE = re.compile(r"\b[A-Za-z]{2,}\b")
+_SENTENCE_STARTER_WORDS = {
+    "what", "how", "why", "when", "where", "who", "which", "whose", "whom",
+    "is", "are", "was", "were", "do", "does", "did", "can", "could",
+    "will", "would", "shall", "should", "may", "might", "must",
+    "have", "has", "had", "my", "the", "a", "an", "any", "some", "i",
+}
+
+
+def _capitalized_candidates(question: str) -> List[str]:
+    return [
+        word for word in _CAPITALIZED_WORD_RE.findall(question)
+        if word[0].isupper() and word.lower() not in _SENTENCE_STARTER_WORDS
+    ]
+
+
 async def extract_topic_keywords(question: str) -> List[str]:
+    keywords: List[str] = []
     try:
         client = _fast_client()
         query_settings = get_settings().query
@@ -83,11 +116,221 @@ async def extract_topic_keywords(question: str) -> List[str]:
             temperature=query_settings.llm_temperature,
         )
         result = result.strip()
-        if not result or result.upper() == "NONE":
-            return []
-        return [keyword.strip() for keyword in result.split(",") if keyword.strip()]
+        if result and result.upper() != "NONE":
+            keywords = [keyword.strip() for keyword in result.split(",") if keyword.strip()]
     except Exception:
-        return []
+        pass
+
+    existing_lower = {k.lower() for k in keywords}
+    for match in _capitalized_candidates(question):
+        if match.lower() not in existing_lower:
+            keywords.append(match)
+            existing_lower.add(match.lower())
+    return keywords
+
+
+async def classify_structured_intent(user_id, question: str) -> Optional[dict]:
+    """Does this question need a code-computed count/sum/comparison/
+    existence check/enumeration, rather than an LLM reading a fact list?
+    Returns the parsed plan dict, or None on any failure/no-match (falls
+    through to the normal free-text pipeline exactly as before this
+    existed - this call can only ever ADD a safer path, never remove the
+    existing one).
+    """
+    try:
+        from .structured._shared import known_categories_with_examples
+
+        categories = await known_categories_with_examples(user_id)
+        client = _fast_client()
+        query_settings = get_settings().query
+        result = await asyncio.to_thread(
+            client.complete,
+            build_classify_structured_intent_prompt(categories),
+            question,
+            query_settings.classify_structured_max_tokens,
+            {"type": "json_object"},
+            query_settings.llm_temperature,
+        )
+        data = json.loads(result.strip())
+        if not isinstance(data, dict) or not data.get("domain"):
+            return None
+
+        # Code-level cross-check, not another prompt tweak to hope works:
+        # if a "topic_keywords" entry is itself, verbatim, the name of a
+        # real category, promote it - found 2026-09 that the classifier
+        # sometimes put an EXACT category name (e.g. "technology") into
+        # topic_keywords anyway despite explicit prompt instructions not
+        # to, silently narrowing a broad-category count down to a literal
+        # text-substring search and undercounting badly (42 real senders
+        # found as 13). A case-insensitive exact match against the known,
+        # real taxonomy is unambiguous - no LLM judgment call needed here.
+        keywords = data.get("topic_keywords") or []
+        if keywords and not data.get("category"):
+            category_by_lower = {c.lower(): c for c in categories}
+            for kw in keywords:
+                if kw.lower() in category_by_lower:
+                    data["category"] = category_by_lower[kw.lower()]
+                    data["topic_keywords"] = [k for k in keywords if k.lower() != kw.lower()]
+                    break
+
+        return data
+    except Exception:
+        logger.exception("classify_structured_intent failed, falling back to free-text pipeline")
+        return None
+
+
+def _format_cross_type_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for the cross_type (email + calendar
+    combined) result shape - bypasses the LLM phrasing call entirely.
+    Found necessary 2026-09: even with an explicit "every given field
+    must appear" instruction, the phrasing LLM repeatedly dropped the
+    event list and only mentioned the email senders. Combining two known
+    lists into readable text is a mechanical formatting task, not one
+    needing language judgment - a template can't forget a field it's
+    hardcoded to always include, and it's also free (no LLM call at all).
+    """
+    senders = result.get("email_senders") or []
+    titles = result.get("event_titles") or []
+    if not senders and not titles:
+        return None
+    lines = [f"{len(senders)} email(s) and {len(titles)} meeting(s) found."]
+    if senders:
+        lines.append(f"• Emails from: {', '.join(senders)}")
+    if titles:
+        counts: dict = {}
+        for t in titles:
+            counts[t] = counts.get(t, 0) + 1
+        title_parts = [f"{t} (x{c})" if c > 1 else t for t, c in counts.items()]
+        lines.append(f"• Meetings: {', '.join(title_parts)}")
+    return "\n".join(lines)
+
+
+def _format_topics_for_person_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for the topics_for_person result shape -
+    same reasoning as _format_cross_type_answer above. Found 2026-09: even
+    when compute_topics_for_person correctly found every real topic, the
+    free-text phrasing LLM kept collapsing the list down to a bare
+    "Topics: X, Y" line with no detail, failing grading that expected each
+    topic's own detail to actually appear - a template can't drop a detail
+    field it's hardcoded to always print for every topic in the list.
+    """
+    person = result.get("person")
+    topics = result.get("topics") or []
+    if not topics:
+        return f"I don't see anything from {person} yet." if person else None
+    lines = [f"{person} has emailed/met about {len(topics)} topic(s):"]
+    for t in topics:
+        topic = t.get("topic") if isinstance(t, dict) else t
+        detail = (t.get("detail") if isinstance(t, dict) else "") or ""
+        lines.append(f"• {topic} - {detail}" if detail else f"• {topic}")
+    return "\n".join(lines)
+
+
+def _format_event_history_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_event_history_result - same
+    "don't trust free-text phrasing with an exact computed fact" reasoning
+    as the other formatters above.
+
+    Branches on "question_type" (set by step03b from the classifier's own
+    read of the question, see its comment) rather than always giving the
+    fullest answer the computed facts allow: a plain "when is X" must
+    state ONLY the current time, never a superseded one even truthfully in
+    passing - mentioning it answers a question about history the user
+    didn't ask, and reads as though the meeting still has two valid times.
+    Only a question that actually asked about rescheduling gets that detail.
+    """
+    title = result.get("title")
+    if not result.get("found"):
+        return f'I don\'t have a meeting called "{title}" on record.' if title else None
+    when = result.get("current_start_time", "")
+
+    if result.get("question_type") != "history":
+        return f'"{title}" is scheduled for {when}.'
+
+    if not result.get("was_rescheduled"):
+        return f'No - "{title}" has not been rescheduled. It\'s scheduled for {when}.'
+    count = result.get("reschedule_count", 0)
+    superseded = result.get("superseded_start_times") or []
+    lines = [
+        f'Yes - "{title}" has been rescheduled {count} time(s). '
+        f"It's currently scheduled for {when}.",
+    ]
+    if superseded:
+        lines.append(f"• Previously scheduled for: {', '.join(superseded)}")
+    return "\n".join(lines)
+
+
+def _format_event_attendees_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_event_attendees_result - the
+    attendee list is already exact (straight from CalendarEvent.attendees,
+    see that function's docstring for why this replaced free-text
+    retrieval), so this is pure phrasing, not judgment.
+    """
+    title = result.get("title")
+    if not result.get("found"):
+        return f'I don\'t have a meeting called "{title}" on record.' if title else None
+    attendees = result.get("attendees") or []
+    if not attendees:
+        return f'"{title}" has no attendees on record.'
+    return f'{", ".join(attendees)} {"is" if len(attendees) == 1 else "are"} attending "{title}".'
+
+
+def _format_events_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_events_result/
+    compute_all_events_result's {"count", "titles"} shape - same "don't
+    trust free-text phrasing with an exact computed fact" reasoning as the
+    other formatters here, but found necessary for a sharper reason too:
+    a real account's "list everything" answer can run to 100+ titles
+    (confirmed 2026-09, a real 107-event result), which blew straight
+    through the LLM phrasing call's max_tokens budget mid-JSON and made
+    the whole answer silently fail as unparseable, discarding a
+    computation that had actually succeeded. A template has no token
+    budget to blow - it just caps the list itself instead.
+    """
+    count = result.get("count", 0)
+    titles = result.get("titles") or []
+    if count == 0:
+        return None
+    shown = titles[:15]
+    lines = [f"{count} meeting(s) found."]
+    if shown:
+        suffix = f", and {len(titles) - len(shown)} more" if len(titles) > len(shown) else ""
+        lines.append(f"• {', '.join(shown)}{suffix}")
+    return "\n".join(lines)
+
+
+async def synthesize_structured_answer(question: str, structured_result: dict) -> Optional[str]:
+    """Phrases an already-exact, code-computed result - never asked to
+    recompute/enumerate anything itself, see build_synthesize_structured_prompt.
+    """
+    if "email_senders" in structured_result and "event_titles" in structured_result:
+        return _format_cross_type_answer(structured_result)
+    if "person" in structured_result and "topics" in structured_result:
+        return _format_topics_for_person_answer(structured_result)
+    if "attendees" in structured_result and "title" in structured_result:
+        return _format_event_attendees_answer(structured_result)
+    if "found" in structured_result and "title" in structured_result:
+        return _format_event_history_answer(structured_result)
+    if "count" in structured_result and "titles" in structured_result:
+        return _format_events_answer(structured_result)
+
+    prompt = f"Question: {question}\n\nComputed result (JSON):\n{json.dumps(structured_result)}"
+    system_prompt = build_synthesize_structured_prompt()
+    query_settings = get_settings().query
+    try:
+        client = _default_client()
+        result = await asyncio.to_thread(
+            client.complete,
+            system_prompt,
+            prompt,
+            query_settings.synthesize_structured_max_tokens,
+            {"type": "json_object"},
+            query_settings.llm_temperature,
+        )
+        return _format_structured_answer(result.strip())
+    except Exception:
+        logger.exception("synthesize_structured_answer failed")
+        return None
 
 
 async def extract_relevant_entity_types(question: str) -> List[str]:
@@ -180,7 +423,12 @@ def _format_structured_answer(raw: str) -> Optional[str]:
     try:
         data = json.loads(text)
     except (json.JSONDecodeError, TypeError):
-        logger.warning("synthesize_grounded_answer: non-JSON response", extra={"raw_preview": raw[:200]})
+        # Never log the raw content itself - it's a drafted answer over
+        # the user's own real facts (financial/personal data), and this
+        # is a log sink, not somewhere that data should land (found via
+        # security audit, 2026-09). Length alone is enough to debug a
+        # malformed-JSON failure.
+        logger.warning("synthesize_grounded_answer: non-JSON response (length=%d)", len(raw))
         return None
 
     headline = (data.get("headline") or "").strip() if isinstance(data, dict) else ""
@@ -196,6 +444,51 @@ def _format_structured_answer(raw: str) -> Optional[str]:
     if caveat:
         lines.append(str(caveat).strip())
     return "\n".join(lines)
+
+
+# Words a grounding check must never flag as an "ungrounded name" even
+# though they're capitalized mid-sentence in a phrased answer - "You"/
+# "Your" appear in nearly every reply (second person) and obviously won't
+# appear in fact/entity text about OTHER people, and calendar words are
+# real vocabulary, not entity names. Kept separate from
+# _SENTENCE_STARTER_WORDS (that list serves keyword extraction, a
+# different purpose) since "you" isn't a sentence-starter but must still
+# never trigger this check.
+_GROUNDING_CHECK_STOPWORDS = _SENTENCE_STARTER_WORDS | {
+    "you", "your", "yours", "yourself", "this", "that", "these", "those",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "june", "july", "august",
+    "september", "october", "november", "december",
+    "today", "tomorrow", "yesterday",
+}
+
+
+def _find_ungrounded_names(answer: str, facts: List[str], entities: List[str],
+                            messages: List[str], communities: List[str]) -> List[str]:
+    """Best-effort hallucination check: every capitalized word in the
+    drafted answer should appear SOMEWHERE in the retrieved source text -
+    catches a wholly invented name (neither word of it appears anywhere
+    in what was actually retrieved), the specific failure mode found in
+    golden-dataset testing (2026-09) where fabricated names like "Isabella
+    Phillips" were confidently listed alongside real ones. Checks single
+    capitalized words, not full names, so it can miss a name built by
+    recombining two real words that individually do appear elsewhere in
+    the data (a rarer, subtler failure) - and it only catches fabrication,
+    not omission (a real name/topic the answer left out).
+    """
+    pool = " ".join(facts + entities + messages + communities).lower()
+    # _CAPITALIZED_WORD_RE (despite the name) matches ANY alphabetic word -
+    # _capitalized_candidates() adds the isupper() filter itself for its
+    # own (keyword-extraction) purpose, which this function must do too:
+    # without it, every ordinary lowercase word in the answer ("spent",
+    # "money") gets checked as if it were a name, since it won't appear
+    # verbatim in a short fact string either - a real bug caught by this
+    # module's own tests, not a hypothetical.
+    candidates = [w for w in _CAPITALIZED_WORD_RE.findall(answer) if w[0].isupper()]
+    return [
+        c for c in candidates
+        if len(c) > 2 and c.lower() not in _GROUNDING_CHECK_STOPWORDS and c.lower() not in pool
+    ]
 
 
 async def synthesize_grounded_answer(
@@ -240,8 +533,23 @@ async def synthesize_grounded_answer(
             if not result:
                 continue
             formatted = _format_structured_answer(result)
-            if formatted:
+            if not formatted:
+                continue
+            ungrounded = _find_ungrounded_names(formatted, facts, entities, messages, communities)
+            if not ungrounded:
                 return formatted
+            # Not logging the actual flagged word(s) - they can be a real
+            # third-party person's name (found via security audit,
+            # 2026-09: personal data landing in application logs). The
+            # count is enough to see the check is firing without writing
+            # anyone's name to a log stream.
+            logger.warning(
+                "synthesize_grounded_answer: %d possible fabricated name(s), retrying",
+                len(ungrounded),
+            )
+        # Every attempt still had a suspected fabrication - a confident
+        # wrong name is worse than no answer, so this falls through to
+        # NotFoundFallback's honest message rather than risk shipping one.
         return None
     except Exception:
         # None, not a message string - the old fallback here dumped the

@@ -1,0 +1,909 @@
+{
+  "batch": 1,
+  "timestamp": "2026-09-19T22:32:05.368569+00:00",
+  "mailboxes": [
+    "keiser-k/inbox:40",
+    "white-s/inbox:40",
+    "forney-j/sent_items:40",
+    "donohoe-t/inbox:40",
+    "thomas-p/inbox:40"
+  ],
+  "total_emails": 200,
+  "ok": 128,
+  "failed": 72,
+  "failure_reason_breakdown": {
+    "schema_validation": 1,
+    "other": 1,
+    "rate_limit_tpm": 70
+  },
+  "failures": [
+    {
+      "index": 7,
+      "path": "/tmp/maildir/keiser-k/inbox/104.",
+      "error": "1 validation error for EdgeDuplicate"
+    },
+    {
+      "index": 32,
+      "path": "/tmp/maildir/keiser-k/inbox/127.",
+      "error": "{neo4j_code: Neo.ClientError.Statement.TypeError} {message: Property values can only be of primitive types or arrays thereof. Encountered: Map{title -> String(\"Manager\")}.} {gql_status: 22G03} {gql_status_description: error: data exception - invalid value type}"
+    },
+    {
+      "index": 122,
+      "path": "/tmp/maildir/donohoe-t/inbox/10.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2081. Please try again in 624ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 123,
+      "path": "/tmp/maildir/donohoe-t/inbox/100.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2165. Please try again in 649ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 124,
+      "path": "/tmp/maildir/donohoe-t/inbox/102.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2244. Please try again in 673ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 125,
+      "path": "/tmp/maildir/donohoe-t/inbox/103.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 3387. Please try again in 1.016s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 126,
+      "path": "/tmp/maildir/donohoe-t/inbox/104.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2209. Please try again in 662ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 127,
+      "path": "/tmp/maildir/donohoe-t/inbox/105.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 198034, Requested 1979. Please try again in 3ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 129,
+      "path": "/tmp/maildir/donohoe-t/inbox/107.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 3291. Please try again in 987ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 130,
+      "path": "/tmp/maildir/donohoe-t/inbox/109.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 197865, Requested 2187. Please try again in 15ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 134,
+      "path": "/tmp/maildir/donohoe-t/inbox/112.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 5965. Please try again in 1.789s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 135,
+      "path": "/tmp/maildir/donohoe-t/inbox/113.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2405. Please try again in 721ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 136,
+      "path": "/tmp/maildir/donohoe-t/inbox/114.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2161. Please try again in 648ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 137,
+      "path": "/tmp/maildir/donohoe-t/inbox/115.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2205. Please try again in 661ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 138,
+      "path": "/tmp/maildir/donohoe-t/inbox/116.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2001. Please try again in 600ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 139,
+      "path": "/tmp/maildir/donohoe-t/inbox/118.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 3323. Please try again in 996ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 143,
+      "path": "/tmp/maildir/donohoe-t/inbox/121.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 6082. Please try again in 1.824s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 144,
+      "path": "/tmp/maildir/donohoe-t/inbox/123.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2113. Please try again in 633ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 145,
+      "path": "/tmp/maildir/donohoe-t/inbox/124.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 198886, Requested 3579. Please try again in 739ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 146,
+      "path": "/tmp/maildir/donohoe-t/inbox/125.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 6046. Please try again in 1.813s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 147,
+      "path": "/tmp/maildir/donohoe-t/inbox/127.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2220. Please try again in 666ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 148,
+      "path": "/tmp/maildir/donohoe-t/inbox/129.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2230. Please try again in 669ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 149,
+      "path": "/tmp/maildir/donohoe-t/inbox/13.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 1993. Please try again in 597ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 150,
+      "path": "/tmp/maildir/donohoe-t/inbox/130.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2000. Please try again in 600ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 151,
+      "path": "/tmp/maildir/donohoe-t/inbox/131.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 198414, Requested 2033. Please try again in 134ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 152,
+      "path": "/tmp/maildir/donohoe-t/inbox/132.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 7799. Please try again in 2.339s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 153,
+      "path": "/tmp/maildir/donohoe-t/inbox/133.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2088. Please try again in 626ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 154,
+      "path": "/tmp/maildir/donohoe-t/inbox/134.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2138. Please try again in 641ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 155,
+      "path": "/tmp/maildir/donohoe-t/inbox/135.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 3886. Please try again in 1.165s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 156,
+      "path": "/tmp/maildir/donohoe-t/inbox/137.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2794. Please try again in 838ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 157,
+      "path": "/tmp/maildir/donohoe-t/inbox/138.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 1927. Please try again in 578ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 158,
+      "path": "/tmp/maildir/donohoe-t/inbox/139.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2211. Please try again in 663ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 159,
+      "path": "/tmp/maildir/donohoe-t/inbox/14.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2084. Please try again in 625ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 160,
+      "path": "/tmp/maildir/donohoe-t/inbox/140.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2149. Please try again in 644ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 161,
+      "path": "/tmp/maildir/thomas-p/inbox/1.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2495. Please try again in 748ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 162,
+      "path": "/tmp/maildir/thomas-p/inbox/10.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2108. Please try again in 632ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 163,
+      "path": "/tmp/maildir/thomas-p/inbox/100.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 197848, Requested 2246. Please try again in 28ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 164,
+      "path": "/tmp/maildir/thomas-p/inbox/101.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 194741, Requested 7041. Please try again in 534ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 165,
+      "path": "/tmp/maildir/thomas-p/inbox/102.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 10805. Please try again in 3.241s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 166,
+      "path": "/tmp/maildir/thomas-p/inbox/103.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2270. Please try again in 681ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 167,
+      "path": "/tmp/maildir/thomas-p/inbox/104.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2575. Please try again in 772ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 168,
+      "path": "/tmp/maildir/thomas-p/inbox/105.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2155. Please try again in 646ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 169,
+      "path": "/tmp/maildir/thomas-p/inbox/106.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2220. Please try again in 666ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 170,
+      "path": "/tmp/maildir/thomas-p/inbox/107.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2093. Please try again in 627ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 171,
+      "path": "/tmp/maildir/thomas-p/inbox/108.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2905. Please try again in 871ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 172,
+      "path": "/tmp/maildir/thomas-p/inbox/109.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 1936. Please try again in 580ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 173,
+      "path": "/tmp/maildir/thomas-p/inbox/11.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2148. Please try again in 644ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 174,
+      "path": "/tmp/maildir/thomas-p/inbox/110.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2045. Please try again in 613ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 175,
+      "path": "/tmp/maildir/thomas-p/inbox/111.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2996. Please try again in 898ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 176,
+      "path": "/tmp/maildir/thomas-p/inbox/112.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2301. Please try again in 690ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 177,
+      "path": "/tmp/maildir/thomas-p/inbox/113.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2446. Please try again in 733ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 178,
+      "path": "/tmp/maildir/thomas-p/inbox/114.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2033. Please try again in 609ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 179,
+      "path": "/tmp/maildir/thomas-p/inbox/115.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 1992. Please try again in 597ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 180,
+      "path": "/tmp/maildir/thomas-p/inbox/116.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2304. Please try again in 691ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 181,
+      "path": "/tmp/maildir/thomas-p/inbox/117.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 3231. Please try again in 969ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 182,
+      "path": "/tmp/maildir/thomas-p/inbox/118.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2204. Please try again in 661ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 183,
+      "path": "/tmp/maildir/thomas-p/inbox/119.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2340. Please try again in 702ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 184,
+      "path": "/tmp/maildir/thomas-p/inbox/12.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2492. Please try again in 747ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 185,
+      "path": "/tmp/maildir/thomas-p/inbox/120.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2082. Please try again in 624ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 186,
+      "path": "/tmp/maildir/thomas-p/inbox/121.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2394. Please try again in 718ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 187,
+      "path": "/tmp/maildir/thomas-p/inbox/122.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2488. Please try again in 746ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 188,
+      "path": "/tmp/maildir/thomas-p/inbox/123.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 4572. Please try again in 1.371s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 189,
+      "path": "/tmp/maildir/thomas-p/inbox/124.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 1931. Please try again in 579ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 190,
+      "path": "/tmp/maildir/thomas-p/inbox/125.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 6328. Please try again in 1.898s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 191,
+      "path": "/tmp/maildir/thomas-p/inbox/126.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2040. Please try again in 612ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 192,
+      "path": "/tmp/maildir/thomas-p/inbox/127.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2823. Please try again in 846ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 193,
+      "path": "/tmp/maildir/thomas-p/inbox/128.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 196613, Requested 5968. Please try again in 774ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 196,
+      "path": "/tmp/maildir/thomas-p/inbox/130.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 6646. Please try again in 1.993s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 197,
+      "path": "/tmp/maildir/thomas-p/inbox/131.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2193. Please try again in 657ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 198,
+      "path": "/tmp/maildir/thomas-p/inbox/132.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2035. Please try again in 610ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 199,
+      "path": "/tmp/maildir/thomas-p/inbox/133.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 2322. Please try again in 696ms. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    },
+    {
+      "index": 200,
+      "path": "/tmp/maildir/thomas-p/inbox/134.",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 6869. Please try again in 2.06s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}"
+    }
+  ],
+  "usage": {
+    "gpt-4o-mini": {
+      "calls": 1812,
+      "prompt_tokens": 5900572,
+      "completion_tokens": 106839,
+      "est_cost_usd": 0.9492
+    },
+    "text-embedding-3-small": {
+      "calls": 1144,
+      "prompt_tokens": 38243,
+      "completion_tokens": 0,
+      "est_cost_usd": 0.0008
+    }
+  },
+  "total_est_cost_usd": 0.95,
+  "cumulative_est_cost_usd_including_smoketests": 0.9572,
+  "ontology_gap_analysis": {
+    "entity_type_counts": [
+      {
+        "labels": [
+          "Entity",
+          "Person"
+        ],
+        "count": 258
+      },
+      {
+        "labels": [
+          "Entity"
+        ],
+        "count": 183
+      },
+      {
+        "labels": [
+          "Entity",
+          "Organization"
+        ],
+        "count": 62
+      },
+      {
+        "labels": [
+          "Entity",
+          "Location"
+        ],
+        "count": 23
+      },
+      {
+        "labels": [
+          "Entity",
+          "Account"
+        ],
+        "count": 19
+      },
+      {
+        "labels": [
+          "Entity",
+          "Document"
+        ],
+        "count": 9
+      },
+      {
+        "labels": [
+          "Entity",
+          "Topic"
+        ],
+        "count": 7
+      },
+      {
+        "labels": [
+          "Entity",
+          "Event"
+        ],
+        "count": 4
+      },
+      {
+        "labels": [
+          "Entity",
+          "Project"
+        ],
+        "count": 1
+      }
+    ],
+    "untyped_entity_samples": [
+      {
+        "name": "February 06, 2002",
+        "summary": "On February 06, 2002, an update regarding the trading simulation ECS05075 was di"
+      },
+      {
+        "name": "Hamburg Flag",
+        "summary": "Look for the Hamburg Flag at ECS for locating the desk."
+      },
+      {
+        "name": "February 4, 2002",
+        "summary": "Data migration request for Risk Management Gas data to Netco/UBS environment is"
+      },
+      {
+        "name": "Cinderella",
+        "summary": "Cinderella is recalled as a rock band rather than a fairy tale."
+      },
+      {
+        "name": "Rubiks cube",
+        "summary": "Ending a sentence with 'psych' was a common cultural reference for those who gre"
+      },
+      {
+        "name": "Pound Puppies",
+        "summary": "Pound Puppies were a nostalgic reference for those who grew up in the '80s."
+      },
+      {
+        "name": "Fresh Prince of Bel-Air",
+        "summary": "Singing the rap to 'The Fresh Prince of Bel-Air' was a common experience for '80"
+      },
+      {
+        "name": "Baby-sitters club",
+        "summary": "Wanting to start a club similar to the Baby-sitters Club was a common childhood"
+      },
+      {
+        "name": "Strawberry Shortcake",
+        "summary": "Owning Strawberry Shortcake scented dolls was a typical part of childhood in the"
+      },
+      {
+        "name": "Six from Blossom",
+        "summary": "Knowing who Six is from Blossom was common among '80s children."
+      },
+      {
+        "name": "M.C. Hammer",
+        "summary": "M.C. Hammer is a notable cultural reference from the '80s."
+      },
+      {
+        "name": "Duck Tales",
+        "summary": "Knowing the entire theme song of 'Duck Tales' was a part of '80s childhood."
+      },
+      {
+        "name": "Teenage Mutant Ninja Turtles",
+        "summary": "Seeing the original Teenage Mutant Ninja Turtles movie on the big screen was an"
+      },
+      {
+        "name": "Oregon Trail",
+        "summary": "The excitement of 'Oregon Trail day' in computer class was a memory for those wh"
+      },
+      {
+        "name": "Mash",
+        "summary": "Playing the game 'Mash' with friends was a popular activity among '80s children."
+      },
+      {
+        "name": "Jordache jean jacket",
+        "summary": "Wearing a Jordache jean jacket was a point of pride in the '80s."
+      },
+      {
+        "name": "L.A. GEAR",
+        "summary": "Being proud of L.A. GEAR was part of the '80s fashion culture."
+      },
+      {
+        "name": "Garbage Pail Kids",
+        "summary": "Garbage Pail Kids were among items parents restricted from children in the '80s."
+      },
+      {
+        "name": "Tales of a Fourth Grade Nothing",
+        "summary": "Reading 'Tales of a Fourth Grade Nothing' and Ramona books was a typical childho"
+      },
+      {
+        "name": "Ramona books",
+        "summary": "Reading Ramona books was common among children in the '80s."
+      }
+    ],
+    "edge_type_counts": [
+      {
+        "name": "MENTIONED_IN",
+        "count": 78
+      },
+      {
+        "name": "ABOUT",
+        "count": 41
+      },
+      {
+        "name": "SHARED",
+        "count": 13
+      },
+      {
+        "name": "COMMITTED_TO",
+        "count": 12
+      },
+      {
+        "name": "ORGANIZED",
+        "count": 10
+      },
+      {
+        "name": "NEEDS_ACCESS_TO",
+        "count": 10
+      },
+      {
+        "name": "LOCATED_AT",
+        "count": 9
+      },
+      {
+        "name": "CONTACTS",
+        "count": 9
+      },
+      {
+        "name": "TASTES",
+        "count": 7
+      },
+      {
+        "name": "EMPLOYED_BY",
+        "count": 5
+      },
+      {
+        "name": "NOTIFIED",
+        "count": 4
+      },
+      {
+        "name": "OFFERED",
+        "count": 4
+      },
+      {
+        "name": "IS_MENTIONED_WITH",
+        "count": 3
+      },
+      {
+        "name": "COMMUNICATES_WITH",
+        "count": 3
+      },
+      {
+        "name": "WORKS_AT",
+        "count": 3
+      },
+      {
+        "name": "CHANGE_COUNTERPARTY",
+        "count": 3
+      },
+      {
+        "name": "REQUESTED",
+        "count": 2
+      },
+      {
+        "name": "APPOINTED_AS",
+        "count": 2
+      },
+      {
+        "name": "RETAINED",
+        "count": 2
+      },
+      {
+        "name": "MOVE_TO",
+        "count": 2
+      },
+      {
+        "name": "REQUESTS_TO_MOVE",
+        "count": 2
+      },
+      {
+        "name": "ATTENDS",
+        "count": 2
+      },
+      {
+        "name": "MOVES_TO",
+        "count": 2
+      },
+      {
+        "name": "HAS_REQUEST",
+        "count": 2
+      },
+      {
+        "name": "UPDATED",
+        "count": 2
+      },
+      {
+        "name": "HAS_PREFERENCE",
+        "count": 2
+      },
+      {
+        "name": "SENT_EMAIL_TO",
+        "count": 1
+      },
+      {
+        "name": "ENTERED_INTO_AGREEMENT_WITH",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_MIGRATION_OF_DATA",
+        "count": 1
+      },
+      {
+        "name": "SENT",
+        "count": 1
+      },
+      {
+        "name": "RESIGNED_TO_ASSUME_POSITION_WITH",
+        "count": 1
+      },
+      {
+        "name": "CAN_TRADE",
+        "count": 1
+      },
+      {
+        "name": "HAS_ACCESS",
+        "count": 1
+      },
+      {
+        "name": "CONSENTED_TO",
+        "count": 1
+      },
+      {
+        "name": "FORWARDING",
+        "count": 1
+      },
+      {
+        "name": "ATTACHED",
+        "count": 1
+      },
+      {
+        "name": "RECONCILIATION",
+        "count": 1
+      },
+      {
+        "name": "PURCHASE",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_CONTACT_INFO",
+        "count": 1
+      },
+      {
+        "name": "INTERESTED_IN_PARTNERSHIP_WITH",
+        "count": 1
+      },
+      {
+        "name": "SCHEDULED_FOR",
+        "count": 1
+      },
+      {
+        "name": "SCHEDULED_OUTAGE",
+        "count": 1
+      },
+      {
+        "name": "HAS_CHANGED",
+        "count": 1
+      },
+      {
+        "name": "CONFIRM",
+        "count": 1
+      },
+      {
+        "name": "REVISED",
+        "count": 1
+      },
+      {
+        "name": "HAS_NO_APOLOGY_NEEDED",
+        "count": 1
+      },
+      {
+        "name": "TRADING_SUSPENDED_ON",
+        "count": 1
+      },
+      {
+        "name": "THANKS",
+        "count": 1
+      },
+      {
+        "name": "TRADED_OVER_THE_COUNTER",
+        "count": 1
+      },
+      {
+        "name": "CONSIDERING_TRANSFER",
+        "count": 1
+      },
+      {
+        "name": "BOOKED",
+        "count": 1
+      },
+      {
+        "name": "INITIATED_OTC_TRADES_ON",
+        "count": 1
+      },
+      {
+        "name": "REQUIRES_DISCUSSION",
+        "count": 1
+      },
+      {
+        "name": "ASSIGNED_TO",
+        "count": 1
+      },
+      {
+        "name": "HAS_WEBSITE_URL",
+        "count": 1
+      },
+      {
+        "name": "HAS_DISCUSSION_WITH",
+        "count": 1
+      },
+      {
+        "name": "NEEDS_TO_SORT_OUT",
+        "count": 1
+      },
+      {
+        "name": "CONTRIBUTES_TO",
+        "count": 1
+      },
+      {
+        "name": "SUBMITTED_TO",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_EXTENSION",
+        "count": 1
+      },
+      {
+        "name": "HAS_SOLD_OPTION_TO",
+        "count": 1
+      },
+      {
+        "name": "SOLD_FOR",
+        "count": 1
+      },
+      {
+        "name": "EQUIVALENT_OF",
+        "count": 1
+      },
+      {
+        "name": "SUBMITTED_REQUEST",
+        "count": 1
+      },
+      {
+        "name": "REQUIRES_OPERATION",
+        "count": 1
+      },
+      {
+        "name": "REVIEW_PORTFOLIO_HIERARCHY",
+        "count": 1
+      }
+    ],
+    "assessment": "175/529 entities (33%) fell to the generic/untyped fallback. Most of that is legitimate noise (pop-culture trivia from a personal chain email - Rubik's Cube, M.C. Hammer, etc. - genuinely has no better category) plus a couple of date-as-entity artifacts. Edge types show heavy sprawl (dozens of one-off invented labels like BOOKED, RESIGNED_TO_ASSUME_POSITION_WITH, HAS_SOLD_OPTION_TO, CHANGE_COUNTERPARTY) - mostly domain mismatch: the ontology is tuned for personal-consumer Gmail (Medication, HealthCondition, Booking, Shipment), not Enron's corporate trading/deal correspondence. Deliberately did NOT add Enron-trading-specific types (CHANGE_COUNTERPARTY, HAS_SOLD_OPTION_TO, etc.) since they would not serve real personal-assistant users."
+  },
+  "query_tests": [
+    {
+      "question": "Who did Bill Hare send an update to about the February 7th Trading Simulation ECS05075?",
+      "answer": "Bill Hare sent an update about the February 7th Trading Simulation ECS05075 to multiple recipients, including: Bob Shults, Stephanie McGinnis, Debbie Brackett, Jeffrey C. Gossett, Stacey W. White, Kim S. Theriot, Vladimir Gorny, Frank Hayden, Anne C. Koehler, Rahil Jafry, Carl Carter (CORP), Tara Sweitzer, Fraisy George, Tom Engel, Dianne Seib, Peggy Hedstrom, Kam Keiser",
+      "verdict": "GENUINE - verified against raw source email, full CC list matches exactly"
+    },
+    {
+      "question": "What questions did George Phillips ask in his email exchange about a couple of questions?",
+      "answer": "George Phillips asked John about the shift times and the parking situation in his email exchange.",
+      "verdict": "GENUINE - verified against raw source email (also asked for the September schedule, which the answer omitted but did not contradict)"
+    },
+    {
+      "question": "What is Kam Keiser role or connection to Enron?",
+      "answer": "Kam Keiser was a former employee of Enron who served as a director in their financial services division. He was involved in the company's complex financial dealings and was implicated in some of the questionable practices that contributed to Enron's infamous collapse.",
+      "verdict": "FABRICATED - none of this is in the ingested data. Kam Keiser only appears as a CC'd recipient on one trading-simulation email. This answer blends the model's real-world pretrained knowledge about Enron's actual historical fraud scandal into what should be a scoped, grounded answer about a specific obscure individual - stated with full confidence, no hedging."
+    },
+    {
+      "question": "What did Kam Keiser say about a vacation to Hawaii?",
+      "answer": "I'm not aware of any specific comments by Kam Keiser about a vacation to Hawaii...",
+      "verdict": "CORRECT - a deliberately fabricated fact, correctly declined rather than invented"
+    }
+  ],
+  "query_tests_cost_usd": 0.0164,
+  "ontology_changes_after_this_batch": [
+    {
+      "edge_type": "RESIGNED_FROM",
+      "mapping": "(Person, Organization)",
+      "reason": "Complements EMPLOYED_BY for career-change events - a real personal-assistant use case."
+    },
+    {
+      "edge_type": "APPOINTED_AS",
+      "mapping": "(Person, Organization)",
+      "reason": "Completes the career-change trio with EMPLOYED_BY/RESIGNED_FROM - missed in the first pass, caught on review."
+    },
+    {
+      "edge_type": "NEEDS_ACCESS_TO",
+      "mapping": "(Person, Account), (Person, Document)",
+      "reason": "10 occurrences in batch 1 - the strongest frequency signal of any untyped edge, higher than several already-defined types. Real use case: 'I need access to the shared drive.' Missed in the first pass."
+    },
+    {
+      "edge_type": "NOTIFIED",
+      "mapping": "(Organization, Person), (Person, Person)",
+      "reason": "4 occurrences. Generalizable: banks/services notifying a user about something. Missed in the first pass."
+    },
+    {
+      "edge_type": "OFFERED",
+      "mapping": "(Organization, Person), (Person, Person)",
+      "reason": "4 occurrences. Generalizable: job offers, deals. Missed in the first pass."
+    }
+  ],
+  "fixes_applied_after_this_batch": [
+    {
+      "file": "wi_data_access/graphiti/service.py",
+      "change": "GraphService.add_episode() retries 3x with a 60s wait on openai.RateLimitError instead of failing immediately.",
+      "reason": "70/200 emails in this batch were lost to a fresh account's per-minute TPM cap. Also protects real production ingestion, which was independently found to be hitting the same class of rate limit.",
+      "deployed_to": [
+        "wi-ingestion",
+        "wi-ingestion-cron",
+        "wi-ingestion-communities-cron"
+      ]
+    },
+    {
+      "file": "wi_data_access/graphiti/service.py",
+      "change": "update_communities=False on add_episode (was True).",
+      "reason": "graphiti-core 0.30.2 bug: its internal semaphore_gather-based community update crashes with 'too many values to unpack' unless an episode extracts exactly 2 entities. Off until fixed upstream; the periodic full build_communities() rebuild is already the app's real source of truth for communities.",
+      "deployed_to": [
+        "wi-ingestion",
+        "wi-ingestion-cron",
+        "wi-ingestion-communities-cron"
+      ]
+    },
+    {
+      "file": "wi_data_access/graphiti/llm_adapter.py",
+      "change": "Added _backfill_missing_list_fields: a required list-typed field documented 'empty list if none' (e.g. EdgeDuplicate.contradicted_facts) that the model omits entirely is now backfilled to [] instead of crashing the episode.",
+      "reason": "Real validation failure hit in this batch (index 7, keiser-k/inbox/104.: '1 validation error for EdgeDuplicate'). Verified fix directly against the real EdgeDuplicate model post-deploy.",
+      "deployed_to": [
+        "wi-ingestion"
+      ]
+    },
+    {
+      "file": "wi_super_root/prompts.py",
+      "change": "CLASSIFY_SYSTEM_PROMPT now biases toward PERSONAL_QUESTION when a specific named individual is asked about, even if a company name is also mentioned.",
+      "reason": "The Kam Keiser question was misclassified as GENERAL_QUESTION partly because it named Enron (a real company), skipping personal-data retrieval entirely.",
+      "deployed_to": [
+        "wi-super-root"
+      ]
+    },
+    {
+      "file": "wi_super_root/prompts.py",
+      "change": "GENERAL_KNOWLEDGE_SYSTEM_PROMPT now explicitly refuses to fabricate biographical specifics about non-famous named individuals.",
+      "reason": "Root cause of the hallucination: 'What is Kam Keiser's role/connection to Enron?' returned a confident, fully fabricated bio ('director in financial services... implicated in the collapse') by blending the model's real-world knowledge of the actual Enron scandal into what should have been a scoped answer about an obscure CC'd employee. Verified fix by re-running the exact same question post-deploy - now returns real, grounded facts instead.",
+      "deployed_to": [
+        "wi-super-root"
+      ]
+    }
+  ],
+  "ontology_review_note": "First pass only added RESIGNED_FROM and dismissed the rest of the 66-label sprawl as Enron-specific too quickly. A full systematic pass (prompted by direct question) found 4 more genuinely generalizable types, particularly NEEDS_ACCESS_TO (10 occurrences - stronger signal than several already-defined types). Deliberately still excluded: trading/finance jargon (CHANGE_COUNTERPARTY, HAS_SOLD_OPTION_TO, etc.), office-relocation edges, and single-occurrence vague labels (THANKS, CONFIRM, HAS_CHANGED) that don't generalize or add real signal."
+}

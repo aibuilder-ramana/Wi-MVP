@@ -153,6 +153,18 @@ class SyncRunner:
         async def process_one(raw_item: Any) -> None:
             nonlocal created_count, updated_count, errors, last_error
             item_start = time.monotonic()
+            # A connector-agnostic "skip" tag (see gmail.py's
+            # _classify_with_llm use) - set by a fallible judgment call,
+            # so a wrong one must stay visible/correctable rather than
+            # silently vanishing: recorded as SKIPPED, not just discarded,
+            # and never reaches the S3 upload or LLM extraction below.
+            skip_reason = raw_item.get("skip_reason") if isinstance(raw_item, dict) else None
+            if skip_reason:
+                await self._record_item_event(
+                    job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
+                    "SKIPPED", item_start, f"skipped: {skip_reason}",
+                )
+                return
             try:
                 result = await self.process_and_ingest(
                     user_id, connection_id, connector_type, raw_item

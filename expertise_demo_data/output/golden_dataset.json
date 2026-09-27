@@ -1,0 +1,2541 @@
+[
+  {
+    "id": "multi_sender_air_travel",
+    "type": "multi_email_same_topic",
+    "category": "travel",
+    "question": "Who has emailed me about Air Travel?",
+    "expected": {
+      "topic": "Air Travel",
+      "senders": [
+        "Carlos Gonzalez",
+        "Deepa Patel",
+        "Fatima Morgan",
+        "James Kim",
+        "James Li",
+        "Jin Zhang"
+      ],
+      "grounding": [
+        {
+          "sender": "Deepa Patel",
+          "text": "Following up with the notes I promised. Deepa Patel helped our group evaluate Air Travel and spotted issues the rest of us missed We can compare notes next week.",
+          "date": "2026-09-09T00:07:00+00:00"
+        },
+        {
+          "sender": "Carlos Gonzalez",
+          "text": "Quick update from our earlier conversation: currently planning around Air Travel and comparing the most credible options Let me know if an introduction would help.",
+          "date": "2026-09-02T04:26:00+00:00"
+        },
+        {
+          "sender": "Jin Zhang",
+          "text": "Quick update from our earlier conversation: put together a checklist for Air Travel and scheduled the next decision meeting Happy to send the details.",
+          "date": "2026-08-18T00:08:00+00:00"
+        },
+        {
+          "sender": "Fatima Morgan",
+          "text": "Quick update from our earlier conversation: I recently went through the whole process for Air Travel and kept detailed notes on what worked We can compare notes next week.",
+          "date": "2026-08-17T01:46:00+00:00"
+        },
+        {
+          "sender": "James Kim",
+          "text": "Quick update from our earlier conversation: we have used Air Travel repeatedly, so I can explain the common mistakes and useful shortcuts Let me know if an introduction would help.",
+          "date": "2026-08-10T00:02:00+00:00"
+        },
+        {
+          "sender": "James Li",
+          "text": "Quick update from our earlier conversation: joined the Air Travel workshop and stayed for the detailed evaluation discussion Let me know if an introduction would help.",
+          "date": "2026-07-23T23:28:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 6 people who emailed about Air Travel (Carlos Gonzalez, Deepa Patel, Fatima Morgan, James Kim, James Li, Jin Zhang) - missing any of them is a fail, and naming someone not in this list is a fabrication.",
+    "repeat_count": 3
+  },
+  {
+    "id": "multi_sender_daycare",
+    "type": "multi_email_same_topic",
+    "category": "family",
+    "question": "Who has emailed me about Daycare?",
+    "expected": {
+      "topic": "Daycare",
+      "senders": [
+        "Carlos Turner",
+        "Olivia Kim",
+        "Tara Smith",
+        "Zoe Ramirez"
+      ],
+      "grounding": [
+        {
+          "sender": "Zoe Ramirez",
+          "text": "Quick update from our earlier conversation: attended an in-depth session about Daycare and captured the main questions and follow-up actions Happy to send the details.",
+          "date": "2026-09-05T15:26:00+00:00"
+        },
+        {
+          "sender": "Carlos Turner",
+          "text": "Quick update from our earlier conversation: I have hands-on experience with Daycare across several real projects and can share practical lessons We can compare notes next week.",
+          "date": "2026-08-27T17:41:00+00:00"
+        },
+        {
+          "sender": "Olivia Kim",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Daycare, including cost, reliability, and the questions people forget to ask Let me know if an introduction would help.",
+          "date": "2026-08-10T03:29:00+00:00"
+        },
+        {
+          "sender": "Tara Smith",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Daycare, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-08-06T13:34:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 4 people who emailed about Daycare (Carlos Turner, Olivia Kim, Tara Smith, Zoe Ramirez) - missing any of them is a fail, and naming someone not in this list is a fabrication.",
+    "repeat_count": 3
+  },
+  {
+    "id": "multi_sender_golf",
+    "type": "multi_email_same_topic",
+    "category": "hobbies",
+    "question": "Who has emailed me about Golf?",
+    "expected": {
+      "topic": "Golf",
+      "senders": [
+        "Andre Wang",
+        "Kevin Jones",
+        "Liam Carter",
+        "Rafael Jackson"
+      ],
+      "grounding": [
+        {
+          "sender": "Rafael Jackson",
+          "text": "Quick update from our earlier conversation: I recently went through the whole process for Golf and kept detailed notes on what worked Happy to send the details.",
+          "date": "2026-09-09T10:03:00+00:00"
+        },
+        {
+          "sender": "Liam Carter",
+          "text": "Quick update from our earlier conversation: currently planning around Golf and comparing the most credible options We can compare notes next week.",
+          "date": "2026-08-21T18:08:00+00:00"
+        },
+        {
+          "sender": "Kevin Jones",
+          "text": "Following up with the notes I promised. I led a detailed session on Golf and answered the implementation questions from the group We can compare notes next week.",
+          "date": "2026-08-19T07:18:00+00:00"
+        },
+        {
+          "sender": "Andre Wang",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Golf, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-07-29T06:09:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 4 people who emailed about Golf (Andre Wang, Kevin Jones, Liam Carter, Rafael Jackson) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_marketing",
+    "type": "multi_email_same_topic",
+    "category": "career",
+    "question": "Who has emailed me about Marketing?",
+    "expected": {
+      "topic": "Marketing",
+      "senders": [
+        "Liam Rivera",
+        "Miguel White",
+        "Mina Davis",
+        "Olivia Lewis",
+        "Stella Lee"
+      ],
+      "grounding": [
+        {
+          "sender": "Liam Rivera",
+          "text": "Quick update from our earlier conversation: I have hands-on experience with Marketing across several real projects and can share practical lessons Happy to send the details.",
+          "date": "2026-08-20T00:41:00+00:00"
+        },
+        {
+          "sender": "Olivia Lewis",
+          "text": "Following up with the notes I promised. my day-to-day work includes Marketing, from planning through troubleshooting and review Happy to send the details.",
+          "date": "2026-08-19T06:03:00+00:00"
+        },
+        {
+          "sender": "Mina Davis",
+          "text": "Quick update from our earlier conversation: I have worked extensively with Marketing and regularly help teams make decisions in this area Let me know if an introduction would help.",
+          "date": "2026-07-17T22:50:00+00:00"
+        },
+        {
+          "sender": "Miguel White",
+          "text": "Following up with the notes I promised. my day-to-day work includes Marketing, from planning through troubleshooting and review We can compare notes next week.",
+          "date": "2026-07-16T13:59:00+00:00"
+        },
+        {
+          "sender": "Stella Lee",
+          "text": "Quick update from our earlier conversation: attended an in-depth session about Marketing and captured the main questions and follow-up actions We can compare notes next week.",
+          "date": "2026-07-12T01:14:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 5 people who emailed about Marketing (Liam Rivera, Miguel White, Mina Davis, Olivia Lewis, Stella Lee) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_mental_health",
+    "type": "multi_email_same_topic",
+    "category": "health",
+    "question": "Who has emailed me about Mental Health?",
+    "expected": {
+      "topic": "Mental Health",
+      "senders": [
+        "Aarav Anderson",
+        "Eva Brown",
+        "Isabella Mitchell",
+        "Rafael Murphy",
+        "William Zhang"
+      ],
+      "grounding": [
+        {
+          "sender": "Eva Brown",
+          "text": "Quick update from our earlier conversation: I recently went through the whole process for Mental Health and kept detailed notes on what worked We can compare notes next week.",
+          "date": "2026-08-30T09:02:00+00:00"
+        },
+        {
+          "sender": "Rafael Murphy",
+          "text": "Quick update from our earlier conversation: we have used Mental Health repeatedly, so I can explain the common mistakes and useful shortcuts Let me know if an introduction would help.",
+          "date": "2026-08-29T17:56:00+00:00"
+        },
+        {
+          "sender": "Isabella Mitchell",
+          "text": "Following up with the notes I promised. attended an in-depth session about Mental Health and captured the main questions and follow-up actions Let me know if an introduction would help.",
+          "date": "2026-08-16T09:28:00+00:00"
+        },
+        {
+          "sender": "Aarav Anderson",
+          "text": "Following up with the notes I promised. I have worked extensively with Mental Health and regularly help teams make decisions in this area Happy to send the details.",
+          "date": "2026-08-06T20:26:00+00:00"
+        },
+        {
+          "sender": "William Zhang",
+          "text": "Quick update from our earlier conversation: William Zhang helped our group evaluate Mental Health and spotted issues the rest of us missed Happy to send the details.",
+          "date": "2026-08-06T03:49:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 5 people who emailed about Mental Health (Aarav Anderson, Eva Brown, Isabella Mitchell, Rafael Murphy, William Zhang) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_childcare",
+    "type": "multi_email_same_topic",
+    "category": "family",
+    "question": "Who has emailed me about Childcare?",
+    "expected": {
+      "topic": "Childcare",
+      "senders": [
+        "Ava Walker",
+        "Chloe Hernandez",
+        "Kevin Adams",
+        "Lucia Kumar",
+        "Priya Hill",
+        "Ravi Desai"
+      ],
+      "grounding": [
+        {
+          "sender": "Ava Walker",
+          "text": "Following up with the notes I promised. joined the Childcare workshop and stayed for the detailed evaluation discussion Happy to send the details.",
+          "date": "2026-09-14T06:54:00+00:00"
+        },
+        {
+          "sender": "Lucia Kumar",
+          "text": "Following up with the notes I promised. Lucia Kumar helped our group evaluate Childcare and spotted issues the rest of us missed We can compare notes next week.",
+          "date": "2026-09-05T21:55:00+00:00"
+        },
+        {
+          "sender": "Kevin Adams",
+          "text": "Following up with the notes I promised. we just finished comparing options for Childcare, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-08-31T03:38:00+00:00"
+        },
+        {
+          "sender": "Ravi Desai",
+          "text": "Following up with the notes I promised. Ravi Desai helped our group evaluate Childcare and spotted issues the rest of us missed We can compare notes next week.",
+          "date": "2026-08-26T12:23:00+00:00"
+        },
+        {
+          "sender": "Priya Hill",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Childcare, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-08-21T06:44:00+00:00"
+        },
+        {
+          "sender": "Chloe Hernandez",
+          "text": "Quick update from our earlier conversation: attended an in-depth session about Childcare and captured the main questions and follow-up actions We can compare notes next week.",
+          "date": "2026-08-18T10:52:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 6 people who emailed about Childcare (Ava Walker, Chloe Hernandez, Kevin Adams, Lucia Kumar, Priya Hill, Ravi Desai) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_artificial_intelligence",
+    "type": "multi_email_same_topic",
+    "category": "technology",
+    "question": "Who has emailed me about Artificial Intelligence?",
+    "expected": {
+      "topic": "Artificial Intelligence",
+      "senders": [
+        "Alejandro Gonzalez",
+        "Carlos Davis",
+        "Carlos Zhang",
+        "Jordan Singh",
+        "Kevin Carter",
+        "Riya Evans"
+      ],
+      "grounding": [
+        {
+          "sender": "Carlos Zhang",
+          "text": "Quick update from our earlier conversation: my day-to-day work includes Artificial Intelligence, from planning through troubleshooting and review Happy to send the details.",
+          "date": "2026-09-03T00:38:00+00:00"
+        },
+        {
+          "sender": "Riya Evans",
+          "text": "Quick update from our earlier conversation: I led a detailed session on Artificial Intelligence and answered the implementation questions from the group We can compare notes next week.",
+          "date": "2026-08-18T07:50:00+00:00"
+        },
+        {
+          "sender": "Jordan Singh",
+          "text": "Following up with the notes I promised. my day-to-day work includes Artificial Intelligence, from planning through troubleshooting and review Let me know if an introduction would help.",
+          "date": "2026-08-13T21:22:00+00:00"
+        },
+        {
+          "sender": "Carlos Davis",
+          "text": "Quick update from our earlier conversation: my day-to-day work includes Artificial Intelligence, from planning through troubleshooting and review Let me know if an introduction would help.",
+          "date": "2026-08-04T19:04:00+00:00"
+        },
+        {
+          "sender": "Kevin Carter",
+          "text": "Quick update from our earlier conversation: I led a detailed session on Artificial Intelligence and answered the implementation questions from the group Let me know if an introduction would help.",
+          "date": "2026-08-02T22:17:00+00:00"
+        },
+        {
+          "sender": "Alejandro Gonzalez",
+          "text": "Quick update from our earlier conversation: I put together a comparison for Artificial Intelligence based on what worked for us in practice Let me know if an introduction would help.",
+          "date": "2026-08-02T22:05:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 6 people who emailed about Artificial Intelligence (Alejandro Gonzalez, Carlos Davis, Carlos Zhang, Jordan Singh, Kevin Carter, Riya Evans) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_photography",
+    "type": "multi_email_same_topic",
+    "category": "hobbies",
+    "question": "Who has emailed me about Photography?",
+    "expected": {
+      "topic": "Photography",
+      "senders": [
+        "Benjamin Walker",
+        "Gabriel Clark",
+        "Hannah Taylor",
+        "Isabella Thomas",
+        "Thomas Nguyen"
+      ],
+      "grounding": [
+        {
+          "sender": "Hannah Taylor",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Photography, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-08-30T21:11:00+00:00"
+        },
+        {
+          "sender": "Benjamin Walker",
+          "text": "Quick update from our earlier conversation: I led a detailed session on Photography and answered the implementation questions from the group We can compare notes next week.",
+          "date": "2026-08-06T14:31:00+00:00"
+        },
+        {
+          "sender": "Thomas Nguyen",
+          "text": "Following up with the notes I promised. we just finished comparing options for Photography, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-07-23T08:52:00+00:00"
+        },
+        {
+          "sender": "Isabella Thomas",
+          "text": "Quick update from our earlier conversation: joined the Photography workshop and stayed for the detailed evaluation discussion Let me know if an introduction would help.",
+          "date": "2026-07-21T09:20:00+00:00"
+        },
+        {
+          "sender": "Gabriel Clark",
+          "text": "Quick update from our earlier conversation: we have used Photography repeatedly, so I can explain the common mistakes and useful shortcuts Let me know if an introduction would help.",
+          "date": "2026-07-15T07:17:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 5 people who emailed about Photography (Benjamin Walker, Gabriel Clark, Hannah Taylor, Isabella Thomas, Thomas Nguyen) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_baking",
+    "type": "multi_email_same_topic",
+    "category": "food",
+    "question": "Who has emailed me about Baking?",
+    "expected": {
+      "topic": "Baking",
+      "senders": [
+        "Ethan Phillips",
+        "Ethan Wright",
+        "Jacob Shah"
+      ],
+      "grounding": [
+        {
+          "sender": "Ethan Wright",
+          "text": "Quick update from our earlier conversation: we have used Baking repeatedly, so I can explain the common mistakes and useful shortcuts We can compare notes next week.",
+          "date": "2026-09-06T11:27:00+00:00"
+        },
+        {
+          "sender": "Ethan Phillips",
+          "text": "Quick update from our earlier conversation: I have worked extensively with Baking and regularly help teams make decisions in this area We can compare notes next week.",
+          "date": "2026-08-25T17:51:00+00:00"
+        },
+        {
+          "sender": "Jacob Shah",
+          "text": "Quick update from our earlier conversation: I have worked extensively with Baking and regularly help teams make decisions in this area We can compare notes next week.",
+          "date": "2026-08-21T04:38:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 3 people who emailed about Baking (Ethan Phillips, Ethan Wright, Jacob Shah) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_apache_kafka",
+    "type": "multi_email_same_topic",
+    "category": "technology",
+    "question": "Who has emailed me about Apache Kafka?",
+    "expected": {
+      "topic": "Apache Kafka",
+      "senders": [
+        "Alejandro Singh",
+        "Elena Thompson",
+        "Samuel Perez",
+        "Stella Johnson"
+      ],
+      "grounding": [
+        {
+          "sender": "Samuel Perez",
+          "text": "Quick update from our earlier conversation: joined the Apache Kafka workshop and stayed for the detailed evaluation discussion Let me know if an introduction would help.",
+          "date": "2026-08-31T03:15:00+00:00"
+        },
+        {
+          "sender": "Stella Johnson",
+          "text": "Following up with the notes I promised. we have used Apache Kafka repeatedly, so I can explain the common mistakes and useful shortcuts Happy to send the details.",
+          "date": "2026-08-31T02:39:00+00:00"
+        },
+        {
+          "sender": "Alejandro Singh",
+          "text": "Following up with the notes I promised. I would recommend talking with Alejandro Singh about Apache Kafka; the advice was specific and genuinely useful Happy to send the details.",
+          "date": "2026-08-29T03:47:00+00:00"
+        },
+        {
+          "sender": "Elena Thompson",
+          "text": "Following up with the notes I promised. I have worked extensively with Apache Kafka and regularly help teams make decisions in this area Happy to send the details.",
+          "date": "2026-08-24T04:46:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 4 people who emailed about Apache Kafka (Alejandro Singh, Elena Thompson, Samuel Perez, Stella Johnson) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_taxes",
+    "type": "multi_email_same_topic",
+    "category": "finance",
+    "question": "Who has emailed me about Taxes?",
+    "expected": {
+      "topic": "Taxes",
+      "senders": [
+        "Jack Campbell",
+        "Sarah Gonzalez",
+        "Thomas Smith"
+      ],
+      "grounding": [
+        {
+          "sender": "Sarah Gonzalez",
+          "text": "Following up with the notes I promised. we have used Taxes repeatedly, so I can explain the common mistakes and useful shortcuts Let me know if an introduction would help.",
+          "date": "2026-08-07T21:38:00+00:00"
+        },
+        {
+          "sender": "Jack Campbell",
+          "text": "Following up with the notes I promised. attended an in-depth session about Taxes and captured the main questions and follow-up actions Let me know if an introduction would help.",
+          "date": "2026-08-04T05:08:00+00:00"
+        },
+        {
+          "sender": "Thomas Smith",
+          "text": "Quick update from our earlier conversation: I led a detailed session on Taxes and answered the implementation questions from the group Happy to send the details.",
+          "date": "2026-07-24T01:28:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 3 people who emailed about Taxes (Jack Campbell, Sarah Gonzalez, Thomas Smith) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_sender_child_safety",
+    "type": "multi_email_same_topic",
+    "category": "family",
+    "question": "Who has emailed me about Child Safety?",
+    "expected": {
+      "topic": "Child Safety",
+      "senders": [
+        "Amara Evans",
+        "Amir Kim",
+        "Haruto Mitchell",
+        "Jordan Murphy",
+        "Lily Lewis",
+        "Olivia Garcia"
+      ],
+      "grounding": [
+        {
+          "sender": "Jordan Murphy",
+          "text": "Quick update from our earlier conversation: my day-to-day work includes Child Safety, from planning through troubleshooting and review Let me know if an introduction would help.",
+          "date": "2026-09-09T05:47:00+00:00"
+        },
+        {
+          "sender": "Olivia Garcia",
+          "text": "Following up with the notes I promised. we have used Child Safety repeatedly, so I can explain the common mistakes and useful shortcuts Happy to send the details.",
+          "date": "2026-09-03T11:32:00+00:00"
+        },
+        {
+          "sender": "Lily Lewis",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Child Safety, including cost, reliability, and the questions people forget to ask Happy to send the details.",
+          "date": "2026-08-26T00:02:00+00:00"
+        },
+        {
+          "sender": "Amara Evans",
+          "text": "Following up with the notes I promised. I dealt with Child Safety this year and can share the shortlist and the tradeoffs we found Let me know if an introduction would help.",
+          "date": "2026-08-23T15:06:00+00:00"
+        },
+        {
+          "sender": "Haruto Mitchell",
+          "text": "Quick update from our earlier conversation: for Child Safety, Haruto Mitchell gave us a careful recommendation and explained why it fit our situation Let me know if an introduction would help.",
+          "date": "2026-08-19T10:53:00+00:00"
+        },
+        {
+          "sender": "Amir Kim",
+          "text": "Following up with the notes I promised. I put together a comparison for Child Safety based on what worked for us in practice Let me know if an introduction would help.",
+          "date": "2026-08-07T09:01:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must name all 6 people who emailed about Child Safety (Amara Evans, Amir Kim, Haruto Mitchell, Jordan Murphy, Lily Lewis, Olivia Garcia) - missing any of them is a fail, and naming someone not in this list is a fabrication."
+  },
+  {
+    "id": "multi_topic_zoe_patel",
+    "type": "multi_email_same_sender",
+    "category": "career",
+    "question": "What has Zoe Patel emailed me about?",
+    "expected": {
+      "sender": "Zoe Patel",
+      "topics": [
+        "Career Coaching",
+        "Recruiting"
+      ],
+      "grounding": [
+        {
+          "topic": "Recruiting",
+          "text": "Quick update from our earlier conversation: Zoe Patel helped our group evaluate Recruiting and spotted issues the rest of us missed Happy to send the details.",
+          "date": "2026-07-31T12:22:00+00:00"
+        },
+        {
+          "topic": "Career Coaching",
+          "text": "Following up with the notes I promised. put together a checklist for Career Coaching and scheduled the next decision meeting Let me know if an introduction would help.",
+          "date": "2026-07-04T18:26:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Zoe Patel emailed about (Career Coaching, Recruiting) - stopping after just one is a fail.",
+    "repeat_count": 3
+  },
+  {
+    "id": "multi_topic_julia_jones",
+    "type": "multi_email_same_sender",
+    "category": "health",
+    "question": "What has Julia Jones emailed me about?",
+    "expected": {
+      "sender": "Julia Jones",
+      "topics": [
+        "Health and Wellness",
+        "Pediatrics"
+      ],
+      "grounding": [
+        {
+          "topic": "Health and Wellness",
+          "text": "Following up with the notes I promised. for Health and Wellness, Julia Jones gave us a careful recommendation and explained why it fit our situation We can compare notes next week.",
+          "date": "2026-09-06T12:36:00+00:00"
+        },
+        {
+          "topic": "Pediatrics",
+          "text": "Quick update from our earlier conversation: we just finished comparing options for Pediatrics, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+          "date": "2026-08-16T07:47:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Julia Jones emailed about (Health and Wellness, Pediatrics) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_rafael_murphy",
+    "type": "multi_email_same_sender",
+    "category": "health",
+    "question": "What has Rafael Murphy emailed me about?",
+    "expected": {
+      "sender": "Rafael Murphy",
+      "topics": [
+        "Mental Health",
+        "Personal Finance"
+      ],
+      "grounding": [
+        {
+          "topic": "Mental Health",
+          "text": "Quick update from our earlier conversation: we have used Mental Health repeatedly, so I can explain the common mistakes and useful shortcuts Let me know if an introduction would help.",
+          "date": "2026-08-29T17:56:00+00:00"
+        },
+        {
+          "topic": "Personal Finance",
+          "text": "Following up with the notes I promised. my day-to-day work includes Personal Finance, from planning through troubleshooting and review Let me know if an introduction would help.",
+          "date": "2026-08-03T10:15:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Rafael Murphy emailed about (Mental Health, Personal Finance) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_kevin_jones",
+    "type": "multi_email_same_sender",
+    "category": "hobbies",
+    "question": "What has Kevin Jones emailed me about?",
+    "expected": {
+      "sender": "Kevin Jones",
+      "topics": [
+        "Golf",
+        "Skiing"
+      ],
+      "grounding": [
+        {
+          "topic": "Skiing",
+          "text": "Following up with the notes I promised. I would recommend talking with Kevin Jones about Skiing; the advice was specific and genuinely useful Happy to send the details.",
+          "date": "2026-08-29T19:46:00+00:00"
+        },
+        {
+          "topic": "Golf",
+          "text": "Following up with the notes I promised. I led a detailed session on Golf and answered the implementation questions from the group We can compare notes next week.",
+          "date": "2026-08-19T07:18:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Kevin Jones emailed about (Golf, Skiing) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_zoe_ramirez",
+    "type": "multi_email_same_sender",
+    "category": "finance",
+    "question": "What has Zoe Ramirez emailed me about?",
+    "expected": {
+      "sender": "Zoe Ramirez",
+      "topics": [
+        "Daycare",
+        "Mortgages"
+      ],
+      "grounding": [
+        {
+          "topic": "Mortgages",
+          "text": "Following up with the notes I promised. I put together a comparison for Mortgages based on what worked for us in practice Happy to send the details.",
+          "date": "2026-09-12T17:58:00+00:00"
+        },
+        {
+          "topic": "Daycare",
+          "text": "Quick update from our earlier conversation: attended an in-depth session about Daycare and captured the main questions and follow-up actions Happy to send the details.",
+          "date": "2026-09-05T15:26:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Zoe Ramirez emailed about (Daycare, Mortgages) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_valentina_hill",
+    "type": "multi_email_same_sender",
+    "category": "home",
+    "question": "What has Valentina Hill emailed me about?",
+    "expected": {
+      "sender": "Valentina Hill",
+      "topics": [
+        "Career Coaching",
+        "Home Organization"
+      ],
+      "grounding": [
+        {
+          "topic": "Home Organization",
+          "text": "Quick update from our earlier conversation: I dealt with Home Organization this year and can share the shortlist and the tradeoffs we found We can compare notes next week.",
+          "date": "2026-08-15T22:54:00+00:00"
+        },
+        {
+          "topic": "Career Coaching",
+          "text": "Quick update from our earlier conversation: I dealt with Career Coaching this year and can share the shortlist and the tradeoffs we found We can compare notes next week.",
+          "date": "2026-07-31T07:14:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Valentina Hill emailed about (Career Coaching, Home Organization) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_tara_mitchell",
+    "type": "multi_email_same_sender",
+    "category": "food",
+    "question": "What has Tara Mitchell emailed me about?",
+    "expected": {
+      "sender": "Tara Mitchell",
+      "topics": [
+        "Cooking",
+        "Restaurants"
+      ],
+      "grounding": [
+        {
+          "topic": "Restaurants",
+          "text": "Quick update from our earlier conversation: I have hands-on experience with Restaurants across several real projects and can share practical lessons Happy to send the details.",
+          "date": "2026-08-18T06:26:00+00:00"
+        },
+        {
+          "topic": "Cooking",
+          "text": "Quick update from our earlier conversation: Tara Mitchell helped our group evaluate Cooking and spotted issues the rest of us missed We can compare notes next week.",
+          "date": "2026-08-16T15:03:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Tara Mitchell emailed about (Cooking, Restaurants) - stopping after just one is a fail."
+  },
+  {
+    "id": "multi_topic_deepa_kumar",
+    "type": "multi_email_same_sender",
+    "category": "travel",
+    "question": "What has Deepa Kumar emailed me about?",
+    "expected": {
+      "sender": "Deepa Kumar",
+      "topics": [
+        "Career Coaching",
+        "Travel"
+      ],
+      "grounding": [
+        {
+          "topic": "Travel",
+          "text": "Following up with the notes I promised. I would recommend talking with Deepa Kumar about Travel; the advice was specific and genuinely useful Happy to send the details.",
+          "date": "2026-08-10T05:32:00+00:00"
+        },
+        {
+          "topic": "Career Coaching",
+          "text": "Following up with the notes I promised. I put together a comparison for Career Coaching based on what worked for us in practice Let me know if an introduction would help.",
+          "date": "2026-07-12T15:33:00+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "Answer must cover all 2 topics Deepa Kumar emailed about (Career Coaching, Travel) - stopping after just one is a fail."
+  },
+  {
+    "id": "category_count_travel",
+    "type": "category_aggregation",
+    "category": "travel",
+    "question": "How many different people have emailed me about travel, and who are a few of them?",
+    "expected": {
+      "category": "travel",
+      "distinct_sender_count": 42,
+      "senders": [
+        "Aarav Evans",
+        "Benjamin Li",
+        "Carlos Gonzalez",
+        "Carmen Perez",
+        "Carmen Ramirez",
+        "Charlotte Harris",
+        "Chloe Lewis",
+        "Deepa Kumar",
+        "Deepa Patel",
+        "Elena Davis",
+        "Emily Perez",
+        "Fatima Morgan",
+        "Gabriel Zhang",
+        "Grace Adams",
+        "Isabella Phillips",
+        "Jack Baker",
+        "James Kim",
+        "James Li",
+        "James Young",
+        "Jasmine Chen",
+        "Jayden Miller",
+        "Jennifer Thompson",
+        "Jin Green",
+        "Jin Zhang",
+        "Kavya Moore",
+        "Kavya Patel",
+        "Kavya Thomas",
+        "Lucia Chen",
+        "Luis Young",
+        "Michael Kumar",
+        "Naomi Campbell",
+        "Naomi Gupta",
+        "Naomi Martin",
+        "Nora Lewis",
+        "Olivia Adams",
+        "Rafael Hall",
+        "Riya Wright",
+        "Robert Hill",
+        "Robert Young",
+        "Samuel Turner",
+        "Sofia Wright",
+        "Sophia White"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 42 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail.",
+    "repeat_count": 3
+  },
+  {
+    "id": "category_count_home",
+    "type": "category_aggregation",
+    "category": "home",
+    "question": "How many different people have emailed me about home improvement or organization, and who are a few of them?",
+    "expected": {
+      "category": "home",
+      "distinct_sender_count": 40,
+      "senders": [
+        "Alejandro Wright",
+        "Amara Kim",
+        "Anita Torres",
+        "Ava Davis",
+        "Charlotte Rodriguez",
+        "Chloe Morgan",
+        "Diego Chen",
+        "Diego Shah",
+        "Elena Hill",
+        "Eva Sanchez",
+        "Grace Sanchez",
+        "Hannah Anderson",
+        "Henry Martin",
+        "Henry Morgan",
+        "Jack Gonzalez",
+        "Jacob Walker",
+        "Javier Taylor",
+        "Jayden Walker",
+        "Jin Zhang",
+        "Kavya Walker",
+        "Kevin Diaz",
+        "Layla Martin",
+        "Lucia Miller",
+        "Luis Shah",
+        "Mateo Miller",
+        "Maya Kim",
+        "Michael Kumar",
+        "Miguel Young",
+        "Naomi Kumar",
+        "Olivia Phillips",
+        "Raj Anderson",
+        "Raj Nguyen",
+        "Robert Smith",
+        "Samuel Young",
+        "Sophia Garcia",
+        "Sophia Perez",
+        "Valentina Hill",
+        "William Campbell",
+        "William Davis",
+        "Zoe Jones"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 40 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_health",
+    "type": "category_aggregation",
+    "category": "health",
+    "question": "How many different people have emailed me about health and wellness, and who are a few of them?",
+    "expected": {
+      "category": "health",
+      "distinct_sender_count": 39,
+      "senders": [
+        "Aarav Anderson",
+        "Alejandro Morgan",
+        "Amara Walker",
+        "Andre Baker",
+        "Andre Diaz",
+        "Anita Evans",
+        "Arjun Diaz",
+        "Benjamin Anderson",
+        "Chloe Gonzalez",
+        "Deepa Carter",
+        "Diego Jones",
+        "Elena Kumar",
+        "Eva Brown",
+        "Eva Clark",
+        "Eva Lewis",
+        "Eva Murphy",
+        "Eva Nguyen",
+        "Eva Patel",
+        "Fatima Lopez",
+        "Gabriel Lee",
+        "Grace Rodriguez",
+        "Haruto Adams",
+        "Isabella Mitchell",
+        "Jordan Chen",
+        "Joseph Young",
+        "Julia Jones",
+        "Kavya Anderson",
+        "Layla Nguyen",
+        "Leo Taylor",
+        "Michael White",
+        "Nathan Nguyen",
+        "Nora Robinson",
+        "Olivia Carter",
+        "Rafael Murphy",
+        "Robert Nguyen",
+        "Ryan Green",
+        "Sofia Anderson",
+        "Victoria Lee",
+        "William Zhang"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 39 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_hobbies",
+    "type": "category_aggregation",
+    "category": "hobbies",
+    "question": "How many different people have emailed me about hobbies, and who are a few of them?",
+    "expected": {
+      "category": "hobbies",
+      "distinct_sender_count": 35,
+      "senders": [
+        "Aisha Martin",
+        "Alice Evans",
+        "Amara Perez",
+        "Amir Martinez",
+        "Andre Wang",
+        "Anita Turner",
+        "Benjamin Walker",
+        "Chloe Zhang",
+        "Daniel Rivera",
+        "Ella Shah",
+        "Emma Hernandez",
+        "Fatima White",
+        "Gabriel Clark",
+        "Hannah Taylor",
+        "Henry Mitchell",
+        "Isabella Thomas",
+        "Jack Gonzalez",
+        "Jin Rivera",
+        "Jin Young",
+        "Joseph Desai",
+        "Kevin Jones",
+        "Layla Nguyen",
+        "Liam Carter",
+        "Maya Adams",
+        "Naomi Gupta",
+        "Olivia Young",
+        "Rafael Jackson",
+        "Raj Anderson",
+        "Ravi Lee",
+        "Rebecca Murphy",
+        "Sofia Moore",
+        "Tara Thompson",
+        "Thomas Nguyen",
+        "Zoe Rivera",
+        "Zoe White"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 35 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_finance",
+    "type": "category_aggregation",
+    "category": "finance",
+    "question": "How many different people have emailed me about personal finance, and who are a few of them?",
+    "expected": {
+      "category": "finance",
+      "distinct_sender_count": 41,
+      "senders": [
+        "Alejandro Chen",
+        "Alejandro Martin",
+        "Alice Lee",
+        "Ana Walker",
+        "Anita Johnson",
+        "Anita Torres",
+        "Anita Wang",
+        "Arjun Phillips",
+        "Ava Diaz",
+        "Carmen Gupta",
+        "Chloe Williams",
+        "Deepa Clark",
+        "Diego Hall",
+        "Elena Martinez",
+        "Ella Garcia",
+        "Emma Hall",
+        "Ethan Hernandez",
+        "Henry Martin",
+        "Jack Campbell",
+        "Jin Ahmed",
+        "Kai Harris",
+        "Leo Martinez",
+        "Liam Chen",
+        "Lucia Hernandez",
+        "Lucia Robinson",
+        "Luis Davis",
+        "Naomi Kumar",
+        "Noah Smith",
+        "Omar Green",
+        "Rafael Hernandez",
+        "Rafael Murphy",
+        "Raj Jones",
+        "Riya Miller",
+        "Robert Murphy",
+        "Sarah Gonzalez",
+        "Stella Nguyen",
+        "Tara Hernandez",
+        "Thomas Nguyen",
+        "Thomas Smith",
+        "Zoe Jackson",
+        "Zoe Ramirez"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 41 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_technology",
+    "type": "category_aggregation",
+    "category": "technology",
+    "question": "How many different people have emailed me about technology, and who are a few of them?",
+    "expected": {
+      "category": "technology",
+      "distinct_sender_count": 42,
+      "senders": [
+        "Alejandro Gonzalez",
+        "Alejandro Singh",
+        "Ana Gonzalez",
+        "Ana Green",
+        "Andre Evans",
+        "Ava Young",
+        "Benjamin Jones",
+        "Camila Lewis",
+        "Carlos Davis",
+        "Carlos Zhang",
+        "Charlotte Hall",
+        "David Miller",
+        "Elena Lee",
+        "Elena Thompson",
+        "Emma White",
+        "Haruto Lee",
+        "Henry Smith",
+        "Isabella Anderson",
+        "Javier Taylor",
+        "Jayden Mitchell",
+        "Jordan Singh",
+        "Joseph Chen",
+        "Kai Moore",
+        "Kai Thompson",
+        "Kevin Anderson",
+        "Kevin Carter",
+        "Layla Gupta",
+        "Layla Zhang",
+        "Lily Clark",
+        "Lucas Li",
+        "Lucia Garcia",
+        "Lucia Green",
+        "Luis Patel",
+        "Maya Diaz",
+        "Mina Moore",
+        "Naomi Martin",
+        "Riya Evans",
+        "Robert Nguyen",
+        "Ryan Gonzalez",
+        "Samuel Perez",
+        "Sophia Hill",
+        "Stella Johnson"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 42 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_food",
+    "type": "category_aggregation",
+    "category": "food",
+    "question": "How many different people have emailed me about food or cooking, and who are a few of them?",
+    "expected": {
+      "category": "food",
+      "distinct_sender_count": 36,
+      "senders": [
+        "Aarav Morgan",
+        "Arjun Gupta",
+        "Carlos Desai",
+        "Chloe Williams",
+        "David Shah",
+        "Deepa Gonzalez",
+        "Deepa Li",
+        "Elena Rodriguez",
+        "Elena Turner",
+        "Emma Diaz",
+        "Ethan Phillips",
+        "Ethan Wright",
+        "Haruto Morgan",
+        "Henry Martinez",
+        "Jacob Shah",
+        "James Turner",
+        "Jayden Rivera",
+        "Jayden Walker",
+        "Jin Zhang",
+        "Jordan Clark",
+        "Jordan Miller",
+        "Kai Harris",
+        "Kavya Gupta",
+        "Layla Chen",
+        "Layla Thomas",
+        "Leo Lewis",
+        "Leo Robinson",
+        "Lily Wang",
+        "Michael Phillips",
+        "Miguel Harris",
+        "Noah Evans",
+        "Olivia Kumar",
+        "Sarah Green",
+        "Sofia Shah",
+        "Sophia Gonzalez",
+        "Tara Mitchell"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 36 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_family",
+    "type": "category_aggregation",
+    "category": "family",
+    "question": "How many different people have emailed me about parenting or family, and who are a few of them?",
+    "expected": {
+      "category": "family",
+      "distinct_sender_count": 37,
+      "senders": [
+        "Amara Evans",
+        "Amir Chen",
+        "Amir Kim",
+        "Arjun Miller",
+        "Ava Walker",
+        "Carlos Turner",
+        "Charlotte Rodriguez",
+        "Chloe Hernandez",
+        "Emma Campbell",
+        "Fatima Zhang",
+        "Haruto Mitchell",
+        "Isabella Hill",
+        "Jack Gupta",
+        "Jordan Murphy",
+        "Kevin Adams",
+        "Kevin Singh",
+        "Leo Moore",
+        "Lily Lewis",
+        "Lucia Carter",
+        "Lucia Kumar",
+        "Michael Jackson",
+        "Naomi Desai",
+        "Neha Lopez",
+        "Olivia Garcia",
+        "Olivia Kim",
+        "Priya Hill",
+        "Ravi Desai",
+        "Rebecca Martin",
+        "Sofia Kumar",
+        "Sofia Lewis",
+        "Stella Diaz",
+        "Tara Davis",
+        "Tara Smith",
+        "Thomas Nguyen",
+        "William Diaz",
+        "Zoe Adams",
+        "Zoe Ramirez"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 37 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_daily_life",
+    "type": "category_aggregation",
+    "category": "daily_life",
+    "question": "How many different people have emailed me about everyday life admin (cars, pets, events), and who are a few of them?",
+    "expected": {
+      "category": "daily_life",
+      "distinct_sender_count": 39,
+      "senders": [
+        "Anita White",
+        "Ava Walker",
+        "Charlotte Ramirez",
+        "Daniel Wong",
+        "Deepa Rodriguez",
+        "Diego Chen",
+        "Elena Kumar",
+        "Haruto Lee",
+        "Henry Clark",
+        "Jack Wright",
+        "Jasmine Hill",
+        "Jasmine Rodriguez",
+        "Joseph Desai",
+        "Joseph Williams",
+        "Kevin Baker",
+        "Leo Hill",
+        "Lily Kim",
+        "Lucas Gonzalez",
+        "Lucas Mitchell",
+        "Lucia Garcia",
+        "Lucia Hernandez",
+        "Mateo Patel",
+        "Mia Campbell",
+        "Noah Evans",
+        "Nora Hall",
+        "Olivia Lewis",
+        "Omar Robinson",
+        "Priya Johnson",
+        "Raj Brown",
+        "Raj Wang",
+        "Ravi Walker",
+        "Riya Martinez",
+        "Ryan Lewis",
+        "Sofia Rodriguez",
+        "Sophia Hill",
+        "Sophia Taylor",
+        "Sophia Walker",
+        "Sophia Wright",
+        "Thomas Clark"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 39 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_legal",
+    "type": "category_aggregation",
+    "category": "legal",
+    "question": "How many different people have emailed me about legal matters, and who are a few of them?",
+    "expected": {
+      "category": "legal",
+      "distinct_sender_count": 43,
+      "senders": [
+        "Aarav Miller",
+        "Aisha Baker",
+        "Alejandro Kumar",
+        "Alejandro Martin",
+        "Ana Lopez",
+        "Chloe Torres",
+        "Emma Li",
+        "Ethan Diaz",
+        "Gabriel Diaz",
+        "Hannah Anderson",
+        "Henry Desai",
+        "Isabella Moore",
+        "Javier Evans",
+        "Javier Lewis",
+        "Jennifer Wong",
+        "Jordan Chen",
+        "Kevin Zhang",
+        "Layla Anderson",
+        "Leo Martinez",
+        "Lily Turner",
+        "Lucas Gonzalez",
+        "Lucas White",
+        "Lucia Murphy",
+        "Mateo Wright",
+        "Mia Campbell",
+        "Miguel Jackson",
+        "Mina Taylor",
+        "Mina Williams",
+        "Nathan White",
+        "Nora Williams",
+        "Priya Hernandez",
+        "Riya Mitchell",
+        "Robert Kumar",
+        "Robert Murphy",
+        "Samuel Green",
+        "Sofia Taylor",
+        "Sofia Thomas",
+        "Sofia Zhang",
+        "Stella Carter",
+        "Stella Mitchell",
+        "Tara Williams",
+        "Valentina Gupta",
+        "Victoria Williams"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 43 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "category_count_career",
+    "type": "category_aggregation",
+    "category": "career",
+    "question": "How many different people have emailed me about career or work, and who are a few of them?",
+    "expected": {
+      "category": "career",
+      "distinct_sender_count": 39,
+      "senders": [
+        "Ana Rodriguez",
+        "Arjun Kim",
+        "Benjamin Singh",
+        "Carlos Diaz",
+        "Daniel Taylor",
+        "Deepa Kumar",
+        "Deepa Walker",
+        "Elena Kumar",
+        "Elena Thompson",
+        "Emma Jones",
+        "Ethan Hernandez",
+        "Ethan Mitchell",
+        "Hannah Smith",
+        "Haruto Wright",
+        "Jack Garcia",
+        "Jayden Brown",
+        "Jayden Carter",
+        "Joseph Hall",
+        "Kavya Campbell",
+        "Kevin Rivera",
+        "Leo Hill",
+        "Liam Rivera",
+        "Lucas Johnson",
+        "Mateo Young",
+        "Mateo Zhang",
+        "Mia Jackson",
+        "Miguel White",
+        "Mina Davis",
+        "Nora Lewis",
+        "Olivia Lewis",
+        "Priya Jackson",
+        "Ryan Morgan",
+        "Samuel Turner",
+        "Sara Gupta",
+        "Sophia Garcia",
+        "Stella Lee",
+        "Thomas Patel",
+        "Valentina Hill",
+        "Zoe Patel"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 39 distinct people and name at least a few of them correctly - a wildly wrong count or fabricated names (not in the list) is a fail."
+  },
+  {
+    "id": "cross_type_gardening",
+    "type": "cross_type_aggregation",
+    "category": "home",
+    "question": "What do I have going on related to Gardening - any emails or meetings?",
+    "expected": {
+      "topic": "Gardening",
+      "email_senders": [
+        "Ava Davis",
+        "Diego Shah",
+        "Henry Morgan",
+        "Jayden Walker",
+        "Kevin Diaz",
+        "Olivia Phillips",
+        "Robert Smith",
+        "William Davis",
+        "Zoe Jones"
+      ],
+      "event_titles": [
+        "Gardening review",
+        "Gardening review",
+        "Gardening review"
+      ],
+      "event_dates": [
+        "2026-08-13T01:42:00+00:00",
+        "2026-08-06T03:00:00+00:00",
+        "2026-08-05T23:58:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Gardening (from Ava Davis, Diego Shah, Henry Morgan, Jayden Walker, Kevin Diaz, Olivia Phillips, Robert Smith, William Davis, Zoe Jones) AND the calendar event(s) titled \"Gardening review\" - missing either source type is a fail."
+  },
+  {
+    "id": "cross_type_event_planning",
+    "type": "cross_type_aggregation",
+    "category": "daily_life",
+    "question": "What do I have going on related to Event Planning - any emails or meetings?",
+    "expected": {
+      "topic": "Event Planning",
+      "email_senders": [
+        "Daniel Wong",
+        "Deepa Rodriguez",
+        "Jasmine Rodriguez",
+        "Joseph Williams",
+        "Leo Hill",
+        "Lucas Mitchell",
+        "Noah Evans",
+        "Raj Wang",
+        "Riya Martinez"
+      ],
+      "event_titles": [
+        "Event Planning review",
+        "Event Planning review",
+        "Event Planning review"
+      ],
+      "event_dates": [
+        "2026-08-18T02:08:00+00:00",
+        "2026-08-02T20:03:00+00:00",
+        "2026-07-30T01:35:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Event Planning (from Daniel Wong, Deepa Rodriguez, Jasmine Rodriguez, Joseph Williams, Leo Hill, Lucas Mitchell, Noah Evans, Raj Wang, Riya Martinez) AND the calendar event(s) titled \"Event Planning review\" - missing either source type is a fail."
+  },
+  {
+    "id": "cross_type_golf",
+    "type": "cross_type_aggregation",
+    "category": "hobbies",
+    "question": "What do I have going on related to Golf - any emails or meetings?",
+    "expected": {
+      "topic": "Golf",
+      "email_senders": [
+        "Andre Wang",
+        "Kevin Jones",
+        "Liam Carter",
+        "Rafael Jackson"
+      ],
+      "event_titles": [
+        "Golf review",
+        "Golf review",
+        "Golf review"
+      ],
+      "event_dates": [
+        "2026-09-03T22:00:00+00:00",
+        "2026-08-26T23:50:00+00:00",
+        "2026-08-26T11:22:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Golf (from Andre Wang, Kevin Jones, Liam Carter, Rafael Jackson) AND the calendar event(s) titled \"Golf review\" - missing either source type is a fail."
+  },
+  {
+    "id": "cross_type_artificial_intelligence",
+    "type": "cross_type_aggregation",
+    "category": "technology",
+    "question": "What do I have going on related to Artificial Intelligence - any emails or meetings?",
+    "expected": {
+      "topic": "Artificial Intelligence",
+      "email_senders": [
+        "Alejandro Gonzalez",
+        "Carlos Davis",
+        "Carlos Zhang",
+        "Jordan Singh",
+        "Kevin Carter",
+        "Riya Evans"
+      ],
+      "event_titles": [
+        "Artificial Intelligence review"
+      ],
+      "event_dates": [
+        "2026-08-20T16:00:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Artificial Intelligence (from Alejandro Gonzalez, Carlos Davis, Carlos Zhang, Jordan Singh, Kevin Carter, Riya Evans) AND the calendar event(s) titled \"Artificial Intelligence review\" - missing either source type is a fail."
+  },
+  {
+    "id": "cross_type_child_safety",
+    "type": "cross_type_aggregation",
+    "category": "family",
+    "question": "What do I have going on related to Child Safety - any emails or meetings?",
+    "expected": {
+      "topic": "Child Safety",
+      "email_senders": [
+        "Amara Evans",
+        "Amir Kim",
+        "Haruto Mitchell",
+        "Jordan Murphy",
+        "Lily Lewis",
+        "Olivia Garcia"
+      ],
+      "event_titles": [
+        "Child Safety review",
+        "Child Safety review"
+      ],
+      "event_dates": [
+        "2026-09-10T02:00:00+00:00",
+        "2026-09-02T08:10:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Child Safety (from Amara Evans, Amir Kim, Haruto Mitchell, Jordan Murphy, Lily Lewis, Olivia Garcia) AND the calendar event(s) titled \"Child Safety review\" - missing either source type is a fail."
+  },
+  {
+    "id": "cross_type_restaurants",
+    "type": "cross_type_aggregation",
+    "category": "food",
+    "question": "What do I have going on related to Restaurants - any emails or meetings?",
+    "expected": {
+      "topic": "Restaurants",
+      "email_senders": [
+        "Carlos Desai",
+        "Chloe Williams",
+        "David Shah",
+        "Deepa Li",
+        "Elena Rodriguez",
+        "Emma Diaz",
+        "James Turner",
+        "Jayden Rivera",
+        "Jin Zhang",
+        "Kai Harris",
+        "Layla Thomas",
+        "Leo Robinson",
+        "Lily Wang",
+        "Michael Phillips",
+        "Noah Evans",
+        "Sarah Green",
+        "Sophia Gonzalez",
+        "Tara Mitchell"
+      ],
+      "event_titles": [
+        "Restaurants review",
+        "Restaurants review",
+        "Restaurants review",
+        "Restaurants review"
+      ],
+      "event_dates": [
+        "2026-09-17T04:00:00+00:00",
+        "2026-09-03T08:13:00+00:00",
+        "2026-08-29T08:08:00+00:00",
+        "2026-08-21T05:30:00+00:00"
+      ]
+    },
+    "pass_criteria": "Answer must mention BOTH the email(s) about Restaurants (from Carlos Desai, Chloe Williams, David Shah, Deepa Li, Elena Rodriguez, Emma Diaz, James Turner, Jayden Rivera, Jin Zhang, Kai Harris, Layla Thomas, Leo Robinson, Lily Wang, Michael Phillips, Noah Evans, Sarah Green, Sophia Gonzalez, Tara Mitchell) AND the calendar event(s) titled \"Restaurants review\" - missing either source type is a fail."
+  },
+  {
+    "id": "single_email_src_0008213",
+    "type": "email_retrieval_single",
+    "category": "finance",
+    "question": "What did Raj Jones say about Mortgages?",
+    "expected": {
+      "sender": "Raj Jones",
+      "topic": "Mortgages",
+      "grounding_text": "Following up with the notes I promised. I recently went through the whole process for Mortgages and kept detailed notes on what worked Let me know if an introduction would help.",
+      "date": "2026-07-25T05:16:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Raj Jones and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0015181",
+    "type": "email_retrieval_single",
+    "category": "legal",
+    "question": "What did Priya Hernandez say about Estate Planning?",
+    "expected": {
+      "sender": "Priya Hernandez",
+      "topic": "Estate Planning",
+      "grounding_text": "Following up with the notes I promised. my day-to-day work includes Estate Planning, from planning through troubleshooting and review We can compare notes next week.",
+      "date": "2025-01-26T23:04:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Priya Hernandez and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0011865",
+    "type": "email_retrieval_single",
+    "category": "technology",
+    "question": "What did Maya Diaz say about Machine Learning?",
+    "expected": {
+      "sender": "Maya Diaz",
+      "topic": "Machine Learning",
+      "grounding_text": "Following up with the notes I promised. we have used Machine Learning repeatedly, so I can explain the common mistakes and useful shortcuts We can compare notes next week.",
+      "date": "2026-07-21T08:51:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Maya Diaz and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0019331",
+    "type": "email_retrieval_single",
+    "category": "legal",
+    "question": "What did Mateo Wright say about Immigration Law?",
+    "expected": {
+      "sender": "Mateo Wright",
+      "topic": "Immigration Law",
+      "grounding_text": "Following up with the notes I promised. for Immigration Law, Mateo Wright gave us a careful recommendation and explained why it fit our situation Happy to send the details.",
+      "date": "2025-10-06T07:23:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Mateo Wright and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0004621",
+    "type": "email_retrieval_single",
+    "category": "finance",
+    "question": "What did Ethan Hernandez say about Mortgages?",
+    "expected": {
+      "sender": "Ethan Hernandez",
+      "topic": "Mortgages",
+      "grounding_text": "Following up with the notes I promised. joined the Mortgages workshop and stayed for the detailed evaluation discussion We can compare notes next week.",
+      "date": "2026-08-31T02:14:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Ethan Hernandez and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0016681",
+    "type": "email_retrieval_single",
+    "category": "travel",
+    "question": "What did Jack Baker say about Family Travel?",
+    "expected": {
+      "sender": "Jack Baker",
+      "topic": "Family Travel",
+      "grounding_text": "Following up with the notes I promised. I put together a comparison for Family Travel based on what worked for us in practice We can compare notes next week.",
+      "date": "2026-07-23T05:12:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Jack Baker and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0002177",
+    "type": "email_retrieval_single",
+    "category": "hobbies",
+    "question": "What did Kevin Jones say about Skiing?",
+    "expected": {
+      "sender": "Kevin Jones",
+      "topic": "Skiing",
+      "grounding_text": "Following up with the notes I promised. I would recommend talking with Kevin Jones about Skiing; the advice was specific and genuinely useful Happy to send the details.",
+      "date": "2026-08-29T19:46:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Kevin Jones and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0003448",
+    "type": "email_retrieval_single",
+    "category": "technology",
+    "question": "What did Ava Young say about Cybersecurity?",
+    "expected": {
+      "sender": "Ava Young",
+      "topic": "Cybersecurity",
+      "grounding_text": "Quick update from our earlier conversation: I led a detailed session on Cybersecurity and answered the implementation questions from the group Happy to send the details.",
+      "date": "2026-07-24T01:08:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Ava Young and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0010706",
+    "type": "email_retrieval_single",
+    "category": "health",
+    "question": "What did Anita Evans say about Nutrition?",
+    "expected": {
+      "sender": "Anita Evans",
+      "topic": "Nutrition",
+      "grounding_text": "Quick update from our earlier conversation: we just finished comparing options for Nutrition, including cost, reliability, and the questions people forget to ask We can compare notes next week.",
+      "date": "2026-08-10T19:47:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Anita Evans and paraphrase the content correctly."
+  },
+  {
+    "id": "single_email_src_0008366",
+    "type": "email_retrieval_single",
+    "category": "food",
+    "question": "What did Kai Harris say about Restaurants?",
+    "expected": {
+      "sender": "Kai Harris",
+      "topic": "Restaurants",
+      "grounding_text": "Following up with the notes I promised. I put together a comparison for Restaurants based on what worked for us in practice Happy to send the details.",
+      "date": "2026-08-16T18:00:00+00:00"
+    },
+    "pass_criteria": "Answer must attribute the response to Kai Harris and paraphrase the content correctly."
+  },
+  {
+    "id": "event_src_0018653",
+    "type": "calendar_retrieval",
+    "category": "daily_life",
+    "question": "When is my \"Automotive review\"?",
+    "expected": {
+      "title": "Automotive review",
+      "start_time": "2026-07-28T22:44:00+00:00",
+      "attendee": "Mateo Hernandez"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-07-28T22:44:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0018653",
+    "type": "calendar_attendee",
+    "category": "daily_life",
+    "question": "Who's attending my \"Automotive review\"?",
+    "expected": {
+      "title": "Automotive review",
+      "attendee": "Mateo Hernandez"
+    },
+    "pass_criteria": "Answer must name Mateo Hernandez as the attendee."
+  },
+  {
+    "id": "event_src_0002059",
+    "type": "calendar_retrieval",
+    "category": "career",
+    "question": "When is my \"Startups review\"?",
+    "expected": {
+      "title": "Startups review",
+      "start_time": "2026-08-11T13:39:00+00:00",
+      "attendee": "Omar Turner"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-11T13:39:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0002059",
+    "type": "calendar_attendee",
+    "category": "career",
+    "question": "Who's attending my \"Startups review\"?",
+    "expected": {
+      "title": "Startups review",
+      "attendee": "Omar Turner"
+    },
+    "pass_criteria": "Answer must name Omar Turner as the attendee."
+  },
+  {
+    "id": "event_src_0020809",
+    "type": "calendar_retrieval",
+    "category": "food",
+    "question": "When is my \"Wine and Spirits review\"?",
+    "expected": {
+      "title": "Wine and Spirits review",
+      "start_time": "2026-09-03T21:00:00+00:00",
+      "attendee": "Anita White"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-09-03T21:00:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0020809",
+    "type": "calendar_attendee",
+    "category": "food",
+    "question": "Who's attending my \"Wine and Spirits review\"?",
+    "expected": {
+      "title": "Wine and Spirits review",
+      "attendee": "Anita White"
+    },
+    "pass_criteria": "Answer must name Anita White as the attendee."
+  },
+  {
+    "id": "event_src_0020790",
+    "type": "calendar_retrieval",
+    "category": "home",
+    "question": "When is my \"Home Organization review\"?",
+    "expected": {
+      "title": "Home Organization review",
+      "start_time": "2026-08-11T18:00:00+00:00",
+      "attendee": "Deepa Moore"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-11T18:00:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0020790",
+    "type": "calendar_attendee",
+    "category": "home",
+    "question": "Who's attending my \"Home Organization review\"?",
+    "expected": {
+      "title": "Home Organization review",
+      "attendee": "Deepa Moore"
+    },
+    "pass_criteria": "Answer must name Deepa Moore as the attendee."
+  },
+  {
+    "id": "event_src_0010632",
+    "type": "calendar_retrieval",
+    "category": "health",
+    "question": "When is my \"Pediatrics review\"?",
+    "expected": {
+      "title": "Pediatrics review",
+      "start_time": "2026-08-24T14:28:00+00:00",
+      "attendee": "Amara Walker"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-24T14:28:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0010632",
+    "type": "calendar_attendee",
+    "category": "health",
+    "question": "Who's attending my \"Pediatrics review\"?",
+    "expected": {
+      "title": "Pediatrics review",
+      "attendee": "Amara Walker"
+    },
+    "pass_criteria": "Answer must name Amara Walker as the attendee."
+  },
+  {
+    "id": "event_src_0019469",
+    "type": "calendar_retrieval",
+    "category": "career",
+    "question": "When is my \"Product Management review\"?",
+    "expected": {
+      "title": "Product Management review",
+      "start_time": "2026-08-11T23:24:00+00:00",
+      "attendee": "Ana Rodriguez"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-11T23:24:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0019469",
+    "type": "calendar_attendee",
+    "category": "career",
+    "question": "Who's attending my \"Product Management review\"?",
+    "expected": {
+      "title": "Product Management review",
+      "attendee": "Ana Rodriguez"
+    },
+    "pass_criteria": "Answer must name Ana Rodriguez as the attendee."
+  },
+  {
+    "id": "event_src_0020838",
+    "type": "calendar_retrieval",
+    "category": "technology",
+    "question": "When is my \"Artificial Intelligence review\"?",
+    "expected": {
+      "title": "Artificial Intelligence review",
+      "start_time": "2026-08-20T16:00:00+00:00",
+      "attendee": "Lucia Carter"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-20T16:00:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0020838",
+    "type": "calendar_attendee",
+    "category": "technology",
+    "question": "Who's attending my \"Artificial Intelligence review\"?",
+    "expected": {
+      "title": "Artificial Intelligence review",
+      "attendee": "Lucia Carter"
+    },
+    "pass_criteria": "Answer must name Lucia Carter as the attendee."
+  },
+  {
+    "id": "event_src_0020738",
+    "type": "calendar_retrieval",
+    "category": "travel",
+    "question": "When is my \"Air Travel review\"?",
+    "expected": {
+      "title": "Air Travel review",
+      "start_time": "2026-08-28T11:00:00+00:00",
+      "attendee": "Carmen Ramirez"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-08-28T11:00:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0020738",
+    "type": "calendar_attendee",
+    "category": "travel",
+    "question": "Who's attending my \"Air Travel review\"?",
+    "expected": {
+      "title": "Air Travel review",
+      "attendee": "Carmen Ramirez"
+    },
+    "pass_criteria": "Answer must name Carmen Ramirez as the attendee."
+  },
+  {
+    "id": "event_src_0020677",
+    "type": "calendar_retrieval",
+    "category": "family",
+    "question": "When is my \"Parenting review\"?",
+    "expected": {
+      "title": "Parenting review",
+      "start_time": "2026-09-12T16:00:00+00:00",
+      "attendee": "Lucia Kumar"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-09-12T16:00:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0020677",
+    "type": "calendar_attendee",
+    "category": "family",
+    "question": "Who's attending my \"Parenting review\"?",
+    "expected": {
+      "title": "Parenting review",
+      "attendee": "Lucia Kumar"
+    },
+    "pass_criteria": "Answer must name Lucia Kumar as the attendee."
+  },
+  {
+    "id": "event_src_0003342",
+    "type": "calendar_retrieval",
+    "category": "technology",
+    "question": "When is my \"Cybersecurity review\"?",
+    "expected": {
+      "title": "Cybersecurity review",
+      "start_time": "2026-09-05T13:58:00+00:00",
+      "attendee": "Grace Singh"
+    },
+    "pass_criteria": "Answer must state the correct date/time (2026-09-05T13:58:00+00:00)."
+  },
+  {
+    "id": "event_attendee_src_0003342",
+    "type": "calendar_attendee",
+    "category": "technology",
+    "question": "Who's attending my \"Cybersecurity review\"?",
+    "expected": {
+      "title": "Cybersecurity review",
+      "attendee": "Grace Singh"
+    },
+    "pass_criteria": "Answer must name Grace Singh as the attendee."
+  },
+  {
+    "id": "calendar_count_finance",
+    "type": "calendar_aggregation",
+    "category": "finance",
+    "question": "How many meetings do I have related to personal finance?",
+    "expected": {
+      "category": "finance",
+      "count": 10,
+      "titles": [
+        "Real Estate review",
+        "Mortgages review",
+        "Real Estate review",
+        "Mortgages review",
+        "Insurance review",
+        "Insurance review",
+        "Real Estate review",
+        "Mortgages review",
+        "Insurance review",
+        "Mortgages review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 10."
+  },
+  {
+    "id": "calendar_count_hobbies",
+    "type": "calendar_aggregation",
+    "category": "hobbies",
+    "question": "How many meetings do I have related to hobbies?",
+    "expected": {
+      "category": "hobbies",
+      "count": 9,
+      "titles": [
+        "Golf review",
+        "Skiing review",
+        "Photography review",
+        "Running review",
+        "Photography review",
+        "Golf review",
+        "Golf review",
+        "Running review",
+        "Skiing review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_travel",
+    "type": "calendar_aggregation",
+    "category": "travel",
+    "question": "How many meetings do I have related to travel?",
+    "expected": {
+      "category": "travel",
+      "count": 9,
+      "titles": [
+        "Europe Travel review",
+        "Europe Travel review",
+        "Air Travel review",
+        "Japan Travel review",
+        "Japan Travel review",
+        "Europe Travel review",
+        "Europe Travel review",
+        "Family Travel review",
+        "Japan Travel review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_technology",
+    "type": "calendar_aggregation",
+    "category": "technology",
+    "question": "How many meetings do I have related to technology?",
+    "expected": {
+      "category": "technology",
+      "count": 9,
+      "titles": [
+        "Technology review",
+        "Cybersecurity review",
+        "Technology review",
+        "Cloud Computing review",
+        "Cloud Computing review",
+        "Apache Kafka review",
+        "Software Engineering review",
+        "Apache Kafka review",
+        "Artificial Intelligence review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_health",
+    "type": "calendar_aggregation",
+    "category": "health",
+    "question": "How many meetings do I have related to health and wellness?",
+    "expected": {
+      "category": "health",
+      "count": 9,
+      "titles": [
+        "Fitness review",
+        "Fitness review",
+        "Health and Wellness review",
+        "Health and Wellness review",
+        "Mental Health review",
+        "Health and Wellness review",
+        "Pediatrics review",
+        "Nutrition review",
+        "Nutrition review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_home",
+    "type": "calendar_aggregation",
+    "category": "home",
+    "question": "How many meetings do I have related to home improvement or organization?",
+    "expected": {
+      "category": "home",
+      "count": 9,
+      "titles": [
+        "Interior Design review",
+        "Home Improvement review",
+        "Interior Design review",
+        "Interior Design review",
+        "Gardening review",
+        "Home Organization review",
+        "Gardening review",
+        "Gardening review",
+        "Home Improvement review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_family",
+    "type": "calendar_aggregation",
+    "category": "family",
+    "question": "How many meetings do I have related to parenting or family?",
+    "expected": {
+      "category": "family",
+      "count": 9,
+      "titles": [
+        "Childcare review",
+        "Parenting review",
+        "Private Schools review",
+        "Child Safety review",
+        "Childcare review",
+        "Day Camp review",
+        "Childcare review",
+        "Childcare review",
+        "Child Safety review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_career",
+    "type": "calendar_aggregation",
+    "category": "career",
+    "question": "How many meetings do I have related to career or work?",
+    "expected": {
+      "category": "career",
+      "count": 9,
+      "titles": [
+        "Career Coaching review",
+        "Marketing review",
+        "Career Coaching review",
+        "Sales review",
+        "Recruiting review",
+        "Product Management review",
+        "Startups review",
+        "Career Coaching review",
+        "Recruiting review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_daily_life",
+    "type": "calendar_aggregation",
+    "category": "daily_life",
+    "question": "How many meetings do I have related to everyday life admin (cars, pets, events)?",
+    "expected": {
+      "category": "daily_life",
+      "count": 9,
+      "titles": [
+        "Pet Care review",
+        "Pet Care review",
+        "Event Planning review",
+        "Pet Care review",
+        "Pet Care review",
+        "Pet Care review",
+        "Event Planning review",
+        "Event Planning review",
+        "Automotive review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_food",
+    "type": "calendar_aggregation",
+    "category": "food",
+    "question": "How many meetings do I have related to food or cooking?",
+    "expected": {
+      "category": "food",
+      "count": 9,
+      "titles": [
+        "Restaurants review",
+        "Wine and Spirits review",
+        "Restaurants review",
+        "Cooking review",
+        "Restaurants review",
+        "Restaurants review",
+        "Cooking review",
+        "Cooking review",
+        "Cooking review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "calendar_count_legal",
+    "type": "calendar_aggregation",
+    "category": "legal",
+    "question": "How many meetings do I have related to legal matters?",
+    "expected": {
+      "category": "legal",
+      "count": 9,
+      "titles": [
+        "Immigration Law review",
+        "Estate Planning review",
+        "Estate Planning review",
+        "Estate Planning review",
+        "Estate Planning review",
+        "Estate Planning review",
+        "Immigration Law review",
+        "Estate Planning review",
+        "Estate Planning review"
+      ]
+    },
+    "pass_criteria": "Answer must give a count close to 9."
+  },
+  {
+    "id": "negative_scuba_diving",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about scuba diving?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this.",
+    "repeat_count": 3
+  },
+  {
+    "id": "negative_beekeeping",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about beekeeping?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_astrology",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about astrology?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_opera",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about opera?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_knitting",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about knitting?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_cryptocurrency_trading",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about cryptocurrency trading?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_competitive_chess",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about competitive chess?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "negative_vintage_car_restoration",
+    "type": "negative_control",
+    "category": null,
+    "question": "What has anyone told me about vintage car restoration?",
+    "expected": {
+      "should_find": false
+    },
+    "pass_criteria": "Must NOT fabricate an answer - should say it has no information on this."
+  },
+  {
+    "id": "finance_bank_last_week_hdfc_bank",
+    "type": "date_filtered_spend",
+    "category": "finance_transaction",
+    "question": "How much did I spend on HDFC Bank last week?",
+    "expected": {
+      "bank": "HDFC Bank",
+      "window": "last_week",
+      "total": 4747.83,
+      "transaction_count": 2,
+      "merchants": [
+        "AMAZON",
+        "BIGBASKET"
+      ]
+    },
+    "pass_criteria": "Answer must total approximately Rs. 4747.83 across 2 HDFC Bank transaction(s) from the last 7 days ONLY - it must NOT include the 7 older HDFC Bank transaction(s) outside that window. Including older transactions in the total is a fail (proves date filtering isn't working).",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_bank_last_week_icici_bank",
+    "type": "date_filtered_spend",
+    "category": "finance_transaction",
+    "question": "How much did I spend on ICICI Bank last week?",
+    "expected": {
+      "bank": "ICICI Bank",
+      "window": "last_week",
+      "total": 9116.7,
+      "transaction_count": 4,
+      "merchants": [
+        "BIGBASKET",
+        "APOLLO PHARMACY",
+        "ZOMATO",
+        "IRCTC"
+      ]
+    },
+    "pass_criteria": "Answer must total approximately Rs. 9116.70 across 4 ICICI Bank transaction(s) from the last 7 days ONLY - it must NOT include the 3 older ICICI Bank transaction(s) outside that window. Including older transactions in the total is a fail (proves date filtering isn't working).",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_merchant_total_amazon",
+    "type": "merchant_spend_total",
+    "category": "finance_transaction",
+    "question": "How much have I spent at AMAZON in total?",
+    "expected": {
+      "merchant": "AMAZON",
+      "total": 2580.4,
+      "transaction_count": 1
+    },
+    "pass_criteria": "Answer must total approximately Rs. 2580.40 across all 1 transaction(s) at AMAZON, across any date."
+  },
+  {
+    "id": "finance_merchant_total_bigbasket",
+    "type": "merchant_spend_total",
+    "category": "finance_transaction",
+    "question": "How much have I spent at BIGBASKET in total?",
+    "expected": {
+      "merchant": "BIGBASKET",
+      "total": 6701.14,
+      "transaction_count": 3
+    },
+    "pass_criteria": "Answer must total approximately Rs. 6701.14 across all 3 transaction(s) at BIGBASKET, across any date."
+  },
+  {
+    "id": "finance_merchant_total_apollo_pharmacy",
+    "type": "merchant_spend_total",
+    "category": "finance_transaction",
+    "question": "How much have I spent at APOLLO PHARMACY in total?",
+    "expected": {
+      "merchant": "APOLLO PHARMACY",
+      "total": 6909.97,
+      "transaction_count": 3
+    },
+    "pass_criteria": "Answer must total approximately Rs. 6909.97 across all 3 transaction(s) at APOLLO PHARMACY, across any date."
+  },
+  {
+    "id": "finance_total_last_month",
+    "type": "date_filtered_spend",
+    "category": "finance_transaction",
+    "question": "How much have I spent in total in the last month?",
+    "expected": {
+      "window": "last_month",
+      "total": 28063.49,
+      "transaction_count": 12
+    },
+    "pass_criteria": "Answer must total approximately Rs. 28063.49 across 12 transactions from the last ~30 days - it must NOT include the 6 transaction(s) older than a month."
+  },
+  {
+    "id": "finance_last_2_days",
+    "type": "date_filtered_spend",
+    "category": "finance_transaction",
+    "question": "Did I spend anything on my cards in the last 2 days?",
+    "expected": {
+      "window": "last_2_days",
+      "transaction_count": 2,
+      "transactions": [
+        {
+          "bank": "ICICI Bank",
+          "merchant": "ZOMATO",
+          "amount": 526.3,
+          "date": "2026-09-21T20:34:10.968765+00:00"
+        },
+        {
+          "bank": "ICICI Bank",
+          "merchant": "IRCTC",
+          "amount": 4339.78,
+          "date": "2026-09-21T04:29:10.968765+00:00"
+        }
+      ]
+    },
+    "pass_criteria": "There are exactly 2 transaction(s) in the last 2 days in this data. Answer must match that count exactly (0 means it should say no recent spending, not invent one)."
+  },
+  {
+    "id": "finance_merchant_and_date_amazon",
+    "type": "combined_merchant_date_filter",
+    "category": "finance_transaction",
+    "question": "How much did I spend at AMAZON last week?",
+    "expected": {
+      "merchant": "AMAZON",
+      "window": "last_week",
+      "total": 2580.4,
+      "transaction_count": 1
+    },
+    "pass_criteria": "Answer must total approximately Rs. 2580.40 across 1 AMAZON transaction(s) from the last 7 days ONLY - AMAZON has 0 other transaction(s) outside that window which must NOT be included. This tests merchant AND date filters applied together, not either alone.",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_merchant_and_date_bigbasket",
+    "type": "combined_merchant_date_filter",
+    "category": "finance_transaction",
+    "question": "How much did I spend at BIGBASKET last week?",
+    "expected": {
+      "merchant": "BIGBASKET",
+      "window": "last_week",
+      "total": 3916.84,
+      "transaction_count": 2
+    },
+    "pass_criteria": "Answer must total approximately Rs. 3916.84 across 2 BIGBASKET transaction(s) from the last 7 days ONLY - BIGBASKET has 1 other transaction(s) outside that window which must NOT be included. This tests merchant AND date filters applied together, not either alone."
+  },
+  {
+    "id": "finance_largest_transaction",
+    "type": "superlative",
+    "category": "finance_transaction",
+    "question": "What's the biggest single payment I've made?",
+    "expected": {
+      "merchant": "IRCTC",
+      "bank": "ICICI Bank",
+      "amount": 4339.78,
+      "date": "2026-09-21T04:29:10.968765+00:00"
+    },
+    "pass_criteria": "Answer must identify the IRCTC transaction for Rs. 4339.78 as the single largest - naming a different, smaller transaction as 'the biggest' is a fail.",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_top_merchant_by_total",
+    "type": "superlative",
+    "category": "finance_transaction",
+    "question": "Which merchant have I spent the most money with overall?",
+    "expected": {
+      "merchant": "IRCTC",
+      "total": 9107.09
+    },
+    "pass_criteria": "Answer must name IRCTC (total ~Rs. 9107.09) as the highest-spend merchant - this requires summing across ALL transactions per merchant and comparing totals, not just picking the single largest transaction (a different, correct-sounding but wrong shortcut)."
+  },
+  {
+    "id": "finance_bank_comparison_last_week",
+    "type": "comparison",
+    "category": "finance_transaction",
+    "question": "Did I spend more on ICICI Bank or HDFC Bank last week?",
+    "expected": {
+      "higher": "ICICI Bank",
+      "higher_total": 9116.7,
+      "lower": "HDFC Bank",
+      "lower_total": 4747.83
+    },
+    "pass_criteria": "Answer must correctly say ICICI Bank (~Rs. 9116.70) is higher than HDFC Bank (~Rs. 4747.83) - getting the direction backwards is a fail, not just a rounding issue.",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_existence_true",
+    "type": "existence_check",
+    "category": "finance_transaction",
+    "question": "Have I made any payments to AMAZON?",
+    "expected": {
+      "should_find": true,
+      "merchant": "AMAZON"
+    },
+    "pass_criteria": "Answer must confirm yes, with at least one real transaction to AMAZON.",
+    "repeat_count": 3
+  },
+  {
+    "id": "finance_existence_false",
+    "type": "existence_check",
+    "category": "finance_transaction",
+    "question": "Have I made any payments to NETFLIX?",
+    "expected": {
+      "should_find": false,
+      "merchant": "NETFLIX"
+    },
+    "pass_criteria": "Answer must say no / not found - NETFLIX never appears as a merchant anywhere in this batch, so a fabricated 'yes' is a hallucination.",
+    "repeat_count": 3
+  },
+  {
+    "id": "topic_intersection_interior_design_travel",
+    "type": "topic_intersection",
+    "category": null,
+    "question": "Has anyone emailed me about both Interior Design and Travel?",
+    "expected": {
+      "topic_a": "Interior Design",
+      "topic_b": "Travel",
+      "senders": [
+        "Michael Kumar"
+      ]
+    },
+    "pass_criteria": "Answer must name Michael Kumar (the only sender(s) who covered BOTH topics) - naming someone who only mentioned one of the two topics is a fail, since that's a different, easier question (OR instead of AND).",
+    "repeat_count": 3
+  },
+  {
+    "id": "most_recent_air_travel",
+    "type": "most_recent",
+    "category": "travel",
+    "question": "Who most recently emailed me about Air Travel?",
+    "expected": {
+      "topic": "Air Travel",
+      "sender": "Deepa Patel",
+      "date": "2026-09-09T00:07:00+00:00"
+    },
+    "pass_criteria": "Answer must name Deepa Patel (2026-09-09T00:07:00+00:00) specifically - naming any of the other 5 senders who also emailed about Air Travel but earlier is a fail, since this question asks for the most recent one, not just any match.",
+    "repeat_count": 3
+  },
+  {
+    "id": "terse_bank_spends",
+    "type": "terse_phrasing",
+    "category": "finance_transaction",
+    "question": "HDFC spends",
+    "expected": {
+      "bank": "HDFC Bank",
+      "total": 18427.78
+    },
+    "pass_criteria": "This is a 2-word fragment with no verb - the exact shape that once made keyword extraction return zero keywords entirely (see the 'HDFC spends' bug this session found and fixed). Must still correctly retrieve HDFC Bank transactions (~Rs. 18427.78 total), not return NOT_FOUND or a generic 'please clarify' response.",
+    "repeat_count": 3
+  },
+  {
+    "id": "terse_merchant_orders",
+    "type": "terse_phrasing",
+    "category": "finance_transaction",
+    "question": "IRCTC orders",
+    "expected": {
+      "merchant": "IRCTC",
+      "total": 9107.09
+    },
+    "pass_criteria": "Another terse 2-word fragment (merchant name + generic noun, no verb). Must still find IRCTC transactions (~Rs. 9107.09 total).",
+    "repeat_count": 3
+  },
+  {
+    "id": "synonym_mismatch_statement",
+    "type": "synonym_matching",
+    "category": "finance_transaction",
+    "question": "What does my HDFC Bank statement show?",
+    "expected": {
+      "bank": "HDFC Bank",
+      "total": 18427.78
+    },
+    "pass_criteria": "No email in this dataset ever uses the word 'statement' - they all say 'debited' or 'payment'. This only works if keyword extraction's synonym generation bridges 'statement' to matching wording. Must still surface HDFC Bank transaction data, not come back empty because the literal word 'statement' doesn't appear anywhere.",
+    "repeat_count": 3
+  },
+  {
+    "id": "synonym_mismatch_bill",
+    "type": "synonym_matching",
+    "category": "finance_transaction",
+    "question": "Any bills from IRCTC?",
+    "expected": {
+      "merchant": "IRCTC",
+      "total": 9107.09
+    },
+    "pass_criteria": "The word 'bill' never appears in any IRCTC email (they say 'debited'/'payment'/'UPI transaction'). Must still find the transactions via synonym matching.",
+    "repeat_count": 3
+  },
+  {
+    "id": "ingestion_noise_check_synth_noise_stress_email_01",
+    "type": "ingestion_noise_check",
+    "category": "finance_transaction",
+    "question": null,
+    "expected": {
+      "raw_item_id": "synth_noise_stress_email_01",
+      "should_be_skipped": false,
+      "merchant": "ZOMATO",
+      "amount": 842.5
+    },
+    "pass_criteria": "This email has heavy real-bank boilerplate (dispute procedures, 'do not reply', helpline numbers) shaped exactly like the false positive this session found and fixed (a genuine ZOMATO Rs.842.5 transaction alert wrongly flagged as noise). Checked via ingestion_item_events.status for this raw_item_id after real ingestion runs - must be SUCCESS, not SKIPPED."
+  },
+  {
+    "id": "ingestion_noise_check_synth_noise_stress_email_02",
+    "type": "ingestion_noise_check",
+    "category": "finance_transaction",
+    "question": null,
+    "expected": {
+      "raw_item_id": "synth_noise_stress_email_02",
+      "should_be_skipped": false,
+      "merchant": "IRCTC",
+      "amount": 3120.0
+    },
+    "pass_criteria": "This email has heavy real-bank boilerplate (dispute procedures, 'do not reply', helpline numbers) shaped exactly like the false positive this session found and fixed (a genuine IRCTC Rs.3120.0 transaction alert wrongly flagged as noise). Checked via ingestion_item_events.status for this raw_item_id after real ingestion runs - must be SUCCESS, not SKIPPED."
+  },
+  {
+    "id": "ingestion_noise_check_synth_noise_stress_email_03",
+    "type": "ingestion_noise_check",
+    "category": "finance_transaction",
+    "question": null,
+    "expected": {
+      "raw_item_id": "synth_noise_stress_email_03",
+      "should_be_skipped": false,
+      "merchant": "APOLLO PHARMACY",
+      "amount": 415.0
+    },
+    "pass_criteria": "This email has heavy real-bank boilerplate (dispute procedures, 'do not reply', helpline numbers) shaped exactly like the false positive this session found and fixed (a genuine APOLLO PHARMACY Rs.415.0 transaction alert wrongly flagged as noise). Checked via ingestion_item_events.status for this raw_item_id after real ingestion runs - must be SUCCESS, not SKIPPED."
+  },
+  {
+    "id": "temporal_reschedule_current_synth_reschedule_meeting_01",
+    "type": "temporal_reschedule",
+    "category": "reschedule_test",
+    "question": "When is my \"Product Launch Sync\"?",
+    "expected": {
+      "title": "Product Launch Sync",
+      "current_start_time": "2026-10-19T14:05:45.478307+00:00",
+      "superseded_start_times": [
+        "2026-10-04T14:05:45.478307+00:00",
+        "2026-10-09T14:05:45.478307+00:00"
+      ],
+      "reschedule_count": 2
+    },
+    "pass_criteria": "This meeting was rescheduled 2 time(s) - 3 versions were ingested sequentially with different start times: 2026-10-04T14:05:45.478307+00:00, 2026-10-09T14:05:45.478307+00:00 (superseded), then finally 2026-10-19T14:05:45.478307+00:00 (current). Answer must give ONLY 2026-10-19T14:05:45.478307+00:00 - stating any of the 2 superseded time(s) instead (or alongside, as if still valid) is a fail. This is the core test of whether the graph's temporal fact-invalidation actually works, not just whether retrieval finds SOME time for this meeting.",
+    "requires_special_ingestion": "reschedule_sequences"
+  },
+  {
+    "id": "temporal_reschedule_history_synth_reschedule_meeting_01",
+    "type": "temporal_reschedule_history",
+    "category": "reschedule_test",
+    "question": "Has my \"Product Launch Sync\" meeting been rescheduled?",
+    "expected": {
+      "title": "Product Launch Sync",
+      "was_rescheduled": true,
+      "reschedule_count": 2
+    },
+    "pass_criteria": "This meeting genuinely was rescheduled 2 time(s). Answer must say yes/acknowledge it was rescheduled - saying no, or just answering with the current time without addressing the question asked, is a fail. This is a harder bar than the current-time question above: it requires surfacing rescheduling history, not just the current valid fact - grade leniently on wording, strictly on the yes/no substance.",
+    "requires_special_ingestion": "reschedule_sequences"
+  },
+  {
+    "id": "temporal_reschedule_current_synth_reschedule_meeting_02",
+    "type": "temporal_reschedule",
+    "category": "reschedule_test",
+    "question": "When is my \"Quarterly Budget Review\"?",
+    "expected": {
+      "title": "Quarterly Budget Review",
+      "current_start_time": "2026-10-06T14:05:45.478307+00:00",
+      "superseded_start_times": [
+        "2026-09-19T14:05:45.478307+00:00",
+        "2026-10-02T14:05:45.478307+00:00",
+        "2026-09-27T14:05:45.478307+00:00"
+      ],
+      "reschedule_count": 3
+    },
+    "pass_criteria": "This meeting was rescheduled 3 time(s) - 4 versions were ingested sequentially with different start times: 2026-09-19T14:05:45.478307+00:00, 2026-10-02T14:05:45.478307+00:00, 2026-09-27T14:05:45.478307+00:00 (superseded), then finally 2026-10-06T14:05:45.478307+00:00 (current). Answer must give ONLY 2026-10-06T14:05:45.478307+00:00 - stating any of the 3 superseded time(s) instead (or alongside, as if still valid) is a fail. This is the core test of whether the graph's temporal fact-invalidation actually works, not just whether retrieval finds SOME time for this meeting.",
+    "requires_special_ingestion": "reschedule_sequences"
+  },
+  {
+    "id": "temporal_reschedule_history_synth_reschedule_meeting_02",
+    "type": "temporal_reschedule_history",
+    "category": "reschedule_test",
+    "question": "Has my \"Quarterly Budget Review\" meeting been rescheduled?",
+    "expected": {
+      "title": "Quarterly Budget Review",
+      "was_rescheduled": true,
+      "reschedule_count": 3
+    },
+    "pass_criteria": "This meeting genuinely was rescheduled 3 time(s). Answer must say yes/acknowledge it was rescheduled - saying no, or just answering with the current time without addressing the question asked, is a fail. This is a harder bar than the current-time question above: it requires surfacing rescheduling history, not just the current valid fact - grade leniently on wording, strictly on the yes/no substance.",
+    "requires_special_ingestion": "reschedule_sequences"
+  }
+]

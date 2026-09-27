@@ -8,7 +8,7 @@ directly to each other. A step marks the pipeline finished by setting
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from graphiti_core.search.search_config import SearchResults
 
@@ -27,4 +27,11 @@ class QueryContext:
     entities: List[str] = field(default_factory=list)
     messages: List[str] = field(default_factory=list)
     communities: List[str] = field(default_factory=list)
+    # Set by ClassifyStructuredIntent when the question is a count/sum/
+    # comparison/existence/enumeration that must be computed in code, never
+    # guessed by an LLM reading a fact list - see structured/ package.
+    structured_plan: Optional[Dict[str, Any]] = None
+    # Set by RunStructuredQuery: the already-exact, code-computed result -
+    # when present, SynthesizeAnswer only phrases it, never recomputes it.
+    structured_result: Optional[Dict[str, Any]] = None
     answer: Optional[str] = None

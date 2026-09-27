@@ -24,7 +24,20 @@ class CalendarProcessor:
         attendees = raw_event.get('attendees', [])
         organizer = raw_event.get('organizer_email', '')
 
-        attendee_emails = ", ".join(a.get('email', '') for a in attendees if a.get('email'))
+        # "Name <email>" per attendee, not email alone - an email-only
+        # list forces Graphiti's extraction to guess which later-mentioned
+        # name (e.g. in the description) an email belongs to, and it was
+        # found (2026-09, entity-resolution audit) to guess wrong: it
+        # defaulted to attaching the ORGANIZER's email to an unrelated
+        # attendee's Person node instead, fragmenting the user's own
+        # identity across a dozen+ bogus nodes. Same fix shape as gmail.py's
+        # "From: {sender}" header - state the binding explicitly in the
+        # text instead of leaving it to be inferred across separate facts.
+        attendee_labels = [
+            f"{a['name']} <{a['email']}>" if a.get('name') else a['email']
+            for a in attendees if a.get('email')
+        ]
+        attendee_emails = ", ".join(attendee_labels)
         content_lines = [
             f"Meeting: {title}",
             f"Organizer: {organizer}" if organizer else None,

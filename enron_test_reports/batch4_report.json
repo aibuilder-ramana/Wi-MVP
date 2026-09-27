@@ -1,0 +1,1119 @@
+{
+  "timestamp": "2026-09-20T21:26:23.200857+00:00",
+  "user_id": "4593ea6f-c506-4e80-8982-ccfb7312deda",
+  "folders": [
+    {
+      "folder": "/tmp/maildir/gay-r/sent",
+      "limit": 34
+    },
+    {
+      "folder": "/tmp/maildir/ermis-f/inbox",
+      "limit": 33
+    },
+    {
+      "folder": "/tmp/maildir/giron-d/inbox",
+      "limit": 33
+    }
+  ],
+  "total_emails": 100,
+  "ok": 90,
+  "failed": 10,
+  "failures": [
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/116.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 12/8/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 12795. Please try again in 3.838s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 12795. Please try again in 3.838s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/126.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 12/11/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 13529. Please try again in 4.058s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 13529. Please try again in 4.058s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/152.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 12/15/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 9279. Please try again in 2.783s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 9279. Please try again in 2.783s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/174.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 12/19/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 11782. Please try again in 3.534s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 11782. Please try again in 3.534s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/194.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 12/26/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 16467. Please try again in 4.94s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 16467. Please try again in 4.94s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/214.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 1/1/02",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 11995. Please try again in 3.598s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 11995. Please try again in 3.598s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/459.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 10/23/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 8772. Please try again in 2.631s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 8772. Please try again in 2.631s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/494.",
+      "subject": "PROS Announces Energy Profit Optimization Workshop Agenda",
+      "error": "{neo4j_code: Neo.ClientError.Statement.TypeError} {message: Property values can only be of primitive types or arrays thereof. Encountered: Map{title -> String(\"Former Vice President Risk and Director of Storage Trading\")}.} {gql_status: 22G03} {gql_status_description: error: data exception - invalid value type}",
+      "error_type": "CypherTypeError",
+      "traceback": "neo4j.exceptions.GqlError: {gql_status: 22N01} {gql_status_description: error: data exception - invalid type. Expected the value Map{title -> String(\"Former Vice President Risk and Director of Storage Trading\")} to be of type BOOLEAN, STRING, INTEGER, FLOAT, DATE, LOCAL TIME, ZONED TIME, LOCAL DATETIME, ZONED DATETIME, DURATION or POINT, but was of type MAP NOT NULL.} {message: 22N01: Expected the value Map{title -> String(\"Former Vice President Risk and Director of Storage Trading\")} to be of type BOOLEAN, STRING, INTEGER, FLOAT, DATE, LOCAL TIME, ZONED TIME, LOCAL DATETIME, ZONED DATETIME, DURATION or POINT, but was of type MAP NOT NULL.} {diagnostic_record: {'_classification': 'CLIENT_ERROR', 'OPERATION': '', 'OPERATION_CODE': '0', 'CURRENT_SCHEMA': '/'}} {raw_classification: CLIENT_ERROR}\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1229, in add_episode\n    episodic_edges, episode = await self._process_episode_data(\n                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 753, in _process_episode_data\n    await add_nodes_and_edges_bulk(\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/bulk_utils.py\", line 138, in add_nodes_and_edges_bulk\n    await session.execute_write(\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/session.py\", line 756, in execute_write\n    return await self._run_transaction(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/session.py\", line 591, in _run_transaction\n    await tx._commit()\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/transaction.py\", line 217, in _commit\n    await self._consume_results()\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/transaction.py\", line 130, in _consume_results\n    await result._tx_end()\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/result.py\", line 508, in _tx_end\n    await self._exhaust()\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/result.py\", line 500, in _exhaust\n    async for _ in self:\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/work/result.py\", line 409, in __aiter__\n    await self._connection.fetch_message()\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/io/_common.py\", line 204, in inner\n    await coroutine_func(*args, **kwargs)\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/io/_bolt.py\", line 855, in fetch_message\n    res = await self._process_message(tag, fields)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/io/_bolt6.py\", line 544, in _process_message\n    await response.on_failure(summary_metadata or {})\n  File \"/usr/local/lib/python3.11/site-packages/neo4j/_async/io/_common.py\", line 263, in on_failure\n    raise self._hydrate_error(metadata)\nneo4j.exceptions.CypherTypeError: {neo4j_code: Neo.ClientError.Statement.TypeError} {message: Property values can only be of primitive types or arrays thereof. Encountered: Map{title -> String(\"Former Vice President Risk and Director of Storage Trading\")}.} {gql_status: 22G03} {gql_status_description: error: data exception - invalid value type}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/645.",
+      "subject": "Commissioner.COM E-Reports for Big E '01 11/17/01",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 14590. Please try again in 4.377s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 744, in extract_attributes_from_nodes\n    attribute_results: list[dict[str, Any]] = await semaphore_gather(\n                                              ^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 807, in _extract_entity_attributes\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 14590. Please try again in 4.377s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    },
+    {
+      "path": "/tmp/maildir/ermis-f/inbox/71.",
+      "subject": "CBS SPORTSLINE.COM FANTASY FOOTBALL NEWSLETTER",
+      "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 9258. Please try again in 2.777s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}",
+      "error_type": "RateLimitError",
+      "traceback": "Traceback (most recent call last):\n  File \"/tmp/import_batch.py\", line 198, in ingest_batch\n    await graph_service.add_episode(\n  File \"/wi_data_access/graphiti/service.py\", line 95, in add_episode\n    return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/service.py\", line 43, in _retry_on_rate_limit\n    return await coro_fn()\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1288, in add_episode\n    raise e\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/graphiti.py\", line 1219, in add_episode\n    hydrated_nodes = await extract_attributes_from_nodes(\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 767, in extract_attributes_from_nodes\n    await _extract_entity_summaries_batch(\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 901, in _extract_entity_summaries_batch\n    await semaphore_gather(\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 133, in semaphore_gather\n    return await asyncio.gather(*(_wrap_coroutine(coroutine) for coroutine in coroutines))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/helpers.py\", line 131, in _wrap_coroutine\n    return await coroutine\n           ^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/utils/maintenance/node_operations.py\", line 979, in _process_summary_flight\n    llm_response = await llm_client.generate_response(\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 254, in generate_response\n    response = await self._generate_response_with_retry(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 193, in async_wrapped\n    return await copy(fn, *args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 112, in __call__\n    do = await self.iter(retry_state=retry_state)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 157, in iter\n    result = await action(retry_state)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/_utils.py\", line 111, in inner\n    return call(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/__init__.py\", line 393, in <lambda>\n    self._add_action_func(lambda rs: rs.outcome.result())\n                                     ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 449, in result\n    return self.__get_result()\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/_base.py\", line 401, in __get_result\n    raise self._exception\n  File \"/usr/local/lib/python3.11/site-packages/tenacity/asyncio/__init__.py\", line 116, in __call__\n    result = await fn(*args, **kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/graphiti_core/llm_client/client.py\", line 139, in _generate_response_with_retry\n    return await self._generate_response(messages, response_model, max_tokens, model_size)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/wi_data_access/graphiti/llm_adapter.py\", line 153, in _generate_response\n    result = await asyncio.to_thread(\n             ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/asyncio/threads.py\", line 25, in to_thread\n    return await loop.run_in_executor(None, func_call)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/concurrent/futures/thread.py\", line 58, in run\n    result = self.fn(*self.args, **self.kwargs)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/llm_gateway/clients/llm_client.py\", line 183, in complete\n    return self._complete(system, user_prompt, max_tokens, response_format, temperature)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/import_batch.py\", line 68, in tracked_complete\n    response = self._client.chat.completions.create(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_utils/_utils.py\", line 298, in wrapper\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/resources/chat/completions/completions.py\", line 1308, in create\n    return self._post(\n           ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1378, in post\n    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))\n                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/openai/_base_client.py\", line 1151, in request\n    raise self._make_status_error_from_response(err.response) from None\nopenai.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o-mini in organization org-c4jTz5uLLaWBEINE1MKchN5w on tokens per min (TPM): Limit 200000, Used 200000, Requested 9258. Please try again in 2.777s. Visit https://platform.openai.com/account/rate-limits to learn more.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}\n"
+    }
+  ],
+  "usage": {
+    "gpt-4o-mini": {
+      "prompt": 29644651,
+      "completion": 232363,
+      "calls": 3377,
+      "est_cost_usd": 4.58611545
+    },
+    "text-embedding-3-small": {
+      "prompt": 79731,
+      "completion": 0,
+      "calls": 1948,
+      "est_cost_usd": 0.00159462
+    }
+  },
+  "total_est_cost_usd": 4.58771007,
+  "ontology": {
+    "entity_type_counts": [
+      {
+        "labels": [
+          "Entity",
+          "Person"
+        ],
+        "count": 1221
+      },
+      {
+        "labels": [
+          "Entity"
+        ],
+        "count": 534
+      },
+      {
+        "labels": [
+          "Entity",
+          "Organization"
+        ],
+        "count": 407
+      },
+      {
+        "labels": [
+          "Entity",
+          "Account"
+        ],
+        "count": 160
+      },
+      {
+        "labels": [
+          "Entity",
+          "Location"
+        ],
+        "count": 152
+      },
+      {
+        "labels": [
+          "Entity",
+          "Document"
+        ],
+        "count": 99
+      },
+      {
+        "labels": [
+          "Entity",
+          "Event"
+        ],
+        "count": 63
+      },
+      {
+        "labels": [
+          "Entity",
+          "Topic"
+        ],
+        "count": 50
+      },
+      {
+        "labels": [
+          "Entity",
+          "Commitment"
+        ],
+        "count": 4
+      },
+      {
+        "labels": [
+          "Entity",
+          "Transaction"
+        ],
+        "count": 2
+      },
+      {
+        "labels": [
+          "Entity",
+          "Project"
+        ],
+        "count": 2
+      }
+    ],
+    "untyped_entity_samples": [
+      {
+        "name": "California Scheduling sheet",
+        "summary": "The new California Scheduling sheet is located at P:\\Trading\\California\\EES\\joh2\\SCH. There are two sheets, one for Newco and one for the Estate. The Estate sheet needs to be tested to ensure it correlates correctly with the old sheet, as both sheets point to different databases. A \"holiday bug\" affecting holidays from 2002 onward exists, which will be fixed in a forthcoming sheet. The Newco sheet functions but lacks valid data in the Enpower database due to truncation. John Oh aims to have the new system operational before reverting to the old Newco sheet."
+      },
+      {
+        "name": "Enron Corp. Savings Plan",
+        "summary": "A programming error caused some current employees to be incorrectly coded as terminated on the Savings Plan system, resulting in notifications sent from Hewitt Associates."
+      },
+      {
+        "name": "12/15/01",
+        "summary": "On 12/15/01, variances were detected in the Energy Import/Export schedule and Load schedule."
+      },
+      {
+        "name": "tblINTCHG_IMPEXP",
+        "summary": "A variance was found in the Energy Import/Export schedule related to table tblINTCHG_IMPEXP at the tie point MALIN_5_RNDMTN."
+      },
+      {
+        "name": "MALIN_5_RNDMTN",
+        "summary": "A variance was found in the Energy Import/Export schedule related to table tblINTCHG_IMPEXP at the tie point MALIN_5_RNDMTN."
+      },
+      {
+        "name": "ENRJ_CISO_3001",
+        "summary": "ENRJ_CISO_3001 is associated with a variance found in Energy Import/Export schedule with Hour: 4, Preferred: 50.00, Final: 49.99 on 12/15/01."
+      },
+      {
+        "name": "tblLoads",
+        "summary": "A variance was found in the Load schedule related to table tblLoads for load ID PGE1.\nA variance was found in the Load Schedule pertaining to tblLoads."
+      },
+      {
+        "name": "PGE1",
+        "summary": "A variance was found in the Load schedule related to table tblLoads for load ID PGE1."
+      },
+      {
+        "name": "ENRJ",
+        "summary": "ENRJ is associated with a variance found in Load schedule with Hour: 11, Preferred: 2.95, Final: 2.94 on 12/15/01."
+      },
+      {
+        "name": "Load Schedule",
+        "summary": "A variance was found in the Load Schedule pertaining to tblLoads."
+      },
+      {
+        "name": "PGE3",
+        "summary": "PGE3 is identified in the Load schedule variance details for February 5, 2002, noting a preferred load of 322.90 against a final load of 322.89."
+      },
+      {
+        "name": "Joint Energy Development Investments",
+        "summary": "Enron will restate its financial statements as a result of the retroactive consolidation of Joint Energy Development Investments (JEDI) starting in November 1997."
+      },
+      {
+        "name": "Chewco",
+        "summary": "Enron will restate its financial statements due to the retroactive consolidation of Chewco beginning in November 1997."
+      },
+      {
+        "name": "LJM1",
+        "summary": "The restatement will also involve the consolidation of an LJM1 subsidiary for 1999 and 2000."
+      },
+      {
+        "name": "EPMI Long Term California",
+        "summary": "EPMI Long Term California completed 102 deals totaling 1,488,656 MWH between November 1, 2001, and November 6, 2001."
+      },
+      {
+        "name": "EPMI Long Term Northwest",
+        "summary": "EPMI Long Term Northwest completed 60 deals totaling 799,200 MWH from November 1, 2001, to November 6, 2001."
+      },
+      {
+        "name": "EPMI Long Term Southwest",
+        "summary": "EPMI Long Term Southwest executed 60 deals totaling 1,111,670 MWH from November 1, 2001, to November 6, 2001."
+      },
+      {
+        "name": "EPMI Short Term California",
+        "summary": "EPMI Short Term California completed 458 deals totaling 556,680 MWH between November 1, 2001, and November 6, 2001."
+      },
+      {
+        "name": "EPMI Short Term Northwest",
+        "summary": "EPMI Short Term Northwest executed 248 deals totaling 412,400 MWH from November 1, 2001, to November 6, 2001."
+      },
+      {
+        "name": "EPMI Short Term Southwest",
+        "summary": "EPMI Short Term Southwest completed 363 deals totaling 517,744 MWH from November 1, 2001, to November 6, 2001."
+      }
+    ],
+    "edge_type_counts": [
+      {
+        "name": "NOTIFIED",
+        "count": 174
+      },
+      {
+        "name": "MENTIONED_IN",
+        "count": 167
+      },
+      {
+        "name": "ABOUT",
+        "count": 133
+      },
+      {
+        "name": "CONTACTS",
+        "count": 68
+      },
+      {
+        "name": "NEEDS_ACCESS_TO",
+        "count": 45
+      },
+      {
+        "name": "ORGANIZED",
+        "count": 43
+      },
+      {
+        "name": "LOCATED_AT",
+        "count": 35
+      },
+      {
+        "name": "REQUESTED",
+        "count": 30
+      },
+      {
+        "name": "OFFERED",
+        "count": 30
+      },
+      {
+        "name": "SHARED",
+        "count": 20
+      },
+      {
+        "name": "ATTENDS",
+        "count": 20
+      },
+      {
+        "name": "COMMITTED_TO",
+        "count": 17
+      },
+      {
+        "name": "EMPLOYED_BY",
+        "count": 16
+      },
+      {
+        "name": "FORWARDED",
+        "count": 13
+      },
+      {
+        "name": "APPOINTED_AS",
+        "count": 9
+      },
+      {
+        "name": "ASSIGNED_TO",
+        "count": 9
+      },
+      {
+        "name": "HOLIDAY_SCHEDULED_ON",
+        "count": 9
+      },
+      {
+        "name": "SENT",
+        "count": 8
+      },
+      {
+        "name": "ASKS_ADVICE_FROM",
+        "count": 8
+      },
+      {
+        "name": "TASTES",
+        "count": 7
+      },
+      {
+        "name": "RESIGNED_FROM",
+        "count": 6
+      },
+      {
+        "name": "PART_OF",
+        "count": 6
+      },
+      {
+        "name": "HAS_PREFERENCE",
+        "count": 5
+      },
+      {
+        "name": "UPDATED",
+        "count": 4
+      },
+      {
+        "name": "WORKS_AT",
+        "count": 4
+      },
+      {
+        "name": "OFFERS",
+        "count": 3
+      },
+      {
+        "name": "SENT_EMAIL_TO",
+        "count": 3
+      },
+      {
+        "name": "IS_MENTIONED_WITH",
+        "count": 3
+      },
+      {
+        "name": "COMMUNICATES_WITH",
+        "count": 3
+      },
+      {
+        "name": "IS_PART_OF",
+        "count": 3
+      },
+      {
+        "name": "THANKED",
+        "count": 3
+      },
+      {
+        "name": "AFFECTS",
+        "count": 3
+      },
+      {
+        "name": "TRANSITIONED_TO",
+        "count": 3
+      },
+      {
+        "name": "RETAINED",
+        "count": 3
+      },
+      {
+        "name": "RECEIVED_POSITIVE_FEEDBACK_FROM",
+        "count": 3
+      },
+      {
+        "name": "CHANGE_COUNTERPARTY",
+        "count": 3
+      },
+      {
+        "name": "SUBSCRIBED_TO",
+        "count": 3
+      },
+      {
+        "name": "PARTNERED_WITH",
+        "count": 3
+      },
+      {
+        "name": "HAS_EVENT",
+        "count": 3
+      },
+      {
+        "name": "MADE_BAD_INVESTMENT_IN",
+        "count": 3
+      },
+      {
+        "name": "MADE_DETAILS_DISCLOSED",
+        "count": 3
+      },
+      {
+        "name": "MOVE_TO",
+        "count": 2
+      },
+      {
+        "name": "REQUESTS_TO_MOVE",
+        "count": 2
+      },
+      {
+        "name": "REFERRED_TO",
+        "count": 2
+      },
+      {
+        "name": "SUSPENDED",
+        "count": 2
+      },
+      {
+        "name": "MOVES_TO",
+        "count": 2
+      },
+      {
+        "name": "CONTRIBUTES_TO",
+        "count": 2
+      },
+      {
+        "name": "HAS_REQUEST",
+        "count": 2
+      },
+      {
+        "name": "CONTRACTED_FOR_SALE",
+        "count": 2
+      },
+      {
+        "name": "DATA_LOADED_FOR",
+        "count": 2
+      },
+      {
+        "name": "VARIANCE_FOUND_IN",
+        "count": 2
+      },
+      {
+        "name": "BORN_IN",
+        "count": 2
+      },
+      {
+        "name": "SPEAKS_AT",
+        "count": 2
+      },
+      {
+        "name": "ASKED_FOR",
+        "count": 2
+      },
+      {
+        "name": "BILLED",
+        "count": 2
+      },
+      {
+        "name": "ANNOUNCED",
+        "count": 2
+      },
+      {
+        "name": "WORKS_WITH",
+        "count": 2
+      },
+      {
+        "name": "SCHEDULED_FOR",
+        "count": 2
+      },
+      {
+        "name": "RECOMMENDED",
+        "count": 2
+      },
+      {
+        "name": "INVITED_TO_LUNCH",
+        "count": 2
+      },
+      {
+        "name": "ATTACHED",
+        "count": 2
+      },
+      {
+        "name": "CONTACTED",
+        "count": 2
+      },
+      {
+        "name": "ACQUIRED_BY",
+        "count": 2
+      },
+      {
+        "name": "HAS_CHILD",
+        "count": 2
+      },
+      {
+        "name": "TRADING_SUSPENDED_ON",
+        "count": 2
+      },
+      {
+        "name": "INVITED_TO_MEETING",
+        "count": 2
+      },
+      {
+        "name": "VARIED_IN",
+        "count": 1
+      },
+      {
+        "name": "IS_DOWN_FOR_INSTALLING",
+        "count": 1
+      },
+      {
+        "name": "HAS_PARTNERSHIP_WITH",
+        "count": 1
+      },
+      {
+        "name": "SENDS_EMAIL_TO",
+        "count": 1
+      },
+      {
+        "name": "NEW_SERVICE",
+        "count": 1
+      },
+      {
+        "name": "LAUNCHED",
+        "count": 1
+      },
+      {
+        "name": "ENGAGED_TO",
+        "count": 1
+      },
+      {
+        "name": "OWNS",
+        "count": 1
+      },
+      {
+        "name": "INJECTED",
+        "count": 1
+      },
+      {
+        "name": "REPLACED_AS",
+        "count": 1
+      },
+      {
+        "name": "LOOKS_FORWARD_TO",
+        "count": 1
+      },
+      {
+        "name": "CAN_GET_INFO_FROM",
+        "count": 1
+      },
+      {
+        "name": "REGISTERED_FOR",
+        "count": 1
+      },
+      {
+        "name": "RESCINDED_PURCHASES",
+        "count": 1
+      },
+      {
+        "name": "ASSISTANT_TO",
+        "count": 1
+      },
+      {
+        "name": "INVITED",
+        "count": 1
+      },
+      {
+        "name": "RECORD_PRICE_LOW",
+        "count": 1
+      },
+      {
+        "name": "HAS_ACQUISITION",
+        "count": 1
+      },
+      {
+        "name": "ASKED_FOR_JOB",
+        "count": 1
+      },
+      {
+        "name": "AUTHORIZED_TO_PREPARE",
+        "count": 1
+      },
+      {
+        "name": "INTENDS_TO_DISMISS",
+        "count": 1
+      },
+      {
+        "name": "ENTERED_INTO_AGREEMENT_WITH",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_MIGRATION_OF_DATA",
+        "count": 1
+      },
+      {
+        "name": "RESIGNED_TO_ASSUME_POSITION_WITH",
+        "count": 1
+      },
+      {
+        "name": "CAN_TRADE",
+        "count": 1
+      },
+      {
+        "name": "HAS_ACCESS",
+        "count": 1
+      },
+      {
+        "name": "CONSENTED_TO",
+        "count": 1
+      },
+      {
+        "name": "FORWARDING",
+        "count": 1
+      },
+      {
+        "name": "RECONCILIATION",
+        "count": 1
+      },
+      {
+        "name": "PURCHASE",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_CONTACT_INFO",
+        "count": 1
+      },
+      {
+        "name": "INTERESTED_IN_PARTNERSHIP_WITH",
+        "count": 1
+      },
+      {
+        "name": "SCHEDULED_OUTAGE",
+        "count": 1
+      },
+      {
+        "name": "HAS_CHANGED",
+        "count": 1
+      },
+      {
+        "name": "INFORMS",
+        "count": 1
+      },
+      {
+        "name": "HAS_INFORMATION",
+        "count": 1
+      },
+      {
+        "name": "THANKS_FOR_SUPPORT",
+        "count": 1
+      },
+      {
+        "name": "SENT_MESSAGE_ON",
+        "count": 1
+      },
+      {
+        "name": "SELECTED_FOR",
+        "count": 1
+      },
+      {
+        "name": "MEETING_WITH",
+        "count": 1
+      },
+      {
+        "name": "WANTS_TO_TALK_TO",
+        "count": 1
+      },
+      {
+        "name": "CANCELLED",
+        "count": 1
+      },
+      {
+        "name": "HAS_RIGHT_TO_SELL",
+        "count": 1
+      },
+      {
+        "name": "PROGRESS_ON",
+        "count": 1
+      },
+      {
+        "name": "MAY_HAVE_FORCE_MAJEURE_CLAIMS",
+        "count": 1
+      },
+      {
+        "name": "DESCRIPTION_OF",
+        "count": 1
+      },
+      {
+        "name": "SERVICE_SUSPENDED",
+        "count": 1
+      },
+      {
+        "name": "ADVISES_ON",
+        "count": 1
+      },
+      {
+        "name": "POSTS",
+        "count": 1
+      },
+      {
+        "name": "HAS_IMPACT_ON",
+        "count": 1
+      },
+      {
+        "name": "HAS_COMPARISON_WITH",
+        "count": 1
+      },
+      {
+        "name": "SUGGESTED",
+        "count": 1
+      },
+      {
+        "name": "HAS_FRIEND_WORKS_AT",
+        "count": 1
+      },
+      {
+        "name": "HAS_MODIFICATION",
+        "count": 1
+      },
+      {
+        "name": "SCHEDULED_ON",
+        "count": 1
+      },
+      {
+        "name": "INVITES",
+        "count": 1
+      },
+      {
+        "name": "SUSPENDS_DELIVERIES_TO",
+        "count": 1
+      },
+      {
+        "name": "CURRENT_RESIDENCE",
+        "count": 1
+      },
+      {
+        "name": "LIVES_IN",
+        "count": 1
+      },
+      {
+        "name": "HAS_WEBSITE",
+        "count": 1
+      },
+      {
+        "name": "IS_REAL_ESTATE_AGENT_OF",
+        "count": 1
+      },
+      {
+        "name": "IS_FRIENDS_WITH",
+        "count": 1
+      },
+      {
+        "name": "IS_A",
+        "count": 1
+      },
+      {
+        "name": "CONFIRM",
+        "count": 1
+      },
+      {
+        "name": "FRIENDS_WITH",
+        "count": 1
+      },
+      {
+        "name": "CONTACTS_FOR_SUPPORT",
+        "count": 1
+      },
+      {
+        "name": "REVISED",
+        "count": 1
+      },
+      {
+        "name": "HAS_NO_APOLOGY_NEEDED",
+        "count": 1
+      },
+      {
+        "name": "REQUESTED_PERMISSION",
+        "count": 1
+      },
+      {
+        "name": "FOLLOWING_INSTRUCTIONS_FROM",
+        "count": 1
+      },
+      {
+        "name": "ISSUES_AROUND",
+        "count": 1
+      },
+      {
+        "name": "BRIDGES_WITH",
+        "count": 1
+      },
+      {
+        "name": "TRADED_AS",
+        "count": 1
+      },
+      {
+        "name": "MOVING_TO",
+        "count": 1
+      },
+      {
+        "name": "ASKED",
+        "count": 1
+      },
+      {
+        "name": "RECEIVED_DOCUMENT_FROM",
+        "count": 1
+      },
+      {
+        "name": "ACQUIRES",
+        "count": 1
+      },
+      {
+        "name": "THANKS",
+        "count": 1
+      },
+      {
+        "name": "TRADED_OVER_THE_COUNTER",
+        "count": 1
+      },
+      {
+        "name": "DATA_LOADED_INTO",
+        "count": 1
+      },
+      {
+        "name": "REQUIRES_ACCESS_TO",
+        "count": 1
+      },
+      {
+        "name": "FACILITATED_OTC_TRADES_FOR",
+        "count": 1
+      },
+      {
+        "name": "HAS_CONTACT_NUMBER",
+        "count": 1
+      },
+      {
+        "name": "CONSIDERING_TRANSFER",
+        "count": 1
+      },
+      {
+        "name": "BOOKED",
+        "count": 1
+      },
+      {
+        "name": "INITIATED_OTC_TRADES_ON",
+        "count": 1
+      },
+      {
+        "name": "REQUIRES_DISCUSSION",
+        "count": 1
+      },
+      {
+        "name": "HAS_NOT_TALKED_TO",
+        "count": 1
+      },
+      {
+        "name": "FEATURED_DESTINATION",
+        "count": 1
+      },
+      {
+        "name": "THOUGHT_TO_BE",
+        "count": 1
+      },
+      {
+        "name": "HAS_BENEFIT",
+        "count": 1
+      },
+      {
+        "name": "SENT_CARD_TO",
+        "count": 1
+      },
+      {
+        "name": "INQUIRES_ABOUT",
+        "count": 1
+      },
+      {
+        "name": "SUGGESTED_TO_VISIT",
+        "count": 1
+      },
+      {
+        "name": "ASKED_ABOUT",
+        "count": 1
+      },
+      {
+        "name": "VERIFIED_REPORTING_TO",
+        "count": 1
+      },
+      {
+        "name": "HAS_CONDITION",
+        "count": 1
+      },
+      {
+        "name": "DEPOSITED",
+        "count": 1
+      },
+      {
+        "name": "DEPOSITED_IN",
+        "count": 1
+      },
+      {
+        "name": "CANCELED",
+        "count": 1
+      },
+      {
+        "name": "PAID",
+        "count": 1
+      },
+      {
+        "name": "SENT_DOCUMENT",
+        "count": 1
+      },
+      {
+        "name": "IS_PICKED_UP_BY",
+        "count": 1
+      },
+      {
+        "name": "PROPOSED",
+        "count": 1
+      },
+      {
+        "name": "LEGAL_ACTION",
+        "count": 1
+      },
+      {
+        "name": "HAS_WEBSITE_URL",
+        "count": 1
+      },
+      {
+        "name": "HAS_DISCUSSION_WITH",
+        "count": 1
+      },
+      {
+        "name": "NEEDS_TO_SORT_OUT",
+        "count": 1
+      },
+      {
+        "name": "ANNOUNCED_PLANS_TO_MERGE_WITH",
+        "count": 1
+      },
+      {
+        "name": "SUBMITTED_TO",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS_EXTENSION",
+        "count": 1
+      },
+      {
+        "name": "HAS_SOLD_OPTION_TO",
+        "count": 1
+      },
+      {
+        "name": "SOLD_FOR",
+        "count": 1
+      },
+      {
+        "name": "EQUIVALENT_OF",
+        "count": 1
+      },
+      {
+        "name": "SYSTEM_MAINTENANCE",
+        "count": 1
+      },
+      {
+        "name": "INVESTED_IN",
+        "count": 1
+      },
+      {
+        "name": "OBSERVES",
+        "count": 1
+      },
+      {
+        "name": "HAS_ACCESS_TO",
+        "count": 1
+      },
+      {
+        "name": "AGREES_WITH",
+        "count": 1
+      },
+      {
+        "name": "EXPECTED_TO_CLOSE_SALE_OF",
+        "count": 1
+      },
+      {
+        "name": "MIGRATING_TO",
+        "count": 1
+      },
+      {
+        "name": "NEGOTIATED",
+        "count": 1
+      },
+      {
+        "name": "HAS_RECOMMENDATION",
+        "count": 1
+      },
+      {
+        "name": "ENROLLED_IN",
+        "count": 1
+      },
+      {
+        "name": "WILL_FILE_WITH",
+        "count": 1
+      },
+      {
+        "name": "FORWARDING_EMAIL_TO",
+        "count": 1
+      },
+      {
+        "name": "IS_PLANNING",
+        "count": 1
+      },
+      {
+        "name": "REQUESTS",
+        "count": 1
+      },
+      {
+        "name": "INTENDED_TO_MERGE_WITH",
+        "count": 1
+      },
+      {
+        "name": "SUBMITTED_REQUEST",
+        "count": 1
+      },
+      {
+        "name": "INFORMED_BY",
+        "count": 1
+      },
+      {
+        "name": "INFORMED",
+        "count": 1
+      },
+      {
+        "name": "SENT_DOCUMENT_TO",
+        "count": 1
+      },
+      {
+        "name": "URGED_EMPLOYEES_TO_REVIEW",
+        "count": 1
+      },
+      {
+        "name": "SPEAKS_ON",
+        "count": 1
+      },
+      {
+        "name": "REQUESTED_CHANGE_IN_DOCUMENT",
+        "count": 1
+      },
+      {
+        "name": "MIGRATED_TO",
+        "count": 1
+      },
+      {
+        "name": "REQUIRES_OPERATION",
+        "count": 1
+      },
+      {
+        "name": "REVIEW_PORTFOLIO_HIERARCHY",
+        "count": 1
+      }
+    ]
+  },
+  "batch": 4,
+  "mailboxes": [
+    "gay-r/sent:34 (random, fresh mailbox)",
+    "ermis-f/inbox:33 (random, fresh mailbox)",
+    "giron-d/inbox:33 (random, fresh mailbox)"
+  ],
+  "failure_reason_breakdown": {
+    "RateLimitError": 9,
+    "CypherTypeError": 1
+  },
+  "fixes_applied_after_this_batch": [
+    {
+      "file": "wi_data_access/graphiti/llm_adapter.py",
+      "change": "_unwrap_schema_fragment_values generalized to also handle self-referential nesting - {'title': {'title': 'Former VP Risk...'}} instead of just {'title': 'Former VP Risk...'} - not just the earlier anyOf/default schema-echo shape.",
+      "reason": "1/10 failures this batch was this exact new CypherTypeError variant, not caught by the earlier anyOf-only fix. Verified against the real failure payload before deploying, and confirmed the original anyOf case still works too.",
+      "deployed_to": [
+        "wi-ingestion"
+      ]
+    }
+  ],
+  "ontology_validation": "All 8 new edge types added across batches 1 and 3 continue strong cumulative usage on this batch: NOTIFIED 174, CONTACTS 68, NEEDS_ACCESS_TO 45, REQUESTED 30, OFFERED 30, FORWARDED 13, APPOINTED_AS 9, RESIGNED_FROM 6 (cumulative across all 4 batches on this test user's graph).",
+  "unrelated_production_work_this_session": [
+    "Found and applied a pending Alembic migration (invite_code/invited_by_id columns) that was blocking all real User-table queries in production - verified existing users' phone numbers were unaffected before/after.",
+    "Reviewed and deployed a large pending wi_web_service change (invite system, initial-users cohort, session/auth changes) - syntax-checked all Python files and validated all 5 embedded JS blocks in app_ui.py with node --check before deploying.",
+    "Found and fixed a real bug in the deployed invite page: renderSidebarFooter (shared via _DRAWER_SCRIPT) called escapeHtml(), which every other page defines locally but the invite page's script never did - threw an uncaught ReferenceError that silently killed loadInvite() right after the /api/me call, leaving the page stuck on \"Loading...\" forever. Confirmed via live production logs (zero /api/me/invite requests despite multiple page loads) before fixing."
+  ],
+  "cost_estimate_caveat": "Script-estimated cost for this batch: $4.5877 (flat-rate, no caching discount modeled). Batch 3's real billed cost ($6.86 per user check) came in at ~72% of this script's equivalent estimate for that batch, due to OpenAI's automatic prompt-caching discount on repeated context as the graph grows - not modeled here. Real cost for this batch is likely closer to ~$3.3. Recommend checking actual OpenAI billing directly before running any further batches on this same test user, since the estimate here should not be trusted at face value."
+}

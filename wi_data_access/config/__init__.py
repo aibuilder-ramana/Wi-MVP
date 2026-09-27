@@ -91,9 +91,15 @@ class GraphitiConfig(BaseSettings):
     # inbox: genuinely relevant emails (personal account alerts, statements)
     # scored 0.44-0.65 against a merchant/topic question, while unrelated
     # content sharing surface vocabulary (a newsletter mentioning the same
-    # bank as one of many stock tickers) scored 0.23-0.34 - a clear gap,
-    # with this threshold set in the middle of it.
-    keyword_search_min_cosine_similarity: float = Field(default=0.40, ge=-1, le=1)
+    # bank as one of many stock tickers) scored 0.23-0.34 - a clear gap.
+    # Set to -1 (accepts everything - cosine similarity can't go lower) as
+    # of 2026-09: noise exclusion moved to ingestion time instead (see
+    # wi_ingestion/connectors/gmail.py's _classify_with_llm) rather than
+    # filtering at query time, per "extract more, not less" - a real
+    # newsletter/promo email should never reach the graph as an
+    # episode in the first place, so retrieval no longer needs its own
+    # separate floor to catch what ingestion already should have caught.
+    keyword_search_min_cosine_similarity: float = Field(default=-1.0, ge=-1, le=1)
 
     # Full raw episode text (name + entire body) scores lower on cosine
     # similarity than a short, clean fact/entity summary for the same
@@ -112,7 +118,14 @@ class GraphitiConfig(BaseSettings):
     # verified case: 19 of 22 raw HDFC matches were stock-newsletter noise
     # correctly rejected by the threshold - a top-N with no floor would
     # still have forced 2 of those in).
-    keyword_search_episode_top_k: int = Field(default=5, ge=1)
+    # Set very high (effectively no cap) as of 2026-09, same reasoning as
+    # keyword_search_min_cosine_similarity above: noise exclusion now
+    # happens at ingestion time, so a real, multi-email topic (several
+    # transaction alerts, a statement, related notifications) is no
+    # longer forced through a small count limit at query time. Kept as a
+    # config field (not removed outright) so a real runaway case can
+    # still be capped later without a code change.
+    keyword_search_episode_top_k: int = Field(default=100000, ge=1)
 
     # max_tokens allotted per passage within one reranker call - the
     # response for a batch is one number per passage, so this scales with

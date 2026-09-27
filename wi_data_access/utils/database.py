@@ -28,6 +28,13 @@ class DatabaseManager:
                 pool_recycle=self.settings.database.pool_recycle,
                 echo=self.settings.database.echo,
                 poolclass=NullPool if self.settings.app.env == "test" else None,
+                # Without this, a DBAPIError's default str() includes the
+                # full failed statement AND its bound parameters - for a
+                # failed insert that's the user's real financial/personal
+                # data (amount, merchant, bank...) flowing straight into
+                # whatever logger.exception() call catches it (found via
+                # security audit, 2026-09).
+                hide_parameters=True,
             )
         return self._engine
 

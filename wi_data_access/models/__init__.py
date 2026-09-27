@@ -29,6 +29,17 @@ from .drive import DriveSyncState, DriveFile
 from .ingestion import IngestionDocument
 from .operational import SyncJob, OAuthEvent, QueryEvent, IngestionItemEvent, EndpointCheckEvent
 from .waitlist import WaitlistEntry
+from .finance import FinancialTransaction
+from .topic_link import TopicLink
+from .expertise import (
+    ExpertiseTopic,
+    ExpertisePerson,
+    ExpertiseSourceObject,
+    ExpertiseClaim,
+    ExpertiseClaimEvidence,
+    ExpertisePersonTopicScore,
+)
+from .demo_cache import DemoAnswerCache, DemoRecommendationCache
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
@@ -40,4 +51,7 @@ __all__ = [
     "CalendarEvent", "CalendarSyncState", "DriveFile", "DriveSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
     "EndpointCheckEvent", "WaitlistEntry",
+    "FinancialTransaction", "TopicLink",
+    "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
+    "ExpertiseClaimEvidence", "ExpertisePersonTopicScore", "DemoRecommendationCache", "DemoAnswerCache",
 ]

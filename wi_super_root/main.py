@@ -15,6 +15,7 @@ real GraphService, so only the Twilio plumbing carried over.
 import asyncio
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -29,6 +30,8 @@ from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 
 from .config import get_settings
+from .expertise import get_recommendation_addendum
+from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
 from .query import answer_query, get_user_by_phone, not_linked_message
 from .whatsapp_sender import send_whatsapp_message
 
@@ -37,6 +40,7 @@ logger = logging.getLogger("wi_super_root")
 
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
+DEMO_NOT_FOUND_MESSAGE = "I don't have anything on that. Try asking about an upcoming flight, a bill, a meeting, or an appointment."
 
 
 @asynccontextmanager
@@ -118,6 +122,63 @@ async def _record_query_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
+async def _safe_recommendation_addendum(user_id, body: str) -> str:
+    """Wraps get_recommendation_addendum so a bug in the (separate, newer)
+    recommendation pipeline can never break the main answer - the two
+    pipelines run in parallel via asyncio.gather below, and this is what
+    keeps a failure on this side from propagating into that gather and
+    taking the real answer down with it.
+
+    A demo account (see config.DemoConfig) gets its people-recommendation
+    from expertise_template_user_id when that's configured - the real
+    classify/resolve/retrieve/rerank pipeline (expertise/steps), run
+    against the one account that actually has a real Expertise* dataset,
+    shared read-only across every demo-flagged account the same way
+    wi_web_service/circle/demo.py shares it for Circle Intelligence.
+    Deliberately independent of recommendation_mode/"improvised": the main
+    answer can be an LLM mock while "who to ask" still reflects the real
+    network, never a weaker fake roster just because the main answer is
+    simulated. Falls back to the older roster-mock/persisted-mode behavior
+    only when no template account is configured. A real, non-demo account
+    is completely unaffected either way.
+    """
+    try:
+        demo_config = get_settings().demo
+        if await is_demo_user(user_id):
+            if demo_config.expertise_template_user_id:
+                return await get_recommendation_addendum(
+                    uuid.UUID(demo_config.expertise_template_user_id), body,
+                )
+            if demo_config.recommendation_mode == "improvised" and demo_config.roster_user_id:
+                return await get_mock_recommendation_addendum(
+                    body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
+                )
+            if demo_config.recommendation_mode == "persisted":
+                return await get_recommendation_addendum(user_id, body)
+            return ""
+        return await get_recommendation_addendum(user_id, body)
+    except Exception:
+        logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
+        return ""
+
+
+async def _answer_or_mock(user_id, body: str) -> str:
+    """Chooses the MAIN answer's own source, mirroring the same demo/real
+    branch _safe_recommendation_addendum applies to the separate
+    recommendation addendum - see that function's docstring for the three
+    modes. "improvised" here means the answer never reads this account's
+    graph at all, only expertise/demo_mock.py's small fixed fact set - a
+    genuine miss (get_mock_answer returns None) still needs a real reply
+    sent back, unlike an addendum which can just be omitted, so this falls
+    back to an honest "I don't have that" instead of silence.
+    """
+    demo_config = get_settings().demo
+    if demo_config.recommendation_mode == "improvised" and await is_demo_user(user_id):
+        mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
+        return mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE
+    return await answer_query(user_id, body)
+
+
 async def _answer_and_reply(from_number: str, body: str) -> None:
     """Runs after the webhook has already returned to Twilio - a real
     graph+LLM answer (the LLM call goes through a relay to a paired
@@ -138,7 +199,23 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
             answer = not_linked_message()
         else:
             user_id = user.id
-            answer = await answer_query(user.id, body)
+            # Two fully separate pipelines, run together: the existing
+            # answer pipeline, and the newer people-recommendation one -
+            # see expertise/__init__.py. The recommendation side is
+            # wrapped so it can never affect the main answer, even on
+            # its own failure.
+            answer, addendum = await asyncio.gather(
+                _answer_or_mock(user.id, body),
+                _safe_recommendation_addendum(user.id, body),
+            )
+            if addendum:
+                # A bare "\n\n" join reads as two separately-generated
+                # messages stapled together (confirmed against a real
+                # WhatsApp reply, 2026-09) - a bold section header is the
+                # one thing WhatsApp's own formatting actually supports
+                # that reliably signals "this next part is a different
+                # kind of content," turning it into one cohesive answer.
+                answer = f"{answer}\n\n*People who might help:*\n{addendum}"
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"

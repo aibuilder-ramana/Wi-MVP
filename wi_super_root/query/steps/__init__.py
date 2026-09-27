@@ -7,7 +7,9 @@ from wi_data_access.pipeline import Step
 from ..context import QueryContext
 from .step01_classify_intent import ClassifyIntent
 from .step02_extract_keywords_and_dates import ExtractKeywordsAndDates
+from .step02b_classify_structured_intent import ClassifyStructuredIntent
 from .step03_retrieve_by_keyword import RetrieveByKeyword
+from .step03b_run_structured_query import RunStructuredQuery
 from .step04_retrieve_fallback_ranked_search import RetrieveFallbackRankedSearch
 from .step05_build_context_sections import BuildContextSections
 from .step06_synthesize_answer import SynthesizeAnswer
@@ -17,6 +19,8 @@ from .step08_not_found_fallback import NotFoundFallback
 PIPELINE: list[Step[QueryContext]] = [
     ClassifyIntent(),
     ExtractKeywordsAndDates(),
+    ClassifyStructuredIntent(),
+    RunStructuredQuery(),
     RetrieveByKeyword(),
     RetrieveFallbackRankedSearch(),
     BuildContextSections(),
@@ -29,10 +33,12 @@ __all__ = [
     "PIPELINE",
     "BuildContextSections",
     "ClassifyIntent",
+    "ClassifyStructuredIntent",
     "ExtractKeywordsAndDates",
     "GeneralKnowledgeFallback",
     "NotFoundFallback",
     "RetrieveByKeyword",
     "RetrieveFallbackRankedSearch",
+    "RunStructuredQuery",
     "SynthesizeAnswer",
 ]

@@ -24,16 +24,37 @@ class AppConfig(BaseSettings):
     # row currently holds this email, ACTIVE, is the one cloned. Empty means
     # the "use a demo account" option is unavailable, not silently broken.
     demo_google_email: str = Field(default="", alias="DEMO_GOOGLE_EMAIL")
+    # Circle Intelligence (wi_web_service/circle/) has real Expertise* data
+    # for exactly one account today - every OTHER demo-flagged account
+    # (see GoogleConnection.is_demo) shares that one account's data as a
+    # read-only view instead of seeing its own empty network, so "connect
+    # via demo" gives the same Circle Intelligence experience irrespective
+    # of which phone number connected. This is a SHARED view, not a private
+    # per-demo-user copy like wi_ingestion's sample-episode seeding gives -
+    # deliberately simpler for now (see circle/demo.py). Empty disables the
+    # substitution entirely, so a demo user just sees their own empty graph.
+    circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
 
 
 class TwilioConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TWILIO_", extra="ignore")
 
     # Twilio's shared WhatsApp Sandbox number, the same for every account -
-    # only used to build a wa.me deep link on the "you're all set" page.
-    # Override once this moves off the sandbox onto a real WhatsApp
-    # Business number.
+    # used to build the wa.me deep link opened from the workspace page's
+    # WhatsApp channel toggle. Override once this moves off the sandbox
+    # onto a real WhatsApp Business number.
     whatsapp_number: str = Field(default="+14155238886")
+
+    # The Sandbox's own per-account opt-in phrase (Twilio console: Messaging
+    # > Try it out > Send a WhatsApp message - "join <two-words>"). A brand
+    # new WhatsApp number MUST send exactly this as their first message or
+    # Twilio silently never forwards anything else they send to our
+    # webhook - not a Wi bug, a sandbox requirement. Pre-filling it in the
+    # wa.me deep link (see openWhatsapp() in app_ui.py) means a new user
+    # only has to tap Send, not know this phrase exists at all. Empty once
+    # this moves off the sandbox onto a real WhatsApp Business number,
+    # which has no such opt-in step.
+    sandbox_join_code: str = Field(default="", alias="TWILIO_WHATSAPP_SANDBOX_JOIN_CODE")
 
     # Real outbound-send credentials, needed for OTP delivery (auth/otp.py)
     # - distinct from wi_super_root's TWILIO_AUTH_TOKEN, which only verifies

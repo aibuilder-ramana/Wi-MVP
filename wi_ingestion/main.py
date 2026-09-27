@@ -300,19 +300,26 @@ async def _resolve_user(session: AsyncSession, body: "SeedSampleDataRequest") ->
     return user
 
 
-_SAMPLE_DATA_SOURCE_DESCRIPTION = "synthetic sample data"
-
-
-# A handful of varied, realistic-looking episodes (not real Gmail/Calendar
-# rows - straight into the graph via add_episode, same call step05 of the
-# real pipeline makes) so a fresh test account has something to actually
-# ask the WhatsApp assistant about without waiting on a real Google sync.
-# Covers different domains (work, finance, health, travel) since a demo
-# query could reasonably be about any of them.
+# Each item's own real connector-type convention (see step05_push_to_graph.py:
+# source_description=f"{connector_type} via Wi ingestion", and
+# processors/calendar.py: title=f"Calendar Event: {title}") - a demo
+# account's whole point is to "look and behave exactly like a real,
+# isolated account" (see seed_sample_data's docstring), but until 2026-09
+# every sample item shared one made-up "synthetic sample data" tag and the
+# calendar item used its own "Calendar: " prefix instead of the real
+# "Calendar Event: " one. Both were invisible in a quick look (the free-
+# text pipeline can still find anything by rough semantic match), but they
+# silently broke every structured (code-computed count/date/attendee)
+# domain built later, which all key off these exact real conventions -
+# confirmed 2026-09: "what are my upcoming meetings" and a near-identical
+# rephrasing gave different, partly-wrong answers because neither
+# recognized this demo data as calendar content at all, and both silently
+# fell back to the less precise free-text path instead.
 def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
     return [
         {
             "name": "Flight confirmation - SFO to JFK",
+            "connector_type": "gmail",
             "body": (
                 "Subject: Your flight confirmation - Delta DL1421\n"
                 "From: noreply@delta.com\n\n"
@@ -325,6 +332,7 @@ def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
         },
         {
             "name": "Invoice from Acme Corp",
+            "connector_type": "gmail",
             "body": (
                 "Subject: Invoice #4471 from Acme Corp - $2,400 due\n"
                 "From: billing@acmecorp.com\n\n"
@@ -336,6 +344,7 @@ def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
         },
         {
             "name": "Team meeting notes - Q3 planning",
+            "connector_type": "gmail",
             "body": (
                 "Subject: Notes - Q3 planning sync\n"
                 "From: priya.sharma@company.com\n\n"
@@ -348,6 +357,7 @@ def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
         },
         {
             "name": "Dentist appointment reminder",
+            "connector_type": "gmail",
             "body": (
                 "Subject: Appointment reminder - Dr. Chen's office\n"
                 "From: reminders@brightsmiledental.com\n\n"
@@ -359,6 +369,7 @@ def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
         },
         {
             "name": "Rent payment reminder",
+            "connector_type": "gmail",
             "body": (
                 "Subject: Rent due October 1st\n"
                 "From: management@parkviewapartments.com\n\n"
@@ -369,16 +380,23 @@ def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
             "reference_time": now - timedelta(days=3),
         },
         {
-            "name": "Calendar: 1:1 with manager",
+            "name": "Calendar Event: 1:1 with manager",
+            "connector_type": "calendar",
             "body": (
-                "Calendar event: 1:1 with Sarah Kim\n"
-                "October 6, 2026, 10:00 AM - 10:30 AM\n"
+                "Meeting: 1:1 with manager\n"
+                "Organizer: you\n"
+                "Attendees: Sarah Kim <sarah.kim@company.com>\n"
+                "Start: 2026-10-06T10:00:00+00:00\n"
+                "End: 2026-10-06T10:30:00+00:00\n\n"
                 "Weekly one-on-one sync. Agenda: Q3 planning follow-up, "
                 "performance review timeline, project blockers.\n"
             ),
             "reference_time": now - timedelta(hours=12),
         },
     ]
+
+
+_SAMPLE_DATA_CONNECTOR_TYPES = ("gmail", "calendar")
 
 
 @app.post("/admin/seed-sample-data")
@@ -403,7 +421,7 @@ async def seed_sample_data(body: SeedSampleDataRequest):
             user_id=user.id,
             name=episode["name"],
             episode_body=episode["body"],
-            source_description=_SAMPLE_DATA_SOURCE_DESCRIPTION,
+            source_description=f"{episode['connector_type']} via Wi ingestion",
             reference_time=episode["reference_time"],
         )
         seeded += 1
@@ -423,8 +441,19 @@ async def undo_seed_sample_data(body: SeedSampleDataRequest):
 
     graph = get_graph_service()
     await graph.initialize()
-    result = await graph.delete_episodes_by_source_description(user.id, _SAMPLE_DATA_SOURCE_DESCRIPTION)
-    return {"status": "undone", "user_id": str(user.id), **result}
+    # One call per connector type used in _sample_episodes (see its own
+    # source_description convention) - a demo account never has any other
+    # episodes in its graph at all (no real sync is ever triggered for
+    # one), so deleting by these two real, shared conventions can never
+    # touch anything besides exactly what this endpoint's own seeding added.
+    totals: Dict[str, int] = {}
+    for connector_type in _SAMPLE_DATA_CONNECTOR_TYPES:
+        result = await graph.delete_episodes_by_source_description(
+            user.id, f"{connector_type} via Wi ingestion",
+        )
+        for key, value in result.items():
+            totals[key] = totals.get(key, 0) + value
+    return {"status": "undone", "user_id": str(user.id), **totals}
 
 
 _CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts"

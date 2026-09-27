@@ -19,6 +19,7 @@ from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui
+from .api.circle import router as circle_router
 from .api.internal import _trigger_sync
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
@@ -75,6 +76,7 @@ async def log_unhandled_exception(request: Request, exc: Exception):
 
 app.include_router(settings_router)
 app.include_router(workspace_router)
+app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
@@ -347,6 +349,13 @@ async def workspace_page(request: Request):
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_workspace_page())
+
+
+@app.get("/circle")
+async def circle_page(request: Request):
+    if await get_signed_in_user_or_none(request) is None:
+        return RedirectResponse("/login")
+    return HTMLResponse(app_ui.render_circle_page())
 
 
 @app.get("/invite")

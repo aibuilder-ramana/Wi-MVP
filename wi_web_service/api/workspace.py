@@ -6,8 +6,10 @@ import logging
 from datetime import datetime, timezone
 from typing import List
 
+import uuid
+
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -38,6 +40,7 @@ class WorkspaceResponse(BaseModel):
     reply_channel: str
     phone_number: str | None
     wi_whatsapp_number: str
+    wi_whatsapp_join_code: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
     demo_account_available: bool
@@ -72,24 +75,57 @@ async def get_workspace(user: User = CurrentUser):
         reply_channel=user.reply_channel,
         phone_number=user.phone_number,
         wi_whatsapp_number=get_settings().twilio.whatsapp_number,
+        wi_whatsapp_join_code=get_settings().twilio.sandbox_join_code or None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
         demo_account_available=bool(demo_email),
     )
 
 
+async def _seed_demo_data_background(user_id: uuid.UUID) -> None:
+    """Runs after connect_demo_google's response has already been sent
+    (see its use of BackgroundTasks below) - seeding 6 sample items
+    through Graphiti's real add_episode (LLM extraction + embedding per
+    item) was measured taking 60-90+ seconds end to end, which is far
+    past what a synchronous button click should ever block on. A request
+    that slow is also at real risk of being killed by an intermediate
+    proxy (Cloudflare/Railway edge) before wi_web_service's own 120s
+    client timeout even fires - confirmed 2026-09 as the actual cause of
+    a real "demo account setup got stuck" report: the clone itself
+    succeeds immediately, only the sample-data seed was ever slow.
+    """
+    pipeline_url = get_data_access_settings().ingestion.pipeline_url
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{pipeline_url}/admin/seed-sample-data", json={"user_id": str(user_id)},
+            )
+        response.raise_for_status()
+    except httpx.HTTPError as error:
+        logger.error(
+            "demo Google connection created but seeding this user's graph failed: %s",
+            error, exc_info=True,
+        )
+
+
 @router.post("/connectors/google/connect-demo", response_model=WorkspaceResponse)
-async def connect_demo_google(user: User = CurrentUser):
+async def connect_demo_google(background_tasks: BackgroundTasks, user: User = CurrentUser):
     """Instead of a real Google OAuth grant, clones the designated demo
     account's GoogleConnection onto this user - same google_subject_id/
     encrypted_refresh_token, new id/user_id (satisfies the model's
     (user_id, google_subject_id) unique constraint, since user_id
     differs) - and seeds this user's OWN graph with the same synthetic
-    sample data /admin/seed-sample-data always writes. Each demo user
-    gets a private copy, not a shared graph - option A from the "can
-    multiple users share one Google account" discussion - so this looks
-    and behaves exactly like a real, isolated account from here on. No
-    real sync is triggered; that's the entire point of this path.
+    sample data /admin/seed-sample-data always writes, in the background
+    (see _seed_demo_data_background) so this endpoint itself returns as
+    soon as the connection is cloned, not after that seeding finishes.
+    Each demo user gets a private copy, not a shared graph - option A
+    from the "can multiple users share one Google account" discussion -
+    so this looks and behaves exactly like a real, isolated account from
+    here on. No real sync is triggered; that's the entire point of this
+    path. The workspace this response returns already reflects the new
+    connector as connected; the seeded sample data simply isn't queryable
+    yet for the handful of seconds until the background task finishes -
+    an acceptable, much better trade than blocking the click on it.
     """
     demo_email = get_settings().app.demo_google_email
     if not demo_email:
@@ -124,11 +160,13 @@ async def connect_demo_google(user: User = CurrentUser):
                 encrypted_refresh_token=source.encrypted_refresh_token,
                 granted_scopes=source.granted_scopes,
                 status=GoogleConnectionStatus.ACTIVE,
+                is_demo=True,
             )
             session.add(clone)
         else:
             clone.status = GoogleConnectionStatus.ACTIVE
             clone.disconnected_at = None
+            clone.is_demo = True
 
         # Cosmetic only - avatar/name copied from the demo account's real
         # owner, cached from that account's own original OAuth connect,
@@ -143,19 +181,10 @@ async def connect_demo_google(user: User = CurrentUser):
 
     if not already_cloned:
         # Only on first-ever clone for this user - re-picking demo after a
-        # disconnect shouldn't duplicate episodes in their already-seeded graph.
-        pipeline_url = get_data_access_settings().ingestion.pipeline_url
-        try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                response = await client.post(
-                    f"{pipeline_url}/admin/seed-sample-data", json={"user_id": str(user.id)},
-                )
-            response.raise_for_status()
-        except httpx.HTTPError as error:
-            logger.error(
-                "demo Google connection created but seeding this user's graph failed: %s",
-                error, exc_info=True,
-            )
+        # disconnect shouldn't duplicate episodes in their already-seeded
+        # graph. Backgrounded (see _seed_demo_data_background) so this
+        # request returns immediately instead of blocking on it.
+        background_tasks.add_task(_seed_demo_data_background, user.id)
 
     return await get_workspace(db_user)
 

@@ -157,10 +157,12 @@ def _sidebar(active: str) -> str:
     settings_class = ' class="active"' if active == "settings" else ""
     workspace_class = ' class="active"' if active == "workspace" else ""
     invite_class = ' class="active"' if active == "invite" else ""
+    circle_class = ' class="active"' if active == "circle" else ""
     return f"""
 <nav class="sidebar">
   <div class="sidebar-brand"><img src="/static/wi-logo.png" alt="Wi" width="26" height="25"></div>
   <a{workspace_class} href="/workspace">Workspace</a>
+  <a{circle_class} href="/circle">Circle Intelligence</a>
   <a{invite_class} href="/invite">Invite people</a>
   <a{settings_class} href="/settings">Settings</a>
   <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
@@ -173,13 +175,16 @@ def _drawer(active: str) -> str:
     settings_class = ' class="active"' if active == "settings" else ""
     workspace_class = ' class="active"' if active == "workspace" else ""
     invite_class = ' class="active"' if active == "invite" else ""
+    circle_class = ' class="active"' if active == "circle" else ""
     settings_link = f'<a{settings_class} href="/settings">Settings</a>'
     workspace_link = f'<a{workspace_class} href="/workspace">Workspace</a>'
     invite_link = f'<a{invite_class} href="/invite">Invite people</a>'
+    circle_link = f'<a{circle_class} href="/circle">Circle Intelligence</a>'
     return f"""
 <div class="drawer-overlay" id="drawer">
   <div class="drawer">
     {workspace_link}
+    {circle_link}
     {invite_link}
     {settings_link}
     <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
@@ -552,6 +557,28 @@ function backToPhoneFromWaitlist() {
   document.getElementById('phoneStep').style.display = 'block';
 }
 
+// Best-effort: guess the visitor's country from their IP so the dial code
+// picker starts on a sane default instead of always showing India. Silently
+// keeps the hardcoded default on any failure (blocked request, no match, etc).
+async function detectCountryFromIP() {
+  try {
+    const res = await fetch('https://ipwho.is/');
+    const data = await res.json();
+    if (!data || data.success === false || !data.country_code) return;
+    const match = COUNTRIES.find(([, iso2]) => iso2 === data.country_code);
+    if (match) selectCountryQuiet(match[2], match[1]);
+  } catch (e) {
+    // ignore - keep default
+  }
+}
+
+function selectCountryQuiet(dial, iso2) {
+  selectedDial = dial;
+  document.getElementById('ccTriggerLabel').textContent = `${flagEmoji(iso2)} +${dial}`;
+}
+
+detectCountryFromIP();
+
 async function joinWaitlist() {
   const email = document.getElementById('waitlistEmailInput').value.trim();
   const btn = document.getElementById('waitlistBtn');
@@ -892,14 +919,24 @@ async function setChannel(channel) {
   if (!res.ok) return;
   const ws = await res.json();
   render(ws);
-  if (channel === 'whatsapp') openWhatsapp(ws.wi_whatsapp_number);
+  if (channel === 'whatsapp') openWhatsapp(ws.wi_whatsapp_number, ws.wi_whatsapp_join_code);
 }
 
-function openWhatsapp(wiWhatsappNumber) {
+function openWhatsapp(wiWhatsappNumber, joinCode) {
   // Wi's own WhatsApp Business number - this opens a chat *to* Wi, not to
-  // the signed-in user's own number.
+  // the signed-in user's own number. While this is still Twilio's shared
+  // WhatsApp Sandbox (see TwilioConfig.sandbox_join_code), a number that's
+  // never messaged it before MUST send "join <code>" as their literal
+  // first message or Twilio never forwards anything else they send - pre-
+  // filling it here (wa.me's ?text= param opens WhatsApp with it already
+  // typed, never auto-sent - the person still taps Send themselves) means
+  // they never need to know that requirement exists. joinCode is empty
+  // once this moves onto a real WhatsApp Business number.
   const digits = wiWhatsappNumber.replace(/\D/g, '');
-  window.open(`https://wa.me/${digits}`, '_blank', 'noopener');
+  const url = joinCode
+    ? `https://wa.me/${digits}?text=${encodeURIComponent('join ' + joinCode)}`
+    : `https://wa.me/${digits}`;
+  window.open(url, '_blank', 'noopener');
 }
 
 async function disconnectConnector(key) {
@@ -911,6 +948,711 @@ async function disconnectConnector(key) {
 loadWorkspace();
 """
     return _app_page("Workspace", body, script)
+
+
+_CIRCLE_STYLE = """
+<style>
+  /* .content's shared 34px gap (built for Settings/Workspace's widely
+     separated sections) is too loose for this page's tight header block -
+     .ci-topbar's own gap above already spaces its internal pieces. */
+  #content { gap: 14px; }
+  .ci-topbar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 0; }
+  .ci-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; }
+  .ci-title { font-family: 'Source Serif 4', Georgia, serif; font-size: 21px; color: #0f2436; display: block; }
+  .ci-sub { font-size: 13.5px; color: #6b7681; display: block; margin-top: 4px; }
+  .ci-rule { border-top: 2px solid #0f2436; }
+  .ci-search-wrap { position: relative; }
+  .ci-search { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid rgba(15,36,54,.15);
+    border-radius: 11px; padding: 6px 11px; }
+  .ci-search svg { flex: none; width: 15px; height: 15px; }
+  .ci-search input { border: none; outline: none; flex: 1; font-family: inherit; font-size: 13.5px; background: none; }
+  .ci-search:focus-within { border-color: #0f2436; box-shadow: 0 0 0 3px rgba(140,191,38,.25); }
+  .ci-scope-pill { flex: none; display: flex; align-items: center; gap: 5px; background: #0f2436; color: #fff;
+    border-radius: 999px; padding: 3px 5px 3px 9px; font-size: 12px; font-weight: 600; }
+  .ci-scope-pill button { width: 15px; height: 15px; border-radius: 50%; background: rgba(255,255,255,.2);
+    border: none; color: #fff; font-size: 9px; cursor: pointer; }
+  .ci-sug { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: #fff;
+    border: 1px solid rgba(15,36,54,.1); border-radius: 14px; box-shadow: 0 18px 40px rgba(15,36,54,.16);
+    padding: 6px 0; max-height: 360px; overflow-y: auto; z-index: 10; }
+  .ci-sug-title { padding: 8px 16px 4px; font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #9aa3a9; }
+  .ci-sug-item { width: 100%; display: flex; align-items: center; gap: 11px; background: none; border: none;
+    padding: 8px 16px; font-family: inherit; text-align: left; cursor: pointer; }
+  .ci-sug-item:hover { background: #f7f6f2; }
+  .ci-sug-icon { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #efeee9; color: #0f2436;
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .ci-sug-label { display: block; font-size: 14px; color: #0f2436; }
+  .ci-sug-sub { display: block; font-size: 12px; color: #6b7681; }
+  .ci-overview-bubble { position: absolute; transform: translate(-50%,-50%); box-sizing: border-box;
+    border-radius: 50%; border: 2px solid; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 4px; padding: 10px; text-align: center; cursor: pointer;
+    transition: transform .15s ease; font-family: inherit; }
+  .ci-overview-bubble:hover { transform: translate(-50%,-50%) scale(1.04); }
+  .ci-bubble-faces { display: flex; padding-left: 6px; }
+  .ci-bubble-faces span { width: 24px; height: 24px; margin-left: -7px; border-radius: 50%; color: #fff;
+    font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    border: 1.5px solid #fff; }
+  .ci-bubble-topics { font-size: 11.5px; color: #3d4d59; line-height: 1.3; }
+  .ci-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px; }
+  .ci-view-toggle { display: flex; background: #efeee9; border-radius: 11px; padding: 3px; gap: 2px; }
+  .ci-view-toggle button { background: transparent; border: none; border-radius: 9px; padding: 7px 13px;
+    font-family: inherit; font-size: 13.5px; font-weight: 500; color: #0f2436; cursor: pointer; }
+  .ci-view-toggle button.active { background: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(15,36,54,.12); }
+  .ci-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+  .ci-main { flex: 1 1 460px; min-width: 0; }
+  .ci-graph { position: relative; height: 480px; background: #fff; border: 1px solid rgba(15,36,54,.1);
+    border-radius: 18px; overflow: hidden; }
+  .ci-node { position: absolute; transform: translate(-50%,-50%); display: flex; flex-direction: column;
+    align-items: center; gap: 3px; background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
+  .ci-node-label { font-size: 12px; font-weight: 600; color: #0f2436; background: rgba(255,255,255,.88);
+    border-radius: 6px; padding: 0 4px; white-space: nowrap; }
+  .ci-breadcrumb { font-size: 13px; margin-bottom: 10px; }
+  .ci-breadcrumb a { color: #4a7610; font-weight: 600; cursor: pointer; }
+  .ci-breadcrumb span { color: #9aa3a9; margin: 0 4px; }
+  .ci-legend { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap;
+    justify-content: center; align-items: center; gap: 6px 18px; padding: 9px 12px;
+    border-top: 1px solid rgba(15,36,54,.07); background: rgba(247,246,242,.92);
+    font-size: 12px; color: #6b7681; border-radius: 0 0 18px 18px; z-index: 2; }
+  .ci-legend-item { display: flex; align-items: center; gap: 5px; }
+  .ci-more-btn { position: absolute; right: 14px; bottom: 46px; background: #fff; border: 1px solid rgba(15,36,54,.15);
+    border-radius: 999px; padding: 7px 13px; font-family: inherit; font-size: 13px; font-weight: 600;
+    color: #0f2436; cursor: pointer; z-index: 5; }
+  .ci-list { background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 18px; overflow: hidden; }
+  .ci-list-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid rgba(15,36,54,.08);
+    font-size: 13px; color: #6b7681; }
+  .ci-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: #fff;
+    border: none; border-bottom: 1px solid rgba(15,36,54,.07); padding: 12px 16px; font-family: inherit;
+    text-align: left; cursor: pointer; }
+  .ci-row:hover { background: #fbfaf7; }
+  .ci-avatar { flex: none; box-sizing: border-box; border-radius: 50%; color: #fff; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; position: relative; }
+  .ci-onwi-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%;
+    background: #34c759; border: 2px solid #fff; box-sizing: border-box; }
+  .ci-chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 9px;
+    font-size: 12px; font-weight: 600; color: #0f2436; }
+  .ci-bar-track { height: 5px; border-radius: 3px; background: #efeee9; overflow: hidden; }
+  .ci-bar-fill { display: block; height: 100%; }
+  .ci-panel { flex: 0 1 360px; min-width: 280px; background: #fff; border: 1px solid rgba(15,36,54,.1);
+    border-radius: 18px; overflow: hidden; }
+  .ci-panel-head { padding: 18px 18px 14px; display: flex; align-items: flex-start; gap: 12px;
+    border-bottom: 1px solid rgba(15,36,54,.08); }
+  .ci-panel-body { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 16px; }
+  .ci-exp-row { border-top: 1px solid rgba(15,36,54,.07); }
+  .ci-exp-head { width: 100%; display: flex; flex-direction: column; gap: 6px; background: none; border: none;
+    padding: 11px 0; font-family: inherit; text-align: left; cursor: pointer; }
+  .ci-exp-body { padding: 4px 0 14px; display: flex; flex-direction: column; gap: 10px; }
+  .ci-signal-grid { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 10px; }
+  .ci-ev { display: flex; gap: 10px; }
+  .ci-ev-bar { flex: none; width: 3px; border-radius: 2px; }
+  .ci-ask-panel { background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 16px; padding: 14px 16px;
+    display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+  .ci-ask-row { display: flex; align-items: center; gap: 9px; background: none; border: none; padding: 0;
+    font-family: inherit; cursor: pointer; text-align: left; }
+  .ci-rank { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #0f2436; color: #fff;
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .ci-empty { padding: 24px; text-align: center; color: #6b7681; font-size: 14px; }
+</style>
+"""
+
+
+def render_circle_page() -> str:
+    """Circle Intelligence - browses the real expertise_* network graph
+    (wi_data_access.models.expertise) via /api/circle/*. Only meaningful
+    for the one account that data has been populated for; any other
+    signed-in user correctly sees empty circles here, not fabricated ones.
+    """
+    body = f"""
+<div class="app-shell">
+  {_sidebar("circle")}
+  <div class="phone">
+    <button class="hamburger" onclick="toggleDrawer()"><span></span><span></span><span></span></button>
+    <div class="content" id="content">
+      <div class="center-page">Loading&hellip;</div>
+    </div>
+  </div>
+</div>
+{_drawer("circle")}
+"""
+    script = _DRAWER_SCRIPT + r"""
+const CIRCLE_COLORS = {
+  family: '#b8572f', friends: '#5b3ea8', work: '#1d4f9c', hood: '#1f7a5a', community: '#8a5a00',
+};
+const CIRCLE_TINTS = {
+  family: '#f7e6dd', friends: '#ece7f7', work: '#e3ebf7', hood: '#e0f0e9', community: '#fbefd9',
+};
+const ALL_CIRCLES = ['family', 'friends', 'work', 'hood', 'community'];
+
+const state = {
+  scope: null,        // {type:'circle'|'topic'|'filter', value, label}
+  view: 'graph',
+  sort: 'tie',
+  people: [],
+  total: 0,
+  overview: null,
+  selected: null,     // person detail object
+  ask: null,          // {topics, results}
+  openTopic: null,
+};
+
+function escapeHtml(s) {
+  const d = document.createElement('div'); d.innerText = s || ''; return d.innerHTML;
+}
+
+async function loadOverview() {
+  const res = await fetch('/api/circle/overview', {credentials: 'include'});
+  if (res.status === 401) { location.href = '/login'; return; }
+  state.overview = await res.json();
+  renderRoot();
+}
+
+function scopePillStyle() {
+  // A circle scope gets its own circle's color (matching the bubble it was
+  // opened from); a topic or filter scope has no single color of its own,
+  // so it keeps the neutral dark pill.
+  if (state.scope && state.scope.type === 'circle') {
+    const color = CIRCLE_COLORS[state.scope.value];
+    return `background:${color}`;
+  }
+  return 'background:#0f2436';
+}
+
+function renderRoot() {
+  const el = document.getElementById('content');
+  el.innerHTML = `
+    <div class="ci-topbar">
+      <div class="ci-head">
+        <div>
+          <span class="ci-title">Circle Intelligence</span>
+          <span class="ci-sub">The people you know and what they know, built from evidence Wi has seen</span>
+        </div>
+      </div>
+      <div class="ci-rule"></div>
+      <div class="ci-search-wrap">
+        <div class="ci-search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="6.5" stroke="#6b7681" stroke-width="2"></circle><path d="M16 16l4 4" stroke="#6b7681" stroke-width="2" stroke-linecap="round"></path></svg>
+          ${state.scope ? `<span class="ci-scope-pill" style="${scopePillStyle()}">${escapeHtml(state.scope.label)}<button onclick="clearScope()">&times;</button></span>` : ''}
+          <input id="ciSearchInput" type="text" placeholder="Search people, or ask: who knows about daycare?"
+            oninput="onSearchInput(this.value)" onkeydown="onSearchKey(event)"
+            onfocus="onSearchFocus()" onblur="setTimeout(()=>hideSuggestions(),150)">
+          <span style="font-size:12.5px;color:#9aa3a9">${state.overview ? state.overview.total_people + ' people' : ''}</span>
+        </div>
+        <div id="ciSug"></div>
+      </div>
+    </div>
+    <div id="ciBody"></div>
+  `;
+  renderBody();
+}
+
+function renderBody() {
+  const el = document.getElementById('ciBody');
+  if (state.ask) { el.innerHTML = askPanelHtml(state.ask); attachAskHandlers(); return; }
+  if (!state.scope) {
+    el.innerHTML = overviewHtml(state.overview);
+    const graph = document.getElementById('ciOverviewGraph');
+    if (graph) enableDrag(graph, '.ci-overview-bubble');
+    return;
+  }
+  el.innerHTML = scopedHtml();
+  if (state.view === 'graph') drawGraph();
+}
+
+// Fixed, meaningful positions (not a generic layout algorithm) - there are
+// only ever 5 named circles, so they get hand-placed the way the original
+// design laid them out (friends up top, work to the right, and so on)
+// rather than computed, the same way a legend never needs auto-layout.
+// Kept well inside the edges, not flush against them - a bubble's radius
+// (up to 75px, see the size formula below) has to fit between its center
+// and the container wall or it gets clipped by .ci-graph's overflow:hidden,
+// which is exactly what happened at 8%/88% against a 480px-tall box.
+const OVERVIEW_POS = {family: [18, 32], friends: [50, 19], work: [82, 32], hood: [26, 81], community: [74, 81]};
+
+function overviewHtml(overview) {
+  if (!overview) return '<div class="ci-empty">Loading…</div>';
+  if (!overview.total_people) {
+    return '<div class="ci-empty">Wi has not built a network graph for this account yet.</div>';
+  }
+  const cx = 50, cy = 46;
+  let lines = backgroundRings(), bubbles = '';
+  overview.circles.forEach(c => {
+    const [x, y] = OVERVIEW_POS[c.key] || [50, 50];
+    const tie = c.avg_tie || 0;
+    lines += `<line data-key="${c.key}" x1="${cx * 10}" y1="${cy * 10}" x2="${x * 10}" y2="${y * 10}" stroke="${c.color}" stroke-opacity="${(0.2 + tie * 0.4).toFixed(2)}" stroke-width="${(1.5 + tie * 5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
+    // This account's 5 circles all sit in the 270-886 range (nothing near
+    // zero), so a formula tuned for a wide range clamped every bubble to
+    // the same max size - sized against this dataset's real spread instead.
+    const size = Math.max(100, Math.min(150, Math.round(60 + Math.sqrt(c.count) * 5)));
+    bubbles += `
+      <button class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};border-color:${c.color}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
+        <span style="font-size:13px;font-weight:700;color:${c.color}">${escapeHtml(c.label)}</span>
+        <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
+        <div class="ci-bubble-faces">${c.sample_initials.map(i => `<span style="background:${c.color}">${escapeHtml(i)}</span>`).join('')}</div>
+        <span class="ci-bubble-topics" style="max-width:${size - 24}px">${c.top_topics.length ? escapeHtml(c.top_topics.join(' · ')) : 'No strong topics yet'}</span>
+      </button>`;
+  });
+  const svg = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${lines}</svg>`;
+  const center = `<div style="position:absolute;left:${cx}%;top:${cy}%;transform:translate(-50%,-50%)">
+    <span style="width:48px;height:48px;border-radius:50%;background:#0f2436;color:#fff;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(140,191,38,.25)">You</span>
+  </div>`;
+  return `
+    <div class="ci-graph" id="ciOverviewGraph" style="height:520px">${svg}${bubbles}${center}</div>
+    <div style="margin-top:10px;font-size:12.5px;color:#6b7681">${overview.on_wi_count} of ${overview.total_people} people are on Wi &middot; drag a circle to move it</div>
+  `;
+}
+
+function viewToggleHtml() {
+  return `
+    <div class="ci-view-toggle">
+      <button class="${state.view === 'graph' ? 'active' : ''}" onclick="setView('graph')">Graph</button>
+      <button class="${state.view === 'list' ? 'active' : ''}" onclick="setView('list')">List</button>
+    </div>`;
+}
+
+function sortPickerHtml() {
+  const opts = [['tie', 'Relationship'], ['expertise', 'Expertise'], ['recent', 'Recent']];
+  return opts.map(([k, label]) =>
+    `<button class="btn" style="${state.sort === k ? 'background:#0f2436;color:#fff' : ''}" onclick="setSort('${k}')">${label}</button>`
+  ).join('');
+}
+
+function scopedHtml() {
+  const people = state.people;
+  const breadcrumb = state.scope
+    ? `<div class="ci-breadcrumb"><a onclick="clearScope()">All circles</a><span>&rsaquo;</span><span style="font-weight:600;color:#0f2436">${escapeHtml(state.scope.label)}</span></div>`
+    : '';
+  return `
+    ${breadcrumb}
+    <div class="ci-toolbar">
+      ${viewToggleHtml()}
+      <div style="flex:1"></div>
+      ${state.view === 'list' ? sortPickerHtml() : ''}
+    </div>
+    <div class="ci-cols">
+      <div class="ci-main">
+        ${state.view === 'graph' ? '<div class="ci-graph" id="ciGraph" style="height:520px"></div>' : listHtml(people)}
+        ${!people.length ? '<div class="ci-empty">No one matches this view.</div>' : ''}
+      </div>
+      ${state.selected ? `<div class="ci-panel" id="ciPanel">${personPanelHtml(state.selected)}</div>` : ''}
+    </div>
+  `;
+}
+
+function initialOf(name) { return (name || '?').trim().charAt(0).toUpperCase(); }
+
+// Solid fill = normal contact; hollow with a dashed border in the SAME
+// color = no contact in 6+ months (p.dormant) - one visual rule applied
+// everywhere a person's avatar renders (list rows, graph nodes, the detail
+// panel), so "dormant" always looks the same no matter which view you're in.
+function avatarHtml(p, size) {
+  const color = CIRCLE_COLORS[p.circle];
+  const bg = p.dormant ? '#fff' : color;
+  const fg = p.dormant ? color : '#fff';
+  const borderStyle = p.dormant ? 'dashed' : 'solid';
+  const dot = p.on_wi ? '<span class="ci-onwi-dot"></span>' : '';
+  return `<span class="ci-avatar" style="width:${size}px;height:${size}px;background:${bg};color:${fg};` +
+    `border:2px ${borderStyle} ${color};font-size:${Math.round(size * 0.4)}px">${escapeHtml(p.initial)}${dot}</span>`;
+}
+
+function backgroundRings() {
+  // Same three concentric dashed rings (and the same 500,470/440,400
+  // constants) as the original design's graph background - purely
+  // decorative depth, not data, so there is no reason for these numbers to
+  // differ from that reference.
+  return [0.4, 0.68, 0.95].map(r =>
+    `<ellipse cx="500" cy="470" rx="${r * 440}" ry="${r * 400}" fill="none" stroke="rgba(15,36,54,.08)" stroke-dasharray="4 6" vector-effect="non-scaling-stroke"></ellipse>`
+  ).join('');
+}
+
+// Matches the "Professional" (durable expertise) vs "Went through it"
+// (situational, first-hand experience) split everywhere a topic chip
+// renders, so the same topic always reads the same way whether it is
+// glanced at in the list or expanded in the detail panel.
+const KIND_STYLE = {
+  'Professional': {bg: '#e3ebf7', dot: '#1d4f9c', fg: '#1d4f9c'},
+  'Went through it': {bg: '#fbefd9', dot: '#d08a12', fg: '#8a5a00'},
+  'Both': {bg: '#ece7f7', dot: '#5b3ea8', fg: '#5b3ea8'},
+};
+function kindStyle(kind) { return KIND_STYLE[kind] || {bg: '#efeee9', dot: '#6b7681', fg: '#0f2436'}; }
+
+function listHtml(people) {
+  const rows = people.map(p => `
+    <button class="ci-row" onclick="openPerson('${p.id}')">
+      <span style="flex:1 1 190px;min-width:0;display:flex;align-items:center;gap:11px">
+        ${avatarHtml(p, 36)}
+        <span style="min-width:0"><span style="display:block;font-size:15px;font-weight:700;color:#0f2436">${escapeHtml(p.name)}</span><span style="display:block;font-size:12.5px;color:#6b7681">${escapeHtml(p.role)}</span></span>
+      </span>
+      <span style="flex:0 0 130px"><span class="ci-chip" style="background:${CIRCLE_TINTS[p.circle]};color:${CIRCLE_COLORS[p.circle]}">${escapeHtml(p.circle_label)}</span></span>
+      <span style="flex:0 0 110px;display:flex;flex-direction:column;gap:4px">
+        <span style="font-size:12px;color:#6b7681">${p.tie_label} · ${p.tie}</span>
+        <span class="ci-bar-track"><span class="ci-bar-fill" style="width:${Math.round(p.tie*100)}%;background:${CIRCLE_COLORS[p.circle]}"></span></span>
+      </span>
+      <span style="flex:1 1 170px;min-width:0;display:flex;flex-wrap:wrap;gap:5px">
+        ${p.top_topics.map(t => { const k = kindStyle(t.kind); return `<span class="ci-chip" style="background:${k.bg}"><span style="width:6px;height:6px;border-radius:50%;background:${k.dot}"></span>${escapeHtml(t.label)} <b>${t.score}</b></span>`; }).join('')}
+      </span>
+      <span style="flex:0 0 104px;font-size:12.5px;color:${p.dormant ? '#b3261e' : '#6b7681'};text-align:right">${escapeHtml(p.last_contact)}</span>
+    </button>`).join('');
+  return `<div class="ci-list"><div class="ci-list-head"><span style="flex:1">${state.total} people</span></div>${rows}</div>`;
+}
+
+function shortLabel(name) {
+  const parts = name.trim().split(' ');
+  return parts.length > 1 ? `${parts[0]} ${parts[1].charAt(0)}.` : parts[0];
+}
+
+function drawGraph() {
+  const container = document.getElementById('ciGraph');
+  if (!container) return;
+  const cap = 15;
+  const people = state.people.slice(0, cap);
+  const cx = 50, cy = 47;
+  // Golden-angle spiral, not an even angular slice by list index: the list
+  // is sorted by tie strength, and radius is ALSO driven by tie strength
+  // (closer relationship = nearer center), so index-based even spacing put
+  // every high-tie person at both a similar angle AND a similar radius at
+  // once - a visible pile-up of exactly the people most worth looking at.
+  // The golden angle (~137.5deg) is the standard decorrelation trick
+  // (sunflower phyllotaxis) for spreading points whose radius already
+  // carries meaning, without an iterative physics simulation.
+  const GOLDEN_ANGLE = 137.50776 * Math.PI / 180;
+  const positioned = people.map((p, i) => {
+    const angle = i * GOLDEN_ANGLE;
+    const r = 20 + (1 - p.tie) * 34;
+    return {p, left: cx + Math.cos(angle) * r, top: Math.min(84, cy + Math.sin(angle) * r * 0.78)};
+  });
+
+  let lines = backgroundRings();
+  positioned.forEach(({p, left, top}) => {
+    lines += `<line data-key="${p.id}" x1="${cx * 10}" y1="${cy * 10}" x2="${left * 10}" y2="${top * 10}" stroke="${CIRCLE_COLORS[p.circle]}" stroke-opacity="${(0.15 + p.tie * 0.45).toFixed(2)}" stroke-width="${(1 + p.tie * 2.5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
+  });
+  const svg = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${lines}</svg>`;
+
+  let nodes = '';
+  positioned.forEach(({p, left, top}) => {
+    const size = Math.round(34 + (p.top_topics.length ? p.top_topics[0].score : 0) * 20);
+    nodes += `
+      <button class="ci-node" data-key="${p.id}" style="left:${left}%;top:${top}%" onclick="openPerson('${p.id}')" title="${escapeHtml(p.name)}">
+        ${avatarHtml(p, size)}
+        <span class="ci-node-label">${escapeHtml(shortLabel(p.name))}</span>
+      </button>`;
+  });
+  const center = `<div style="position:absolute;left:${cx}%;top:${cy}%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;z-index:4">
+    <span style="width:44px;height:44px;border-radius:50%;background:#0f2436;color:#fff;font-size:16px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 5px rgba(140,191,38,.25)">You</span>
+  </div>`;
+  const moreCount = state.people.length - people.length;
+  const more = moreCount > 0
+    ? `<button class="ci-more-btn" onclick="setView('list')">+${moreCount} more in list</button>` : '';
+  const legend = `
+    <div class="ci-legend">
+      <span>Top ${people.length} by relationship &middot; closer = stronger</span>
+      <span class="ci-legend-item"><span style="width:10px;height:10px;box-sizing:border-box;border-radius:50%;border:1.5px dashed #8a949c"></span>Hollow = no contact in 6+ months</span>
+      <span class="ci-legend-item"><span style="width:9px;height:9px;border-radius:50%;background:#34c759"></span>On Wi</span>
+    </div>`;
+  container.innerHTML = svg + nodes + center + more + legend;
+  enableDrag(container, '.ci-node');
+}
+
+// Lets a bubble/node be nudged to a spot the person prefers, purely a
+// client-side view preference - it never calls the server (nothing about
+// the underlying relationship changed) and resets on the next real
+// re-render (a new scope, sort or search), the same way a sticky note
+// moved on a real corkboard doesn't survive the board being redrawn.
+function enableDrag(container, selector) {
+  let dragging = null, startX = 0, startY = 0, startLeft = 0, startTop = 0, moved = false, rect = null;
+
+  function onDown(e) {
+    dragging = e.currentTarget;
+    moved = false;
+    startX = e.clientX; startY = e.clientY;
+    rect = container.getBoundingClientRect();
+    startLeft = parseFloat(dragging.style.left) || 50;
+    startTop = parseFloat(dragging.style.top) || 50;
+    try { dragging.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  function onMove(e) {
+    if (!dragging) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+    if (!moved) return;
+    const leftPct = Math.max(4, Math.min(96, startLeft + dx / rect.width * 100));
+    const topPct = Math.max(4, Math.min(96, startTop + dy / rect.height * 100));
+    dragging.style.left = leftPct + '%';
+    dragging.style.top = topPct + '%';
+    const key = dragging.dataset.key;
+    const line = key ? container.querySelector(`line[data-key="${CSS.escape(key)}"]`) : null;
+    if (line) { line.setAttribute('x2', leftPct * 10); line.setAttribute('y2', topPct * 10); }
+  }
+  function onUp() {
+    if (dragging && moved) {
+      dragging.dataset.suppressClick = '1';
+      setTimeout(() => { delete dragging.dataset.suppressClick; }, 0);
+    }
+    dragging = null;
+  }
+  container.querySelectorAll(selector).forEach(node => {
+    node.addEventListener('pointerdown', onDown);
+    node.style.cursor = 'grab';
+  });
+  container.addEventListener('pointermove', onMove);
+  container.addEventListener('pointerup', onUp);
+  container.addEventListener('pointercancel', onUp);
+  container.addEventListener('click', e => {
+    const node = e.target.closest(selector);
+    if (node && node.dataset.suppressClick === '1') { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
+async function loadPeople() {
+  const params = new URLSearchParams();
+  if (state.scope) {
+    if (state.scope.type === 'circle') params.set('circle', state.scope.value);
+    if (state.scope.type === 'topic') params.set('topic', state.scope.value);
+    if (state.scope.type === 'filter') params.set('filter', state.scope.value);
+  }
+  params.set('sort', state.sort);
+  params.set('limit', '100');
+  const res = await fetch(`/api/circle/people?${params}`, {credentials: 'include'});
+  const data = await res.json();
+  state.people = data.people;
+  state.total = data.total;
+  renderBody();
+}
+
+function setScope(scope) {
+  state.scope = scope; state.ask = null; state.selected = null;
+  document.getElementById('ciSearchInput').value = '';
+  hideSuggestions();
+  renderRoot();
+  loadPeople();
+}
+
+function clearScope() {
+  state.scope = null; state.selected = null; state.ask = null;
+  renderRoot();
+}
+
+function setView(v) { state.view = v; renderBody(); }
+function setSort(s) { state.sort = s; loadPeople(); }
+
+let searchDebounce = null;
+function onSearchInput(q) {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(async () => {
+    const res = await fetch(`/api/circle/search?q=${encodeURIComponent(q)}`, {credentials: 'include'});
+    const data = await res.json();
+    renderSuggestions(data.groups);
+  }, 150);
+}
+function onSearchFocus() {
+  if (!document.getElementById('ciSearchInput').value) onSearchInput('');
+}
+function hideSuggestions() { const el = document.getElementById('ciSug'); if (el) el.innerHTML = ''; }
+
+function renderSuggestions(groups) {
+  const el = document.getElementById('ciSug');
+  if (!el) return;
+  if (!groups.length) { el.innerHTML = `<div class="ci-sug"><div class="ci-sug-title" style="color:#6b7681">No matches. Try a name, a topic or a group.</div></div>`; return; }
+  const body = groups.map(g => `
+    <div class="ci-sug-title">${escapeHtml(g.title)}</div>
+    ${g.items.map(it => `
+      <button class="ci-sug-item" onmousedown="event.preventDefault();pickSuggestion(${JSON.stringify(it).replace(/"/g, '&quot;')})">
+        <span class="ci-sug-icon">${escapeHtml((it.label || '?').charAt(0))}</span>
+        <span style="flex:1;min-width:0"><span class="ci-sug-label">${escapeHtml(it.label)}</span><span class="ci-sug-sub">${escapeHtml(it.sub || '')}</span></span>
+      </button>`).join('')}
+  `).join('');
+  el.innerHTML = `<div class="ci-sug">${body}</div>`;
+}
+
+function pickSuggestion(item) {
+  if (item.type === 'person') { openPerson(item.value); hideSuggestions(); document.getElementById('ciSearchInput').value = ''; return; }
+  if (item.type === 'topic') { setScope({type: 'topic', value: item.value, label: item.label}); return; }
+  if (item.type === 'group') { setScope({type: 'circle', value: item.value, label: item.label}); return; }
+  if (item.type === 'filter') { setScope({type: 'filter', value: item.value, label: item.label}); return; }
+}
+
+function onSearchKey(e) {
+  if (e.key !== 'Enter') return;
+  const q = e.target.value.trim();
+  if (!q) return;
+  e.preventDefault();
+  askQuestion(q);
+}
+
+async function askQuestion(question) {
+  hideSuggestions();
+  const res = await fetch('/api/circle/ask', {
+    method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({question}),
+  });
+  const data = await res.json();
+  state.scope = null; state.selected = null;
+  state.ask = {question, ...data};
+  renderRoot();
+}
+
+function askPanelHtml(ask) {
+  if (!ask.matched || !ask.results.length) {
+    return `<div class="ci-empty">Nothing in your network matches "${escapeHtml(ask.question)}" yet.</div>`;
+  }
+  const rows = ask.results.map(r => `
+    <button class="ci-ask-row" data-person="${r.id}">
+      <span class="ci-rank">${r.rank}</span>
+      <span><span style="display:block;font-size:14.5px;font-weight:700;color:#0f2436">${escapeHtml(r.name)}</span><span style="display:block;font-size:12px;color:#6b7681">${escapeHtml(r.line)}</span></span>
+    </button>`).join('');
+  return `
+    <div class="ci-ask-panel">
+      <span style="font-size:13.5px;color:#6b7681">Best people to ask about <b style="color:#0f2436">${escapeHtml(ask.topics.join(', '))}</b></span>
+      ${rows}
+    </div>`;
+}
+function attachAskHandlers() {
+  document.querySelectorAll('.ci-ask-row').forEach(btn => {
+    btn.addEventListener('click', () => openPerson(btn.dataset.person));
+  });
+}
+
+async function openPerson(id) {
+  const res = await fetch(`/api/circle/person/${id}`, {credentials: 'include'});
+  if (!res.ok) return;
+  state.selected = await res.json();
+  state.openTopic = null;
+  if (state.ask) {
+    const existing = document.getElementById('ciAskPanelWrap');
+    if (existing) existing.remove();
+    document.getElementById('ciBody').insertAdjacentHTML('beforeend',
+      `<div class="ci-cols" id="ciAskPanelWrap" style="margin-top:16px"><div class="ci-panel" id="ciPanel">${personPanelHtml(state.selected)}</div></div>`);
+    return;
+  }
+  renderBody();
+}
+
+function signalBar(sig) {
+  return `<span style="font-size:12px;color:#6b7681">${escapeHtml(sig.label)}</span>
+    <span class="ci-bar-track"><span class="ci-bar-fill" style="width:${Math.round(sig.value*100)}%;background:#0f2436;opacity:.55"></span></span>
+    <span style="font-size:12px;font-weight:600;color:#0f2436">${sig.value}</span>`;
+}
+
+function evidenceRow(v) {
+  const bar = v.strength === 'strong' ? '#4a7610' : v.strength === 'medium' ? '#8cbf26' : '#c9d3b8';
+  return `<div class="ci-ev"><span class="ci-ev-bar" style="background:${bar}"></span>
+    <span style="flex:1;min-width:0"><span style="display:block;font-size:13px;line-height:1.45;color:#0f2436">&ldquo;${escapeHtml(v.text)}&rdquo;</span>
+    <span style="display:block;margin-top:3px;font-size:11.5px;color:#6b7681">${escapeHtml(v.source_type)} · ${escapeHtml(v.occurred_at)} · ${escapeHtml(v.evidence_type)}</span></span></div>`;
+}
+
+function expertiseRowHtml(p, x) {
+  const open = state.openTopic === x.topic_id;
+  const km = kindStyle(x.kind);
+  return `
+    <div class="ci-exp-row">
+      <button class="ci-exp-head" onclick="toggleTopic('${x.topic_id}')">
+        <span style="display:flex;align-items:center;gap:8px">
+          <span style="flex:1;min-width:0;font-size:14.5px;font-weight:700;color:${x.disputed ? '#9aa3a9' : '#0f2436'};text-decoration:${x.disputed ? 'line-through' : 'none'}">${escapeHtml(x.topic)}</span>
+          <span style="font-size:14px;font-weight:700;color:#0f2436">${x.disputed ? '—' : x.score}</span>
+        </span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span class="ci-chip" style="background:${km.bg};color:${km.fg}">${escapeHtml(x.kind)}</span>
+        </span>
+      </button>
+      ${open ? `
+      <div class="ci-exp-body">
+        <div class="ci-signal-grid">${x.signals.map(signalBar).join('')}</div>
+        ${x.claim ? `<div style="background:#f7f6f2;border-radius:10px;padding:9px 11px;font-size:12.5px;line-height:1.4;color:#0f2436"><span style="color:#6b7681">Claim</span> ${escapeHtml(x.claim)} <span style="color:#6b7681">· confidence</span> <b>${x.confidence}</b></div>` : ''}
+        <div style="display:flex;flex-direction:column;gap:9px">${x.evidence.map(evidenceRow).join('')}</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <span style="font-size:12px;color:#6b7681">Showing ${x.evidence.length} of ${x.evidence_count} pieces of evidence</span>
+          <button class="btn" onclick="toggleDispute('${p.id}','${x.topic_id}',${!x.disputed})">${x.disputed ? 'Restore' : 'Not accurate'}</button>
+        </div>
+      </div>` : ''}
+    </div>`;
+}
+
+function circleOptionsHtml(p) {
+  return ALL_CIRCLES.map(key => `
+    <button class="btn" style="${p.circle === key ? `background:${CIRCLE_COLORS[key]};color:#fff` : ''}" onclick="setCircle('${p.id}','${key}')">${escapeHtml({family:'Family',friends:'Friends',work:'Work',hood:'Neighborhood',community:'Community'}[key])}</button>
+  `).join('');
+}
+
+function personPanelHtml(p) {
+  return `
+    <div class="ci-panel-head">
+      ${avatarHtml(p, 48)}
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:18px;font-weight:700;color:#0f2436">${escapeHtml(p.name)}</span>
+        <span style="display:block;margin-top:2px;font-size:13px;color:#6b7681">${escapeHtml(p.role)}</span>
+        <span style="display:block;margin-top:4px;font-size:12.5px;font-weight:600;color:${p.dormant ? '#b3261e' : '#4a7610'}">${p.dormant ? 'No contact in 6+ months' : (p.on_wi ? 'On Wi · ' : '') + 'Last talked ' + p.last_contact.toLowerCase()}</span>
+      </span>
+      <button onclick="closePanel()" style="background:none;border:none;font-size:18px;color:#6b7681;cursor:pointer">&times;</button>
+    </div>
+    <div class="ci-panel-body">
+      <div>
+        <span style="font-size:12px;font-weight:700;letter-spacing:.4px;color:#6b7681">GROUP</span>
+        <div style="margin-top:6px;display:flex;align-items:center;gap:8px">
+          <span class="ci-chip" style="background:${CIRCLE_TINTS[p.circle]};color:${CIRCLE_COLORS[p.circle]}">${escapeHtml(p.circle_label)}</span>
+          <span style="font-size:12px;color:#9aa3a9">${escapeHtml(p.circle_source)}</span>
+        </div>
+        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">${circleOptionsHtml(p)}</div>
+      </div>
+      <div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between">
+          <span style="font-size:12px;font-weight:700;letter-spacing:.4px;color:#6b7681">RELATIONSHIP</span>
+          <span style="font-size:13px;font-weight:700;color:#0f2436">${p.tie_label} · ${p.tie}</span>
+        </div>
+        <div class="ci-bar-track" style="margin-top:7px;height:6px"><span class="ci-bar-fill" style="width:${Math.round(p.tie*100)}%;background:${CIRCLE_COLORS[p.circle]}"></span></div>
+        <div style="margin-top:9px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px">
+          <span style="color:#6b7681">Last talked</span><span style="color:#0f2436">${escapeHtml(p.last_contact)}</span>
+          <span style="color:#6b7681">Channels</span><span style="color:#0f2436">${escapeHtml(p.channels || 'Unknown')}</span>
+        </div>
+      </div>
+      <div>
+        <span style="font-size:12px;font-weight:700;letter-spacing:.4px;color:#6b7681">EXPERTISE</span>
+        ${!p.topics.length ? '<div style="padding:8px 0;font-size:13px;color:#6b7681">Nothing yet.</div>' : p.topics.map(x => expertiseRowHtml(p, x)).join('')}
+      </div>
+      ${p.knows.length ? `
+      <div style="border-top:1px solid rgba(15,36,54,.07);padding-top:14px">
+        <span style="font-size:12px;font-weight:700;letter-spacing:.4px;color:#6b7681">ALSO KNOWS</span>
+        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
+          ${p.knows.map(k => `<button class="ci-chip" style="background:#f7f6f2;cursor:pointer;border:none" onclick="openPerson('${k.id}')"><span style="width:18px;height:18px;border-radius:50%;background:${CIRCLE_COLORS[k.circle]};color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;margin-right:4px">${escapeHtml(k.initial)}</span>${escapeHtml(k.name)}</button>`).join('')}
+        </div>
+      </div>` : ''}
+    </div>`;
+}
+
+function toggleTopic(topicId) {
+  state.openTopic = state.openTopic === topicId ? null : topicId;
+  reRenderPanel();
+}
+
+function closePanel() { state.selected = null; renderBody(); }
+
+async function setCircle(personId, circle) {
+  const res = await fetch(`/api/circle/person/${personId}/circle`, {
+    method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({circle}),
+  });
+  if (!res.ok) return;
+  state.selected = await res.json();
+  reRenderPanel();
+  if (state.scope) loadPeople();
+  if (state.overview) loadOverview();
+}
+
+async function toggleDispute(personId, topicId, disputed) {
+  const res = await fetch(`/api/circle/person/${personId}/topic/${topicId}/dispute`, {
+    method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({disputed}),
+  });
+  if (!res.ok) return;
+  state.selected = await res.json();
+  reRenderPanel();
+}
+
+function reRenderPanel() {
+  const panel = document.getElementById('ciPanel');
+  if (panel) { panel.innerHTML = personPanelHtml(state.selected); return; }
+  renderBody();
+}
+
+loadOverview();
+"""
+    return _app_page("Circle", body, script, extra_head=_CIRCLE_STYLE)
 
 
 def render_invite_page() -> str:

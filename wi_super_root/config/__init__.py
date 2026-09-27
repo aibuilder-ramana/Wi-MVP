@@ -89,7 +89,19 @@ class QueryConfig(BaseSettings):
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 
     classify_max_tokens: int = Field(default=10, ge=1)
-    extract_topic_max_tokens: int = Field(default=40, ge=1)
+    # Structured-intent classification (does this need a code-computed
+    # count/sum/comparison, not free-text synthesis?) - small JSON object,
+    # same budget class as classify_max_tokens.
+    classify_structured_max_tokens: int = Field(default=120, ge=1)
+    # Phrasing an already-exact, code-computed result needs less room than
+    # full free-text synthesis (synthesize_max_tokens) - it's never asked
+    # to enumerate/count anything itself, only word an answer it's given.
+    synthesize_structured_max_tokens: int = Field(default=200, ge=1)
+    # Raised from 40: EXTRACT_TOPIC_SYSTEM_PROMPT now also asks for a
+    # couple of synonyms per common-noun keyword (e.g. "statement" ->
+    # also "summary", "bill"), so a multi-name question's reply is longer
+    # than just the literal names.
+    extract_topic_max_tokens: int = Field(default=80, ge=1)
     extract_date_range_max_tokens: int = Field(default=20, ge=1)
     synthesize_max_tokens: int = Field(default=300, ge=1)
     general_knowledge_max_tokens: int = Field(default=300, ge=1)
@@ -104,6 +116,51 @@ class QueryConfig(BaseSettings):
     # every attempt to surface, so this only spends more retries on
     # borderline cases, not a blanket slowdown.
     synthesize_max_attempts: int = Field(default=4, ge=1)
+
+
+class DemoConfig(BaseSettings):
+    """Controls how a demo account's people-recommendation addendum
+    (wi_super_root/expertise/) is produced - see
+    wi_super_root/expertise/demo_mock.py's module docstring for the full
+    reasoning. Only affects accounts whose active GoogleConnection has
+    is_demo=True; a real connected account is never touched by this.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="DEMO_", extra="ignore")
+
+    # "persisted": run the real recommendation pipeline (expertise/steps)
+    #   against real Expertise* rows seeded for that demo user - use once
+    #   a demo account has been seeded with a synthetic expertise dataset.
+    # "improvised": no expertise data needed - an LLM writes a
+    #   recommendation on the fly, constrained to roster_user_id's
+    #   ExpertisePerson rows, cached by cosine similarity for consistency.
+    # "off": today's default - no addendum for a demo account either.
+    recommendation_mode: str = Field(default="off")
+
+    # The one real User row whose ExpertisePerson rows make up the fixed,
+    # shared "who's allowed to be recommended" roster for "improvised"
+    # mode - not a real person's own network, just a small hand-curated
+    # cast every demo login draws from, so the same names recur
+    # consistently across different investors' sessions instead of each
+    # session's LLM calls inventing their own.
+    roster_user_id: str = Field(default="")
+
+    # Cosine similarity above which an incoming question reuses a cached
+    # answer instead of generating a new one - see demo_mock.py.
+    cache_similarity_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
+
+    # The one account whose real Expertise* rows (2000+ people, real
+    # claims/evidence) EVERY demo-flagged account's recommendation
+    # addendum should read from - a shared view, not "persisted" mode's
+    # per-demo-user seeded copy, since only this one account actually has
+    # real data today. Decoupled from recommendation_mode/"improvised" on
+    # purpose: a demo account's MAIN answer can stay LLM-improvised (see
+    # demo_mock.get_mock_answer) while its people-recommendation still
+    # runs the real classify/resolve/retrieve/rerank pipeline against real
+    # data - "who to ask" should never be weaker than what the underlying
+    # network actually supports just because the main answer is a mock.
+    # Empty falls back to recommendation_mode's existing behavior.
+    expertise_template_user_id: str = Field(default="")
 
 
 class AppConfig(BaseSettings):
@@ -132,6 +189,7 @@ class Settings(BaseSettings):
     query: QueryConfig = QueryConfig()
     llm: LLMConfig = LLMConfig()
     app: AppConfig = AppConfig()
+    demo: DemoConfig = DemoConfig()
 
 
 @lru_cache

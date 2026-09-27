@@ -1,5 +1,52 @@
 """Custom entity/edge ontology for Wi's Gmail/Calendar knowledge graph -
-passed into GraphService.add_episode() (see service.py)."""
+passed into GraphService.add_episode() (see service.py) on EVERY episode,
+so its size is a real, repeated cost/latency driver, not a one-time one -
+kept as lean as possible without losing real distinguishing signal.
+
+Trimmed 2026-09 from 45 types (16 entities + 29 edges) to 33 (12 + 21):
+  - Booking merged into Event (a booking IS an event with a time - only
+    added confirmation_number/booking_type, which Event now carries).
+  - Preference merged into Topic (Topic's own `category` field already
+    served the same purpose - HAS_PREFERENCE now targets Topic directly).
+  - Issue/Project (and their ASSIGNED_TO/BELONGS_TO/CONTRIBUTES_TO edges)
+    removed entirely - GitHub/Linear-ticket-shaped, a narrow professional-
+    tool scenario, not central to a personal assistant.
+  - OFFERED folded into NOTIFIED, ASKS_ADVICE_FROM into REQUESTED,
+    FORWARDED into SENT - each was a narrow specialization of an already-
+    validated-by-real-frequency broader edge, with no structured field
+    beyond a generic "detail" string the broader edge's own detail field
+    already covers.
+  - PAID/BILLED merged into one PAID edge - the two were only ever
+    encoding transaction direction, which Transaction's own
+    transaction_type field (payment/charge/refund/invoice) already does;
+    having both was pure duplication of that one signal.
+Medication/HealthCondition were deliberately left alone - narrower than
+most of this ontology, but a real feature for the users who need it, not
+redundant with anything else here.
+
+Tiered growth (2026-09, see ENTITY_TIERS/EDGE_TIERS below): unreviewed,
+fully-automatic schema growth was found to reintroduce the exact
+inconsistency problem this ontology exists to prevent (e.g. per-episode
+LLM extraction inventing a `category` value instead of using a fixed
+bucket). Every type here is one of:
+  - "core": foundational, load-bearing for many other types' edges.
+    Changing one is a breaking change for everything built on it - treat
+    a modification here the same as a migration, never a quick edit.
+  - "domain": feature-specific, safe to add a new one of these when a
+    real, recurring pattern justifies it - but never redefine an
+    existing one's meaning, only add alongside it (same reasoning as the
+    2026-09 trim above: merge/remove only after confirming nothing
+    real depends on the old shape).
+  - "experimental": added but not yet trusted at full scale - validate
+    against a small real sample (extraction rate, whether it's actually
+    being populated - a type existing in this file guarantees nothing by
+    itself, see PushToGraph's entity_types= passthrough) before treating
+    it as trustworthy, then reclassify to "domain" once confirmed.
+Adding a new entity/edge type must also update whichever extraction
+context needs to know to look for it - a type existing here is necessary
+but not sufficient; nothing reads these tier labels automatically, they
+document intent for whoever changes this file next.
+"""
 from typing import Dict, Optional, Tuple, Type
 
 from pydantic import BaseModel, Field
@@ -21,6 +68,12 @@ class Event(BaseModel):
     start_time: Optional[str] = Field(None, description="ISO 8601 start time of the meeting/event.")
     end_time: Optional[str] = Field(None, description="ISO 8601 end time of the meeting/event.")
     location: Optional[str] = Field(None, description="Physical location or meeting link, if mentioned.")
+    confirmation_number: Optional[str] = Field(
+        None, description="Booking/confirmation/reference number, if this event is also a booking (flight, hotel, restaurant, ticket, medical appointment)."
+    )
+    booking_type: Optional[str] = Field(
+        None, description="If this event is a booking, what kind - e.g. flight, hotel, restaurant, ticket, medical appointment."
+    )
 
 
 class Commitment(BaseModel):
@@ -48,12 +101,6 @@ class Location(BaseModel):
     address: Optional[str] = Field(None, description="A street address or general area, if mentioned.")
 
 
-class Preference(BaseModel):
-    context: Optional[str] = Field(
-        None, description="What the preference is about, e.g. food, scheduling, travel, communication style."
-    )
-
-
 class Transaction(BaseModel):
     amount: Optional[str] = Field(None, description="The amount involved, as written, e.g. '$49.99'.")
     currency: Optional[str] = Field(None, description="Currency code or symbol, if stated separately from the amount.")
@@ -63,13 +110,6 @@ class Transaction(BaseModel):
     due_date: Optional[str] = Field(None, description="For an invoice/bill, when payment is due, if mentioned.")
     reference_number: Optional[str] = Field(
         None, description="Order number, invoice number, or receipt number, if present."
-    )
-
-
-class Booking(BaseModel):
-    confirmation_number: Optional[str] = Field(None, description="Booking/confirmation/reference number, if present.")
-    booking_type: Optional[str] = Field(
-        None, description="What kind of booking, e.g. flight, hotel, restaurant, ticket, medical appointment."
     )
 
 
@@ -86,16 +126,6 @@ class Shipment(BaseModel):
     status: Optional[str] = Field(
         None, description="One of ordered, shipped, out_for_delivery, delivered - if determinable."
     )
-
-
-class Issue(BaseModel):
-    status: Optional[str] = Field(None, description="One of open, in_progress, done, merged - if determinable.")
-    priority: Optional[str] = Field(None, description="Priority label, e.g. urgent, high, medium, low, if mentioned.")
-    issue_type: Optional[str] = Field(None, description="One of issue, pull_request, task - if determinable.")
-
-
-class Project(BaseModel):
-    platform: Optional[str] = Field(None, description="Where it lives, e.g. linear, github, notion, if determinable.")
 
 
 class Medication(BaseModel):
@@ -118,13 +148,9 @@ ENTITY_TYPES: Dict[str, Type[BaseModel]] = {
     "Topic": Topic,
     "Document": Document,
     "Location": Location,
-    "Preference": Preference,
     "Transaction": Transaction,
-    "Booking": Booking,
     "Account": Account,
     "Shipment": Shipment,
-    "Issue": Issue,
-    "Project": Project,
     "Medication": Medication,
     "HealthCondition": HealthCondition,
 }
@@ -149,11 +175,9 @@ class NeedsAccessTo(BaseModel):
 
 
 class Notified(BaseModel):
-    detail: Optional[str] = Field(None, description="What they were notified about, if not evident from the fact itself.")
-
-
-class Offered(BaseModel):
-    detail: Optional[str] = Field(None, description="What was offered (a job, a deal, a service), if mentioned.")
+    detail: Optional[str] = Field(
+        None, description="What they were notified about, if not evident from the fact itself - covers plain notifications as well as offers (a job, a deal, a service)."
+    )
 
 
 class Contacts(BaseModel):
@@ -161,19 +185,15 @@ class Contacts(BaseModel):
 
 
 class Requested(BaseModel):
-    detail: Optional[str] = Field(None, description="What was requested, if not evident from the fact itself.")
-
-
-class Forwarded(BaseModel):
-    detail: Optional[str] = Field(None, description="Any short additional detail about what was forwarded.")
+    detail: Optional[str] = Field(
+        None, description="What was requested, if not evident from the fact itself - covers plain requests as well as asking someone for advice."
+    )
 
 
 class Sent(BaseModel):
-    detail: Optional[str] = Field(None, description="What was sent, if not evident from the fact itself.")
-
-
-class AsksAdviceFrom(BaseModel):
-    detail: Optional[str] = Field(None, description="What advice was asked for, if mentioned.")
+    detail: Optional[str] = Field(
+        None, description="What was sent, if not evident from the fact itself - covers both sending something originally and forwarding something already received."
+    )
 
 
 class Attends(BaseModel):
@@ -216,32 +236,12 @@ class Paid(BaseModel):
     method: Optional[str] = Field(None, description="Payment method, if mentioned, e.g. card, bank transfer, UPI.")
 
 
-class Billed(BaseModel):
-    detail: Optional[str] = Field(None, description="Any short additional detail about the billing.")
-
-
-class Booked(BaseModel):
-    detail: Optional[str] = Field(None, description="Any short additional detail about the booking.")
-
-
 class SubscribedTo(BaseModel):
     plan: Optional[str] = Field(None, description="Subscription plan or tier, if mentioned.")
 
 
 class Ordered(BaseModel):
     item: Optional[str] = Field(None, description="What was ordered, if mentioned.")
-
-
-class AssignedTo(BaseModel):
-    detail: Optional[str] = Field(None, description="Any short additional detail about the assignment.")
-
-
-class BelongsTo(BaseModel):
-    detail: Optional[str] = Field(None, description="Any short additional detail about the relationship.")
-
-
-class ContributesTo(BaseModel):
-    role: Optional[str] = Field(None, description="The person's role on the project, e.g. maintainer, contributor, reviewer.")
 
 
 class Takes(BaseModel):
@@ -258,12 +258,9 @@ EDGE_TYPES: Dict[str, Type[BaseModel]] = {
     "APPOINTED_AS": AppointedAs,
     "NEEDS_ACCESS_TO": NeedsAccessTo,
     "NOTIFIED": Notified,
-    "OFFERED": Offered,
     "CONTACTS": Contacts,
     "REQUESTED": Requested,
-    "FORWARDED": Forwarded,
     "SENT": Sent,
-    "ASKS_ADVICE_FROM": AsksAdviceFrom,
     "ATTENDS": Attends,
     "ORGANIZED": Organized,
     "COMMITTED_TO": CommittedTo,
@@ -273,50 +270,81 @@ EDGE_TYPES: Dict[str, Type[BaseModel]] = {
     "LOCATED_AT": LocatedAt,
     "HAS_PREFERENCE": HasPreference,
     "PAID": Paid,
-    "BILLED": Billed,
-    "BOOKED": Booked,
     "SUBSCRIBED_TO": SubscribedTo,
     "ORDERED": Ordered,
-    "ASSIGNED_TO": AssignedTo,
-    "BELONGS_TO": BelongsTo,
-    "CONTRIBUTES_TO": ContributesTo,
     "TAKES": Takes,
     "HAS_CONDITION": HasCondition,
 }
 
 EDGE_TYPE_MAP: Dict[Tuple[str, str], list] = {
     ("Person", "Organization"): ["EMPLOYED_BY", "RESIGNED_FROM", "APPOINTED_AS", "REQUESTED"],
-    ("Organization", "Person"): ["NOTIFIED", "OFFERED"],
+    ("Organization", "Person"): ["NOTIFIED"],
     ("Person", "Event"): ["ATTENDS", "ORGANIZED"],
     ("Person", "Commitment"): ["COMMITTED_TO"],
-    ("Person", "Person"): ["MENTIONED_IN", "NOTIFIED", "OFFERED", "CONTACTS", "REQUESTED", "SENT", "ASKS_ADVICE_FROM"],
-    ("Person", "Topic"): ["ABOUT"],
+    ("Person", "Person"): ["MENTIONED_IN", "NOTIFIED", "CONTACTS", "REQUESTED", "SENT"],
+    ("Person", "Topic"): ["ABOUT", "HAS_PREFERENCE"],
     ("Event", "Topic"): ["ABOUT"],
     ("Commitment", "Topic"): ["ABOUT"],
     ("Document", "Topic"): ["ABOUT"],
     ("Transaction", "Topic"): ["ABOUT"],
-    ("Booking", "Topic"): ["ABOUT"],
     ("Account", "Topic"): ["ABOUT"],
     ("Shipment", "Topic"): ["ABOUT"],
-    ("Issue", "Topic"): ["ABOUT"],
-    ("Project", "Topic"): ["ABOUT"],
     ("Medication", "Topic"): ["ABOUT"],
     ("HealthCondition", "Topic"): ["ABOUT"],
-    ("Person", "Document"): ["SHARED", "NEEDS_ACCESS_TO", "FORWARDED"],
+    ("Person", "Document"): ["SHARED", "NEEDS_ACCESS_TO", "SENT"],
     ("Event", "Location"): ["LOCATED_AT"],
     ("Organization", "Location"): ["LOCATED_AT"],
     ("Person", "Location"): ["LOCATED_AT"],
-    ("Booking", "Location"): ["LOCATED_AT"],
     ("Shipment", "Location"): ["LOCATED_AT"],
-    ("Person", "Preference"): ["HAS_PREFERENCE"],
     ("Person", "Transaction"): ["PAID"],
-    ("Organization", "Transaction"): ["BILLED"],
-    ("Person", "Booking"): ["BOOKED"],
+    ("Organization", "Transaction"): ["PAID"],
     ("Person", "Account"): ["SUBSCRIBED_TO", "NEEDS_ACCESS_TO"],
     ("Person", "Shipment"): ["ORDERED"],
-    ("Issue", "Person"): ["ASSIGNED_TO"],
-    ("Issue", "Project"): ["BELONGS_TO"],
-    ("Person", "Project"): ["CONTRIBUTES_TO"],
     ("Person", "Medication"): ["TAKES"],
     ("Person", "HealthCondition"): ["HAS_CONDITION"],
 }
+
+# See this module's docstring for what each tier means and why it exists.
+# Every key here must exist in ENTITY_TYPES/EDGE_TYPES - no entry means
+# "not yet classified", not "safe to ignore".
+ENTITY_TIERS: Dict[str, str] = {
+    "Person": "core",
+    "Organization": "core",
+    "Event": "core",
+    "Location": "core",
+    "Topic": "domain",
+    "Commitment": "domain",
+    "Document": "domain",
+    "Transaction": "domain",
+    "Account": "domain",
+    "Shipment": "domain",
+    "Medication": "domain",
+    "HealthCondition": "domain",
+}
+
+EDGE_TIERS: Dict[str, str] = {
+    "EMPLOYED_BY": "core",
+    "RESIGNED_FROM": "core",
+    "APPOINTED_AS": "core",
+    "ATTENDS": "core",
+    "ORGANIZED": "core",
+    "MENTIONED_IN": "core",
+    "CONTACTS": "core",
+    "LOCATED_AT": "core",
+    "NEEDS_ACCESS_TO": "domain",
+    "NOTIFIED": "domain",
+    "REQUESTED": "domain",
+    "SENT": "domain",
+    "COMMITTED_TO": "domain",
+    "ABOUT": "domain",
+    "SHARED": "domain",
+    "HAS_PREFERENCE": "domain",
+    "PAID": "domain",
+    "SUBSCRIBED_TO": "domain",
+    "ORDERED": "domain",
+    "TAKES": "domain",
+    "HAS_CONDITION": "domain",
+}
+
+assert set(ENTITY_TIERS) == set(ENTITY_TYPES), "every entity type needs a tier classification"
+assert set(EDGE_TIERS) == set(EDGE_TYPES), "every edge type needs a tier classification"

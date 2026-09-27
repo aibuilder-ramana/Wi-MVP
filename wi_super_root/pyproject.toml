@@ -24,10 +24,14 @@ packages = [
     "wi_super_root.config",
     "wi_super_root.query",
     "wi_super_root.query.steps",
+    "wi_super_root.query.structured",
 ]
 
 [tool.setuptools.package-dir]
 wi_super_root = "."
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
 
 [build-system]
 requires = ["setuptools>=68"]

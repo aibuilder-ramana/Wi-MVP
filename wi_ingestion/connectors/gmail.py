@@ -1,6 +1,8 @@
 """Gmail connector implementation with generic sync tracking."""
 from typing import Any, Dict, List, Optional, AsyncIterator
 from datetime import datetime, timedelta, timezone
+import asyncio
+import logging
 import uuid
 import re
 
@@ -8,6 +10,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
+from llm_gateway.clients import build_client
 
 from .base import (
     BaseConnector, ConnectorConfig, SyncWindow, RawData,
@@ -21,6 +24,50 @@ from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.utils.database import db_manager
 from ..processors.gmail import GmailProcessor
 from .. import persistence
+
+logger = logging.getLogger("wi_ingestion.connectors.gmail")
+
+_NOISE_CLASSIFY_SYSTEM_PROMPT = (
+    "A personal assistant is deciding whether to skip an email instead of "
+    "reading it. Judge this directly from the actual content - do not "
+    "rely on surface wording like \"do not reply\" or \"alert\" alone, "
+    "since real transactional email (a bank alert, a bill, a receipt) "
+    "uses that same boilerplate too.\n\n"
+    "Does this email contain a real fact specific to this person - an "
+    "amount, a date, an account, an order, an appointment, something they "
+    "might later ask about - or is it genuinely just marketing, a "
+    "newsletter/digest with no personal action, or low-value automated "
+    "noise (an OTP code, a delivery-tracking bot, unsubscribe-only "
+    "content) with nothing personal in it?\n\n"
+    "Reply with exactly one word: SKIP (genuinely noise, safe to ignore) "
+    "or KEEP (contains something real, worth keeping)."
+)
+
+
+async def _classify_with_llm(subject: str, snippet: str) -> bool:
+    """One direct LLM call per email deciding skip vs. keep - replaces an
+    earlier keyword-list-then-confirm design after live data proved the
+    keyword step itself unreliable in both directions (missed real noise
+    it had no term for, and flagged genuine transactional email that
+    shares boilerplate phrasing with actual noise - see git history for
+    the removed noise_filter.py). Asking the LLM directly, every time,
+    trades a small LLM call on every email for not depending on a
+    hardcoded word list's judgment at all. Defaults to NOT skipping
+    (keep) on any failure - the whole point of this check is protecting
+    against losing real data, so an LLM error must never itself cause a
+    skip.
+    """
+    try:
+        cfg = get_data_access_settings().llm
+        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        prompt = f"Subject: {subject}\n\n{snippet}"
+        result = await asyncio.to_thread(
+            client.complete, _NOISE_CLASSIFY_SYSTEM_PROMPT, prompt, 10,
+        )
+        return result.strip().upper().startswith("SKIP")
+    except Exception:
+        logger.exception("noise classification LLM call failed - defaulting to keep")
+        return False
 
 
 class GmailConnector(BaseConnector):
@@ -90,6 +137,13 @@ class GmailConnector(BaseConnector):
         # persistence's own Zomato/HDFC emails, both CATEGORY_UPDATES.
         self.exclude_categories = self.config.config.get(
             "exclude_categories", sync_settings.exclude_gmail_categories_list
+        )
+        # Post-fetch LLM noise classification (see _classify_with_llm
+        # below) - catches promotional/newsletter/low-value-automated
+        # mail the category exclusion above misses (e.g. an OTP email in
+        # Inbox).
+        self.enable_noise_filter = self.config.config.get(
+            "enable_noise_filter", sync_settings.enable_gmail_noise_filter
         )
 
     def _category_exclusion(self) -> str:
@@ -303,7 +357,17 @@ class GmailConnector(BaseConnector):
             if e.resp is not None and e.resp.status == 404:
                 return None
             raise
-        return self._parse_message(msg)
+        parsed = self._parse_message(msg)
+        if self.enable_noise_filter:
+            is_noise = await _classify_with_llm(parsed.get('subject', ''), parsed.get('snippet', ''))
+            if is_noise:
+                logger.debug("gmail message %s classified as noise", msg_id)
+                # Tagged, not dropped - process_and_ingest skips the
+                # S3/LLM cost but still records it (status=SKIPPED), since
+                # a wrong call here should be visible and correctable,
+                # not silent permanent data loss.
+                parsed['skip_reason'] = 'noise'
+        return parsed
     
     def _parse_message(self, msg: Dict) -> Dict:
         """Parse Gmail message into structured format."""

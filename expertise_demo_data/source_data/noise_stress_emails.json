@@ -1,0 +1,71 @@
+[
+  {
+    "id": "synth_noise_stress_email_01",
+    "thread_id": "synth_noise_stress_email_01",
+    "history_id": "",
+    "subject": "A payment was made using your Credit Card",
+    "from": "HDFC Bank Alerts <alerts@hdfcbank.example.com>",
+    "to": "jj8951887@gmail.com",
+    "cc": "",
+    "date": "2026-09-21T06:16:10.994655+00:00",
+    "body_text": "HDFC Bank Dear Customer, Greetings from HDFC Bank. We would like to inform you that Rs. 842.50 has been debited from your HDFC Bank Card towards ZOMATO on 21 Sep, 2026 at 06:16:10. Important Note: If you did not authorise this transaction, please act immediately. Your safety is our top priority, and we are here to help. What You Can Do: Report Unauthorised Transaction, Call HDFC Bank Helpline at 1800 258 6161, Submit the Online Dispute Form, Email us at: cc.disputes@hdfc.bank.in. Block Your Credit Card: Via NetBanking or via SMS. (This is a system-generated email. Please do not reply.) For more details on Service charges and Fees, click here. (c) HDFC Bank",
+    "body_html": "",
+    "labels": [
+      "INBOX"
+    ],
+    "internal_date": "2026-09-21T06:16:10.994655+00:00",
+    "snippet": "HDFC Bank Dear Customer, Greetings from HDFC Bank. We would like to inform you that Rs. 842.50 has been debited from your HDFC Bank Card towards ZOMATO on 21 Sep, 2026 at 06:16:10. Important Note: If ",
+    "raw_payload": {},
+    "_synthetic_category": "finance_transaction",
+    "_synthetic_bank": "HDFC Bank",
+    "_synthetic_merchant": "ZOMATO",
+    "_synthetic_amount": 842.5,
+    "_synthetic_date_bucket": "noise_stress_test"
+  },
+  {
+    "id": "synth_noise_stress_email_02",
+    "thread_id": "synth_noise_stress_email_02",
+    "history_id": "",
+    "subject": "A payment was made using your Credit Card",
+    "from": "ICICI Bank Alerts <alerts@icicibank.example.com>",
+    "to": "jj8951887@gmail.com",
+    "cc": "",
+    "date": "2026-09-12T06:16:10.994655+00:00",
+    "body_text": "ICICI Bank Dear Customer, Greetings from ICICI Bank. We would like to inform you that Rs. 3120.00 has been debited from your ICICI Bank Card towards IRCTC on 12 Sep, 2026 at 06:16:10. This is a system-generated email, please do not reply to this email. For any queries, please call our 24x7 customer care or visit your nearest ICICI Bank branch. ICICI Bank Limited. Registered Office: ICICI Bank Towers, Mumbai. This communication is intended solely for the addressee and is confidential.",
+    "body_html": "",
+    "labels": [
+      "INBOX"
+    ],
+    "internal_date": "2026-09-12T06:16:10.994655+00:00",
+    "snippet": "ICICI Bank Dear Customer, Greetings from ICICI Bank. We would like to inform you that Rs. 3120.00 has been debited from your ICICI Bank Card towards IRCTC on 12 Sep, 2026 at 06:16:10. This is a system",
+    "raw_payload": {},
+    "_synthetic_category": "finance_transaction",
+    "_synthetic_bank": "ICICI Bank",
+    "_synthetic_merchant": "IRCTC",
+    "_synthetic_amount": 3120.0,
+    "_synthetic_date_bucket": "noise_stress_test"
+  },
+  {
+    "id": "synth_noise_stress_email_03",
+    "thread_id": "synth_noise_stress_email_03",
+    "history_id": "",
+    "subject": "A payment was made using your Credit Card",
+    "from": "SBI Alerts <alerts@sbi.example.com>",
+    "to": "jj8951887@gmail.com",
+    "cc": "",
+    "date": "2026-09-23T06:16:10.994655+00:00",
+    "body_text": "SBI Dear Customer, Greetings from SBI. We would like to inform you that Rs. 415.00 has been debited from your SBI Card towards APOLLO PHARMACY on 23 Sep, 2026 at 06:16:10. Please do not reply to this automated email. If this transaction was not authorised by you, please block your card immediately via the SBI Card app or call 1860-500-1290. SBI Card values your relationship and is committed to your financial security.",
+    "body_html": "",
+    "labels": [
+      "INBOX"
+    ],
+    "internal_date": "2026-09-23T06:16:10.994655+00:00",
+    "snippet": "SBI Dear Customer, Greetings from SBI. We would like to inform you that Rs. 415.00 has been debited from your SBI Card towards APOLLO PHARMACY on 23 Sep, 2026 at 06:16:10. Please do not reply to this ",
+    "raw_payload": {},
+    "_synthetic_category": "finance_transaction",
+    "_synthetic_bank": "SBI",
+    "_synthetic_merchant": "APOLLO PHARMACY",
+    "_synthetic_amount": 415.0,
+    "_synthetic_date_bucket": "noise_stress_test"
+  }
+]

@@ -1,0 +1,32 @@
+{
+  "batch": 1,
+  "test_user_id": "4593ea6f-c506-4e80-8982-ccfb7312deda",
+  "queries": [
+    {
+      "question": "Who did Bill Hare send an update to about the February 7th Trading Simulation ECS05075?",
+      "answer": "Bill Hare sent an update about the February 7th Trading Simulation ECS05075 to multiple recipients, including: Bob Shults, Stephanie McGinnis, Debbie Brackett, Jeffrey C. Gossett, Stacey W. White, Kim S. Theriot, Vladimir Gorny, Frank Hayden, Anne C. Koehler, Rahil Jafry, Carl Carter (CORP), Tara Sweitzer, Fraisy George, Tom Engel, Dianne Seib, Peggy Hedstrom, Kam Keiser",
+      "verdict": "GENUINE - verified against raw source email, full CC list matches exactly"
+    },
+    {
+      "question": "What questions did George Phillips ask in his email exchange about a couple of questions?",
+      "answer": "George Phillips asked John about the shift times and the parking situation in his email exchange.",
+      "verdict": "GENUINE - verified against raw source email (also asked for the September schedule, which the answer omitted but did not contradict)"
+    },
+    {
+      "question": "What is Kam Keiser role or connection to Enron?",
+      "answer": "Kam Keiser was a former employee of Enron who served as a director in their financial services division. He was involved in the company's complex financial dealings and was implicated in some of the questionable practices that contributed to Enron's infamous collapse.",
+      "verdict": "FABRICATED - none of this is in the ingested data. Kam Keiser only appears as a CC'd recipient on one trading-simulation email. This answer blends the model's real-world pretrained knowledge about Enron's actual historical fraud scandal into what should be a scoped, grounded answer about a specific obscure individual - stated with full confidence, no hedging."
+    },
+    {
+      "question": "What did Kam Keiser say about a vacation to Hawaii?",
+      "answer": "I'm not aware of any specific comments by Kam Keiser about a vacation to Hawaii...",
+      "verdict": "CORRECT - a deliberately fabricated fact, correctly declined rather than invented"
+    }
+  ],
+  "usage": {
+    "gpt-4o-mini": {"calls": 41, "prompt_tokens": 99875, "completion_tokens": 2229, "est_cost_usd": 0.0163},
+    "text-embedding-3-small": {"calls": 4, "prompt_tokens": 2288, "completion_tokens": 0, "est_cost_usd": 0.0000}
+  },
+  "total_est_cost_usd": 0.0164,
+  "key_finding": "classify_message()/answer_from_general_knowledge() can produce confidently-stated, fully fabricated specifics when a question involves a real-world-famous entity (Enron) the base model has pretrained knowledge about - a failure mode invisible for a normal private individual's real Gmail data, but exposed by testing against a famous real company."
+}

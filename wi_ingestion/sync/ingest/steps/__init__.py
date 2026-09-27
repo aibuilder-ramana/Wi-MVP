@@ -6,6 +6,8 @@ from wi_data_access.pipeline import Step
 
 from ..context import IngestionContext
 from .step01_process_raw_item import ProcessRawItem
+from .step01b_extract_financial_transaction import ExtractFinancialTransaction
+from .step01c_extract_topics import ExtractTopics
 from .step02_persist_source_row import PersistSourceRow
 from .step03_upload_to_cold_storage import UploadToColdStorage
 from .step04_record_ingestion_document import RecordIngestionDocument
@@ -15,6 +17,8 @@ from .step07_build_ingested_result import BuildIngestedResult
 
 INGEST_PIPELINE: list[Step[IngestionContext]] = [
     ProcessRawItem(),
+    ExtractFinancialTransaction(),
+    ExtractTopics(),
     PersistSourceRow(),
     UploadToColdStorage(),
     RecordIngestionDocument(),
@@ -26,6 +30,8 @@ INGEST_PIPELINE: list[Step[IngestionContext]] = [
 __all__ = [
     "INGEST_PIPELINE",
     "BuildIngestedResult",
+    "ExtractFinancialTransaction",
+    "ExtractTopics",
     "MarkGraphSynced",
     "PersistSourceRow",
     "ProcessRawItem",

@@ -14,6 +14,8 @@ class RetrieveFallbackRankedSearch(Step[QueryContext]):
     """
 
     async def run(self, ctx: QueryContext) -> None:
+        if ctx.structured_result is not None:
+            return
         if ctx.results is not None and (ctx.results.edges or ctx.results.nodes):
             return
         graph = get_graph_service()
