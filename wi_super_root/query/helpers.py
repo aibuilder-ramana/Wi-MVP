@@ -275,6 +275,74 @@ def _format_event_attendees_answer(result: dict) -> Optional[str]:
     return f'{", ".join(attendees)} {"is" if len(attendees) == 1 else "are"} attending "{title}".'
 
 
+def _format_people_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_people_result's {"count",
+    "names"} shape - same "don't trust free-text phrasing with an exact
+    computed fact" reasoning as the other formatters here. Found
+    necessary via the golden suite: even with an explicit "name exactly
+    these N people, not more, not fewer" instruction, the phrasing LLM
+    invented an extra name that doesn't exist anywhere in the graph,
+    turning a correct 6-person list into a wrong 7-person one. A template
+    can't invent a name it's just printing from a list it was given.
+    """
+    count = result.get("count", 0)
+    names = result.get("names") or []
+    if count == 0:
+        return None
+    return f"{count} people found.\n• {', '.join(names)}"
+
+
+def _format_finance_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_finance_result's metric-tagged
+    shapes - same "don't trust free-text phrasing with an exact computed
+    fact" reasoning as the other formatters here, with one addition: the
+    generic LLM phrasing prompt (build_synthesize_structured_prompt) is
+    told to treat an empty/zero/false result as NOT_FOUND, which conflates
+    "we checked and the real answer is zero/no" with "we have no data on
+    this at all" - a confidently computed zero is a real, complete answer,
+    not a data gap. Found via the golden suite: "Have I made any payments
+    to NETFLIX?" correctly computed exists=False, then got phrased as "I
+    don't have any information about that yet" - indistinguishable from a
+    genuine miss, when the correct reply is a confident no.
+    """
+    metric = result.get("metric")
+    merchant = result.get("merchant")
+    bank = result.get("bank")
+    label = f" at {merchant}" if merchant else (f" on {bank}" if bank else "")
+
+    if metric == "existence":
+        if not result.get("exists"):
+            return f"No, I don't see any payments to {merchant}." if merchant else "No matching payments found."
+        count = result.get("count", 0)
+        total = result.get("total", 0)
+        return f"Yes - {count} payment(s){label} totaling {total}."
+
+    if metric == "compare_banks":
+        rows = result.get("results") or []
+        if not rows:
+            return "No transactions found."
+        lines = [f"• {r['bank']}: {r['total']} across {r['count']} transaction(s)" for r in rows]
+        return "Bank comparison:\n" + "\n".join(lines)
+
+    if metric == "top_merchant":
+        if not result.get("merchant"):
+            return "No transactions found."
+        return f"{result['merchant']} - {result.get('total', 0)} total."
+
+    if metric == "count":
+        count = result.get("count", 0)
+        if count == 0:
+            return f"No transactions found{label or ' for that'}."
+        return f"{count} transaction(s) found{label}."
+
+    # sum (default)
+    total = result.get("total", 0)
+    count = result.get("count", 0)
+    if count == 0:
+        return f"You haven't spent anything{label or ' on that'} in that period."
+    return f"You spent {total}{label} across {count} transaction(s)."
+
+
 def _format_events_answer(result: dict) -> Optional[str]:
     """Deterministic formatting for compute_events_result/
     compute_all_events_result's {"count", "titles"} shape - same "don't
@@ -313,6 +381,10 @@ async def synthesize_structured_answer(question: str, structured_result: dict) -
         return _format_event_history_answer(structured_result)
     if "count" in structured_result and "titles" in structured_result:
         return _format_events_answer(structured_result)
+    if "count" in structured_result and "names" in structured_result:
+        return _format_people_answer(structured_result)
+    if "metric" in structured_result:
+        return _format_finance_answer(structured_result)
 
     prompt = f"Question: {question}\n\nComputed result (JSON):\n{json.dumps(structured_result)}"
     system_prompt = build_synthesize_structured_prompt()
@@ -324,7 +396,7 @@ async def synthesize_structured_answer(question: str, structured_result: dict) -
             system_prompt,
             prompt,
             query_settings.synthesize_structured_max_tokens,
-            {"type": "json_object"},
+            _STRUCTURED_ANSWER_RESPONSE_FORMAT,
             query_settings.llm_temperature,
         )
         return _format_structured_answer(result.strip())
@@ -491,6 +563,33 @@ def _find_ungrounded_names(answer: str, facts: List[str], entities: List[str],
     ]
 
 
+# Strict JSON-schema response_format (OpenAI's constrained-decoding
+# feature, not just "any valid JSON") for the {"headline", "bullets",
+# "caveat"} shape both synthesize_grounded_answer and
+# synthesize_structured_answer's generic fallback rely on - guarantees
+# this exact shape by construction, eliminating the "valid JSON but wrong
+# shape" and "not JSON at all" failure classes outright rather than only
+# retrying after the fact (found via the golden suite: a real case hit
+# non-JSON output on every one of its retry attempts).
+_STRUCTURED_ANSWER_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "structured_answer",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "headline": {"type": "string"},
+                "bullets": {"type": "array", "items": {"type": "string"}},
+                "caveat": {"type": ["string", "null"]},
+            },
+            "required": ["headline", "bullets", "caveat"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 async def synthesize_grounded_answer(
     question: str,
     facts: List[str],
@@ -526,7 +625,7 @@ async def synthesize_grounded_answer(
                 system_prompt,
                 prompt,
                 query_settings.synthesize_max_tokens,
-                {"type": "json_object"},
+                _STRUCTURED_ANSWER_RESPONSE_FORMAT,
                 query_settings.llm_temperature,
             )
             result = result.strip()

@@ -173,7 +173,15 @@ async def topic_link_raw_item_ids(
     categories = _category_list(category)
     if not keywords and not categories:
         return {"gmail": [], "calendar": []}
-    conditions = [TopicLink.topic.ilike(f"%{kw}%") for kw in keywords]
+    # Exact (case-insensitive) match, not a substring search - the topic
+    # extractor's own design principle is that the same real topic always
+    # gets the same canonical name, so an exact match should never miss a
+    # real one. A substring match here previously matched "Artificial
+    # Intelligence" against the unrelated, more specific topic "Artificial
+    # Intelligence Investments" (a real financial newsletter's own topic
+    # tag), silently pulling its sender into every "who emailed about AI"
+    # count - a plain string-matching bug, not a classification miss.
+    conditions = [TopicLink.topic.ilike(kw) for kw in keywords]
     if categories:
         conditions.append(TopicLink.category.in_(categories))
 
