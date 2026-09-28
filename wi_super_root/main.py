@@ -189,9 +189,8 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     _answer_and_reply drop a same-turn external-fallback suggestion (see
     below), since the improvised mock already claims to fully answer a
     find-a-service question with invented specific options (per
-    DEMO_MOCK_ANSWER_SYSTEM_PROMPT rule 1) - following that with "try
-    Wyzant instead" directly contradicts an answer that just named three
-    invented tutors (confirmed against a real WhatsApp reply, 2026-09). A
+    DEMO_MOCK_ANSWER_SYSTEM_PROMPT rule 1) - suggesting an outside platform
+    right after that contradicts an answer that already named someone. A
     real network match doesn't have this problem, since it's genuinely new
     information the mock couldn't have had.
     """
@@ -234,31 +233,22 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
             if used_mock and addendum_kind == "external_fallback":
                 # The improvised mock already claims to fully answer a
                 # find-a-service question with invented specific options
-                # (see _answer_or_mock) - "try Wyzant instead" right after
-                # that directly contradicts it (confirmed against a real
-                # WhatsApp reply, 2026-09: the mock named three invented
-                # tutors, then the addendum said to go find one online).
-                # Dropped entirely rather than reworded, since there's
-                # nothing left for it to usefully add once the mock has
-                # already "found" something. A real network match doesn't
-                # have this problem - it's genuinely new information.
+                # (see _answer_or_mock) - suggesting an outside platform
+                # right after that contradicts it, and has nothing left to
+                # usefully add once the mock has already "found" something.
+                # A real network match doesn't have this problem.
                 addendum = ""
             if addendum:
                 if addendum_kind == "people":
                     # A bare "\n\n" join reads as two separately-generated
-                    # messages stapled together (confirmed against a real
-                    # WhatsApp reply, 2026-09) - a bold section header is
-                    # the one thing WhatsApp's own formatting actually
-                    # supports that reliably signals "this next part is a
-                    # different kind of content," turning it into one
-                    # cohesive answer.
+                    # messages stapled together - a bold section header
+                    # reliably signals "this next part is different
+                    # content," turning it into one cohesive answer.
                     answer = f"{answer}\n\n*People who might help:*\n{addendum}"
                 else:
-                    # An external-fallback suggestion ("Try Wyzant...") is
-                    # not "people who might help" - labeling it that way
-                    # was confusing (confirmed against a real WhatsApp
-                    # reply, 2026-09). It reads as a natural part of the
-                    # main answer instead, no header needed.
+                    # An external-fallback suggestion isn't "people who
+                    # might help" - it reads as a natural part of the main
+                    # answer instead, no header needed.
                     answer = f"{answer}\n\n{addendum}"
     except Exception as error:
         status = "FAILED"

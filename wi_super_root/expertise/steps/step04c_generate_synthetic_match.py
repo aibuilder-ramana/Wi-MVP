@@ -155,15 +155,11 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
 
                 # Without a declared ORM relationship() between these mapper
                 # classes, SQLAlchemy's flush batches inserts by class in an
-                # order unrelated to their actual FK dependencies - a plain
-                # single flush at the end of this block was observed
-                # inserting ExpertiseClaim before ExpertisePerson even
-                # existed yet (ForeignKeyViolationError, confirmed via a
-                # live reproduction). Explicit flushes between each
-                # dependency layer force the real insert order while the
-                # single commit at this "async with" block's exit still
-                # keeps the whole write atomic - a failure anywhere rolls
-                # back everything, not just what came after it.
+                # order unrelated to their actual FK dependencies, so a
+                # single flush at the end can insert a Claim before its
+                # Person exists. Explicit flushes between each dependency
+                # layer force the real insert order while the single commit
+                # at this block's exit still keeps the write atomic.
                 await session.flush()
                 session.add(ExpertiseSourceObject(
                     id=source_id, user_id=ctx.user_id, source_type="conversation",
