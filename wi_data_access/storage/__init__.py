@@ -1,14 +1,21 @@
 """Cold storage for content that doesn't need to live in Postgres.
 
-Today this holds exactly one thing: IngestionDocument's normalized text
-(the input handed to Graphiti's add_episode). Postgres keeps only
-operational data - checkpoints, tokens, hashes, timestamps - never the
+Holds two things: IngestionDocument's normalized text (the input handed
+to Graphiti's add_episode), and, since a connector provides one, the
+original raw source payload (e.g. Gmail's full API message response)
+before any cleaning/quote-stripping touches it - previously discarded
+entirely after parsing, which meant no assertion could ever point back to
+an exact original message the way the design doc's evidence-immutability
+principle calls for, only the derived/cleaned text. Postgres keeps only
+operational data - checkpoints, tokens, hashes, timestamps - never
 content itself; see persistence.py for the one write path and
 sync/runner.py for why content is never re-read at query time (search
 reads Neo4j directly, never Postgres or S3 - this is purely a write-once,
-rarely-read archive for re-processing).
+rarely-read archive for re-processing/audit, not something any live query
+path depends on).
 """
 import asyncio
+import json
 from functools import lru_cache
 
 import boto3
@@ -17,6 +24,7 @@ from botocore.exceptions import ClientError
 from ..config import get_settings
 
 _CONTENT_PREFIX = "ingestion-documents"
+_RAW_PREFIX = "raw-messages"
 
 
 class ColdStorage:
@@ -51,6 +59,9 @@ class ColdStorage:
     def _content_key(self, document_id) -> str:
         return f"{_CONTENT_PREFIX}/{document_id}.txt"
 
+    def _raw_key(self, document_id) -> str:
+        return f"{_RAW_PREFIX}/{document_id}.json"
+
     async def put_ingestion_document_content(self, document_id, content: str) -> str:
         """Uploads content, returns the key to store as content_location."""
         await self._ensure_bucket()
@@ -61,6 +72,27 @@ class ColdStorage:
             Key=key,
             Body=content.encode("utf-8"),
             ContentType="text/plain; charset=utf-8",
+        )
+        return key
+
+    async def put_raw_message(self, document_id, raw_payload: dict) -> str:
+        """Uploads a connector's original, unmodified raw payload (e.g.
+        Gmail's full API message response) - returns the key to store
+        alongside content_location, not instead of it. Best-effort by
+        design: a connector that provides no raw payload, or a payload
+        that isn't JSON-serializable, simply means this durability layer
+        isn't populated for that item, never a reason to fail ingestion
+        itself.
+        """
+        await self._ensure_bucket()
+        key = self._raw_key(document_id)
+        body = json.dumps(raw_payload, default=str).encode("utf-8")
+        await asyncio.to_thread(
+            self._client.put_object,
+            Bucket=self._bucket,
+            Key=key,
+            Body=body,
+            ContentType="application/json; charset=utf-8",
         )
         return key
 

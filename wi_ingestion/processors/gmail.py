@@ -12,6 +12,7 @@ downstream (Graphiti's extraction, keyword-search relevance scoring,
 synthesis) gets less capable text as a result - it gets less noise.
 """
 import asyncio
+import re
 from typing import Any, Dict, Optional
 from datetime import datetime
 
@@ -21,6 +22,51 @@ from wi_data_access.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
 from ..config.connector_config import GmailConnectorConfig
+
+# Matches the point where a previous, quoted message starts - once any of
+# these appears, everything from there on is prior conversation being
+# quoted back, not something the actual sender is asserting now (a
+# genuine correctness gap: quoted text previously rode straight through
+# into what Graphiti extracts from, so a stale/superseded statement in a
+# quoted reply could be extracted as if freshly said by whoever hit
+# "reply" - the exact "a copied quote must not become a new assertion by
+# the forwarder" failure mode). The earliest match across all patterns
+# wins. Deliberately conservative - only cuts at a well-known, standard
+# quote marker; an unusual mail client's own format just leaves that one
+# email uncut, same as before, rather than risk truncating real authored
+# content that merely resembles a quote.
+_QUOTE_START_PATTERNS = [
+    re.compile(r"^-{2,}\s*Original Message\s*-{2,}", re.MULTILINE | re.IGNORECASE),
+    re.compile(r"^_{5,}\s*$", re.MULTILINE),
+    re.compile(r"^On .{0,120} wrote:\s*$", re.MULTILINE),
+    re.compile(r"^From:\s*.+\n\s*Sent:\s*.+\n\s*To:\s*.+", re.MULTILINE),
+    re.compile(r"^>", re.MULTILINE),
+]
+
+
+# Bumped whenever process()'s own deterministic behavior changes (quote
+# stripping, header formatting) - separate from _CLEAN_PROMPT_VERSION,
+# which only covers the LLM cleaning call specifically.
+_PROCESSOR_VERSION = "gmail-processor-v2"
+
+
+def _strip_quoted_content(text: str) -> str:
+    cut_at = len(text)
+    for pattern in _QUOTE_START_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            cut_at = min(cut_at, match.start())
+    return text[:cut_at].rstrip()
+
+# Bump whenever _CLEAN_SYSTEM_PROMPT's actual behavior changes (not for
+# unrelated edits like typo fixes) - stamped onto every IngestionDocument's
+# doc_metadata so a later question like "did this email get cleaned before
+# or after the footer-stripping fix" is answerable from the data itself,
+# matching the same extractor_model/extractor_version/prompt_version
+# convention the Expertise subsystem already uses (see
+# wi_data_access/models/expertise.py's ExpertiseClaim) - this pipeline had
+# no such versioning at all before.
+_CLEAN_PROMPT_VERSION = "gmail-clean-v1"
 
 _CLEAN_SYSTEM_PROMPT = (
     "You clean raw email text before it is stored for later search and use "
@@ -118,13 +164,19 @@ class GmailProcessor:
             header_lines.append(f"To: {recipients}")
         if cc:
             header_lines.append(f"Cc: {cc}")
+        # Strip quoted prior-message content before anything else touches
+        # the body - see _strip_quoted_content's docstring. Must happen
+        # before _clean_content, not after: the cleaning prompt only
+        # removes boilerplate, it was never asked to (and shouldn't be
+        # trusted to) judge what's a genuine quote versus real content.
+        authored_body = _strip_quoted_content(body_text)
         # Clean only the body - headers are already clean structured text,
         # no boilerplate to remove, and there's no reason to risk an LLM
         # call reformatting them. No length cap after this - cleaning is
         # what shrinks the content, not a character cutoff (that risks
         # slicing off a fact partway through, same reasoning as the
         # keyword-search relevance filter using scores instead of caps).
-        cleaned_body = await _clean_content(body_text)
+        cleaned_body = await _clean_content(authored_body)
         content = "\n".join([*header_lines, "", cleaned_body])
 
         return {
@@ -140,5 +192,8 @@ class GmailProcessor:
                 'recipients': recipients,
                 'labels': raw_data.get('labels', []),
                 'internal_date': raw_data.get('internal_date'),
+                'extractor_model': get_data_access_settings().llm.model,
+                'prompt_version': _CLEAN_PROMPT_VERSION,
+                'processor_version': _PROCESSOR_VERSION,
             },
         }
