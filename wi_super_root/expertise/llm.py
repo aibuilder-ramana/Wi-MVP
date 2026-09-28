@@ -15,7 +15,11 @@ def _fast_client() -> LLMClient:
     return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
 
 
-async def complete(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
+async def complete(
+    system_prompt: str, user_prompt: str, max_tokens: int, response_format: dict | None = None,
+) -> str:
     client = _fast_client()
     temperature = get_settings().query.llm_temperature
-    return await asyncio.to_thread(client.complete, system_prompt, user_prompt, max_tokens, None, temperature)
+    return await asyncio.to_thread(
+        client.complete, system_prompt, user_prompt, max_tokens, response_format, temperature,
+    )

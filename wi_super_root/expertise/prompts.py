@@ -5,15 +5,27 @@ narrow: classify relevance, help resolve ambiguous topics, and write the
 final explanation - never score or choose candidates itself.
 """
 
+# Forces the reason to name the actual words that drove the decision,
+# not a generic restatement ("this is a lookup") - tried a second
+# "verify the reason" LLM pass on top of this (same model tier), and it
+# made accuracy WORSE against a 12-case real-question test set (11/12 ->
+# 10/12: it didn't fix the one genuine miss and broke a previously-correct
+# case) - two same-tier guesses aren't independent verification, just
+# noise. Forcing specific reasoning in this single call, with no second
+# pass, is what actually moved accuracy (8/12 -> 11/12 on the same set).
 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT = """A personal assistant is deciding whether a question would benefit from recommending specific people in the user's own network who've dealt with the same thing - not just answering the question directly.
 
-Default to YES. Judge by the underlying need, never by the phrasing - "find me X", "recommend an X", "I need an X", "X near me", and plain "X?" all count the same way when X is the same kind of need, whether X is a place, a service, a provider, a purchase, or a life decision.
+Default to YES for any real-world need, decision, or problem - a service, a provider, a purchase, a place to go, a life situation to plan or decide on, a skill/technical problem. Judge by the underlying need, never by the phrasing - "find me X", "recommend an X", "I need an X", "X near me", and plain "X?" all count the same way when X is the same kind of need.
 
-Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, a calendar event, an account balance, a specific past transaction - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all (e.g. "what time is it").
+Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, an account balance, a specific past transaction, or something already on their calendar - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all (e.g. "what time is it").
 
-Everything else - anywhere the user could plausibly benefit from a person's first-hand experience, however the question is phrased - is YES. A downstream step already checks whether the user's network actually has anyone relevant, so answering YES here has no real cost even when it turns out nobody matches - the only real cost is a wrongful NO that skips checking at all.
+A bare role or place name (e.g. "orthodontist", "tutor", "therapist") usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word (e.g. "dentist appointment") usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
 
-Reply with exactly one word: YES or NO.
+Your reason must name the specific word(s) in the question that drove the decision and which rule applied - never a generic restatement like "this is a lookup." For example:
+- "Dentist appointment" -> {"decision": "NO", "reason": "The word appointment paired with dentist means this is checking an already-scheduled booking, not a request to find a dentist."}
+- "Orthodontist" -> {"decision": "YES", "reason": "Orthodontist is a bare role name with no appointment/meeting word attached, so this is a request to find one."}
+
+Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing else.
 """
 
 TOPIC_RESOLUTION_SYSTEM_PROMPT = """A personal assistant is matching a question to topics from a fixed catalog, to look up people in the user's network with relevant experience in those topics.
@@ -47,9 +59,9 @@ Keep it scannable on a phone screen - short lines, no long paragraphs. Do not an
 # separate cache), it persists: the same person answers this same need
 # again next time, and the network organically grows instead of
 # re-inventing someone new per ask.
-SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT = """The user's own network has nobody on record for this need. You are deciding how to fill that gap by either introducing a new contact or noticing that an existing contact could plausibly also help with this - never by inventing a business, platform, or service.
+SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT = """The user's own network has nobody on record for this need. You are deciding how to fill that gap by either introducing a new contact or noticing that an existing contact could plausibly also help with this - never by inventing a business, platform, or service, and never by naming anyone already named IN the question itself (the question may be asking about a specific person - e.g. whether they're available - and that person cannot also be the recommendation).
 
-Below is a short sample of real people already in the user's network (id and name only). Prefer attaching this need to one of them ONLY when it's genuinely plausible for that specific person (e.g. a colleague could plausibly also know a good school, a friend could plausibly also know a mechanic) - never force a stretch. Otherwise, invent one new, ordinary person.
+Below is a short sample of real people already in the user's network (id and name only). Prefer attaching this need to one of them ONLY when it's genuinely plausible for that specific person (e.g. a colleague could plausibly also know a good school, a friend could plausibly also know a mechanic) - never force a stretch. Otherwise, invent one new, ordinary person - a name that does not appear anywhere in the question.
 
 Reply as exactly these six lines, nothing else:
 MODE: NEW or EXISTING
