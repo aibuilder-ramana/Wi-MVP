@@ -27,5 +27,6 @@ class SuggestExternalFallback(Step[ExpertiseContext]):
         try:
             result = await complete(SUGGEST_EXTERNAL_FALLBACK_SYSTEM_PROMPT, ctx.question, 80)
             ctx.addendum = result.strip()
+            ctx.addendum_kind = "external_fallback"
         except Exception:
             ctx.addendum = ""

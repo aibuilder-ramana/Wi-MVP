@@ -21,3 +21,10 @@ class ExpertiseContext:
     finalists: List[Dict[str, Any]] = field(default_factory=list)
     context_pack: Optional[Dict[str, Any]] = None
     addendum: Optional[str] = None
+    # "people" (WriteRecommendation wrote real names from the network) or
+    # "external_fallback" (SuggestExternalFallback suggested an outside
+    # resource instead) - lets the caller (main.py) word these two cases
+    # differently: real names get a "People who might help" header, an
+    # external suggestion reads as part of the main answer instead, since
+    # calling a platform suggestion "people who might help" is misleading.
+    addendum_kind: Optional[str] = None

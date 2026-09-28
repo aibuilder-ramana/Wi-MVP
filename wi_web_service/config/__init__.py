@@ -4,7 +4,7 @@ Google OAuth client config, the database, and encryption all live in
 wi_data_access - this only covers the service's own host/port/logging.
 """
 from functools import lru_cache
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -92,20 +92,28 @@ class RedisConfig(BaseSettings):
     url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
 
 
+_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"
+_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"
+
+
 class SessionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SESSION_", extra="ignore")
 
     # Signs the JWT session cookie (auth/session.py) - must be set to a
     # real secret in any real deployment, same "must be set for real use"
     # expectation as wi_super_root's TWILIO_AUTH_TOKEN. The default here is
-    # deliberately obviously-a-placeholder rather than silently insecure.
-    secret_key: str = Field(default="dev-only-change-me")
+    # deliberately obviously-a-placeholder rather than silently insecure -
+    # Settings._require_real_secrets_outside_dev below refuses to start
+    # outside development if this default is ever actually still in effect,
+    # since a session-cookie secret leaking into source control on GitHub
+    # is a forgeable-login bug, not just a config nit.
+    secret_key: str = Field(default=_DEV_PLACEHOLDER_SECRET_KEY)
     max_age_days: int = Field(default=30, ge=1)
     # Signs the stateless HMAC OTP codes (auth/otp.py) - deliberately a
     # separate secret from secret_key above, so a compromise of one
     # doesn't also compromise the other. Same "must be set for real use"
-    # expectation.
-    otp_secret_key: str = Field(default="dev-only-change-me-otp")
+    # expectation, enforced the same way.
+    otp_secret_key: str = Field(default=_DEV_PLACEHOLDER_OTP_SECRET_KEY)
 
 
 class InternalDashboardConfig(BaseSettings):
@@ -146,6 +154,30 @@ class Settings(BaseSettings):
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
     admin: InternalDashboardConfig = InternalDashboardConfig()
+
+    @model_validator(mode="after")
+    def _require_real_secrets_outside_dev(self) -> "Settings":
+        """Fails startup, rather than running insecurely, if a real
+        deployment (APP_ENV != "development") ever forgets to set
+        SESSION_SECRET_KEY / SESSION_OTP_SECRET_KEY - both defaults are
+        placeholder strings committed to source control on a public repo,
+        so silently accepting them in production would mean anyone can
+        forge a session cookie or OTP code.
+        """
+        if self.app.env == "development":
+            return self
+        leaked = []
+        if self.session.secret_key == _DEV_PLACEHOLDER_SECRET_KEY:
+            leaked.append("SESSION_SECRET_KEY")
+        if self.session.otp_secret_key == _DEV_PLACEHOLDER_OTP_SECRET_KEY:
+            leaked.append("SESSION_OTP_SECRET_KEY")
+        if leaked:
+            raise RuntimeError(
+                f"{' and '.join(leaked)} must be set to a real secret when APP_ENV "
+                "is not 'development' - the default value is a known placeholder "
+                "committed to source control."
+            )
+        return self
 
 
 @lru_cache

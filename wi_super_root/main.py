@@ -17,6 +17,7 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
+from typing import Tuple
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -122,12 +123,18 @@ async def _record_query_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
-async def _safe_recommendation_addendum(user_id, body: str) -> str:
+async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str]:
     """Wraps get_recommendation_addendum so a bug in the (separate, newer)
     recommendation pipeline can never break the main answer - the two
     pipelines run in parallel via asyncio.gather below, and this is what
     keeps a failure on this side from propagating into that gather and
     taking the real answer down with it.
+
+    Returns (text, kind) - kind is "people" or "external_fallback" (see
+    expertise/context.py's addendum_kind), "" when text is "" - so the
+    caller (_answer_and_reply) can word a real network match differently
+    from a suggested outside platform, instead of calling both "people who
+    might help."
 
     A demo account (see config.DemoConfig) gets its people-recommendation
     from expertise_template_user_id when that's configured - the real
@@ -150,19 +157,25 @@ async def _safe_recommendation_addendum(user_id, body: str) -> str:
                     uuid.UUID(demo_config.expertise_template_user_id), body,
                 )
             if demo_config.recommendation_mode == "improvised" and demo_config.roster_user_id:
-                return await get_mock_recommendation_addendum(
+                # Single LLM call, no structured kind tag (see
+                # DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT rules 3 vs 4) -
+                # defaults to "people" since that's the common case for
+                # this roster-mode path, unused while expertise_template_user_id
+                # is set (today's production config).
+                text = await get_mock_recommendation_addendum(
                     body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
                 )
+                return text, ("people" if text else "")
             if demo_config.recommendation_mode == "persisted":
                 return await get_recommendation_addendum(user_id, body)
-            return ""
+            return "", ""
         return await get_recommendation_addendum(user_id, body)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
-        return ""
+        return "", ""
 
 
-async def _answer_or_mock(user_id, body: str) -> str:
+async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     """Chooses the MAIN answer's own source, mirroring the same demo/real
     branch _safe_recommendation_addendum applies to the separate
     recommendation addendum - see that function's docstring for the three
@@ -171,12 +184,22 @@ async def _answer_or_mock(user_id, body: str) -> str:
     genuine miss (get_mock_answer returns None) still needs a real reply
     sent back, unlike an addendum which can just be omitted, so this falls
     back to an honest "I don't have that" instead of silence.
+
+    Returns (answer, used_improvised_mock) - the second lets
+    _answer_and_reply drop a same-turn external-fallback suggestion (see
+    below), since the improvised mock already claims to fully answer a
+    find-a-service question with invented specific options (per
+    DEMO_MOCK_ANSWER_SYSTEM_PROMPT rule 1) - following that with "try
+    Wyzant instead" directly contradicts an answer that just named three
+    invented tutors (confirmed against a real WhatsApp reply, 2026-09). A
+    real network match doesn't have this problem, since it's genuinely new
+    information the mock couldn't have had.
     """
     demo_config = get_settings().demo
     if demo_config.recommendation_mode == "improvised" and await is_demo_user(user_id):
         mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
-        return mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE
-    return await answer_query(user_id, body)
+        return (mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE), True
+    return await answer_query(user_id, body), False
 
 
 async def _answer_and_reply(from_number: str, body: str) -> None:
@@ -204,18 +227,39 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
             # see expertise/__init__.py. The recommendation side is
             # wrapped so it can never affect the main answer, even on
             # its own failure.
-            answer, addendum = await asyncio.gather(
+            (answer, used_mock), (addendum, addendum_kind) = await asyncio.gather(
                 _answer_or_mock(user.id, body),
                 _safe_recommendation_addendum(user.id, body),
             )
+            if used_mock and addendum_kind == "external_fallback":
+                # The improvised mock already claims to fully answer a
+                # find-a-service question with invented specific options
+                # (see _answer_or_mock) - "try Wyzant instead" right after
+                # that directly contradicts it (confirmed against a real
+                # WhatsApp reply, 2026-09: the mock named three invented
+                # tutors, then the addendum said to go find one online).
+                # Dropped entirely rather than reworded, since there's
+                # nothing left for it to usefully add once the mock has
+                # already "found" something. A real network match doesn't
+                # have this problem - it's genuinely new information.
+                addendum = ""
             if addendum:
-                # A bare "\n\n" join reads as two separately-generated
-                # messages stapled together (confirmed against a real
-                # WhatsApp reply, 2026-09) - a bold section header is the
-                # one thing WhatsApp's own formatting actually supports
-                # that reliably signals "this next part is a different
-                # kind of content," turning it into one cohesive answer.
-                answer = f"{answer}\n\n*People who might help:*\n{addendum}"
+                if addendum_kind == "people":
+                    # A bare "\n\n" join reads as two separately-generated
+                    # messages stapled together (confirmed against a real
+                    # WhatsApp reply, 2026-09) - a bold section header is
+                    # the one thing WhatsApp's own formatting actually
+                    # supports that reliably signals "this next part is a
+                    # different kind of content," turning it into one
+                    # cohesive answer.
+                    answer = f"{answer}\n\n*People who might help:*\n{addendum}"
+                else:
+                    # An external-fallback suggestion ("Try Wyzant...") is
+                    # not "people who might help" - labeling it that way
+                    # was confusing (confirmed against a real WhatsApp
+                    # reply, 2026-09). It reads as a natural part of the
+                    # main answer instead, no header needed.
+                    answer = f"{answer}\n\n{addendum}"
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"

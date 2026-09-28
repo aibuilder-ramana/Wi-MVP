@@ -171,10 +171,12 @@ class AppConfig(BaseSettings):
     port: int = Field(default=8002, alias="PORT")
     # Shown to a WhatsApp sender whose number isn't linked to any account
     # yet, so they know where to go register instead of just being told no.
-    web_service_url: str = Field(
-        default="https://wi-web-service-production.up.railway.app",
-        alias="WEB_SERVICE_URL",
-    )
+    # No hardcoded fallback on purpose - a literal production domain baked
+    # into source would silently point a new/staging environment at
+    # production if this env var were ever left unset there. Empty just
+    # means not_linked_message() omits the URL (see query/__init__.py)
+    # rather than risk pointing someone at the wrong deployment.
+    web_service_url: str = Field(default="", alias="WEB_SERVICE_URL")
 
 
 class Settings(BaseSettings):

@@ -24,4 +24,8 @@ class WriteRecommendation(Step[ExpertiseContext]):
             return
 
         result = result.strip()
-        ctx.addendum = "" if result.upper() == "NONE" else result
+        if result.upper() == "NONE":
+            ctx.addendum = ""
+        else:
+            ctx.addendum = result
+            ctx.addendum_kind = "people"

@@ -32,6 +32,12 @@ __all__ = [
 
 def not_linked_message() -> str:
     web_url = get_settings().app.web_service_url
+    if not web_url:
+        return (
+            "This number isn't linked to a Wi account yet. Register on the "
+            "Wi web app and connect your Google account first, then add "
+            "this number."
+        )
     return (
         "This number isn't linked to a Wi account yet. Register at "
         f"{web_url} and connect your Google account first, then add this "

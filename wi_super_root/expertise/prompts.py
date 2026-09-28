@@ -7,9 +7,11 @@ final explanation - never score or choose candidates itself.
 
 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT = """A personal assistant is deciding whether a question would benefit from recommending specific people in the user's own network who've dealt with the same thing - not just answering the question directly.
 
-Reply YES when the question is about a real-world need, decision, or problem where knowing who else has relevant first-hand experience would genuinely help - a service, a provider, a purchase, a place, a life situation, a skill, something to plan or decide on (e.g. childcare, a contractor, a move, a school, a trip, a job search, a technical problem).
+Default to YES. Judge by the underlying need, never by the phrasing - "find me X", "recommend an X", "I need an X", "X near me", and plain "X?" all count the same way when X is the same kind of need, whether X is a place, a service, a provider, a purchase, or a life decision.
 
-Reply NO when the question is purely about the user's own private data (an email, a bill, a calendar event, a specific past transaction) with nothing to recommend a person for, or when it's general trivia with no personal-network angle, or small talk/unclear.
+Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, a calendar event, an account balance, a specific past transaction - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all (e.g. "what time is it").
+
+Everything else - anywhere the user could plausibly benefit from a person's first-hand experience, however the question is phrased - is YES. A downstream step already checks whether the user's network actually has anyone relevant, so answering YES here has no real cost even when it turns out nobody matches - the only real cost is a wrongful NO that skips checking at all.
 
 Reply with exactly one word: YES or NO.
 """
