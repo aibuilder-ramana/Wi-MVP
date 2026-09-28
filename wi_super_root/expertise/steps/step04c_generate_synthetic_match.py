@@ -19,6 +19,7 @@ from ..llm import complete
 from ..prompts import SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT
 
 _ROSTER_SAMPLE_SIZE = 20
+_TARGET_PEOPLE = 4
 
 # Matches this dataset's existing predicate/kind conventions (see the real
 # rows: claim.predicate in {recently_experienced, has_expertise,
@@ -48,11 +49,11 @@ def _parse_reply(text: str) -> dict:
 
 class GenerateSyntheticMatch(Step[ExpertiseContext]):
     """Fills a genuine "nobody in the network matches this" gap the same
-    way get_mock_answer fills a missing fact - by having the LLM invent a
-    plausible one - except this writes the result into the real
+    way get_mock_answer fills a missing fact - by having the LLM invent
+    plausible ones - except this writes the result into the real
     ExpertisePerson/ExpertiseTopic/ExpertisePersonTopicScore tables instead
-    of a cache, so it persists: the same person (or a newly-tagged existing
-    one) answers this same need again next time, and the network grows
+    of a cache, so it persists: the same people (or newly-tagged existing
+    ones) answer this same need again next time, and the network grows
     organically from real usage instead of only ever suggesting an outside
     platform. Every table in this dataset is already synthetic (see
     expertise_demo_data/), so there is no separate "is this real" flag to
@@ -79,18 +80,32 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
             result = await complete(
                 SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT,
                 f"Sample of the network:\n{roster_text}\n\nQuestion: {ctx.question}",
-                300,
+                900,
             )
             fields = _parse_reply(result)
-            mode = fields.get("MODE", "").strip().upper()
-            person_field = fields.get("PERSON", "").strip()
-            kind = fields.get("KIND", "").strip().lower()
-            reason = fields.get("REASON", "").strip()
-            if kind not in _PREDICATE_FOR_KIND or not person_field or not reason:
-                return
-
             roster_ids = {pid for pid, _ in roster}
-            use_existing = mode == "EXISTING" and person_field in roster_ids
+
+            people = []
+            seen_names = set()
+            for i in range(1, _TARGET_PEOPLE + 1):
+                mode = fields.get(f"PERSON_{i}_MODE", "").strip().upper()
+                person_field = fields.get(f"PERSON_{i}", "").strip()
+                kind = fields.get(f"PERSON_{i}_KIND", "").strip().lower()
+                reason = fields.get(f"PERSON_{i}_REASON", "").strip()
+                if kind not in _PREDICATE_FOR_KIND or not person_field or not reason:
+                    continue
+                dedupe_key = person_field.strip().lower()
+                if dedupe_key in seen_names:
+                    continue
+                seen_names.add(dedupe_key)
+                people.append({
+                    "use_existing": mode == "EXISTING" and person_field in roster_ids,
+                    "person_field": person_field,
+                    "kind": kind,
+                    "reason": reason,
+                })
+            if not people:
+                return
 
             now = datetime.now(timezone.utc)
 
@@ -123,77 +138,95 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                         session.add(ExpertiseTopic(
                             id=topic_id, user_id=ctx.user_id, label=topic_label, aliases=aliases,
                         ))
+                        # New topic needs to exist before any claim below
+                        # references it as object_id (see the flush-ordering
+                        # note further down).
+                        await session.flush()
                     ctx.resolved_topics = [{"topic_id": topic_id, "weight": 1.0}]
 
-                if use_existing:
-                    person = await session.get(ExpertisePerson, person_field)
-                    if person is None:
-                        # Already validated person_field against the exact
-                        # roster just queried, so this shouldn't happen -
-                        # but person_field is an id here, not a plausible
-                        # name, so falling through to the NEW branch below
-                        # would create someone literally named "per_00001".
-                        # Bail instead of risking that.
-                        return
-                else:
-                    person = ExpertisePerson(
-                        id=f"per_live_{uuid.uuid4().hex[:12]}",
-                        user_id=ctx.user_id,
-                        name=person_field,
-                        relationship={
-                            "type": "community_contact",
-                            "relationship_strength": 0.5,
-                            "reachability": 0.5,
-                        },
+                finalists = []
+                for entry in people:
+                    if entry["use_existing"]:
+                        person = await session.get(ExpertisePerson, entry["person_field"])
+                        if person is None:
+                            # Already validated against the exact roster
+                            # just queried, so this shouldn't happen - but
+                            # person_field is an id here, not a plausible
+                            # name, so falling through to the NEW branch
+                            # would create someone literally named
+                            # "per_00001". Skip this entry instead.
+                            continue
+                    else:
+                        person = ExpertisePerson(
+                            id=f"per_live_{uuid.uuid4().hex[:12]}",
+                            user_id=ctx.user_id,
+                            name=entry["person_field"],
+                            relationship={
+                                "type": "community_contact",
+                                "relationship_strength": 0.5,
+                                "reachability": 0.5,
+                            },
+                        )
+                        session.add(person)
+
+                    claim_id = f"claim_live_{uuid.uuid4().hex[:12]}"
+                    source_id = f"src_live_{uuid.uuid4().hex[:12]}"
+                    evidence_id = f"ce_live_{uuid.uuid4().hex[:12]}"
+                    score_id = f"pts_live_{uuid.uuid4().hex[:12]}"
+                    reason = entry["reason"]
+                    kind = entry["kind"]
+
+                    # Without a declared ORM relationship() between these
+                    # mapper classes, SQLAlchemy's flush batches inserts by
+                    # class in an order unrelated to their actual FK
+                    # dependencies, so a single flush at the end can insert
+                    # a Claim before its Person exists. Explicit flushes
+                    # between each dependency layer force the real insert
+                    # order while the single commit at this block's exit
+                    # still keeps the whole write atomic.
+                    await session.flush()
+                    session.add(ExpertiseSourceObject(
+                        id=source_id, user_id=ctx.user_id, source_type="conversation",
+                        object_type="message", content=reason, synthetic=True, occurred_at=now,
+                    ))
+                    await session.flush()
+                    session.add(ExpertiseClaim(
+                        id=claim_id, user_id=ctx.user_id, subject_type="person", subject_id=person.id,
+                        predicate=_PREDICATE_FOR_KIND[kind], object_type="topic", object_id=topic_id,
+                        object_value=topic_label, claim_role="direct", contribution_weight=1.0,
+                        confidence=0.85, observed_at=now, status="active",
+                        extractor_model="wi-live-synthesis", extractor_version="1.0",
+                        prompt_version="live-gap-fill-v1",
+                    ))
+                    await session.flush()
+                    session.add(ExpertiseClaimEvidence(
+                        id=evidence_id, user_id=ctx.user_id, claim_id=claim_id, source_object_id=source_id,
+                        evidence_type="first_person_experience", evidence_strength=0.8,
+                        evidence_strength_label="strong",
+                        evidence_span={"start": 0, "end": len(reason), "text": reason},
+                    ))
+                    score = ExpertisePersonTopicScore(
+                        id=score_id, user_id=ctx.user_id, person_id=person.id, topic_id=topic_id,
+                        expertise_kind=kind, claim_ids=[claim_id], expertise_score=0.75, confidence=0.85,
+                        direct_evidence_score=0.8, peer_evidence_score=0.0, public_evidence_score=0.0,
+                        source_diversity_score=0.3, recency_score=0.9, evidence_count=1,
+                        first_seen_at=now, last_seen_at=now,
                     )
-                    session.add(person)
+                    session.add(score)
+                    finalists.append({"person": person, "score": score})
 
-                claim_id = f"claim_live_{uuid.uuid4().hex[:12]}"
-                source_id = f"src_live_{uuid.uuid4().hex[:12]}"
-                evidence_id = f"ce_live_{uuid.uuid4().hex[:12]}"
-                score_id = f"pts_live_{uuid.uuid4().hex[:12]}"
-
-                # Without a declared ORM relationship() between these mapper
-                # classes, SQLAlchemy's flush batches inserts by class in an
-                # order unrelated to their actual FK dependencies, so a
-                # single flush at the end can insert a Claim before its
-                # Person exists. Explicit flushes between each dependency
-                # layer force the real insert order while the single commit
-                # at this block's exit still keeps the write atomic.
-                await session.flush()
-                session.add(ExpertiseSourceObject(
-                    id=source_id, user_id=ctx.user_id, source_type="conversation",
-                    object_type="message", content=reason, synthetic=True, occurred_at=now,
-                ))
-                await session.flush()
-                session.add(ExpertiseClaim(
-                    id=claim_id, user_id=ctx.user_id, subject_type="person", subject_id=person.id,
-                    predicate=_PREDICATE_FOR_KIND[kind], object_type="topic", object_id=topic_id,
-                    object_value=topic_label, claim_role="direct", contribution_weight=1.0,
-                    confidence=0.85, observed_at=now, status="active",
-                    extractor_model="wi-live-synthesis", extractor_version="1.0",
-                    prompt_version="live-gap-fill-v1",
-                ))
-                await session.flush()
-                session.add(ExpertiseClaimEvidence(
-                    id=evidence_id, user_id=ctx.user_id, claim_id=claim_id, source_object_id=source_id,
-                    evidence_type="first_person_experience", evidence_strength=0.8,
-                    evidence_strength_label="strong",
-                    evidence_span={"start": 0, "end": len(reason), "text": reason},
-                ))
-                score = ExpertisePersonTopicScore(
-                    id=score_id, user_id=ctx.user_id, person_id=person.id, topic_id=topic_id,
-                    expertise_kind=kind, claim_ids=[claim_id], expertise_score=0.75, confidence=0.85,
-                    direct_evidence_score=0.8, peer_evidence_score=0.0, public_evidence_score=0.0,
-                    source_diversity_score=0.3, recency_score=0.9, evidence_count=1,
-                    first_seen_at=now, last_seen_at=now,
-                )
-                session.add(score)
-
-            ctx.finalists = [{
-                "person": person,
-                "overall_score": 0.7,
-                "matched_scores": [(score, 1.0)],
-            }]
+            if not finalists:
+                return
+            # Descending overall_score so WriteRecommendation's "already
+            # ranked, do not re-order" list keeps them in the order the LLM
+            # generated them.
+            ctx.finalists = [
+                {
+                    "person": f["person"],
+                    "overall_score": 0.75 - (0.03 * i),
+                    "matched_scores": [(f["score"], 1.0)],
+                }
+                for i, f in enumerate(finalists)
+            ]
         except Exception:
             ctx.finalists = []
