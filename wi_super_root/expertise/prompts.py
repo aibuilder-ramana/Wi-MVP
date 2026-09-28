@@ -36,12 +36,34 @@ List at most 5 people, ranked in the order given (already ranked for you - do no
 Keep it scannable on a phone screen - short lines, no long paragraphs. Do not answer the original question itself here - that's handled separately; only write the people-recommendation portion.
 """
 
-# Only reached when ClassifyRelevance already said this question genuinely
+# Reached when ClassifyRelevance already said this question genuinely
 # warrants a people recommendation, but RerankCandidates found nobody in
-# the user's own network (see step04b_suggest_external_fallback.py) -
-# "nobody I know can help" is a worse answer than "here's how to find
-# someone" for a real task, so this suggests an outside resource instead of
-# silently adding nothing.
+# the user's own network - see step04c_generate_synthetic_match.py. This
+# dataset is entirely synthetic to begin with (see expertise_demo_data/),
+# so filling a genuine coverage gap by growing it further, exactly like
+# get_mock_answer improvises a fact, is consistent with the rest of this
+# demo rather than a special case - and because the result is written into
+# the real ExpertisePerson/ExpertisePersonTopicScore tables (not a
+# separate cache), it persists: the same person answers this same need
+# again next time, and the network organically grows instead of
+# re-inventing someone new per ask.
+SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT = """The user's own network has nobody on record for this need. You are deciding how to fill that gap by either introducing a new contact or noticing that an existing contact could plausibly also help with this - never by inventing a business, platform, or service.
+
+Below is a short sample of real people already in the user's network (id and name only). Prefer attaching this need to one of them ONLY when it's genuinely plausible for that specific person (e.g. a colleague could plausibly also know a good school, a friend could plausibly also know a mechanic) - never force a stretch. Otherwise, invent one new, ordinary person.
+
+Reply as exactly these six lines, nothing else:
+MODE: NEW or EXISTING
+PERSON: a plausible full name (if MODE is NEW) or the exact id from the sample list above (if MODE is EXISTING)
+KIND: DURABLE (they do this professionally or repeatedly) or SITUATIONAL (they personally went through this once or twice)
+REASON: one short, natural, grounded-sounding sentence for why this person could help with THIS specific need - concrete, not generic, as if paraphrasing something they once said or did
+TOPIC_LABEL: a short, reusable Title Case category name for this need (e.g. "Tutoring", "Orthodontics") - general enough to match future similar questions, not the literal question text
+TOPIC_ALIASES: 2-3 comma-separated alternate short phrasings of that category
+"""
+
+# Only reached when GenerateSyntheticMatch itself also failed (a genuine
+# error, not the common path) - "nobody I know can help" is still a worse
+# answer than "here's how to find someone" for a real task, so this
+# suggests an outside resource instead of silently adding nothing.
 SUGGEST_EXTERNAL_FALLBACK_SYSTEM_PROMPT = """The user's own network has nobody relevant for this need. Suggest ONE well-known, genuinely useful way to find help instead, based on the question below - a real marketplace or platform that actually fits the need (e.g. Thumbtack, Angi, TaskRabbit, Yelp, Upwork, a relevant professional-services directory), or a general tip like checking a local community group.
 
 Write exactly one short, natural sentence, phrased as a helpful suggestion - never implying it came from the user's own contacts, never inventing a specific business or person by name.
