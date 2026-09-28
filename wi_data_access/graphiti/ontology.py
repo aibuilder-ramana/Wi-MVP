@@ -79,6 +79,16 @@ class Event(BaseModel):
 class Commitment(BaseModel):
     due_date: Optional[str] = Field(None, description="ISO 8601 date the commitment is due, if mentioned.")
     status: Optional[str] = Field(None, description="One of open, done, overdue - only if determinable from context.")
+    # Distinct from `status` above: status tracks TASK LIFECYCLE (has the
+    # already-agreed thing been done yet), modality tracks whether it was
+    # ever actually agreed to in the first place. "I might send it Friday"
+    # and "I will send it Friday" both describe the same due_date/owner,
+    # but only one is a real commitment - without this, both read as
+    # identical facts to the graph.
+    modality: Optional[str] = Field(
+        None,
+        description="One of proposed, promised, confirmed, declined, fulfilled - only if determinable from context.",
+    )
     owner: Optional[str] = Field(
         None, description="Who is responsible: 'me' if the user committed to do it, 'other' if it's owed to the user."
     )

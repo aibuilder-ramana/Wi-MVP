@@ -12,6 +12,7 @@ from .step02_persist_source_row import PersistSourceRow
 from .step03_upload_to_cold_storage import UploadToColdStorage
 from .step04_record_ingestion_document import RecordIngestionDocument
 from .step05_push_to_graph import PushToGraph
+from .step05b_write_supersedes_edge import WriteSupersedesEdge
 from .step06_mark_graph_synced import MarkGraphSynced
 from .step07_build_ingested_result import BuildIngestedResult
 
@@ -23,6 +24,7 @@ INGEST_PIPELINE: list[Step[IngestionContext]] = [
     UploadToColdStorage(),
     RecordIngestionDocument(),
     PushToGraph(),
+    WriteSupersedesEdge(),
     MarkGraphSynced(),
     BuildIngestedResult(),  # always last - guarantees ctx.result is never None
 ]
@@ -38,4 +40,5 @@ __all__ = [
     "PushToGraph",
     "RecordIngestionDocument",
     "UploadToColdStorage",
+    "WriteSupersedesEdge",
 ]

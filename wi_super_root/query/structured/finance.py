@@ -65,10 +65,23 @@ async def compute_finance_result(
     # guess), a `merchant` value that's actually a known bank gets
     # corrected here rather than trusting whichever field the model
     # happened to pick that call.
-    if merchant and not banks:
+    #
+    # Two real gaps found via direct testing, both fixed by the same
+    # broadened check below: (1) the original condition only ran when
+    # `banks` was empty - "give me hdfc statement for past 1 week"
+    # classified with BOTH merchant="HDFC" and banks=["HDFC"] set at
+    # once, so this never fired and the leftover merchant filter (no real
+    # merchant is named "HDFC") silently zeroed out every result even
+    # though real HDFC Bank transactions existed in that window. (2) the
+    # match itself was exact-equality only, which never catches "HDFC"
+    # against the ledger's real value "HDFC Bank" - broadened to a
+    # substring check either direction.
+    if merchant:
         known = await _known_banks(user_id)
-        if any(merchant.lower() == b.lower() for b in known):
-            banks, merchant = [merchant], None
+        if any(merchant.lower() in b.lower() or b.lower() in merchant.lower() for b in known):
+            if not banks:
+                banks = [merchant]
+            merchant = None
     # A single named bank (not a comparison) must actually filter by it -
     # a real bug found via the full golden-suite run: "How much did I
     # spend on HDFC Bank last week?" was summing EVERY bank's spending

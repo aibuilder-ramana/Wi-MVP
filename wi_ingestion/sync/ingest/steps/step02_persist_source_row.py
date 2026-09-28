@@ -27,6 +27,7 @@ class PersistSourceRow(Step[IngestionContext]):
             ctx.source_row_id = source_row.id
             ctx.reference_time = reference_time
             ctx.is_new = is_new
+            ctx.rescheduled_from = getattr(source_row, "_rescheduled_from", None)
             existing = await persistence.get_ingestion_document(
                 session, ctx.connector_type, ctx.source_row_id
             )

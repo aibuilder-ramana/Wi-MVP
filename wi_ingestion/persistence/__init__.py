@@ -188,11 +188,21 @@ async def persist_calendar_event(
         )
         session.add(event)
 
+    previous_start_time = event.start_time if not is_new_event else None
+
     event.google_etag = raw_data.get("google_etag")
     event.status = raw_data.get("status", "CONFIRMED")
     event.title = raw_data.get("title")
     event.location = raw_data.get("location")
     event.start_time = _parse_event_time(raw_data.get("start_time"))
+    # Stashed on the instance rather than added to this function's return
+    # tuple, which PersistSourceRow unpacks generically for every connector
+    # type (gmail/calendar/drive) - changing that shared shape to carry one
+    # calendar-only field would ripple into connectors that have nothing to
+    # do with reschedules. See step05b_write_supersedes_edge.py for the
+    # only reader of this attribute.
+    if previous_start_time and event.start_time and previous_start_time != event.start_time:
+        event._rescheduled_from = previous_start_time
     event.end_time = _parse_event_time(raw_data.get("end_time"))
     event.timezone = raw_data.get("timezone")
     event.is_all_day = bool(raw_data.get("is_all_day"))
