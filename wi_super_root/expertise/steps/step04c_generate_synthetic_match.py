@@ -94,12 +94,19 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 reason = fields.get(f"PERSON_{i}_REASON", "").strip()
                 if kind not in _PREDICATE_FOR_KIND or not person_field or not reason:
                     continue
+                use_existing = mode == "EXISTING" and person_field in roster_ids
+                if not use_existing and ("|" in person_field or person_field in roster_ids):
+                    # A malformed reply can echo back a raw "id | name"
+                    # roster line, or a bare existing id under MODE: NEW -
+                    # either would create a person literally named that
+                    # garbage string. Skip rather than use it as a name.
+                    continue
                 dedupe_key = person_field.strip().lower()
                 if dedupe_key in seen_names:
                     continue
                 seen_names.add(dedupe_key)
                 people.append({
-                    "use_existing": mode == "EXISTING" and person_field in roster_ids,
+                    "use_existing": use_existing,
                     "person_field": person_field,
                     "kind": kind,
                     "reason": reason,
