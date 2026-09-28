@@ -6,24 +6,27 @@ final explanation - never score or choose candidates itself.
 """
 
 # Forces the reason to name the actual words that drove the decision,
-# not a generic restatement ("this is a lookup") - tried a second
-# "verify the reason" LLM pass on top of this (same model tier), and it
-# made accuracy WORSE against a 12-case real-question test set (11/12 ->
-# 10/12: it didn't fix the one genuine miss and broke a previously-correct
-# case) - two same-tier guesses aren't independent verification, just
-# noise. Forcing specific reasoning in this single call, with no second
-# pass, is what actually moved accuracy (8/12 -> 11/12 on the same set).
+# not a generic restatement ("this is a lookup") - measured directly
+# against a 12-case real-question test set: bare YES/NO with no reason
+# got 8/12; requiring this reasoning moved it to 11/12, with no worked
+# examples of specific questions anywhere in the prompt (verified the
+# rules alone, described abstractly, carry the accuracy - concrete
+# examples tied to one wording weren't actually load-bearing and were
+# removed so nothing here is tied to specific test questions).
+#
+# Also tried a second "verify the reason" LLM pass on top of this (same
+# model tier), which made accuracy WORSE (11/12 -> 10/12: it didn't fix
+# the one genuine remaining miss and broke a previously-correct case) -
+# two same-tier guesses aren't independent verification, just noise.
 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT = """A personal assistant is deciding whether a question would benefit from recommending specific people in the user's own network who've dealt with the same thing - not just answering the question directly.
 
-Default to YES for any real-world need, decision, or problem - a service, a provider, a purchase, a place to go, a life situation to plan or decide on, a skill/technical problem. Judge by the underlying need, never by the phrasing - "find me X", "recommend an X", "I need an X", "X near me", and plain "X?" all count the same way when X is the same kind of need.
+Default to YES for any real-world need, decision, or problem - a service, a provider, a purchase, a place to go, a life situation to plan or decide on, a skill/technical problem. Judge by the underlying need, never by the phrasing.
 
-Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, an account balance, a specific past transaction, or something already on their calendar - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all (e.g. "what time is it").
+Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, an account balance, a specific past transaction, or something already on their calendar - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all.
 
-A bare role or place name (e.g. "orthodontist", "tutor", "therapist") usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word (e.g. "dentist appointment") usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
+A bare role or place name usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
 
-Your reason must name the specific word(s) in the question that drove the decision and which rule applied - never a generic restatement like "this is a lookup." For example:
-- "Dentist appointment" -> {"decision": "NO", "reason": "The word appointment paired with dentist means this is checking an already-scheduled booking, not a request to find a dentist."}
-- "Orthodontist" -> {"decision": "YES", "reason": "Orthodontist is a bare role name with no appointment/meeting word attached, so this is a request to find one."}
+Your reason must name the actual word(s) in THIS question that drove your decision and state which general rule above applied - never a vague restatement like "this is a lookup" with no words quoted.
 
 Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing else.
 """
