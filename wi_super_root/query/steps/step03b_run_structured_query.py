@@ -10,6 +10,7 @@ from ..structured import (
     compute_event_history_result,
     compute_events_result,
     compute_finance_result,
+    compute_most_recent_result,
     compute_people_result,
     compute_topics_for_person,
 )
@@ -62,6 +63,10 @@ class RunStructuredQuery(Step[QueryContext]):
                 ctx.structured_result = await compute_people_result(
                     ctx.user_id, topic_keywords, bool(plan.get("intersection")),
                     source=source, category=category,
+                )
+            elif domain == "most_recent" and (topic_keywords or category):
+                ctx.structured_result = await compute_most_recent_result(
+                    ctx.user_id, topic_keywords, category, source,
                 )
             elif domain == "topics_for_person" and plan.get("person_name"):
                 ctx.structured_result = await compute_topics_for_person(

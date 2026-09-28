@@ -148,3 +148,42 @@ async def compute_people_result(
         names = sorted(set(merged.values()))
 
     return {"count": len(names), "names": names}
+
+
+async def compute_most_recent_result(
+    user_id: uuid.UUID, keywords: List[str], category: CategoryArg, source: str,
+) -> Dict:
+    """"Who most recently emailed me about X" - the single latest matching
+    sender by real send date, not the full list compute_people_result
+    gives. A distinct domain from "people": that one lists everyone
+    matching a topic; an LLM asked to pick just the latest one out of a
+    retrieved fact list has no reliable notion of which retrieved item is
+    actually most recent (found via direct testing: it answered with the
+    full list instead of the single latest sender).
+
+    Scoped to the topic_links ledger's own email path only, matching that
+    ledger's role as the primary aggregation source elsewhere in this
+    module - not extended to Graphiti's episode-mention fallback, which
+    has no reliable send-date attached to a mention the way a real
+    GmailMessage row does.
+    """
+    excluded = await own_emails(user_id) if source in ("email", "any") else set()
+    topic_link_ids = await topic_link_raw_item_ids(user_id, keywords, category)
+    if not topic_link_ids["gmail"]:
+        return {"found": False}
+
+    async with db_manager.session() as session:
+        rows = (await session.execute(
+            select(GmailMessage.sender_email, GmailMessage.sender_name, GmailMessage.internal_date)
+            .where(GmailMessage.google_message_id.in_(topic_link_ids["gmail"]))
+            .order_by(GmailMessage.internal_date.desc())
+        )).all()
+
+    for sender_email, sender_name, internal_date in rows:
+        if sender_email and sender_email.lower() not in excluded:
+            return {
+                "found": True,
+                "sender": sender_name or sender_email,
+                "date": internal_date.isoformat(),
+            }
+    return {"found": False}

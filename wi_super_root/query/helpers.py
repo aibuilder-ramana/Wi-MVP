@@ -205,6 +205,16 @@ def _format_cross_type_answer(result: dict) -> Optional[str]:
     return "\n".join(lines)
 
 
+def _format_most_recent_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_most_recent_result's
+    {"found", "sender", "date"} shape - same reasoning as the other
+    formatters here.
+    """
+    if not result.get("found"):
+        return None
+    return f"{result['sender']} - {result['date']}."
+
+
 def _format_topics_for_person_answer(result: dict) -> Optional[str]:
     """Deterministic formatting for the topics_for_person result shape -
     same reasoning as _format_cross_type_answer above. Found 2026-09: even
@@ -329,6 +339,12 @@ def _format_finance_answer(result: dict) -> Optional[str]:
             return "No transactions found."
         return f"{result['merchant']} - {result.get('total', 0)} total."
 
+    if metric == "max_transaction":
+        if not result.get("merchant"):
+            return "No transactions found."
+        date_part = f" on {result['date']}" if result.get("date") else ""
+        return f"{result.get('amount', 0)} at {result['merchant']}{date_part}."
+
     if metric == "count":
         count = result.get("count", 0)
         if count == 0:
@@ -379,6 +395,8 @@ async def synthesize_structured_answer(question: str, structured_result: dict) -
         return _format_event_attendees_answer(structured_result)
     if "found" in structured_result and "title" in structured_result:
         return _format_event_history_answer(structured_result)
+    if "found" in structured_result and "sender" in structured_result:
+        return _format_most_recent_answer(structured_result)
     if "count" in structured_result and "titles" in structured_result:
         return _format_events_answer(structured_result)
     if "count" in structured_result and "names" in structured_result:

@@ -111,6 +111,24 @@ async def compute_finance_result(
             top = max(totals.items(), key=lambda kv: kv[1])
             return {"metric": "top_merchant", "merchant": top[0], "total": round(top[1], 2)}
 
+        if metric == "max_transaction":
+            # The single biggest individual payment - distinct from
+            # top_merchant's per-merchant SUM above. Found via direct
+            # testing: the classifier had no way to express this before,
+            # so it picked the closest available option (top_merchant),
+            # which summed a merchant's several transactions and returned
+            # that total as if it were one payment.
+            stmt = _base_query(user_id, merchant, single_bank, since, until)
+            rows = (await session.execute(stmt)).scalars().all()
+            if not rows:
+                return {"metric": "max_transaction", "merchant": None, "bank": None, "amount": 0}
+            biggest = max(rows, key=lambda r: float(r.amount))
+            return {
+                "metric": "max_transaction", "merchant": biggest.merchant, "bank": biggest.bank,
+                "amount": round(float(biggest.amount), 2),
+                "date": biggest.occurred_at.isoformat() if biggest.occurred_at else None,
+            }
+
         if metric == "existence":
             stmt = _base_query(user_id, merchant, single_bank, since, until)
             rows = (await session.execute(stmt)).scalars().all()
