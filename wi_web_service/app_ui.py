@@ -924,18 +924,28 @@ function escapeHtml(s) {
 }
 
 async function setChannel(channel) {
+  // Safari only allows window.open() when it's still directly tied to the
+  // user's click - one that fires after an await, even a fast one, gets
+  // blocked ("pop-up window blocked"). Chrome is lenient about this gap,
+  // which is why this worked there but not in Safari. Opening a blank tab
+  // synchronously here, before any await, keeps it tied to the gesture;
+  // the real wa.me URL gets written into it once the fetch response is
+  // back. Deliberately no "noopener" on this open() call - that makes
+  // window.open() return null in every browser per spec, which would
+  // break the whatsappTab.location.href assignment below universally.
+  const whatsappTab = channel === 'whatsapp' ? window.open('', '_blank') : null;
   const res = await fetch('/api/workspace/contact-channel', {
     method: 'PATCH', credentials: 'include',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({reply_channel: channel}),
   });
-  if (!res.ok) return;
+  if (!res.ok) { if (whatsappTab) whatsappTab.close(); return; }
   const ws = await res.json();
   render(ws);
-  if (channel === 'whatsapp') openWhatsapp(ws.wi_whatsapp_number, ws.wi_whatsapp_join_code);
+  if (whatsappTab) openWhatsapp(whatsappTab, ws.wi_whatsapp_number, ws.wi_whatsapp_join_code);
 }
 
-function openWhatsapp(wiWhatsappNumber, joinCode) {
+function openWhatsapp(whatsappTab, wiWhatsappNumber, joinCode) {
   // Wi's own WhatsApp Business number - this opens a chat *to* Wi, not to
   // the signed-in user's own number. While this is still Twilio's shared
   // WhatsApp Sandbox (see TwilioConfig.sandbox_join_code), a number that's
@@ -949,7 +959,7 @@ function openWhatsapp(wiWhatsappNumber, joinCode) {
   const url = joinCode
     ? `https://wa.me/${digits}?text=${encodeURIComponent('join ' + joinCode)}`
     : `https://wa.me/${digits}`;
-  window.open(url, '_blank', 'noopener');
+  whatsappTab.location.href = url;
 }
 
 async function disconnectConnector(key) {
