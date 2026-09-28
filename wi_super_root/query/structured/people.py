@@ -113,12 +113,29 @@ async def compute_people_result(
     if not keywords and not category:
         return {"count": 0, "names": []}
 
-    if intersection and len(keywords) > 1:
-        per_keyword = [await _people_for_topic(user_id, [kw], None, source) for kw in keywords]
-        common_keys = set(per_keyword[0].keys())
-        for mapping in per_keyword[1:]:
+    # Each keyword is its own criterion to intersect; a category (however
+    # many category names it itself covers - see CategoryArg) is ONE more
+    # criterion, not split further, since a category list already means
+    # "any of these" as a single OR-group, not several AND-criteria on its
+    # own. Previously only intersected when len(keywords) > 1, so a
+    # classifier plan that put one topic in `keywords` and the other in
+    # `category` (e.g. "Interior Design" as a keyword, "travel" as a
+    # category, because one read as a specific topic and the other as a
+    # broad area) silently fell through to the union branch below instead
+    # of actually intersecting the two - found via the golden suite: a
+    # true single-person intersection answer came back as 50 people.
+    criteria = [(([kw], None)) for kw in keywords]
+    if category:
+        criteria.append(([], category))
+
+    if intersection and len(criteria) > 1:
+        per_criterion = [
+            await _people_for_topic(user_id, kws, cat, source) for kws, cat in criteria
+        ]
+        common_keys = set(per_criterion[0].keys())
+        for mapping in per_criterion[1:]:
             common_keys &= set(mapping.keys())
-        names = sorted({per_keyword[0][k] for k in common_keys})
+        names = sorted({per_criterion[0][k] for k in common_keys})
     else:
         merged = await _people_for_topic(user_id, keywords, category, source)
         # Dedup by name too, not just by identity_key - the same real
