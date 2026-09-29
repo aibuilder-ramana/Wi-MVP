@@ -986,6 +986,8 @@ _CIRCLE_STYLE = """
   .ci-title { font-family: 'Source Serif 4', Georgia, serif; font-size: 21px; color: #0f2436; display: block; }
   .ci-sub { font-size: 13.5px; color: #6b7681; display: block; margin-top: 4px; }
   .ci-rule { border-top: 2px solid #0f2436; }
+  .ci-best-strip { margin-top: 14px; background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 16px;
+    padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
   .ci-search-wrap { position: relative; }
   .ci-search { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid rgba(15,36,54,.15);
     border-radius: 11px; padding: 6px 11px; }
@@ -1034,14 +1036,24 @@ _CIRCLE_STYLE = """
   .ci-view-toggle button { background: transparent; border: none; border-radius: 9px; padding: 7px 13px;
     font-family: inherit; font-size: 13.5px; font-weight: 500; color: #0f2436; cursor: pointer; }
   .ci-view-toggle button.active { background: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(15,36,54,.12); }
-  .ci-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
-  .ci-main { flex: 1 1 460px; min-width: 0; }
+  /* nowrap on purpose: .ci-main has flex-basis 0 (takes exactly whatever
+     space .ci-panel's fixed width leaves), so the two always sit side by
+     side down to genuinely narrow screens, instead of the previous
+     flex-basis-vs-container arithmetic (460px + 360px + gap) which could
+     force a wrap onto a full-width stack even when there was clearly room
+     for both - reported 2026-09-30 via a screenshot showing exactly that
+     on a normal-width screen. Only the phone-width media query below
+     switches back to a vertical stack, where it's the right call. */
+  .ci-cols { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 16px; }
+  .ci-main { flex: 1 1 0; min-width: 0; }
   .ci-graph { position: relative; height: 480px; background: #fff; border: 1px solid rgba(15,36,54,.1);
     border-radius: 18px; overflow: hidden; }
   .ci-node { position: absolute; transform: translate(-50%,-50%); display: flex; flex-direction: column;
     align-items: center; gap: 3px; background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
   .ci-node-label { font-size: 12px; font-weight: 600; color: #0f2436; background: rgba(255,255,255,.88);
     border-radius: 6px; padding: 0 4px; white-space: nowrap; }
+  .ci-node-badge { position: absolute; right: -12px; top: -8px; border: 1px solid rgba(15,36,54,.15);
+    border-radius: 999px; padding: 1px 6px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .ci-breadcrumb { font-size: 13px; margin-bottom: 10px; }
   .ci-breadcrumb a { color: #4a7610; font-weight: 600; cursor: pointer; }
   .ci-breadcrumb span { color: #9aa3a9; margin: 0 4px; }
@@ -1068,8 +1080,12 @@ _CIRCLE_STYLE = """
     font-size: 12px; font-weight: 600; color: #0f2436; }
   .ci-bar-track { height: 5px; border-radius: 3px; background: #efeee9; overflow: hidden; }
   .ci-bar-fill { display: block; height: 100%; }
-  .ci-panel { flex: 0 1 360px; min-width: 280px; background: #fff; border: 1px solid rgba(15,36,54,.1);
+  .ci-panel { flex: 0 0 340px; width: 340px; max-width: 340px; background: #fff; border: 1px solid rgba(15,36,54,.1);
     border-radius: 18px; overflow: hidden; }
+  @media (max-width: 700px) {
+    .ci-cols { flex-wrap: wrap; }
+    .ci-panel { flex: 1 1 100%; width: 100%; max-width: 100%; }
+  }
   .ci-panel-head { padding: 18px 18px 14px; display: flex; align-items: flex-start; gap: 12px;
     border-bottom: 1px solid rgba(15,36,54,.08); }
   .ci-panel-body { padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 16px; }
@@ -1134,6 +1150,7 @@ const state = {
   sorting: false,
   sortQueue: [],
   sortIndex: 0,
+  topicBest: null,
 };
 
 function escapeHtml(s) {
@@ -1272,6 +1289,16 @@ function sortPickerHtml() {
   ).join('');
 }
 
+function topicBestHtml() {
+  if (!state.topicBest || !state.topicBest.results.length) return '';
+  const rows = state.topicBest.results.map(r => `
+    <button onclick="openPerson('${r.id}')" style="display:flex;align-items:center;gap:9px;background:none;border:none;padding:0;font-family:inherit;cursor:pointer">
+      <span style="flex:none;width:22px;height:22px;border-radius:50%;background:#0f2436;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">${r.rank}</span>
+      <span style="text-align:left"><span style="display:block;font-size:14.5px;font-weight:700;color:#0f2436;line-height:1.2">${escapeHtml(r.name)}</span><span style="display:block;font-size:12px;color:#6b7681">${escapeHtml(r.line)}</span></span>
+    </button>`).join('');
+  return `<div class="ci-best-strip"><span style="font-size:13.5px;color:#6b7681">Best people to ask about <b style="color:#0f2436">${escapeHtml(state.topicBest.topic_label)}</b></span>${rows}</div>`;
+}
+
 function scopedHtml() {
   const people = state.people;
   const breadcrumb = state.scope
@@ -1279,6 +1306,7 @@ function scopedHtml() {
     : '';
   return `
     ${breadcrumb}
+    ${state.scope && state.scope.type === 'topic' ? topicBestHtml() : ''}
     <div class="ci-toolbar">
       ${viewToggleHtml()}
       <div style="flex:1"></div>
@@ -1378,18 +1406,40 @@ function drawGraph() {
     return {p, left: cx + Math.cos(angle) * r, top: Math.min(84, cy + Math.sin(angle) * r * 0.78)};
   });
 
+  const isTopicScope = state.scope && state.scope.type === 'topic';
+  const rankById = {};
+  if (isTopicScope && state.topicBest) state.topicBest.results.forEach(r => { rankById[r.id] = r.rank; });
+  const posById = {};
+  positioned.forEach(pos => { posById[pos.p.id] = pos; });
+
   let lines = backgroundRings();
   positioned.forEach(({p, left, top}) => {
     lines += `<line data-key="${p.id}" x1="${cx * 10}" y1="${cy * 10}" x2="${left * 10}" y2="${top * 10}" stroke="${CIRCLE_COLORS[p.circle]}" stroke-opacity="${(0.15 + p.tie * 0.45).toFixed(2)}" stroke-width="${(1 + p.tie * 2.5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
   });
+  // Dotted cross-links to whoever the open panel's person also knows, but
+  // only when that connection is itself one of the currently-shown nodes -
+  // drawing a line to someone off-screen would just point at nothing.
+  if (state.selected && posById[state.selected.id]) {
+    const a = posById[state.selected.id];
+    (state.selected.knows || []).forEach(k => {
+      const b = posById[k.id];
+      if (!b) return;
+      lines += `<line x1="${a.left * 10}" y1="${a.top * 10}" x2="${b.left * 10}" y2="${b.top * 10}" stroke="#0f2436" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"></line>`;
+    });
+  }
   const svg = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${lines}</svg>`;
 
   let nodes = '';
   positioned.forEach(({p, left, top}) => {
     const size = Math.round(34 + (p.top_topics.length ? p.top_topics[0].score : 0) * 20);
+    const topicScore = isTopicScope ? p.top_topics.find(t => t.topic_id === state.scope.value) : null;
+    const rank = rankById[p.id];
+    const badge = rank ? '#' + rank : (topicScore ? String(topicScore.score).replace(/^0/, '') : '');
+    const badgeHtml = badge
+      ? `<span class="ci-node-badge" style="background:${rank ? '#0f2436' : '#fff'};color:${rank ? '#fff' : '#0f2436'}">${escapeHtml(badge)}</span>` : '';
     nodes += `
       <button class="ci-node" data-key="${p.id}" style="left:${left}%;top:${top}%" onclick="openPerson('${p.id}')" title="${escapeHtml(p.name)}">
-        ${avatarHtml(p, size)}
+        <span style="position:relative;display:inline-flex">${avatarHtml(p, size)}${badgeHtml}</span>
         <span class="ci-node-label">${escapeHtml(shortLabel(p.name))}</span>
       </button>`;
   });
@@ -1530,15 +1580,24 @@ async function loadPeople() {
 }
 
 function setScope(scope) {
-  state.scope = scope; state.ask = null; state.selected = null;
+  state.scope = scope; state.ask = null; state.selected = null; state.topicBest = null;
   document.getElementById('ciSearchInput').value = '';
   hideSuggestions();
   renderRoot();
   loadPeople();
+  if (scope.type === 'topic') loadTopicBest(scope.value);
+}
+
+async function loadTopicBest(topicId) {
+  const res = await fetch(`/api/circle/topic/${topicId}/best?limit=3`, {credentials: 'include'});
+  if (redirectIfUnauthorized(res)) return;
+  if (!res.ok) return;
+  state.topicBest = await res.json();
+  if (state.scope && state.scope.type === 'topic' && state.scope.value === topicId) renderBody();
 }
 
 function clearScope() {
-  state.scope = null; state.selected = null; state.ask = null;
+  state.scope = null; state.selected = null; state.ask = null; state.topicBest = null;
   renderRoot();
 }
 

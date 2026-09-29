@@ -28,7 +28,7 @@ from ..auth.session import CurrentUser
 from ..circle import search as circle_search
 from ..circle.constants import CIRCLE_META
 from ..circle.demo import resolve_circle_user_id
-from ..circle.ranking import rank_people_for_topics, resolve_topics_for_question
+from ..circle.ranking import rank_people_for_topic, rank_people_for_topics, resolve_topics_for_question
 from ..circle.serialize import ask_rows, build_overview, list_people, person_detail
 
 router = APIRouter(prefix="/api/circle", tags=["circle"])
@@ -40,6 +40,27 @@ async def get_overview(user: User = CurrentUser):
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         return await build_overview(session, effective_user_id)
+
+
+@router.get("/topic/{topic_id}/best")
+async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser):
+    """Backs the "Best people to ask about X" strip shown once a topic is
+    scoped from search - the same rank_people_for_topic/ask_rows the
+    natural-language /ask endpoint uses, just for a topic already resolved
+    by id instead of a free-text question, so the strip's ranking always
+    matches what /ask itself would have said.
+    """
+    async with db_manager.session() as session:
+        effective_user_id = await resolve_circle_user_id(session, user.id)
+        result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.id == topic_id))
+        topic = result.scalars().first()
+        if topic is None:
+            raise HTTPException(status_code=404, detail="Topic not found")
+        ranked = await rank_people_for_topic(session, effective_user_id, topic_id)
+        return {
+            "topic_label": topic.label,
+            "results": ask_rows(ranked, {topic_id: topic.label}, limit=limit),
+        }
 
 
 @router.get("/people")
