@@ -36,6 +36,8 @@ def normalize_phone_number(raw: str) -> str:
     phone = ("+" + digits) if has_plus else digits
     if not phone.startswith("+"):
         raise ValueError("phone_number must be in E.164 format, e.g. +14155551234")
+    if len(digits) < NATIONAL_NUMBER_LENGTH:
+        raise ValueError(f"phone_number must contain at least {NATIONAL_NUMBER_LENGTH} digits")
     return phone
 
 

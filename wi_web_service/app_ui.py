@@ -369,7 +369,7 @@ def render_login_page() -> str:
           <div class="cc-list" id="ccList"></div>
         </div>
       </div>
-      <input type="tel" id="phoneInput" placeholder="55500 00000" inputmode="numeric" autofocus>
+      <input type="tel" id="phoneInput" placeholder="55500 00000" inputmode="numeric" autofocus required pattern="[0-9]{{10}}" maxlength="10">
     </div>
     <p class="login-legal">By continuing, you agree to Wi's Terms of Service and Privacy Policy.</p>
     <button class="btn-dark" id="sendBtn" onclick="sendCode()">Send code &rarr;</button>
@@ -603,9 +603,11 @@ async function joinWaitlist() {
 }
 
 async function sendCode() {
+  const digits = document.getElementById('phoneInput').value.replace(/\D/g, '');
+  setError('phoneError', '');
+  if (digits.length !== 10) { setError('phoneError', 'Enter a valid 10-digit phone number.'); return; }
   const phone = fullPhone();
   const btn = document.getElementById('sendBtn');
-  setError('phoneError', '');
   btn.disabled = true;
   try {
     const res = await fetch('/auth/otp/request', {
@@ -1120,9 +1122,19 @@ function escapeHtml(s) {
   const d = document.createElement('div'); d.innerText = s || ''; return d.innerHTML;
 }
 
+// Every /api/circle/* fetch below is behind a 30-day session cookie that
+// can still expire or get cleared mid-visit - without this, a lapsed
+// session made every action past the first page load (opening a person,
+// searching, changing a circle) silently do nothing, which read as "the
+// UI is broken" rather than "you got signed out" (found 2026-09-30).
+function redirectIfUnauthorized(res) {
+  if (res.status === 401) { location.href = '/login'; return true; }
+  return false;
+}
+
 async function loadOverview() {
   const res = await fetch('/api/circle/overview', {credentials: 'include'});
-  if (res.status === 401) { location.href = '/login'; return; }
+  if (redirectIfUnauthorized(res)) return;
   state.overview = await res.json();
   renderRoot();
 }
@@ -1433,6 +1445,7 @@ async function loadPeople() {
   params.set('sort', state.sort);
   params.set('limit', '100');
   const res = await fetch(`/api/circle/people?${params}`, {credentials: 'include'});
+  if (redirectIfUnauthorized(res)) return;
   const data = await res.json();
   state.people = data.people;
   state.total = data.total;
@@ -1460,6 +1473,7 @@ function onSearchInput(q) {
   clearTimeout(searchDebounce);
   searchDebounce = setTimeout(async () => {
     const res = await fetch(`/api/circle/search?q=${encodeURIComponent(q)}`, {credentials: 'include'});
+    if (redirectIfUnauthorized(res)) return;
     const data = await res.json();
     renderSuggestions(data.groups);
   }, 150);
@@ -1505,6 +1519,7 @@ async function askQuestion(question) {
     method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({question}),
   });
+  if (redirectIfUnauthorized(res)) return;
   const data = await res.json();
   state.scope = null; state.selected = null;
   state.ask = {question, ...data};
@@ -1534,6 +1549,7 @@ function attachAskHandlers() {
 
 async function openPerson(id) {
   const res = await fetch(`/api/circle/person/${id}`, {credentials: 'include'});
+  if (redirectIfUnauthorized(res)) return;
   if (!res.ok) return;
   state.selected = await res.json();
   state.openTopic = null;
@@ -1650,6 +1666,7 @@ async function setCircle(personId, circle) {
     method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({circle}),
   });
+  if (redirectIfUnauthorized(res)) return;
   if (!res.ok) return;
   state.selected = await res.json();
   reRenderPanel();
@@ -1662,6 +1679,7 @@ async function toggleDispute(personId, topicId, disputed) {
     method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({disputed}),
   });
+  if (redirectIfUnauthorized(res)) return;
   if (!res.ok) return;
   state.selected = await res.json();
   reRenderPanel();
