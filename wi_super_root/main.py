@@ -17,7 +17,8 @@ import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Tuple
+from typing import List, Tuple
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -123,18 +124,45 @@ async def _record_query_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
-async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str]:
+# Every synthetic ExpertisePerson recommended in a "people" addendum
+# shares this one real, reachable number rather than its own fake
+# ExpertisePerson.phone value (those are placeholder +1555... strings, not
+# real numbers - see wi_web_service/circle/serialize.py's _on_wi_ids
+# docstring) - given directly by the user for these demo wa.me links.
+_DEMO_CONTACT_NUMBER = "16509067224"
+
+
+def _attach_contact_links(addendum: str, names: List[str], question: str) -> str:
+    """Inserts a wa.me link right next to each recommended person's name,
+    using the exact name strings from ctx.finalists rather than parsing
+    them back out of the LLM's own prose - same
+    https://wa.me/<digits>?text=... shape app_ui.py's openWhatsapp()
+    already uses for the real onboarding flow.
+    """
+    for name in names:
+        if name not in addendum:
+            continue
+        prefill = f"Hi {name}, Wi mentioned you might be able to help with: {question}"
+        link = f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}"
+        addendum = addendum.replace(name, f"{name} ({link})", 1)
+    return addendum
+
+
+async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list]:
     """Wraps get_recommendation_addendum so a bug in the (separate, newer)
     recommendation pipeline can never break the main answer - the two
     pipelines run in parallel via asyncio.gather below, and this is what
     keeps a failure on this side from propagating into that gather and
     taking the real answer down with it.
 
-    Returns (text, kind) - kind is "people" or "external_fallback" (see
-    expertise/context.py's addendum_kind), "" when text is "" - so the
+    Returns (text, kind, names) - kind is "people" or "external_fallback"
+    (see expertise/context.py's addendum_kind), "" when text is "" - so the
     caller (_answer_and_reply) can word a real network match differently
     from a suggested outside platform, instead of calling both "people who
-    might help."
+    might help." names is the exact finalist names behind a "people"
+    addendum, letting the caller attach a contact link per person without
+    re-parsing the LLM's prose - always [] for the improvised roster-mock
+    path below, which has no structured finalist list to draw names from.
 
     A demo account (see config.DemoConfig) gets its people-recommendation
     from expertise_template_user_id when that's configured - the real
@@ -165,14 +193,14 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str]:
                 text = await get_mock_recommendation_addendum(
                     body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
                 )
-                return text, ("people" if text else "")
+                return text, ("people" if text else ""), []
             if demo_config.recommendation_mode == "persisted":
                 return await get_recommendation_addendum(user_id, body)
-            return "", ""
+            return "", "", []
         return await get_recommendation_addendum(user_id, body)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
-        return "", ""
+        return "", "", []
 
 
 async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
@@ -226,7 +254,7 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
             # see expertise/__init__.py. The recommendation side is
             # wrapped so it can never affect the main answer, even on
             # its own failure.
-            (answer, used_mock), (addendum, addendum_kind) = await asyncio.gather(
+            (answer, used_mock), (addendum, addendum_kind, addendum_names) = await asyncio.gather(
                 _answer_or_mock(user.id, body),
                 _safe_recommendation_addendum(user.id, body),
             )
@@ -244,6 +272,7 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
                     # messages stapled together - a bold section header
                     # reliably signals "this next part is different
                     # content," turning it into one cohesive answer.
+                    addendum = _attach_contact_links(addendum, addendum_names, body)
                     answer = f"{answer}\n\n*People who might help:*\n{addendum}"
                 else:
                     # An external-fallback suggestion isn't "people who
