@@ -22,7 +22,13 @@ INGEST_PIPELINE: list[Step[IngestionContext]] = [
     # request - deferred, not removed. Re-add this line to resume writing
     # structured Transaction rows for new emails; existing rows already in
     # Postgres are untouched by this change.
-    ExtractTopics(),
+    # ExtractTopics() disabled 2026-09-29 at the user's request - deferred,
+    # not removed. Its only reader was the now-also-disabled structured
+    # query pipeline (structured/people.py, cross_type.py, topics.py); with
+    # that off, this step was running a real LLM call per item and writing
+    # to TopicLink for nothing. Re-add this line alongside re-enabling
+    # ClassifyStructuredIntent()/RunStructuredQuery() in
+    # wi_super_root/query/steps/__init__.py.
     PersistSourceRow(),
     UploadToColdStorage(),
     RecordIngestionDocument(),
