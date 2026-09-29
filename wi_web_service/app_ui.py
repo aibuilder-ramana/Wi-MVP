@@ -1385,26 +1385,57 @@ function shortLabel(name) {
   return parts.length > 1 ? `${parts[0]} ${parts[1].charAt(0)}.` : parts[0];
 }
 
+// Anchor each person by index/tie (evenly spread around, closer tie = nearer
+// centre), then run a short repulsion pass so circles that land within
+// 92px of each other or the centre get pushed apart - a pure golden-angle
+// spiral spaces points out angularly but never checks actual pixel
+// distance, so two people with similar tie strength could still land
+// close enough to overlap and hide each other's name (reported 2026-09-30
+// against a live screenshot). Coordinates worked out in a fixed 760x560
+// box - matching .ci-graph's ~760px design width - then converted to the
+// percentages every node/line already positions with, so this only
+// changes WHERE points land, not how anything else reads them. The y-axis
+// gets a 1.25x distance weighting throughout because .ci-graph is wider
+// than it is tall (760x560), so an unweighted circular distance check would
+  // under-space vertically relative to how it actually looks on screen.
+function placeNodes(people) {
+  const W = 760, H = 560, cx = W / 2, cy = H * 0.47;
+  const pts = people.map((p, i) => {
+    const angle = (-90 + (i + 0.5) * 360 / Math.max(1, people.length)) * Math.PI / 180;
+    const r = Math.min(0.95, 0.4 + (1 - p.tie) * 0.55 + (i % 2 ? 0.05 : -0.03));
+    const ax = cx + Math.cos(angle) * r * W * 0.44, ay = cy + Math.sin(angle) * r * H * 0.4;
+    return {id: p.id, ax, ay, x: ax, y: ay};
+  });
+  for (let it = 0; it < 160; it++) {
+    for (let i = 0; i < pts.length; i++) {
+      const A = pts[i];
+      for (let j = i + 1; j < pts.length; j++) {
+        const B = pts[j], dx = B.x - A.x, dy = (B.y - A.y) * 1.25, d = Math.hypot(dx, dy) || 1;
+        if (d < 92) {
+          const push = (92 - d) / 2, ux = dx / d, uy = dy / d;
+          A.x -= ux * push; A.y -= uy * push / 1.25;
+          B.x += ux * push; B.y += uy * push / 1.25;
+        }
+      }
+      const dx = A.x - cx, dy = (A.y - cy) * 1.25, d = Math.hypot(dx, dy) || 1;
+      if (d < 96) { A.x = cx + dx / d * 96; A.y = cy + dy / d * 96 / 1.25; }
+      A.x += (A.ax - A.x) * 0.02; A.y += (A.ay - A.y) * 0.02;
+      A.x = Math.max(46, Math.min(W - 46, A.x)); A.y = Math.max(56, Math.min(H - 72, A.y));
+    }
+  }
+  const out = {};
+  pts.forEach(q => { out[q.id] = {left: q.x / W * 100, top: q.y / H * 100}; });
+  return out;
+}
+
 function drawGraph() {
   const container = document.getElementById('ciGraph');
   if (!container) return;
   const cap = 15;
   const people = state.people.slice(0, cap);
   const cx = 50, cy = 47;
-  // Golden-angle spiral, not an even angular slice by list index: the list
-  // is sorted by tie strength, and radius is ALSO driven by tie strength
-  // (closer relationship = nearer center), so index-based even spacing put
-  // every high-tie person at both a similar angle AND a similar radius at
-  // once - a visible pile-up of exactly the people most worth looking at.
-  // The golden angle (~137.5deg) is the standard decorrelation trick
-  // (sunflower phyllotaxis) for spreading points whose radius already
-  // carries meaning, without an iterative physics simulation.
-  const GOLDEN_ANGLE = 137.50776 * Math.PI / 180;
-  const positioned = people.map((p, i) => {
-    const angle = i * GOLDEN_ANGLE;
-    const r = 20 + (1 - p.tie) * 34;
-    return {p, left: cx + Math.cos(angle) * r, top: Math.min(84, cy + Math.sin(angle) * r * 0.78)};
-  });
+  const placed = placeNodes(people);
+  const positioned = people.map(p => ({p, left: placed[p.id].left, top: placed[p.id].top}));
 
   const isTopicScope = state.scope && state.scope.type === 'topic';
   const rankById = {};
