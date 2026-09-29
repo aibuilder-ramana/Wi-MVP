@@ -18,7 +18,10 @@ from .step07_build_ingested_result import BuildIngestedResult
 
 INGEST_PIPELINE: list[Step[IngestionContext]] = [
     ProcessRawItem(),
-    ExtractFinancialTransaction(),
+    # ExtractFinancialTransaction() disabled 2026-09-29 at the user's
+    # request - deferred, not removed. Re-add this line to resume writing
+    # structured Transaction rows for new emails; existing rows already in
+    # Postgres are untouched by this change.
     ExtractTopics(),
     PersistSourceRow(),
     UploadToColdStorage(),

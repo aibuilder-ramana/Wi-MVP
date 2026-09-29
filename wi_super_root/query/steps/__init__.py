@@ -19,8 +19,12 @@ from .step08_not_found_fallback import NotFoundFallback
 PIPELINE: list[Step[QueryContext]] = [
     ClassifyIntent(),
     ExtractKeywordsAndDates(),
-    ClassifyStructuredIntent(),
-    RunStructuredQuery(),
+    # ClassifyStructuredIntent() / RunStructuredQuery() disabled 2026-09-29
+    # at the user's request - deferred, not removed. Re-add both lines to
+    # restore the deterministic domain-specific answer path (finance,
+    # people-counting, events, cross_type, topics). With both out,
+    # ctx.structured_result stays unset and every question falls through
+    # to the free-text retrieval/synthesis path below unconditionally.
     RetrieveByKeyword(),
     RetrieveFallbackRankedSearch(),
     BuildContextSections(),
