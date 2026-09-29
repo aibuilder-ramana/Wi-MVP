@@ -40,6 +40,7 @@ from .expertise import (
     ExpertisePersonTopicScore,
 )
 from .demo_cache import DemoAnswerCache, DemoRecommendationCache
+from .short_link import ShortLink
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
@@ -54,4 +55,5 @@ __all__ = [
     "FinancialTransaction", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore", "DemoRecommendationCache", "DemoAnswerCache",
+    "ShortLink",
 ]

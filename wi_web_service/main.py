@@ -17,6 +17,7 @@ from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
+from wi_data_access.utils.short_links import resolve_short_link
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
@@ -100,6 +101,21 @@ async def health_check():
 @app.get("/")
 async def landing_page():
     return RedirectResponse("/login")
+
+
+@app.get("/w/{code}")
+async def short_link_redirect(code: str):
+    """Public, unauthenticated by design - a WhatsApp recipient tapping a
+    contact link (see wi_super_root/main.py's _attach_contact_links) has
+    no Wi session at all. Resolves to a 404 page rather than a JSON error
+    since the audience here is a browser/WhatsApp's in-app browser, not
+    an API caller.
+    """
+    async with db_manager.session() as session:
+        target = await resolve_short_link(session, code)
+    if target is None:
+        raise HTTPException(status_code=404, detail="This link has expired or doesn't exist.")
+    return RedirectResponse(target)
 
 
 def _redirect_to_google_consent(
