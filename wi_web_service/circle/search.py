@@ -22,6 +22,7 @@ _GROUP_WORDS = {
     "work": "work", "colleague": "work", "coworker": "work",
     "neighbo": "hood", "hood": "hood",
     "community": "community",
+    "unsorted": "unsorted", "not sorted": "unsorted", "unknown": "unsorted",
 }
 
 _DORMANT_RE = re.compile(r"dormant|inactive|haven.?t talked|lost touch|6 months|six months")
@@ -51,15 +52,17 @@ async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: s
 
     if not q:
         dormant_count = sum(1 for p in people if _days_since((p.relationship or {}).get("last_interaction_at")) > 180)
-        return [{
-            "title": "TRY",
-            "items": [
-                {"type": "filter", "value": "dormant", "label": "People I haven't talked to in 6 months",
-                 "sub": f"{dormant_count} people"},
-                {"type": "group", "value": "community", "label": CIRCLE_META["community"]["label"],
-                 "sub": f"{circle_count('community')} people"},
-            ],
-        }]
+        items = [
+            {"type": "filter", "value": "dormant", "label": "People I haven't talked to in 6 months",
+             "sub": f"{dormant_count} people"},
+            {"type": "group", "value": "community", "label": CIRCLE_META["community"]["label"],
+             "sub": f"{circle_count('community')} people"},
+        ]
+        unsorted_count = circle_count("unsorted")
+        if unsorted_count:
+            items.append({"type": "group", "value": "unsorted", "label": CIRCLE_META["unsorted"]["label"],
+                          "sub": f"{unsorted_count} people"})
+        return [{"title": "TRY", "items": items}]
 
     groups: list[dict] = []
     stripped = _STRIP_RE.sub("", q).rstrip("?").strip()

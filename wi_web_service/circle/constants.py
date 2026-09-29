@@ -27,8 +27,15 @@ CIRCLE_META = {
     "work": {"label": "Work", "color": "#1d4f9c", "tint": "#e3ebf7"},
     "hood": {"label": "Neighborhood", "color": "#1f7a5a", "tint": "#e0f0e9"},
     "community": {"label": "Community", "color": "#8a5a00", "tint": "#fbefd9"},
+    # Distinct from every circle above: not a real group, just "Wi hasn't
+    # placed this person yet" - relationship["type"] missing or unrecognized
+    # AND no circle_override set. Today's only account has every person
+    # already typed, so this never fires yet, but a freshly-imported
+    # contact list (no conversations seen yet) will land here instead of
+    # being silently guessed into "community".
+    "unsorted": {"label": "Not sorted yet", "color": "#6b7681", "tint": "#f1f2f1"},
 }
-CIRCLE_ORDER = ["family", "friends", "work", "hood", "community"]
+CIRCLE_ORDER = ["family", "friends", "work", "hood", "community", "unsorted"]
 
 RELATIONSHIP_TYPE_LABEL = {
     "family": "Family member",
@@ -44,7 +51,7 @@ RELATIONSHIP_TYPE_LABEL = {
 def circle_for_person(relationship: dict, circle_override: str | None) -> str:
     if circle_override in CIRCLE_META:
         return circle_override
-    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type"), "community")
+    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type"), "unsorted")
 
 
 # expertise_kind (ExpertisePersonTopicScore.expertise_kind) display labels -

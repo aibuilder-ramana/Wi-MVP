@@ -1017,6 +1017,18 @@ _CIRCLE_STYLE = """
     font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
     border: 1.5px solid #fff; }
   .ci-bubble-topics { font-size: 11.5px; color: #3d4d59; line-height: 1.3; }
+  .ci-help-sort { margin-top: 3px; background: #0f2436; border: none; border-radius: 999px; padding: 4px 11px;
+    font-family: inherit; font-size: 11.5px; font-weight: 600; color: #fff; cursor: pointer; }
+  .ci-sort-panel { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 8;
+    width: min(400px, calc(100% - 28px)); box-sizing: border-box; background: #fff;
+    border: 1px solid rgba(15,36,54,.12); border-radius: 16px; box-shadow: 0 18px 40px rgba(15,36,54,.2);
+    padding: 16px; animation: wiFade .2s ease both; }
+  .ci-sort-opt { background: #fff; border: 1px solid; border-radius: 999px; padding: 6px 12px;
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .ci-sort-skip { background: none; border: none; padding: 6px 8px; font-family: inherit; font-size: 13px;
+    font-weight: 600; color: #6b7681; cursor: pointer; }
+  .ci-sort-done { background: none; border: none; padding: 0; font-family: inherit; font-size: 13.5px;
+    font-weight: 600; color: #4a7610; cursor: pointer; }
   .ci-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 14px; }
   .ci-view-toggle { display: flex; background: #efeee9; border-radius: 11px; padding: 3px; gap: 2px; }
   .ci-view-toggle button { background: transparent; border: none; border-radius: 9px; padding: 7px 13px;
@@ -1099,12 +1111,15 @@ def render_circle_page() -> str:
 """
     script = _DRAWER_SCRIPT + r"""
 const CIRCLE_COLORS = {
-  family: '#b8572f', friends: '#5b3ea8', work: '#1d4f9c', hood: '#1f7a5a', community: '#8a5a00',
+  family: '#b8572f', friends: '#5b3ea8', work: '#1d4f9c', hood: '#1f7a5a', community: '#8a5a00', unsorted: '#6b7681',
 };
 const CIRCLE_TINTS = {
-  family: '#f7e6dd', friends: '#ece7f7', work: '#e3ebf7', hood: '#e0f0e9', community: '#fbefd9',
+  family: '#f7e6dd', friends: '#ece7f7', work: '#e3ebf7', hood: '#e0f0e9', community: '#fbefd9', unsorted: '#f1f2f1',
 };
+// Excludes 'unsorted' on purpose - that bucket is the absence of a real
+// assignment, not a group you'd deliberately move someone into.
 const ALL_CIRCLES = ['family', 'friends', 'work', 'hood', 'community'];
+const CIRCLE_LABELS = {family:'Family', friends:'Friends', work:'Work', hood:'Neighborhood', community:'Community'};
 
 const state = {
   scope: null,        // {type:'circle'|'topic'|'filter', value, label}
@@ -1116,6 +1131,9 @@ const state = {
   selected: null,     // person detail object
   ask: null,          // {topics, results}
   openTopic: null,
+  sorting: false,
+  sortQueue: [],
+  sortIndex: 0,
 };
 
 function escapeHtml(s) {
@@ -1199,7 +1217,7 @@ function renderBody() {
 // (up to 75px, see the size formula below) has to fit between its center
 // and the container wall or it gets clipped by .ci-graph's overflow:hidden,
 // which is exactly what happened at 8%/88% against a 480px-tall box.
-const OVERVIEW_POS = {family: [18, 32], friends: [50, 19], work: [82, 32], hood: [26, 81], community: [74, 81]};
+const OVERVIEW_POS = {family: [14, 30], friends: [42, 17], work: [70, 24], hood: [22, 82], community: [58, 84], unsorted: [86, 60]};
 
 function overviewHtml(overview) {
   if (!overview) return '<div class="ci-empty">Loading…</div>';
@@ -1215,21 +1233,26 @@ function overviewHtml(overview) {
     // This account's 5 circles all sit in the 270-886 range (nothing near
     // zero), so a formula tuned for a wide range clamped every bubble to
     // the same max size - sized against this dataset's real spread instead.
+    if (c.key === 'unsorted' && !c.count) return;
     const size = Math.max(100, Math.min(150, Math.round(60 + Math.sqrt(c.count) * 5)));
+    const isUnsorted = c.key === 'unsorted';
+    const border = isUnsorted ? `border:2px dashed ${c.color}` : `border-color:${c.color}`;
+    const topicsText = isUnsorted ? 'Wi sorts people as you talk' : (c.top_topics.length ? escapeHtml(c.top_topics.join(' · ')) : 'No strong topics yet');
     bubbles += `
-      <button class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};border-color:${c.color}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
+      <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
         <span style="font-size:13px;font-weight:700;color:${c.color}">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
-        <div class="ci-bubble-faces">${c.sample_initials.map(i => `<span style="background:${c.color}">${escapeHtml(i)}</span>`).join('')}</div>
-        <span class="ci-bubble-topics" style="max-width:${size - 24}px">${c.top_topics.length ? escapeHtml(c.top_topics.join(' · ')) : 'No strong topics yet'}</span>
-      </button>`;
+        <div class="ci-bubble-faces">${c.sample_initials.map(i => `<span style="background:${isUnsorted ? '#fff' : c.color};color:${isUnsorted ? c.color : '#fff'};border-color:${c.color}">${escapeHtml(i)}</span>`).join('')}</div>
+        <span class="ci-bubble-topics" style="max-width:${size - 24}px">${topicsText}</span>
+        ${isUnsorted ? `<button class="ci-help-sort" onclick="event.stopPropagation();startSort('${escapeHtml(c.label)}')">Help sort</button>` : ''}
+      </div>`;
   });
   const svg = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${lines}</svg>`;
   const center = `<div style="position:absolute;left:${cx}%;top:${cy}%;transform:translate(-50%,-50%)">
     <span style="width:48px;height:48px;border-radius:50%;background:#0f2436;color:#fff;font-size:17px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(140,191,38,.25)">You</span>
   </div>`;
   return `
-    <div class="ci-graph" id="ciOverviewGraph" style="height:520px">${svg}${bubbles}${center}</div>
+    <div class="ci-graph" id="ciOverviewGraph" style="height:560px">${svg}${bubbles}${center}</div>
     <div style="margin-top:10px;font-size:12.5px;color:#6b7681">${overview.on_wi_count} of ${overview.total_people} people are on Wi &middot; drag a circle to move it</div>
   `;
 }
@@ -1263,7 +1286,7 @@ function scopedHtml() {
     </div>
     <div class="ci-cols">
       <div class="ci-main">
-        ${state.view === 'graph' ? '<div class="ci-graph" id="ciGraph" style="height:520px"></div>' : listHtml(people)}
+        ${state.view === 'graph' ? '<div class="ci-graph" id="ciGraph" style="height:560px"></div>' : listHtml(people)}
         ${!people.length ? '<div class="ci-empty">No one matches this view.</div>' : ''}
       </div>
       ${state.selected ? `<div class="ci-panel" id="ciPanel">${personPanelHtml(state.selected)}</div>` : ''}
@@ -1279,9 +1302,10 @@ function initialOf(name) { return (name || '?').trim().charAt(0).toUpperCase(); 
 // panel), so "dormant" always looks the same no matter which view you're in.
 function avatarHtml(p, size) {
   const color = CIRCLE_COLORS[p.circle];
-  const bg = p.dormant ? '#fff' : color;
-  const fg = p.dormant ? color : '#fff';
-  const borderStyle = p.dormant ? 'dashed' : 'solid';
+  const hollow = p.dormant || p.circle === 'unsorted';
+  const bg = hollow ? '#fff' : color;
+  const fg = hollow ? color : '#fff';
+  const borderStyle = hollow ? 'dashed' : 'solid';
   const dot = p.on_wi ? '<span class="ci-onwi-dot"></span>' : '';
   return `<span class="ci-avatar" style="width:${size}px;height:${size}px;background:${bg};color:${fg};` +
     `border:2px ${borderStyle} ${color};font-size:${Math.round(size * 0.4)}px">${escapeHtml(p.initial)}${dot}</span>`;
@@ -1381,9 +1405,62 @@ function drawGraph() {
       <span class="ci-legend-item"><span style="width:10px;height:10px;box-sizing:border-box;border-radius:50%;border:1.5px dashed #8a949c"></span>Hollow = no contact in 6+ months</span>
       <span class="ci-legend-item"><span style="width:9px;height:9px;border-radius:50%;background:#34c759"></span>On Wi</span>
     </div>`;
-  container.innerHTML = svg + nodes + center + more + legend;
+  container.innerHTML = svg + nodes + center + more + legend + (state.sorting ? sortingPanelHtml() : '');
   enableDrag(container, '.ci-node');
 }
+
+// One question at a time, starting with whoever's already highest-tie
+// among the unsorted (state.people is fetched sorted by tie by default) -
+// matches "starts with the people you talk to most" rather than a random
+// order, so the first few questions are about people worth knowing about.
+function startSort(label) {
+  state.ask = null; state.selected = null;
+  state.scope = {type: 'circle', value: 'unsorted', label};
+  state.sorting = true;
+  renderRoot();
+  loadPeople().then(() => {
+    state.sortQueue = state.people.map(p => p.id);
+    state.sortIndex = 0;
+    if (state.view === 'graph') drawGraph();
+  });
+}
+
+function sortingPanelHtml() {
+  if (state.sortIndex >= state.sortQueue.length) {
+    return `<div class="ci-sort-panel">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <span style="font-size:14.5px;color:#0f2436">Everyone is sorted for now.</span>
+        <button class="ci-sort-done" onclick="stopSort()">Done</button>
+      </div>
+    </div>`;
+  }
+  const id = state.sortQueue[state.sortIndex];
+  const p = state.people.find(x => x.id === id);
+  if (!p) { state.sortIndex++; return sortingPanelHtml(); }
+  return `<div class="ci-sort-panel">
+    <div style="display:flex;align-items:center;gap:12px">
+      <span class="ci-avatar" style="width:42px;height:42px;background:#eceeed;color:#4a5560;border:2px dashed #8a949c;font-size:16px">${escapeHtml(p.initial)}</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:15.5px;font-weight:700;color:#0f2436">Who is ${escapeHtml(p.name)}?</span>
+        <span style="display:block;margin-top:1px;font-size:12.5px;color:#6b7681">${escapeHtml(p.role)}</span>
+      </span>
+      <button class="ci-sort-done" onclick="stopSort()">Done</button>
+    </div>
+    <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">
+      ${ALL_CIRCLES.map(key => `<button class="ci-sort-opt" style="border-color:${CIRCLE_COLORS[key]};color:${CIRCLE_COLORS[key]}" onclick="sortPick('${p.id}','${key}')">${CIRCLE_LABELS[key]}</button>`).join('')}
+      <button class="ci-sort-skip" onclick="sortSkip()">Skip</button>
+    </div>
+    <div style="margin-top:10px;font-size:12px;color:#9aa3a9">${state.sortQueue.length - state.sortIndex} left to sort</div>
+  </div>`;
+}
+
+async function sortPick(personId, circle) {
+  await setCircle(personId, circle);
+  state.sortIndex++;
+  if (state.view === 'graph') drawGraph(); else renderBody();
+}
+function sortSkip() { state.sortIndex++; if (state.view === 'graph') drawGraph(); else renderBody(); }
+function stopSort() { state.sorting = false; renderBody(); }
 
 // Lets a bubble/node be nudged to a spot the person prefers, purely a
 // client-side view preference - it never calls the server (nothing about
