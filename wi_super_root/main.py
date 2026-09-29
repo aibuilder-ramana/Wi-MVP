@@ -18,7 +18,6 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import List, Tuple
-from urllib.parse import quote
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -132,19 +131,21 @@ async def _record_query_event(
 _DEMO_CONTACT_NUMBER = "16509067224"
 
 
-def _attach_contact_links(addendum: str, names: List[str], question: str) -> str:
+_DEMO_CONTACT_LINK = f"https://wa.me/{_DEMO_CONTACT_NUMBER}"
+
+
+def _attach_contact_links(addendum: str, names: List[str]) -> str:
     """Inserts a wa.me link right next to each recommended person's name,
     using the exact name strings from ctx.finalists rather than parsing
-    them back out of the LLM's own prose - same
-    https://wa.me/<digits>?text=... shape app_ui.py's openWhatsapp()
-    already uses for the real onboarding flow.
+    them back out of the LLM's own prose. Bare link, no ?text= prefill -
+    WhatsApp always renders a link's own URL as the visible text (no
+    hidden-text hyperlinks), so a prefilled greeting only bloats what's
+    shown inline; the plain number-only link stays short instead.
     """
     for name in names:
         if name not in addendum:
             continue
-        prefill = f"Hi {name}, Wi mentioned you might be able to help with: {question}"
-        link = f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}"
-        addendum = addendum.replace(name, f"{name} ({link})", 1)
+        addendum = addendum.replace(name, f"{name} ({_DEMO_CONTACT_LINK})", 1)
     return addendum
 
 
@@ -272,7 +273,7 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
                     # messages stapled together - a bold section header
                     # reliably signals "this next part is different
                     # content," turning it into one cohesive answer.
-                    addendum = _attach_contact_links(addendum, addendum_names, body)
+                    addendum = _attach_contact_links(addendum, addendum_names)
                     answer = f"{answer}\n\n*People who might help:*\n{addendum}"
                 else:
                     # An external-fallback suggestion isn't "people who
