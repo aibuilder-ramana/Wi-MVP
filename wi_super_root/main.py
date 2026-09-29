@@ -30,7 +30,6 @@ from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
-from wi_data_access.utils.short_links import create_short_link
 
 from .config import get_settings
 from .expertise import get_recommendation_addendum
@@ -132,29 +131,23 @@ async def _record_query_event(
 # docstring) - given directly by the user for these demo wa.me links.
 _DEMO_CONTACT_NUMBER = "16509067224"
 
-# wi_web_service's real production domain (Railway custom domain, not a
-# guess) - short_links.resolve_short_link is served there via GET /w/{code}.
-_SHORT_LINK_BASE_URL = "https://my.getwi.app/w/"
 
-
-async def _attach_contact_links(addendum: str, names: List[str], question: str) -> str:
-    """Inserts a link right next to each recommended person's name, using
-    the exact name strings from ctx.finalists rather than parsing them
-    back out of the LLM's own prose. The visible link is a short
-    my.getwi.app/w/<code> redirect rather than the full
-    wa.me/<number>?text=<prefill> URL directly - WhatsApp always renders a
-    link's own URL as its visible text (no hidden-text hyperlinks), so a
-    personalized greeting has to live behind a short redirect instead of
-    inline, or the visible text balloons with every word of it.
+def _attach_contact_links(addendum: str, names: List[str], question: str) -> str:
+    """Inserts a wa.me link right next to each recommended person's name,
+    using the exact name strings from ctx.finalists rather than parsing
+    them back out of the LLM's own prose. Direct wa.me/<number>?text=...
+    link, not a short redirect through our own domain - a short link and
+    a personalized message can't coexist without an extra hop (WhatsApp
+    always renders a link's own URL as its visible text), and a hop
+    through my.getwi.app before landing on WhatsApp was explicitly
+    rejected in favor of one direct link, longer or not.
     """
     for name in names:
         if name not in addendum:
             continue
         prefill = f"Hi {name}, Wi mentioned you might be able to help with: {question}"
-        full_link = f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}"
-        async with db_manager.session() as session:
-            code = await create_short_link(session, full_link)
-        addendum = addendum.replace(name, f"{name} ({_SHORT_LINK_BASE_URL}{code})", 1)
+        link = f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}"
+        addendum = addendum.replace(name, f"{name} ({link})", 1)
     return addendum
 
 
@@ -282,7 +275,7 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
                     # messages stapled together - a bold section header
                     # reliably signals "this next part is different
                     # content," turning it into one cohesive answer.
-                    addendum = await _attach_contact_links(addendum, addendum_names, body)
+                    addendum = _attach_contact_links(addendum, addendum_names, body)
                     answer = f"{answer}\n\n*People who might help:*\n{addendum}"
                 else:
                     # An external-fallback suggestion isn't "people who
