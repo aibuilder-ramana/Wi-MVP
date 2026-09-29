@@ -164,17 +164,39 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                             # "per_00001". Skip this entry instead.
                             continue
                     else:
-                        person = ExpertisePerson(
-                            id=f"per_live_{uuid.uuid4().hex[:12]}",
-                            user_id=ctx.user_id,
-                            name=entry["person_field"],
-                            relationship={
-                                "type": "community_contact",
-                                "relationship_strength": 0.5,
-                                "reachability": 0.5,
-                            },
-                        )
-                        session.add(person)
+                        # The 20-person roster sample above (most recently
+                        # created) is what the LLM saw when deciding
+                        # MODE: NEW vs EXISTING, but this account has 2000+
+                        # people - an earlier synthetic-match call's person
+                        # easily falls out of that sample, so the LLM has no
+                        # way to know they already exist and invents the
+                        # same plausible name again. Checked here, against
+                        # every synthetic person ever created for this user,
+                        # not just the sample - reusing one on an exact name
+                        # match is what actually prevents "Priya Sharma"
+                        # from being two different people with two different
+                        # ids (found 2026-09-30: the same name recommended
+                        # twice in one reply, once per duplicate row).
+                        existing = (await session.execute(
+                            select(ExpertisePerson).where(
+                                ExpertisePerson.user_id == ctx.user_id,
+                                ExpertisePerson.name.ilike(entry["person_field"]),
+                            )
+                        )).scalars().first()
+                        if existing is not None:
+                            person = existing
+                        else:
+                            person = ExpertisePerson(
+                                id=f"per_live_{uuid.uuid4().hex[:12]}",
+                                user_id=ctx.user_id,
+                                name=entry["person_field"],
+                                relationship={
+                                    "type": "community_contact",
+                                    "relationship_strength": 0.5,
+                                    "reachability": 0.5,
+                                },
+                            )
+                            session.add(person)
 
                     claim_id = f"claim_live_{uuid.uuid4().hex[:12]}"
                     source_id = f"src_live_{uuid.uuid4().hex[:12]}"
