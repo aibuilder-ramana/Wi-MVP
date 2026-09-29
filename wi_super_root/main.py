@@ -125,11 +125,15 @@ async def _record_query_event(
 
 
 # Every synthetic ExpertisePerson recommended in a "people" addendum
-# shares this one real, reachable number rather than its own fake
-# ExpertisePerson.phone value (those are placeholder +1555... strings, not
+# shares this one placeholder number rather than its own fake
+# ExpertisePerson.phone value (those are already +1555... strings, not
 # real numbers - see wi_web_service/circle/serialize.py's _on_wi_ids
-# docstring) - given directly by the user for these demo wa.me links.
-_DEMO_CONTACT_NUMBER = "16509067224"
+# docstring) - the 555 prefix is NANPA-reserved and never assigned to a
+# real subscriber, matching that same existing synthetic-phone
+# convention. Since it isn't a real WhatsApp account, tapping a link
+# opens a chat but the "person" can't actually reply - a real number is
+# only needed here if that matters for a given demo.
+_DEMO_CONTACT_NUMBER = "15559119055"
 
 
 def _attach_contact_links(addendum: str, names: List[str], question: str) -> str:
