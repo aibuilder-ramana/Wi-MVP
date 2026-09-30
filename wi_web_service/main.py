@@ -24,6 +24,7 @@ from .api.internal import _trigger_sync
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.settings import router as settings_router
+from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
@@ -78,6 +79,7 @@ app.include_router(settings_router)
 app.include_router(workspace_router)
 app.include_router(circle_router)
 app.include_router(invite_router)
+app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
@@ -363,6 +365,13 @@ async def invite_page(request: Request):
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_invite_page())
+
+
+@app.get("/usage")
+async def usage_page(request: Request):
+    if await get_signed_in_user_or_none(request) is None:
+        return RedirectResponse("/login")
+    return HTMLResponse(app_ui.render_usage_page())
 
 
 if __name__ == "__main__":
