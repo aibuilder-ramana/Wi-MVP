@@ -66,4 +66,23 @@ class RerankCandidates(Step[ExpertiseContext]):
             })
 
         scored.sort(key=lambda e: e["overall_score"], reverse=True)
-        ctx.finalists = scored[:_FINALIST_COUNT]
+
+        # Two different ExpertisePerson rows can carry the exact same name
+        # (e.g. a data-quality duplicate from step04c's synthetic-match
+        # path before it checked for one) - candidates are deduped by
+        # person.id upstream in step03, which can't catch that, so the
+        # highest-scoring row wins here and the rest are dropped before the
+        # LLM ever sees them. Without this, WriteRecommendation and
+        # main.py's _attach_contact_links both treat the duplicate as two
+        # separate, differently-described people (found 2026-09-30: the
+        # same name recommended twice in one WhatsApp reply).
+        deduped = []
+        seen_names = set()
+        for entry in scored:
+            name_key = entry["person"].name.strip().lower()
+            if name_key in seen_names:
+                continue
+            seen_names.add(name_key)
+            deduped.append(entry)
+
+        ctx.finalists = deduped[:_FINALIST_COUNT]
