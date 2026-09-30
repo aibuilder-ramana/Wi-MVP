@@ -38,6 +38,8 @@ _APP_HEAD = """
   .section { display: flex; flex-direction: column; gap: 5px; }
   .section-title { font-size: 15px; font-weight: 600; color: #0f2436; font-family: 'Source Serif 4', Georgia, serif; }
   .section-hint { font-size: 13px; line-height: 1.4; color: #8a949c; }
+  .page-title { font-family: 'Source Serif 4', Georgia, serif; font-size: 21px; color: #0f2436; display: block; }
+  .page-sub { font-size: 13.5px; color: #6b7681; display: block; margin-top: 4px; }
   .box { margin-top: 8px; border: 1px solid rgba(15,36,54,.1); border-radius: 16px; padding: 13px; }
   .box.rows { padding: 0; overflow: hidden; border: none; border-top: 1.5px solid #14140f; border-radius: 0; }
   .row { display: flex; align-items: center; gap: 13px; padding: 13px 15px; }
@@ -796,6 +798,10 @@ function render(me) {
   renderSidebarFooter(me.name, me.phone_number, me.avatar_url);
   const el = document.getElementById('content');
   el.innerHTML = `
+    <div>
+      <span class="page-title">Settings</span>
+      <span class="page-sub">Manage your account and how Wi uses your data</span>
+    </div>
     <div class="section">
       <span class="section-title">Data controls</span>
       <span class="section-hint">Control how your data is used</span>
@@ -971,6 +977,10 @@ function render(ws) {
   renderSidebarFooter(ws.name, ws.phone_number, ws.avatar_url);
   const el = document.getElementById('content');
   el.innerHTML = `
+    <div>
+      <span class="page-title">Workspace</span>
+      <span class="page-sub">Where Wi gets its context, and how to reach it</span>
+    </div>
     <div class="section">
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
@@ -1998,9 +2008,11 @@ function render(invite) {
   const url = inviteUrl(invite.invite_code);
   const countLabel = invite.invited_count === 1 ? '1 person has joined' : `${invite.invited_count} people have joined`;
   el.innerHTML = `
+    <div>
+      <span class="page-title">Invite people</span>
+      <span class="page-sub">Share your link - anyone who has it can join, for as long as Wi has room.</span>
+    </div>
     <div class="section">
-      <span class="section-title">Invite people</span>
-      <span class="section-hint">Share your link - anyone who has it can join, for as long as Wi has room.</span>
       <div class="box" style="display:flex;align-items:center;gap:10px">
         <input type="text" id="inviteLinkInput" value="${url}" readonly
           style="flex:1;border:none;background:transparent;font-family:inherit;font-size:13.5px;color:#0f2436;outline:none">
@@ -2372,9 +2384,9 @@ function render(u) {
   }).join('') : '<div style="padding:14px 0;font-size:13px;color:#8a949c">No activity in this category today.</div>';
 
   el.innerHTML = `
-    <div class="section">
-      <span class="section-title">Usage &amp; credits</span>
-      <span class="section-hint">Exactly where your Wi credits go - updated as you use Wi.</span>
+    <div>
+      <span class="page-title">Usage &amp; credits</span>
+      <span class="page-sub">Exactly where your Wi credits go - updated as you use Wi.</span>
     </div>
     <div class="us-cols">
       <div class="us-main">
