@@ -1315,14 +1315,17 @@ function renderBody() {
 }
 
 // Fixed, meaningful positions (not a generic layout algorithm) - there are
-// only ever 5 named circles, so they get hand-placed the way the original
-// design laid them out (friends up top, work to the right, and so on)
-// rather than computed, the same way a legend never needs auto-layout.
-// Kept well inside the edges, not flush against them - a bubble's radius
-// (up to 75px, see the size formula below) has to fit between its center
-// and the container wall or it gets clipped by .ci-graph's overflow:hidden,
-// which is exactly what happened at 8%/88% against a 480px-tall box.
-const OVERVIEW_POS = {family: [14, 30], friends: [42, 17], work: [70, 24], hood: [22, 82], community: [58, 84], unsorted: [86, 60]};
+// only ever 5 named circles (6 with "unsorted"), evenly spaced around a
+// pentagon/hexagon centered on "You" so they spread across the whole
+// card instead of clustering in one corner (found 2026-10-01: the
+// original hand-placed set left the entire right side of the card empty).
+// Different x/y radii, not a plain circle - the card is noticeably wider
+// than it is tall, and an equal-radius circle would leave the left/right
+// edges under-used while nearly clipping top/bottom. Kept well inside the
+// edges, not flush against them - a bubble's radius (up to 75px, see the
+// size formula below) has to fit between its center and the container
+// wall or it gets clipped by .ci-graph's overflow:hidden.
+const OVERVIEW_POS = {family: [16, 37], friends: [50, 16], work: [84, 37], hood: [29, 70], community: [71, 70], unsorted: [82, 50]};
 
 function overviewHtml(overview) {
   if (!overview) return '<div class="ci-empty">Loading…</div>';
@@ -1332,13 +1335,18 @@ function overviewHtml(overview) {
   const cx = 50, cy = 46;
   let lines = backgroundRings(), bubbles = '';
   overview.circles.forEach(c => {
+    // An empty "unsorted" bucket draws no bubble at all (below) - it must
+    // also draw no line, or the line still points at where an invisible
+    // bubble would have been, reading as a stray line to nowhere (found
+    // 2026-10-01 against a live screenshot: exactly this line, running
+    // off past every real bubble toward the unused bottom-right).
+    if (c.key === 'unsorted' && !c.count) return;
     const [x, y] = OVERVIEW_POS[c.key] || [50, 50];
     const tie = c.avg_tie || 0;
     lines += `<line data-key="${c.key}" x1="${cx * 10}" y1="${cy * 10}" x2="${x * 10}" y2="${y * 10}" stroke="${c.color}" stroke-opacity="${(0.2 + tie * 0.4).toFixed(2)}" stroke-width="${(1.5 + tie * 5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
     // This account's 5 circles all sit in the 270-886 range (nothing near
     // zero), so a formula tuned for a wide range clamped every bubble to
     // the same max size - sized against this dataset's real spread instead.
-    if (c.key === 'unsorted' && !c.count) return;
     const size = Math.max(100, Math.min(150, Math.round(60 + Math.sqrt(c.count) * 5)));
     const isUnsorted = c.key === 'unsorted';
     const border = isUnsorted ? `border:2px dashed ${c.color}` : `border-color:${c.color}`;
@@ -1473,24 +1481,31 @@ function shortLabel(name) {
   return parts.length > 1 ? `${parts[0]} ${parts[1].charAt(0)}.` : parts[0];
 }
 
-// Anchor each person by index/tie (evenly spread around, closer tie = nearer
-// centre), then run a short repulsion pass so circles that land within
-// 92px of each other or the centre get pushed apart - a pure golden-angle
-// spiral spaces points out angularly but never checks actual pixel
-// distance, so two people with similar tie strength could still land
-// close enough to overlap and hide each other's name (reported 2026-09-30
-// against a live screenshot). Coordinates worked out in a fixed 760x560
-// box - matching .ci-graph's ~760px design width - then converted to the
-// percentages every node/line already positions with, so this only
-// changes WHERE points land, not how anything else reads them. The y-axis
-// gets a 1.25x distance weighting throughout because .ci-graph is wider
-// than it is tall (760x560), so an unweighted circular distance check would
-  // under-space vertically relative to how it actually looks on screen.
+// Anchor each person by index (evenly spread around by angle, and by rank
+// out from the centre), then run a short repulsion pass so circles that
+// land within 92px of each other or the centre get pushed apart - a pure
+// golden-angle spiral spaces points out angularly but never checks actual
+// pixel distance, so two people with similar tie strength could still
+// land close enough to overlap and hide each other's name (reported
+// 2026-09-30 against a live screenshot). Radius is driven by RANK (list
+// index), not raw tie value - state.people is already tie-sorted
+// descending, so rank still reads as "closer tie = nearer centre," but a
+// tie-value radius clusters everyone near the centre whenever the top N
+// people happen to share a similar tie score (the common case for a large
+// real circle, e.g. hundreds of Work colleagues rated 0.7-0.9) - reported
+// 2026-10-01: nodes bunched in the middle instead of using the canvas.
+// Coordinates worked out in a fixed 760x560 box - matching .ci-graph's
+// ~760px design width - then converted to the percentages every node/line
+// already positions with, so this only changes WHERE points land, not how
+// anything else reads them. The y-axis gets a 1.25x distance weighting
+// throughout because .ci-graph is wider than it is tall (760x560), so an
+// unweighted circular distance check would under-space vertically
+// relative to how it actually looks on screen.
 function placeNodes(people) {
   const W = 760, H = 560, cx = W / 2, cy = H * 0.47;
   const pts = people.map((p, i) => {
     const angle = (-90 + (i + 0.5) * 360 / Math.max(1, people.length)) * Math.PI / 180;
-    const r = Math.min(0.95, 0.4 + (1 - p.tie) * 0.55 + (i % 2 ? 0.05 : -0.03));
+    const r = Math.min(0.95, 0.32 + (i / Math.max(1, people.length - 1)) * 0.63);
     const ax = cx + Math.cos(angle) * r * W * 0.44, ay = cy + Math.sin(angle) * r * H * 0.4;
     return {id: p.id, ax, ay, x: ax, y: ay};
   });
