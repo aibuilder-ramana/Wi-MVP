@@ -2122,10 +2122,6 @@ _USAGE_STYLE = """
   .us-today-desc { margin-top: 2px; font-size: 13px; color: #6b7681; font-style: italic; }
   .us-today-cost { flex: none; font-size: 13.5px; font-weight: 700; color: #0f2436; }
 
-  .us-transparency { display: flex; gap: 13px; background: #fbfaf7; }
-  .us-transparency-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; background: #eaf3ff;
-    display: flex; align-items: center; justify-content: center; }
-
   .us-modal-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(15,36,54,.42);
     display: none; align-items: center; justify-content: center; padding: 20px; }
   .us-modal-overlay.open { display: flex; }
@@ -2429,16 +2425,6 @@ function render(u) {
             <span style="font-size:12.5px;color:#8a949c;font-weight:700">$${filteredTodayTotal.toFixed(2)}</span>
           </div>
           ${todayRows}
-        </div>
-
-        <div class="us-card us-transparency">
-          <span class="us-transparency-icon">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" stroke="#2d6fdb" stroke-width="1.8" stroke-linejoin="round"></path><circle cx="12" cy="12" r="2.8" stroke="#2d6fdb" stroke-width="1.8"></circle></svg>
-          </span>
-          <span>
-            <div style="font-size:13.5px;font-weight:700;color:#0f2436">Transparency by design</div>
-            <div style="margin-top:4px;font-size:13px;line-height:1.5;color:#5f6b74">You control the intelligence and the cost. Wi shows exactly where your credits go &mdash; pay for useful outcomes, not for counting tokens.</div>
-          </span>
         </div>
       </div>
 
