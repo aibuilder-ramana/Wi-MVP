@@ -93,10 +93,9 @@ _APP_HEAD = """
     padding: 22px 16px; display: flex; flex-direction: column; gap: 6px; }
   .drawer a { display: block; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; font-weight: 600; color: #0f2436; }
   .drawer a.active { background: #eef7ee; }
-  .sidebar-credits { margin: 0 0 6px; }
-  .sidebar-credits-chip { display: flex; align-items: center; gap: 7px; width: fit-content;
-    background: #fff; border: 1px solid rgba(15,36,54,.14); border-radius: 999px; padding: 6px 11px 6px 9px;
-    text-decoration: none; }
+  .sidebar-credits { display: inline-flex; }
+  .sidebar-credits-chip { display: flex; align-items: center; gap: 6px; width: fit-content;
+    background: transparent; border: none; padding: 0; text-decoration: none; }
   .sidebar-battery { flex: none; display: inline-flex; align-items: center; width: 22px; height: 12px;
     border-radius: 3px; box-sizing: border-box; padding: 1.5px; }
   .sidebar-battery span { display: block; height: 100%; border-radius: 1.5px; }
@@ -171,8 +170,10 @@ def _sidebar(active: str) -> str:
     usage_class = ' class="active"' if active == "usage" else ""
     return f"""
 <nav class="sidebar">
-  <div class="sidebar-brand"><img src="/static/wi-logo.png" alt="Wi" width="26" height="25"></div>
-  <div class="sidebar-credits" id="sidebarCredits"></div>
+  <div class="sidebar-brand">
+    <img src="/static/wi-logo.png" alt="Wi" width="26" height="25">
+    <span class="sidebar-credits" id="sidebarCredits"></span>
+  </div>
   <a{workspace_class} href="/workspace">Workspace</a>
   <a{circle_class} href="/circle">Circle Intelligence</a>
   <a{invite_class} href="/invite">Invite people</a>
@@ -2078,8 +2079,20 @@ _USAGE_STYLE = """
   .us-filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .us-filter-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff;
     border: 1px solid rgba(15,36,54,.14); border-radius: 999px; padding: 7px 13px; font-size: 12.5px;
-    font-weight: 600; color: #0f2436; cursor: pointer; font-family: inherit; }
-  .us-filter-chip:hover { border-color: rgba(15,36,54,.3); }
+    font-weight: 600; color: #0f2436; font-family: inherit; }
+  .us-filter-btn { cursor: pointer; }
+  .us-filter-btn:hover { border-color: rgba(15,36,54,.3); }
+  .us-filter-wrap { position: relative; }
+  .us-dropdown { position: absolute; top: calc(100% + 6px); left: 0; z-index: 12; min-width: 210px;
+    background: #fff; border: 1px solid rgba(15,36,54,.12); border-radius: 14px;
+    box-shadow: 0 14px 32px rgba(15,36,54,.16); padding: 6px; display: none; }
+  .us-dropdown.open { display: block; }
+  .us-dropdown-item { width: 100%; display: flex; align-items: center; gap: 9px; background: none; border: none;
+    border-radius: 9px; padding: 9px 10px; font-family: inherit; font-size: 13px; font-weight: 600; color: #0f2436;
+    cursor: pointer; text-align: left; }
+  .us-dropdown-item:hover { background: #f7f6f2; }
+  .us-dropdown-item.selected { background: #eef7ee; color: #41780d; }
+  .us-dropdown-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 
   .us-card-title { font-size: 15px; font-weight: 700; color: #0f2436; }
   .us-card-headrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -2202,6 +2215,21 @@ def render_usage_page() -> str:
 let topUpAmount = 10;
 let topUpCustom = false;
 let latestUsage = null;
+let activityFilter = 'all';
+
+function toggleActivityMenu() {
+  const menu = document.getElementById('activityFilterMenu');
+  if (menu) menu.classList.toggle('open');
+}
+function closeActivityMenu() {
+  const menu = document.getElementById('activityFilterMenu');
+  if (menu) menu.classList.remove('open');
+}
+function pickActivityFilter(key) {
+  activityFilter = key;
+  if (latestUsage) render(latestUsage);
+}
+document.addEventListener('click', closeActivityMenu);
 
 async function loadUsage() {
   const meRes = await fetch('/api/me', {credentials: 'include'});
@@ -2305,7 +2333,29 @@ function render(u) {
   const avgDay = u.daily_spend.reduce((s, d) => s + d.amount, 0) / u.daily_spend.length;
   const projected = avgDay * 30;
 
-  const activityRows = u.activity_breakdown.map(row => {
+  const activityFilterRow = u.activity_breakdown.find(r => r.key === activityFilter);
+  const activityFilterLabel = activityFilterRow ? activityFilterRow.name : 'All activities';
+  const filteredActivity = activityFilter === 'all'
+    ? u.activity_breakdown
+    : u.activity_breakdown.filter(r => r.key === activityFilter);
+  const filteredToday = activityFilter === 'all'
+    ? u.today_activity
+    : u.today_activity.filter(t => t.key === activityFilter);
+  const filteredActivityCount = filteredActivity.reduce((s, r) => s + r.count, 0);
+  const filteredActivityTotal = filteredActivity.reduce((s, r) => s + r.total, 0);
+  const filteredTodayTotal = filteredToday.reduce((s, t) => s + t.cost, 0);
+
+  const activityMenuItems = [{key: 'all', name: 'All activities'}, ...u.activity_breakdown].map(row => {
+    const cat = row.key === 'all' ? null : (CATS[row.key] || CATS.other);
+    const selected = activityFilter === row.key ? ' selected' : '';
+    const dotColor = cat ? cat.color : '#0f2436';
+    return `
+      <button class="us-dropdown-item${selected}" onclick="pickActivityFilter('${row.key}')">
+        <span class="us-dropdown-dot" style="background:${dotColor}"></span>${escapeHtml(row.name)}
+      </button>`;
+  }).join('');
+
+  const activityRows = filteredActivity.map(row => {
     const cat = CATS[row.key] || CATS.other;
     return `
       <div class="us-activity-row">
@@ -2318,7 +2368,7 @@ function render(u) {
       </div>`;
   }).join('');
 
-  const todayRows = u.today_activity.map(t => {
+  const todayRows = filteredToday.length ? filteredToday.map(t => {
     const cat = CATS[t.key] || CATS.other;
     return `
       <div class="us-today-row">
@@ -2329,7 +2379,7 @@ function render(u) {
         </span>
         <span class="us-today-cost">$${t.cost.toFixed(2)}</span>
       </div>`;
-  }).join('');
+  }).join('') : '<div style="padding:14px 0;font-size:13px;color:#8a949c">No activity in this category today.</div>';
 
   el.innerHTML = `
     <div class="us-head">
@@ -2343,12 +2393,13 @@ function render(u) {
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="16" rx="2.5" stroke="#5f6b74" stroke-width="1.8"></rect><path d="M3 9.5h18M8 3v4M16 3v4" stroke="#5f6b74" stroke-width="1.8" stroke-linecap="round"></path></svg>
             Sep 1 &ndash; Sep 29
           </span>
-          <span class="us-filter-chip">All activities
-            <svg width="11" height="8" viewBox="0 0 12 8" fill="none"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-          </span>
-          <span class="us-filter-chip">All sources
-            <svg width="11" height="8" viewBox="0 0 12 8" fill="none"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-          </span>
+          <div class="us-filter-wrap">
+            <button class="us-filter-chip us-filter-btn" onclick="event.stopPropagation();toggleActivityMenu()">
+              ${escapeHtml(activityFilterLabel)}
+              <svg width="11" height="8" viewBox="0 0 12 8" fill="none"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </button>
+            <div class="us-dropdown" id="activityFilterMenu" onclick="event.stopPropagation()">${activityMenuItems}</div>
+          </div>
         </div>
 
         <div class="us-card">
@@ -2370,15 +2421,15 @@ function render(u) {
           <span class="us-card-title">Usage by activity</span>
           ${activityRows}
           <div class="us-activity-total">
-            <span style="color:#6b7681;font-weight:700">Total &middot; ${u.month_activity_count} activities</span>
-            <span style="font-weight:800;color:#0f2436">$${u.month_total.toFixed(2)}</span>
+            <span style="color:#6b7681;font-weight:700">Total &middot; ${filteredActivityCount} activities</span>
+            <span style="font-weight:800;color:#0f2436">$${filteredActivityTotal.toFixed(2)}</span>
           </div>
         </div>
 
         <div class="us-card">
           <div class="us-card-headrow">
             <span class="us-card-title">Today's activity</span>
-            <span style="font-size:12.5px;color:#8a949c;font-weight:700">$${u.today_total.toFixed(2)}</span>
+            <span style="font-size:12.5px;color:#8a949c;font-weight:700">$${filteredTodayTotal.toFixed(2)}</span>
           </div>
           ${todayRows}
         </div>
