@@ -154,6 +154,36 @@ def _app_page(title: str, body: str, script: str = "", extra_head: str = "") -> 
 </html>"""
 
 
+def _credits_chip_html() -> str:
+    """The credit balance chip shown beside the Wi wordmark on every
+    signed-in page. Rendered server-side (not fetched client-side after
+    page load) so it's present on first paint instead of popping in a
+    moment after each full-page navigation - the mock balance is a fixed
+    constant (see api/usage.py's _MOCK_SNAPSHOT), identical for every
+    user, so there's nothing to fetch per-request yet. Once usage
+    tracking is real and per-user, this becomes a per-request lookup
+    instead, but the markup it emits stays the same.
+    """
+    from .api.usage import _MOCK_SNAPSHOT
+
+    balance = _MOCK_SNAPSHOT.balance
+    trigger = _MOCK_SNAPSHOT.auto_refill_trigger
+    scale_max = 15.0
+    pct = max(0.0, min(balance / scale_max, 1.0)) * 100
+    if balance >= trigger * 1.2:
+        color = "#5b8f13"
+    elif balance >= trigger:
+        color = "#e0a400"
+    else:
+        color = "#d64545"
+    return f"""
+<a href="/usage" class="sidebar-credits-chip" title="Wi credits balance">
+  <span class="sidebar-battery" style="border:1.4px solid {color}"><span style="background:{color};width:{pct:.1f}%"></span></span>
+  <span class="sidebar-battery-nub" style="background:{color}"></span>
+  <span class="sidebar-credits-amt">${balance:.2f}</span>
+</a>"""
+
+
 def _sidebar(active: str) -> str:
     """Persistent left nav for wide screens (see the .app-shell/.sidebar
     media query in _APP_HEAD) - same two links as _drawer's mobile overlay,
@@ -172,7 +202,7 @@ def _sidebar(active: str) -> str:
 <nav class="sidebar">
   <div class="sidebar-brand">
     <img src="/static/wi-logo.png" alt="Wi" width="26" height="25">
-    <span class="sidebar-credits" id="sidebarCredits"></span>
+    <span class="sidebar-credits">{_credits_chip_html()}</span>
   </div>
   <a{workspace_class} href="/workspace">Workspace</a>
   <a{circle_class} href="/circle">Circle Intelligence</a>
@@ -199,7 +229,7 @@ def _drawer(active: str) -> str:
     return f"""
 <div class="drawer-overlay" id="drawer">
   <div class="drawer">
-    <div class="sidebar-credits" id="drawerCredits"></div>
+    <div class="sidebar-credits">{_credits_chip_html()}</div>
     {workspace_link}
     {circle_link}
     {invite_link}
@@ -224,39 +254,6 @@ function renderSidebarFooter(name, phone, avatarUrl) {
     `</div></div>`;
 }
 
-// The credit balance chip under the Wi wordmark - present on every signed-in
-// page (it's built into this shared drawer script, not each page's own
-// render()), so the balance and its auto-refill state are always visible,
-// not just on /usage. Battery fill color doubles as the same good/warn/
-// critical signal /usage's meter uses, computed the same way here.
-function creditsChipHtml(balance) {
-  const trigger = 5, scaleMax = 15;
-  const pct = Math.max(0, Math.min(balance / scaleMax, 1) * 100);
-  const color = balance >= trigger * 1.2 ? '#5b8f13' : (balance >= trigger ? '#e0a400' : '#d64545');
-  return `
-    <a href="/usage" class="sidebar-credits-chip" title="Wi credits balance">
-      <span class="sidebar-battery" style="border:1.4px solid ${color}"><span style="background:${color};width:${pct}%"></span></span>
-      <span class="sidebar-battery-nub" style="background:${color}"></span>
-      <span class="sidebar-credits-amt">$${balance.toFixed(2)}</span>
-    </a>`;
-}
-function renderSidebarCredits(balance) {
-  if (balance == null) return;
-  const html = creditsChipHtml(balance);
-  const a = document.getElementById('sidebarCredits');
-  const b = document.getElementById('drawerCredits');
-  if (a) a.innerHTML = html;
-  if (b) b.innerHTML = html;
-}
-async function loadSidebarCredits() {
-  try {
-    const res = await fetch('/api/usage', {credentials: 'include'});
-    if (!res.ok) return;
-    const u = await res.json();
-    renderSidebarCredits(u.balance);
-  } catch (e) { /* balance chip is a nice-to-have, never block the page on it */ }
-}
-loadSidebarCredits();
 """
 
 
@@ -2151,8 +2148,8 @@ def render_usage_page() -> str:
     rows sum to month_total, today_activity sums to today_total) so the
     "see exactly where your credits go" promise on the page actually holds
     up arithmetically. The credit balance chip in the sidebar (every
-    signed-in page, not just this one) is rendered by loadSidebarCredits()
-    in _DRAWER_SCRIPT, not by this page's own script.
+    signed-in page, not just this one) is rendered server-side by
+    _credits_chip_html(), not by this page's own script.
     """
     body = f"""
 <div class="app-shell">
