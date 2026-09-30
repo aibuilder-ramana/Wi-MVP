@@ -2040,9 +2040,6 @@ loadInvite();
 _USAGE_STYLE = """
 <style>
   #content { gap: 22px; }
-  .us-head { display: flex; flex-direction: column; gap: 4px; }
-  .us-title { font-family: 'Source Serif 4', Georgia, serif; font-size: 22px; color: #0f2436; }
-  .us-sub { font-size: 13.5px; color: #6b7681; }
   .us-cols { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 20px; }
   .us-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   .us-panel { flex: 0 0 320px; width: 320px; max-width: 320px; display: flex; flex-direction: column; gap: 14px;
@@ -2056,7 +2053,7 @@ _USAGE_STYLE = """
   .us-hero { background: linear-gradient(150deg,#f2f6ea,#eef4ef); border: 1px solid rgba(91,143,19,.2);
     border-radius: 16px; padding: 20px; }
   .us-hero-label { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #4a7610; text-transform: uppercase; }
-  .us-hero-balance { margin-top: 5px; font-size: 38px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .us-hero-balance { margin-top: 5px; font-size: 24px; font-weight: 800; color: #0f2436; font-variant-numeric: tabular-nums; }
   .us-meter-track { position: relative; margin-top: 14px; width: 100%; height: 12px; border-radius: 7px; overflow: hidden; }
   .us-meter-fill { height: 100%; border-radius: 7px; }
   .us-meter-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #0f2436; opacity: .25; }
@@ -2068,13 +2065,13 @@ _USAGE_STYLE = """
     width: 100%; text-align: left; font-family: inherit; padding: 0; }
   .us-refill-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; background: #eef7ee;
     display: flex; align-items: center; justify-content: center; }
-  .us-refill-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; color: #0f2436; }
+  .us-refill-title { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 700; color: #0f2436; }
   .us-refill-sub { margin-top: 2px; font-size: 12px; color: #8a949c; }
 
   .us-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .us-stat { background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 14px; padding: 12px 14px; }
-  .us-stat-label { font-size: 11.5px; color: #8a949c; }
-  .us-stat-value { margin-top: 3px; font-size: 18px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .us-stat-label { font-size: 11px; color: #8a949c; }
+  .us-stat-value { margin-top: 3px; font-size: 15px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
 
   .us-filters { display: flex; flex-wrap: wrap; gap: 8px; }
   .us-filter-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff;
@@ -2094,25 +2091,25 @@ _USAGE_STYLE = """
   .us-dropdown-item.selected { background: #eef7ee; color: #41780d; }
   .us-dropdown-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 
-  .us-card-title { font-size: 15px; font-weight: 700; color: #0f2436; }
+  .us-card-title { font-size: 15px; font-weight: 600; color: #0f2436; font-family: 'Source Serif 4', Georgia, serif; }
   .us-card-headrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .us-trend-caption { margin-top: 3px; font-size: 12.5px; color: #8a949c; min-height: 16px; }
+  .us-trend-caption { margin-top: 3px; font-size: 13px; color: #8a949c; min-height: 16px; }
   .us-bars { margin-top: 16px; display: flex; align-items: flex-end; gap: 3px; height: 90px; }
   .us-bar-col { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; cursor: pointer; }
   .us-bar { width: 100%; min-height: 3px; border-radius: 3px 3px 0 0; background: #5b8f13; transition: opacity .1s; }
-  .us-bar-maxlabel { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); font-size: 10px;
+  .us-bar-maxlabel { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); font-size: 11px;
     font-weight: 700; color: #0f2436; white-space: nowrap; }
   .us-bars-axis { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: #a7b0b7; }
   .us-trend-footer { margin-top: 16px; display: flex; gap: 22px; flex-wrap: wrap; }
-  .us-trend-stat-label { font-size: 11.5px; color: #8a949c; }
-  .us-trend-stat-value { margin-top: 2px; font-size: 14px; font-weight: 700; color: #0f2436; }
+  .us-trend-stat-label { font-size: 11px; color: #8a949c; }
+  .us-trend-stat-value { margin-top: 2px; font-size: 13.5px; font-weight: 700; color: #0f2436; }
 
   .us-activity-row { display: flex; align-items: center; gap: 13px; padding: 13px 0; border-top: 1px solid rgba(15,36,54,.07); }
   .us-activity-row:first-of-type { border-top: none; }
   .us-act-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-  .us-act-name { font-size: 14px; font-weight: 600; color: #0f2436; }
+  .us-act-name { font-size: 13.5px; font-weight: 700; color: #0f2436; }
   .us-act-sub { margin-top: 2px; font-size: 12px; color: #8a949c; }
-  .us-act-total { flex: none; font-size: 14px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .us-act-total { flex: none; font-size: 13.5px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
   .us-activity-total { display: flex; align-items: center; justify-content: space-between; padding-top: 13px;
     border-top: 1.5px solid rgba(15,36,54,.12); font-size: 13px; }
 
@@ -2121,7 +2118,7 @@ _USAGE_STYLE = """
   .us-today-icon { flex: none; width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center;
     justify-content: center; margin-top: 1px; }
   .us-today-time { font-size: 11px; font-weight: 700; color: #a7b0b7; }
-  .us-today-activity { margin-left: 7px; font-size: 13px; font-weight: 600; color: #0f2436; }
+  .us-today-activity { margin-left: 7px; font-size: 13.5px; font-weight: 700; color: #0f2436; }
   .us-today-desc { margin-top: 2px; font-size: 13px; color: #6b7681; font-style: italic; }
   .us-today-cost { flex: none; font-size: 13.5px; font-weight: 700; color: #0f2436; }
 
@@ -2135,11 +2132,11 @@ _USAGE_STYLE = """
   .us-modal { width: 100%; max-width: 380px; background: #fff; border-radius: 18px; padding: 22px;
     box-shadow: 0 24px 60px rgba(15,36,54,.26); }
   .us-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-  .us-modal-title { font-size: 17px; font-weight: 700; color: #0f2436; }
+  .us-modal-title { font-size: 15px; font-weight: 700; color: #0f2436; }
   .us-modal-close { background: none; border: none; cursor: pointer; padding: 4px; color: #8a949c; }
   .us-modal-sub { font-size: 13px; color: #8a949c; }
   .us-amount-row { display: flex; gap: 8px; margin: 16px 0; }
-  .us-amount-btn { flex: 1; border-radius: 12px; padding: 12px 0; font-family: inherit; font-size: 15px;
+  .us-amount-btn { flex: 1; border-radius: 12px; padding: 12px 0; font-family: inherit; font-size: 13.5px;
     font-weight: 700; cursor: pointer; background: #fff; border: 1.5px solid rgba(15,36,54,.14); color: #0f2436; }
   .us-amount-btn.selected { background: #eef7ee; border-color: #5b8f13; color: #41780d; }
   .us-pay-row { display: flex; align-items: center; gap: 10px; background: #f7f6f2; border-radius: 12px;
@@ -2302,7 +2299,7 @@ function renderTopUpAmounts() {
     return `<button class="us-amount-btn${selected ? ' selected' : ''}" onclick="pickTopUp(${n})">$${n}</button>`;
   }).join('');
   const customSelected = topUpCustom ? ' selected' : '';
-  el.innerHTML = options + `<button class="us-amount-btn${customSelected}" onclick="pickTopUpCustom()" style="font-size:13px">Custom</button>`;
+  el.innerHTML = options + `<button class="us-amount-btn${customSelected}" onclick="pickTopUpCustom()">Custom</button>`;
   const confirm = document.getElementById('topUpConfirm');
   if (confirm) confirm.textContent = topUpCustom ? 'Enter a custom amount' : `Add $${topUpAmount} in credits`;
 }
@@ -2382,9 +2379,9 @@ function render(u) {
   }).join('') : '<div style="padding:14px 0;font-size:13px;color:#8a949c">No activity in this category today.</div>';
 
   el.innerHTML = `
-    <div class="us-head">
-      <span class="us-title">Usage &amp; credits</span>
-      <span class="us-sub">Exactly where your Wi credits go - updated as you use Wi.</span>
+    <div class="section">
+      <span class="section-title">Usage &amp; credits</span>
+      <span class="section-hint">Exactly where your Wi credits go - updated as you use Wi.</span>
     </div>
     <div class="us-cols">
       <div class="us-main">
@@ -2405,7 +2402,7 @@ function render(u) {
         <div class="us-card">
           <div class="us-card-headrow">
             <span class="us-card-title">Usage trend</span>
-            <span style="font-size:11.5px;color:#8a949c;font-weight:600">Daily</span>
+            <span style="font-size:11px;color:#8a949c;font-weight:600">Daily</span>
           </div>
           <div class="us-trend-caption" id="trendCaption">Daily spend &middot; last 29 days</div>
           <div class="us-bars" onmouseleave="clearDayHover()">${bars}</div>
@@ -2439,7 +2436,7 @@ function render(u) {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" stroke="#2d6fdb" stroke-width="1.8" stroke-linejoin="round"></path><circle cx="12" cy="12" r="2.8" stroke="#2d6fdb" stroke-width="1.8"></circle></svg>
           </span>
           <span>
-            <div style="font-size:14px;font-weight:700;color:#0f2436">Transparency by design</div>
+            <div style="font-size:13.5px;font-weight:700;color:#0f2436">Transparency by design</div>
             <div style="margin-top:4px;font-size:13px;line-height:1.5;color:#5f6b74">You control the intelligence and the cost. Wi shows exactly where your credits go &mdash; pay for useful outcomes, not for counting tokens.</div>
           </span>
         </div>
