@@ -93,6 +93,16 @@ _APP_HEAD = """
     padding: 22px 16px; display: flex; flex-direction: column; gap: 6px; }
   .drawer a { display: block; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; font-weight: 600; color: #0f2436; }
   .drawer a.active { background: #eef7ee; }
+  .sidebar-credits { margin: 0 0 6px; }
+  .sidebar-credits-chip { display: flex; align-items: center; gap: 7px; width: fit-content;
+    background: #fff; border: 1px solid rgba(15,36,54,.14); border-radius: 999px; padding: 6px 11px 6px 9px;
+    text-decoration: none; }
+  .sidebar-battery { flex: none; display: inline-flex; align-items: center; width: 22px; height: 12px;
+    border-radius: 3px; box-sizing: border-box; padding: 1.5px; }
+  .sidebar-battery span { display: block; height: 100%; border-radius: 1.5px; }
+  .sidebar-battery-nub { flex: none; width: 2px; height: 5px; border-radius: 0 1.5px 1.5px 0; margin-left: -1px; }
+  .sidebar-credits-amt { font-size: 12.5px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .drawer .sidebar-credits { margin: 0 4px 14px; padding-bottom: 14px; border-bottom: 1px solid rgba(15,36,54,.08); }
   .center-page { min-height: 60vh; display: flex; align-items: center; justify-content: center; color: #8a949c; }
   .error { color: #a33; font-size: 12px; }
   .app-shell {
@@ -158,12 +168,15 @@ def _sidebar(active: str) -> str:
     workspace_class = ' class="active"' if active == "workspace" else ""
     invite_class = ' class="active"' if active == "invite" else ""
     circle_class = ' class="active"' if active == "circle" else ""
+    usage_class = ' class="active"' if active == "usage" else ""
     return f"""
 <nav class="sidebar">
   <div class="sidebar-brand"><img src="/static/wi-logo.png" alt="Wi" width="26" height="25"></div>
+  <div class="sidebar-credits" id="sidebarCredits"></div>
   <a{workspace_class} href="/workspace">Workspace</a>
   <a{circle_class} href="/circle">Circle Intelligence</a>
   <a{invite_class} href="/invite">Invite people</a>
+  <a{usage_class} href="/usage">Usage &amp; credits</a>
   <a{settings_class} href="/settings">Settings</a>
   <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
   <div class="sidebar-footer" id="sidebarFooter"></div>
@@ -176,16 +189,20 @@ def _drawer(active: str) -> str:
     workspace_class = ' class="active"' if active == "workspace" else ""
     invite_class = ' class="active"' if active == "invite" else ""
     circle_class = ' class="active"' if active == "circle" else ""
+    usage_class = ' class="active"' if active == "usage" else ""
     settings_link = f'<a{settings_class} href="/settings">Settings</a>'
     workspace_link = f'<a{workspace_class} href="/workspace">Workspace</a>'
     invite_link = f'<a{invite_class} href="/invite">Invite people</a>'
     circle_link = f'<a{circle_class} href="/circle">Circle Intelligence</a>'
+    usage_link = f'<a{usage_class} href="/usage">Usage &amp; credits</a>'
     return f"""
 <div class="drawer-overlay" id="drawer">
   <div class="drawer">
+    <div class="sidebar-credits" id="drawerCredits"></div>
     {workspace_link}
     {circle_link}
     {invite_link}
+    {usage_link}
     {settings_link}
     <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
   </div>
@@ -205,6 +222,40 @@ function renderSidebarFooter(name, phone, avatarUrl) {
     (phone ? `<div>${escapeHtml(phone)}</div>` : '') +
     `</div></div>`;
 }
+
+// The credit balance chip under the Wi wordmark - present on every signed-in
+// page (it's built into this shared drawer script, not each page's own
+// render()), so the balance and its auto-refill state are always visible,
+// not just on /usage. Battery fill color doubles as the same good/warn/
+// critical signal /usage's meter uses, computed the same way here.
+function creditsChipHtml(balance) {
+  const trigger = 5, scaleMax = 15;
+  const pct = Math.max(0, Math.min(balance / scaleMax, 1) * 100);
+  const color = balance >= trigger * 1.2 ? '#5b8f13' : (balance >= trigger ? '#e0a400' : '#d64545');
+  return `
+    <a href="/usage" class="sidebar-credits-chip" title="Wi credits balance">
+      <span class="sidebar-battery" style="border:1.4px solid ${color}"><span style="background:${color};width:${pct}%"></span></span>
+      <span class="sidebar-battery-nub" style="background:${color}"></span>
+      <span class="sidebar-credits-amt">$${balance.toFixed(2)}</span>
+    </a>`;
+}
+function renderSidebarCredits(balance) {
+  if (balance == null) return;
+  const html = creditsChipHtml(balance);
+  const a = document.getElementById('sidebarCredits');
+  const b = document.getElementById('drawerCredits');
+  if (a) a.innerHTML = html;
+  if (b) b.innerHTML = html;
+}
+async function loadSidebarCredits() {
+  try {
+    const res = await fetch('/api/usage', {credentials: 'include'});
+    if (!res.ok) return;
+    const u = await res.json();
+    renderSidebarCredits(u.balance);
+  } catch (e) { /* balance chip is a nice-to-have, never block the page on it */ }
+}
+loadSidebarCredits();
 """
 
 
@@ -829,12 +880,26 @@ const PHONE_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff">
 
 const CONNECTOR_ICONS = {
   google: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#4285F4" d="M45.12 24.5c0-1.56-.14-3.06-.4-4.5H24v8.51h11.84c-.51 2.75-2.06 5.08-4.39 6.64v5.52h7.11c4.16-3.83 6.56-9.47 6.56-16.17z"/><path fill="#34A853" d="M24 46c5.94 0 10.92-1.97 14.56-5.33l-7.11-5.52c-1.97 1.32-4.49 2.1-7.45 2.1-5.73 0-10.58-3.87-12.31-9.07H4.34v5.7C7.96 41.07 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.69 28.18C11.25 26.86 11 25.45 11 24s.25-2.86.69-4.18v-5.7H4.34C2.85 17.09 2 20.45 2 24s.85 6.91 2.34 9.88l7.35-5.7z"/><path fill="#EA4335" d="M24 10.75c3.23 0 6.13 1.11 8.41 3.29l6.31-6.31C34.91 4.18 29.93 2 24 2 15.4 2 7.96 6.93 4.34 14.12l7.35 5.7c1.73-5.2 6.58-9.07 12.31-9.07z"/></svg>',
+  sms: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="14" rx="3" stroke="#0f2436" stroke-width="1.8"/><path d="M6 9h12M6 13h7" stroke="#0f2436" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 
 function connectorRow(c, demoAvailable) {
   const icon = CONNECTOR_ICONS[c.key] || escapeHtml(c.name[0]);
+  if (c._importing) {
+    return `
+      <div class="connector">
+        <span class="connector-tile">${icon}</span>
+        <span style="flex:1;min-width:0">
+          <span class="row-label">${escapeHtml(c.name)}</span>
+          <span class="row-sub">Importing messages&hellip;</span>
+        </span>
+        <button class="btn" disabled style="opacity:.6;cursor:default">Connecting&hellip;</button>
+      </div>`;
+  }
   if (c.connected) {
-    const desc = `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
+    const desc = c.key === 'sms'
+      ? 'Connected'
+      : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
       <div class="connector">
         <span class="connector-tile">${icon}</span>
@@ -846,6 +911,7 @@ function connectorRow(c, demoAvailable) {
       </div>`;
   }
   const connectHref = (c.key === 'google' && demoAvailable) ? '/connect/google/choose' : '/connect/google';
+  const onclick = c.key === 'sms' ? 'connectSms()' : `location.href='${connectHref}'`;
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -853,7 +919,7 @@ function connectorRow(c, demoAvailable) {
         <span class="row-label">${escapeHtml(c.name)}</span>
         <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="location.href='${connectHref}'">Connect</button>
+      <button class="btn" onclick="${onclick}">Connect</button>
     </div>`;
 }
 
@@ -900,7 +966,10 @@ function contactRow(label, phoneNumber, channelKey, active) {
     </div>`;
 }
 
+let currentWs = null;
+
 function render(ws) {
+  currentWs = ws;
   renderSidebarFooter(ws.name, ws.phone_number, ws.avatar_url);
   const el = document.getElementById('content');
   el.innerHTML = `
@@ -968,6 +1037,25 @@ async function disconnectConnector(key) {
   if (!confirm('This will stop Wi from accessing this account and permanently delete everything Wi has learned from it. This cannot be undone.')) return;
   const res = await fetch(`/api/connectors/${key}/disconnect`, {method: 'POST', credentials: 'include'});
   if (res.ok) render(await res.json()); else alert('Could not disconnect');
+}
+
+// No real SMS integration exists behind this (see api/workspace.py's
+// connect_sms docstring) - the delay below is purely so clicking Connect
+// doesn't just instantly flip to Connected, which would look fake in the
+// opposite direction. Mutates the in-memory connector entry directly
+// (no server round-trip yet) so the "Importing messages..." state shows
+// immediately on click, matching how a real import would feel.
+async function connectSms() {
+  if (!currentWs) return;
+  const sms = currentWs.connectors.find(c => c.key === 'sms');
+  if (!sms) return;
+  sms._importing = true;
+  render(currentWs);
+  await new Promise(resolve => setTimeout(resolve, 1800));
+  const res = await fetch('/api/connectors/sms/connect', {method: 'POST', credentials: 'include'});
+  if (res.status === 401) { location.href = '/login'; return; }
+  if (!res.ok) { sms._importing = false; render(currentWs); alert('Could not connect'); return; }
+  render(await res.json());
 }
 
 loadWorkspace();
@@ -1931,3 +2019,409 @@ function escapeHtml(s) {
 loadInvite();
 """
     return _app_page("Invite people", body, script)
+
+
+_USAGE_STYLE = """
+<style>
+  #content { gap: 22px; }
+  .us-head { display: flex; flex-direction: column; gap: 4px; }
+  .us-title { font-family: 'Source Serif 4', Georgia, serif; font-size: 22px; color: #0f2436; }
+  .us-sub { font-size: 13.5px; color: #6b7681; }
+  .us-cols { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 20px; }
+  .us-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .us-panel { flex: 0 0 320px; width: 320px; max-width: 320px; display: flex; flex-direction: column; gap: 14px;
+    position: sticky; top: 4px; }
+  @media (max-width: 760px) {
+    .us-cols { flex-wrap: wrap; }
+    .us-panel { flex: 1 1 100%; width: 100%; max-width: 100%; position: static; order: -1; }
+  }
+
+  .us-card { background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 16px; padding: 18px; }
+  .us-hero { background: linear-gradient(150deg,#f2f6ea,#eef4ef); border: 1px solid rgba(91,143,19,.2);
+    border-radius: 16px; padding: 20px; }
+  .us-hero-label { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #4a7610; text-transform: uppercase; }
+  .us-hero-balance { margin-top: 5px; font-size: 38px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .us-meter-track { position: relative; margin-top: 14px; width: 100%; height: 12px; border-radius: 7px; overflow: hidden; }
+  .us-meter-fill { height: 100%; border-radius: 7px; }
+  .us-meter-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #0f2436; opacity: .25; }
+  .us-meter-caption { margin-top: 8px; font-size: 12px; color: #6b7681; }
+  .us-hero-actions { margin-top: 16px; display: flex; gap: 8px; }
+  .us-hero-actions .btn, .us-hero-actions .btn-primary { flex: 1; text-align: center; padding: 10px 0; }
+
+  .us-refill-row { display: flex; align-items: center; gap: 12px; cursor: pointer; background: none; border: none;
+    width: 100%; text-align: left; font-family: inherit; padding: 0; }
+  .us-refill-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; background: #eef7ee;
+    display: flex; align-items: center; justify-content: center; }
+  .us-refill-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; color: #0f2436; }
+  .us-refill-sub { margin-top: 2px; font-size: 12px; color: #8a949c; }
+
+  .us-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .us-stat { background: #fff; border: 1px solid rgba(15,36,54,.1); border-radius: 14px; padding: 12px 14px; }
+  .us-stat-label { font-size: 11.5px; color: #8a949c; }
+  .us-stat-value { margin-top: 3px; font-size: 18px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+
+  .us-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+  .us-filter-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff;
+    border: 1px solid rgba(15,36,54,.14); border-radius: 999px; padding: 7px 13px; font-size: 12.5px;
+    font-weight: 600; color: #0f2436; cursor: pointer; font-family: inherit; }
+  .us-filter-chip:hover { border-color: rgba(15,36,54,.3); }
+
+  .us-card-title { font-size: 15px; font-weight: 700; color: #0f2436; }
+  .us-card-headrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .us-trend-caption { margin-top: 3px; font-size: 12.5px; color: #8a949c; min-height: 16px; }
+  .us-bars { margin-top: 16px; display: flex; align-items: flex-end; gap: 3px; height: 90px; }
+  .us-bar-col { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; cursor: pointer; }
+  .us-bar { width: 100%; min-height: 3px; border-radius: 3px 3px 0 0; background: #5b8f13; transition: opacity .1s; }
+  .us-bar-maxlabel { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); font-size: 10px;
+    font-weight: 700; color: #0f2436; white-space: nowrap; }
+  .us-bars-axis { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: #a7b0b7; }
+  .us-trend-footer { margin-top: 16px; display: flex; gap: 22px; flex-wrap: wrap; }
+  .us-trend-stat-label { font-size: 11.5px; color: #8a949c; }
+  .us-trend-stat-value { margin-top: 2px; font-size: 14px; font-weight: 700; color: #0f2436; }
+
+  .us-activity-row { display: flex; align-items: center; gap: 13px; padding: 13px 0; border-top: 1px solid rgba(15,36,54,.07); }
+  .us-activity-row:first-of-type { border-top: none; }
+  .us-act-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .us-act-name { font-size: 14px; font-weight: 600; color: #0f2436; }
+  .us-act-sub { margin-top: 2px; font-size: 12px; color: #8a949c; }
+  .us-act-total { flex: none; font-size: 14px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
+  .us-activity-total { display: flex; align-items: center; justify-content: space-between; padding-top: 13px;
+    border-top: 1.5px solid rgba(15,36,54,.12); font-size: 13px; }
+
+  .us-today-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid rgba(15,36,54,.07); }
+  .us-today-row:first-of-type { border-top: none; }
+  .us-today-icon { flex: none; width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center;
+    justify-content: center; margin-top: 1px; }
+  .us-today-time { font-size: 11px; font-weight: 700; color: #a7b0b7; }
+  .us-today-activity { margin-left: 7px; font-size: 13px; font-weight: 600; color: #0f2436; }
+  .us-today-desc { margin-top: 2px; font-size: 13px; color: #6b7681; font-style: italic; }
+  .us-today-cost { flex: none; font-size: 13.5px; font-weight: 700; color: #0f2436; }
+
+  .us-transparency { display: flex; gap: 13px; background: #fbfaf7; }
+  .us-transparency-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; background: #eaf3ff;
+    display: flex; align-items: center; justify-content: center; }
+
+  .us-modal-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(15,36,54,.42);
+    display: none; align-items: center; justify-content: center; padding: 20px; }
+  .us-modal-overlay.open { display: flex; }
+  .us-modal { width: 100%; max-width: 380px; background: #fff; border-radius: 18px; padding: 22px;
+    box-shadow: 0 24px 60px rgba(15,36,54,.26); }
+  .us-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .us-modal-title { font-size: 17px; font-weight: 700; color: #0f2436; }
+  .us-modal-close { background: none; border: none; cursor: pointer; padding: 4px; color: #8a949c; }
+  .us-modal-sub { font-size: 13px; color: #8a949c; }
+  .us-amount-row { display: flex; gap: 8px; margin: 16px 0; }
+  .us-amount-btn { flex: 1; border-radius: 12px; padding: 12px 0; font-family: inherit; font-size: 15px;
+    font-weight: 700; cursor: pointer; background: #fff; border: 1.5px solid rgba(15,36,54,.14); color: #0f2436; }
+  .us-amount-btn.selected { background: #eef7ee; border-color: #5b8f13; color: #41780d; }
+  .us-pay-row { display: flex; align-items: center; gap: 10px; background: #f7f6f2; border-radius: 12px;
+    padding: 11px 13px; font-size: 13.5px; }
+  .us-settings-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0;
+    border-top: 1px solid rgba(15,36,54,.07); font-size: 13.5px; }
+  .us-settings-row:first-of-type { border-top: none; }
+</style>
+"""
+
+
+def render_usage_page() -> str:
+    """Usage &amp; credits - GET /api/usage (mockup data, see api/usage.py)
+    rendered as a balance/meter panel plus a usage-trend chart and two
+    itemized breakdowns, all reconciled to the same totals (the breakdown
+    rows sum to month_total, today_activity sums to today_total) so the
+    "see exactly where your credits go" promise on the page actually holds
+    up arithmetically. The credit balance chip in the sidebar (every
+    signed-in page, not just this one) is rendered by loadSidebarCredits()
+    in _DRAWER_SCRIPT, not by this page's own script.
+    """
+    body = f"""
+<div class="app-shell">
+  {_sidebar("usage")}
+  <div class="phone">
+    <button class="hamburger" onclick="toggleDrawer()"><span></span><span></span><span></span></button>
+    <div class="content" id="content">
+      <div class="center-page">Loading&hellip;</div>
+    </div>
+  </div>
+</div>
+{_drawer("usage")}
+
+<div class="us-modal-overlay" id="topUpModal">
+  <div class="us-modal">
+    <div class="us-modal-head">
+      <span class="us-modal-title">Add credits</span>
+      <button class="us-modal-close" onclick="closeModal('topUpModal')" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
+      </button>
+    </div>
+    <div class="us-modal-sub">Choose an amount or enter your own.</div>
+    <div class="us-amount-row" id="topUpAmounts"></div>
+    <div class="us-pay-row">
+      <svg width="22" height="15" viewBox="0 0 24 16" fill="none"><rect x="1" y="1" width="22" height="14" rx="2.5" stroke="#5f6b74" stroke-width="1.6"></rect><path d="M1 5.5h22" stroke="#5f6b74" stroke-width="1.6"></path></svg>
+      <span style="flex:1;font-weight:600;color:#0f2436">&bull;&bull;&bull;&bull; 4242</span>
+      <span style="color:#8a949c;font-weight:600">Change</span>
+    </div>
+    <button class="btn-primary" id="topUpConfirm" style="width:100%;margin-top:6px" onclick="closeModal('topUpModal')">Add $10 in credits</button>
+  </div>
+</div>
+
+<div class="us-modal-overlay" id="refillModal">
+  <div class="us-modal">
+    <div class="us-modal-head">
+      <span class="us-modal-title">Auto-refill</span>
+      <button class="us-modal-close" onclick="closeModal('refillModal')" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg>
+      </button>
+    </div>
+    <div class="us-settings-row">
+      <span style="font-weight:600;color:#0f2436">Auto-refill</span>
+      <label class="switch"><input type="checkbox" checked disabled><span class="switch-track"></span></label>
+    </div>
+    <div class="us-settings-row"><span style="color:#0f2436;font-weight:600">Refill amount</span><span id="refillAmountVal" style="color:#6b7681;font-weight:600"></span></div>
+    <div class="us-settings-row"><span style="color:#0f2436;font-weight:600">Trigger balance</span><span id="refillTriggerVal" style="color:#6b7681;font-weight:600"></span></div>
+    <div class="us-settings-row"><span style="color:#0f2436;font-weight:600">Payment method</span><span id="refillCardVal" style="color:#6b7681;font-weight:600"></span></div>
+    <button class="btn-primary" style="width:100%;margin-top:14px" onclick="closeModal('refillModal')">Done</button>
+  </div>
+</div>
+"""
+    script = _DRAWER_SCRIPT + r"""
+let topUpAmount = 10;
+let topUpCustom = false;
+let latestUsage = null;
+
+async function loadUsage() {
+  const meRes = await fetch('/api/me', {credentials: 'include'});
+  if (meRes.status === 401) { location.href = '/login'; return; }
+  const me = await meRes.json();
+  renderSidebarFooter(me.name, me.phone_number, me.avatar_url);
+
+  const res = await fetch('/api/usage', {credentials: 'include'});
+  const usage = await res.json();
+  latestUsage = usage;
+  render(usage);
+  renderTopUpAmounts();
+  document.getElementById('refillAmountVal').textContent = `$${usage.auto_refill_amount.toFixed(2)}`;
+  document.getElementById('refillTriggerVal').textContent = `Below $${usage.auto_refill_trigger.toFixed(2)}`;
+  document.getElementById('refillCardVal').textContent = `•••• ${usage.payment_method_last4}`;
+}
+
+const CATS = {
+  query:    {color: '#5b8f13', bg: '#eaf3d6'},
+  brief:    {color: '#2d6fdb', bg: '#dfeaf7'},
+  custom:   {color: '#e0a400', bg: '#fff5d6'},
+  find:     {color: '#7d3fc0', bg: '#ede0f5'},
+  research: {color: '#0e8c79', bg: '#dceceb'},
+  other:    {color: '#7d818a', bg: '#eceeec'},
+};
+const ICONS = {
+  query: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 6.5A2.5 2.5 0 016.5 4h8A2.5 2.5 0 0117 6.5v4A2.5 2.5 0 0114.5 13H9l-3.5 3v-3H6.5A2.5 2.5 0 014 10.5v-4z" stroke="{c}" stroke-width="1.8" stroke-linejoin="round"></path></svg>',
+  brief: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M7 3.5h7l4 4V19a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5A1.5 1.5 0 017 3.5z" stroke="{c}" stroke-width="1.7" stroke-linejoin="round"></path><path d="M9.5 12h6M9.5 15.5h4" stroke="{c}" stroke-width="1.5" stroke-linecap="round"></path></svg>',
+  custom: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><line x1="4" y1="7.5" x2="20" y2="7.5" stroke="{c}" stroke-width="1.7" stroke-linecap="round"></line><circle cx="15" cy="7.5" r="2.2" fill="#fff" stroke="{c}" stroke-width="1.7"></circle><line x1="4" y1="15.5" x2="20" y2="15.5" stroke="{c}" stroke-width="1.7" stroke-linecap="round"></line><circle cx="9" cy="15.5" r="2.2" fill="#fff" stroke="{c}" stroke-width="1.7"></circle></svg>',
+  find: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z" fill="{c}"></path></svg>',
+  research: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 4l8 4.5-8 4.5-8-4.5L12 4z" stroke="{c}" stroke-width="1.6" stroke-linejoin="round"></path><path d="M4 13l8 4.5 8-4.5" stroke="{c}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"></path></svg>',
+  other: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="12" r="1.8" fill="{c}"></circle><circle cx="12" cy="12" r="1.8" fill="{c}"></circle><circle cx="18" cy="12" r="1.8" fill="{c}"></circle></svg>',
+};
+function iconFor(key) {
+  const cat = CATS[key] || CATS.other;
+  return (ICONS[key] || ICONS.other).split('{c}').join(cat.color);
+}
+
+function meterColor(balance, trigger) {
+  if (balance >= trigger * 1.2) return '#5b8f13';
+  if (balance >= trigger) return '#e0a400';
+  return '#d64545';
+}
+function meterTrack(color) {
+  return color === '#5b8f13' ? '#dce8c4' : (color === '#e0a400' ? '#f5e3b0' : '#f5c9c9');
+}
+
+function showDay(el) {
+  const day = el.dataset.day, amount = el.dataset.amount;
+  const cap = document.getElementById('trendCaption');
+  if (cap) cap.textContent = `Sep ${day} · $${Number(amount).toFixed(2)}`;
+  document.querySelectorAll('.us-bar-col').forEach(c => {
+    c.querySelector('.us-bar').style.opacity = (c === el) ? '1' : '.5';
+  });
+}
+function clearDayHover() {
+  const cap = document.getElementById('trendCaption');
+  if (cap) cap.textContent = 'Daily spend · last 29 days';
+  document.querySelectorAll('.us-bar').forEach(b => { b.style.opacity = '1'; });
+}
+
+function pickTopUp(amount) { topUpAmount = amount; topUpCustom = false; renderTopUpAmounts(); }
+function pickTopUpCustom() { topUpCustom = true; renderTopUpAmounts(); }
+
+function renderTopUpAmounts() {
+  const el = document.getElementById('topUpAmounts');
+  if (!el) return;
+  const options = [5, 10, 25].map(n => {
+    const selected = !topUpCustom && topUpAmount === n;
+    return `<button class="us-amount-btn${selected ? ' selected' : ''}" onclick="pickTopUp(${n})">$${n}</button>`;
+  }).join('');
+  const customSelected = topUpCustom ? ' selected' : '';
+  el.innerHTML = options + `<button class="us-amount-btn${customSelected}" onclick="pickTopUpCustom()" style="font-size:13px">Custom</button>`;
+  const confirm = document.getElementById('topUpConfirm');
+  if (confirm) confirm.textContent = topUpCustom ? 'Enter a custom amount' : `Add $${topUpAmount} in credits`;
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function render(u) {
+  const el = document.getElementById('content');
+  const meterColorVal = meterColor(u.balance, u.auto_refill_trigger);
+  const trackVal = meterTrack(meterColorVal);
+  const scaleMax = 15;
+  const pct = Math.max(0, Math.min(u.balance / scaleMax, 1) * 100);
+  const triggerPct = Math.max(0, Math.min(u.auto_refill_trigger / scaleMax, 1) * 100);
+
+  const maxDay = Math.max(...u.daily_spend.map(d => d.amount));
+  const bars = u.daily_spend.map(d => {
+    const heightPct = Math.max((d.amount / maxDay) * 100, 6);
+    const isMax = d.amount === maxDay;
+    return `
+      <div class="us-bar-col" data-day="${d.day}" data-amount="${d.amount}" onmouseenter="showDay(this)">
+        ${isMax ? `<span class="us-bar-maxlabel">$${d.amount.toFixed(2)}</span>` : ''}
+        <div class="us-bar" style="height:${heightPct}%"></div>
+      </div>`;
+  }).join('');
+
+  const highestDay = u.daily_spend.find(d => d.amount === maxDay);
+  const avgDay = u.daily_spend.reduce((s, d) => s + d.amount, 0) / u.daily_spend.length;
+  const projected = avgDay * 30;
+
+  const activityRows = u.activity_breakdown.map(row => {
+    const cat = CATS[row.key] || CATS.other;
+    return `
+      <div class="us-activity-row">
+        <span class="us-act-icon" style="background:${cat.bg}">${iconFor(row.key)}</span>
+        <span style="flex:1;min-width:0">
+          <div class="us-act-name">${escapeHtml(row.name)}</div>
+          <div class="us-act-sub">$${row.unit_price.toFixed(2)} / use &middot; ${row.count} uses</div>
+        </span>
+        <span class="us-act-total">$${row.total.toFixed(2)}</span>
+      </div>`;
+  }).join('');
+
+  const todayRows = u.today_activity.map(t => {
+    const cat = CATS[t.key] || CATS.other;
+    return `
+      <div class="us-today-row">
+        <span class="us-today-icon" style="background:${cat.bg}">${iconFor(t.key)}</span>
+        <span style="flex:1;min-width:0">
+          <span class="us-today-time">${escapeHtml(t.time)}</span><span class="us-today-activity">${escapeHtml(t.activity)}</span>
+          <div class="us-today-desc">&ldquo;${escapeHtml(t.description)}&rdquo;</div>
+        </span>
+        <span class="us-today-cost">$${t.cost.toFixed(2)}</span>
+      </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="us-head">
+      <span class="us-title">Usage &amp; credits</span>
+      <span class="us-sub">Exactly where your Wi credits go - updated as you use Wi.</span>
+    </div>
+    <div class="us-cols">
+      <div class="us-main">
+        <div class="us-filters">
+          <span class="us-filter-chip">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="16" rx="2.5" stroke="#5f6b74" stroke-width="1.8"></rect><path d="M3 9.5h18M8 3v4M16 3v4" stroke="#5f6b74" stroke-width="1.8" stroke-linecap="round"></path></svg>
+            Sep 1 &ndash; Sep 29
+          </span>
+          <span class="us-filter-chip">All activities
+            <svg width="11" height="8" viewBox="0 0 12 8" fill="none"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </span>
+          <span class="us-filter-chip">All sources
+            <svg width="11" height="8" viewBox="0 0 12 8" fill="none"><path d="M1 1.5L6 6.5L11 1.5" stroke="#8a949c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          </span>
+        </div>
+
+        <div class="us-card">
+          <div class="us-card-headrow">
+            <span class="us-card-title">Usage trend</span>
+            <span style="font-size:11.5px;color:#8a949c;font-weight:600">Daily</span>
+          </div>
+          <div class="us-trend-caption" id="trendCaption">Daily spend &middot; last 29 days</div>
+          <div class="us-bars" onmouseleave="clearDayHover()">${bars}</div>
+          <div class="us-bars-axis"><span>Sep 1</span><span>Sep 29</span></div>
+          <div class="us-trend-footer">
+            <div><div class="us-trend-stat-label">Average / day</div><div class="us-trend-stat-value">$${avgDay.toFixed(2)}</div></div>
+            <div><div class="us-trend-stat-label">Highest day</div><div class="us-trend-stat-value">Sep ${highestDay.day} &middot; $${highestDay.amount.toFixed(2)}</div></div>
+            <div><div class="us-trend-stat-label">Projected / month</div><div class="us-trend-stat-value">~$${projected.toFixed(2)}</div></div>
+          </div>
+        </div>
+
+        <div class="us-card">
+          <span class="us-card-title">Usage by activity</span>
+          ${activityRows}
+          <div class="us-activity-total">
+            <span style="color:#6b7681;font-weight:700">Total &middot; ${u.month_activity_count} activities</span>
+            <span style="font-weight:800;color:#0f2436">$${u.month_total.toFixed(2)}</span>
+          </div>
+        </div>
+
+        <div class="us-card">
+          <div class="us-card-headrow">
+            <span class="us-card-title">Today's activity</span>
+            <span style="font-size:12.5px;color:#8a949c;font-weight:700">$${u.today_total.toFixed(2)}</span>
+          </div>
+          ${todayRows}
+        </div>
+
+        <div class="us-card us-transparency">
+          <span class="us-transparency-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z" stroke="#2d6fdb" stroke-width="1.8" stroke-linejoin="round"></path><circle cx="12" cy="12" r="2.8" stroke="#2d6fdb" stroke-width="1.8"></circle></svg>
+          </span>
+          <span>
+            <div style="font-size:14px;font-weight:700;color:#0f2436">Transparency by design</div>
+            <div style="margin-top:4px;font-size:13px;line-height:1.5;color:#5f6b74">You control the intelligence and the cost. Wi shows exactly where your credits go &mdash; pay for useful outcomes, not for counting tokens.</div>
+          </span>
+        </div>
+      </div>
+
+      <div class="us-panel">
+        <div class="us-hero">
+          <div class="us-hero-label">Remaining Wi credits</div>
+          <div class="us-hero-balance">$${u.balance.toFixed(2)}</div>
+          <div class="us-meter-track" style="background:${trackVal}">
+            <div class="us-meter-fill" style="width:${pct}%;background:${meterColorVal}"></div>
+            <div class="us-meter-tick" style="left:${triggerPct}%"></div>
+          </div>
+          <div class="us-meter-caption">Auto-refill adds $${u.auto_refill_amount.toFixed(2)} when your balance drops below $${u.auto_refill_trigger.toFixed(2)}</div>
+          <div class="us-hero-actions">
+            <button class="btn-primary" onclick="openModal('topUpModal')">+ Top up credits</button>
+            <button class="btn" onclick="openModal('refillModal')">Manage auto-refill</button>
+          </div>
+        </div>
+
+        <div class="us-card">
+          <button class="us-refill-row" onclick="openModal('refillModal')">
+            <span class="us-refill-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 12a8 8 0 0113.6-5.7M20 5v5h-5M20 12a8 8 0 01-13.6 5.7M4 19v-5h5" stroke="#5b8f13" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            </span>
+            <span style="flex:1;min-width:0">
+              <span class="us-refill-title">Auto-refill <span class="pill ok">ON</span></span>
+              <div class="us-refill-sub">Adds $${u.auto_refill_amount.toFixed(2)} below $${u.auto_refill_trigger.toFixed(2)} &middot; card &bull;&bull;&bull;&bull; ${u.payment_method_last4}</div>
+            </span>
+            <span class="chevron">&rsaquo;</span>
+          </button>
+        </div>
+
+        <div class="us-stats">
+          <div class="us-stat"><div class="us-stat-label">Today</div><div class="us-stat-value">$${u.today_total.toFixed(2)}</div></div>
+          <div class="us-stat"><div class="us-stat-label">Last 7 days</div><div class="us-stat-value">$${u.last_7_days_total.toFixed(2)}</div></div>
+          <div class="us-stat"><div class="us-stat-label">This month</div><div class="us-stat-value">$${u.month_total.toFixed(2)}</div></div>
+          <div class="us-stat"><div class="us-stat-label">Previous month</div><div class="us-stat-value">$${u.previous_month_total.toFixed(2)}</div></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div'); d.innerText = s || ''; return d.innerHTML;
+}
+
+loadUsage();
+"""
+    return _app_page("Usage & credits", body, script, extra_head=_USAGE_STYLE)

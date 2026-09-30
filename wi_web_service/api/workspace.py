@@ -67,7 +67,14 @@ async def get_workspace(user: User = CurrentUser):
             connected=active_connection is not None,
             google_email=active_connection.google_email if active_connection else None,
             is_demo=is_demo,
-        )
+        ),
+        ConnectorInfo(
+            key="sms",
+            name="SMS",
+            # Purely cosmetic - see connect_sms's docstring. No sync, no
+            # real messages, just a stored on/off flag.
+            connected=bool((user.preferences or {}).get("sms_connected")),
+        ),
     ]
     return WorkspaceResponse(
         name=user.name,
@@ -247,4 +254,29 @@ async def disconnect_google(user: User = CurrentUser):
             user.id, exc_info=True,
         )
 
+    return await get_workspace(db_user)
+
+
+@router.post("/connectors/sms/connect", response_model=WorkspaceResponse)
+async def connect_sms(user: User = CurrentUser):
+    """No real SMS integration exists (there's no carrier/aggregator
+    account behind this, unlike Google's real OAuth or WhatsApp's real
+    Twilio number) - this just flips a stored preference so the
+    connector shows as connected. app_ui.py's connectSms() is what
+    supplies the "Importing messages..." appearance client-side before
+    calling this; the delay is cosmetic, not real import work.
+    """
+    async with db_manager.session() as session:
+        db_user = await session.get(User, user.id)
+        db_user.preferences = {**(db_user.preferences or {}), "sms_connected": True}
+        await session.flush()
+    return await get_workspace(db_user)
+
+
+@router.post("/connectors/sms/disconnect", response_model=WorkspaceResponse)
+async def disconnect_sms(user: User = CurrentUser):
+    async with db_manager.session() as session:
+        db_user = await session.get(User, user.id)
+        db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
+        await session.flush()
     return await get_workspace(db_user)
