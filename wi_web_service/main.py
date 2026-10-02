@@ -100,7 +100,9 @@ async def health_check():
 
 
 @app.get("/")
-async def landing_page():
+async def landing_page(request: Request):
+    if await get_signed_in_user_or_none(request) is not None:
+        return RedirectResponse("/workspace")
     return RedirectResponse("/login")
 
 
@@ -330,7 +332,16 @@ async def logout(response: Response):
 # the address bar never changes between the phone and code steps.
 # --------------------------------------------------------------------------
 @app.get("/login", response_class=HTMLResponse)
-async def login_page():
+async def login_page(request: Request):
+    # The real bug behind "I have to log in again every time I visit" -
+    # the session cookie was valid the whole time (verified directly:
+    # correct max-age, secure/httponly/samesite, JWT encode/decode all
+    # fine), but this route rendered the phone-entry form unconditionally
+    # regardless of an already-valid session, so arriving here fresh (the
+    # root domain, a bookmark, a new tab) always looked like being signed
+    # out even when signed in. Now skips straight past the form instead.
+    if await get_signed_in_user_or_none(request) is not None:
+        return RedirectResponse("/workspace")
     return app_ui.render_login_page()
 
 
