@@ -95,15 +95,6 @@ _APP_HEAD = """
     padding: 22px 16px; display: flex; flex-direction: column; gap: 6px; }
   .drawer a { display: block; border-radius: 12px; padding: 12px 14px; font-size: 13.5px; font-weight: 600; color: #0f2436; }
   .drawer a.active { background: #eef7ee; }
-  .sidebar-credits { display: inline-flex; }
-  .sidebar-credits-chip { display: flex; align-items: center; gap: 6px; width: fit-content;
-    background: transparent; border: none; padding: 0; text-decoration: none; }
-  .sidebar-battery { flex: none; display: inline-flex; align-items: center; width: 22px; height: 12px;
-    border-radius: 3px; box-sizing: border-box; padding: 1.5px; }
-  .sidebar-battery span { display: block; height: 100%; border-radius: 1.5px; }
-  .sidebar-battery-nub { flex: none; width: 2px; height: 5px; border-radius: 0 1.5px 1.5px 0; margin-left: -1px; }
-  .sidebar-credits-amt { font-size: 12.5px; font-weight: 700; color: #0f2436; font-variant-numeric: tabular-nums; }
-  .drawer .sidebar-credits { margin: 0 4px 14px; padding-bottom: 14px; border-bottom: 1px solid rgba(15,36,54,.08); }
   .center-page { min-height: 60vh; display: flex; align-items: center; justify-content: center; color: #8a949c; }
   .error { color: #a33; font-size: 12px; }
   .app-shell {
@@ -156,36 +147,6 @@ def _app_page(title: str, body: str, script: str = "", extra_head: str = "") -> 
 </html>"""
 
 
-def _credits_chip_html() -> str:
-    """The credit balance chip shown beside the Wi wordmark on every
-    signed-in page. Rendered server-side (not fetched client-side after
-    page load) so it's present on first paint instead of popping in a
-    moment after each full-page navigation - the mock balance is a fixed
-    constant (see api/usage.py's _MOCK_SNAPSHOT), identical for every
-    user, so there's nothing to fetch per-request yet. Once usage
-    tracking is real and per-user, this becomes a per-request lookup
-    instead, but the markup it emits stays the same.
-    """
-    from .api.usage import _MOCK_SNAPSHOT
-
-    balance = _MOCK_SNAPSHOT.balance
-    trigger = _MOCK_SNAPSHOT.auto_refill_trigger
-    scale_max = 15.0
-    pct = max(0.0, min(balance / scale_max, 1.0)) * 100
-    if balance >= trigger * 1.2:
-        color = "#5b8f13"
-    elif balance >= trigger:
-        color = "#e0a400"
-    else:
-        color = "#d64545"
-    return f"""
-<a href="/usage" class="sidebar-credits-chip" title="Wi credits balance">
-  <span class="sidebar-battery" style="border:1.4px solid {color}"><span style="background:{color};width:{pct:.1f}%"></span></span>
-  <span class="sidebar-battery-nub" style="background:{color}"></span>
-  <span class="sidebar-credits-amt">${balance:.2f}</span>
-</a>"""
-
-
 def _sidebar(active: str) -> str:
     """Persistent left nav for wide screens (see the .app-shell/.sidebar
     media query in _APP_HEAD) - same two links as _drawer's mobile overlay,
@@ -202,10 +163,7 @@ def _sidebar(active: str) -> str:
     usage_class = ' class="active"' if active == "usage" else ""
     return f"""
 <nav class="sidebar">
-  <div class="sidebar-brand">
-    <img src="/static/wi-logo.png" alt="Wi" width="26" height="25">
-    <span class="sidebar-credits">{_credits_chip_html()}</span>
-  </div>
+  <div class="sidebar-brand"><img src="/static/wi-logo.png" alt="Wi" width="26" height="25"></div>
   <a{workspace_class} href="/workspace">Workspace</a>
   <a{circle_class} href="/circle">Circle Intelligence</a>
   <a{invite_class} href="/invite">Invite people</a>
@@ -231,7 +189,6 @@ def _drawer(active: str) -> str:
     return f"""
 <div class="drawer-overlay" id="drawer">
   <div class="drawer">
-    <div class="sidebar-credits">{_credits_chip_html()}</div>
     {workspace_link}
     {circle_link}
     {invite_link}
@@ -2159,9 +2116,8 @@ def render_usage_page() -> str:
     itemized breakdowns, all reconciled to the same totals (the breakdown
     rows sum to month_total, today_activity sums to today_total) so the
     "see exactly where your credits go" promise on the page actually holds
-    up arithmetically. The credit balance chip in the sidebar (every
-    signed-in page, not just this one) is rendered server-side by
-    _credits_chip_html(), not by this page's own script.
+    up arithmetically. The balance is only shown here, on this page - the
+    sidebar deliberately carries no balance indicator.
     """
     body = f"""
 <div class="app-shell">
