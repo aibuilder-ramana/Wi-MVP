@@ -56,6 +56,17 @@ class TwilioConfig(BaseSettings):
     # which has no such opt-in step.
     sandbox_join_code: str = Field(default="", alias="TWILIO_WHATSAPP_SANDBOX_JOIN_CODE")
 
+    # A real SMS-capable number (not the WhatsApp sandbox number above) -
+    # used to build the sms: deep link opened from the workspace page's
+    # Messages channel toggle. Same env var name as wi_super_root's
+    # TwilioConfig.sms_from_number, which is what actually sends/receives
+    # on this number; this is just the web UI's own copy of the same
+    # value, needed because the two are separate Railway services with
+    # independent variables. Empty until a real number is provisioned and
+    # set here too - the Messages row still saves the preference either
+    # way, it just has no number to deep-link to yet.
+    sms_number: str = Field(default="", alias="TWILIO_SMS_FROM_NUMBER")
+
     # Real outbound-send credentials, needed for OTP delivery (auth/otp.py)
     # - distinct from wi_super_root's TWILIO_AUTH_TOKEN, which only verifies
     # *inbound* webhook signatures and never calls Twilio's REST API.

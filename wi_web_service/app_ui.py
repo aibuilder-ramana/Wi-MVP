@@ -969,6 +969,17 @@ async function setChannel(channel) {
   const ws = await res.json();
   render(ws);
   if (whatsappTab) openWhatsapp(whatsappTab, ws.wi_whatsapp_number, ws.wi_whatsapp_join_code);
+  // sms: has no web fallback the way wa.me does (that's a real webpage;
+  // this is a bare URI scheme) - it only does anything where the OS has
+  // an SMS handler registered (a phone, or a Mac paired to an iPhone via
+  // Continuity). A plain desktop browser with neither will see nothing
+  // happen, same as clicking a tel: link with no softphone installed -
+  // that's the browser/OS being correct, not this call failing. Same-tab
+  // navigation, not a new tab: unlike wa.me there's no page to show if
+  // the scheme isn't handled, so a popup here would just be left blank.
+  if (channel === 'messages' && ws.wi_sms_number) {
+    window.location.href = 'sms:' + ws.wi_sms_number;
+  }
 }
 
 function openWhatsapp(whatsappTab, wiWhatsappNumber, joinCode) {

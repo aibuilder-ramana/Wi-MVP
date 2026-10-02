@@ -41,6 +41,7 @@ class WorkspaceResponse(BaseModel):
     phone_number: str | None
     wi_whatsapp_number: str
     wi_whatsapp_join_code: str | None = None
+    wi_sms_number: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
     demo_account_available: bool
@@ -83,6 +84,7 @@ async def get_workspace(user: User = CurrentUser):
         phone_number=user.phone_number,
         wi_whatsapp_number=get_settings().twilio.whatsapp_number,
         wi_whatsapp_join_code=get_settings().twilio.sandbox_join_code or None,
+        wi_sms_number=get_settings().twilio.sms_number or None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
         demo_account_available=bool(demo_email),
