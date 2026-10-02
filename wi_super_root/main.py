@@ -35,6 +35,7 @@ from .config import get_settings
 from .expertise import get_recommendation_addendum
 from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
 from .query import answer_query, get_user_by_phone, not_linked_message
+from .sms_sender import send_sms_message
 from .whatsapp_sender import send_whatsapp_message
 
 configure_logging("wi-super-root")
@@ -236,7 +237,7 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     return await answer_query(user_id, body), False
 
 
-async def _answer_and_reply(from_number: str, body: str) -> None:
+async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
     """Runs after the webhook has already returned to Twilio - a real
     graph+LLM answer (the LLM call goes through a relay to a paired
     desktop's local model) routinely takes well past Twilio's synchronous
@@ -244,6 +245,12 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
     window commonly cited around 15s), so the only way to reliably deliver
     an answer at all is to ack the webhook immediately and send the real
     reply as its own outbound message once it's ready.
+
+    send_fn is send_whatsapp_message or send_sms_message - the answer
+    pipeline itself (lookup, the two gathered pipelines, the addendum
+    wording) is identical either way; only the outbound delivery differs,
+    so the webhook that received the inbound message picks which one to
+    pass in rather than this function knowing about channels at all.
     """
     start = time.monotonic()
     user_id = None
@@ -297,7 +304,7 @@ async def _answer_and_reply(from_number: str, body: str) -> None:
 
     duration_ms = int((time.monotonic() - start) * 1000)
     await _record_query_event(from_number, body, status, duration_ms, error_message, user_id)
-    await asyncio.to_thread(send_whatsapp_message, from_number, answer)
+    await asyncio.to_thread(send_fn, from_number, answer)
 
 
 @app.post("/webhooks/whatsapp")
@@ -326,7 +333,38 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
         reply.message("Send a question and I'll look it up.")
         return Response(content=str(reply), media_type="application/xml")
 
-    background_tasks.add_task(_answer_and_reply, from_number, body)
+    background_tasks.add_task(_answer_and_reply, from_number, body, send_whatsapp_message)
+    reply.message(ACK_MESSAGE)
+    return Response(content=str(reply), media_type="application/xml")
+
+
+@app.post("/webhooks/sms")
+async def sms_webhook(request: Request, background_tasks: BackgroundTasks):
+    """Plain-SMS counterpart to whatsapp_webhook above - same Twilio form
+    shape, same signature verification, same ack-then-reply-async pattern,
+    just a bare From number (no "whatsapp:" prefix to strip) and
+    send_sms_message instead of send_whatsapp_message at delivery time.
+    Requires TWILIO_SMS_FROM_NUMBER to be set to a real SMS-capable Twilio
+    number (see config.py's TwilioConfig.sms_from_number) - the WhatsApp
+    sandbox number in TWILIO_FROM_NUMBER cannot send plain SMS.
+    """
+    form = dict(await request.form())
+    await _verify_twilio_signature(request, form)
+
+    from_number = form.get("From", "").removeprefix("whatsapp:")
+    body = (form.get("Body") or "").strip()
+    logger.info(
+        "sms message received",
+        extra={"from_number": from_number, "body_preview": body[:80]},
+    )
+
+    reply = MessagingResponse()
+
+    if not from_number or not body:
+        reply.message("Send a question and I'll look it up.")
+        return Response(content=str(reply), media_type="application/xml")
+
+    background_tasks.add_task(_answer_and_reply, from_number, body, send_sms_message)
     reply.message(ACK_MESSAGE)
     return Response(content=str(reply), media_type="application/xml")
 

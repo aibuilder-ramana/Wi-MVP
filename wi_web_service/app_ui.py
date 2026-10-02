@@ -901,21 +901,11 @@ function comingSoonRow(name) {
 const MESSAGES_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 5.94 2 10.8c0 2.62 1.3 4.96 3.36 6.56L4 22l4.76-1.9c1.02.27 2.1.4 3.24.4 5.52 0 10-3.94 10-8.8S17.52 2 12 2z"/></svg>';
 
 function contactRow(label, phoneNumber, channelKey, active) {
-  // Messages has no delivery pipeline behind it yet - only /webhooks/whatsapp
-  // exists in wi_super_root - so it stays visible but disabled rather than
-  // letting someone switch to a channel that silently never replies.
-  if (channelKey === 'messages') {
-    return `
-      <div class="row" style="opacity:.45">
-        <span class="row-icon row-icon-whatsapp">${MESSAGES_ICON}</span>
-        <span style="flex:1;min-width:0">
-          <span class="row-label">${escapeHtml(label)}</span>
-          <span class="row-sub">Coming soon</span>
-        </span>
-      </div>`;
-  }
+  // Messages (plain SMS, via /webhooks/sms + sms_sender.py) now has a real
+  // delivery pipeline, same as WhatsApp - both render as an ordinary
+  // clickable row.
   const trailing = active ? '<span class="pill ok">Active</span>' : '<span class="chevron">&rsaquo;</span>';
-  const icon = PHONE_ICON;
+  const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
   return `
     <div class="row clickable" onclick="setChannel('${channelKey}')">
       <span class="row-icon row-icon-whatsapp">${icon}</span>

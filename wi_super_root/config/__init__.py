@@ -27,6 +27,12 @@ class TwilioConfig(BaseSettings):
     # stored here, so this stays a plain E.164 number like every other
     # phone field in this codebase.
     from_number: str = Field(default="")
+    # A real SMS-capable Twilio number (a purchased long code, toll-free,
+    # or 10DLC-registered number) - deliberately separate from from_number
+    # above, which is the WhatsApp sandbox number and cannot send plain
+    # SMS. Used by sms_sender.py; unset means the SMS channel just logs
+    # and no-ops, same as from_number being unset does for WhatsApp.
+    sms_from_number: str = Field(default="")
     # Skips signature verification when unset - convenient for local dev
     # against a plain `curl`, but leave auth_token set in any real
     # deployment or every request is accepted as genuine.
