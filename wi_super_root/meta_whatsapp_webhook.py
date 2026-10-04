@@ -99,18 +99,22 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     return {"status": "received"}
 
 
+def _send_briefs_list(from_number: str) -> None:
+    send_list_message(
+        to_number=from_number,
+        body_text="Pick a brief to read:",
+        button_text="View Briefs",
+        rows=[{"id": b["id"], "title": b["title"], "description": b["description"]} for b in BRIEFS],
+    )
+
+
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_type = message.get("type")
 
     if message_type == "button":
         logger.info("view_briefs button tapped", extra={"from_number": from_number})
-        send_list_message(
-            to_number=from_number,
-            body_text="Pick a brief to read:",
-            button_text="View Briefs",
-            rows=[{"id": b["id"], "title": b["title"], "description": b["description"]} for b in BRIEFS],
-        )
+        _send_briefs_list(from_number)
         return
 
     if message_type == "interactive":
@@ -129,6 +133,22 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
         body = (message.get("text", {}).get("body") or "").strip()
         if not body:
             return
+
+        # The WhatsApp "/" commands menu (see conversational_automation,
+        # registered separately via the Graph API - not something set in
+        # this codebase) is the closest thing WhatsApp has to an
+        # always-accessible button: it's in the compose bar's "/" picker
+        # regardless of how far back the original template message has
+        # scrolled, unlike a message's own buttons which only live on
+        # that one message. Tapping a registered command sends its text
+        # back as an ordinary inbound text message, same as if the user
+        # had typed it - so this is just string-matching that, not a
+        # distinct message type.
+        if body.lower() in ("/briefs", "briefs"):
+            logger.info("briefs command used", extra={"from_number": from_number})
+            _send_briefs_list(from_number)
+            return
+
         logger.info("free-text query received", extra={"from_number": from_number, "body_preview": body[:80]})
         # Same ack-then-reply-async pattern as the Twilio webhook (see
         # answer_pipeline._answer_and_reply's docstring) - a real
