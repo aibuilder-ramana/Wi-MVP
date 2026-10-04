@@ -61,6 +61,16 @@ async def get_workspace(user: User = CurrentUser):
     demo_email = get_settings().app.demo_google_email
     is_demo = bool(active_connection and demo_email and active_connection.google_email == demo_email)
 
+    # Prefer the real Meta WhatsApp Business number over the Twilio sandbox
+    # number once one's configured (see config.MetaWhatsAppConfig) - Twilio
+    # itself stays fully wired (OTP delivery, the sms: deep link below)
+    # rather than being removed, this just changes which number the
+    # WhatsApp channel toggle deep-links to. A real number has no sandbox
+    # opt-in step, so no join phrase to prefill either.
+    meta_whatsapp_number = get_settings().meta_whatsapp.display_number
+    whatsapp_number = meta_whatsapp_number or get_settings().twilio.whatsapp_number
+    whatsapp_join_code = None if meta_whatsapp_number else (get_settings().twilio.sandbox_join_code or None)
+
     connectors = [
         ConnectorInfo(
             key="google",
@@ -82,8 +92,8 @@ async def get_workspace(user: User = CurrentUser):
         avatar_url=user.avatar_url,
         reply_channel=user.reply_channel,
         phone_number=user.phone_number,
-        wi_whatsapp_number=get_settings().twilio.whatsapp_number,
-        wi_whatsapp_join_code=get_settings().twilio.sandbox_join_code or None,
+        wi_whatsapp_number=whatsapp_number,
+        wi_whatsapp_join_code=whatsapp_join_code,
         wi_sms_number=get_settings().twilio.sms_number or None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),

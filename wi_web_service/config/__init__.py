@@ -92,6 +92,25 @@ class TwilioConfig(BaseSettings):
     otp_channel: str = Field(default="whatsapp")
 
 
+class MetaWhatsAppConfig(BaseSettings):
+    """The direct Meta Graph API WhatsApp number's own display number -
+    kept entirely separate from TwilioConfig above (which stays wired for
+    OTP delivery and remains available to switch back to). This only
+    covers what the website itself needs: the real E.164 digits for the
+    wa.me deep link built in openWhatsapp() (see app_ui.py) - the
+    messaging/webhook side of this number lives in wi_super_root, not here.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", extra="ignore")
+
+    # E.164 digits, no "+" (matches wa.me's own format) - the real WhatsApp
+    # Business number backing wi_super_root's direct Meta integration, not
+    # the Twilio sandbox number above. Empty means "not configured yet":
+    # workspace.py falls back to twilio.whatsapp_number in that case rather
+    # than deep-linking to a blank number.
+    display_number: str = Field(default="")
+
+
 class RedisConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore")
 
@@ -162,6 +181,7 @@ class Settings(BaseSettings):
 
     app: AppConfig = AppConfig()
     twilio: TwilioConfig = TwilioConfig()
+    meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
     admin: InternalDashboardConfig = InternalDashboardConfig()
