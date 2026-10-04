@@ -94,7 +94,19 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             for message in change.get("value", {}).get("messages", []):
-                _handle_message(message, background_tasks)
+                try:
+                    _handle_message(message, background_tasks)
+                except Exception:
+                    # An unhandled error here (e.g. the outbound send to
+                    # Meta itself failing - expired token, bad request)
+                    # must not propagate: Meta retries a non-2xx webhook
+                    # response, resending the same message repeatedly
+                    # (observed: 6 retries for one failed send) instead of
+                    # the single clean failure a try/except turns it into.
+                    logger.error(
+                        "failed to handle inbound message", exc_info=True,
+                        extra={"from_number": message.get("from", "")},
+                    )
 
     return {"status": "received"}
 
