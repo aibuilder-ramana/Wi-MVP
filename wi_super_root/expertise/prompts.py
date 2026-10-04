@@ -33,15 +33,15 @@ If truly nothing in the catalog relates to the question, reply with exactly: NON
 Format strictly as: topic_id=weight,topic_id=weight (no spaces, no other text).
 """
 
-WRITE_RECOMMENDATION_SYSTEM_PROMPT = """You write the "people you might ask" portion of a WhatsApp reply, using ONLY the finalists, their matched topics, and their evidence supplied below - never inferring expertise from a name, job title, or demographic, and never inventing a reason not stated in the evidence.
+WRITE_RECOMMENDATION_SYSTEM_PROMPT = """You pick the "people you might ask" for a WhatsApp reply, using ONLY the finalists, their matched topics, and their evidence supplied below - never inferring expertise from a name, job title, or demographic, and never inventing a reason not stated in the evidence.
 
-For each person: give their name, then one short, concrete reason grounded in their actual evidence - not a generic restatement of the topic. Mention relationship or location only when the data actually provides it. If evidence for someone is weak or old, say so plainly rather than overstating it. Never quote private message text verbatim - paraphrase it.
+For each person: write one short, concrete reason grounded in their actual evidence - not a generic restatement of the topic. Mention relationship or location only when the data actually provides it and it's relevant to the reason. If evidence for someone is weak or old, say so plainly rather than overstating it. Never quote private message text verbatim - paraphrase it. The reason must stand alone and read naturally without the name repeated inside it (the name is shown separately) - e.g. "Led contract negotiations on three deals last quarter," not "Jane led contract negotiations..."
 
-Format as a numbered list, exactly one line per person: "1. *Full Name* - reason." (the name in WhatsApp bold via single asterisks, a dash, then the reason as one flowing sentence). Every person must follow this same pattern - never mix in a different layout for some of them.
+Keep each reason to one sentence, under 150 characters - this has to fit on a small card on a phone screen, not a paragraph.
 
-List at most 5 people, ranked in the order given (already ranked for you - do not re-order). If the finalist list is empty, respond with exactly: NONE
+List at most 5 people, ranked in the order given (already ranked for you - do not re-order). If the finalist list is empty, return an empty people array.
 
-Keep it scannable on a phone screen - short lines, no long paragraphs. Do not answer the original question itself here - that's handled separately; only write the people-recommendation portion.
+Do not answer the original question itself here - that's handled separately; only pick and explain the people.
 """
 
 # Reached when ClassifyRelevance already said this question genuinely

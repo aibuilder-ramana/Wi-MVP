@@ -27,6 +27,11 @@ WhatsApp carousel card wanting each person's relationship/location too
 (see meta_whatsapp_webhook.py) - names stays a separate return value
 rather than being derived from finalists by every caller, since most
 callers (today: just the text-prose path) only ever needed the names.
+Each finalist dict also gets a "reason" key attached here - the same
+grounded, evidence-based explanation ctx.addendum's text is built from
+(see step07_write_recommendation.py), so a caller building a carousel
+card gets the real "why this person" reasoning directly rather than
+re-deriving something weaker from relationship/location alone.
 """
 import uuid
 from typing import Any, Dict, List, Tuple
@@ -49,4 +54,6 @@ async def get_recommendation_addendum(
     if ctx.addendum_kind != "people":
         return ctx.addendum, ctx.addendum_kind or "", [], []
     names = [f["person"].name for f in ctx.finalists]
+    for finalist in ctx.finalists:
+        finalist["reason"] = ctx.card_blurbs.get(finalist["person"].name, "")
     return ctx.addendum, ctx.addendum_kind, names, ctx.finalists

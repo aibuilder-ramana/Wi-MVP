@@ -21,6 +21,11 @@ class ExpertiseContext:
     finalists: List[Dict[str, Any]] = field(default_factory=list)
     context_pack: Optional[Dict[str, Any]] = None
     addendum: Optional[str] = None
+    # name -> short "why recommended" reason, same data the text addendum
+    # is built from (see step07_write_recommendation.py) - lets a caller
+    # wanting per-person data (a WhatsApp carousel card) use the real
+    # grounded reason directly instead of re-parsing ctx.addendum's prose.
+    card_blurbs: Dict[str, str] = field(default_factory=dict)
     # "people" (WriteRecommendation wrote real names from the network) or
     # "external_fallback" (SuggestExternalFallback suggested an outside
     # resource instead) - lets the caller (main.py) word these two cases

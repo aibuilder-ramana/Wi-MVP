@@ -141,14 +141,25 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
     cards = []
     for finalist in finalists[:10]:
         person = finalist["person"]
-        # relationship/location are freeform dicts (see ExpertisePerson) -
-        # only ever read the one key each actually has in practice
-        # (relationship["type"], location["city"]), same fields
-        # step06_build_context_pack.py already relies on existing.
-        relationship_type = (person.relationship or {}).get("type", "").replace("_", " ")
-        city = (person.location or {}).get("city", "")
-        detail_line = " · ".join(bit for bit in (relationship_type, city) if bit)
-        body_text = f"*{person.name}*" + (f"\n{detail_line}" if detail_line else "")
+        # The same grounded, evidence-based reason ctx.addendum's text is
+        # built from (see expertise/__init__.py's docstring and
+        # step07_write_recommendation.py) - not re-derived from
+        # relationship/location, which would be a weaker, genuinely
+        # different "why" than what the LLM actually found in their
+        # evidence. Falls back to a plain relationship/location line only
+        # if a reason genuinely wasn't produced for this person.
+        reason = finalist.get("reason", "")
+        if not reason:
+            relationship_type = (person.relationship or {}).get("type", "").replace("_", " ")
+            city = (person.location or {}).get("city", "")
+            reason = " · ".join(bit for bit in (relationship_type, city) if bit)
+        # 160-char hard API limit on card body text - the prompt already
+        # asks for well under this, but a card can't be dropped from the
+        # carousel just because one reason ran long, so truncate instead
+        # of failing the whole send.
+        body_text = f"*{person.name}*" + (f"\n{reason}" if reason else "")
+        if len(body_text) > 160:
+            body_text = body_text[:157] + "..."
 
         prefill = f"Hi {person.name}, Wi mentioned you might be able to help with: {question}"
         cards.append({
