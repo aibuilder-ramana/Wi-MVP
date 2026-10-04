@@ -27,6 +27,7 @@ MetaWhatsAppConfig docstring.
 import hashlib
 import hmac
 import logging
+import time
 from typing import Dict
 from urllib.parse import quote
 
@@ -225,6 +226,17 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
     )
 
     _LAST_RECOMMENDATION[from_number] = {"finalists": finalists, "question": question}
+
+    # Sending the carousel first in code doesn't mean it arrives first on
+    # the phone: Meta's servers have to fetch every card's avatar image
+    # (observed live - four separate /avatars/... requests land on this
+    # service right as a 4-card carousel is processed) before the message
+    # can actually be delivered, while this plain button message has
+    # nothing to fetch and can land in under a second. Without this delay
+    # the group-chat prompt was observed arriving BEFORE the carousel it's
+    # supposed to follow. Not a guarantee (no delivery-confirmation
+    # webhook is waited on here), just a pragmatic margin.
+    time.sleep(3)
     _send_create_group_prompt(from_number)
 
 
