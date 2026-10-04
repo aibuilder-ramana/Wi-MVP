@@ -191,12 +191,26 @@ def create_group(subject: str, description: str = "") -> None:
     _post_to("groups", payload)
 
 
-def send_group_invite_template(to_number: str, template_name: str, group_id: str, language_code: str = "en_US") -> None:
+def send_group_invite_template(
+    to_number: str, template_name: str, group_id: str, text_params: List[str] = (), language_code: str = "en_US",
+) -> None:
     """Sends the pre-approved "Group invite link" utility template (see
     config.py's MetaWhatsAppConfig.group_invite_template_name) - the only
     way to actually invite someone, since groups are invite-only and
     there's no "add participant directly" call. Meta resolves group_id
     into the real https://chat.whatsapp.com/... link at delivery time.
+
+    text_params fills whatever {{text}} variables the chosen Template
+    Library template has, BEFORE the group_id parameter - these templates
+    are pre-made and can't be edited (see groups/reference's warning:
+    "you cannot modify it when you copy it from template library to your
+    WABA"), and the ones under "Group invite link" aren't all the same
+    shape (e.g. "group_invite_link_concise" has 2 text variables plus
+    group_id; others have 3). Parameter order must match left-to-right
+    variable order in the template body, same positional rule every
+    WhatsApp template follows - group_id is always last here because
+    every one of these templates' own group_id placeholder comes last in
+    its body text.
     """
     _post({
         "messaging_product": "whatsapp",
@@ -207,7 +221,10 @@ def send_group_invite_template(to_number: str, template_name: str, group_id: str
             "language": {"code": language_code},
             "components": [{
                 "type": "body",
-                "parameters": [{"type": "group_id", "group_id": group_id}],
+                "parameters": (
+                    [{"type": "text", "text": t} for t in text_params]
+                    + [{"type": "group_id", "group_id": group_id}]
+                ),
             }],
         },
     })

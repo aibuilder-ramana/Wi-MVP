@@ -303,9 +303,16 @@ def _handle_group_event(event: dict) -> None:
         # test number only gets one invite, not one per "person" it
         # stands in for.
         template_name = get_settings().meta_whatsapp.group_invite_template_name
+        # Matches Template Library's "group_invite_link_concise" body text
+        # ("Your {{1}} request with {{2}} is confirmed...") - update these
+        # two strings (or add/remove entries) if a different Group invite
+        # link template variant ends up used instead; see
+        # send_group_invite_template's docstring for why the variable
+        # count isn't the same across all of them.
+        text_params = ["introduction", "Wi"]
         recipients = {pending["requester"], _DEMO_CONTACT_NUMBER}
         for number in recipients:
-            send_group_invite_template(number, template_name, group_id)
+            send_group_invite_template(number, template_name, group_id, text_params)
 
         _ACTIVE_GROUPS[group_id] = {
             "welcomed": False,
