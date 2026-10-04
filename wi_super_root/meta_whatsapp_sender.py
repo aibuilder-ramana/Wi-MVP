@@ -24,14 +24,23 @@ def _graph_url(path: str) -> str:
     return f"https://graph.facebook.com/{settings.api_version}/{settings.phone_number_id}/{path}"
 
 
-def _post(payload: dict) -> None:
+def _post_to(path: str, payload: dict) -> dict | None:
+    """Like _post, but to an arbitrary path under the business phone
+    number - "messages" for every regular send, "groups" for group
+    management (see create_group), which has nothing to do with sending a
+    message at all. Returns the parsed JSON body, since a Groups
+    management call is the one case here a caller actually needs the
+    synchronous response (today: none do - group creation's real result
+    only arrives via the group_lifecycle_update webhook, see
+    meta_whatsapp_webhook.py - but get/reset invite_link calls would).
+    """
     settings = get_settings().meta_whatsapp
     if not settings.access_token or not settings.phone_number_id:
         logger.warning("META_WHATSAPP_ACCESS_TOKEN/PHONE_NUMBER_ID not configured - skipping send")
-        return
+        return None
 
     response = httpx.post(
-        _graph_url("messages"),
+        _graph_url(path),
         headers={"Authorization": f"Bearer {settings.access_token}"},
         json=payload,
         timeout=20.0,
@@ -42,6 +51,11 @@ def _post(payload: dict) -> None:
             extra={"status_code": response.status_code, "response_body": response.text},
         )
     response.raise_for_status()
+    return response.json()
+
+
+def _post(payload: dict) -> None:
+    _post_to("messages", payload)
 
 
 def send_template_message(to_number: str, template_name: str, language_code: str = "en_US") -> None:
@@ -130,4 +144,85 @@ def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCa
                 ],
             },
         },
+    })
+
+
+class ReplyButton(TypedDict):
+    id: str
+    title: str
+
+
+def send_button_message(to_number: str, body_text: str, buttons: List[ReplyButton]) -> None:
+    """Free-form interactive reply-buttons message - same 24h-window rule
+    as send_list_message. Max 3 buttons; a tap arrives at the webhook as
+    message.interactive.button_reply (distinct from both the template
+    "button" type and a list's "list_reply" - see meta_whatsapp_webhook.
+    py's _handle_message).
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": body_text},
+            "action": {
+                "buttons": [
+                    {"type": "reply", "reply": {"id": b["id"], "title": b["title"]}}
+                    for b in buttons
+                ],
+            },
+        },
+    })
+
+
+def create_group(subject: str, description: str = "") -> None:
+    """Starts creating a group - the real result (success + invite_link,
+    or failure) only ever arrives asynchronously via a
+    group_lifecycle_update webhook (see meta_whatsapp_webhook.py), never
+    in this call's own response. subject is also how that webhook gets
+    correlated back to the request that triggered it (Meta assigns its
+    own internal request_id, not something this call can set) - see
+    _PENDING_GROUPS there.
+    """
+    payload = {"messaging_product": "whatsapp", "subject": subject}
+    if description:
+        payload["description"] = description
+    _post_to("groups", payload)
+
+
+def send_group_invite_template(to_number: str, template_name: str, group_id: str, language_code: str = "en_US") -> None:
+    """Sends the pre-approved "Group invite link" utility template (see
+    config.py's MetaWhatsAppConfig.group_invite_template_name) - the only
+    way to actually invite someone, since groups are invite-only and
+    there's no "add participant directly" call. Meta resolves group_id
+    into the real https://chat.whatsapp.com/... link at delivery time.
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "template",
+        "template": {
+            "name": template_name,
+            "language": {"code": language_code},
+            "components": [{
+                "type": "body",
+                "parameters": [{"type": "group_id", "group_id": group_id}],
+            }],
+        },
+    })
+
+
+def send_group_message(group_id: str, body: str) -> None:
+    """Sends into an existing group, not a 1:1 chat - recipient_type:
+    "group" plus a group_id (not a phone number) in "to" is what the
+    Messages API extension for groups looks like (same /messages endpoint
+    every other send here uses, just a different recipient shape).
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "recipient_type": "group",
+        "to": group_id,
+        "type": "text",
+        "text": {"body": body},
     })

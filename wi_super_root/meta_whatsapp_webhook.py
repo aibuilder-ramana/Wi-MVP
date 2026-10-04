@@ -1,4 +1,5 @@
-"""Direct Meta Graph API webhook - the "View Briefs" interactive flow.
+"""Direct Meta Graph API webhook - the "View Briefs" interactive flow, and
+the people-recommendation carousel's "Create Group Chat" follow-up.
 
 template tap (type="button") -> send_list_message (5 brief categories)
 list item tap (interactive.list_reply) -> that brief's underlying question
@@ -7,12 +8,26 @@ list item tap (interactive.list_reply) -> that brief's underlying question
     picking a brief IS asking its question, not a separate canned-answer
     path, so there's only one answer pipeline in this file, not two.
 
+A multi-person recommendation carousel (see _send_recommendation_carousel)
+is followed by a "Create Group Chat" prompt. Groups are invite-only (see
+groups/reference's own docs) - there's no "create a group with these
+people already in it" call, so the real flow spans several async
+webhooks: button tap -> create_group() -> group_lifecycle_update webhook
+(the group now exists, with an invite_link) -> send the pre-approved
+Group-invite-link template to everyone -> group_participants_update
+webhook per join -> once the first join lands, Wi sends a welcome message
+into the group itself, grounded in the same reasons the carousel showed.
+_PENDING_GROUPS/_ACTIVE_GROUPS/_LAST_RECOMMENDATION are the in-memory
+handoff state between these steps - see their own docstring below for why
+in-memory (not a DB table) is good enough here.
+
 Entirely separate from the Twilio pipeline in main.py - see config.py's
 MetaWhatsAppConfig docstring.
 """
 import hashlib
 import hmac
 import logging
+from typing import Dict
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
@@ -20,11 +35,30 @@ from fastapi.responses import PlainTextResponse
 
 from .answer_pipeline import ACK_MESSAGE, _DEMO_CONTACT_NUMBER, _answer_and_reply
 from .config import get_settings
-from .meta_whatsapp_sender import send_carousel_message, send_list_message, send_text_message
+from .meta_whatsapp_sender import (
+    create_group,
+    send_button_message,
+    send_carousel_message,
+    send_group_invite_template,
+    send_group_message,
+    send_list_message,
+    send_text_message,
+)
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
 router = APIRouter()
+
+# In-memory only, not a DB table: a short-lived handoff between one
+# webhook call and the next (carousel sent -> group button tapped -> group
+# created -> invites sent -> first join -> welcome message), not data that
+# needs to survive a restart. Safe as plain process memory because this
+# service runs a single Railway replica (confirmed via describe-service:
+# numReplicas=1) - a second replica would need this in Redis/Postgres
+# instead, since each instance would have its own, inconsistent copy.
+_LAST_RECOMMENDATION: Dict[str, dict] = {}  # from_number -> {"finalists", "question"}
+_PENDING_GROUPS: Dict[str, dict] = {}  # subject -> {"requester", "finalists", "question"}
+_ACTIVE_GROUPS: Dict[str, dict] = {}  # group_id -> {"welcomed", "finalists", "question"}
 
 BRIEFS = [
     {
@@ -95,7 +129,8 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
 
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
-            for message in change.get("value", {}).get("messages", []):
+            value = change.get("value", {})
+            for message in value.get("messages", []):
                 try:
                     _handle_message(message, background_tasks)
                 except Exception:
@@ -108,6 +143,20 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
                     logger.error(
                         "failed to handle inbound message", exc_info=True,
                         extra={"from_number": message.get("from", "")},
+                    )
+            # Groups metadata events (group_lifecycle_update,
+            # group_participants_update, ...) arrive in the same payload
+            # shape as regular messages, just under "groups" instead of
+            # "messages" - see groups/webhooks's sample payloads. Requires
+            # subscribing to those webhook fields separately in the Meta
+            # App Dashboard (same screen "messages" was subscribed on).
+            for group_event in value.get("groups", []):
+                try:
+                    _handle_group_event(group_event)
+                except Exception:
+                    logger.error(
+                        "failed to handle group event", exc_info=True,
+                        extra={"group_event_type": group_event.get("type", "")},
                     )
 
     return {"status": "received"}
@@ -175,6 +224,119 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
         cards=cards,
     )
 
+    _LAST_RECOMMENDATION[from_number] = {"finalists": finalists, "question": question}
+    _send_create_group_prompt(from_number)
+
+
+def _send_create_group_prompt(from_number: str) -> None:
+    send_button_message(
+        to_number=from_number,
+        body_text="Want to start a group chat with everyone above? Wi will be in it too.",
+        buttons=[{"id": "create_group_chat", "title": "Create Group Chat"}],
+    )
+
+
+def _create_group_for_last_recommendation(from_number: str) -> None:
+    """Fires on the "Create Group Chat" button tap (see _handle_message's
+    button_reply branch). Only starts the group - create_group()'s real
+    result (success + invite_link, or failure) arrives later via a
+    group_lifecycle_update webhook, handled in _handle_group_event.
+    """
+    settings = get_settings().meta_whatsapp
+    if not settings.group_invite_template_name:
+        logger.warning(
+            "META_WHATSAPP_GROUP_INVITE_TEMPLATE_NAME not configured - skipping group creation",
+            extra={"from_number": from_number},
+        )
+        send_text_message(from_number, "Group chat creation isn't set up yet - check back soon.")
+        return
+
+    pending = _LAST_RECOMMENDATION.get(from_number)
+    if not pending or not pending["finalists"]:
+        send_text_message(from_number, "I don't have a recent recommendation to build a group from - ask me something first.")
+        return
+
+    names = [f["person"].name for f in pending["finalists"]]
+    # Group subject max 128 chars (see groups/reference) - also doubles as
+    # the correlation key for the group_lifecycle_update webhook below,
+    # since create_group()'s own synchronous response carries no usable
+    # id and Meta's own request_id isn't something this call can set.
+    subject = f"Wi Introduction: {', '.join(names)}"[:128]
+    description = f"Wi connected you because: {pending['question']}"[:2048]
+
+    _PENDING_GROUPS[subject] = {
+        "requester": from_number,
+        "finalists": pending["finalists"],
+        "question": pending["question"],
+    }
+    logger.info("creating group", extra={"from_number": from_number, "subject": subject})
+    create_group(subject, description)
+
+
+def _handle_group_event(event: dict) -> None:
+    event_type = event.get("type")
+
+    if event_type == "group_create":
+        subject = event.get("subject", "")
+        group_id = event.get("group_id", "")
+        invite_link = event.get("invite_link")
+        pending = _PENDING_GROUPS.pop(subject, None)
+
+        if not invite_link or not group_id:
+            logger.error("group creation failed", extra={"subject": subject, "errors": event.get("errors")})
+            if pending:
+                send_text_message(pending["requester"], "Sorry, I couldn't create that group chat. Please try again.")
+            return
+        if pending is None:
+            # Either a stale/duplicate webhook delivery, or this process
+            # restarted between the button tap and this webhook landing
+            # (see the module docstring - _PENDING_GROUPS is in-memory
+            # only). Nothing to invite anyone to without knowing who.
+            logger.warning(
+                "group_create webhook with no matching pending request",
+                extra={"subject": subject, "group_id": group_id},
+            )
+            return
+
+        # Every synthetic finalist shares _DEMO_CONTACT_NUMBER (see
+        # answer_pipeline.py) - deduping via a set means that one real
+        # test number only gets one invite, not one per "person" it
+        # stands in for.
+        template_name = get_settings().meta_whatsapp.group_invite_template_name
+        recipients = {pending["requester"], _DEMO_CONTACT_NUMBER}
+        for number in recipients:
+            send_group_invite_template(number, template_name, group_id)
+
+        _ACTIVE_GROUPS[group_id] = {
+            "welcomed": False,
+            "finalists": pending["finalists"],
+            "question": pending["question"],
+        }
+        logger.info("group created, invites sent", extra={"group_id": group_id, "recipients": list(recipients)})
+        return
+
+    if event_type == "group_participants_add":
+        group_id = event.get("group_id", "")
+        active = _ACTIVE_GROUPS.get(group_id)
+        if not active or active["welcomed"]:
+            return
+
+        # Sends on the FIRST join, not once every expected participant
+        # has joined - tracking an exact expected-vs-joined set adds real
+        # complexity (participants can be identified by wa_id here, not
+        # the phone number this module tracks everything else by) for a
+        # welcome message that reads fine either way. Revisit if a real
+        # multi-person group regularly has people trickling in slowly
+        # enough that an early welcome reads oddly.
+        active["welcomed"] = True
+        names_and_reasons = "\n".join(
+            f"- *{f['person'].name}*: {f.get('reason', '')}" for f in active["finalists"]
+        )
+        welcome = f"Welcome! I connected you all because: {active['question']}\n\n{names_and_reasons}"
+        send_group_message(group_id, welcome)
+        logger.info("sent group welcome message", extra={"group_id": group_id})
+        return
+
 
 def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
     """Routes a question - whether typed free-text or the question behind
@@ -201,7 +363,9 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
         return
 
     if message_type == "interactive":
-        list_reply = message.get("interactive", {}).get("list_reply")
+        interactive = message.get("interactive", {})
+
+        list_reply = interactive.get("list_reply")
         if list_reply:
             brief_id = list_reply.get("id", "")
             brief = _BRIEFS_BY_ID.get(brief_id)
@@ -212,6 +376,15 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
             # Picking a brief IS asking its question - same pipeline a
             # typed question gets, not a separate canned-answer path.
             _ask(from_number, brief["question"], background_tasks)
+            return
+
+        # button_reply is a tap on a free-form reply-buttons message (see
+        # send_button_message) - distinct from both the template "button"
+        # type above and a list's "list_reply".
+        button_reply = interactive.get("button_reply")
+        if button_reply and button_reply.get("id") == "create_group_chat":
+            logger.info("create group chat tapped", extra={"from_number": from_number})
+            _create_group_for_last_recommendation(from_number)
             return
 
     if message_type == "text":

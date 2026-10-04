@@ -66,6 +66,14 @@ class MetaWhatsAppConfig(BaseSettings):
     # escape hatch.
     app_secret: str = Field(default="")
     validate_signatures: bool = Field(default=True)
+    # The approved "Group invite link" utility template's name (created
+    # via WhatsApp Manager's Template Library -> "Group invite link" ->
+    # "Group invite upon request" - a pre-made template, not something
+    # written from scratch, see groups/reference's "Send group invite
+    # link template message"). Empty means the group-chat feature is
+    # skipped rather than attempt a send with no template to use (same
+    # "empty means not configured yet" pattern as every other field here).
+    group_invite_template_name: str = Field(default="")
 
 
 class LLMConfig(BaseSettings):
