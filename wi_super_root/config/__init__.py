@@ -39,6 +39,35 @@ class TwilioConfig(BaseSettings):
     validate_signatures: bool = Field(default=True)
 
 
+class MetaWhatsAppConfig(BaseSettings):
+    """Direct Meta Graph API WhatsApp credentials - separate from and
+    independent of TwilioConfig above. This is for the "View Briefs"
+    interactive-list flow (business-initiated template -> quick-reply
+    button tap -> list message -> list-item reply -> answer), which uses
+    Meta's own webhook JSON shape and REST send endpoint, not Twilio's.
+
+    webhook_verify_token is the arbitrary string you set in the Meta App
+    Dashboard's webhook subscription config - Meta's GET verification
+    handshake echoes hub.challenge back only if hub.verify_token matches
+    this exactly.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", extra="ignore")
+
+    access_token: str = Field(default="")
+    phone_number_id: str = Field(default="")
+    webhook_verify_token: str = Field(default="")
+    api_version: str = Field(default="v24.0")
+    # Meta App Dashboard -> Settings -> Basic -> App Secret. Signs every
+    # inbound webhook POST (X-Hub-Signature-256) - without checking it,
+    # the webhook URL is an open relay that lets anyone trigger paid
+    # outbound sends from your number with a forged payload. Mirrors
+    # TwilioConfig.validate_signatures: same default-on, same local-dev
+    # escape hatch.
+    app_secret: str = Field(default="")
+    validate_signatures: bool = Field(default=True)
+
+
 class LLMConfig(BaseSettings):
     """Explicit LLM backend choice for this service's query pipeline - one
     named provider, not inferred from which of several possible provider
@@ -194,6 +223,7 @@ class Settings(BaseSettings):
     )
 
     twilio: TwilioConfig = TwilioConfig()
+    meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     query: QueryConfig = QueryConfig()
     llm: LLMConfig = LLMConfig()
     app: AppConfig = AppConfig()
