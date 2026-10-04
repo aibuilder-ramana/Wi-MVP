@@ -1,13 +1,14 @@
 """Direct Meta Graph API webhook - the "View Briefs" interactive flow.
 
-template tap (type="button") -> send_list_message (5 static briefs)
-list item tap (interactive.list_reply) -> send_text_message (that brief's
-    static answer)
+template tap (type="button") -> send_list_message (5 brief categories)
+list item tap (interactive.list_reply) -> that brief's underlying question
+    is run through the exact same ack-then-reply-async answer_pipeline a
+    typed free-text message gets (see _handle_message's "text" branch) -
+    picking a brief IS asking its question, not a separate canned-answer
+    path, so there's only one answer pipeline in this file, not two.
 
-Static BRIEFS content only, by explicit choice, to prove the tap -> list ->
-selection -> answer round trip end to end before wiring in any real content
-source. Entirely separate from the Twilio pipeline in main.py - see
-config.py's MetaWhatsAppConfig docstring.
+Entirely separate from the Twilio pipeline in main.py - see config.py's
+MetaWhatsAppConfig docstring.
 """
 import hashlib
 import hmac
@@ -26,34 +27,34 @@ router = APIRouter()
 
 BRIEFS = [
     {
-        "id": "brief_1",
-        "title": "Brief 1",
-        "description": "First test brief",
-        "answer": "This is the placeholder answer for Brief 1.",
+        "id": "brief_day_ahead",
+        "title": "Day Ahead Brief",
+        "description": "What's on your schedule today",
+        "question": "What's on my schedule for today?",
     },
     {
-        "id": "brief_2",
-        "title": "Brief 2",
-        "description": "Second test brief",
-        "answer": "This is the placeholder answer for Brief 2.",
+        "id": "brief_travel",
+        "title": "Travel Brief",
+        "description": "Upcoming trips and flights",
+        "question": "What upcoming trips or flights do I have?",
     },
     {
-        "id": "brief_3",
-        "title": "Brief 3",
-        "description": "Third test brief",
-        "answer": "This is the placeholder answer for Brief 3.",
+        "id": "brief_finance",
+        "title": "Finance Brief",
+        "description": "Bills and financial updates",
+        "question": "What bills or financial updates do I have?",
     },
     {
-        "id": "brief_4",
-        "title": "Brief 4",
-        "description": "Fourth test brief",
-        "answer": "This is the placeholder answer for Brief 4.",
+        "id": "brief_meetings",
+        "title": "Meetings Brief",
+        "description": "Upcoming meetings and appointments",
+        "question": "What meetings or appointments do I have coming up?",
     },
     {
-        "id": "brief_5",
-        "title": "Brief 5",
-        "description": "Fifth test brief",
-        "answer": "This is the placeholder answer for Brief 5.",
+        "id": "brief_network",
+        "title": "Network Brief",
+        "description": "People to follow up with",
+        "question": "Who should I be following up with or reaching out to?",
     },
 ]
 _BRIEFS_BY_ID = {brief["id"]: brief for brief in BRIEFS}
@@ -120,6 +121,19 @@ def _send_briefs_list(from_number: str) -> None:
     )
 
 
+def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
+    """Routes a question - whether typed free-text or the question behind
+    a tapped brief - through the real answer pipeline. Same ack-then-
+    reply-async pattern as the Twilio webhook (see
+    answer_pipeline._answer_and_reply's docstring): a real graph+LLM
+    answer routinely takes well past what Meta will wait for a webhook
+    response, so this sends a quick ack now and the real answer as its
+    own outbound message once it's ready.
+    """
+    send_text_message(from_number, ACK_MESSAGE)
+    background_tasks.add_task(_answer_and_reply, from_number, question, send_text_message)
+
+
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_type = message.get("type")
@@ -132,13 +146,15 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     if message_type == "interactive":
         list_reply = message.get("interactive", {}).get("list_reply")
         if list_reply:
-            brief = _BRIEFS_BY_ID.get(list_reply.get("id", ""))
-            logger.info(
-                "brief selected",
-                extra={"from_number": from_number, "brief_id": list_reply.get("id")},
-            )
-            answer = brief["answer"] if brief else "Sorry, I didn't recognize that selection."
-            send_text_message(from_number, answer)
+            brief_id = list_reply.get("id", "")
+            brief = _BRIEFS_BY_ID.get(brief_id)
+            logger.info("brief selected", extra={"from_number": from_number, "brief_id": brief_id})
+            if brief is None:
+                send_text_message(from_number, "Sorry, I didn't recognize that selection.")
+                return
+            # Picking a brief IS asking its question - same pipeline a
+            # typed question gets, not a separate canned-answer path.
+            _ask(from_number, brief["question"], background_tasks)
             return
 
     if message_type == "text":
@@ -162,13 +178,7 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
             return
 
         logger.info("free-text query received", extra={"from_number": from_number, "body_preview": body[:80]})
-        # Same ack-then-reply-async pattern as the Twilio webhook (see
-        # answer_pipeline._answer_and_reply's docstring) - a real
-        # graph+LLM answer routinely takes well past what Meta will wait
-        # for a webhook response, so send a quick ack now and the real
-        # answer as its own outbound message once it's ready.
-        send_text_message(from_number, ACK_MESSAGE)
-        background_tasks.add_task(_answer_and_reply, from_number, body, send_text_message)
+        _ask(from_number, body, background_tasks)
         return
 
     logger.info("ignoring unhandled message type", extra={"from_number": from_number, "message_type": message_type})
