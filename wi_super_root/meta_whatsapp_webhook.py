@@ -13,9 +13,10 @@ import hashlib
 import hmac
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from .answer_pipeline import ACK_MESSAGE, _answer_and_reply
 from .config import get_settings
 from .meta_whatsapp_sender import send_list_message, send_text_message
 
@@ -85,7 +86,7 @@ async def _verify_meta_signature(request: Request, raw_body: bytes) -> None:
 
 
 @router.post("/webhooks/whatsapp-meta")
-async def receive_webhook(request: Request):
+async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     raw_body = await request.body()
     await _verify_meta_signature(request, raw_body)
     payload = await request.json()
@@ -93,12 +94,12 @@ async def receive_webhook(request: Request):
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             for message in change.get("value", {}).get("messages", []):
-                _handle_message(message)
+                _handle_message(message, background_tasks)
 
     return {"status": "received"}
 
 
-def _handle_message(message: dict) -> None:
+def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_type = message.get("type")
 
@@ -123,5 +124,19 @@ def _handle_message(message: dict) -> None:
             answer = brief["answer"] if brief else "Sorry, I didn't recognize that selection."
             send_text_message(from_number, answer)
             return
+
+    if message_type == "text":
+        body = (message.get("text", {}).get("body") or "").strip()
+        if not body:
+            return
+        logger.info("free-text query received", extra={"from_number": from_number, "body_preview": body[:80]})
+        # Same ack-then-reply-async pattern as the Twilio webhook (see
+        # answer_pipeline._answer_and_reply's docstring) - a real
+        # graph+LLM answer routinely takes well past what Meta will wait
+        # for a webhook response, so send a quick ack now and the real
+        # answer as its own outbound message once it's ready.
+        send_text_message(from_number, ACK_MESSAGE)
+        background_tasks.add_task(_answer_and_reply, from_number, body, send_text_message)
+        return
 
     logger.info("ignoring unhandled message type", extra={"from_number": from_number, "message_type": message_type})
