@@ -26,6 +26,7 @@ from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 
 from .answer_pipeline import ACK_MESSAGE, _answer_and_reply
+from .avatars import router as avatars_router
 from .config import get_settings
 from .meta_whatsapp_webhook import router as meta_whatsapp_router
 from .sms_sender import send_sms_message
@@ -52,6 +53,7 @@ app = FastAPI(
 
 install_endpoint_logging(app, "wi-super-root")
 app.include_router(meta_whatsapp_router)
+app.include_router(avatars_router)
 
 
 @app.get("/health")

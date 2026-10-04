@@ -13,13 +13,14 @@ MetaWhatsAppConfig docstring.
 import hashlib
 import hmac
 import logging
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from .answer_pipeline import ACK_MESSAGE, _answer_and_reply
+from .answer_pipeline import ACK_MESSAGE, _DEMO_CONTACT_NUMBER, _answer_and_reply
 from .config import get_settings
-from .meta_whatsapp_sender import send_list_message, send_text_message
+from .meta_whatsapp_sender import send_carousel_message, send_list_message, send_text_message
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
@@ -121,6 +122,49 @@ def _send_briefs_list(from_number: str) -> None:
     )
 
 
+def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
+    """send_carousel_fn for _answer_and_reply - turns a "people" addendum's
+    raw ctx.finalists (see expertise/__init__.py) into one native
+    swipeable WhatsApp card per person, instead of the plain wa.me-link
+    text block Twilio/SMS still get (see answer_pipeline.py's
+    _answer_and_reply, which only takes this path when there are >=2
+    finalists - the Carousel API itself requires a minimum of 2 cards).
+    """
+    base_url = get_settings().app.public_base_url
+    if not base_url:
+        logger.warning(
+            "PUBLIC_BASE_URL not configured - skipping recommendation carousel",
+            extra={"from_number": from_number},
+        )
+        return
+
+    cards = []
+    for finalist in finalists[:10]:
+        person = finalist["person"]
+        # relationship/location are freeform dicts (see ExpertisePerson) -
+        # only ever read the one key each actually has in practice
+        # (relationship["type"], location["city"]), same fields
+        # step06_build_context_pack.py already relies on existing.
+        relationship_type = (person.relationship or {}).get("type", "").replace("_", " ")
+        city = (person.location or {}).get("city", "")
+        detail_line = " · ".join(bit for bit in (relationship_type, city) if bit)
+        body_text = f"*{person.name}*" + (f"\n{detail_line}" if detail_line else "")
+
+        prefill = f"Hi {person.name}, Wi mentioned you might be able to help with: {question}"
+        cards.append({
+            "image_url": f"{base_url}/avatars/{quote(person.name)}",
+            "body_text": body_text,
+            "button_text": "Message",
+            "button_url": f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}",
+        })
+
+    send_carousel_message(
+        to_number=from_number,
+        body_text="Here are a few people who might be able to help:",
+        cards=cards,
+    )
+
+
 def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
     """Routes a question - whether typed free-text or the question behind
     a tapped brief - through the real answer pipeline. Same ack-then-
@@ -131,7 +175,9 @@ def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> 
     own outbound message once it's ready.
     """
     send_text_message(from_number, ACK_MESSAGE)
-    background_tasks.add_task(_answer_and_reply, from_number, question, send_text_message)
+    background_tasks.add_task(
+        _answer_and_reply, from_number, question, send_text_message, _send_recommendation_carousel,
+    )
 
 
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:

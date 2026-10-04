@@ -82,21 +82,25 @@ def _attach_contact_links(addendum: str, names: List[str], question: str) -> str
     return addendum
 
 
-async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list]:
+async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list, list]:
     """Wraps get_recommendation_addendum so a bug in the (separate, newer)
     recommendation pipeline can never break the main answer - the two
     pipelines run in parallel via asyncio.gather below, and this is what
     keeps a failure on this side from propagating into that gather and
     taking the real answer down with it.
 
-    Returns (text, kind, names) - kind is "people" or "external_fallback"
-    (see expertise/context.py's addendum_kind), "" when text is "" - so the
-    caller (_answer_and_reply) can word a real network match differently
-    from a suggested outside platform, instead of calling both "people who
-    might help." names is the exact finalist names behind a "people"
-    addendum, letting the caller attach a contact link per person without
-    re-parsing the LLM's prose - always [] for the improvised roster-mock
-    path below, which has no structured finalist list to draw names from.
+    Returns (text, kind, names, finalists) - kind is "people" or
+    "external_fallback" (see expertise/context.py's addendum_kind), "" when
+    text is "" - so the caller (_answer_and_reply) can word a real network
+    match differently from a suggested outside platform, instead of calling
+    both "people who might help." names is the exact finalist names behind
+    a "people" addendum, letting the caller attach a contact link per
+    person without re-parsing the LLM's prose. finalists is the raw
+    ctx.finalists list behind a "people" addendum (see
+    expertise/__init__.py's docstring) - for a caller building something
+    structured per-person, e.g. a WhatsApp carousel card. Both names and
+    finalists are always [] for the improvised roster-mock path below,
+    which has no structured finalist list at all, only name/topic strings.
 
     A demo account (see config.DemoConfig) gets its people-recommendation
     from expertise_template_user_id when that's configured - the real
@@ -127,14 +131,14 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
                 text = await get_mock_recommendation_addendum(
                     body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
                 )
-                return text, ("people" if text else ""), []
+                return text, ("people" if text else ""), [], []
             if demo_config.recommendation_mode == "persisted":
                 return await get_recommendation_addendum(user_id, body)
-            return "", "", []
+            return "", "", [], []
         return await get_recommendation_addendum(user_id, body)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
-        return "", "", []
+        return "", "", [], []
 
 
 async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
@@ -163,7 +167,7 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     return await answer_query(user_id, body), False
 
 
-async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
+async def _answer_and_reply(from_number: str, body: str, send_fn, send_carousel_fn=None) -> None:
     """Runs after the webhook has already returned to its caller - a real
     graph+LLM answer (the LLM call goes through a relay to a paired
     desktop's local model) routinely takes well past a synchronous webhook
@@ -178,11 +182,19 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
     wording) is identical across all of them; only the outbound delivery
     differs, so the webhook that received the inbound message picks which
     one to pass in rather than this function knowing about channels at all.
+
+    send_carousel_fn is optional (None for Twilio/SMS, which have no
+    carousel capability here) - when given a "people" addendum with real
+    finalists, it's used INSTEAD of inlining wa.me links into the text
+    answer (see meta_whatsapp_webhook.py), so a Meta-channel reply gets one
+    native scrollable card per person rather than both a text link block
+    and a separate carousel saying the same thing twice.
     """
     start = time.monotonic()
     user_id = None
     status = "SUCCESS"
     error_message = None
+    carousel_finalists = None
     try:
         user = await get_user_by_phone(from_number)
         if user is None:
@@ -195,7 +207,7 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
             # see expertise/__init__.py. The recommendation side is
             # wrapped so it can never affect the main answer, even on
             # its own failure.
-            (answer, used_mock), (addendum, addendum_kind, addendum_names) = await asyncio.gather(
+            (answer, used_mock), (addendum, addendum_kind, addendum_names, addendum_finalists) = await asyncio.gather(
                 _answer_or_mock(user.id, body),
                 _safe_recommendation_addendum(user.id, body),
             )
@@ -209,12 +221,21 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
                 addendum = ""
             if addendum:
                 if addendum_kind == "people":
-                    # A bare "\n\n" join reads as two separately-generated
-                    # messages stapled together - a bold section header
-                    # reliably signals "this next part is different
-                    # content," turning it into one cohesive answer.
-                    addendum = _attach_contact_links(addendum, addendum_names, body)
-                    answer = f"{answer}\n\n*People who might help:*\n{addendum}"
+                    # The Carousel API requires a minimum of 2 cards (see
+                    # meta_whatsapp_sender.send_carousel_message) - a
+                    # single recommended person falls back to the
+                    # existing text+link behavior below instead of
+                    # attempting (and failing) a 1-card carousel send.
+                    if send_carousel_fn is not None and len(addendum_finalists) >= 2:
+                        carousel_finalists = addendum_finalists
+                    else:
+                        # A bare "\n\n" join reads as two separately-
+                        # generated messages stapled together - a bold
+                        # section header reliably signals "this next part
+                        # is different content," turning it into one
+                        # cohesive answer.
+                        addendum = _attach_contact_links(addendum, addendum_names, body)
+                        answer = f"{answer}\n\n*People who might help:*\n{addendum}"
                 else:
                     # An external-fallback suggestion isn't "people who
                     # might help" - it reads as a natural part of the main
@@ -232,3 +253,5 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
     duration_ms = int((time.monotonic() - start) * 1000)
     await _record_query_event(from_number, body, status, duration_ms, error_message, user_id)
     await asyncio.to_thread(send_fn, from_number, answer)
+    if carousel_finalists:
+        await asyncio.to_thread(send_carousel_fn, from_number, carousel_finalists, body)

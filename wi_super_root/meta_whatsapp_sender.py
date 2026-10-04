@@ -83,3 +83,51 @@ def send_text_message(to_number: str, body: str) -> None:
         "type": "text",
         "text": {"body": body},
     })
+
+
+class CarouselCard(TypedDict):
+    image_url: str
+    body_text: str
+    button_text: str
+    button_url: str
+
+
+def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCard]) -> None:
+    """Free-form interactive media carousel - same 24h-window rule as
+    send_list_message. Every card uses a URL button (not quick-reply),
+    since Meta requires identical button type/count across all cards in
+    one carousel and a URL button needs no webhook round-trip to handle a
+    tap - it just opens button_url (here, a wa.me direct-chat link, same
+    _DEMO_CONTACT_NUMBER pattern as answer_pipeline._attach_contact_links)
+    the same way a quick-reply would need its own handler added.
+
+    2-10 cards required by the API; card_index is assigned by position,
+    matching the order cards are passed in.
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "carousel",
+            "body": {"text": body_text},
+            "action": {
+                "cards": [
+                    {
+                        "card_index": index,
+                        "type": "cta_url",
+                        "header": {"type": "image", "image": {"link": card["image_url"]}},
+                        "body": {"text": card["body_text"]},
+                        "action": {
+                            "name": "cta_url",
+                            "parameters": {
+                                "display_text": card["button_text"],
+                                "url": card["button_url"],
+                            },
+                        },
+                    }
+                    for index, card in enumerate(cards)
+                ],
+            },
+        },
+    })

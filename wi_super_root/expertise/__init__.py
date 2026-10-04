@@ -9,9 +9,9 @@ RAG_INGESTION_AND_PEOPLE_RECOMMENDATIONS.md - a hybrid pipeline (LLM for
 intent/topic-resolution/explanation only, structured SQL for retrieval
 and ranking), not "embed everything and let the LLM search."
 
-get_recommendation_addendum returns (text, kind, names) - text is "" (never
-None) when nothing's worth recommending, so callers can always safely
-concatenate it onto the main answer without a None-check. kind is
+get_recommendation_addendum returns (text, kind, names, finalists) - text is
+"" (never None) when nothing's worth recommending, so callers can always
+safely concatenate it onto the main answer without a None-check. kind is
 "people" when the text names real people from the network, or
 "external_fallback" when it's a suggested outside resource instead (see
 context.py's addendum_kind) - callers use this to word the two cases
@@ -21,10 +21,15 @@ names is the exact finalist names behind a "people" addendum (empty
 otherwise) - the LLM only ever gets to phrase the surrounding prose, so a
 caller wanting to attach something per-person (e.g. a contact link) can
 find that person's name in the text verbatim rather than re-parsing the
-LLM's own output.
+LLM's own output. finalists is the raw ctx.finalists list (also empty
+unless kind=="people") - for a caller that needs more than a name, e.g. a
+WhatsApp carousel card wanting each person's relationship/location too
+(see meta_whatsapp_webhook.py) - names stays a separate return value
+rather than being derived from finalists by every caller, since most
+callers (today: just the text-prose path) only ever needed the names.
 """
 import uuid
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from wi_data_access.pipeline import run_pipeline
 
@@ -34,10 +39,14 @@ from .steps import RECOMMENDATION_PIPELINE
 __all__ = ["ExpertiseContext", "RECOMMENDATION_PIPELINE", "get_recommendation_addendum"]
 
 
-async def get_recommendation_addendum(user_id: uuid.UUID, question: str) -> Tuple[str, str, List[str]]:
+async def get_recommendation_addendum(
+    user_id: uuid.UUID, question: str,
+) -> Tuple[str, str, List[str], List[Dict[str, Any]]]:
     ctx = ExpertiseContext(user_id=user_id, question=question)
     await run_pipeline(RECOMMENDATION_PIPELINE, ctx, is_done=lambda c: c.addendum is not None)
     if not ctx.addendum:
-        return "", "", []
-    names = [f["person"].name for f in ctx.finalists] if ctx.addendum_kind == "people" else []
-    return ctx.addendum, ctx.addendum_kind or "", names
+        return "", "", [], []
+    if ctx.addendum_kind != "people":
+        return ctx.addendum, ctx.addendum_kind or "", [], []
+    names = [f["person"].name for f in ctx.finalists]
+    return ctx.addendum, ctx.addendum_kind, names, ctx.finalists
