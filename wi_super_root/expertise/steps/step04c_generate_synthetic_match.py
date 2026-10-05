@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from wi_data_access.models import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -184,13 +185,33 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                     else:
                         topic_id = _slugify_topic_id(topic_label)
                         aliases = [a.strip() for a in data.get("topic_aliases", []) if a.strip()]
-                        session.add(ExpertiseTopic(
-                            id=topic_id, user_id=ctx.user_id, label=topic_label, aliases=aliases,
-                        ))
-                        # New topic needs to exist before any claim below
-                        # references it as object_id (see the flush-ordering
-                        # note further down).
-                        await session.flush()
+                        try:
+                            session.add(ExpertiseTopic(
+                                id=topic_id, user_id=ctx.user_id, label=topic_label, aliases=aliases,
+                            ))
+                            # New topic needs to exist before any claim
+                            # below references it as object_id (see the
+                            # flush-ordering note further down).
+                            await session.flush()
+                        except IntegrityError:
+                            # The label-based lookup above can still miss
+                            # an existing topic created moments earlier -
+                            # confirmed live (2026-10-06): "planning trip
+                            # to bali" then "...to vietnam" both generated
+                            # the same reusable "Travel Planning" label/id,
+                            # but the second request's ilike() lookup
+                            # didn't find the first's already-committed
+                            # row, and the plain insert then hit
+                            # expertise_topics' unique constraint and
+                            # crashed the whole step. This is the first
+                            # write in this session block, so rolling back
+                            # loses nothing - re-fetch the real row by its
+                            # (deterministic) id instead of giving up.
+                            await session.rollback()
+                            existing_topic = await session.get(ExpertiseTopic, topic_id)
+                            if existing_topic is None:
+                                raise
+                            topic_id = existing_topic.id
                     ctx.resolved_topics = [{"topic_id": topic_id, "weight": 1.0}]
 
                 finalists = []
