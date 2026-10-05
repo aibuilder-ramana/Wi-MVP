@@ -152,6 +152,50 @@ class ReplyButton(TypedDict):
     title: str
 
 
+class CarouselReplyCard(TypedDict):
+    image_url: str
+    body_text: str
+    buttons: List[ReplyButton]
+
+
+def send_reply_carousel_message(to_number: str, body_text: str, cards: List[CarouselReplyCard]) -> None:
+    """Media carousel variant with quick-reply buttons per card (e.g.
+    Yes/No) instead of a URL button - see send_carousel_message's
+    docstring for the cta_url variant and the API's own "identical button
+    type/count across every card" constraint, which still applies here
+    (confirmed against the real quick-reply carousel example: card-level
+    "type" stays "cta_url" even for quick-reply cards - an odd but
+    verified field name, not a typo). A tap arrives the same way a plain
+    reply-buttons tap does: message.interactive.button_reply.
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": {
+            "type": "carousel",
+            "body": {"text": body_text},
+            "action": {
+                "cards": [
+                    {
+                        "card_index": index,
+                        "type": "cta_url",
+                        "header": {"type": "image", "image": {"link": card["image_url"]}},
+                        "body": {"text": card["body_text"]},
+                        "action": {
+                            "buttons": [
+                                {"type": "quick_reply", "quick_reply": {"id": b["id"], "title": b["title"]}}
+                                for b in card["buttons"]
+                            ],
+                        },
+                    }
+                    for index, card in enumerate(cards)
+                ],
+            },
+        },
+    })
+
+
 def send_button_message(
     to_number: str, body_text: str, buttons: List[ReplyButton],
     header_image_url: str | None = None, footer_text: str | None = None,

@@ -147,19 +147,27 @@ async def classify_social_query(question: str) -> Optional[str]:
     return parsed.get("category")
 
 
-def find_social_candidate(category: str) -> Optional[SocialProfile]:
+_MAX_CANDIDATES = 5
+
+
+def find_social_candidates(category: str, limit: int = _MAX_CANDIDATES) -> list[SocialProfile]:
     """Case-insensitive substring match against the mock pool's own
     category/tags - not the kind of freeform-text field extraction the
     "never regex" rule is about (see classify_social_query above, which IS
     the LLM call that rule requires); this just filters an already-clean,
-    already-short category string against a small fixed mock list.
+    already-short category string against a small fixed mock list. Returns
+    every match up to limit (e.g. both "soccer" profiles), not just the
+    first - the caller shows up to 5 as a carousel instead of one card.
     """
     category_lower = category.lower()
+    matches = []
     for profile in SOCIAL_PROFILES:
         haystack = profile["category"].lower() + " " + " ".join(t.lower() for t in profile["tags"])
         if category_lower in haystack or any(word in haystack for word in category_lower.split()):
-            return profile
-    return None
+            matches.append(profile)
+            if len(matches) >= limit:
+                break
+    return matches
 
 
 _GENERATE_PROFILE_RESPONSE_FORMAT = {
@@ -188,7 +196,7 @@ _GENERATE_PROFILE_SYSTEM_PROMPT = """Invent one plausible, ordinary person who f
 
 
 async def generate_social_candidate(category: str) -> SocialProfile:
-    """Called when find_social_candidate comes up empty - there must
+    """Called when find_social_candidates comes up empty - there must
     always be a recommendation, never a "nobody found" dead end (same
     reasoning Circle's GenerateSyntheticMatch step already applies when
     the real network has no match - see expertise/steps/

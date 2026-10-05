@@ -46,9 +46,10 @@ from .meta_whatsapp_sender import (
     send_group_invite_template,
     send_group_message,
     send_list_message,
+    send_reply_carousel_message,
     send_text_message,
 )
-from .wi_social import SocialProfile, classify_social_query, find_social_candidate, generate_social_candidate
+from .wi_social import SocialProfile, classify_social_query, find_social_candidates, generate_social_candidate
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
@@ -362,45 +363,120 @@ def _handle_group_event(event: dict) -> None:
         return
 
 
-def _send_social_match_card(from_number: str, candidate: SocialProfile, question: str) -> None:
-    """Wi Social's anonymized intro card - see wi_social.py's module
-    docstring for Circle vs Social. Mirrors the agreed design: photo
-    header, bold name/demographics line, bold "Interested in" + category,
-    bio, plain-text tags (WhatsApp has no real pill/chip UI, confirmed
-    against the reply-buttons message spec - these render as formatted
-    text, not styled components), Yes/No buttons, and a real footer field
-    (not simulated in the body) for the privacy note.
+def _obfuscated_name(full_name: str) -> str:
+    """First name + last initial, e.g. "Ram Patel" -> "Ram P." - the real
+    full name is still what gets used internally (_SOCIAL_MATCHES, the
+    eventual group subject/welcome message once consent is given), this
+    is only what the requester sees on the card before they've accepted
+    anyone. Falls back to the name as-is for a single-word name (nothing
+    left to obfuscate).
     """
-    base_url = get_settings().app.public_base_url
-    if not base_url:
-        logger.warning("PUBLIC_BASE_URL not configured - skipping social match card", extra={"from_number": from_number})
-        send_text_message(from_number, "I found someone, but I'm not able to show their card right now - try again shortly.")
-        return
+    parts = full_name.strip().split()
+    if len(parts) < 2:
+        return full_name
+    return f"{parts[0]} {parts[-1][0]}."
 
-    match_id = uuid.uuid4().hex[:8]
-    _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
 
+def _social_avatar_url(display_name: str) -> str:
+    """An illustrated DiceBear avatar, not the self-hosted colored-initial
+    one avatars.py renders for Circle's real ExpertisePerson contacts -
+    deliberately different here: Wi Social's candidates are already
+    synthetic/mock (or LLM-generated), so there's no real contact whose
+    name would otherwise need to stay off a third-party service, and the
+    seed passed is the already-obfuscated display name anyway, never the
+    real full name - nothing beyond what's already shown on the card.
+    """
+    return f"https://api.dicebear.com/9.x/adventurer/png?seed={quote(display_name)}&size=512&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
+
+
+def _social_card_text(candidate: SocialProfile, display_name: str, max_length: int) -> str:
+    bio = candidate["bio"]
     tags_line = ", ".join(candidate["tags"])
     body_text = (
         f"✅ *Verified by Wi*\n\n"
-        f"*{candidate['name']}*\n"
+        f"*{display_name}*\n"
         f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
-        f"{candidate['bio']}\n\n"
+        f"{bio}\n\n"
         f"{tags_line}"
     )
+    if len(body_text) <= max_length:
+        return body_text
+    # Carousel cards cap at 160 chars (vs. 1024 for a single reply-buttons
+    # message) - trim the bio first since it's the most compressible part,
+    # keeping the identity/category lines (which are already short) intact.
+    overflow = len(body_text) - max_length + 3  # +3 for the "..." marker
+    bio = bio[: max(0, len(bio) - overflow)].rstrip() + "..."
+    return (
+        f"✅ *Verified by Wi*\n\n"
+        f"*{display_name}*\n"
+        f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
+        f"*Interested in:* {candidate['category'].title()}\n"
+        f"{bio}"
+    )
+
+
+def _send_social_match_card(from_number: str, candidate: SocialProfile, question: str) -> None:
+    """Wi Social's anonymized intro card for a single candidate - see
+    wi_social.py's module docstring for Circle vs Social, and
+    _send_social_match_carousel for the 2-5 candidate case. Mirrors the
+    agreed design: photo header, bold name/demographics line, bold
+    "Interested in" + category, bio, plain-text tags (WhatsApp has no real
+    pill/chip UI, confirmed against the reply-buttons message spec - these
+    render as formatted text, not styled components), Yes/No buttons, and
+    a real footer field (not simulated in the body) for the privacy note.
+    """
+    match_id = uuid.uuid4().hex[:8]
+    _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
+    display_name = _obfuscated_name(candidate["name"])
 
     send_button_message(
         to_number=from_number,
-        body_text=body_text,
+        body_text=_social_card_text(candidate, display_name, max_length=1024),
         buttons=[
             {"id": f"social_yes:{match_id}", "title": "Yes"},
             {"id": f"social_no:{match_id}", "title": "No"},
         ],
-        header_image_url=f"{base_url}/avatars/{quote(candidate['name'])}",
+        header_image_url=_social_avatar_url(display_name),
         footer_text="Your name and number stay private unless you accept.",
     )
     logger.info("social match card sent", extra={"from_number": from_number, "match_id": match_id, "candidate": candidate["name"]})
+
+
+def _send_social_match_carousel(from_number: str, candidates: list, question: str) -> None:
+    """2-5 candidates as a swipeable carousel, each with its own Yes/No
+    (see meta_whatsapp_sender.send_reply_carousel_message) - only taken
+    when find_social_candidates found more than one match (see
+    _classify_and_route); a single match still uses the plain card above,
+    since the Carousel API itself requires a minimum of 2 cards, same
+    constraint Circle's recommendation carousel already works around.
+    Carousel cards have no footer field (unlike a single reply-buttons
+    message) - the privacy note goes in the carousel's own intro body
+    text instead, once for the whole set rather than once per card.
+    """
+    cards = []
+    for candidate in candidates[:5]:
+        match_id = uuid.uuid4().hex[:8]
+        _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
+        display_name = _obfuscated_name(candidate["name"])
+        cards.append({
+            "image_url": _social_avatar_url(display_name),
+            "body_text": _social_card_text(candidate, display_name, max_length=160),
+            "buttons": [
+                {"id": f"social_yes:{match_id}", "title": "Yes"},
+                {"id": f"social_no:{match_id}", "title": "No"},
+            ],
+        })
+
+    send_reply_carousel_message(
+        to_number=from_number,
+        body_text="Here are a few people who might be able to help - your name and number stay private unless you accept:",
+        cards=cards,
+    )
+    logger.info(
+        "social match carousel sent",
+        extra={"from_number": from_number, "candidate_count": len(cards)},
+    )
 
 
 def _handle_social_response(from_number: str, match_id: str, accepted: bool) -> None:
@@ -482,8 +558,11 @@ async def _classify_and_route(from_number: str, body: str) -> None:
             # time). See its own docstring for why this mirrors Circle's
             # existing GenerateSyntheticMatch behavior rather than being
             # a new idea.
-            candidate = find_social_candidate(category) or await generate_social_candidate(category)
-            await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
+            candidates = find_social_candidates(category) or [await generate_social_candidate(category)]
+            if len(candidates) >= 2:
+                await asyncio.to_thread(_send_social_match_carousel, from_number, candidates, body)
+            else:
+                await asyncio.to_thread(_send_social_match_card, from_number, candidates[0], body)
             return
     except Exception:
         # _answer_and_reply (the Circle path below) already has its own
