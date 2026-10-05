@@ -1,3 +1,5 @@
+import json
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -18,6 +20,8 @@ from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT
 
+logger = logging.getLogger("wi_super_root.expertise")
+
 _ROSTER_SAMPLE_SIZE = 20
 _TARGET_PEOPLE = 4
 
@@ -31,20 +35,50 @@ _PREDICATE_FOR_KIND = {
     "situational": "has_experience",
 }
 
+# Strict JSON-schema response_format (same pattern as step07_write_
+# recommendation.py's _RECOMMENDATION_RESPONSE_FORMAT) - replaces a prior
+# hand-rolled "PERSON_1_MODE: ..." text-line format whose parser
+# (_parse_reply, since removed) failed silently on any format drift: a
+# bare `except Exception: ctx.finalists = []` at the bottom of run() below
+# swallowed every such failure with no log line at all, so a real question
+# that should always produce a synthetic match (this step's whole purpose)
+# could silently produce nothing with zero visibility into why - confirmed
+# live (2026-10-06) on "planning trip to Bali".
+_SYNTHETIC_MATCH_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "synthetic_match",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "topic_label": {"type": "string"},
+                "topic_aliases": {"type": "array", "items": {"type": "string"}},
+                "people": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "mode": {"type": "string", "enum": ["NEW", "EXISTING"]},
+                            "person": {"type": "string"},
+                            "kind": {"type": "string", "enum": ["DURABLE", "SITUATIONAL"]},
+                            "reason": {"type": "string"},
+                        },
+                        "required": ["mode", "person", "kind", "reason"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["topic_label", "topic_aliases", "people"],
+            "additionalProperties": False,
+        },
+    },
+}
+
 
 def _slugify_topic_id(label: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", label.strip().lower()).strip("_")
     return f"topic_{slug}" or f"topic_{uuid.uuid4().hex[:8]}"
-
-
-def _parse_reply(text: str) -> dict:
-    fields = {}
-    for line in text.strip().splitlines():
-        if ":" not in line:
-            continue
-        key, _, value = line.partition(":")
-        fields[key.strip().upper()] = value.strip()
-    return fields
 
 
 class GenerateSyntheticMatch(Step[ExpertiseContext]):
@@ -60,8 +94,9 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
     maintain here.
 
     Only runs when RerankCandidates found zero finalists. On any failure,
-    leaves ctx.finalists empty so step04b_suggest_external_fallback.py
-    still runs as the last-resort path.
+    leaves ctx.finalists empty (logged, not silent - see the three
+    logger.warning/error calls below) so step04b_suggest_external_
+    fallback.py still runs as the last-resort path.
     """
 
     async def run(self, ctx: ExpertiseContext) -> None:
@@ -81,23 +116,24 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT,
                 f"Sample of the network:\n{roster_text}\n\nQuestion: {ctx.question}",
                 900,
+                _SYNTHETIC_MATCH_RESPONSE_FORMAT,
             )
-            fields = _parse_reply(result)
+            data = json.loads(result)
             roster_ids = {pid for pid, _ in roster}
 
             people = []
             seen_names = set()
-            for i in range(1, _TARGET_PEOPLE + 1):
-                mode = fields.get(f"PERSON_{i}_MODE", "").strip().upper()
-                person_field = fields.get(f"PERSON_{i}", "").strip()
-                kind = fields.get(f"PERSON_{i}_KIND", "").strip().lower()
-                reason = fields.get(f"PERSON_{i}_REASON", "").strip()
+            for entry in data.get("people", [])[:_TARGET_PEOPLE]:
+                mode = entry.get("mode", "").strip().upper()
+                person_field = entry.get("person", "").strip()
+                kind = entry.get("kind", "").strip().lower()
+                reason = entry.get("reason", "").strip()
                 if kind not in _PREDICATE_FOR_KIND or not person_field or not reason:
                     continue
                 use_existing = mode == "EXISTING" and person_field in roster_ids
                 if not use_existing and ("|" in person_field or person_field in roster_ids):
                     # A malformed reply can echo back a raw "id | name"
-                    # roster line, or a bare existing id under MODE: NEW -
+                    # roster line, or a bare existing id under mode NEW -
                     # either would create a person literally named that
                     # garbage string. Skip rather than use it as a name.
                     continue
@@ -112,6 +148,10 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                     "reason": reason,
                 })
             if not people:
+                logger.warning(
+                    "generate_synthetic_match produced no usable people",
+                    extra={"user_id": str(ctx.user_id), "question_preview": ctx.question[:80], "raw_people_count": len(data.get("people", []))},
+                )
                 return
 
             now = datetime.now(timezone.utc)
@@ -124,10 +164,14 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 # the same label if this exact gap was already filled before.
                 if ctx.resolved_topics:
                     topic_id = ctx.resolved_topics[0]["topic_id"]
-                    topic_label = fields.get("TOPIC_LABEL", "").strip() or topic_id
+                    topic_label = data.get("topic_label", "").strip() or topic_id
                 else:
-                    topic_label = fields.get("TOPIC_LABEL", "").strip()
+                    topic_label = data.get("topic_label", "").strip()
                     if not topic_label:
+                        logger.warning(
+                            "generate_synthetic_match had no topic_label and no resolved topic",
+                            extra={"user_id": str(ctx.user_id), "question_preview": ctx.question[:80]},
+                        )
                         return
                     existing_topic = (await session.execute(
                         select(ExpertiseTopic).where(
@@ -139,9 +183,7 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                         topic_id = existing_topic.id
                     else:
                         topic_id = _slugify_topic_id(topic_label)
-                        aliases = [
-                            a.strip() for a in fields.get("TOPIC_ALIASES", "").split(",") if a.strip()
-                        ]
+                        aliases = [a.strip() for a in data.get("topic_aliases", []) if a.strip()]
                         session.add(ExpertiseTopic(
                             id=topic_id, user_id=ctx.user_id, label=topic_label, aliases=aliases,
                         ))
@@ -258,4 +300,8 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 for i, f in enumerate(finalists)
             ]
         except Exception:
+            logger.error(
+                "generate_synthetic_match failed", exc_info=True,
+                extra={"user_id": str(ctx.user_id), "question_preview": ctx.question[:80]},
+            )
             ctx.finalists = []
