@@ -152,27 +152,40 @@ class ReplyButton(TypedDict):
     title: str
 
 
-def send_button_message(to_number: str, body_text: str, buttons: List[ReplyButton]) -> None:
+def send_button_message(
+    to_number: str, body_text: str, buttons: List[ReplyButton],
+    header_image_url: str | None = None, footer_text: str | None = None,
+) -> None:
     """Free-form interactive reply-buttons message - same 24h-window rule
     as send_list_message. Max 3 buttons; a tap arrives at the webhook as
     message.interactive.button_reply (distinct from both the template
     "button" type and a list's "list_reply" - see meta_whatsapp_webhook.
-    py's _handle_message).
+    py's _handle_message). header_image_url/footer_text are optional (the
+    plain "Create Group Chat" prompt uses neither) - footer_text is a real
+    WhatsApp field, max 60 characters, not something simulated with body
+    text (see wi_social.py's use: "Your name and number stay private
+    unless you accept." at 54 characters).
     """
+    interactive: dict = {
+        "type": "button",
+        "body": {"text": body_text},
+        "action": {
+            "buttons": [
+                {"type": "reply", "reply": {"id": b["id"], "title": b["title"]}}
+                for b in buttons
+            ],
+        },
+    }
+    if header_image_url:
+        interactive["header"] = {"type": "image", "image": {"link": header_image_url}}
+    if footer_text:
+        interactive["footer"] = {"text": footer_text}
+
     _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "interactive",
-        "interactive": {
-            "type": "button",
-            "body": {"text": body_text},
-            "action": {
-                "buttons": [
-                    {"type": "reply", "reply": {"id": b["id"], "title": b["title"]}}
-                    for b in buttons
-                ],
-            },
-        },
+        "interactive": interactive,
     })
 
 

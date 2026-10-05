@@ -24,10 +24,13 @@ in-memory (not a DB table) is good enough here.
 Entirely separate from the Twilio pipeline in main.py - see config.py's
 MetaWhatsAppConfig docstring.
 """
+import asyncio
 import hashlib
 import hmac
 import logging
 import time
+import uuid
+from types import SimpleNamespace
 from typing import Dict
 from urllib.parse import quote
 
@@ -45,6 +48,7 @@ from .meta_whatsapp_sender import (
     send_list_message,
     send_text_message,
 )
+from .wi_social import SocialProfile, classify_social_query, find_social_candidate
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
@@ -60,6 +64,7 @@ router = APIRouter()
 _LAST_RECOMMENDATION: Dict[str, dict] = {}  # from_number -> {"finalists", "question"}
 _PENDING_GROUPS: Dict[str, dict] = {}  # subject -> {"requester", "finalists", "question"}
 _ACTIVE_GROUPS: Dict[str, dict] = {}  # group_id -> {"welcomed", "finalists", "question"}
+_SOCIAL_MATCHES: Dict[str, dict] = {}  # match_id -> {"requester", "candidate", "question"}
 
 BRIEFS = [
     {
@@ -357,6 +362,93 @@ def _handle_group_event(event: dict) -> None:
         return
 
 
+def _send_social_match_card(from_number: str, candidate: SocialProfile, question: str) -> None:
+    """Wi Social's anonymized intro card - see wi_social.py's module
+    docstring for Circle vs Social. Mirrors the agreed design: photo
+    header, bold name/demographics line, bold "Interested in" + category,
+    bio, plain-text tags (WhatsApp has no real pill/chip UI, confirmed
+    against the reply-buttons message spec - these render as formatted
+    text, not styled components), Yes/No buttons, and a real footer field
+    (not simulated in the body) for the privacy note.
+    """
+    base_url = get_settings().app.public_base_url
+    if not base_url:
+        logger.warning("PUBLIC_BASE_URL not configured - skipping social match card", extra={"from_number": from_number})
+        send_text_message(from_number, "I found someone, but I'm not able to show their card right now - try again shortly.")
+        return
+
+    match_id = uuid.uuid4().hex[:8]
+    _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
+
+    tags_line = ", ".join(candidate["tags"])
+    body_text = (
+        f"*{candidate['name']}*\n"
+        f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
+        f"*Interested in:* {candidate['category'].title()}\n"
+        f"{candidate['bio']}\n\n"
+        f"{tags_line}"
+    )
+
+    send_button_message(
+        to_number=from_number,
+        body_text=body_text,
+        buttons=[
+            {"id": f"social_yes:{match_id}", "title": "Yes"},
+            {"id": f"social_no:{match_id}", "title": "No"},
+        ],
+        header_image_url=f"{base_url}/avatars/{quote(candidate['name'])}",
+        footer_text="Your name and number stay private unless you accept.",
+    )
+    logger.info("social match card sent", extra={"from_number": from_number, "match_id": match_id, "candidate": candidate["name"]})
+
+
+def _handle_social_response(from_number: str, match_id: str, accepted: bool) -> None:
+    match = _SOCIAL_MATCHES.pop(match_id, None)
+    if match is None:
+        logger.warning("social response with no matching pending match", extra={"from_number": from_number, "match_id": match_id})
+        return
+
+    if not accepted:
+        # Mirrors the real "if one says no, the other never finds out"
+        # rule from the plan - there's no second real person here to
+        # protect (the candidate is mock data), but the requester still
+        # gets a clean, non-judgmental close rather than silence.
+        send_text_message(from_number, "No problem - I won't make the introduction.")
+        return
+
+    settings = get_settings().meta_whatsapp
+    if not settings.group_invite_template_name:
+        logger.warning(
+            "META_WHATSAPP_GROUP_INVITE_TEMPLATE_NAME not configured - skipping social group creation",
+            extra={"from_number": from_number},
+        )
+        send_text_message(from_number, "Group chat creation isn't set up yet - check back soon.")
+        return
+
+    candidate = match["candidate"]
+    # A real second match would also need their own Yes before this
+    # fires - the mock candidate has no real phone of their own to ask,
+    # so accepting proceeds straight to the group, standing in for
+    # "the other side already said yes" (see wi_social.py's module
+    # docstring on this scope limitation).
+    subject = f"Wi Social Intro: {candidate['name']}"[:128]
+    description = f"Wi connected you because: {match['question']}"[:2048]
+
+    # A SimpleNamespace with a .name attribute lets this reuse
+    # _handle_group_event's existing group_create handling unchanged
+    # (it reads finalist["person"].name) - same shape Circle's real
+    # ExpertisePerson-backed finalists use, without needing a second,
+    # parallel group-handling code path just for Social.
+    fake_finalist = {"person": SimpleNamespace(name=candidate["name"]), "reason": candidate["bio"]}
+    _PENDING_GROUPS[subject] = {
+        "requester": from_number,
+        "finalists": [fake_finalist],
+        "question": match["question"],
+    }
+    logger.info("creating social group", extra={"from_number": from_number, "subject": subject})
+    create_group(subject, description)
+
+
 def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
     """Routes a question - whether typed free-text or the question behind
     a tapped brief - through the real answer pipeline. Same ack-then-
@@ -370,6 +462,44 @@ def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> 
     background_tasks.add_task(
         _answer_and_reply, from_number, question, send_text_message, _send_recommendation_carousel,
     )
+
+
+async def _classify_and_route(from_number: str, body: str) -> None:
+    """Runs in the background, after the ack has already gone out (see
+    _route_text_message) - decides Wi Social ("introduce me to someone
+    new") vs Wi Circle (the existing answer_pipeline, your own network)
+    for a typed question. A brief's underlying question (see _ask) never
+    goes through this - picking a brief is always Circle, never a Social
+    discovery request.
+    """
+    category = await classify_social_query(body)
+    if category:
+        candidate = find_social_candidate(category)
+        if candidate:
+            await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
+            return
+        # Recognized as a Social-style request, but nothing in the mock
+        # pool matches this category - still Social in intent, so this
+        # should say so rather than silently falling through to Circle
+        # and recommending from the user's own contacts instead, which
+        # would answer a different question than the one actually asked.
+        await asyncio.to_thread(
+            send_text_message, from_number, f"I don't have anyone nearby for \"{category}\" yet - try a different category.",
+        )
+        return
+
+    await _answer_and_reply(from_number, body, send_text_message, _send_recommendation_carousel)
+
+
+def _route_text_message(from_number: str, body: str, background_tasks: BackgroundTasks) -> None:
+    """Entry point for a typed free-text message (not a brief, not a
+    command) - acks immediately (same reasoning as _ask: classification
+    is itself an LLM call, on top of whichever real pipeline follows, so
+    this must not block the webhook response), then classifies Social vs
+    Circle in the background before running either path.
+    """
+    send_text_message(from_number, ACK_MESSAGE)
+    background_tasks.add_task(_classify_and_route, from_number, body)
 
 
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
@@ -401,9 +531,18 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
         # send_button_message) - distinct from both the template "button"
         # type above and a list's "list_reply".
         button_reply = interactive.get("button_reply")
-        if button_reply and button_reply.get("id") == "create_group_chat":
+        button_id = button_reply.get("id", "") if button_reply else ""
+
+        if button_id == "create_group_chat":
             logger.info("create group chat tapped", extra={"from_number": from_number})
             _create_group_for_last_recommendation(from_number)
+            return
+
+        if button_id.startswith("social_yes:") or button_id.startswith("social_no:"):
+            accepted = button_id.startswith("social_yes:")
+            match_id = button_id.split(":", 1)[1]
+            logger.info("social match response", extra={"from_number": from_number, "match_id": match_id, "accepted": accepted})
+            _handle_social_response(from_number, match_id, accepted)
             return
 
     if message_type == "text":
@@ -427,7 +566,7 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
             return
 
         logger.info("free-text query received", extra={"from_number": from_number, "body_preview": body[:80]})
-        _ask(from_number, body, background_tasks)
+        _route_text_message(from_number, body, background_tasks)
         return
 
     logger.info("ignoring unhandled message type", extra={"from_number": from_number, "message_type": message_type})

@@ -1,0 +1,162 @@
+"""Wi Social - the "find me nearby X" pipeline, entirely separate from Wi
+Circle (expertise/, your own ExpertisePerson network). Circle answers "who
+I already know can help with this"; Social answers "introduce me to a real
+Wi user I don't know yet, filtered by category and location."
+
+Mock data only for now, by explicit choice - there's no real cross-user
+category/location data model yet (every registered User would need a
+self-reported or inferred category + location field, neither of which
+exists today). SOCIAL_PROFILES stands in for that future real pool, same
+bootstrapping approach expertise_demo_data/ used before the real
+Circle pipeline existed.
+
+classify_social_query is a narrow LLM call (structured output, fast
+model), never a hardcoded "find me nearby" regex - the whole point is
+catching this intent across however a person actually phrases it
+("know any insurance agents near me?", "looking for a soccer game"),
+not one literal string.
+"""
+import asyncio
+import json
+import logging
+from typing import Optional, TypedDict
+
+from llm_gateway.clients import build_client
+
+from .config import get_settings
+
+logger = logging.getLogger("wi_super_root.wi_social")
+
+
+class SocialProfile(TypedDict):
+    name: str
+    age: int
+    gender: str
+    location_label: str
+    category: str
+    tags: list[str]
+    bio: str
+
+
+SOCIAL_PROFILES: list[SocialProfile] = [
+    {
+        "name": "Ram Patel",
+        "age": 32,
+        "gender": "Man",
+        "location_label": "Mission District, SF",
+        "category": "hiking",
+        "tags": ["Day hikes", "Camping", "Photography"],
+        "bio": "Ram just moved to the area and wants a regular weekend hiking crew. Usually up for 8 to 12 mile trails around Marin and the coast.",
+    },
+    {
+        "name": "Priya Nair",
+        "age": 29,
+        "gender": "Woman",
+        "location_label": "Bernal Heights, SF",
+        "category": "soccer",
+        "tags": ["Pickup games", "5-a-side", "Weekend leagues"],
+        "bio": "Priya plays pickup soccer most Saturday mornings and is looking for more people to fill out the roster.",
+    },
+    {
+        "name": "David Chen",
+        "age": 41,
+        "gender": "Man",
+        "location_label": "Oakland, CA",
+        "category": "insurance agent",
+        "tags": ["Auto", "Home", "Licensed in CA"],
+        "bio": "David's a licensed insurance agent in the East Bay, usually works with home and auto policies for people new to the area.",
+    },
+    {
+        "name": "Maya Rodriguez",
+        "age": 35,
+        "gender": "Woman",
+        "location_label": "Noe Valley, SF",
+        "category": "running",
+        "tags": ["Trail running", "Half marathons", "Early mornings"],
+        "bio": "Maya trains for half marathons and runs the Glen Park trails most mornings before work - always happy for company.",
+    },
+    {
+        "name": "Jordan Lee",
+        "age": 38,
+        "gender": "Man",
+        "location_label": "Berkeley, CA",
+        "category": "insurance agent",
+        "tags": ["Life", "Health", "Licensed in CA"],
+        "bio": "Jordan focuses on life and health insurance, and volunteers a lot of time explaining options to people who've never shopped for it before.",
+    },
+    {
+        "name": "Sofia Alvarez",
+        "age": 27,
+        "gender": "Woman",
+        "location_label": "Mission District, SF",
+        "category": "soccer",
+        "tags": ["5-a-side", "Beginners welcome"],
+        "bio": "Sofia organizes a casual 5-a-side game every other Sunday and is always looking for a couple more players.",
+    },
+]
+
+
+def _fast_client():
+    cfg = get_settings().llm
+    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+
+
+_CLASSIFY_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "social_query_classification",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "is_social_query": {"type": "boolean"},
+                "category": {"type": ["string", "null"]},
+            },
+            "required": ["is_social_query", "category"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+_CLASSIFY_SYSTEM_PROMPT = """Decide whether this message is asking to be introduced to a NEW person the user doesn't already know - someone outside their own contacts, found by category and often location (e.g. "find me nearby soccer players", "know any insurance agents around here?", "looking for a running buddy").
+
+This is different from asking who in the user's OWN network/contacts can help with something ("who do I know that's into insurance?", "who can help me with this contract?") - that is NOT a social-discovery request, answer false for that.
+
+If it IS a social-discovery request, extract the short category being searched for (e.g. "soccer", "insurance agent", "running", "hiking") - a general category, not the literal phrasing. If it is not, category must be null.
+"""
+
+
+async def classify_social_query(question: str) -> Optional[str]:
+    """Returns the extracted category if this reads as a Wi Social
+    ("introduce me to someone new") request, else None - callers treat
+    None as "not a Social query, handle it as Circle/a normal question
+    instead" (see meta_whatsapp_webhook.py's text-message branch).
+    """
+    try:
+        client = _fast_client()
+        result = await asyncio.to_thread(
+            client.complete, _CLASSIFY_SYSTEM_PROMPT, question, 60, _CLASSIFY_RESPONSE_FORMAT, 0.0,
+        )
+        parsed = json.loads(result)
+    except Exception:
+        logger.error("social query classification failed", exc_info=True, extra={"question": question[:80]})
+        return None
+
+    if not parsed.get("is_social_query"):
+        return None
+    return parsed.get("category")
+
+
+def find_social_candidate(category: str) -> Optional[SocialProfile]:
+    """Case-insensitive substring match against the mock pool's own
+    category/tags - not the kind of freeform-text field extraction the
+    "never regex" rule is about (see classify_social_query above, which IS
+    the LLM call that rule requires); this just filters an already-clean,
+    already-short category string against a small fixed mock list.
+    """
+    category_lower = category.lower()
+    for profile in SOCIAL_PROFILES:
+        haystack = profile["category"].lower() + " " + " ".join(t.lower() for t in profile["tags"])
+        if category_lower in haystack or any(word in haystack for word in category_lower.split()):
+            return profile
+    return None
