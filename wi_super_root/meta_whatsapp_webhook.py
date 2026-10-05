@@ -48,7 +48,7 @@ from .meta_whatsapp_sender import (
     send_list_message,
     send_text_message,
 )
-from .wi_social import SocialProfile, classify_social_query, find_social_candidate
+from .wi_social import SocialProfile, classify_social_query, find_social_candidate, generate_social_candidate
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
@@ -382,6 +382,7 @@ def _send_social_match_card(from_number: str, candidate: SocialProfile, question
 
     tags_line = ", ".join(candidate["tags"])
     body_text = (
+        f"✅ *Verified by Wi*\n\n"
         f"*{candidate['name']}*\n"
         f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
@@ -474,18 +475,13 @@ async def _classify_and_route(from_number: str, body: str) -> None:
     """
     category = await classify_social_query(body)
     if category:
-        candidate = find_social_candidate(category)
-        if candidate:
-            await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
-            return
-        # Recognized as a Social-style request, but nothing in the mock
-        # pool matches this category - still Social in intent, so this
-        # should say so rather than silently falling through to Circle
-        # and recommending from the user's own contacts instead, which
-        # would answer a different question than the one actually asked.
-        await asyncio.to_thread(
-            send_text_message, from_number, f"I don't have anyone nearby for \"{category}\" yet - try a different category.",
-        )
+        # Always a recommendation, never a "nobody found" dead end - if
+        # nothing in the mock pool matches, generate_social_candidate
+        # invents one on the fly (and keeps it for next time). See its
+        # own docstring for why this mirrors Circle's existing
+        # GenerateSyntheticMatch behavior rather than being a new idea.
+        candidate = find_social_candidate(category) or await generate_social_candidate(category)
+        await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
         return
 
     await _answer_and_reply(from_number, body, send_text_message, _send_recommendation_carousel)

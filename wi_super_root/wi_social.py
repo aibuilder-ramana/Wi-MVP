@@ -160,3 +160,59 @@ def find_social_candidate(category: str) -> Optional[SocialProfile]:
         if category_lower in haystack or any(word in haystack for word in category_lower.split()):
             return profile
     return None
+
+
+_GENERATE_PROFILE_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "generated_social_profile",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "age": {"type": "integer"},
+                "gender": {"type": "string"},
+                "location_label": {"type": "string"},
+                "bio": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["name", "age", "gender", "location_label", "bio", "tags"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+_GENERATE_PROFILE_SYSTEM_PROMPT = """Invent one plausible, ordinary person who fits the given category - a first+last name, a realistic adult age, a gender, a Bay Area-sounding neighborhood or city as location_label (e.g. "Noe Valley, SF", "Berkeley, CA"), 2-3 short tags related to the category, and one short, natural-sounding bio sentence explaining why they fit it (written the way a real person's bio would read, not a job posting). Keep it grounded and ordinary, never exaggerated, and never a real, identifiable person.
+"""
+
+
+async def generate_social_candidate(category: str) -> SocialProfile:
+    """Called when find_social_candidate comes up empty - there must
+    always be a recommendation, never a "nobody found" dead end (same
+    reasoning Circle's GenerateSyntheticMatch step already applies when
+    the real network has no match - see expertise/steps/
+    step04c_generate_synthetic_match.py). The generated profile is kept
+    in SOCIAL_PROFILES afterward so the same category finds it directly
+    next time instead of generating a different person for an identical
+    ask - mirrors how a synthetic Circle match gets written into the real
+    ExpertisePerson tables so the network "remembers" it.
+    """
+    client = _fast_client()
+    result = await asyncio.to_thread(
+        client.complete, _GENERATE_PROFILE_SYSTEM_PROMPT, f"Category: {category}", 200,
+        _GENERATE_PROFILE_RESPONSE_FORMAT, 0.9,
+    )
+    data = json.loads(result)
+    profile: SocialProfile = {
+        "name": data["name"],
+        "age": data["age"],
+        "gender": data["gender"],
+        "location_label": data["location_label"],
+        "category": category,
+        "tags": data["tags"],
+        "bio": data["bio"],
+    }
+    SOCIAL_PROFILES.append(profile)
+    logger.info("generated social candidate", extra={"category": category, "name": profile["name"]})
+    return profile
