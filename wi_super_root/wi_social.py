@@ -214,5 +214,11 @@ async def generate_social_candidate(category: str) -> SocialProfile:
         "bio": data["bio"],
     }
     SOCIAL_PROFILES.append(profile)
-    logger.info("generated social candidate", extra={"category": category, "name": profile["name"]})
+    # "name" (not "candidate_name") would collide with LogRecord's own
+    # reserved attribute and raise KeyError inside the logging call
+    # itself - observed live: this crashed the entire background task
+    # silently (no error message back to the user, no card, just the
+    # earlier ack and then nothing) since the exception came from
+    # logger.info, after the profile was already generated and appended.
+    logger.info("generated social candidate", extra={"category": category, "candidate_name": profile["name"]})
     return profile

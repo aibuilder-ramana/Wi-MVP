@@ -473,15 +473,28 @@ async def _classify_and_route(from_number: str, body: str) -> None:
     goes through this - picking a brief is always Circle, never a Social
     discovery request.
     """
-    category = await classify_social_query(body)
-    if category:
-        # Always a recommendation, never a "nobody found" dead end - if
-        # nothing in the mock pool matches, generate_social_candidate
-        # invents one on the fly (and keeps it for next time). See its
-        # own docstring for why this mirrors Circle's existing
-        # GenerateSyntheticMatch behavior rather than being a new idea.
-        candidate = find_social_candidate(category) or await generate_social_candidate(category)
-        await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
+    try:
+        category = await classify_social_query(body)
+        if category:
+            # Always a recommendation, never a "nobody found" dead end -
+            # if nothing in the mock pool matches, generate_social_
+            # candidate invents one on the fly (and keeps it for next
+            # time). See its own docstring for why this mirrors Circle's
+            # existing GenerateSyntheticMatch behavior rather than being
+            # a new idea.
+            candidate = find_social_candidate(category) or await generate_social_candidate(category)
+            await asyncio.to_thread(_send_social_match_card, from_number, candidate, body)
+            return
+    except Exception:
+        # _answer_and_reply (the Circle path below) already has its own
+        # internal try/except and always sends something back - this one
+        # covers the Social-only branch above it, which had none (see the
+        # "name" vs "candidate_name" logging bug this masked: an
+        # exception here used to mean total silence, just the earlier ack
+        # and then nothing, since a background task's failure isn't
+        # retried by Meta the way a non-2xx webhook response would be).
+        logger.error("wi social handling failed", exc_info=True, extra={"from_number": from_number, "body_preview": body[:80]})
+        await asyncio.to_thread(send_text_message, from_number, "Sorry, something went wrong on my end. Please try again in a moment.")
         return
 
     await _answer_and_reply(from_number, body, send_text_message, _send_recommendation_carousel)
