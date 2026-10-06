@@ -99,6 +99,23 @@ def send_text_message(to_number: str, body: str) -> None:
     })
 
 
+def mark_read_with_typing_indicator(message_id: str) -> None:
+    """Marks the inbound message read and shows WhatsApp's native
+    "typing..." indicator under Wi's name - dismissed automatically once
+    we send a reply, or after 25 seconds, whichever comes first (Meta's
+    own limit, not configurable). Doesn't replace the existing text ack
+    (ACK_MESSAGE) for genuinely long answers - this is the instant,
+    native-feeling signal for the first few seconds; the text ack still
+    carries the wait past where the indicator times out on its own.
+    """
+    _post({
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": message_id,
+        "typing_indicator": {"type": "text"},
+    })
+
+
 class CarouselCard(TypedDict):
     image_url: str
     body_text: str

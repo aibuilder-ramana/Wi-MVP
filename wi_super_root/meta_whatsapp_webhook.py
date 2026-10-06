@@ -41,6 +41,7 @@ from .answer_pipeline import ACK_MESSAGE, _DEMO_CONTACT_NUMBER, _answer_and_repl
 from .config import get_settings
 from .meta_whatsapp_sender import (
     create_group,
+    mark_read_with_typing_indicator,
     send_button_message,
     send_carousel_message,
     send_group_invite_template,
@@ -590,6 +591,16 @@ def _route_text_message(from_number: str, body: str, background_tasks: Backgroun
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_type = message.get("type")
+
+    # Marks the inbound message read and shows WhatsApp's native
+    # "typing..." under Wi's name immediately - every branch below sends
+    # some kind of reply (list, card, carousel, or text), so this is safe
+    # to fire unconditionally rather than special-casing it per message
+    # type (see mark_read_with_typing_indicator's docstring for why this
+    # doesn't replace the existing text ack for longer answers).
+    message_id = message.get("id", "")
+    if message_id:
+        mark_read_with_typing_indicator(message_id)
 
     if message_type == "button":
         logger.info("view_briefs button tapped", extra={"from_number": from_number})
