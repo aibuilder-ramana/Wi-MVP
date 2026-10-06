@@ -212,14 +212,6 @@ class AppConfig(BaseSettings):
     env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8002, alias="PORT")
-    # This service's own public URL (e.g. the Railway domain), not
-    # wi_web_service's (see web_service_url below) - needed to build a
-    # publicly-fetchable image URL for the avatars.py route, which the
-    # Meta Carousel API's card header requires (see meta_whatsapp_webhook.
-    # py's carousel building). Same "no hardcoded fallback" reasoning as
-    # web_service_url: empty means the carousel feature is skipped rather
-    # than ever construct a URL pointing at the wrong environment.
-    public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
     # Shown to a WhatsApp sender whose number isn't linked to any account
     # yet, so they know where to go register instead of just being told no.
     # No hardcoded fallback on purpose - a literal production domain baked

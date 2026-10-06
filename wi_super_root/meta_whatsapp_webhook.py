@@ -178,6 +178,21 @@ def _send_briefs_list(from_number: str) -> None:
     )
 
 
+def _illustrated_avatar_url(seed: str) -> str:
+    """A DiceBear "notionists" avatar - a cleaner, more human-proportioned,
+    professional-looking illustration than the library's more cartoonish
+    styles (compared live against "adventurer"/"micah" before picking
+    this one). Shared by both Circle (seeded by the person's internal id,
+    e.g. "per_00001" - never their real name, same reasoning as before:
+    a real contact's name shouldn't go to a third party) and Social
+    (seeded by the already-obfuscated display name, never the real one
+    either) - one avatar style across both now, by request, instead of
+    Circle's old self-hosted colored-initial image (avatars.py, since
+    removed - nothing else used that route once this changed).
+    """
+    return f"https://api.dicebear.com/9.x/notionists/png?seed={quote(seed)}&size=512&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
+
+
 def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
     """send_carousel_fn for _answer_and_reply - turns a "people" addendum's
     raw ctx.finalists (see expertise/__init__.py) into one native
@@ -186,14 +201,6 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
     _answer_and_reply, which only takes this path when there are >=2
     finalists - the Carousel API itself requires a minimum of 2 cards).
     """
-    base_url = get_settings().app.public_base_url
-    if not base_url:
-        logger.warning(
-            "PUBLIC_BASE_URL not configured - skipping recommendation carousel",
-            extra={"from_number": from_number},
-        )
-        return
-
     cards = []
     for finalist in finalists[:10]:
         person = finalist["person"]
@@ -202,13 +209,12 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
         # step07_write_recommendation.py) - not re-derived from
         # relationship/location, which would be a weaker, genuinely
         # different "why" than what the LLM actually found in their
-        # evidence. Falls back to a plain relationship/location line only
-        # if a reason genuinely wasn't produced for this person.
+        # evidence. Falls back to a plain relationship line (no
+        # city/address - request was to drop that) only if a reason
+        # genuinely wasn't produced for this person.
         reason = finalist.get("reason", "")
         if not reason:
-            relationship_type = (person.relationship or {}).get("type", "").replace("_", " ")
-            city = (person.location or {}).get("city", "")
-            reason = " · ".join(bit for bit in (relationship_type, city) if bit)
+            reason = (person.relationship or {}).get("type", "").replace("_", " ")
         # 160-char hard API limit on card body text - the prompt already
         # asks for well under this, but a card can't be dropped from the
         # carousel just because one reason ran long, so truncate instead
@@ -219,7 +225,7 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
 
         prefill = f"Hi {person.name}, Wi mentioned you might be able to help with: {question}"
         cards.append({
-            "image_url": f"{base_url}/avatars/{quote(person.name)}",
+            "image_url": _illustrated_avatar_url(person.id),
             "body_text": body_text,
             "button_text": "Message",
             "button_url": f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}",
@@ -377,25 +383,16 @@ def _obfuscated_name(full_name: str) -> str:
     return f"{parts[0]} {parts[-1][0]}."
 
 
-def _social_avatar_url(display_name: str) -> str:
-    """An illustrated DiceBear avatar, not the self-hosted colored-initial
-    one avatars.py renders for Circle's real ExpertisePerson contacts -
-    deliberately different here: Wi Social's candidates are already
-    synthetic/mock (or LLM-generated), so there's no real contact whose
-    name would otherwise need to stay off a third-party service, and the
-    seed passed is the already-obfuscated display name anyway, never the
-    real full name - nothing beyond what's already shown on the card.
-    """
-    return f"https://api.dicebear.com/9.x/adventurer/png?seed={quote(display_name)}&size=512&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
-
-
 def _social_card_text(candidate: SocialProfile, display_name: str, max_length: int) -> str:
+    # No location/address line, by request - age and gender stay (general
+    # demographics, not an identifying address), category/bio/tags carry
+    # the actual "why".
     bio = candidate["bio"]
     tags_line = ", ".join(candidate["tags"])
     body_text = (
         f"✅ *Verified by Wi*\n\n"
         f"*{display_name}*\n"
-        f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
+        f"{candidate['age']}  {candidate['gender']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
         f"{bio}\n\n"
         f"{tags_line}"
@@ -410,7 +407,7 @@ def _social_card_text(candidate: SocialProfile, display_name: str, max_length: i
     return (
         f"✅ *Verified by Wi*\n\n"
         f"*{display_name}*\n"
-        f"{candidate['age']}  {candidate['gender']}  {candidate['location_label']}\n\n"
+        f"{candidate['age']}  {candidate['gender']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
         f"{bio}"
     )
@@ -437,7 +434,7 @@ def _send_social_match_card(from_number: str, candidate: SocialProfile, question
             {"id": f"social_yes:{match_id}", "title": "Yes"},
             {"id": f"social_no:{match_id}", "title": "No"},
         ],
-        header_image_url=_social_avatar_url(display_name),
+        header_image_url=_illustrated_avatar_url(display_name),
         footer_text="Your name and number stay private unless you accept.",
     )
     logger.info("social match card sent", extra={"from_number": from_number, "match_id": match_id, "candidate": candidate["name"]})
@@ -460,7 +457,7 @@ def _send_social_match_carousel(from_number: str, candidates: list, question: st
         _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
         display_name = _obfuscated_name(candidate["name"])
         cards.append({
-            "image_url": _social_avatar_url(display_name),
+            "image_url": _illustrated_avatar_url(display_name),
             "body_text": _social_card_text(candidate, display_name, max_length=160),
             "buttons": [
                 {"id": f"social_yes:{match_id}", "title": "Yes"},
