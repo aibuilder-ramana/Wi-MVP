@@ -414,40 +414,12 @@ def _social_card_text(candidate: SocialProfile, display_name: str, max_length: i
     )
 
 
-def _send_social_match_card(from_number: str, candidate: SocialProfile, question: str) -> None:
-    """Wi Social's anonymized intro card for a single candidate - see
-    wi_social.py's module docstring for Circle vs Social, and
-    _send_social_match_carousel for the 2-5 candidate case. Mirrors the
-    agreed design: photo header, bold name/demographics line, bold
-    "Interested in" + category, bio, plain-text tags (WhatsApp has no real
-    pill/chip UI, confirmed against the reply-buttons message spec - these
-    render as formatted text, not styled components), Yes/No buttons, and
-    a real footer field (not simulated in the body) for the privacy note.
-    """
-    match_id = uuid.uuid4().hex[:8]
-    _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
-    display_name = _obfuscated_name(candidate["name"])
-
-    send_button_message(
-        to_number=from_number,
-        body_text=_social_card_text(candidate, display_name, max_length=1024),
-        buttons=[
-            {"id": f"social_yes:{match_id}", "title": "Yes"},
-            {"id": f"social_no:{match_id}", "title": "No"},
-        ],
-        header_image_url=_illustrated_avatar_url(display_name),
-        footer_text="Your name and number stay private unless you accept.",
-    )
-    logger.info("social match card sent", extra={"from_number": from_number, "match_id": match_id, "candidate": candidate["name"]})
-
-
 def _send_social_match_carousel(from_number: str, candidates: list, question: str) -> None:
     """2-5 candidates as a swipeable carousel, each with its own Yes/No
-    (see meta_whatsapp_sender.send_reply_carousel_message) - only taken
-    when find_social_candidates found more than one match (see
-    _classify_and_route); a single match still uses the plain card above,
-    since the Carousel API itself requires a minimum of 2 cards, same
-    constraint Circle's recommendation carousel already works around.
+    (see meta_whatsapp_sender.send_reply_carousel_message) - always the
+    path taken for a Social match (see _classify_and_route, which pads
+    the candidate list to at least 2 before calling this), since the
+    agreed design always shows multiple people, never a single card.
     Carousel cards have no footer field (unlike a single reply-buttons
     message) - the privacy note goes in the carousel's own intro body
     text instead, once for the whole set rather than once per card.
@@ -524,18 +496,43 @@ def _handle_social_response(from_number: str, match_id: str, accepted: bool) -> 
     create_group(subject, description)
 
 
+_ACK_FALLBACK_DELAY_SECONDS = 8
+
+
+async def _run_with_ack_fallback(from_number: str, coro) -> None:
+    """Lets the native typing indicator (fired unconditionally in
+    _handle_message, before any of this runs) cover the first stretch of
+    processing on its own, instead of immediately following it with
+    ACK_MESSAGE - which, per Meta's own docs, dismisses the indicator the
+    instant it's sent. Sending both back-to-back was killing the
+    indicator on literally every message, not just some; what looked like
+    "only the first message shows it" was just timing variance.
+
+    Only falls back to the text ack if the real work is still running
+    after _ACK_FALLBACK_DELAY_SECONDS, so a fast Social/brief reply relies
+    on the indicator alone, and only a genuinely slow Circle answer still
+    gets the explicit "still working on it" message.
+    """
+    task = asyncio.ensure_future(coro)
+    done, _pending = await asyncio.wait({task}, timeout=_ACK_FALLBACK_DELAY_SECONDS)
+    if task not in done:
+        await asyncio.to_thread(send_text_message, from_number, ACK_MESSAGE)
+    await task
+
+
 def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
     """Routes a question - whether typed free-text or the question behind
-    a tapped brief - through the real answer pipeline. Same ack-then-
-    reply-async pattern as the Twilio webhook (see
-    answer_pipeline._answer_and_reply's docstring): a real graph+LLM
-    answer routinely takes well past what Meta will wait for a webhook
-    response, so this sends a quick ack now and the real answer as its
-    own outbound message once it's ready.
+    a tapped brief - through the real answer pipeline. Runs entirely in
+    the background behind the typing indicator (see
+    _run_with_ack_fallback): a real graph+LLM answer routinely takes well
+    past what Meta will wait for a webhook response, so this only falls
+    back to an explicit text ack if it's still running past the
+    indicator's useful window.
     """
-    send_text_message(from_number, ACK_MESSAGE)
     background_tasks.add_task(
-        _answer_and_reply, from_number, question, send_text_message, _send_recommendation_carousel,
+        _run_with_ack_fallback,
+        from_number,
+        _answer_and_reply(from_number, question, send_text_message, _send_recommendation_carousel),
     )
 
 
@@ -556,11 +553,16 @@ async def _classify_and_route(from_number: str, body: str) -> None:
             # time). See its own docstring for why this mirrors Circle's
             # existing GenerateSyntheticMatch behavior rather than being
             # a new idea.
-            candidates = find_social_candidates(category) or [await generate_social_candidate(category)]
-            if len(candidates) >= 2:
-                await asyncio.to_thread(_send_social_match_carousel, from_number, candidates, body)
-            else:
-                await asyncio.to_thread(_send_social_match_card, from_number, candidates[0], body)
+            #
+            # Always at least 2, so this always lands on the carousel -
+            # a single result used to fall back to _send_social_match_card,
+            # but the agreed design is multiple candidates every time (see
+            # the "more than 1 people" requirement), so keep generating
+            # until there's enough for one, rather than branching on count.
+            candidates = find_social_candidates(category)
+            while len(candidates) < 2:
+                candidates.append(await generate_social_candidate(category))
+            await asyncio.to_thread(_send_social_match_carousel, from_number, candidates, body)
             return
     except Exception:
         # _answer_and_reply (the Circle path below) already has its own
@@ -579,13 +581,13 @@ async def _classify_and_route(from_number: str, body: str) -> None:
 
 def _route_text_message(from_number: str, body: str, background_tasks: BackgroundTasks) -> None:
     """Entry point for a typed free-text message (not a brief, not a
-    command) - acks immediately (same reasoning as _ask: classification
-    is itself an LLM call, on top of whichever real pipeline follows, so
-    this must not block the webhook response), then classifies Social vs
-    Circle in the background before running either path.
+    command) - runs entirely in the background behind the typing
+    indicator (see _run_with_ack_fallback), classifying Social vs Circle
+    before running either path. Classification is itself an LLM call, on
+    top of whichever real pipeline follows, so none of this can block the
+    webhook response.
     """
-    send_text_message(from_number, ACK_MESSAGE)
-    background_tasks.add_task(_classify_and_route, from_number, body)
+    background_tasks.add_task(_run_with_ack_fallback, from_number, _classify_and_route(from_number, body))
 
 
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
