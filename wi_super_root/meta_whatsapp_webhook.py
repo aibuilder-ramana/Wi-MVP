@@ -183,15 +183,28 @@ def _illustrated_avatar_url(seed: str) -> str:
     """A DiceBear "notionists" avatar - a cleaner, more human-proportioned,
     professional-looking illustration than the library's more cartoonish
     styles (compared live against "adventurer"/"micah" before picking
-    this one). Shared by both Circle (seeded by the person's internal id,
-    e.g. "per_00001" - never their real name, same reasoning as before:
-    a real contact's name shouldn't go to a third party) and Social
-    (seeded by the already-obfuscated display name, never the real one
-    either) - one avatar style across both now, by request, instead of
-    Circle's old self-hosted colored-initial image (avatars.py, since
-    removed - nothing else used that route once this changed).
+    this one). Wi Social only (see _realistic_avatar_url for Circle) -
+    candidates here are mock/LLM-generated, not real people, so an
+    illustration never risks looking like a claimed real photo. Seeded by
+    an opaque match_id, never anything derived from the candidate's name.
     """
     return f"https://api.dicebear.com/9.x/notionists/png?seed={quote(seed)}&size=512&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
+
+
+def _realistic_avatar_url(seed: str) -> str:
+    """A real photographic human face (Pravatar's curated stock photo
+    set) for Wi Circle's carousel - these are real contacts, shown next
+    to their real name, so a cartoon/illustrated avatar reads as a toy
+    rather than a person. This is NOT that contact's actual photo (no API
+    gives Wi access to a real WhatsApp user's profile picture) - it's a
+    stand-in real-looking face, same honest limitation as Social's
+    illustrated avatars not being the real candidate either, just a more
+    photorealistic style since Circle's people are real and named.
+    Seeded by the person's internal id (e.g. "per_00001"), never their
+    name, so the same contact always gets the same face without their
+    real name ever leaving the system.
+    """
+    return f"https://i.pravatar.cc/512?u={quote(seed)}"
 
 
 def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
@@ -226,7 +239,7 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
 
         prefill = f"Hi {person.name}, Wi mentioned you might be able to help with: {question}"
         cards.append({
-            "image_url": _illustrated_avatar_url(person.id),
+            "image_url": _realistic_avatar_url(person.id),
             "body_text": body_text,
             "button_text": "Message",
             "button_url": f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}",
@@ -370,29 +383,17 @@ def _handle_group_event(event: dict) -> None:
         return
 
 
-def _obfuscated_name(full_name: str) -> str:
-    """First name + last initial, e.g. "Ram Patel" -> "Ram P." - the real
-    full name is still what gets used internally (_SOCIAL_MATCHES, the
-    eventual group subject/welcome message once consent is given), this
-    is only what the requester sees on the card before they've accepted
-    anyone. Falls back to the name as-is for a single-word name (nothing
-    left to obfuscate).
-    """
-    parts = full_name.strip().split()
-    if len(parts) < 2:
-        return full_name
-    return f"{parts[0]} {parts[-1][0]}."
-
-
-def _social_card_text(candidate: SocialProfile, display_name: str, max_length: int) -> str:
-    # No location/address line, by request - age and gender stay (general
-    # demographics, not an identifying address), category/bio/tags carry
-    # the actual "why".
+def _social_card_text(candidate: SocialProfile, max_length: int) -> str:
+    # No name, no location/address line, by request - the requester sees
+    # only demographics (age/gender) and the actual "why" (category/bio/
+    # tags) before anyone has accepted. The real name is still what's
+    # used internally (_SOCIAL_MATCHES, the eventual group subject/
+    # welcome message once consent is given) - it just never reaches
+    # this card.
     bio = candidate["bio"]
     tags_line = ", ".join(candidate["tags"])
     body_text = (
         f"✅ *Verified by Wi*\n\n"
-        f"*{display_name}*\n"
         f"{candidate['age']}  {candidate['gender']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
         f"{bio}\n\n"
@@ -407,7 +408,6 @@ def _social_card_text(candidate: SocialProfile, display_name: str, max_length: i
     bio = bio[: max(0, len(bio) - overflow)].rstrip() + "..."
     return (
         f"✅ *Verified by Wi*\n\n"
-        f"*{display_name}*\n"
         f"{candidate['age']}  {candidate['gender']}\n\n"
         f"*Interested in:* {candidate['category'].title()}\n"
         f"{bio}"
@@ -428,10 +428,9 @@ def _send_social_match_carousel(from_number: str, candidates: list, question: st
     for candidate in candidates[:5]:
         match_id = uuid.uuid4().hex[:8]
         _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
-        display_name = _obfuscated_name(candidate["name"])
         cards.append({
-            "image_url": _illustrated_avatar_url(display_name),
-            "body_text": _social_card_text(candidate, display_name, max_length=160),
+            "image_url": _illustrated_avatar_url(match_id),
+            "body_text": _social_card_text(candidate, max_length=160),
             "buttons": [
                 {"id": f"social_yes:{match_id}", "title": "Yes"},
                 {"id": f"social_no:{match_id}", "title": "No"},

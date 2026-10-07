@@ -46,7 +46,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Mission District, SF",
         "category": "hiking",
         "tags": ["Day hikes", "Camping", "Photography"],
-        "bio": "Ram just moved to the area and wants a regular weekend hiking crew. Usually up for 8 to 12 mile trails around Marin and the coast.",
+        "bio": "Just moved to the area and wants a regular weekend hiking crew. Usually up for 8 to 12 mile trails around Marin and the coast.",
     },
     {
         "name": "Priya Nair",
@@ -55,7 +55,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Bernal Heights, SF",
         "category": "soccer",
         "tags": ["Pickup games", "5-a-side", "Weekend leagues"],
-        "bio": "Priya plays pickup soccer most Saturday mornings and is looking for more people to fill out the roster.",
+        "bio": "Plays pickup soccer most Saturday mornings and is looking for more people to fill out the roster.",
     },
     {
         "name": "David Chen",
@@ -64,7 +64,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Oakland, CA",
         "category": "insurance agent",
         "tags": ["Auto", "Home", "Licensed in CA"],
-        "bio": "David's a licensed insurance agent in the East Bay, usually works with home and auto policies for people new to the area.",
+        "bio": "A licensed insurance agent in the East Bay, usually works with home and auto policies for people new to the area.",
     },
     {
         "name": "Maya Rodriguez",
@@ -73,7 +73,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Noe Valley, SF",
         "category": "running",
         "tags": ["Trail running", "Half marathons", "Early mornings"],
-        "bio": "Maya trains for half marathons and runs the Glen Park trails most mornings before work - always happy for company.",
+        "bio": "Trains for half marathons and runs the Glen Park trails most mornings before work - always happy for company.",
     },
     {
         "name": "Jordan Lee",
@@ -82,7 +82,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Berkeley, CA",
         "category": "insurance agent",
         "tags": ["Life", "Health", "Licensed in CA"],
-        "bio": "Jordan focuses on life and health insurance, and volunteers a lot of time explaining options to people who've never shopped for it before.",
+        "bio": "Focuses on life and health insurance, and volunteers a lot of time explaining options to people who've never shopped for it before.",
     },
     {
         "name": "Sofia Alvarez",
@@ -91,7 +91,7 @@ SOCIAL_PROFILES: list[SocialProfile] = [
         "location_label": "Mission District, SF",
         "category": "soccer",
         "tags": ["5-a-side", "Beginners welcome"],
-        "bio": "Sofia organizes a casual 5-a-side game every other Sunday and is always looking for a couple more players.",
+        "bio": "Organizes a casual 5-a-side game every other Sunday and is always looking for a couple more players.",
     },
 ]
 
@@ -192,6 +192,8 @@ _GENERATE_PROFILE_RESPONSE_FORMAT = {
 }
 
 _GENERATE_PROFILE_SYSTEM_PROMPT = """Invent one plausible, ordinary person who fits the given category - a first+last name, a realistic adult age, a gender, a Bay Area-sounding neighborhood or city as location_label (e.g. "Noe Valley, SF", "Berkeley, CA"), 2-3 short tags related to the category, and one short, natural-sounding bio sentence explaining why they fit it (written the way a real person's bio would read, not a job posting). Keep it grounded and ordinary, never exaggerated, and never a real, identifiable person.
+
+The bio is shown to someone who hasn't been told this person's name yet (name stays hidden until they mutually accept an introduction) - write it entirely in third person without ever using the name, e.g. "Plays pickup soccer most Saturday mornings..." not "Priya plays pickup soccer...". Still return the name in its own field.
 """
 
 
