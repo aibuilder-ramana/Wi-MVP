@@ -279,6 +279,14 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
 
     _LAST_RECOMMENDATION[from_number] = {"finalists": finalists, "question": question}
 
+    # Explicit guard, not just relying on this function only ever being
+    # called when answer_pipeline.py's own >=2 gate already passed - the
+    # prompt must never go out on its own, only ever right after a real
+    # multi-person carousel, so this stays true even if a future caller
+    # of this function doesn't re-check that itself.
+    if len(cards) < 2:
+        return
+
     # Sending the carousel first in code doesn't mean it arrives first on
     # the phone: Meta's servers have to fetch every card's avatar image
     # (observed live - four separate /avatars/... requests land on this
