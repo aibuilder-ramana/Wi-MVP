@@ -193,24 +193,37 @@ _GENERATE_PROFILE_RESPONSE_FORMAT = {
 
 _GENERATE_PROFILE_SYSTEM_PROMPT = """Invent one plausible, ordinary person who fits the given category - a first+last name, a realistic adult age, a gender, a Bay Area-sounding neighborhood or city as location_label (e.g. "Noe Valley, SF", "Berkeley, CA"), 2-3 short tags related to the category, and one short, natural-sounding bio sentence explaining why they fit it (written the way a real person's bio would read, not a job posting). Keep it grounded and ordinary, never exaggerated, and never a real, identifiable person.
 
+If the input includes a "Gender:" line, the invented person must have exactly that gender (and a name that matches it) - this is the caller keeping the overall candidate list mixed, not a stylistic suggestion.
+
 The bio is shown to someone who hasn't been told this person's name yet (name stays hidden until they mutually accept an introduction) - write it entirely in third person without ever using the name, e.g. "Plays pickup soccer most Saturday mornings..." not "Priya plays pickup soccer...". Still return the name in its own field.
 """
 
 
-async def generate_social_candidate(category: str) -> SocialProfile:
-    """Called when find_social_candidates comes up empty - there must
-    always be a recommendation, never a "nobody found" dead end (same
-    reasoning Circle's GenerateSyntheticMatch step already applies when
-    the real network has no match - see expertise/steps/
-    step04c_generate_synthetic_match.py). The generated profile is kept
-    in SOCIAL_PROFILES afterward so the same category finds it directly
-    next time instead of generating a different person for an identical
-    ask - mirrors how a synthetic Circle match gets written into the real
-    ExpertisePerson tables so the network "remembers" it.
+async def generate_social_candidate(category: str, gender: Optional[str] = None) -> SocialProfile:
+    """Called whenever find_social_candidates doesn't fill the full
+    candidate list on its own - there must always be a recommendation,
+    never a "nobody found" dead end (same reasoning Circle's
+    GenerateSyntheticMatch step already applies when the real network has
+    no match - see expertise/steps/step04c_generate_synthetic_match.py).
+    The generated profile is kept in SOCIAL_PROFILES afterward so the
+    same category finds it directly next time instead of generating a
+    different person for an identical ask - mirrors how a synthetic
+    Circle match gets written into the real ExpertisePerson tables so the
+    network "remembers" it.
+
+    gender is an optional steer (e.g. "Man"/"Woman"), used by
+    _classify_and_route to keep the final candidate list mixed rather
+    than skewing all one way - the 6-profile mock pool itself is small
+    enough that a category's real matches are often all one gender (e.g.
+    both "insurance agent" profiles are men), so without this the padding
+    generation would just as easily reinforce that skew as correct it.
     """
     client = _fast_client()
+    user_prompt = f"Category: {category}"
+    if gender:
+        user_prompt += f"\nGender: {gender}"
     result = await asyncio.to_thread(
-        client.complete, _GENERATE_PROFILE_SYSTEM_PROMPT, f"Category: {category}", 200,
+        client.complete, _GENERATE_PROFILE_SYSTEM_PROMPT, user_prompt, 200,
         _GENERATE_PROFILE_RESPONSE_FORMAT, 0.9,
     )
     data = json.loads(result)

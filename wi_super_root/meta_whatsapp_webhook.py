@@ -561,6 +561,12 @@ def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> 
     )
 
 
+# Matches Circle's own upper bound (step04_rerank_candidates.py's
+# _FINALIST_COUNT) and the Carousel API's realistic card count - a full
+# set every time, not just "enough to clear the >=2 minimum".
+_TARGET_SOCIAL_CANDIDATES = 5
+
+
 async def _classify_and_route(from_number: str, body: str) -> None:
     """Runs in the background, after the ack has already gone out (see
     _route_text_message) - decides Wi Social ("introduce me to someone
@@ -579,14 +585,27 @@ async def _classify_and_route(from_number: str, body: str) -> None:
             # existing GenerateSyntheticMatch behavior rather than being
             # a new idea.
             #
-            # Always at least 2, so this always lands on the carousel -
-            # a single result used to fall back to _send_social_match_card,
-            # but the agreed design is multiple candidates every time (see
-            # the "more than 1 people" requirement), so keep generating
-            # until there's enough for one, rather than branching on count.
+            # Always _TARGET_SOCIAL_CANDIDATES (5), so this always lands
+            # on the carousel with a full set - a single result used to
+            # fall back to _send_social_match_card, but the agreed design
+            # is several candidates every time (see the "more than 1
+            # people" requirement), so keep generating past whatever the
+            # mock pool found until there's a full set, rather than
+            # branching on count.
+            #
+            # Each padding candidate targets whichever gender is
+            # currently behind in the running list (see
+            # generate_social_candidate's gender param) - the mock pool
+            # is small enough that a category's real matches are often
+            # all one gender (e.g. both "insurance agent" profiles are
+            # men), so padding without this would just as easily
+            # reinforce that skew as fix it, leaving a "5 men" carousel.
             candidates = find_social_candidates(category)
-            while len(candidates) < 2:
-                candidates.append(await generate_social_candidate(category))
+            while len(candidates) < _TARGET_SOCIAL_CANDIDATES:
+                men = sum(1 for c in candidates if c["gender"].strip().lower() == "man")
+                women = len(candidates) - men
+                next_gender = "Man" if men <= women else "Woman"
+                candidates.append(await generate_social_candidate(category, gender=next_gender))
             await asyncio.to_thread(_send_social_match_carousel, from_number, candidates, body)
             return
     except Exception:
