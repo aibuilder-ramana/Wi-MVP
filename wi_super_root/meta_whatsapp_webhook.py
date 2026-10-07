@@ -179,7 +179,7 @@ def _send_briefs_list(from_number: str) -> None:
     )
 
 
-def _illustrated_avatar_url(seed: str) -> str:
+def _illustrated_avatar_url(seed: str, gender: str = "") -> str:
     """A DiceBear "notionists" avatar - a cleaner, more human-proportioned,
     professional-looking illustration than the library's more cartoonish
     styles (compared live against "adventurer"/"micah" before picking
@@ -187,8 +187,20 @@ def _illustrated_avatar_url(seed: str) -> str:
     candidates here are mock/LLM-generated, not real people, so an
     illustration never risks looking like a claimed real photo. Seeded by
     an opaque match_id, never anything derived from the candidate's name.
+
+    beardProbability is the only gendered knob this style's schema
+    exposes (confirmed against its own schema.json - no direct
+    male/female option exists) - forced to 100 for "Man" and 0 otherwise,
+    so the art stops being randomly mismatched against the card's own
+    stated gender line (observed live: a "Man" profile could get a
+    clearly feminine-presenting illustration purely from an unrelated
+    opaque seed, since match_id carries no gender signal on its own).
     """
-    return f"https://api.dicebear.com/9.x/notionists/png?seed={quote(seed)}&size=512&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
+    beard_probability = 100 if gender.strip().lower() == "man" else 0
+    return (
+        f"https://api.dicebear.com/9.x/notionists/png?seed={quote(seed)}&size=512"
+        f"&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf&beardProbability={beard_probability}"
+    )
 
 
 def _realistic_avatar_url(seed: str) -> str:
@@ -214,9 +226,13 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
     text block Twilio/SMS still get (see answer_pipeline.py's
     _answer_and_reply, which only takes this path when there are >=2
     finalists - the Carousel API itself requires a minimum of 2 cards).
+    Capped at 2-5 people: the lower bound is that same >=2 gate, the
+    upper bound mirrors step04_rerank_candidates.py's _FINALIST_COUNT (5)
+    - sliced again here too, so this stays correct even if a caller ever
+    passes a longer list from somewhere else.
     """
     cards = []
-    for finalist in finalists[:10]:
+    for finalist in finalists[:5]:
         person = finalist["person"]
         # The same grounded, evidence-based reason ctx.addendum's text is
         # built from (see expertise/__init__.py's docstring and
@@ -429,7 +445,7 @@ def _send_social_match_carousel(from_number: str, candidates: list, question: st
         match_id = uuid.uuid4().hex[:8]
         _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
         cards.append({
-            "image_url": _illustrated_avatar_url(match_id),
+            "image_url": _illustrated_avatar_url(match_id, candidate["gender"]),
             "body_text": _social_card_text(candidate, max_length=160),
             "buttons": [
                 {"id": f"social_yes:{match_id}", "title": "Yes"},

@@ -20,7 +20,12 @@ _W_SOURCE_DIVERSITY = 0.05
 _MULTI_TOPIC_BONUS = 0.05
 _MULTI_TOPIC_BONUS_CAP = 0.15
 
-_FINALIST_COUNT = 8
+# The WhatsApp carousel caps display at 5 people (Carousel API max is 10,
+# but 5 keeps a recommendation skimmable) - capping here too instead of
+# just truncating at display time, since this count also drives how many
+# people get the expensive per-person evidence fetch (step05) and LLM
+# reasoning (step07) downstream, not just how many cards get shown.
+_FINALIST_COUNT = 5
 
 
 class RerankCandidates(Step[ExpertiseContext]):
