@@ -1,11 +1,23 @@
 """Configuration for the storage backends wi-data-access owns: Postgres, Neo4j, S3, encryption."""
 from functools import lru_cache
+from pathlib import Path
+
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Each nested *Config class below is its own independent BaseSettings, so
+# Settings' own env_file=".env" (below) never applies to them - pydantic-
+# settings does not propagate a parent's env_file to nested BaseSettings
+# fields. Every one of them needs env_file set directly, and as an
+# ABSOLUTE path (not ".env") so it resolves the same regardless of the
+# process's cwd - found 2026-09 after scripts run from outside the repo
+# root silently fell back to stale hardcoded defaults (an old local-only
+# Neo4j instance) instead of the real .env values, with no error.
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
 
 class DatabaseConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="DATABASE_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="DATABASE_", env_file=_ENV_FILE, extra="ignore")
 
     url: str = Field(default="postgresql+asyncpg://wi_user:wi_password@localhost:5432/wi")
     url_sync: str = Field(default="postgresql+psycopg2://wi_user:wi_password@localhost:5432/wi")
@@ -17,7 +29,7 @@ class DatabaseConfig(BaseSettings):
 
 
 class Neo4jConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="NEO4J_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="NEO4J_", env_file=_ENV_FILE, extra="ignore")
 
     uri: str = Field(default="bolt://localhost:7687")
     user: str = Field(default="neo4j")
@@ -28,7 +40,7 @@ class Neo4jConfig(BaseSettings):
 
 
 class S3Config(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="S3_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="S3_", env_file=_ENV_FILE, extra="ignore")
 
     endpoint_url: str = Field(default="http://localhost:9000")
     access_key: str = Field(default="minioadmin")
@@ -38,7 +50,7 @@ class S3Config(BaseSettings):
 
 
 class EncryptionConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
     key: str = Field(default="your-32-byte-encryption-key-here")
     algorithm: str = Field(default="Fernet")
@@ -52,7 +64,7 @@ class EncryptionConfig(BaseSettings):
 
 
 class GoogleConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="GOOGLE_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="GOOGLE_", env_file=_ENV_FILE, extra="ignore")
 
     client_id: str = Field(default="")
     client_secret: str = Field(default="")
@@ -65,7 +77,7 @@ class GraphitiConfig(BaseSettings):
     Neo4jConfig above.
     """
 
-    model_config = SettingsConfigDict(env_prefix="GRAPHITI_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="GRAPHITI_", env_file=_ENV_FILE, extra="ignore")
 
     # Cap on episodes matched by search_by_keyword's name/content substring
     # search - guards against a keyword broad enough to match a large
@@ -155,7 +167,7 @@ class LLMConfig(BaseSettings):
     ever needs to be copied into a second variable.
     """
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
 
     provider: str = Field(default="offline", alias="LLM_PROVIDER")
     model: str = Field(default="", alias="LLM_MODEL")
@@ -191,14 +203,14 @@ class IngestionConfig(BaseSettings):
     reads this, it only ever receives the resulting absolute dates.
     """
 
-    model_config = SettingsConfigDict(env_prefix="INGESTION_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="INGESTION_", env_file=_ENV_FILE, extra="ignore")
 
     pipeline_url: str = Field(default="http://localhost:8004")
     default_full_sync_days: int = Field(default=30, ge=1)
 
 
 class AppConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
@@ -207,7 +219,7 @@ class AppConfig(BaseSettings):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

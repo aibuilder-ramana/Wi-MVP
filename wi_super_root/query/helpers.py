@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
@@ -20,8 +21,10 @@ from ..prompts import (
     EXTRACT_TOPIC_SYSTEM_PROMPT,
     GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
     NOT_FOUND_SENTINEL,
+    build_extract_comparison_periods_prompt,
     build_extract_date_range_prompt,
     build_extract_entity_types_prompt,
+    build_resolve_keyword_to_category_prompt,
     build_synthesize_prompt,
     build_synthesize_structured_prompt,
 )
@@ -94,13 +97,50 @@ _SENTENCE_STARTER_WORDS = {
     "will", "would", "shall", "should", "may", "might", "must",
     "have", "has", "had", "my", "the", "a", "an", "any", "some", "i",
 }
+# A calendar word (a day/month name, or "today"/"tomorrow"/"yesterday") is
+# real vocabulary, never a useful search keyword on its own - and for a
+# date-range question specifically, using one as a keyword actively breaks
+# retrieval: confirmed live (real-data test, 2026-09), "How much did I spend
+# between July 1 and August 3?" extracted "July"/"August" as keywords, but
+# source transaction emails write dates abbreviated ("12 Jul, 2026"),  so
+# the literal-substring keyword search matched nothing - with the date range
+# itself already handled correctly and separately by extract_date_range's
+# own since/until filter, silently falling through to the much weaker
+# ranked-search fallback lost 2 of 3 real transactions in that exact query.
+_DATE_WORDS = {
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "january", "february", "march", "april", "june", "july", "august",
+    "september", "october", "november", "december",
+    "today", "tomorrow", "yesterday",
+}
 
 
 def _capitalized_candidates(question: str) -> List[str]:
-    return [
-        word for word in _CAPITALIZED_WORD_RE.findall(question)
-        if word[0].isupper() and word.lower() not in _SENTENCE_STARTER_WORDS
-    ]
+    # A lone capitalized word that only opens the question, with no adjacent
+    # capitalized word next to it, is exempt - same false-positive shape
+    # already fixed in _find_ungrounded_names (see that function's
+    # docstring): confirmed live, "Compare who emailed about Estate Planning
+    # versus..." extracted "Compare" itself as a keyword, since it isn't in
+    # _SENTENCE_STARTER_WORDS (that list covers question words and auxiliary
+    # verbs, not imperatives), polluting retrieval with every unrelated
+    # episode that happens to contain the ordinary word "compare". A real
+    # multi-word entity name at the question's start ("Estate Planning
+    # emails?") is unaffected - the adjacency check keeps both words.
+    words = _CAPITALIZED_WORD_RE.findall(question)
+    candidates = []
+    for i, word in enumerate(words):
+        if not (
+            word[0].isupper()
+            and word.lower() not in _SENTENCE_STARTER_WORDS
+            and word.lower() not in _DATE_WORDS
+        ):
+            continue
+        is_question_start = i == 0
+        next_is_capitalized = i + 1 < len(words) and words[i + 1][0].isupper()
+        if is_question_start and not next_is_capitalized:
+            continue
+        candidates.append(word)
+    return candidates
 
 
 async def extract_topic_keywords(question: str) -> List[str]:
@@ -129,6 +169,146 @@ async def extract_topic_keywords(question: str) -> List[str]:
     return keywords
 
 
+async def _classify_structured_intent_once(
+    prompt: str, question: str, max_tokens: int, temperature: float,
+) -> Optional[dict]:
+    """One sample of the classification call - the unreliable unit that
+    classify_structured_intent's self-consistency wrapper below calls
+    several times and merges, instead of trusting a single sample.
+    """
+    try:
+        client = _fast_client()
+        result = await asyncio.to_thread(
+            client.complete, prompt, question, max_tokens, {"type": "json_object"}, temperature,
+        )
+        data = json.loads(result.strip())
+        if not isinstance(data, dict) or not data.get("domain"):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+async def _resolve_keyword_to_category(
+    keyword: str, categories: dict, query_settings,
+) -> Optional[str]:
+    """Does this one unresolved topic_keyword actually mean one of the
+    real, known categories, just worded differently than any example it
+    was shown ("tech stuff" -> technology)? See
+    build_resolve_keyword_to_category_prompt's docstring for why this is
+    its own call, and classify_structured_intent for where it's used.
+
+    Samples resolve_keyword_category_samples times and promotes on ANY
+    sample resolving to a real category (union-style, same reasoning as
+    _merge_structured_intent_samples: an omission - this call saying null
+    when it should have named a category - is the likely failure mode,
+    not a false category appearing from nowhere, so a single hit should
+    win over several misses).
+    """
+    prompt = build_resolve_keyword_to_category_prompt(categories)
+    category_by_lower = {c.lower(): c for c in categories}
+
+    async def _once() -> Optional[str]:
+        try:
+            client = _fast_client()
+            result = await asyncio.to_thread(
+                client.complete, prompt, keyword,
+                query_settings.resolve_keyword_category_max_tokens,
+                {"type": "json_object"}, query_settings.llm_temperature,
+            )
+            data = json.loads(result.strip())
+            category = data.get("category") if isinstance(data, dict) else None
+            return category_by_lower.get((category or "").lower())
+        except Exception:
+            return None
+
+    samples = await asyncio.gather(*[
+        _once() for _ in range(query_settings.resolve_keyword_category_samples)
+    ])
+    return next((s for s in samples if s), None)
+
+
+# Fields whose value is "any of these named things" (a list, or a bare
+# string meaning a list of one) - an omitted entry here is the specific
+# failure this session confirmed live (2026-09): "who emailed about both
+# finance and travel" sometimes came back category=["finance","travel"],
+# sometimes just category="finance", silently dropping the second one,
+# on the IDENTICAL question against IDENTICAL data. Merged by union
+# (below), not majority vote, since an omission on one sample rarely
+# repeats on every sample, but a real hit on even one sample is real.
+_LIST_MERGE_FIELDS = {"category", "topic_keywords", "banks", "exclude_category", "exclude_topic_keywords"}
+
+# Of the list-merge fields, only "category"/"exclude_category" are
+# schema-allowed to collapse to a bare string when there's just one value
+# ("category": "<name>" or ["<name>", "<name>"] or null) - "topic_keywords"
+# and "banks" are ALWAYS a list, even with one item ("topic_keywords":
+# ["..."] or []). Collapsing those to a bare string too (found 2026-09)
+# fed a string where every downstream caller expects a list straight into
+# RunStructuredQuery - harmless where it happened to get ignored, a
+# silent wrong answer wherever it didn't.
+_BARE_STRING_ALLOWED_FIELDS = {"category", "exclude_category"}
+
+
+def _merge_structured_intent_samples(samples: List[dict]) -> dict:
+    """Combines N independently-sampled classifications of the SAME
+    question into one, rather than trusting whichever single sample
+    happened to come back. Why this is needed at all: an LLM call is a
+    probability sampler, not a deterministic lookup, even at
+    temperature 0 - floating-point non-associativity in batched
+    inference can flip which of two similarly-likely continuations a
+    call lands on, run to run, for the exact same prompt. Asking N times
+    and combining doesn't make any single sample more reliable, but it
+    makes one sample's bad luck very unlikely to become the final
+    answer, because the failure has to repeat identically across every
+    sample to survive the merge.
+
+    List-shaped fields (_LIST_MERGE_FIELDS) union every value ANY sample
+    returned - matches this codebase's existing "extract more, not less"
+    philosophy elsewhere (see GraphitiConfig's search-threshold fields).
+    Every other field takes whichever value the MAJORITY of samples
+    agreed on, ties broken by sample order (first sample among the tied
+    values wins) - a single-value field like "domain" or "intersection"
+    has no sensible "union", so consensus is the only lever available.
+    """
+    from .structured._shared import _category_list
+
+    all_keys = {key for sample in samples for key in sample}
+    merged: dict = {}
+    for key in all_keys:
+        values = [sample.get(key) for sample in samples]
+        if key in _LIST_MERGE_FIELDS:
+            seen: dict = {}
+            for value in values:
+                for item in _category_list(value):
+                    seen.setdefault(item.lower(), item)
+            names = list(seen.values())
+            if not names:
+                merged[key] = None
+            elif len(names) == 1 and key in _BARE_STRING_ALLOWED_FIELDS:
+                merged[key] = names[0]
+            else:
+                merged[key] = names
+        else:
+            non_null = [v for v in values if v is not None]
+            if not non_null:
+                merged[key] = None
+                continue
+            # A scalar field's value is occasionally itself a list (e.g.
+            # "compare_categories": ["finance", "travel"], where the PAIR
+            # as a whole is what samples either agree or disagree on, not
+            # something to union piecewise the way _LIST_MERGE_FIELDS
+            # does) - lists aren't hashable, so Counter needs a hashable
+            # stand-in to tally votes, converted back after picking a
+            # winner.
+            hashable = [tuple(v) if isinstance(v, list) else v for v in non_null]
+            counts = Counter(hashable)
+            top_count = counts.most_common(1)[0][1]
+            winners = {v for v, c in counts.items() if c == top_count}
+            winner = next(v for v in hashable if v in winners)
+            merged[key] = list(winner) if isinstance(winner, tuple) else winner
+    return merged
+
+
 async def classify_structured_intent(user_id, question: str) -> Optional[dict]:
     """Does this question need a code-computed count/sum/comparison/
     existence check/enumeration, rather than an LLM reading a fact list?
@@ -136,24 +316,73 @@ async def classify_structured_intent(user_id, question: str) -> Optional[dict]:
     through to the normal free-text pipeline exactly as before this
     existed - this call can only ever ADD a safer path, never remove the
     existing one).
+
+    Runs the classification prompt query_settings.classify_structured_samples
+    times (concurrently, so no added latency from sequencing) and merges
+    the results (_merge_structured_intent_samples) instead of trusting a
+    single sample - see that function's docstring for why a single LLM
+    call here isn't reliable enough on its own, confirmed live 2026-09.
     """
     try:
-        from .structured._shared import known_categories_with_examples
+        from .structured._shared import _category_list, known_categories_with_examples
 
         categories = await known_categories_with_examples(user_id)
-        client = _fast_client()
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_classify_structured_intent_prompt(categories),
-            question,
-            query_settings.classify_structured_max_tokens,
-            {"type": "json_object"},
-            query_settings.llm_temperature,
-        )
-        data = json.loads(result.strip())
-        if not isinstance(data, dict) or not data.get("domain"):
+        prompt = build_classify_structured_intent_prompt(categories)
+
+        samples = await asyncio.gather(*[
+            _classify_structured_intent_once(
+                prompt, question, query_settings.classify_structured_max_tokens,
+                query_settings.llm_temperature,
+            )
+            for _ in range(query_settings.classify_structured_samples)
+        ])
+        valid_samples = [s for s in samples if s]
+        if not valid_samples:
             return None
+
+        data = _merge_structured_intent_samples(valid_samples)
+        category_by_lower = {c.lower(): c for c in categories}
+
+        # Code-level validation, not another prompt tweak to hope works:
+        # drop any "category" value that isn't actually one of the real,
+        # known categories - found 2026-09 that even an explicit "never
+        # invent a category" instruction didn't reliably stop the
+        # classifier inventing a plausible-sounding one next to a real
+        # one (e.g. "parenting or childcare" -> ["parenting", "childcare"],
+        # though "childcare" isn't a real category here). Prompt wording
+        # is advisory; this check is the actual guarantee, the same way
+        # topics/extractor.py validates a category against this same list
+        # at ingestion time instead of trusting the model not to invent
+        # one there either.
+        if data.get("category"):
+            real = [c for c in _category_list(data["category"]) if c.lower() in category_by_lower]
+            data["category"] = (real[0] if len(real) == 1 else real) if real else None
+
+        # Same validation for "compare_categories" (domain=category_comparison) -
+        # a comparison needs exactly two REAL, different categories to mean
+        # anything; drop the whole comparison (not just the invented half)
+        # if it doesn't have that, since "finance vs <invented>" isn't a
+        # comparison RunStructuredQuery's own guard (checks for a truthy
+        # "compare_categories") would catch - it would just silently
+        # compare against zero matches for the fake one.
+        if data.get("compare_categories"):
+            real_compare = [
+                c for c in _category_list(data["compare_categories"]) if c.lower() in category_by_lower
+            ]
+            data["compare_categories"] = real_compare if len(real_compare) == 2 else None
+
+        # Same validation for "exclude_category" - an invented excluded
+        # category would just silently exclude nobody (since nothing
+        # real has that category), masking the exclusion as a no-op
+        # rather than surfacing that it never applied.
+        if data.get("exclude_category"):
+            real_exclude = [
+                c for c in _category_list(data["exclude_category"]) if c.lower() in category_by_lower
+            ]
+            data["exclude_category"] = (
+                (real_exclude[0] if len(real_exclude) == 1 else real_exclude) if real_exclude else None
+            )
 
         # Code-level cross-check, not another prompt tweak to hope works:
         # if a "topic_keywords" entry is itself, verbatim, the name of a
@@ -164,14 +393,89 @@ async def classify_structured_intent(user_id, question: str) -> Optional[dict]:
         # text-substring search and undercounting badly (42 real senders
         # found as 13). A case-insensitive exact match against the known,
         # real taxonomy is unambiguous - no LLM judgment call needed here.
+        # Deliberately NOT extended to match a category's real example
+        # TOPICS too (tried 2026-09, reverted): "Mortgages"/"Skiing" are
+        # real topics under "finance"/"hobbies", but promoting a specific
+        # named topic up to its whole parent category is simply wrong -
+        # "who emailed about mortgages" silently became "who emailed about
+        # ANY finance topic" (18 real senders overcounted to 43). A
+        # keyword equal to the category's own name means the user meant
+        # the broad area; a keyword equal to one narrow topic inside it
+        # does not. Applied once, after merging, so a category the union
+        # already promoted from one sample's keywords isn't re-processed
+        # N times.
+        #
+        # MERGES into an existing category rather than only filling an
+        # empty one - found live 2026-09: "who emailed about both finance
+        # and travel" sometimes classified as category="finance" PLUS
+        # topic_keywords=["travel"] (not category=["finance","travel"]),
+        # and because category was already non-empty, this promotion
+        # never ran for "travel" at all. Left as a literal keyword,
+        # "travel" then matched via the supplementary path's
+        # text-substring search - which caught Elena Shaw's immigration
+        # email merely warning "hold off on any international travel,"
+        # nothing actually about the travel category - turning a verified
+        # 0-person intersection into a false 1.
         keywords = data.get("topic_keywords") or []
-        if keywords and not data.get("category"):
-            category_by_lower = {c.lower(): c for c in categories}
+        if keywords:
+            existing_categories = _category_list(data.get("category"))
+            existing_lower = {c.lower() for c in existing_categories}
+            promoted, remaining = [], []
             for kw in keywords:
-                if kw.lower() in category_by_lower:
-                    data["category"] = category_by_lower[kw.lower()]
-                    data["topic_keywords"] = [k for k in keywords if k.lower() != kw.lower()]
-                    break
+                real_category = category_by_lower.get(kw.lower())
+                if real_category and real_category.lower() not in existing_lower:
+                    promoted.append(real_category)
+                    existing_lower.add(real_category.lower())
+                else:
+                    remaining.append(kw)
+            if promoted:
+                merged_categories = existing_categories + promoted
+                data["category"] = merged_categories[0] if len(merged_categories) == 1 else merged_categories
+                data["topic_keywords"] = remaining
+
+        # Second-pass verification for whatever's STILL a bare keyword -
+        # found live 2026-09 that the exact-match checks above only catch
+        # a keyword that IS the category's own name verbatim; a casual
+        # paraphrase the model wasn't given as an example ("tech stuff",
+        # "cars", "my kids", "my dog", "fixing up the house") sailed
+        # straight through unresolved and matched nothing as literal text
+        # - a 0-for-5 failure rate across one quick spot check, not a rare
+        # edge case. See build_resolve_keyword_to_category_prompt's
+        # docstring for why this is its own focused call rather than more
+        # examples piled onto the main prompt (which already carries a
+        # dozen other fields to get right at once, and in practice kept
+        # failing on exactly the paraphrases it hadn't been shown).
+        remaining_keywords = data.get("topic_keywords") or []
+        if remaining_keywords:
+            from .structured._shared import known_topic_names
+
+            real_topic_names = {t.lower() for t in await known_topic_names(user_id)}
+            still_unresolved = [
+                kw for kw in remaining_keywords
+                if kw.lower() not in real_topic_names
+            ]
+            if still_unresolved:
+                resolved_categories = await asyncio.gather(*[
+                    _resolve_keyword_to_category(kw, categories, query_settings) for kw in still_unresolved
+                ])
+                existing_categories = _category_list(data.get("category"))
+                existing_lower = {c.lower() for c in existing_categories}
+                promoted2, still_remaining = [], []
+                for kw, resolved in zip(still_unresolved, resolved_categories):
+                    if resolved and resolved.lower() not in existing_lower:
+                        promoted2.append(resolved)
+                        existing_lower.add(resolved.lower())
+                    else:
+                        still_remaining.append(kw)
+                if promoted2:
+                    resolved_set = {kw.lower() for kw, r in zip(still_unresolved, resolved_categories) if r}
+                    merged_categories = existing_categories + promoted2
+                    data["category"] = (
+                        merged_categories[0] if len(merged_categories) == 1 else merged_categories
+                    )
+                    data["topic_keywords"] = [
+                        kw for kw in remaining_keywords if kw.lower() not in resolved_set
+                    ]
 
         return data
     except Exception:
@@ -188,11 +492,16 @@ def _format_cross_type_answer(result: dict) -> Optional[str]:
     lists into readable text is a mechanical formatting task, not one
     needing language judgment - a template can't forget a field it's
     hardcoded to always include, and it's also free (no LLM call at all).
+
+    Both empty still returns a real answer, not None - same "a confident
+    zero is a real answer, not a data gap" fix already applied to the
+    other count-shaped formatters here. RunStructuredQuery only ever
+    calls compute_cross_type_result with real criteria, so 0 email(s)
+    and 0 meeting(s) is always a genuinely checked "nothing matches this
+    topic in either," not an unset/ambiguous result.
     """
     senders = result.get("email_senders") or []
     titles = result.get("event_titles") or []
-    if not senders and not titles:
-        return None
     lines = [f"{len(senders)} email(s) and {len(titles)} meeting(s) found."]
     if senders:
         lines.append(f"• Emails from: {', '.join(senders)}")
@@ -230,6 +539,26 @@ def _format_topics_for_person_answer(result: dict) -> Optional[str]:
         return f"I don't see anything from {person} yet." if person else None
     lines = [f"{person} has emailed/met about {len(topics)} topic(s):"]
     for t in topics:
+        topic = t.get("topic") if isinstance(t, dict) else t
+        detail = (t.get("detail") if isinstance(t, dict) else "") or ""
+        lines.append(f"• {topic} - {detail}" if detail else f"• {topic}")
+    return "\n".join(lines)
+
+
+def _format_person_topic_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_person_topic_result's
+    {"person", "exists", "matching_topics"} shape - a scoped yes/no, not
+    compute_topics_for_person's unfiltered topic list or
+    compute_people_result's unfiltered sender list (see
+    compute_person_topic_result's own docstring for the live case this
+    was built for).
+    """
+    person = result.get("person")
+    matching = result.get("matching_topics") or []
+    if not result.get("exists"):
+        return f"No, I don't see anything from {person} about that."
+    lines = [f"Yes - {person} emailed about that ({len(matching)} topic(s)):"]
+    for t in matching:
         topic = t.get("topic") if isinstance(t, dict) else t
         detail = (t.get("detail") if isinstance(t, dict) else "") or ""
         lines.append(f"• {topic} - {detail}" if detail else f"• {topic}")
@@ -294,12 +623,76 @@ def _format_people_answer(result: dict) -> Optional[str]:
     invented an extra name that doesn't exist anywhere in the graph,
     turning a correct 6-person list into a wrong 7-person one. A template
     can't invent a name it's just printing from a list it was given.
+
+    count==0 still returns a real answer, not None - RunStructuredQuery
+    only ever calls compute_people_result when real criteria (keywords or
+    category) were given, so a zero here is always a confidently computed
+    "checked, and nobody matches," never "we had nothing to search on."
+    Same "a confident zero is a real answer, not a data gap" fix already
+    applied to _format_finance_answer (see its docstring) - found live
+    2026-09 via the fixed finance/travel intersection query: a correct
+    count of 0 was falling through to this function returning None, which
+    the caller then reported as generic NOT_FOUND, indistinguishable from
+    a genuine miss.
     """
     count = result.get("count", 0)
     names = result.get("names") or []
     if count == 0:
-        return None
+        return "0 people found."
     return f"{count} people found.\n• {', '.join(names)}"
+
+
+def _format_frequency_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_frequency_result's {"ranked":
+    [{"name", "count"}, ...]} shape - a real per-sender count, computed
+    in code, not an LLM guessing a ranking from a fact list (see
+    compute_frequency_result's own docstring for the live case - a flat,
+    unordered list that silently never actually counted anything).
+    """
+    ranked = result.get("ranked") or []
+    if not ranked:
+        return "0 people found."
+    top_count = ranked[0]["count"]
+    top_names = [r["name"] for r in ranked if r["count"] == top_count]
+    headline = (
+        f"{', '.join(top_names)} emailed the most ({top_count} email(s) each)."
+        if len(top_names) > 1
+        else f"{top_names[0]} emailed the most ({top_count} email(s))."
+    )
+    lines = [headline]
+    for r in ranked:
+        lines.append(f"• {r['name']}: {r['count']} email(s)")
+    return "\n".join(lines)
+
+
+def _format_category_comparison_answer(result: dict) -> Optional[str]:
+    """Deterministic formatting for compute_category_comparison_result's
+    {"category_counts": {name: count}} shape - the comparison itself
+    (more/fewer/equal) is a direct comparison of two already-exact
+    numbers, not something that needs an LLM's judgment, and stating it
+    in code guarantees the headline can never contradict the per-category
+    counts that justify it (found live 2026-09: free-text synthesis for
+    this exact question stated 2 emails about travel in its headline and
+    15 in its own next line, about the same category).
+    """
+    raw_counts = result.get("category_counts") or {}
+    if not raw_counts:
+        return None
+    # Category names are stored as lowercase_underscore slugs (the real
+    # taxonomy's own form - see normalize_topic_categories) - readable
+    # here only, never changing the key used to look the count back up.
+    counts = {category.replace("_", " "): count for category, count in raw_counts.items()}
+    lines = [f"• {category}: {count} email(s)" for category, count in counts.items()]
+    if len(counts) != 2:
+        return "\n".join(lines)
+    (cat_a, n_a), (cat_b, n_b) = list(counts.items())
+    if n_a == n_b:
+        headline = f"You get about the same number of emails about {cat_a} and {cat_b} ({n_a} each)."
+    else:
+        more_cat, more_n = (cat_a, n_a) if n_a > n_b else (cat_b, n_b)
+        less_cat, less_n = (cat_b, n_b) if n_a > n_b else (cat_a, n_a)
+        headline = f"You get more emails about {more_cat} ({more_n}) than {less_cat} ({less_n})."
+    return headline + "\n" + "\n".join(lines)
 
 
 def _format_finance_answer(result: dict) -> Optional[str]:
@@ -370,11 +763,21 @@ def _format_events_answer(result: dict) -> Optional[str]:
     the whole answer silently fail as unparseable, discarding a
     computation that had actually succeeded. A template has no token
     budget to blow - it just caps the list itself instead.
+
+    count==0 still returns a real answer, not None - same "a confident
+    zero is a real answer, not a data gap" fix already applied to
+    _format_people_answer/_format_finance_answer, just never carried over
+    here (found live 2026-09 testing: "what meetings do I have" on an
+    account with genuinely zero calendar events fell through to generic
+    NOT_FOUND instead of a confident "0 meetings found"). RunStructuredQuery
+    only ever calls compute_events_result with real criteria, or
+    compute_all_events_result for a genuine "list everything" - either
+    way a zero here is always a real, checked answer.
     """
     count = result.get("count", 0)
     titles = result.get("titles") or []
     if count == 0:
-        return None
+        return "0 meetings found."
     shown = titles[:15]
     lines = [f"{count} meeting(s) found."]
     if shown:
@@ -389,6 +792,8 @@ async def synthesize_structured_answer(question: str, structured_result: dict) -
     """
     if "email_senders" in structured_result and "event_titles" in structured_result:
         return _format_cross_type_answer(structured_result)
+    if "person" in structured_result and "exists" in structured_result:
+        return _format_person_topic_answer(structured_result)
     if "person" in structured_result and "topics" in structured_result:
         return _format_topics_for_person_answer(structured_result)
     if "attendees" in structured_result and "title" in structured_result:
@@ -401,6 +806,10 @@ async def synthesize_structured_answer(question: str, structured_result: dict) -
         return _format_events_answer(structured_result)
     if "count" in structured_result and "names" in structured_result:
         return _format_people_answer(structured_result)
+    if "ranked" in structured_result:
+        return _format_frequency_answer(structured_result)
+    if "category_counts" in structured_result:
+        return _format_category_comparison_answer(structured_result)
     if "metric" in structured_result:
         return _format_finance_answer(structured_result)
 
@@ -467,6 +876,47 @@ async def extract_date_range(question: str) -> Optional[Tuple[datetime, datetime
         return None
 
 
+async def extract_comparison_periods(
+    question: str,
+) -> Optional[Tuple[Tuple[str, datetime, datetime], Tuple[str, datetime, datetime]]]:
+    """Detects a question comparing two distinct time periods against each
+    other ("this month vs last month") - QueryContext only ever held one
+    since/until pair, so a comparison question had no way to keep both
+    periods straight. Confirmed live (real-data test, 2026-09): asked "what
+    did I spend this month compared to last month", the answer labeled
+    August transactions "this month" and a different number "last month" -
+    backwards, since today is in September. Returns (label, start, end) for
+    each period, ordered as named in the question, or None if the question
+    doesn't genuinely compare two periods (at most one range, or none).
+    """
+    try:
+        client = _fast_client()
+        query_settings = get_settings().query
+        result = await asyncio.to_thread(
+            client.complete,
+            build_extract_comparison_periods_prompt(),
+            question,
+            query_settings.extract_comparison_periods_max_tokens,
+            temperature=query_settings.llm_temperature,
+        )
+        result = result.strip()
+        if not result or result.upper() == "NONE":
+            return None
+        label_a, start_a, end_a, label_b, start_b, end_b = (
+            part.strip() for part in result.split(",")
+        )
+
+        def parse(date_str: str) -> datetime:
+            return datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
+
+        return (
+            (label_a, parse(start_a), parse(end_a) + timedelta(days=1)),
+            (label_b, parse(start_b), parse(end_b) + timedelta(days=1)),
+        )
+    except Exception:
+        return None
+
+
 def merge_search_results(results_list: List[SearchResults]) -> SearchResults:
     edges_by_uuid = {}
     nodes_by_uuid = {}
@@ -494,6 +944,60 @@ async def answer_from_general_knowledge(question: str) -> str:
         get_settings().query.general_knowledge_max_tokens,
     )
     return result.strip() or NOT_FOUND_MESSAGE
+
+
+_HEADLINE_COUNT_RE = re.compile(r"\b\d+\b")
+# Requires a colon immediately before the trailing number - the actual
+# "Label: N" breakdown shape this exists for (e.g. "Emails about
+# Automotive: 8"). Found live 2026-09: an earlier, looser version
+# (bare trailing digits, no colon required) matched a bullet ending in
+# nothing but a YEAR ("From Sarah Gonzalez on August 7, 2026") and summed
+# three such years into a headline of "6078 emails" - a real date is not
+# a count, and nothing about ending in digits makes it one; the colon is
+# what actually distinguishes a stated count from an incidental number
+# (a date, an amount, a zip code) elsewhere in the sentence.
+_BULLET_TRAILING_COUNT_RE = re.compile(r":\s*(\d+)\s*(?:email\(?s?\)?)?\.?\s*$")
+
+
+def _bullet_breakdown_sum(bullets: List[str]) -> Optional[int]:
+    """If EVERY bullet ends in its own "Label: N" count (a breakdown,
+    e.g. "Emails about Automotive: 8"), the real total this answer
+    describes is their SUM, not how many bullets there are - found live
+    2026-09: "what emails did I get in the last 3 months" stated 11
+    emails as its headline while its own per-category breakdown bullets
+    summed to 34. Returns None when bullets don't look like this shape
+    (e.g. plain names, or a number appearing somewhere other than right
+    after a trailing colon - see _BULLET_TRAILING_COUNT_RE), so the
+    plain bullet-count reconciliation below still applies there.
+    """
+    if not bullets:
+        return None
+    matches = [_BULLET_TRAILING_COUNT_RE.search(b) for b in bullets]
+    if not all(matches):
+        return None
+    return sum(int(m.group(1)) for m in matches)
+
+
+def _reconcile_stated_count(headline: str, bullet_count: int) -> str:
+    """The model's headline count and its own bullet list can drift apart
+    within one generation - confirmed live (progressive graph-growth test,
+    2026-09): a headline stated "You had 4 HDFC transactions" while the
+    bullets directly below it correctly listed 5 real, distinct transactions
+    with correct amounts/dates/merchants. The bullet list is the enumerated,
+    checkable part of the same response; trust its count over a freeform
+    number typed into the headline when they disagree - counting a Python
+    list is 100% reliable, re-deriving a number while generating prose is
+    not. Only touches the FIRST number in the headline, and only when there
+    is at least one bullet to count against - a headline whose only number
+    is something else entirely (a dollar amount, a date) with zero bullets
+    present is left alone.
+    """
+    if bullet_count == 0:
+        return headline
+    match = _HEADLINE_COUNT_RE.search(headline)
+    if not match or int(match.group()) == bullet_count:
+        return headline
+    return f"{headline[:match.start()]}{bullet_count}{headline[match.end():]}"
 
 
 def _format_structured_answer(raw: str) -> Optional[str]:
@@ -525,11 +1029,13 @@ def _format_structured_answer(raw: str) -> Optional[str]:
     if not headline or headline.upper() == NOT_FOUND_SENTINEL:
         return None
 
+    bullets = [str(b).strip() for b in (data.get("bullets") or []) if str(b).strip()]
+    breakdown_sum = _bullet_breakdown_sum(bullets)
+    headline = _reconcile_stated_count(headline, breakdown_sum if breakdown_sum is not None else len(bullets))
+
     lines = [headline]
-    for bullet in data.get("bullets") or []:
-        bullet = str(bullet).strip()
-        if bullet:
-            lines.append(f"• {bullet}")
+    for bullet in bullets:
+        lines.append(f"• {bullet}")
     caveat = data.get("caveat")
     if caveat:
         lines.append(str(caveat).strip())
@@ -544,12 +1050,8 @@ def _format_structured_answer(raw: str) -> Optional[str]:
 # _SENTENCE_STARTER_WORDS (that list serves keyword extraction, a
 # different purpose) since "you" isn't a sentence-starter but must still
 # never trigger this check.
-_GROUNDING_CHECK_STOPWORDS = _SENTENCE_STARTER_WORDS | {
+_GROUNDING_CHECK_STOPWORDS = _SENTENCE_STARTER_WORDS | _DATE_WORDS | {
     "you", "your", "yours", "yourself", "this", "that", "these", "those",
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-    "january", "february", "march", "april", "june", "july", "august",
-    "september", "october", "november", "december",
-    "today", "tomorrow", "yesterday",
 }
 
 
@@ -565,16 +1067,40 @@ def _find_ungrounded_names(answer: str, facts: List[str], entities: List[str],
     recombining two real words that individually do appear elsewhere in
     the data (a rarer, subtler failure) - and it only catches fabrication,
     not omission (a real name/topic the answer left out).
+
+    A lone capitalized word that only opens its line/bullet, with no
+    adjacent capitalized word next to it, is exempt from this check -
+    confirmed live: a bulleted answer opened with "Tentative to join..."
+    (paraphrasing "not 100% sure, pending schedule" - legitimate synthesis,
+    not a fabricated name) and got flagged purely for sitting in that
+    position, since the literal word "tentative" never appears verbatim in
+    what it was paraphrasing. A real fabricated PERSON name's actual
+    signature - two or more consecutive capitalized words, e.g. "Isabella
+    Phillips" - is never exempt, even at a line's start, so this narrows the
+    false-positive surface without weakening the original documented catch.
     """
     pool = " ".join(facts + entities + messages + communities).lower()
-    # _CAPITALIZED_WORD_RE (despite the name) matches ANY alphabetic word -
-    # _capitalized_candidates() adds the isupper() filter itself for its
-    # own (keyword-extraction) purpose, which this function must do too:
-    # without it, every ordinary lowercase word in the answer ("spent",
-    # "money") gets checked as if it were a name, since it won't appear
-    # verbatim in a short fact string either - a real bug caught by this
-    # module's own tests, not a hypothetical.
-    candidates = [w for w in _CAPITALIZED_WORD_RE.findall(answer) if w[0].isupper()]
+
+    candidates: List[str] = []
+    for line in answer.split("\n"):
+        text = line[2:] if line.startswith("• ") else line
+        # _CAPITALIZED_WORD_RE (despite the name) matches ANY alphabetic word -
+        # the isupper() filter below must be applied per word, same reasoning
+        # as _capitalized_candidates()'s own (different-purpose) use of it:
+        # without it, every ordinary lowercase word in the answer ("spent",
+        # "money") gets checked as if it were a name, since it won't appear
+        # verbatim in a short fact string either - a real bug caught by this
+        # module's own tests, not a hypothetical.
+        words = _CAPITALIZED_WORD_RE.findall(text)
+        for i, word in enumerate(words):
+            if not word[0].isupper():
+                continue
+            is_line_start = i == 0
+            next_is_capitalized = i + 1 < len(words) and words[i + 1][0].isupper()
+            if is_line_start and not next_is_capitalized:
+                continue
+            candidates.append(word)
+
     return [
         c for c in candidates
         if len(c) > 2 and c.lower() not in _GROUNDING_CHECK_STOPWORDS and c.lower() not in pool
@@ -614,6 +1140,7 @@ async def synthesize_grounded_answer(
     entities: List[str],
     messages: List[str],
     communities: Optional[List[str]] = None,
+    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None,
 ) -> Optional[str]:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
@@ -633,7 +1160,7 @@ async def synthesize_grounded_answer(
         numbered = "\n".join(f"{i + 1}. {community}" for i, community in enumerate(communities))
         sections.append(f"Communities:\n{numbered}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
-    system_prompt = build_synthesize_prompt()
+    system_prompt = build_synthesize_prompt(comparison_periods=comparison_periods)
     query_settings = get_settings().query
     try:
         client = _default_client()

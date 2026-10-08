@@ -6,7 +6,6 @@ from wi_data_access.pipeline import Step
 
 from ..context import IngestionContext
 from .step01_process_raw_item import ProcessRawItem
-from .step01b_extract_financial_transaction import ExtractFinancialTransaction
 from .step01c_extract_topics import ExtractTopics
 from .step02_persist_source_row import PersistSourceRow
 from .step03_upload_to_cold_storage import UploadToColdStorage
@@ -18,17 +17,14 @@ from .step07_build_ingested_result import BuildIngestedResult
 
 INGEST_PIPELINE: list[Step[IngestionContext]] = [
     ProcessRawItem(),
-    # ExtractFinancialTransaction() disabled 2026-09-29 at the user's
-    # request - deferred, not removed. Re-add this line to resume writing
-    # structured Transaction rows for new emails; existing rows already in
-    # Postgres are untouched by this change.
-    # ExtractTopics() disabled 2026-09-29 at the user's request - deferred,
-    # not removed. Its only reader was the now-also-disabled structured
-    # query pipeline (structured/people.py, cross_type.py, topics.py); with
-    # that off, this step was running a real LLM call per item and writing
-    # to TopicLink for nothing. Re-add this line alongside re-enabling
+    # ExtractTopics() re-enabled 2026-09-30: category_count_* golden
+    # questions (0/11 pass) confirmed the free-text path structurally
+    # cannot answer "how many people emailed about category X" - a
+    # category is a property on a Topic node, not searchable text, so no
+    # keyword search finds it. Re-enabled alongside
     # ClassifyStructuredIntent()/RunStructuredQuery() in
-    # wi_super_root/query/steps/__init__.py.
+    # wi_super_root/query/steps/__init__.py, which reads TopicLink.
+    ExtractTopics(),
     PersistSourceRow(),
     UploadToColdStorage(),
     RecordIngestionDocument(),
@@ -41,7 +37,6 @@ INGEST_PIPELINE: list[Step[IngestionContext]] = [
 __all__ = [
     "INGEST_PIPELINE",
     "BuildIngestedResult",
-    "ExtractFinancialTransaction",
     "ExtractTopics",
     "MarkGraphSynced",
     "PersistSourceRow",

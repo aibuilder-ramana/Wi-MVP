@@ -148,6 +148,21 @@ async def _run_full_sync(
         logger.info("full sync finished for user=%s connector_types=%s", user_id, connector_types)
     except Exception:
         logger.exception("full sync crashed for user=%s connector_types=%s", user_id, connector_types)
+        return
+
+    # Entity-resolution backfill (see wi_data_access/graphiti/
+    # resolution_backfill.py) - cleans up any already-fragmented nodes
+    # from this sync, piggybacking on the full sync's own existing daily
+    # cadence rather than needing separate scheduling infra. Never allowed
+    # to affect the sync's own success/failure - this is strictly
+    # additive cleanup, same "never a hard dependency" principle as the
+    # topic-extraction step.
+    try:
+        from wi_data_access.graphiti.resolution_backfill import run_backfill_all_labels
+        backfill_results = await run_backfill_all_labels(user_id)
+        logger.info("entity-resolution backfill finished for user=%s: %s", user_id, backfill_results)
+    except Exception:
+        logger.exception("entity-resolution backfill crashed for user=%s", user_id)
 
 
 @app.post("/sync/incremental", response_model=SyncResponse)

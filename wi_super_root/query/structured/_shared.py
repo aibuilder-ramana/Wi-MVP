@@ -70,6 +70,25 @@ async def known_categories(user_id: uuid.UUID) -> List[str]:
     return sorted({r["category"] for r in records if r["category"]})
 
 
+async def known_topic_names(user_id: uuid.UUID) -> set:
+    """Every real, distinct topic name this user's TopicLink ledger
+    actually has - the ledger, not the graph's own Topic nodes, since
+    those two can genuinely disagree (see people.py's _people_for_topic,
+    which stopped trusting the graph's Topic.category for exactly this
+    reason). Deliberately uncapped, unlike known_categories_with_examples'
+    max_examples=4 - this is used as a safety check ("is this keyword
+    ALREADY a real, specific topic, so it must never be promoted to its
+    parent category" - see helpers.py's classify_structured_intent), and
+    a 4-example cap would silently miss the 5th+ real topic under any
+    category with more than that, defeating the check it exists for.
+    """
+    async with db_manager.session() as session:
+        rows = (await session.execute(
+            select(TopicLink.topic).where(TopicLink.user_id == user_id).distinct()
+        )).scalars().all()
+    return set(rows)
+
+
 async def known_categories_with_examples(user_id: uuid.UUID, max_examples: int = 4) -> Dict[str, List[str]]:
     """Same taxonomy as known_categories, but each with a few real example
     topic names - a bare category slug like "daily_life" gives the

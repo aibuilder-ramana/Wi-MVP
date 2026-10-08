@@ -17,5 +17,6 @@ class PushToGraph(Step[IngestionContext]):
             episode_body=ctx.content,
             source_description=f"{ctx.connector_type} via Wi ingestion",
             reference_time=ctx.reference_time,
+            connector_type=ctx.connector_type,
         )
         ctx.episode_uuid = str(episode_result.episode.uuid)

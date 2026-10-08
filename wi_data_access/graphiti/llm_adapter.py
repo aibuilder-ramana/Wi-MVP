@@ -149,7 +149,12 @@ class GatewaySDKLLMClient(LLMClient):
         # with no native JSON mode folds it into a prompt instruction
         # instead - see llm_client._fold_response_format_into_system), so
         # this no longer needs an isinstance check per backend.
-        complete_kwargs = {}
+        # Every call through this adapter is a factual/repeatable extraction or
+        # dedup judgment, never a creative one - the provider default
+        # temperature was confirmed (see ARCHITECTURE.md's synthesize-path
+        # postmortem) to make identical calls return materially different
+        # answers, including a false negative. Same fix applied here.
+        complete_kwargs = {"temperature": 0.0}
         if response_model is not None:
             complete_kwargs["response_format"] = {"type": "json_object"}
 

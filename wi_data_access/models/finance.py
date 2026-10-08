@@ -5,11 +5,14 @@ Exists because Graphiti's LLM entity extraction was found (2026-09, via
 direct graph inspection) to never create a typed Transaction node for any
 real payment - it models "who paid whom" as a plain Organization-to-
 Organization edge instead, leaving the rupee amount trapped inside a
-free-text fact string with no queryable numeric field. Populated by a
-narrow, single-purpose LLM call (see wi_ingestion/finance/parser.py) run
-once per email at ingestion time and written straight to this table - not
-by Graphiti's broad graph extraction, which is what left the amount
-unqueryable in the first place.
+free-text fact string with no queryable numeric field.
+
+The ingestion-time extractor that used to populate this table
+(wi_ingestion/finance/parser.py, a narrow per-email LLM call) was removed
+2026-09-30 - not required for now. This model and the query-side reader
+(wi_super_root/query/structured/finance.py) stay, since existing rows
+already in Postgres are still real data a "how much did I spend" question
+should be able to read; only the write path is gone until re-added.
 """
 import uuid
 from datetime import datetime
@@ -36,13 +39,13 @@ class FinancialTransaction(Base, UUIDMixin, TimestampMixin):
     bank: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     merchant: Mapped[str] = mapped_column(String(255), nullable=False)
     amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
-    # No default - extract_transaction() now refuses to guess a currency
-    # it isn't sure of (previously defaulted to INR, which silently
-    # mislabeled non-Indian amounts); a row only ever gets inserted once
-    # a real currency was actually stated or inferable from a symbol.
+    # No default - the (now-removed) extractor refused to guess a currency
+    # it wasn't sure of (an earlier version defaulted to INR, which
+    # silently mislabeled non-Indian amounts); a row only ever got
+    # inserted once a real currency was actually stated or inferable from
+    # a symbol.
     currency: Mapped[str] = mapped_column(String(10), nullable=False)
-    # "debit" | "credit" | "upi" | "refund" - see parser.py's extract_transaction
-    transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)  # debit | credit | upi | refund
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (

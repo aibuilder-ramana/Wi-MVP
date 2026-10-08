@@ -15,6 +15,7 @@ from wi_data_access.utils.database import db_manager
 
 from ._shared import (
     CategoryArg,
+    _category_list,
     identity_key,
     matching_episodes,
     own_emails,
@@ -86,7 +87,21 @@ async def _people_for_topic(
         topic_link_ids = await topic_link_raw_item_ids(user_id, keywords, category)
         result.update(await _senders_from_topic_links(topic_link_ids["gmail"], excluded))
 
-    episodes = await matching_episodes(user_id, keywords, category, source)
+    # matching_episodes' own category branch queries the GRAPH's Topic.
+    # category property, which is Graphiti's OWN extraction - a second,
+    # independent judgment that can disagree with the topic_links ledger
+    # above (the one actually validated at write time - see topics/
+    # extractor.py). Passing None here, not `category`, keeps this
+    # supplementary signal to keywords only - found live 2026-09: an
+    # Enron-style email merely CAUTIONING "hold off on any international
+    # travel" (an immigration-case email, real category legal_matters)
+    # got its own graph Topic node mis-tagged category="travel", which
+    # then surfaced its sender under BOTH "travel" and "finance" with no
+    # keyword involved at all, turning a verified 0-person intersection
+    # into a false 1. The ledger above is the proven-correct source for
+    # category; this call only exists to add keyword-matched recall on
+    # top of it, never a second, lower-precision vote on category.
+    episodes = await matching_episodes(user_id, keywords, None, source)
     episode_uuids = [e["uuid"] for e in episodes]
     result.update(await people_mentioned_in_episodes(user_id, episode_uuids))
     if source == "email":
@@ -100,6 +115,8 @@ async def compute_people_result(
     intersection: bool,
     source: str = "any",
     category: CategoryArg = None,
+    exclude_keywords: List[str] = None,
+    exclude_category: CategoryArg = None,
 ) -> Dict:
     """Returns the exact distinct count and full name list of people
     connected to the given topic keyword(s) and/or category - the
@@ -109,6 +126,17 @@ async def compute_people_result(
     matching_episodes for why that's a real fix over text substring
     matching, not just an alternative). `source` restricts to "email" or
     "calendar" episodes only, or "any" (default) for either.
+
+    exclude_keywords/exclude_category: a set DIFFERENCE, not another
+    criterion to AND/OR in - "who emailed about home improvement but
+    never about finance" means home_improvement minus finance, not an
+    intersection of the two (that's 0 whenever the excluded category has
+    ANY overlap at all, which found live 2026-09: a real ~33-person
+    answer came back as 0, because there was no code path for "exclude"
+    at all and the question silently fell through to free-text, or got
+    misread as an intersection). Computed independently of the
+    include-side `intersection` flag, which only ever governs the
+    INCLUDED keywords/category against each other.
     """
     if not keywords and not category:
         return {"count": 0, "names": []}
@@ -125,7 +153,20 @@ async def compute_people_result(
     # of actually intersecting the two - found via the golden suite: a
     # true single-person intersection answer came back as 50 people.
     criteria = [(([kw], None)) for kw in keywords]
-    if category:
+    category_names = _category_list(category)
+    if intersection and len(category_names) > 1:
+        # "who emailed about both finance and travel" - the classifier
+        # puts both names in ONE category list (see CategoryArg), which
+        # normally means "any of these" as a single OR-group (e.g. two
+        # synonyms for the same area, like "career or work"). But when the
+        # question itself asked for an intersection, each name here is a
+        # SEPARATE criterion to AND together, not one OR-group - found
+        # 2026-09: "who emailed about both finance and travel" returned
+        # 85 people, exactly 43+42, i.e. the plain union of the two
+        # categories, because len(criteria) stayed 1 and the code below
+        # never even reached the intersection branch.
+        criteria.extend(([], [name]) for name in category_names)
+    elif category:
         criteria.append(([], category))
 
     if intersection and len(criteria) > 1:
@@ -147,7 +188,86 @@ async def compute_people_result(
         # contained 42 distinct names).
         names = sorted(set(merged.values()))
 
+    if exclude_keywords or exclude_category:
+        excluded = await _people_for_topic(user_id, exclude_keywords or [], exclude_category, source)
+        excluded_names = set(excluded.values())
+        names = [n for n in names if n not in excluded_names]
+
     return {"count": len(names), "names": names}
+
+
+async def compute_frequency_result(
+    user_id: uuid.UUID, keywords: List[str], category: CategoryArg, source: str, top_n: int = 5,
+) -> Dict:
+    """Who emailed the MOST/FEWEST times about X - a per-sender COUNT and
+    ranking, not compute_people_result's existence-only list (which
+    treats someone who emailed once and someone who emailed fifty times
+    identically - both just "in the list"). Found live 2026-09: "who has
+    emailed me the most times about personal finance" got answered with
+    a plain, unordered subset of senders from the existence-only path -
+    looks like a normal, confident answer, but no counting or ranking
+    ever happened, so it doesn't actually answer "the most."
+
+    Counts raw_item_ids (real emails, from the TopicLink ledger - the
+    same authoritative source compute_people_result's primary path
+    already trusts) per sender, grouped by identity_key so the same real
+    person's emails aren't split across two counts just because one
+    lookup had an email and another didn't.
+    """
+    raw_ids = (await topic_link_raw_item_ids(user_id, keywords, category))["gmail"]
+    if not raw_ids:
+        return {"ranked": []}
+
+    excluded = await own_emails(user_id)
+    async with db_manager.session() as session:
+        rows = (await session.execute(
+            select(GmailMessage.sender_email, GmailMessage.sender_name)
+            .where(GmailMessage.google_message_id.in_(raw_ids))
+        )).all()
+
+    counts: Dict[str, int] = {}
+    display_name: Dict[str, str] = {}
+    for sender_email, sender_name in rows:
+        if not sender_email or sender_email.lower() in excluded:
+            continue
+        key = identity_key(sender_email, sender_name or sender_email)
+        counts[key] = counts.get(key, 0) + 1
+        display_name[key] = sender_name or sender_email
+
+    if not counts:
+        return {"ranked": []}
+    ranked_keys = sorted(counts, key=lambda k: (-counts[k], display_name[k]))[:top_n]
+    return {"ranked": [{"name": display_name[k], "count": counts[k]} for k in ranked_keys]}
+
+
+async def compute_category_comparison_result(
+    user_id: uuid.UUID, categories: List[str],
+) -> Dict:
+    """"Do I get more emails about X or about Y" - an exact email COUNT
+    per named category, computed from the same topic_links ledger
+    compute_people_result already trusts for category aggregation, not
+    an LLM comparing two numbers it's also guessing.
+
+    Found live 2026-09 (real-data test): with no structured domain for
+    this question shape, it fell through to free-text retrieval/
+    synthesis, which only ever saw a small semantic-similarity slice of
+    the real data (not every email in either category) and then stated
+    two DIFFERENT, mutually-contradicting counts for the same category in
+    the same answer (a headline vs. its own bullet point) - confidently
+    wrong by construction, not just inconsistent, since the real category
+    sizes are far larger (over 40 people each) than anything a handful of
+    semantically-ranked passages could add up to.
+
+    Counts distinct EMAILS (raw_item_ids), not distinct senders -
+    "how many emails about X" is a different question from "how many
+    people emailed about X" (compute_people_result), even though both
+    read the same ledger.
+    """
+    counts: Dict[str, int] = {}
+    for category in categories:
+        raw_ids = await topic_link_raw_item_ids(user_id, [], category)
+        counts[category] = len(set(raw_ids["gmail"]) | set(raw_ids["calendar"]))
+    return {"category_counts": counts}
 
 
 async def compute_most_recent_result(

@@ -1,5 +1,6 @@
 """See /ARCHITECTURE.md (repo root) for design rationale."""
 import asyncio
+import logging
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -15,10 +16,15 @@ from graphiti_core.search.search_filters import SearchFilters
 from llm_gateway.clients import get_embeddings
 
 from ..config import get_settings
+from . import dedup_patches  # noqa: F401 - applies patch at import time, see module docstring
+from . import edge_invalidation_patches  # noqa: F401 - applies patch at import time, see module docstring
+from . import topic_backfill
 from .embedder_adapter import GatewaySDKEmbedder
 from .llm_adapter import GatewaySDKLLMClient
-from .ontology import EDGE_TYPE_MAP, EDGE_TYPES, ENTITY_TYPES
+from .ontology import CUSTOM_EXTRACTION_INSTRUCTIONS, EDGE_TYPE_MAP, EDGE_TYPES, ENTITY_TYPES
 from .reranker import GatewayRerankerClient
+
+logger = logging.getLogger(__name__)
 
 
 async def _empty() -> list:
@@ -91,17 +97,20 @@ class GraphService:
         source_description: str,
         reference_time: datetime,
         source: EpisodeType = EpisodeType.text,
+        connector_type: Optional[str] = None,
     ) -> AddEpisodeResults:
-        return await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
+        group_id = group_id_for_user(user_id)
+        result = await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
             name=name,
             episode_body=episode_body,
             source_description=source_description,
             reference_time=reference_time,
             source=source,
-            group_id=group_id_for_user(user_id),
+            group_id=group_id,
             entity_types=ENTITY_TYPES,
             edge_types=EDGE_TYPES,
             edge_type_map=EDGE_TYPE_MAP,
+            custom_extraction_instructions=CUSTOM_EXTRACTION_INSTRUCTIONS,
             # graphiti-core 0.30.2's incremental community update
             # (`communities, community_edges = await semaphore_gather(...)`
             # in graphiti_core/graphiti.py) unpacks a list with one result
@@ -113,6 +122,45 @@ class GraphService:
             # is already this app's source of truth for communities anyway.
             update_communities=False,
         ))
+        # Confirmed live (scale test, 2026-09): the main extraction call above
+        # reliably misses Topic entities for purely transactional text (a
+        # class registration confirmation with no explicit "hobby" language),
+        # even with custom_extraction_instructions targeting this exact case -
+        # see topic_backfill.py's own docstring. Never overrides a Topic the
+        # main call did find; a no-op in that case.
+        try:
+            await topic_backfill.ensure_topic_captured(
+                self._graphiti, result.episode, result.nodes, group_id
+            )
+        except Exception:
+            logger.warning("topic_backfill.ensure_topic_captured failed", exc_info=True)
+        if connector_type:
+            # Set directly from the ingestion pipeline's own known
+            # connector_type, never LLM-inferred - the same "code, not a
+            # guess" reasoning as topic_backfill.py, and the pipeline
+            # already knows this deterministically at call time. Stored as
+            # a list, not overwritten, since one entity can legitimately be
+            # seen across multiple sources over time (e.g. a Person
+            # mentioned in both Gmail and Calendar) - the point (see
+            # "more data, not less") is to accumulate that, not replace it.
+            try:
+                await self._graphiti.driver.execute_query(
+                    """
+                    UNWIND $uuids AS node_uuid
+                    MATCH (n:Entity {uuid: node_uuid, group_id: $group_id})
+                    SET n.source = CASE
+                        WHEN n.source IS NULL THEN [$connector_type]
+                        WHEN NOT $connector_type IN n.source THEN n.source + $connector_type
+                        ELSE n.source
+                    END
+                    """,
+                    uuids=[node.uuid for node in result.nodes],
+                    group_id=group_id,
+                    connector_type=connector_type,
+                )
+            except Exception:
+                logger.warning("setting entity source failed", exc_info=True)
+        return result
 
     async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
         """Full community rebuild - see wi_ingestion.orchestration.scheduler's
@@ -170,6 +218,93 @@ class GraphService:
             WHERE (toLower(ep.name) CONTAINS toLower($keyword)
                OR toLower(ep.source_description) CONTAINS toLower($keyword)
                OR toLower(ep.content) CONTAINS toLower($keyword)){date_filter}
+            RETURN ep.uuid AS uuid
+            LIMIT $limit
+            """,
+            **params,
+        )
+        episode_uuids = [record["uuid"] for record in episode_records]
+        if not episode_uuids:
+            return SearchResults(edges=[], nodes=[])
+
+        edge_records, node_records, episodes = await asyncio.gather(
+            self._graphiti.driver.execute_query(
+                """
+                MATCH (:Entity)-[r:RELATES_TO {group_id: $group_id}]-(:Entity)
+                WHERE any(episode_uuid IN r.episodes WHERE episode_uuid IN $episode_uuids)
+                RETURN DISTINCT r.uuid AS uuid
+                """,
+                group_id=group_id,
+                episode_uuids=episode_uuids,
+            ),
+            self._graphiti.driver.execute_query(
+                """
+                MATCH (ep:Episodic)-[:MENTIONS]->(n:Entity {group_id: $group_id})
+                WHERE ep.uuid IN $episode_uuids
+                RETURN DISTINCT n.uuid AS uuid
+                """,
+                group_id=group_id,
+                episode_uuids=episode_uuids,
+            ),
+            EpisodicNode.get_by_uuids(self._graphiti.driver, episode_uuids),
+        )
+        edge_uuids = [record["uuid"] for record in edge_records[0]]
+        node_uuids = [record["uuid"] for record in node_records[0]]
+
+        edges, nodes = await asyncio.gather(
+            EntityEdge.get_by_uuids(self._graphiti.driver, edge_uuids) if edge_uuids else _empty(),
+            EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
+        )
+
+        return await self._filter_by_relevance(question, edges, nodes, episodes)
+
+    async def search_by_date_range(
+        self,
+        user_id: uuid.UUID,
+        question: str,
+        since: Optional[datetime] = None,
+        until: Optional[datetime] = None,
+    ) -> SearchResults:
+        """Same shape as search_by_keyword, minus the keyword requirement -
+        for a question that names a real date range but no specific
+        merchant/topic/person (e.g. "how much did I spend between July 1
+        and August 3", no bank named). Confirmed live (real-data test,
+        2026-09): with no keyword to search on, such a question fell to
+        RetrieveFallbackRankedSearch, which has no date awareness
+        whatsoever (a pure semantic-similarity ranking over the whole
+        graph, any date) - it returned the same 2 of 4 real in-range
+        transactions regardless of how much more data was ingested,
+        because ranking, not date, decided what won the top-N slots. This
+        method scopes by date FIRST at the Cypher level, the same
+        precision search_by_keyword already gets, just without also
+        requiring a keyword match.
+
+        Requires at least one of since/until - an unbounded call would
+        return the entire graph, which is exactly the "no floor to reject
+        anything" failure search_by_keyword's own precision work was
+        built to avoid.
+        """
+        if since is None and until is None:
+            return SearchResults(edges=[], nodes=[])
+
+        group_id = group_id_for_user(user_id)
+        date_clauses = []
+        params: Dict[str, Any] = {
+            "group_id": group_id,
+            "limit": get_settings().graphiti.keyword_search_episode_limit,
+        }
+        if since is not None:
+            date_clauses.append("ep.valid_at >= $since")
+            params["since"] = since
+        if until is not None:
+            date_clauses.append("ep.valid_at < $until")
+            params["until"] = until
+        date_filter = " AND ".join(date_clauses)
+
+        episode_records, _, _ = await self._graphiti.driver.execute_query(
+            f"""
+            MATCH (ep:Episodic {{group_id: $group_id}})
+            WHERE {date_filter}
             RETURN ep.uuid AS uuid
             LIMIT $limit
             """,

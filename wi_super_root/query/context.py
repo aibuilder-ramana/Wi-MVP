@@ -8,7 +8,7 @@ directly to each other. A step marks the pipeline finished by setting
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from graphiti_core.search.search_config import SearchResults
 
@@ -21,6 +21,13 @@ class QueryContext:
     keywords: List[str] = field(default_factory=list)
     since: Optional[datetime] = None
     until: Optional[datetime] = None
+    # Set only for a genuine two-period comparison ("this month vs last
+    # month") - (label, start, end) per period, in the order named in the
+    # question. since/until above still hold the UNION of both periods (so
+    # existing retrieval needs no separate code path), while this tells
+    # SynthesizeAnswer the real boundaries so it can bucket each fact by its
+    # own (date:) annotation instead of guessing which period it belongs to.
+    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None
     entity_types: List[str] = field(default_factory=list)
     results: Optional[SearchResults] = None
     facts: List[str] = field(default_factory=list)

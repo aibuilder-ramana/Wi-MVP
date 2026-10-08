@@ -10,6 +10,7 @@ from .step02_extract_keywords_and_dates import ExtractKeywordsAndDates
 from .step02b_classify_structured_intent import ClassifyStructuredIntent
 from .step03_retrieve_by_keyword import RetrieveByKeyword
 from .step03b_run_structured_query import RunStructuredQuery
+from .step03c_retrieve_by_date_range import RetrieveByDateRange
 from .step04_retrieve_fallback_ranked_search import RetrieveFallbackRankedSearch
 from .step05_build_context_sections import BuildContextSections
 from .step06_synthesize_answer import SynthesizeAnswer
@@ -19,13 +20,18 @@ from .step08_not_found_fallback import NotFoundFallback
 PIPELINE: list[Step[QueryContext]] = [
     ClassifyIntent(),
     ExtractKeywordsAndDates(),
-    # ClassifyStructuredIntent() / RunStructuredQuery() disabled 2026-09-29
-    # at the user's request - deferred, not removed. Re-add both lines to
-    # restore the deterministic domain-specific answer path (finance,
-    # people-counting, events, cross_type, topics). With both out,
-    # ctx.structured_result stays unset and every question falls through
-    # to the free-text retrieval/synthesis path below unconditionally.
+    # ClassifyStructuredIntent() / RunStructuredQuery() re-enabled
+    # 2026-09-30: real-data test (471 emails, expertise_demo_data) proved
+    # category_count_* questions ("how many people emailed about personal
+    # finance") fail 0/11 on the free-text path - category is a Topic
+    # property, not searchable text, so no keyword/ranked search can find
+    # everyone tagged with it. This restores the deterministic path (a
+    # real Cypher property filter, computed in code) for exactly that
+    # question shape, plus finance/events/cross_type/topics generally.
+    ClassifyStructuredIntent(),
+    RunStructuredQuery(),
     RetrieveByKeyword(),
+    RetrieveByDateRange(),
     RetrieveFallbackRankedSearch(),
     BuildContextSections(),
     SynthesizeAnswer(),
@@ -41,6 +47,7 @@ __all__ = [
     "ExtractKeywordsAndDates",
     "GeneralKnowledgeFallback",
     "NotFoundFallback",
+    "RetrieveByDateRange",
     "RetrieveByKeyword",
     "RetrieveFallbackRankedSearch",
     "RunStructuredQuery",

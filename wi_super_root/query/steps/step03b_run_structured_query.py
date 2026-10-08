@@ -5,14 +5,18 @@ from wi_data_access.pipeline import Step
 from ..context import QueryContext
 from ..structured import (
     compute_all_events_result,
+    compute_category_comparison_result,
     compute_cross_type_result,
     compute_event_attendees_result,
     compute_event_history_result,
     compute_events_result,
     compute_finance_result,
+    compute_frequency_result,
     compute_most_recent_result,
     compute_people_result,
+    compute_person_topic_result,
     compute_topics_for_person,
+    list_low_confidence_entities,
 )
 
 logger = logging.getLogger("wi_super_root")
@@ -59,10 +63,37 @@ class RunStructuredQuery(Step[QueryContext]):
         category = plan_category
         source = plan.get("source") or "any"
         try:
-            if domain == "people" and (topic_keywords or category):
+            # Checked BEFORE the domain dispatch below, not as one of its
+            # branches - found live 2026-09: "did Priya Anand ever email
+            # me about finance" and "did Jordan Blake ever email me about
+            # finance" are the same question shape (a person_name AND a
+            # topic/category together), but the classifier picked a
+            # DIFFERENT domain for each ("people" for one, "topics_for_
+            # person" for the other), and neither domain's own handler
+            # combines both filters - one drops person_name (returning
+            # the WHOLE category's senders, wrongly including people with
+            # no matching content), the other drops the topic filter
+            # (returning the person's entire topic list regardless of
+            # relevance). A person_name next to a real topic/category
+            # filter is unambiguous regardless of which domain string
+            # came back, so this checks the PLAN'S OWN fields directly,
+            # not ctx.keywords' generic fallback - a person_name alone
+            # (no topic filter at all) still correctly falls through to
+            # domain="topics_for_person" below, unchanged.
+            if plan.get("person_name") and (plan_topic_keywords or plan_category):
+                ctx.structured_result = await compute_person_topic_result(
+                    ctx.user_id, plan["person_name"], plan_topic_keywords, plan_category, source,
+                )
+            elif domain == "people" and plan.get("rank_by_frequency") and (topic_keywords or category):
+                ctx.structured_result = await compute_frequency_result(
+                    ctx.user_id, topic_keywords, category, source,
+                )
+            elif domain == "people" and (topic_keywords or category):
                 ctx.structured_result = await compute_people_result(
                     ctx.user_id, topic_keywords, bool(plan.get("intersection")),
                     source=source, category=category,
+                    exclude_keywords=plan.get("exclude_topic_keywords") or [],
+                    exclude_category=plan.get("exclude_category"),
                 )
             elif domain == "most_recent" and (topic_keywords or category):
                 ctx.structured_result = await compute_most_recent_result(
@@ -108,6 +139,12 @@ class RunStructuredQuery(Step[QueryContext]):
                 ctx.structured_result = await compute_finance_result(
                     ctx.user_id, plan, ctx.since, ctx.until,
                 )
+            elif domain == "category_comparison" and plan.get("compare_categories"):
+                ctx.structured_result = await compute_category_comparison_result(
+                    ctx.user_id, plan["compare_categories"],
+                )
+            elif domain == "resolution_review":
+                ctx.structured_result = await list_low_confidence_entities(ctx.user_id)
         except Exception:
             logger.exception("RunStructuredQuery failed, falling back to free-text pipeline")
             ctx.structured_result = None

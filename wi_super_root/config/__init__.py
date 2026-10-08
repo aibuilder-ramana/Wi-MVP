@@ -2,9 +2,18 @@
 wi_data_access, this is just what's specific to this service.
 """
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Each nested *Config class below is its own independent BaseSettings, so
+# Settings' own env_file=".env" (below) never applies to them - pydantic-
+# settings does not propagate a parent's env_file to nested BaseSettings
+# fields. Every one of them needs env_file set directly, and as an
+# ABSOLUTE path (not ".env") so it resolves the same regardless of the
+# process's cwd (same bug/fix as wi_data_access/config/__init__.py).
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class TwilioConfig(BaseSettings):
@@ -18,7 +27,7 @@ class TwilioConfig(BaseSettings):
     outbound message once it's ready.
     """
 
-    model_config = SettingsConfigDict(env_prefix="TWILIO_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="TWILIO_", env_file=_ENV_FILE, extra="ignore")
 
     account_sid: str = Field(default="")
     auth_token: str = Field(default="")
@@ -52,7 +61,7 @@ class MetaWhatsAppConfig(BaseSettings):
     this exactly.
     """
 
-    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", env_file=_ENV_FILE, extra="ignore")
 
     access_token: str = Field(default="")
     phone_number_id: str = Field(default="")
@@ -91,7 +100,7 @@ class LLMConfig(BaseSettings):
     no secret value ever needs to be copied into a second variable.
     """
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
 
     provider: str = Field(default="offline", alias="LLM_PROVIDER")
     model: str = Field(default="", alias="LLM_MODEL")
@@ -113,7 +122,7 @@ class QueryConfig(BaseSettings):
     adjusted per-deployment without a code change/redeploy.
     """
 
-    model_config = SettingsConfigDict(env_prefix="QUERY_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="QUERY_", env_file=_ENV_FILE, extra="ignore")
 
     # How many results to pull per type (edges/nodes/episodes/communities)
     # from the ranked cross-encoder search. Verified against real data: at
@@ -136,6 +145,28 @@ class QueryConfig(BaseSettings):
     # count/sum/comparison, not free-text synthesis?) - small JSON object,
     # same budget class as classify_max_tokens.
     classify_structured_max_tokens: int = Field(default=120, ge=1)
+    # How many independent samples classify_structured_intent takes and
+    # merges (see helpers.py's _merge_structured_intent_samples) instead
+    # of trusting a single LLM call - confirmed live (2026-09): "who
+    # emailed about both finance and travel" sometimes came back with
+    # only one of the two categories, on the identical question against
+    # identical data, because an LLM is a probability sampler even at
+    # temperature 0. 3 is the standard self-consistency sample count
+    # (enough for a 2-of-3 majority to mean something) at a small,
+    # tolerable extra cost - this call is a small, fast JSON classification,
+    # not a long completion, and the samples run concurrently so latency
+    # barely changes.
+    classify_structured_samples: int = Field(default=3, ge=1)
+    # The second-pass keyword->category resolution call (see helpers.py's
+    # classify_structured_intent and build_resolve_keyword_to_category_
+    # prompt) - small JSON object, same budget class as classify_max_tokens.
+    resolve_keyword_category_max_tokens: int = Field(default=20, ge=1)
+    # Fewer samples than classify_structured_samples: a narrower, more
+    # constrained yes/no-shaped decision (one keyword against a fixed
+    # category list) than the main classification call juggles at once,
+    # so a lower sample count is a reasonable starting point - revisit if
+    # live testing shows it's not enough.
+    resolve_keyword_category_samples: int = Field(default=2, ge=1)
     # Phrasing an already-exact, code-computed result needs less room than
     # full free-text synthesis (synthesize_max_tokens) - it's never asked
     # to enumerate/count anything itself, only word an answer it's given.
@@ -146,6 +177,12 @@ class QueryConfig(BaseSettings):
     # than just the literal names.
     extract_topic_max_tokens: int = Field(default=80, ge=1)
     extract_date_range_max_tokens: int = Field(default=20, ge=1)
+    # A two-period comparison ("this month,START,END,last month,START,END")
+    # is ~3x longer than a single range - confirmed live (2026-09): reusing
+    # extract_date_range_max_tokens (20) silently truncated the response
+    # mid-date, which the caller's bare `except Exception: return None`
+    # then reported as "no comparison found" instead of a real failure.
+    extract_comparison_periods_max_tokens: int = Field(default=60, ge=1)
     synthesize_max_tokens: int = Field(default=300, ge=1)
     general_knowledge_max_tokens: int = Field(default=300, ge=1)
 
@@ -169,7 +206,7 @@ class DemoConfig(BaseSettings):
     is_demo=True; a real connected account is never touched by this.
     """
 
-    model_config = SettingsConfigDict(env_prefix="DEMO_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="DEMO_", env_file=_ENV_FILE, extra="ignore")
 
     # "persisted": run the real recommendation pipeline (expertise/steps)
     #   against real Expertise* rows seeded for that demo user - use once
@@ -207,11 +244,19 @@ class DemoConfig(BaseSettings):
 
 
 class AppConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
     env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8002, alias="PORT")
+    # This service's own public URL (e.g. the Railway domain), not
+    # wi_web_service's (see web_service_url below) - needed to build a
+    # publicly-fetchable image URL for the avatars.py route, which the
+    # Meta Carousel API's card header requires (see meta_whatsapp_webhook.
+    # py's carousel building). Same "no hardcoded fallback" reasoning as
+    # web_service_url: empty means the carousel feature is skipped rather
+    # than ever construct a URL pointing at the wrong environment.
+    public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
     # Shown to a WhatsApp sender whose number isn't linked to any account
     # yet, so they know where to go register instead of just being told no.
     # No hardcoded fallback on purpose - a literal production domain baked
@@ -224,7 +269,7 @@ class AppConfig(BaseSettings):
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
