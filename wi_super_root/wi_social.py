@@ -120,9 +120,20 @@ _CLASSIFY_RESPONSE_FORMAT = {
 
 _CLASSIFY_SYSTEM_PROMPT = """Decide whether this message is asking to be introduced to a NEW person the user doesn't already know - someone outside their own contacts, found by category and often location (e.g. "find me nearby soccer players", "know any insurance agents around here?", "looking for a running buddy").
 
-This is different from asking who in the user's OWN network/contacts can help with something ("who do I know that's into insurance?", "who can help me with this contract?") - that is NOT a social-discovery request, answer false for that.
+The test is purely lexical: does the category itself name a PERSON-ROLE NOUN (a human's profession, hobby, or role - "plumber", "insurance agent", "soccer player", "babysitter", "running buddy", "yoga instructor")? If yes, it's a social-discovery request, even when phrased as "find me a ___" or "looking for a ___ near me". These must all answer true:
+- "find me nearby plumbers" -> true, category "plumber"
+- "know any insurance agents around here?" -> true, category "insurance agent"
+- "any good yoga instructors nearby" -> true, category "yoga instructor"
 
-If it IS a social-discovery request, extract the short category being searched for (e.g. "soccer", "insurance agent", "running", "hiking") - a general category, not the literal phrasing. If it is not, category must be null.
+It is NOT a social-discovery request when the category names a VENUE, PROGRAM, BUSINESS, or PRODUCT instead of a person-role - these name the THING being looked for, not a person to meet, even when the underlying need is similar to a true example above. These must all answer false (category null):
+- "looking for kids classes" / "looking for kids classes near me" -> false (a class/program, not a person - contrast "looking for a kids' swim instructor", which IS a person-role and would be true)
+- "any good yoga studios nearby" -> false (a place - contrast "any good yoga instructors nearby" above, which is true)
+- "where can I get my car fixed" -> false (no person-role named - contrast "find me a good mechanic", which would be true)
+- "find me a good Italian restaurant" -> false (a place, not a person)
+
+This is also different from asking who in the user's OWN network/contacts can help with something ("who do I know that's into insurance?", "who can help me with this contract?") - that is NOT a social-discovery request, answer false for that.
+
+If it IS a social-discovery request, extract the short category being searched for (e.g. "soccer", "insurance agent", "running", "hiking") - always the person-role noun itself, never the activity, class, product, or business name. If it is not, category must be null.
 """
 
 
