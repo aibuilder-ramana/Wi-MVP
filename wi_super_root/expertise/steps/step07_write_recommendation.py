@@ -10,7 +10,7 @@ from ..prompts import WRITE_RECOMMENDATION_SYSTEM_PROMPT
 # _STRUCTURED_ANSWER_RESPONSE_FORMAT for the same pattern elsewhere in this
 # codebase) - structured {name, reason} pairs instead of a pre-formatted
 # numbered-list string, so a caller wanting per-person data (e.g. a
-# WhatsApp carousel card, see meta_whatsapp_webhook.py) doesn't have to
+# WhatsApp carousel card, see meta/webhook.py) doesn't have to
 # re-parse prose the LLM already free-formed once. The text addendum
 # (ctx.addendum) is still built below, just assembled from this structured
 # data rather than trusted to come back pre-formatted.

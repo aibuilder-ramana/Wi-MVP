@@ -268,8 +268,8 @@ class AppConfig(BaseSettings):
     # This service's own public URL (e.g. the Railway domain), not
     # wi_web_service's (see web_service_url below) - needed to build a
     # publicly-fetchable image URL for the avatars.py route, which the
-    # Meta Carousel API's card header requires (see meta_whatsapp_webhook.
-    # py's carousel building). Same "no hardcoded fallback" reasoning as
+    # Meta Carousel API's card header requires (see meta/webhook.py's
+    # carousel building). Same "no hardcoded fallback" reasoning as
     # web_service_url: empty means the carousel feature is skipped rather
     # than ever construct a URL pointing at the wrong environment.
     public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")

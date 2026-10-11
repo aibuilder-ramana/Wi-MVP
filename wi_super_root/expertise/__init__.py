@@ -24,7 +24,7 @@ find that person's name in the text verbatim rather than re-parsing the
 LLM's own output. finalists is the raw ctx.finalists list (also empty
 unless kind=="people") - for a caller that needs more than a name, e.g. a
 WhatsApp carousel card wanting each person's relationship/location too
-(see meta_whatsapp_webhook.py) - names stays a separate return value
+(see meta/webhook.py) - names stays a separate return value
 rather than being derived from finalists by every caller, since most
 callers (today: just the text-prose path) only ever needed the names.
 Each finalist dict also gets a "reason" key attached here - the same

@@ -38,9 +38,9 @@ from fastapi.responses import PlainTextResponse
 
 from wi_data_access.config import get_settings as get_data_access_settings
 
-from .answer_pipeline import _DEMO_CONTACT_NUMBER, _answer_and_reply
-from .config import get_settings
-from .meta_whatsapp_sender import (
+from ..answer_pipeline import _DEMO_CONTACT_NUMBER, _answer_and_reply
+from ..config import get_settings
+from .sender import (
     create_group,
     mark_read_with_typing_indicator,
     send_button_message,
@@ -51,9 +51,9 @@ from .meta_whatsapp_sender import (
     send_reply_carousel_message,
     send_text_message,
 )
-from .wi_social import _TARGET_SOCIAL_CANDIDATES, SocialProfile
+from ..wi_social import _TARGET_SOCIAL_CANDIDATES, SocialProfile
 
-logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
+logger = logging.getLogger("wi_super_root.meta.webhook")
 
 router = APIRouter()
 
@@ -220,7 +220,7 @@ async def _wait_for_delivery(wamid: Optional[str], timeout: float = 10.0) -> Non
 
 
 async def _send_and_confirm(send_call: Callable[[], Optional[str]], timeout: float = 10.0) -> Optional[str]:
-    """Runs a synchronous meta_whatsapp_sender call (e.g.
+    """Runs a synchronous sender.py call (e.g.
     lambda: send_carousel_message(to, body, cards)) off the event loop,
     then waits for its real delivery confirmation before returning -
     the building block for any sequence of sends that must land on the
@@ -517,7 +517,7 @@ def _social_card_text(candidate: SocialProfile, max_length: int) -> str:
 
 async def _send_social_match_carousel(from_number: str, candidates: list, question: str) -> None:
     """Up to _TARGET_SOCIAL_CANDIDATES (3) as a swipeable carousel, each
-    with its own Yes/No (see meta_whatsapp_sender.send_reply_carousel_
+    with its own Yes/No (see sender.send_reply_carousel_
     message) - always the path taken for a Social match, since the
     agreed design always shows multiple people, never a single card.
     Carousel cards have no footer field (unlike a single reply-buttons

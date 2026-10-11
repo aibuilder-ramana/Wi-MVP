@@ -8,9 +8,9 @@ from typing import List, TypedDict
 
 import httpx
 
-from .config import get_settings
+from ..config import get_settings
 
-logger = logging.getLogger("wi_super_root.meta_whatsapp_sender")
+logger = logging.getLogger("wi_super_root.meta.sender")
 
 
 class ListRow(TypedDict):
@@ -32,7 +32,7 @@ def _post_to(path: str, payload: dict) -> dict | None:
     management call is the one case here a caller actually needs the
     synchronous response (today: none do - group creation's real result
     only arrives via the group_lifecycle_update webhook, see
-    meta_whatsapp_webhook.py - but get/reset invite_link calls would).
+    webhook.py - but get/reset invite_link calls would).
     """
     settings = get_settings().meta_whatsapp
     if not settings.access_token or not settings.phone_number_id:
@@ -58,7 +58,7 @@ def _post(payload: dict) -> str | None:
     """Like _post_to("messages", ...), but also extracts the sent
     message's own wamid from the response ({"messages": [{"id": "wamid...."}]},
     the standard Graph API send-response shape) - callers that need to
-    wait for real delivery confirmation (see meta_whatsapp_webhook.py's
+    wait for real delivery confirmation (see webhook.py's
     _wait_for_delivery) key off this id, since Meta's delivery-status
     webhook events report it back the same way. None when the send itself
     failed or credentials aren't configured (_post_to already returned
@@ -156,7 +156,7 @@ def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCa
     fetch before it's actually delivered, so a caller sending anything
     right after it (e.g. the Create Group Chat prompt) should wait for
     this to be confirmed delivered first, not just assume a fixed delay
-    is long enough (see meta_whatsapp_webhook.py's _wait_for_delivery).
+    is long enough (see webhook.py's _wait_for_delivery).
     """
     return _post({
         "messaging_product": "whatsapp",
@@ -246,8 +246,8 @@ def send_button_message(
     """Free-form interactive reply-buttons message - same 24h-window rule
     as send_list_message. Max 3 buttons; a tap arrives at the webhook as
     message.interactive.button_reply (distinct from both the template
-    "button" type and a list's "list_reply" - see meta_whatsapp_webhook.
-    py's _handle_message). header_image_url/footer_text are optional (the
+    "button" type and a list's "list_reply" - see webhook.py's
+    _handle_message). header_image_url/footer_text are optional (the
     plain "Create Group Chat" prompt uses neither) - footer_text is a real
     WhatsApp field, max 60 characters, not something simulated with body
     text (see wi_social.py's use: "Your name and number stay private
@@ -280,7 +280,7 @@ def send_button_message(
 def create_group(subject: str, description: str = "") -> None:
     """Starts creating a group - the real result (success + invite_link,
     or failure) only ever arrives asynchronously via a
-    group_lifecycle_update webhook (see meta_whatsapp_webhook.py), never
+    group_lifecycle_update webhook (see webhook.py), never
     in this call's own response. subject is also how that webhook gets
     correlated back to the request that triggered it (Meta assigns its
     own internal request_id, not something this call can set) - see

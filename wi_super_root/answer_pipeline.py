@@ -1,7 +1,7 @@
 """The actual "fetch from the knowledge graph, reply" pipeline - channel-
 agnostic by design (see _answer_and_reply's docstring), so every inbound
 channel (Twilio WhatsApp/SMS in main.py, the direct Meta Graph API webhook
-in meta_whatsapp_webhook.py) shares this one implementation and only
+in meta/webhook.py) shares this one implementation and only
 supplies its own send_fn. Split out of main.py so a new channel doesn't
 have to import FastAPI/Twilio-specific webhook code just to reuse the
 answer logic.
@@ -61,8 +61,8 @@ async def _record_query_event(
 # ExpertisePerson.phone value (those are already +1555... strings, not
 # real numbers - see wi_web_service/circle/serialize.py's _on_wi_ids
 # docstring). A real, reachable number here (not a NANPA-reserved 555
-# placeholder) is what makes the group-invite flow (meta_whatsapp_webhook.
-# py's _send_create_group_prompt) actually testable end to end - every
+# placeholder) is what makes the group-invite flow (meta/webhook.py's
+# _send_create_group_prompt) actually testable end to end - every
 # synthetic person maps to this one real number, so inviting "them" is a
 # real invite a real phone can tap and join.
 _DEMO_CONTACT_NUMBER = "16509067224"
@@ -276,7 +276,7 @@ async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -
     together, not true token streaming.
 
     confirm_fn is optional (None for Twilio/SMS, which has no delivery-
-    status webhook wired up here) - when given (meta_whatsapp_webhook.py's
+    status webhook wired up here) - when given (meta/webhook.py's
     _wait_for_delivery), each chunk's send is confirmed delivered before
     the next one goes out, same reasoning as the carousel functions: a
     fixed delay between same-type messages is lower-risk than the
@@ -309,7 +309,7 @@ async def _answer_and_reply(
     reply as its own outbound message once it's ready.
 
     send_fn is send_whatsapp_message, send_sms_message, or (direct Meta
-    Graph API path) meta_whatsapp_sender.send_text_message - the answer
+    Graph API path) meta.sender.send_text_message - the answer
     pipeline itself (lookup, the two gathered pipelines, the addendum
     wording) is identical across all of them; only the outbound delivery
     differs, so the webhook that received the inbound message picks which
@@ -328,7 +328,7 @@ async def _answer_and_reply(
     just plain callables run via asyncio.to_thread) - the Meta
     implementations wait for each other's real delivery confirmation
     internally before anything that must follow them goes out (see
-    meta_whatsapp_webhook.py's _send_and_confirm/_wait_for_delivery),
+    meta/webhook.py's _send_and_confirm/_wait_for_delivery),
     which is why they're awaited directly here rather than thread-wrapped.
 
     confirm_delivery_fn is optional (None for Twilio/SMS) - passed through
@@ -397,7 +397,7 @@ async def _answer_and_reply(
             if addendum:
                 if addendum_kind == "people":
                     # The Carousel API requires a minimum of 2 cards (see
-                    # meta_whatsapp_sender.send_carousel_message) - a
+                    # meta.sender.send_carousel_message) - a
                     # single recommended person falls back to the
                     # existing text+link behavior below instead of
                     # attempting (and failing) a 1-card carousel send.

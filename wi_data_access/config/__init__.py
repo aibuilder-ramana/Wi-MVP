@@ -247,7 +247,7 @@ class FeatureFlags(BaseSettings):
     # LLM/retrieval work behind it - see answer_pipeline.py's
     # _safe_recommendation_addendum/_safe_social_addendum/_send_chunked,
     # query/helpers.py's answer_from_general_knowledge, and
-    # meta_whatsapp_webhook.py's _wait_for_delivery for exactly where
+    # meta/webhook.py's _wait_for_delivery for exactly where
     # each is checked.
     circle_recommendations_enabled: bool = Field(default=True)
     social_recommendations_enabled: bool = Field(default=True)

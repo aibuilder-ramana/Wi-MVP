@@ -27,7 +27,7 @@ from wi_data_access.utils.logging import configure_logging
 
 from .answer_pipeline import ACK_MESSAGE, _answer_and_reply
 from .config import get_settings
-from .meta_whatsapp_webhook import router as meta_whatsapp_router
+from .meta.webhook import router as meta_whatsapp_router
 from .sms_sender import send_sms_message
 from .whatsapp_sender import send_whatsapp_message
 
