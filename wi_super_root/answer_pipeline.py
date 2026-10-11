@@ -7,6 +7,7 @@ have to import FastAPI/Twilio-specific webhook code just to reuse the
 answer logic.
 """
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -19,6 +20,7 @@ from wi_data_access.utils.database import db_manager
 from .config import get_settings
 from .expertise import get_recommendation_addendum
 from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
+from .expertise.llm import complete
 from .query import answer_query, get_user_by_phone, not_linked_message
 from .wi_social import _safe_social_addendum
 
@@ -81,6 +83,47 @@ def _attach_contact_links(addendum: str, names: List[str], question: str) -> str
         link = f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}"
         addendum = addendum.replace(name, f"{name} ({link})", 1)
     return addendum
+
+
+# The single shared gate for whether ANY people-recommendation makes
+# sense for this question - Circle (real contacts) and Social (new
+# people) used to each independently re-ask a near-identical "would
+# recommending someone help here" question, with the same hard-exclusion
+# rules duplicated in both prompts - wasteful (two LLM calls answering
+# almost the same question) and a real risk of the two disagreeing with
+# each other on the exact same safety reasoning. Now it's one decision:
+# "recommend people at all, yes or no" - if yes, Circle and Social are
+# each still free to independently come up empty on their own specific
+# merits (Circle might have zero real contacts, Social might find no
+# clean stranger-role category), but neither re-litigates whether
+# recommending ANYONE was appropriate in the first place.
+_SHOULD_RECOMMEND_SYSTEM_PROMPT = """A personal assistant is deciding whether a question would benefit from recommending specific people - either from the user's own network, or new people outside it - rather than just answering the question directly.
+
+Default to YES for any real-world need, decision, or problem - a service, a provider, a purchase, a place to go, a life situation to plan or decide on, a skill/technical problem. Judge by the underlying need, never by the phrasing.
+
+Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, an account balance, a specific past transaction, or something already on their calendar - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all.
+
+A bare role or place name usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
+
+Reply NO regardless of fit when the question involves: security/credentials specifics (passwords, account access, 2FA, PINs), medical/legal/financial specifics tied to the user's own situation, or an urgent/emergency situation (a safety risk, a crisis, something needing action "right now") - recommending a person is never the right response to these, even when a real-world need is genuinely present.
+
+Your reason must name the actual word(s) in THIS question that drove your decision and state which general rule above applied - never a vague restatement like "this is a lookup" with no words quoted.
+
+Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing else.
+"""
+
+
+async def _should_recommend_people(body: str) -> bool:
+    """Returns False on any failure, same fail-safe default as a NO
+    decision - a people-recommendation is a nice-to-have addition to the
+    main answer, never something worth risking a broken reply over.
+    """
+    try:
+        result = await complete(_SHOULD_RECOMMEND_SYSTEM_PROMPT, body, 150, response_format={"type": "json_object"})
+        return json.loads(result).get("decision", "").strip().upper() == "YES"
+    except Exception:
+        logger.error("should-recommend-people check failed", exc_info=True, extra={"body_preview": body[:80]})
+        return False
 
 
 async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list, list]:
@@ -245,14 +288,17 @@ async def _answer_and_reply(
     Twilio/SMS, which has no carousel capability here) - Circle (real
     contacts) and Social (mock/generated strangers outside the network)
     are independent recommendation pipelines, not an either/or routing
-    decision: a single question can produce both, one, or neither,
-    rendered as two separately-labeled carousels when both apply, never
-    blended into one list. Both are genuinely async now (not just plain
-    callables run via asyncio.to_thread) - the Meta implementations wait
-    for each other's real delivery confirmation internally before
-    anything that must follow them goes out (see meta_whatsapp_webhook.
-    py's _send_and_confirm/_wait_for_delivery), which is why they're
-    awaited directly here rather than thread-wrapped.
+    decision: gated by ONE shared yes/no check (_should_recommend_people -
+    "does this question warrant recommending anyone at all"), and if that
+    says yes, both are tried, each free to independently come up empty on
+    its own specific merits. A single question can produce both, one, or
+    neither, rendered as two separately-labeled carousels when both
+    apply, never blended into one list. Both are genuinely async now (not
+    just plain callables run via asyncio.to_thread) - the Meta
+    implementations wait for each other's real delivery confirmation
+    internally before anything that must follow them goes out (see
+    meta_whatsapp_webhook.py's _send_and_confirm/_wait_for_delivery),
+    which is why they're awaited directly here rather than thread-wrapped.
 
     confirm_delivery_fn is optional (None for Twilio/SMS) - passed through
     to _send_chunked so the main answer's own chunks wait for real
@@ -278,15 +324,26 @@ async def _answer_and_reply(
             # and wi_social.py. Both recommendation sides are wrapped so a
             # bug in either can never affect the main answer or each
             # other.
-            (
-                (answer, used_mock),
-                (addendum, addendum_kind, addendum_names, addendum_finalists),
-                (social_category, social_candidates_result),
-            ) = await asyncio.gather(
+            (answer, used_mock), should_recommend = await asyncio.gather(
                 _answer_or_mock(user.id, body),
-                _safe_recommendation_addendum(user.id, body),
-                _safe_social_addendum(body),
+                _should_recommend_people(body),
             )
+            if should_recommend:
+                (
+                    (addendum, addendum_kind, addendum_names, addendum_finalists),
+                    (social_category, social_candidates_result),
+                ) = await asyncio.gather(
+                    _safe_recommendation_addendum(user.id, body),
+                    _safe_social_addendum(body),
+                )
+            else:
+                # The shared gate already said no - don't even attempt
+                # either sub-pipeline (each of which would otherwise run
+                # its own further real work: Circle's topic resolution/
+                # candidate retrieval/evidence fetch, Social's category
+                # inference) just to have it come back empty anyway.
+                addendum, addendum_kind, addendum_names, addendum_finalists = "", "", [], []
+                social_category, social_candidates_result = None, []
             if social_category and send_social_carousel_fn is not None:
                 social_candidates = social_candidates_result
             if used_mock and addendum_kind == "external_fallback":
