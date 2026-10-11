@@ -5,7 +5,7 @@ Android app, the on-device AI layer, the minimal backend, the design source it w
 and a separate server-side backend (Postgres + Neo4j/Graphiti + a WhatsApp/web query layer) built
 alongside it — see "Server-side backend" below.
 
-**Start with [CRITERIA.md](CRITERIA.md).** It's the binding tech-stack decision record for this
+**Start with [docs/CRITERIA.md](docs/CRITERIA.md).** It's the binding tech-stack decision record for this
 project — every future change should follow it, and it explains *why* the stack is split the way
 it is (short version: privacy-by-architecture — user data and its embeddings never leave the
 phone).
@@ -13,7 +13,7 @@ phone).
 ## Layout
 
 ```
-CRITERIA.md         Standing tech-stack rules — read this first
+docs/                 All project documentation - start with CRITERIA.md
 design/              As-imported copy of the Claude Design source (Wi-MVP.dc.html) — don't hand-edit
 docs/screens.md       Screen-by-screen behavior spec, ported from the design file
 storage/schema.sql    Canonical on-device SQLite schema (Room tables + the sqlite-vec table)
@@ -26,7 +26,7 @@ wi_ingestion/          Server-side: Google Workspace connectors → knowledge gr
 wi_super_root/         Server-side: WhatsApp query endpoint over the knowledge graph
 wi_web_service/        Server-side: phone+OTP web login, Google OAuth, settings/workspace API
 llm_gateway/           Server-side: chat completions + embeddings + reranking, for the above
-ARCHITECTURE.md        Server-side design rationale (the wi_* / llm_gateway services above)
+docs/ARCHITECTURE.md   Server-side design rationale (the wi_* / llm_gateway services above)
 ```
 
 ## Mobile app (`mobile/android`)
@@ -74,7 +74,7 @@ cd services/backend
 mvn test    # or: mvn spring-boot:run
 ```
 
-Deliberately thin — see CRITERIA.md §5 for what it's allowed to own.
+Deliberately thin — see docs/CRITERIA.md §5 for what it's allowed to own.
 
 ## What's real vs. simulated
 
@@ -100,7 +100,7 @@ make migrate                # Alembic, against wi_data_access's models
 make services                # all five services
 ```
 
-See **[ARCHITECTURE.md](ARCHITECTURE.md)** for the full design rationale, the query/ingestion
+See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full design rationale, the query/ingestion
 pipeline's step-by-step structure, and known gaps — kept in one place rather than scattered
 per-service notes.
 

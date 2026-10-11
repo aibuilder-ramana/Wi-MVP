@@ -1,4 +1,4 @@
-"""See /ARCHITECTURE.md (repo root) for design rationale.
+"""See /docs/ARCHITECTURE.md for design rationale.
 
 answer_query runs steps.PIPELINE, an ordered list of Step (see
 wi_data_access.pipeline) - each one reads/writes the shared QueryContext

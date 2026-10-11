@@ -1,4 +1,4 @@
-"""See /ARCHITECTURE.md (repo root) for design rationale."""
+"""See /docs/ARCHITECTURE.md for design rationale."""
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 

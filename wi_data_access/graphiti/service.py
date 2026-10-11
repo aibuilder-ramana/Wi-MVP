@@ -1,4 +1,4 @@
-"""See /ARCHITECTURE.md (repo root) for design rationale."""
+"""See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
 import logging
 import uuid
