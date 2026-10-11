@@ -11,6 +11,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import select
 
 from wi_data_access.auth import GoogleOAuthManager
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.encryption import TokenEncryption
@@ -38,7 +39,16 @@ def build_authorization_url(sources: List[str], redirect_uri: str, state: str) -
     onto code_verifier (e.g. in a short-lived cookie, same as state) and
     pass it to complete_connection, since PKCE requires the same verifier
     on both ends of the flow. See GoogleOAuthManager.get_authorization_url.
+
+    Raises ValueError (same as the unknown-source case below, already
+    caught by main.py's caller and turned into a 400) when
+    FEATURE_GOOGLE_CONNECTORS_ENABLED is off (see
+    wi_data_access.config.FeatureFlags) - the only on/off control that
+    exists for the Google connect flow; AVAILABLE_SOURCES above is a
+    hardcoded list, not itself config-driven.
     """
+    if not get_data_access_settings().feature_flags.google_connectors_enabled:
+        raise ValueError("Connecting a Google account is temporarily disabled.")
     unknown = set(sources) - set(AVAILABLE_SOURCES)
     if unknown:
         raise ValueError(f"Unknown source(s): {sorted(unknown)}")

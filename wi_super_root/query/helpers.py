@@ -12,6 +12,7 @@ from typing import List, Optional, Tuple
 
 from graphiti_core.search.search_config import SearchResults
 from llm_gateway.clients import LLMClient, build_client
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.graphiti.ontology import ENTITY_TYPES
 
 from ..config import get_settings
@@ -950,9 +951,11 @@ async def answer_from_general_knowledge(question: str) -> str:
     (current events, prices, anything time-sensitive) versus its own
     trained knowledge being enough (e.g. "what's the capital of France"
     needs no search) - no separate classification step, the model makes
-    that call the same way a real agent would.
+    that call the same way a real agent would. Falls back to the plain
+    fast model when FEATURE_WEB_SEARCH_ENABLED is off - see
+    wi_data_access.config.FeatureFlags.
     """
-    client = _search_client()
+    client = _search_client() if get_data_access_settings().feature_flags.web_search_enabled else _fast_client()
     result = await asyncio.to_thread(
         client.complete,
         GENERAL_KNOWLEDGE_SYSTEM_PROMPT,

@@ -14,14 +14,16 @@ import uuid
 from typing import List, Tuple
 from urllib.parse import quote
 
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.demo import has_connected_google
 
 from .config import get_settings
 from .expertise import get_recommendation_addendum
 from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
 from .expertise.llm import complete
-from .query import answer_query, get_user_by_phone, not_linked_message
+from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
 from .wi_social import _safe_social_addendum
 
 logger = logging.getLogger("wi_super_root")
@@ -184,6 +186,8 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     is completely unaffected either way.
     """
     try:
+        if not get_data_access_settings().feature_flags.circle_recommendations_enabled:
+            return "", "", [], []
         demo_config = get_settings().demo
         if await is_demo_user(user_id):
             if demo_config.expertise_template_user_id:
@@ -280,6 +284,9 @@ async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -
     ordering matters enough here to use the real confirmation where it's
     available rather than just hoping a delay is long enough.
     """
+    if not get_data_access_settings().feature_flags.chunked_delivery_enabled:
+        await asyncio.to_thread(send_fn, from_number, text)
+        return
     chunks = _split_into_chunks(text, _MAX_ANSWER_CHUNKS)
     for chunk in chunks:
         wamid = await asyncio.to_thread(send_fn, from_number, chunk)
@@ -340,6 +347,15 @@ async def _answer_and_reply(
         if user is None:
             status = "NOT_LINKED"
             answer = not_linked_message()
+        elif not await has_connected_google(user.id):
+            # A real account (phone IS linked), just hasn't connected
+            # Google yet - distinct from NOT_LINKED above. Without this
+            # check, this fell through to the real answer pipeline
+            # against an empty graph, giving a generic "I don't have
+            # that" instead of telling the user what to actually do.
+            user_id = user.id
+            status = "GOOGLE_NOT_CONNECTED"
+            answer = google_not_connected_message()
         else:
             user_id = user.id
             # Three fully separate pipelines, run together: the existing

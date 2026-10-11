@@ -36,6 +36,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from wi_data_access.config import get_settings as get_data_access_settings
+
 from .answer_pipeline import _DEMO_CONTACT_NUMBER, _answer_and_reply
 from .config import get_settings
 from .meta_whatsapp_sender import (
@@ -200,9 +202,12 @@ async def _wait_for_delivery(wamid: Optional[str], timeout: float = 10.0) -> Non
     the primary mechanism - if Meta's status callback is ever lost or
     delayed past it, sending still proceeds rather than hanging the
     background task forever; it just falls back to the old best-effort
-    behavior for that one send instead of blocking indefinitely.
+    behavior for that one send instead of blocking indefinitely. A no-op
+    when FEATURE_DELIVERY_CONFIRMATION_ENABLED is off (see
+    wi_data_access.config.FeatureFlags) - reverts every caller to
+    fire-and-forget sequential sends, the pre-confirmation behavior.
     """
-    if not wamid:
+    if not wamid or not get_data_access_settings().feature_flags.delivery_confirmation_enabled:
         return
     event = asyncio.Event()
     _DELIVERY_EVENTS[wamid] = event
@@ -358,7 +363,8 @@ async def _send_recommendation_carousel(from_number: str, finalists: list, quest
         body_text="People who know about this:",
         cards=cards,
     ))
-    await _send_and_confirm(lambda: _send_create_group_prompt(from_number))
+    if get_data_access_settings().feature_flags.groups_enabled:
+        await _send_and_confirm(lambda: _send_create_group_prompt(from_number))
 
 
 def _send_create_group_prompt(from_number: str) -> Optional[str]:

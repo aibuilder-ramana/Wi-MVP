@@ -21,6 +21,12 @@ demo_recommendation_cache respectively), keyed by cosine similarity rather
 than exact text - a paraphrase of an already-answered question reuses the
 same (possibly invented) answer instead of generating a new,
 different-sounding one.
+
+is_demo_user used to be defined here; it's now wi_data_access.utils.
+demo.is_demo_user, re-exported below unchanged so existing callers
+(answer_pipeline.py) need no import change - see that module's own
+docstring for why the check moved to a shared location both
+wi_super_root and wi_web_service can import.
 """
 import logging
 import re
@@ -37,10 +43,9 @@ from wi_data_access.models import (
     ExpertisePerson,
     ExpertisePersonTopicScore,
     ExpertiseTopic,
-    GoogleConnection,
-    GoogleConnectionStatus,
 )
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.demo import is_demo_user  # noqa: F401 - re-exported, see module docstring
 from llm_gateway.clients import get_embeddings
 
 from .llm import complete
@@ -49,25 +54,6 @@ from .prompts import DEMO_MOCK_ANSWER_SYSTEM_PROMPT, DEMO_MOCK_RECOMMENDATION_SY
 logger = logging.getLogger("wi_super_root")
 
 _NOT_FOUND = "NOT_FOUND"
-
-
-async def is_demo_user(user_id: uuid.UUID) -> bool:
-    """True iff this user's currently-active Google connection is the
-    cloned demo identity (see google_connection.py's is_demo docstring) -
-    the one signal main.py needs to decide which recommendation flow to
-    use, without wi_super_root needing to know anything about
-    wi_web_service's DEMO_GOOGLE_EMAIL config at all.
-    """
-    async with db_manager.session() as session:
-        value = (await session.execute(
-            select(GoogleConnection.is_demo)
-            .where(
-                GoogleConnection.user_id == user_id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            )
-            .limit(1)
-        )).scalar_one_or_none()
-    return bool(value)
 
 
 async def _embed(text: str) -> List[float]:

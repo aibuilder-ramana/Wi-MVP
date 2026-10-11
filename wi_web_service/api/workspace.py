@@ -59,7 +59,16 @@ async def get_workspace(user: User = CurrentUser):
         active_connection = result.scalars().first()
 
     demo_email = get_settings().app.demo_google_email
-    is_demo = bool(active_connection and demo_email and active_connection.google_email == demo_email)
+    # Read straight off the already-fetched connection's own column
+    # (the authoritative source - see wi_data_access/utils/demo.py)
+    # instead of re-deriving it via an email-string-compare against
+    # demo_email, which could silently disagree with the real column if
+    # that config value and GoogleConnection.is_demo ever drifted out of
+    # sync with each other. demo_email itself is still needed below for
+    # demo_account_available, a different question ("is a demo account
+    # configured for signup at all") than "is THIS user's connection the
+    # demo one."
+    is_demo = bool(active_connection and active_connection.is_demo)
 
     # Prefer the real Meta WhatsApp Business number over the Twilio sandbox
     # number once one's configured (see config.MetaWhatsAppConfig) - Twilio
@@ -146,6 +155,8 @@ async def connect_demo_google(background_tasks: BackgroundTasks, user: User = Cu
     yet for the handful of seconds until the background task finishes -
     an acceptable, much better trade than blocking the click on it.
     """
+    if not get_data_access_settings().feature_flags.google_connectors_enabled:
+        raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
     demo_email = get_settings().app.demo_google_email
     if not demo_email:
         raise HTTPException(status_code=400, detail="No demo account is configured")

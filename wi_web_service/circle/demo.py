@@ -11,10 +11,9 @@ circle_demo_template_user_id comment).
 """
 import uuid
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+from wi_data_access.utils.demo import is_demo_connection
 
 from ..config import get_settings
 
@@ -23,10 +22,5 @@ async def resolve_circle_user_id(session: AsyncSession, user_id: uuid.UUID) -> u
     template_id = get_settings().app.circle_demo_template_user_id
     if not template_id:
         return user_id
-    is_demo = (await session.execute(
-        select(GoogleConnection.is_demo).where(
-            GoogleConnection.user_id == user_id,
-            GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-        ).limit(1)
-    )).scalar_one_or_none()
+    is_demo = await is_demo_connection(session, user_id)
     return uuid.UUID(template_id) if is_demo else user_id

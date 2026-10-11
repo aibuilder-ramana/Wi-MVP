@@ -25,6 +25,7 @@ import logging
 from typing import Optional, TypedDict
 
 from llm_gateway.clients import build_client
+from wi_data_access.config import get_settings as get_data_access_settings
 
 from .config import get_settings
 
@@ -294,6 +295,8 @@ async def _safe_social_addendum(question: str) -> tuple[Optional[str], list]:
     than reinforcing that skew.
     """
     try:
+        if not get_data_access_settings().feature_flags.social_recommendations_enabled:
+            return None, []
         category = await classify_social_query(question)
         if not category:
             return None, []

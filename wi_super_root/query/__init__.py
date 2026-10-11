@@ -22,6 +22,7 @@ __all__ = [
     "answer_query",
     "get_user_by_phone",
     "not_linked_message",
+    "google_not_connected_message",
     "NOT_FOUND_MESSAGE",
     "UNCLEAR_MESSAGE",
     "WRITE_ACTION_MESSAGE",
@@ -43,6 +44,23 @@ def not_linked_message() -> str:
         f"{web_url} and connect your Google account first, then add this "
         "number."
     )
+
+
+def google_not_connected_message() -> str:
+    """Distinct from not_linked_message: this user DOES have a Wi account
+    (their phone is linked to a real User row), they just haven't
+    connected a Google account yet - demo or real (see
+    wi_data_access.utils.demo.has_connected_google, checked right after
+    this one in answer_pipeline.py). Without this, a signed-up-but-
+    unconnected user querying over WhatsApp silently fell through to the
+    real answer pipeline against an empty graph, getting a generic
+    "I don't have information about that" instead of being told what to
+    actually do.
+    """
+    web_url = get_settings().app.web_service_url
+    if not web_url:
+        return "You haven't connected a Google account yet - connect one on the Wi web app first, then ask again."
+    return f"You haven't connected a Google account yet - connect one at {web_url} first, then ask again."
 
 
 async def get_user_by_phone(phone_number: str) -> Optional[User]:

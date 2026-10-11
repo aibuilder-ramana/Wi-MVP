@@ -217,6 +217,46 @@ class AppConfig(BaseSettings):
     log_format: str = Field(default="json", alias="LOG_FORMAT")
 
 
+class FeatureFlags(BaseSettings):
+    """Global on/off toggles for whole capabilities, read by both
+    wi_super_root and wi_web_service - this is the shared home for a
+    flag precisely because those two are otherwise fully separate
+    packages with zero cross-imports (confirmed: neither can import the
+    other), but both already import this module's get_settings()
+    directly. A flag here answers "is this capability available at all
+    right now," never "which account's data should this touch" - that's
+    a completely different question (see utils/demo.py's is_demo_user/
+    is_demo_connection for the per-account one, which this intentionally
+    does not duplicate).
+
+    All default True (today's existing behavior, unchanged) - flipping
+    one off is an explicit, deliberate opt-out, not a new default.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="FEATURE_", env_file=_ENV_FILE, extra="ignore")
+
+    # Gates wi_web_service's Google OAuth connect flow (auth/oauth.py's
+    # build_authorization_url) - the only on/off control that exists for
+    # it today; AVAILABLE_SOURCES there is a hardcoded list, not
+    # config-driven, so without this flag there was no way to disable
+    # connecting new Google accounts without a code change.
+    google_connectors_enabled: bool = Field(default=True)
+
+    # Each of these short-circuits its own pipeline to "nothing to add"
+    # immediately when off, rather than running any of the real
+    # LLM/retrieval work behind it - see answer_pipeline.py's
+    # _safe_recommendation_addendum/_safe_social_addendum/_send_chunked,
+    # query/helpers.py's answer_from_general_knowledge, and
+    # meta_whatsapp_webhook.py's _wait_for_delivery for exactly where
+    # each is checked.
+    circle_recommendations_enabled: bool = Field(default=True)
+    social_recommendations_enabled: bool = Field(default=True)
+    web_search_enabled: bool = Field(default=True)
+    chunked_delivery_enabled: bool = Field(default=True)
+    delivery_confirmation_enabled: bool = Field(default=True)
+    groups_enabled: bool = Field(default=True)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_ENV_FILE,
@@ -234,6 +274,7 @@ class Settings(BaseSettings):
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
+    feature_flags: FeatureFlags = FeatureFlags()
 
 
 @lru_cache
