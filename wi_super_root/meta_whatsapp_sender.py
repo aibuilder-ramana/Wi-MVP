@@ -54,15 +54,30 @@ def _post_to(path: str, payload: dict) -> dict | None:
     return response.json()
 
 
-def _post(payload: dict) -> None:
-    _post_to("messages", payload)
-
-
-def send_template_message(to_number: str, template_name: str, language_code: str = "en_US") -> None:
-    """Business-initiated send - only kind allowed to open a conversation
-    cold, and only once Meta has approved template_name.
+def _post(payload: dict) -> str | None:
+    """Like _post_to("messages", ...), but also extracts the sent
+    message's own wamid from the response ({"messages": [{"id": "wamid...."}]},
+    the standard Graph API send-response shape) - callers that need to
+    wait for real delivery confirmation (see meta_whatsapp_webhook.py's
+    _wait_for_delivery) key off this id, since Meta's delivery-status
+    webhook events report it back the same way. None when the send itself
+    failed or credentials aren't configured (_post_to already returned
+    None) - a caller waiting on None just skips waiting, same as today's
+    behavior with no confirmation step at all.
     """
-    _post({
+    response = _post_to("messages", payload)
+    if not response:
+        return None
+    messages = response.get("messages") or []
+    return messages[0].get("id") if messages else None
+
+
+def send_template_message(to_number: str, template_name: str, language_code: str = "en_US") -> str | None:
+    """Business-initiated send - only kind allowed to open a conversation
+    cold, and only once Meta has approved template_name. Returns the sent
+    message's wamid (see _post), or None if the send failed/wasn't configured.
+    """
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "template",
@@ -70,12 +85,12 @@ def send_template_message(to_number: str, template_name: str, language_code: str
     })
 
 
-def send_list_message(to_number: str, body_text: str, button_text: str, rows: List[ListRow]) -> None:
+def send_list_message(to_number: str, body_text: str, button_text: str, rows: List[ListRow]) -> str | None:
     """Free-form interactive list - only deliverable inside an open 24h
     session (i.e. in reply to an inbound message/button tap), never as the
-    cold opener.
+    cold opener. Returns the sent message's wamid (see _post).
     """
-    _post({
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "interactive",
@@ -90,8 +105,12 @@ def send_list_message(to_number: str, body_text: str, button_text: str, rows: Li
     })
 
 
-def send_text_message(to_number: str, body: str) -> None:
-    _post({
+def send_text_message(to_number: str, body: str) -> str | None:
+    """Returns the sent message's wamid (see _post) - callers sending a
+    sequence of messages that must arrive in order (e.g. chunked_send's
+    multi-message answer) wait on this before sending the next one.
+    """
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "text",
@@ -123,7 +142,7 @@ class CarouselCard(TypedDict):
     button_url: str
 
 
-def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCard]) -> None:
+def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCard]) -> str | None:
     """Free-form interactive media carousel - same 24h-window rule as
     send_list_message. Every card uses a URL button (not quick-reply),
     since Meta requires identical button type/count across all cards in
@@ -133,9 +152,14 @@ def send_carousel_message(to_number: str, body_text: str, cards: List[CarouselCa
     the same way a quick-reply would need its own handler added.
 
     2-10 cards required by the API; card_index is assigned by position,
-    matching the order cards are passed in.
+    matching the order cards are passed in. Returns the sent message's
+    wamid (see _post) - a carousel's images take real time for Meta to
+    fetch before it's actually delivered, so a caller sending anything
+    right after it (e.g. the Create Group Chat prompt) should wait for
+    this to be confirmed delivered first, not just assume a fixed delay
+    is long enough (see meta_whatsapp_webhook.py's _wait_for_delivery).
     """
-    _post({
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "interactive",
@@ -175,7 +199,7 @@ class CarouselReplyCard(TypedDict):
     buttons: List[ReplyButton]
 
 
-def send_reply_carousel_message(to_number: str, body_text: str, cards: List[CarouselReplyCard]) -> None:
+def send_reply_carousel_message(to_number: str, body_text: str, cards: List[CarouselReplyCard]) -> str | None:
     """Media carousel variant with quick-reply buttons per card (e.g.
     Yes/No) instead of a URL button - see send_carousel_message's
     docstring for the cta_url variant and the API's own "identical button
@@ -183,9 +207,12 @@ def send_reply_carousel_message(to_number: str, body_text: str, cards: List[Caro
     (confirmed against the real quick-reply carousel example: card-level
     "type" stays "cta_url" even for quick-reply cards - an odd but
     verified field name, not a typo). A tap arrives the same way a plain
-    reply-buttons tap does: message.interactive.button_reply.
+    reply-buttons tap does: message.interactive.button_reply. Returns the
+    sent message's wamid (see _post and send_carousel_message's docstring
+    on why a caller sending anything right after this should wait for
+    delivery confirmation first).
     """
-    _post({
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "interactive",
@@ -216,7 +243,7 @@ def send_reply_carousel_message(to_number: str, body_text: str, cards: List[Caro
 def send_button_message(
     to_number: str, body_text: str, buttons: List[ReplyButton],
     header_image_url: str | None = None, footer_text: str | None = None,
-) -> None:
+) -> str | None:
     """Free-form interactive reply-buttons message - same 24h-window rule
     as send_list_message. Max 3 buttons; a tap arrives at the webhook as
     message.interactive.button_reply (distinct from both the template
@@ -225,7 +252,8 @@ def send_button_message(
     plain "Create Group Chat" prompt uses neither) - footer_text is a real
     WhatsApp field, max 60 characters, not something simulated with body
     text (see wi_social.py's use: "Your name and number stay private
-    unless you accept." at 54 characters).
+    unless you accept." at 54 characters). Returns the sent message's
+    wamid (see _post).
     """
     interactive: dict = {
         "type": "button",
@@ -242,7 +270,7 @@ def send_button_message(
     if footer_text:
         interactive["footer"] = {"text": footer_text}
 
-    _post({
+    return _post({
         "messaging_product": "whatsapp",
         "to": to_number,
         "type": "interactive",

@@ -20,6 +20,7 @@ from .config import get_settings
 from .expertise import get_recommendation_addendum
 from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
 from .query import answer_query, get_user_by_phone, not_linked_message
+from .wi_social import _safe_social_addendum
 
 logger = logging.getLogger("wi_super_root")
 
@@ -167,7 +168,64 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     return await answer_query(user_id, body), False
 
 
-async def _answer_and_reply(from_number: str, body: str, send_fn, send_carousel_fn=None) -> None:
+# Upper bound on how many separate WhatsApp messages one answer gets
+# split into - enough to feel like it's arriving progressively rather
+# than as one wall of text, without turning into a string of separate
+# notification pings for the user.
+_MAX_ANSWER_CHUNKS = 3
+_CHUNK_SEND_DELAY_SECONDS = 1.0
+
+
+def _split_into_chunks(text: str, max_chunks: int) -> List[str]:
+    """Splits on paragraph boundaries (blank lines) first - the LLM's own
+    answer already uses these to separate distinct points, so this is
+    the one boundary guaranteed to make sense to split on without
+    re-parsing sentence structure. A short, single-paragraph answer (a
+    system message like SOMETHING_WENT_WRONG or not_linked_message())
+    naturally stays one chunk - nothing special-cases those, this just
+    has nothing to split. If there are more paragraphs than max_chunks,
+    merges from the end backward until within budget - overflow always
+    merges into a later chunk, never drops content.
+    """
+    paragraphs = [p for p in text.split("\n\n") if p.strip()]
+    if not paragraphs:
+        return [text] if text else []
+    while len(paragraphs) > max_chunks:
+        paragraphs[-2] = paragraphs[-2] + "\n\n" + paragraphs[-1]
+        paragraphs.pop()
+    return paragraphs
+
+
+async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -> None:
+    """Sends text as up to _MAX_ANSWER_CHUNKS separate messages instead of
+    one wall of text - see _split_into_chunks for the boundary/overflow
+    rules. WhatsApp has no real progressive-reveal/streaming capability
+    (confirmed: a sent message can't be edited in place), so this is the
+    closest approximation - several complete messages arriving close
+    together, not true token streaming.
+
+    confirm_fn is optional (None for Twilio/SMS, which has no delivery-
+    status webhook wired up here) - when given (meta_whatsapp_webhook.py's
+    _wait_for_delivery), each chunk's send is confirmed delivered before
+    the next one goes out, same reasoning as the carousel functions: a
+    fixed delay between same-type messages is lower-risk than the
+    fast-message-overtakes-slow-carousel case, but not risk-free, and
+    ordering matters enough here to use the real confirmation where it's
+    available rather than just hoping a delay is long enough.
+    """
+    chunks = _split_into_chunks(text, _MAX_ANSWER_CHUNKS)
+    for chunk in chunks:
+        wamid = await asyncio.to_thread(send_fn, from_number, chunk)
+        if confirm_fn is not None:
+            await confirm_fn(wamid)
+        else:
+            await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)
+
+
+async def _answer_and_reply(
+    from_number: str, body: str, send_fn,
+    send_carousel_fn=None, send_social_carousel_fn=None, confirm_delivery_fn=None,
+) -> None:
     """Runs after the webhook has already returned to its caller - a real
     graph+LLM answer (the LLM call goes through a relay to a paired
     desktop's local model) routinely takes well past a synchronous webhook
@@ -183,18 +241,30 @@ async def _answer_and_reply(from_number: str, body: str, send_fn, send_carousel_
     differs, so the webhook that received the inbound message picks which
     one to pass in rather than this function knowing about channels at all.
 
-    send_carousel_fn is optional (None for Twilio/SMS, which have no
-    carousel capability here) - when given a "people" addendum with real
-    finalists, it's used INSTEAD of inlining wa.me links into the text
-    answer (see meta_whatsapp_webhook.py), so a Meta-channel reply gets one
-    native scrollable card per person rather than both a text link block
-    and a separate carousel saying the same thing twice.
+    send_carousel_fn/send_social_carousel_fn are optional (None for
+    Twilio/SMS, which has no carousel capability here) - Circle (real
+    contacts) and Social (mock/generated strangers outside the network)
+    are independent recommendation pipelines, not an either/or routing
+    decision: a single question can produce both, one, or neither,
+    rendered as two separately-labeled carousels when both apply, never
+    blended into one list. Both are genuinely async now (not just plain
+    callables run via asyncio.to_thread) - the Meta implementations wait
+    for each other's real delivery confirmation internally before
+    anything that must follow them goes out (see meta_whatsapp_webhook.
+    py's _send_and_confirm/_wait_for_delivery), which is why they're
+    awaited directly here rather than thread-wrapped.
+
+    confirm_delivery_fn is optional (None for Twilio/SMS) - passed through
+    to _send_chunked so the main answer's own chunks wait for real
+    delivery confirmation between each one too, on channels where that's
+    available.
     """
     start = time.monotonic()
     user_id = None
     status = "SUCCESS"
     error_message = None
     carousel_finalists = None
+    social_candidates = None
     try:
         user = await get_user_by_phone(from_number)
         if user is None:
@@ -202,15 +272,23 @@ async def _answer_and_reply(from_number: str, body: str, send_fn, send_carousel_
             answer = not_linked_message()
         else:
             user_id = user.id
-            # Two fully separate pipelines, run together: the existing
-            # answer pipeline, and the newer people-recommendation one -
-            # see expertise/__init__.py. The recommendation side is
-            # wrapped so it can never affect the main answer, even on
-            # its own failure.
-            (answer, used_mock), (addendum, addendum_kind, addendum_names, addendum_finalists) = await asyncio.gather(
+            # Three fully separate pipelines, run together: the existing
+            # answer pipeline, Circle's real-network recommendation, and
+            # Social's stranger recommendation - see expertise/__init__.py
+            # and wi_social.py. Both recommendation sides are wrapped so a
+            # bug in either can never affect the main answer or each
+            # other.
+            (
+                (answer, used_mock),
+                (addendum, addendum_kind, addendum_names, addendum_finalists),
+                (social_category, social_candidates_result),
+            ) = await asyncio.gather(
                 _answer_or_mock(user.id, body),
                 _safe_recommendation_addendum(user.id, body),
+                _safe_social_addendum(body),
             )
+            if social_category and send_social_carousel_fn is not None:
+                social_candidates = social_candidates_result
             if used_mock and addendum_kind == "external_fallback":
                 # The improvised mock already claims to fully answer a
                 # find-a-service question with invented specific options
@@ -252,6 +330,13 @@ async def _answer_and_reply(from_number: str, body: str, send_fn, send_carousel_
 
     duration_ms = int((time.monotonic() - start) * 1000)
     await _record_query_event(from_number, body, status, duration_ms, error_message, user_id)
-    await asyncio.to_thread(send_fn, from_number, answer)
+    await _send_chunked(send_fn, from_number, answer, confirm_fn=confirm_delivery_fn)
+    # Circle before Social, and each one is fully awaited (including its
+    # own internal delivery-confirmation waits) before the next starts -
+    # no explicit delay needed between them, since the await itself
+    # already guarantees the first carousel (and its own Create Group
+    # Chat follow-up) is confirmed delivered before the second begins.
     if carousel_finalists:
-        await asyncio.to_thread(send_carousel_fn, from_number, carousel_finalists, body)
+        await send_carousel_fn(from_number, carousel_finalists, body)
+    if social_candidates:
+        await send_social_carousel_fn(from_number, social_candidates, body)

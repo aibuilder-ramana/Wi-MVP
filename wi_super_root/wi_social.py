@@ -118,30 +118,31 @@ _CLASSIFY_RESPONSE_FORMAT = {
     },
 }
 
-_CLASSIFY_SYSTEM_PROMPT = """Decide whether this message is asking to be introduced to a NEW person the user doesn't already know - someone outside their own contacts, found by category and often location (e.g. "find me nearby soccer players", "know any insurance agents around here?", "looking for a running buddy").
+_CLASSIFY_SYSTEM_PROMPT = """Decide what stranger person-role, if any, would genuinely help with this question's underlying need - someone outside the user's own contacts, found by category (e.g. "insurance agent", "running buddy", "divorce lawyer") - even when the question never explicitly asks to be introduced to anyone. Judge the underlying need, not the phrasing: "my lease is ending soon" -> true, "real estate agent"; "I'm trying to get back into shape" -> true, "running buddy"; "what's the capital of France" -> false.
 
-The test is purely lexical: does the category itself name a PERSON-ROLE NOUN (a human's profession, hobby, or role - "plumber", "insurance agent", "soccer player", "babysitter", "running buddy", "yoga instructor")? If yes, it's a social-discovery request, even when phrased as "find me a ___" or "looking for a ___ near me". These must all answer true:
+The category test is purely lexical: it must name a PERSON-ROLE NOUN (a human's profession, hobby, or role - "plumber", "insurance agent", "soccer player", "babysitter", "running buddy", "yoga instructor"), never a VENUE, PROGRAM, BUSINESS, or PRODUCT - these name the THING being looked for, not a person to meet:
 - "find me nearby plumbers" -> true, category "plumber"
-- "know any insurance agents around here?" -> true, category "insurance agent"
-- "any good yoga instructors nearby" -> true, category "yoga instructor"
-
-It is NOT a social-discovery request when the category names a VENUE, PROGRAM, BUSINESS, or PRODUCT instead of a person-role - these name the THING being looked for, not a person to meet, even when the underlying need is similar to a true example above. These must all answer false (category null):
 - "looking for kids classes" / "looking for kids classes near me" -> false (a class/program, not a person - contrast "looking for a kids' swim instructor", which IS a person-role and would be true)
-- "any good yoga studios nearby" -> false (a place - contrast "any good yoga instructors nearby" above, which is true)
+- "any good yoga studios nearby" -> false (a place - contrast "any good yoga instructors nearby", which is true)
 - "where can I get my car fixed" -> false (no person-role named - contrast "find me a good mechanic", which would be true)
 - "find me a good Italian restaurant" -> false (a place, not a person)
 
-This is also different from asking who in the user's OWN network/contacts can help with something ("who do I know that's into insurance?", "who can help me with this contract?") - that is NOT a social-discovery request, answer false for that.
+Also false when the real help is already inside the user's own network ("who do I know that's into insurance?", "who can help me with this contract?") - that's a different system's job, not this one.
 
-If it IS a social-discovery request, extract the short category being searched for (e.g. "soccer", "insurance agent", "running", "hiking") - always the person-role noun itself, never the activity, class, product, or business name. If it is not, category must be null.
+Reply false regardless of category fit when the question involves: security/credentials specifics (passwords, account access, 2FA, PINs), medical/legal/financial specifics tied to the user's own situation, or an urgent/emergency situation (a safety risk, a crisis, something needing action "right now") - connecting the user with a stranger is never the right response to these.
+
+Default to false unless a specific real-world person-role would genuinely help - do not stretch to find a tenuous connection. If a stranger-role genuinely fits, extract the short category (the role noun itself). If not, category must be null.
 """
 
 
 async def classify_social_query(question: str) -> Optional[str]:
-    """Returns the extracted category if this reads as a Wi Social
-    ("introduce me to someone new") request, else None - callers treat
-    None as "not a Social query, handle it as Circle/a normal question
-    instead" (see meta_whatsapp_webhook.py's text-message branch).
+    """Returns the extracted stranger person-role category if one would
+    genuinely help with this question's underlying need, else None -
+    callers treat None as "no Social recommendation for this question"
+    (see answer_pipeline.py's _safe_social_addendum, which runs this
+    independently of and in parallel with Wi Circle's own relevance
+    check - a question can get both, one, or neither kind of people
+    recommendation, they're no longer mutually exclusive).
     """
     try:
         client = _fast_client()
@@ -256,3 +257,47 @@ async def generate_social_candidate(category: str, gender: Optional[str] = None)
     # logger.info, after the profile was already generated and appended.
     logger.info("generated social candidate", extra={"category": category, "candidate_name": profile["name"]})
     return profile
+
+
+# Matches Circle's own upper bound (expertise/steps/step04_rerank_
+# candidates.py's _FINALIST_COUNT) - a full set every time a Social
+# recommendation fires at all, never a partial one.
+_TARGET_SOCIAL_CANDIDATES = 3
+
+
+async def _safe_social_addendum(question: str) -> tuple[Optional[str], list]:
+    """Wraps classify_social_query + find_social_candidates/generate_
+    social_candidate so a bug here can never affect the main answer or
+    Circle's own recommendation - mirrors answer_pipeline.py's
+    _safe_recommendation_addendum (Circle's equivalent safe wrapper),
+    called alongside it in the same asyncio.gather (see
+    answer_pipeline.py::_answer_and_reply). No demo-account branching
+    needed here, unlike Circle's wrapper - Social's mock pool is already
+    account-agnostic (see this module's docstring: there's no real
+    cross-user category/location data model yet, so every account gets
+    the same behavior regardless of demo status).
+
+    Returns (category, candidates) - category is None and candidates []
+    when no stranger-role genuinely applies to this question, or on any
+    internal failure. candidates always reaches exactly
+    _TARGET_SOCIAL_CANDIDATES when category is not None - padded via
+    generate_social_candidate the same gender-balanced way as before,
+    each padding candidate targeting whichever gender is currently
+    behind in the running list, so a category whose real mock matches
+    are all one gender (e.g. both "insurance agent" profiles are men)
+    still ends up a real mix rather than reinforcing that skew.
+    """
+    try:
+        category = await classify_social_query(question)
+        if not category:
+            return None, []
+        candidates = find_social_candidates(category)
+        while len(candidates) < _TARGET_SOCIAL_CANDIDATES:
+            men = sum(1 for c in candidates if c["gender"].strip().lower() == "man")
+            women = len(candidates) - men
+            next_gender = "Man" if men <= women else "Woman"
+            candidates.append(await generate_social_candidate(category, gender=next_gender))
+        return category, candidates
+    except Exception:
+        logger.error("wi social addendum failed", exc_info=True, extra={"question_preview": question[:80]})
+        return None, []

@@ -19,6 +19,8 @@ Reply NO only in two cases: (1) the question is purely a lookup of the user's ow
 
 A bare role or place name usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
 
+Reply NO regardless of fit when the question involves: security/credentials specifics (passwords, account access, 2FA, PINs), medical/legal/financial specifics tied to the user's own situation, or an urgent/emergency situation (a safety risk, a crisis, something needing action "right now") - recommending a person is never the right response to these, even when a real-world need is genuinely present.
+
 Your reason must name the actual word(s) in THIS question that drove your decision and state which general rule above applied - never a vague restatement like "this is a lookup" with no words quoted.
 
 Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing else.
@@ -39,7 +41,7 @@ For each person: write one short, concrete reason grounded in their actual evide
 
 Keep each reason to one sentence, under 150 characters - this has to fit on a small card on a phone screen, not a paragraph.
 
-List at most 5 people, ranked in the order given (already ranked for you - do not re-order). If the finalist list is empty, return an empty people array.
+List at most 3 people, ranked in the order given (already ranked for you - do not re-order). If the finalist list is empty, return an empty people array.
 
 Do not answer the original question itself here - that's handled separately; only pick and explain the people.
 """
@@ -59,7 +61,7 @@ SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT = """The user's own network has nobody on 
 
 Below is a short sample of real people already in the user's network (id and name only). Prefer attaching this need to one of them ONLY when it's genuinely plausible for that specific person (e.g. a colleague could plausibly also know a good school, a friend could plausibly also know a mechanic) - never force a stretch. Otherwise invent a new, ordinary person - a name that does not appear anywhere in the question.
 
-Generate exactly 4 different people who could plausibly help - a natural mix of existing and new as genuinely fits, never repeating the same person twice.
+Generate exactly 3 different people who could plausibly help - a natural mix of existing and new as genuinely fits, never repeating the same person twice.
 
 For each person give: mode ("NEW" or "EXISTING"), person (a plausible full name if NEW, or the exact id from the sample list above if EXISTING), kind ("DURABLE" if they do this professionally or repeatedly, "SITUATIONAL" if they personally went through this once or twice), and reason - one short, natural, grounded-sounding sentence for why this person could help with THIS specific need - concrete, not generic, as if paraphrasing something they once said or did. IMPORTANT: never name any specific place, employer, or date, even one that appears in the question itself, regardless of DURABLE or SITUATIONAL - a SITUATIONAL person's own past experience should be described only at the level of the general topic_label, not the one-off specific from this question (e.g. for a topic like "Home Repairs", write "has dealt with a similar repair before", never naming which specific appliance or contractor that was) - the sentence should still read as true if a future question matched this same topic with a completely different specific place, employer, or date.
 

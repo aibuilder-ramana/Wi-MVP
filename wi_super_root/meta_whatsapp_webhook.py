@@ -28,10 +28,9 @@ import asyncio
 import hashlib
 import hmac
 import logging
-import time
 import uuid
 from types import SimpleNamespace
-from typing import Dict
+from typing import Callable, Dict, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
@@ -50,7 +49,7 @@ from .meta_whatsapp_sender import (
     send_reply_carousel_message,
     send_text_message,
 )
-from .wi_social import SocialProfile, classify_social_query, find_social_candidates, generate_social_candidate
+from .wi_social import _TARGET_SOCIAL_CANDIDATES, SocialProfile
 
 logger = logging.getLogger("wi_super_root.meta_whatsapp_webhook")
 
@@ -67,6 +66,13 @@ _LAST_RECOMMENDATION: Dict[str, dict] = {}  # from_number -> {"finalists", "ques
 _PENDING_GROUPS: Dict[str, dict] = {}  # subject -> {"requester", "finalists", "question"}
 _ACTIVE_GROUPS: Dict[str, dict] = {}  # group_id -> {"welcomed", "finalists", "question"}
 _SOCIAL_MATCHES: Dict[str, dict] = {}  # match_id -> {"requester", "candidate", "question"}
+
+# wamid -> an asyncio.Event set by receive_webhook's status handling once
+# that message is actually confirmed delivered - see _wait_for_delivery.
+# Same in-memory-is-fine reasoning as the dicts above (single replica);
+# unlike those, entries here are always short-lived (popped the moment
+# they're waited on, win or timeout), never accumulating indefinitely.
+_DELIVERY_EVENTS: Dict[str, asyncio.Event] = {}
 
 BRIEFS = [
     {
@@ -166,8 +172,60 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
                         "failed to handle group event", exc_info=True,
                         extra={"group_event_type": group_event.get("type", "")},
                     )
+            # Delivery-status callbacks (sent/delivered/read/failed) for
+            # OUTBOUND messages Wi itself sent - arrive in the same
+            # payload shape, under "statuses" instead of "messages", on
+            # the same "messages" webhook field subscription (no separate
+            # subscription needed, confirmed live). This is what lets
+            # _wait_for_delivery know a message actually reached the
+            # phone, instead of guessing with a fixed sleep (see its
+            # docstring for why a fixed delay wasn't reliable - a slower
+            # image-heavy send can still be overtaken by a faster one
+            # queued right after it, observed live as out-of-order
+            # delivery).
+            for status in value.get("statuses", []):
+                wamid = status.get("id", "")
+                if status.get("status") in ("delivered", "read") and wamid in _DELIVERY_EVENTS:
+                    _DELIVERY_EVENTS[wamid].set()
 
     return {"status": "received"}
+
+
+async def _wait_for_delivery(wamid: Optional[str], timeout: float = 10.0) -> None:
+    """Blocks (async) until wamid's delivery-status webhook arrives, or
+    timeout - the real fix for messages overtaking each other on the
+    phone, replacing the old fixed time.sleep() guess. wamid is None when
+    the preceding send itself failed or credentials aren't configured;
+    nothing to wait for in that case. The timeout is a safety net, not
+    the primary mechanism - if Meta's status callback is ever lost or
+    delayed past it, sending still proceeds rather than hanging the
+    background task forever; it just falls back to the old best-effort
+    behavior for that one send instead of blocking indefinitely.
+    """
+    if not wamid:
+        return
+    event = asyncio.Event()
+    _DELIVERY_EVENTS[wamid] = event
+    try:
+        await asyncio.wait_for(event.wait(), timeout=timeout)
+    except asyncio.TimeoutError:
+        logger.warning("delivery confirmation timed out, proceeding anyway", extra={"wamid": wamid})
+    finally:
+        _DELIVERY_EVENTS.pop(wamid, None)
+
+
+async def _send_and_confirm(send_call: Callable[[], Optional[str]], timeout: float = 10.0) -> Optional[str]:
+    """Runs a synchronous meta_whatsapp_sender call (e.g.
+    lambda: send_carousel_message(to, body, cards)) off the event loop,
+    then waits for its real delivery confirmation before returning -
+    the building block for any sequence of sends that must land on the
+    phone in order (see _send_recommendation_carousel, _send_social_
+    match_carousel, and answer_pipeline.py's chunked answer delivery).
+    Returns the wamid, in case a caller wants it for anything further.
+    """
+    wamid = await asyncio.to_thread(send_call)
+    await _wait_for_delivery(wamid, timeout=timeout)
+    return wamid
 
 
 def _send_briefs_list(from_number: str) -> None:
@@ -229,20 +287,21 @@ def _realistic_avatar_url(seed: str) -> str:
     return f"https://i.pravatar.cc/512?u={quote(seed)}"
 
 
-def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
+async def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
     """send_carousel_fn for _answer_and_reply - turns a "people" addendum's
     raw ctx.finalists (see expertise/__init__.py) into one native
     swipeable WhatsApp card per person, instead of the plain wa.me-link
     text block Twilio/SMS still get (see answer_pipeline.py's
     _answer_and_reply, which only takes this path when there are >=2
     finalists - the Carousel API itself requires a minimum of 2 cards).
-    Capped at 2-5 people: the lower bound is that same >=2 gate, the
-    upper bound mirrors step04_rerank_candidates.py's _FINALIST_COUNT (5)
+    Capped at 2-3 people: the lower bound is that same >=2 gate, the
+    upper bound mirrors step04_rerank_candidates.py's _FINALIST_COUNT (3)
     - sliced again here too, so this stays correct even if a caller ever
-    passes a longer list from somewhere else.
+    passes a longer list from somewhere else. Never padded like Social is
+    - shows exactly how many real matches exist, 0-3.
     """
     cards = []
-    for finalist in finalists[:5]:
+    for finalist in finalists[:3]:
         person = finalist["person"]
         # The same grounded, evidence-based reason ctx.addendum's text is
         # built from (see expertise/__init__.py's docstring and
@@ -271,12 +330,6 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
             "button_url": f"https://wa.me/{_DEMO_CONTACT_NUMBER}?text={quote(prefill)}",
         })
 
-    send_carousel_message(
-        to_number=from_number,
-        body_text="Here are a few people who might be able to help:",
-        cards=cards,
-    )
-
     _LAST_RECOMMENDATION[from_number] = {"finalists": finalists, "question": question}
 
     # Explicit guard, not just relying on this function only ever being
@@ -285,23 +338,31 @@ def _send_recommendation_carousel(from_number: str, finalists: list, question: s
     # multi-person carousel, so this stays true even if a future caller
     # of this function doesn't re-check that itself.
     if len(cards) < 2:
+        await _send_and_confirm(lambda: send_carousel_message(
+            to_number=from_number,
+            body_text="People who know about this:",
+            cards=cards,
+        ))
         return
 
-    # Sending the carousel first in code doesn't mean it arrives first on
-    # the phone: Meta's servers have to fetch every card's avatar image
-    # (observed live - four separate /avatars/... requests land on this
-    # service right as a 4-card carousel is processed) before the message
-    # can actually be delivered, while this plain button message has
-    # nothing to fetch and can land in under a second. Without this delay
-    # the group-chat prompt was observed arriving BEFORE the carousel it's
-    # supposed to follow. Not a guarantee (no delivery-confirmation
-    # webhook is waited on here), just a pragmatic margin.
-    time.sleep(3)
-    _send_create_group_prompt(from_number)
+    # A carousel's images take real time for Meta to fetch before it's
+    # actually delivered - sending the group-chat prompt right after used
+    # to just sleep(3) and hope that was long enough, which wasn't
+    # reliable (observed live: the prompt still sometimes arrived before
+    # the carousel it's supposed to follow - out-of-order delivery on the
+    # phone). Waiting for the carousel's own delivery-status webhook
+    # instead of guessing a fixed delay is what actually fixes this (see
+    # _send_and_confirm/_wait_for_delivery).
+    await _send_and_confirm(lambda: send_carousel_message(
+        to_number=from_number,
+        body_text="People who know about this:",
+        cards=cards,
+    ))
+    await _send_and_confirm(lambda: _send_create_group_prompt(from_number))
 
 
-def _send_create_group_prompt(from_number: str) -> None:
-    send_button_message(
+def _send_create_group_prompt(from_number: str) -> Optional[str]:
+    return send_button_message(
         to_number=from_number,
         body_text="Want to start a group chat with everyone above? Wi will be in it too.",
         buttons=[{"id": "create_group_chat", "title": "Create Group Chat"}],
@@ -448,18 +509,17 @@ def _social_card_text(candidate: SocialProfile, max_length: int) -> str:
     )
 
 
-def _send_social_match_carousel(from_number: str, candidates: list, question: str) -> None:
-    """2-5 candidates as a swipeable carousel, each with its own Yes/No
-    (see meta_whatsapp_sender.send_reply_carousel_message) - always the
-    path taken for a Social match (see _classify_and_route, which pads
-    the candidate list to at least 2 before calling this), since the
+async def _send_social_match_carousel(from_number: str, candidates: list, question: str) -> None:
+    """Up to _TARGET_SOCIAL_CANDIDATES (3) as a swipeable carousel, each
+    with its own Yes/No (see meta_whatsapp_sender.send_reply_carousel_
+    message) - always the path taken for a Social match, since the
     agreed design always shows multiple people, never a single card.
     Carousel cards have no footer field (unlike a single reply-buttons
     message) - the privacy note goes in the carousel's own intro body
     text instead, once for the whole set rather than once per card.
     """
     cards = []
-    for candidate in candidates[:5]:
+    for candidate in candidates[:_TARGET_SOCIAL_CANDIDATES]:
         match_id = uuid.uuid4().hex[:8]
         _SOCIAL_MATCHES[match_id] = {"requester": from_number, "candidate": candidate, "question": question}
         cards.append({
@@ -471,11 +531,11 @@ def _send_social_match_carousel(from_number: str, candidates: list, question: st
             ],
         })
 
-    send_reply_carousel_message(
+    await _send_and_confirm(lambda: send_reply_carousel_message(
         to_number=from_number,
-        body_text="Here are a few people who might be able to help - your name and number stay private unless you accept:",
+        body_text="New people Wi can introduce you to - your name and number stay private unless you accept:",
         cards=cards,
-    )
+    ))
     logger.info(
         "social match carousel sent",
         extra={"from_number": from_number, "candidate_count": len(cards)},
@@ -561,85 +621,35 @@ def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> 
     past what Meta will wait for a webhook response, so this only falls
     back to an explicit text ack if it's still running past the
     indicator's useful window.
+
+    Always passes both carousel fns - Circle and Social are no longer an
+    either/or routing decision (see answer_pipeline.py::_answer_and_reply,
+    which runs both recommendation pipelines in parallel and sends
+    whichever ones actually produced something). This also means a tapped
+    brief can now surface a Social recommendation too, not just Circle -
+    a real behavior change from before, where briefs were explicitly
+    "always Circle, never Social discovery"; that special-casing no
+    longer makes sense once every question gets the same unified
+    treatment regardless of entry point.
     """
     background_tasks.add_task(
         _run_with_ack_fallback,
         from_number,
-        _answer_and_reply(from_number, question, send_text_message, _send_recommendation_carousel),
+        _answer_and_reply(
+            from_number, question, send_text_message, _send_recommendation_carousel, _send_social_match_carousel,
+            confirm_delivery_fn=_wait_for_delivery,
+        ),
     )
-
-
-# Matches Circle's own upper bound (step04_rerank_candidates.py's
-# _FINALIST_COUNT) and the Carousel API's realistic card count - a full
-# set every time, not just "enough to clear the >=2 minimum".
-_TARGET_SOCIAL_CANDIDATES = 5
-
-
-async def _classify_and_route(from_number: str, body: str) -> None:
-    """Runs in the background, after the ack has already gone out (see
-    _route_text_message) - decides Wi Social ("introduce me to someone
-    new") vs Wi Circle (the existing answer_pipeline, your own network)
-    for a typed question. A brief's underlying question (see _ask) never
-    goes through this - picking a brief is always Circle, never a Social
-    discovery request.
-    """
-    try:
-        category = await classify_social_query(body)
-        if category:
-            # Always a recommendation, never a "nobody found" dead end -
-            # if nothing in the mock pool matches, generate_social_
-            # candidate invents one on the fly (and keeps it for next
-            # time). See its own docstring for why this mirrors Circle's
-            # existing GenerateSyntheticMatch behavior rather than being
-            # a new idea.
-            #
-            # Always _TARGET_SOCIAL_CANDIDATES (5), so this always lands
-            # on the carousel with a full set - a single result used to
-            # fall back to _send_social_match_card, but the agreed design
-            # is several candidates every time (see the "more than 1
-            # people" requirement), so keep generating past whatever the
-            # mock pool found until there's a full set, rather than
-            # branching on count.
-            #
-            # Each padding candidate targets whichever gender is
-            # currently behind in the running list (see
-            # generate_social_candidate's gender param) - the mock pool
-            # is small enough that a category's real matches are often
-            # all one gender (e.g. both "insurance agent" profiles are
-            # men), so padding without this would just as easily
-            # reinforce that skew as fix it, leaving a "5 men" carousel.
-            candidates = find_social_candidates(category)
-            while len(candidates) < _TARGET_SOCIAL_CANDIDATES:
-                men = sum(1 for c in candidates if c["gender"].strip().lower() == "man")
-                women = len(candidates) - men
-                next_gender = "Man" if men <= women else "Woman"
-                candidates.append(await generate_social_candidate(category, gender=next_gender))
-            await asyncio.to_thread(_send_social_match_carousel, from_number, candidates, body)
-            return
-    except Exception:
-        # _answer_and_reply (the Circle path below) already has its own
-        # internal try/except and always sends something back - this one
-        # covers the Social-only branch above it, which had none (see the
-        # "name" vs "candidate_name" logging bug this masked: an
-        # exception here used to mean total silence, just the earlier ack
-        # and then nothing, since a background task's failure isn't
-        # retried by Meta the way a non-2xx webhook response would be).
-        logger.error("wi social handling failed", exc_info=True, extra={"from_number": from_number, "body_preview": body[:80]})
-        await asyncio.to_thread(send_text_message, from_number, "Sorry, something went wrong on my end. Please try again in a moment.")
-        return
-
-    await _answer_and_reply(from_number, body, send_text_message, _send_recommendation_carousel)
 
 
 def _route_text_message(from_number: str, body: str, background_tasks: BackgroundTasks) -> None:
     """Entry point for a typed free-text message (not a brief, not a
-    command) - runs entirely in the background behind the typing
-    indicator (see _run_with_ack_fallback), classifying Social vs Circle
-    before running either path. Classification is itself an LLM call, on
-    top of whichever real pipeline follows, so none of this can block the
-    webhook response.
+    command) - same shape as _ask now that Circle vs Social is no longer
+    a routing decision made here (see _ask's docstring): both
+    recommendation pipelines run inside _answer_and_reply itself,
+    independently of each other and of the main answer.
     """
-    background_tasks.add_task(_run_with_ack_fallback, from_number, _classify_and_route(from_number, body))
+    _ask(from_number, body, background_tasks)
 
 
 def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:

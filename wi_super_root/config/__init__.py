@@ -105,6 +105,22 @@ class LLMConfig(BaseSettings):
     provider: str = Field(default="offline", alias="LLM_PROVIDER")
     model: str = Field(default="", alias="LLM_MODEL")
     fast_model: str = Field(default="", alias="LLM_FAST_MODEL")
+    # A third model, specifically for GENERAL_QUESTION answers (see
+    # query/helpers.py's answer_from_general_knowledge) - OpenAI's
+    # search-capable Chat Completions model lets the model decide
+    # per-question whether to actually search the live web before
+    # answering, through the exact same OpenAIChatLLMClient code path
+    # every other call here already uses - no separate provider/API key,
+    # just a different model name for this one purpose. Verified live
+    # (2026-10): gpt-4o-search-preview/gpt-4o-mini-search-preview are
+    # deprecated (shutdown 2026-07-23 per OpenAI's own deprecation
+    # notice) - gpt-5-search-api is the current Chat-Completions-path
+    # replacement, confirmed working against this exact call shape (no
+    # temperature, no response_format) with real grounded search results.
+    # Falls back to `model` when unset, so a deployment that overrides
+    # this to "" explicitly keeps today's behavior (answer from the
+    # model's own trained knowledge only) instead of breaking.
+    search_model: str = Field(default="gpt-5-search-api", alias="LLM_SEARCH_MODEL")
     base_url: str = Field(default="", alias="LLM_BASE_URL")
 
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")

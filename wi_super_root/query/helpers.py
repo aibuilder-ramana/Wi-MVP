@@ -42,6 +42,14 @@ def _fast_client() -> LLMClient:
     return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
 
 
+def _search_client() -> LLMClient:
+    """Only for answer_from_general_knowledge - see LLMConfig.search_model's
+    docstring for why this is a model swap, not a provider swap.
+    """
+    cfg = get_settings().llm
+    return build_client(cfg.provider, cfg.search_model or cfg.model, cfg.api_key, cfg.base_url)
+
+
 NOT_FOUND_MESSAGE = (
     "I don't have any information about that yet. Try asking again once "
     "your Gmail/Calendar have synced, or ask something else."
@@ -936,7 +944,15 @@ def merge_search_results(results_list: List[SearchResults]) -> SearchResults:
 
 
 async def answer_from_general_knowledge(question: str) -> str:
-    client = _fast_client()
+    """Uses the search-enabled model (see LLMConfig.search_model) instead
+    of the plain fast model - lets the model itself decide, per question,
+    whether answering well actually requires searching the live web
+    (current events, prices, anything time-sensitive) versus its own
+    trained knowledge being enough (e.g. "what's the capital of France"
+    needs no search) - no separate classification step, the model makes
+    that call the same way a real agent would.
+    """
+    client = _search_client()
     result = await asyncio.to_thread(
         client.complete,
         GENERAL_KNOWLEDGE_SYSTEM_PROMPT,

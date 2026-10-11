@@ -24,7 +24,10 @@ from ..prompts import SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT
 logger = logging.getLogger("wi_super_root.expertise")
 
 _ROSTER_SAMPLE_SIZE = 20
-_TARGET_PEOPLE = 4
+# Matches step04_rerank_candidates.py's _FINALIST_COUNT (3) - no point
+# generating/evidencing/reasoning about a 4th person who'd just get
+# truncated at carousel-display time anyway.
+_TARGET_PEOPLE = 3
 
 # Matches this dataset's existing predicate/kind conventions (see the real
 # rows: claim.predicate in {recently_experienced, has_expertise,

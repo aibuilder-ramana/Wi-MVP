@@ -20,12 +20,15 @@ _W_SOURCE_DIVERSITY = 0.05
 _MULTI_TOPIC_BONUS = 0.05
 _MULTI_TOPIC_BONUS_CAP = 0.15
 
-# The WhatsApp carousel caps display at 5 people (Carousel API max is 10,
-# but 5 keeps a recommendation skimmable) - capping here too instead of
-# just truncating at display time, since this count also drives how many
-# people get the expensive per-person evidence fetch (step05) and LLM
-# reasoning (step07) downstream, not just how many cards get shown.
-_FINALIST_COUNT = 5
+# The WhatsApp carousel caps display at 3 people now that Circle and
+# Social carousels can both show up for the same question (see
+# answer_pipeline.py's 3-way gather) - keeping each one shorter leaves
+# room for both without the reply feeling overloaded. Capping here too
+# instead of just truncating at display time, since this count also
+# drives how many people get the expensive per-person evidence fetch
+# (step05) and LLM reasoning (step07) downstream, not just how many
+# cards get shown.
+_FINALIST_COUNT = 3
 
 
 class RerankCandidates(Step[ExpertiseContext]):
