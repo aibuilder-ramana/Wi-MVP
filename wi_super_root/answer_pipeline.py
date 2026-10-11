@@ -113,14 +113,38 @@ Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing 
 """
 
 
+# Strict Structured Outputs (an enum, not a free-text field the model
+# could drift on) instead of loose json_object mode - json_object only
+# guarantees "this is valid JSON," not that "decision" is ever "YES" or
+# "NO" and nothing else; schema-enforced means the API itself rejects
+# any other value, no defensive .strip().upper() parsing needed to catch
+# a stray "Yes." or "yes" with trailing punctuation.
+_SHOULD_RECOMMEND_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "should_recommend_people",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "decision": {"type": "string", "enum": ["YES", "NO"]},
+                "reason": {"type": "string"},
+            },
+            "required": ["decision", "reason"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 async def _should_recommend_people(body: str) -> bool:
     """Returns False on any failure, same fail-safe default as a NO
     decision - a people-recommendation is a nice-to-have addition to the
     main answer, never something worth risking a broken reply over.
     """
     try:
-        result = await complete(_SHOULD_RECOMMEND_SYSTEM_PROMPT, body, 150, response_format={"type": "json_object"})
-        return json.loads(result).get("decision", "").strip().upper() == "YES"
+        result = await complete(_SHOULD_RECOMMEND_SYSTEM_PROMPT, body, 150, response_format=_SHOULD_RECOMMEND_RESPONSE_FORMAT)
+        return json.loads(result)["decision"] == "YES"
     except Exception:
         logger.error("should-recommend-people check failed", exc_info=True, extra={"body_preview": body[:80]})
         return False

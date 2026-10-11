@@ -7,6 +7,28 @@ from ..llm import complete
 from ..prompts import CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT
 
 
+# Strict Structured Outputs (an enum, not a free-text field the model
+# could drift on) instead of loose json_object mode - schema-enforced
+# means the API itself guarantees "decision" is exactly "YES" or "NO",
+# no defensive .strip().upper() parsing needed to catch a stray variant.
+_CLASSIFY_RELEVANCE_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "classify_recommendation_relevance",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "decision": {"type": "string", "enum": ["YES", "NO"]},
+                "reason": {"type": "string"},
+            },
+            "required": ["decision", "reason"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 class ClassifyRelevance(Step[ExpertiseContext]):
     """Decides whether this question is even the kind that benefits from
     a people recommendation - most questions aren't, so this cheap check
@@ -27,10 +49,9 @@ class ClassifyRelevance(Step[ExpertiseContext]):
         try:
             result = await complete(
                 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT, ctx.question, 150,
-                response_format={"type": "json_object"},
+                response_format=_CLASSIFY_RELEVANCE_RESPONSE_FORMAT,
             )
-            decision = json.loads(result).get("decision", "")
-            ctx.is_relevant = decision.strip().upper() == "YES"
+            ctx.is_relevant = json.loads(result)["decision"] == "YES"
         except Exception:
             ctx.is_relevant = False
         if not ctx.is_relevant:
