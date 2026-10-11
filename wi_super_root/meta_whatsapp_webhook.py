@@ -3,8 +3,8 @@ the people-recommendation carousel's "Create Group Chat" follow-up.
 
 template tap (type="button") -> send_list_message (5 brief categories)
 list item tap (interactive.list_reply) -> that brief's underlying question
-    is run through the exact same ack-then-reply-async answer_pipeline a
-    typed free-text message gets (see _handle_message's "text" branch) -
+    is run through the exact same background answer_pipeline a typed
+    free-text message gets (see _handle_message's "text" branch) -
     picking a brief IS asking its question, not a separate canned-answer
     path, so there's only one answer pipeline in this file, not two.
 
@@ -36,7 +36,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from .answer_pipeline import ACK_MESSAGE, _DEMO_CONTACT_NUMBER, _answer_and_reply
+from .answer_pipeline import _DEMO_CONTACT_NUMBER, _answer_and_reply
 from .config import get_settings
 from .meta_whatsapp_sender import (
     create_group,
@@ -589,38 +589,14 @@ def _handle_social_response(from_number: str, match_id: str, accepted: bool) -> 
     create_group(subject, description)
 
 
-_ACK_FALLBACK_DELAY_SECONDS = 8
-
-
-async def _run_with_ack_fallback(from_number: str, coro) -> None:
-    """Lets the native typing indicator (fired unconditionally in
-    _handle_message, before any of this runs) cover the first stretch of
-    processing on its own, instead of immediately following it with
-    ACK_MESSAGE - which, per Meta's own docs, dismisses the indicator the
-    instant it's sent. Sending both back-to-back was killing the
-    indicator on literally every message, not just some; what looked like
-    "only the first message shows it" was just timing variance.
-
-    Only falls back to the text ack if the real work is still running
-    after _ACK_FALLBACK_DELAY_SECONDS, so a fast Social/brief reply relies
-    on the indicator alone, and only a genuinely slow Circle answer still
-    gets the explicit "still working on it" message.
-    """
-    task = asyncio.ensure_future(coro)
-    done, _pending = await asyncio.wait({task}, timeout=_ACK_FALLBACK_DELAY_SECONDS)
-    if task not in done:
-        await asyncio.to_thread(send_text_message, from_number, ACK_MESSAGE)
-    await task
-
-
 def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> None:
     """Routes a question - whether typed free-text or the question behind
-    a tapped brief - through the real answer pipeline. Runs entirely in
-    the background behind the typing indicator (see
-    _run_with_ack_fallback): a real graph+LLM answer routinely takes well
-    past what Meta will wait for a webhook response, so this only falls
-    back to an explicit text ack if it's still running past the
-    indicator's useful window.
+    a tapped brief - through the real answer pipeline, entirely in the
+    background behind the typing indicator (fired unconditionally in
+    _handle_message). No text fallback ack anymore (removed by request -
+    the indicator alone is what's shown now, for however long processing
+    takes, with no "On it, give me a moment..." follow-up message even
+    for a slow answer).
 
     Always passes both carousel fns - Circle and Social are no longer an
     either/or routing decision (see answer_pipeline.py::_answer_and_reply,
@@ -633,12 +609,9 @@ def _ask(from_number: str, question: str, background_tasks: BackgroundTasks) -> 
     treatment regardless of entry point.
     """
     background_tasks.add_task(
-        _run_with_ack_fallback,
-        from_number,
-        _answer_and_reply(
-            from_number, question, send_text_message, _send_recommendation_carousel, _send_social_match_carousel,
-            confirm_delivery_fn=_wait_for_delivery,
-        ),
+        _answer_and_reply,
+        from_number, question, send_text_message, _send_recommendation_carousel, _send_social_match_carousel,
+        confirm_delivery_fn=_wait_for_delivery,
     )
 
 
@@ -660,8 +633,9 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     # "typing..." under Wi's name immediately - every branch below sends
     # some kind of reply (list, card, carousel, or text), so this is safe
     # to fire unconditionally rather than special-casing it per message
-    # type (see mark_read_with_typing_indicator's docstring for why this
-    # doesn't replace the existing text ack for longer answers).
+    # type. This is the only "still working on it" signal now (see
+    # mark_read_with_typing_indicator's docstring) - no text fallback ack
+    # follows it, however long the real answer takes.
     message_id = message.get("id", "")
     if message_id:
         mark_read_with_typing_indicator(message_id)
