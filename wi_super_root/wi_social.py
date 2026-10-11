@@ -11,10 +11,13 @@ bootstrapping approach expertise_demo_data/ used before the real
 Circle pipeline existed.
 
 classify_social_query is a narrow LLM call (structured output, fast
-model), never a hardcoded "find me nearby" regex - the whole point is
-catching this intent across however a person actually phrases it
-("know any insurance agents near me?", "looking for a soccer game"),
-not one literal string.
+model), never a hardcoded "find me nearby" regex. It no longer decides
+WHETHER to recommend a stranger (that judgment moved to answer_pipeline.
+py's shared _should_recommend_people gate, run once and shared with
+Circle) - only called after that's already a yes, its job is purely
+picking the best-fitting stranger person-role for the need, always
+committing to one rather than giving up, same "never show nobody"
+guarantee Circle's own synthetic-match fallback already has.
 """
 import asyncio
 import json
@@ -109,40 +112,42 @@ _CLASSIFY_RESPONSE_FORMAT = {
         "schema": {
             "type": "object",
             "properties": {
-                "is_social_query": {"type": "boolean"},
-                "category": {"type": ["string", "null"]},
+                "category": {"type": "string"},
             },
-            "required": ["is_social_query", "category"],
+            "required": ["category"],
             "additionalProperties": False,
         },
     },
 }
 
-_CLASSIFY_SYSTEM_PROMPT = """Decide what stranger person-role, if any, would genuinely help with this question's underlying need - someone outside the user's own contacts, found by category (e.g. "insurance agent", "running buddy", "divorce lawyer") - even when the question never explicitly asks to be introduced to anyone. Judge the underlying need, not the phrasing: "my lease is ending soon" -> true, "real estate agent"; "I'm trying to get back into shape" -> true, "running buddy"; "what's the capital of France" -> false.
+# No "default to false"/exclusion logic here anymore - this only ever
+# runs after answer_pipeline.py's shared _should_recommend_people gate
+# already confirmed recommending someone would help (including its own
+# safety exclusions: security/credentials, medical/legal/financial,
+# emergencies - never re-litigated here), so the only real job left is
+# picking the single best-fitting stranger person-role for the need,
+# always committing to one rather than giving up - mirrors Circle's own
+# "never show nobody" guarantee (see expertise/steps/
+# step04c_generate_synthetic_match.py) so a recommend-worthy question
+# always gets a real shot at both avenues, not just whichever one
+# happened to have an obvious literal match.
+_CLASSIFY_SYSTEM_PROMPT = """Given a question that's already been confirmed to warrant recommending someone, pick the single best-fitting stranger person-role - a human's profession, hobby, or role (e.g. "insurance agent", "running buddy", "divorce lawyer", "real estate agent") - someone outside the user's own contacts who'd genuinely help with the underlying need. Judge the underlying need, not just the literal phrasing: "my lease is ending soon" -> "real estate agent"; "I'm trying to get back into shape" -> "running buddy".
 
-The category test is purely lexical: it must name a PERSON-ROLE NOUN (a human's profession, hobby, or role - "plumber", "insurance agent", "soccer player", "babysitter", "running buddy", "yoga instructor"), never a VENUE, PROGRAM, BUSINESS, or PRODUCT - these name the THING being looked for, not a person to meet:
-- "find me nearby plumbers" -> true, category "plumber"
-- "looking for kids classes" / "looking for kids classes near me" -> false (a class/program, not a person - contrast "looking for a kids' swim instructor", which IS a person-role and would be true)
-- "any good yoga studios nearby" -> false (a place - contrast "any good yoga instructors nearby", which is true)
-- "where can I get my car fixed" -> false (no person-role named - contrast "find me a good mechanic", which would be true)
-- "find me a good Italian restaurant" -> false (a place, not a person)
+The category itself must be a PERSON-ROLE NOUN, never a VENUE, PROGRAM, BUSINESS, or PRODUCT - these name the THING being looked for, not a person to meet. "looking for kids classes" -> "kids' activity instructor" (the person who runs them), not "kids classes" itself; "any good yoga studios nearby" -> "yoga instructor", not "yoga studio".
 
-Also false when the real help is already inside the user's own network ("who do I know that's into insurance?", "who can help me with this contract?") - that's a different system's job, not this one.
-
-Reply false regardless of category fit when the question involves: security/credentials specifics (passwords, account access, 2FA, PINs), medical/legal/financial specifics tied to the user's own situation, or an urgent/emergency situation (a safety risk, a crisis, something needing action "right now") - connecting the user with a stranger is never the right response to these.
-
-Default to false unless a specific real-world person-role would genuinely help - do not stretch to find a tenuous connection. If a stranger-role genuinely fits, extract the short category (the role noun itself). If not, category must be null.
+Always commit to one plausible category, even when the question doesn't name a role explicitly or is phrased as asking about the user's own contacts - pick the role a stranger with the right expertise would fill, as an additional option alongside whatever their own network offers. Reply with a JSON object: {"category": "..."}. Nothing else.
 """
 
 
 async def classify_social_query(question: str) -> Optional[str]:
-    """Returns the extracted stranger person-role category if one would
-    genuinely help with this question's underlying need, else None -
-    callers treat None as "no Social recommendation for this question"
-    (see answer_pipeline.py's _safe_social_addendum, which runs this
-    independently of and in parallel with Wi Circle's own relevance
-    check - a question can get both, one, or neither kind of people
-    recommendation, they're no longer mutually exclusive).
+    """Returns the best-fitting stranger person-role category for this
+    question - called only after answer_pipeline.py's shared
+    _should_recommend_people gate already confirmed a recommendation is
+    warranted (see _safe_social_addendum), so this always commits to a
+    category rather than deciding whether one applies at all. Returns
+    None only on an actual failure (the LLM call itself breaking), never
+    as a "doesn't apply" judgment anymore - that judgment already
+    happened upstream, once, shared with Circle.
     """
     try:
         client = _fast_client()
@@ -154,9 +159,7 @@ async def classify_social_query(question: str) -> Optional[str]:
         logger.error("social query classification failed", exc_info=True, extra={"question": question[:80]})
         return None
 
-    if not parsed.get("is_social_query"):
-        return None
-    return parsed.get("category")
+    return parsed.get("category") or None
 
 
 _MAX_CANDIDATES = 5
@@ -277,15 +280,18 @@ async def _safe_social_addendum(question: str) -> tuple[Optional[str], list]:
     cross-user category/location data model yet, so every account gets
     the same behavior regardless of demo status).
 
-    Returns (category, candidates) - category is None and candidates []
-    when no stranger-role genuinely applies to this question, or on any
-    internal failure. candidates always reaches exactly
-    _TARGET_SOCIAL_CANDIDATES when category is not None - padded via
-    generate_social_candidate the same gender-balanced way as before,
-    each padding candidate targeting whichever gender is currently
-    behind in the running list, so a category whose real mock matches
-    are all one gender (e.g. both "insurance agent" profiles are men)
-    still ends up a real mix rather than reinforcing that skew.
+    Returns (category, candidates) - only called once answer_pipeline.py's
+    shared gate already confirmed a recommendation is warranted, and
+    classify_social_query always commits to a category once called (see
+    its own docstring), so category is None/candidates [] only on an
+    actual internal failure now, not as a routine "doesn't apply" result.
+    candidates always reaches exactly _TARGET_SOCIAL_CANDIDATES when
+    category is not None - padded via generate_social_candidate the same
+    gender-balanced way as before, each padding candidate targeting
+    whichever gender is currently behind in the running list, so a
+    category whose real mock matches are all one gender (e.g. both
+    "insurance agent" profiles are men) still ends up a real mix rather
+    than reinforcing that skew.
     """
     try:
         category = await classify_social_query(question)
