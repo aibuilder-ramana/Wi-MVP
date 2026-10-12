@@ -256,21 +256,6 @@ class FeatureFlags(BaseSettings):
     delivery_confirmation_enabled: bool = Field(default=True)
     groups_enabled: bool = Field(default=True)
 
-    # The one non-boolean flag here on purpose: selects which of several
-    # named pipeline functions handles a demo account's (GoogleConnection.
-    # is_demo=True) WhatsApp answer/recommendation - see
-    # wi_super_root/query/__init__.py's _ANSWER_PIPELINES (main answer) and
-    # wi_super_root/answer_pipeline.py's _RECOMMENDATION_PIPELINES (people
-    # addendum), which this value is a key into. A plain on/off bool
-    # doesn't fit once there are more than two
-    # implementations to choose between ("off"/"improvised"/"persisted"
-    # today, more addable later by adding a registry entry). Still
-    # answers the same question every flag above does - "which capability
-    # is active right now" - never "which account", which stays
-    # utils/demo.py's is_demo_user's job. A real (non-demo) account is
-    # never affected by this flag either way.
-    demo_answer_pipeline: str = Field(default="improvised")
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(

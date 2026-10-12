@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import time
-import uuid
 from typing import List, Tuple
 from urllib.parse import quote
 
@@ -19,11 +18,9 @@ from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.demo import has_connected_google
 
-from .config import get_settings
 from .expertise import get_recommendation_addendum
-from .expertise.demo_mock import get_mock_recommendation_addendum, is_demo_user
 from .expertise.llm import complete
-from .query import get_answer, get_user_by_phone, google_not_connected_message, not_linked_message
+from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
 from .wi_social import _safe_social_addendum
 
 logger = logging.getLogger("wi_super_root")
@@ -151,64 +148,12 @@ async def _should_recommend_people(body: str) -> bool:
         return False
 
 
-async def _demo_recommendation_improvised(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
-    """Registered under "improvised" in _RECOMMENDATION_PIPELINES. No
-    expertise data needed - an LLM writes a recommendation on the fly,
-    constrained to roster_user_id's ExpertisePerson rows, cached by
-    cosine similarity for consistency. Unused while
-    DemoConfig.expertise_template_user_id is set (today's production
-    config, checked before this registry in _safe_recommendation_addendum
-    - see that function's docstring for why it jumps the registry
-    entirely).
-    """
-    if not demo_config.roster_user_id:
-        return "", "", [], []
-    # Single LLM call, no structured kind tag (see
-    # DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT rules 3 vs 4) - defaults to
-    # "people" since that's the common case for this roster-mode path.
-    text = await get_mock_recommendation_addendum(
-        body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
-    )
-    return text, ("people" if text else ""), [], []
-
-
-async def _demo_recommendation_persisted(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
-    """Registered under "persisted" - runs the real recommendation
-    pipeline (expertise/steps) against real Expertise* rows seeded for
-    THIS demo user specifically (unlike the expertise_template_user_id
-    override, which reads one shared template account for every
-    demo-flagged user) - use once a demo account has been seeded with its
-    own synthetic expertise dataset.
-    """
-    return await get_recommendation_addendum(user_id, body)
-
-
-async def _demo_recommendation_off(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
-    """Registered under "off" (today's FeatureFlags.demo_answer_pipeline
-    default fallback for any value this registry doesn't recognize) - no
-    addendum for a demo account.
-    """
-    return "", "", [], []
-
-
-# Keyed by FeatureFlags.demo_answer_pipeline's value - add a new demo
-# recommendation behavior by writing a function with this same
-# (user_id, body, demo_config) signature and adding it here, no existing
-# entry touched. See that flag's own docstring for why it's a registry
-# key rather than a bool.
-_RECOMMENDATION_PIPELINES = {
-    "improvised": _demo_recommendation_improvised,
-    "persisted": _demo_recommendation_persisted,
-    "off": _demo_recommendation_off,
-}
-
-
 async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list, list]:
-    """Wraps the real/demo recommendation pipelines so a bug on this
-    (separate, newer) side can never break the main answer - the two
+    """Wraps get_recommendation_addendum so a bug in the (separate, newer)
+    recommendation pipeline can never break the main answer - the two
     pipelines run in parallel via asyncio.gather below, and this is what
-    keeps a failure here from propagating into that gather and taking the
-    real answer down with it.
+    keeps a failure on this side from propagating into that gather and
+    taking the real answer down with it.
 
     Returns (text, kind, names, finalists) - kind is "people" or
     "external_fallback" (see expertise/context.py's addendum_kind), "" when
@@ -219,37 +164,21 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     person without re-parsing the LLM's prose. finalists is the raw
     ctx.finalists list behind a "people" addendum (see
     expertise/__init__.py's docstring) - for a caller building something
-    structured per-person, e.g. a WhatsApp carousel card. Both names and
-    finalists are always [] for every demo pipeline below, none of which
-    have a structured finalist list, only name/topic strings.
+    structured per-person, e.g. a WhatsApp carousel card.
 
-    A demo account (see config.DemoConfig) gets its people-recommendation
-    from expertise_template_user_id when that's configured - the real
-    classify/resolve/retrieve/rerank pipeline (expertise/steps), run
-    against the one account that actually has a real Expertise* dataset,
-    shared read-only across every demo-flagged account the same way
-    wi_web_service/circle/demo.py shares it for Circle Intelligence. This
-    check runs BEFORE _RECOMMENDATION_PIPELINES, deliberately independent
-    of FeatureFlags.demo_answer_pipeline: the main answer can be an LLM
-    mock while "who to ask" still reflects the real network, never a
-    weaker fake roster just because the main answer is simulated. The
-    registry only runs once no template account is configured. A real,
-    non-demo account is completely unaffected either way.
+    Demo vs real is NOT decided here - get_recommendation_addendum runs
+    the exact same RECOMMENDATION_PIPELINE either way.
+    expertise/steps/step01_classify_relevance.py's ClassifyRelevance (which
+    runs first) is the one step that knows demo accounts exist at all; see
+    its own docstring for the template-account/roster-mock/off handling.
+    This wrapper only ever applies circle_recommendations_enabled (a
+    global capability switch, unrelated to demo vs real) and catches a
+    failure from either path.
     """
     try:
         if not get_data_access_settings().feature_flags.circle_recommendations_enabled:
             return "", "", [], []
-        if not await is_demo_user(user_id):
-            return await get_recommendation_addendum(user_id, body)
-        demo_config = get_settings().demo
-        if demo_config.expertise_template_user_id:
-            return await get_recommendation_addendum(
-                uuid.UUID(demo_config.expertise_template_user_id), body,
-            )
-        pipeline = _RECOMMENDATION_PIPELINES.get(
-            get_data_access_settings().feature_flags.demo_answer_pipeline, _demo_recommendation_off,
-        )
-        return await pipeline(user_id, body, demo_config)
+        return await get_recommendation_addendum(user_id, body)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
         return "", "", [], []
@@ -380,8 +309,8 @@ async def _answer_and_reply(
             # and wi_social.py. Both recommendation sides are wrapped so a
             # bug in either can never affect the main answer or each
             # other.
-            (answer, used_mock), should_recommend = await asyncio.gather(
-                get_answer(user.id, body),
+            answer, should_recommend = await asyncio.gather(
+                answer_query(user.id, body),
                 _should_recommend_people(body),
             )
             if should_recommend:
@@ -402,14 +331,6 @@ async def _answer_and_reply(
                 social_category, social_candidates_result = None, []
             if social_category and send_social_carousel_fn is not None:
                 social_candidates = social_candidates_result
-            if used_mock and addendum_kind == "external_fallback":
-                # The improvised mock already claims to fully answer a
-                # find-a-service question with invented specific options
-                # (see query/__init__.py's get_answer) - suggesting an outside platform
-                # right after that contradicts it, and has nothing left to
-                # usefully add once the mock has already "found" something.
-                # A real network match doesn't have this problem.
-                addendum = ""
             if addendum:
                 if addendum_kind == "people":
                     # The Carousel API requires a minimum of 2 cards (see

@@ -86,10 +86,10 @@ def _slugify_topic_id(label: str) -> str:
 
 
 class GenerateSyntheticMatch(Step[ExpertiseContext]):
-    """Fills a genuine "nobody in the network matches this" gap the same
-    way get_mock_answer fills a missing fact - by having the LLM invent
-    plausible ones - except this writes the result into the real
-    ExpertisePerson/ExpertiseTopic/ExpertisePersonTopicScore tables instead
+    """Fills a genuine "nobody in the network matches this" gap by having
+    the LLM invent plausible ones - except this writes the result into
+    the real ExpertisePerson/ExpertiseTopic/ExpertisePersonTopicScore
+    tables instead
     of a cache, so it persists: the same people (or newly-tagged existing
     ones) answer this same need again next time, and the network grows
     organically from real usage instead of only ever suggesting an outside

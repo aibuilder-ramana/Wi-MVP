@@ -216,47 +216,31 @@ class QueryConfig(BaseSettings):
 
 class DemoConfig(BaseSettings):
     """Tuning knobs for a demo account's (GoogleConnection.is_demo=True)
-    answer/recommendation pipeline - see wi_super_root/expertise/
-    demo_mock.py's module docstring for the full reasoning. Only affects
-    demo accounts; a real connected account is never touched by this.
+    answer/recommendation pipeline. Only affects demo accounts; a real
+    connected account is never touched by this.
 
-    WHICH pipeline implementation runs ("off"/"improvised"/"persisted")
-    is no longer a field here - that moved to wi_data_access's shared
-    FeatureFlags.demo_answer_pipeline (a capability switch, same family
-    as circle_recommendations_enabled etc.), read by
-    query/__init__.py's _ANSWER_PIPELINES (main answer) and
-    answer_pipeline.py's _RECOMMENDATION_PIPELINES (people addendum).
-    This class now only holds the per-mode knobs those registered
-    functions need.
+    Demo vs real is a plain is_demo_user check, not a mode flag - see
+    query/steps/step01_classify_intent.py's ClassifyIntent (main answer)
+    and expertise/steps/step01_classify_relevance.py's ClassifyRelevance
+    (people addendum), the one step in each pipeline that knows demo
+    accounts exist. Both run the exact same pipeline for every account;
+    the only thing a demo account's step can do differently is substitute
+    WHICH account's data the rest of that pipeline reads, via
+    expertise_template_user_id below.
     """
 
     model_config = SettingsConfigDict(env_prefix="DEMO_", env_file=_ENV_FILE, extra="ignore")
 
-    # The one real User row whose ExpertisePerson rows make up the fixed,
-    # shared "who's allowed to be recommended" roster for "improvised"
-    # mode - not a real person's own network, just a small hand-curated
-    # cast every demo login draws from, so the same names recur
-    # consistently across different investors' sessions instead of each
-    # session's LLM calls inventing their own.
-    roster_user_id: str = Field(default="")
-
-    # Cosine similarity above which an incoming question reuses a cached
-    # answer instead of generating a new one - see demo_mock.py.
-    cache_similarity_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
-
-    # The one account whose real Expertise* rows (2000+ people, real
-    # claims/evidence) EVERY demo-flagged account's recommendation
-    # addendum should read from - a shared view, not "persisted" mode's
-    # per-demo-user seeded copy, since only this one account actually has
-    # real data today. Decoupled from FeatureFlags.demo_answer_pipeline/
-    # "improvised" on purpose: a demo account's MAIN answer can stay
-    # LLM-improvised (see demo_mock.get_mock_answer) while its
-    # people-recommendation still runs the real classify/resolve/
-    # retrieve/rerank pipeline against real data - "who to ask" should
-    # never be weaker than what the underlying network actually supports
-    # just because the main answer is a mock. Empty falls back to
-    # FeatureFlags.demo_answer_pipeline's registered behavior (see
-    # answer_pipeline.py's _RECOMMENDATION_PIPELINES).
+    # The one account whose real data (2000+ ExpertisePerson rows, real
+    # claims/evidence, and a real Google-connected graph) EVERY
+    # demo-flagged account's pipeline run should read from instead of its
+    # own (empty) data - a shared, read-only view, the same way
+    # wi_web_service/circle/demo.py shares it for Circle Intelligence.
+    # Empty means a demo account runs against its own id, same as any
+    # real account would - ClassifyIntent/ClassifyRelevance and
+    # everything after them handle "nothing there" exactly the same way
+    # regardless of why it's empty, no separate demo-specific fallback
+    # needed.
     expertise_template_user_id: str = Field(default="")
 
 

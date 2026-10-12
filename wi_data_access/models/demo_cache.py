@@ -1,7 +1,13 @@
-"""Cache for the demo-account "improvised" recommendation flow (see
-wi_super_root/expertise/demo_mock.py) - a fully separate, one-off concern
-from the real expertise-recommendation tables in expertise.py, kept in
-its own file so it's obviously removable if the demo flow ever goes away.
+"""Cache for the demo-account "improvised" recommendation flow - that flow
+(wi_super_root/expertise/demo_mock.py) was removed 2026-10-12 in favor of
+every demo account just running the real pipeline (optionally against a
+shared template account, see DemoConfig.expertise_template_user_id), so
+these two tables and the models below are now unused dead weight, kept
+only because dropping them needs its own Alembic migration against the
+real production DB - not done here. Original docstring, for context:
+a fully separate, one-off concern from the real expertise-recommendation
+tables in expertise.py, kept in its own file so it's obviously removable
+if the demo flow ever goes away - which it now has.
 
 Global/shared across every demo account, not per-user (no user_id column)
 - deliberate: the point is a consistent, investor-safe narrative every
@@ -41,11 +47,10 @@ class DemoRecommendationCache(Base, UUIDMixin, TimestampMixin):
 
 class DemoAnswerCache(Base, UUIDMixin, TimestampMixin):
     """Same shape and reasoning as DemoRecommendationCache above, for the
-    separate "main answer" improvised flow (see
-    wi_super_root/expertise/demo_mock.py's get_mock_answer) - kept in its
-    own table rather than sharing one, so a similarity search for "who
-    should I ask about X" can never accidentally surface a cached personal-
-    data answer or vice versa.
+    separate "main answer" improvised flow (now removed - see this
+    module's docstring) - kept in its own table rather than sharing one,
+    so a similarity search for "who should I ask about X" could never
+    accidentally surface a cached personal-data answer or vice versa.
     """
     __tablename__ = "demo_answer_cache"
 
