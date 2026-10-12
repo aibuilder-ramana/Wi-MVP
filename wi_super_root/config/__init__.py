@@ -7,6 +7,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from demo.wi_super_root_demo.config import DemoConfig  # noqa: F401 - used by Settings.demo below
+
 # Each nested *Config class below is its own independent BaseSettings, so
 # Settings' own env_file=".env" (below) never applies to them - pydantic-
 # settings does not propagate a parent's env_file to nested BaseSettings
@@ -212,51 +214,6 @@ class QueryConfig(BaseSettings):
     # every attempt to surface, so this only spends more retries on
     # borderline cases, not a blanket slowdown.
     synthesize_max_attempts: int = Field(default=4, ge=1)
-
-
-class DemoConfig(BaseSettings):
-    """Controls how a demo account's people-recommendation addendum
-    (wi_super_root/expertise/) is produced - see
-    wi_super_root/expertise/demo_mock.py's module docstring for the full
-    reasoning. Only affects accounts whose active GoogleConnection has
-    is_demo=True; a real connected account is never touched by this.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="DEMO_", env_file=_ENV_FILE, extra="ignore")
-
-    # "persisted": run the real recommendation pipeline (expertise/steps)
-    #   against real Expertise* rows seeded for that demo user - use once
-    #   a demo account has been seeded with a synthetic expertise dataset.
-    # "improvised": no expertise data needed - an LLM writes a
-    #   recommendation on the fly, constrained to roster_user_id's
-    #   ExpertisePerson rows, cached by cosine similarity for consistency.
-    # "off": today's default - no addendum for a demo account either.
-    recommendation_mode: str = Field(default="off")
-
-    # The one real User row whose ExpertisePerson rows make up the fixed,
-    # shared "who's allowed to be recommended" roster for "improvised"
-    # mode - not a real person's own network, just a small hand-curated
-    # cast every demo login draws from, so the same names recur
-    # consistently across different investors' sessions instead of each
-    # session's LLM calls inventing their own.
-    roster_user_id: str = Field(default="")
-
-    # Cosine similarity above which an incoming question reuses a cached
-    # answer instead of generating a new one - see demo_mock.py.
-    cache_similarity_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
-
-    # The one account whose real Expertise* rows (2000+ people, real
-    # claims/evidence) EVERY demo-flagged account's recommendation
-    # addendum should read from - a shared view, not "persisted" mode's
-    # per-demo-user seeded copy, since only this one account actually has
-    # real data today. Decoupled from recommendation_mode/"improvised" on
-    # purpose: a demo account's MAIN answer can stay LLM-improvised (see
-    # demo_mock.get_mock_answer) while its people-recommendation still
-    # runs the real classify/resolve/retrieve/rerank pipeline against real
-    # data - "who to ask" should never be weaker than what the underlying
-    # network actually supports just because the main answer is a mock.
-    # Empty falls back to recommendation_mode's existing behavior.
-    expertise_template_user_id: str = Field(default="")
 
 
 class AppConfig(BaseSettings):

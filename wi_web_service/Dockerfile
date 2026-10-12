@@ -16,6 +16,9 @@ RUN pip install --no-cache-dir -e /llm_gateway
 COPY wi_data_access /wi_data_access
 RUN pip install --no-cache-dir -e /wi_data_access
 
+COPY demo /demo
+RUN pip install --no-cache-dir -e /demo
+
 COPY wi_web_service /app
 RUN pip install --no-cache-dir -e .
 

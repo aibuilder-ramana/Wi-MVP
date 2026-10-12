@@ -5,6 +5,7 @@ description = "Wi Super Root - WhatsApp query endpoint (fetch-only for now, no a
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
+    "demo",
     "llm-gateway",
     "fastapi>=0.109.0",
     "uvicorn[standard]>=0.27.0",

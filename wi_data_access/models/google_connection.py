@@ -41,8 +41,9 @@ class GoogleConnection(Base, TimestampMixin):
         default=GoogleConnectionStatus.ACTIVE, nullable=False
     )
     # Set once, at creation, when wi_web_service clones the shared demo
-    # Google identity onto a new user (see api/workspace.py's
-    # connect_demo_google) - computed nowhere else. Lets wi_super_root's
+    # Google identity onto a new user (see
+    # demo/wi_web_service_demo/api/workspace.py's connect_demo_google) -
+    # computed nowhere else. Lets wi_super_root's
     # query pipeline know "this is a demo account" without depending on
     # wi_web_service's DEMO_GOOGLE_EMAIL config or doing a live string
     # comparison on every request the way workspace.py's own `is_demo`

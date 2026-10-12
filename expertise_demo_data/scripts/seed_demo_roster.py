@@ -1,5 +1,5 @@
 """One-time setup for the demo account's "improvised" recommendation flow
-(see wi_super_root/expertise/demo_mock.py) - creates ONE dedicated, real
+(see demo/wi_super_root_demo/expertise/demo_mock.py) - creates ONE dedicated, real
 User row to own a small, fixed roster of ExpertisePerson/ExpertiseTopic/
 ExpertisePersonTopicScore rows. This user is never a real Wi user (no
 phone/email anyone can reach), it exists purely as the FK owner

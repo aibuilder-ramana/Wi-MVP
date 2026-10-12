@@ -225,9 +225,9 @@ class FeatureFlags(BaseSettings):
     other), but both already import this module's get_settings()
     directly. A flag here answers "is this capability available at all
     right now," never "which account's data should this touch" - that's
-    a completely different question (see utils/demo.py's is_demo_user/
-    is_demo_connection for the per-account one, which this intentionally
-    does not duplicate).
+    a completely different question (see demo/wi_data_access_demo/
+    utils/demo.py's is_demo_user/is_demo_connection for the per-account
+    one, which this intentionally does not duplicate).
 
     All default True (today's existing behavior, unchanged) - flipping
     one off is an explicit, deliberate opt-out, not a new default.

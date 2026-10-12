@@ -6,9 +6,18 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from alembic import context
 
 # wi_ingestion (via alembic.ini's prepend_sys_path) and the installed
-# wi-data-access dependency are both importable without extra path setup.
+# wi-data-access/demo dependencies are both importable without extra path
+# setup.
 from wi_data_access.config import get_settings
 from wi_data_access.models import Base  # noqa: F401 - populates Base.metadata
+
+# DemoRecommendationCache/DemoAnswerCache live in demo/, not
+# wi_data_access/models/, since 2026-10-12 - wi_data_access.models no
+# longer imports them as a side effect, so without this explicit import
+# Base.metadata would stop knowing about demo_recommendation_cache/
+# demo_answer_cache, and a future `alembic revision --autogenerate` would
+# think those tables are unmanaged and should be dropped.
+import demo.wi_data_access_demo.models.demo_cache  # noqa: F401 - populates Base.metadata
 
 # Alembic Config
 config = context.config

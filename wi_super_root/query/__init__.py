@@ -50,7 +50,7 @@ def google_not_connected_message() -> str:
     """Distinct from not_linked_message: this user DOES have a Wi account
     (their phone is linked to a real User row), they just haven't
     connected a Google account yet - demo or real (see
-    wi_data_access.utils.demo.has_connected_google, checked right after
+    demo.wi_data_access_demo.utils.demo.has_connected_google, checked right after
     this one in answer_pipeline.py). Without this, a signed-up-but-
     unconnected user querying over WhatsApp silently fell through to the
     real answer pipeline against an empty graph, getting a generic

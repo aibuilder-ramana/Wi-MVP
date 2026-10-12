@@ -5,6 +5,7 @@ description = "Wi Web Service - Google OAuth, Auth, Ingestion Triggers"
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
+    "demo",
     "llm-gateway",
     "fastapi>=0.109.0",
     "uvicorn[standard]>=0.27.0",
