@@ -259,9 +259,10 @@ class FeatureFlags(BaseSettings):
     # The one non-boolean flag here on purpose: selects which of several
     # named pipeline functions handles a demo account's (GoogleConnection.
     # is_demo=True) WhatsApp answer/recommendation - see
-    # wi_super_root/answer_pipeline.py's _ANSWER_PIPELINES/
-    # _RECOMMENDATION_PIPELINES registries, which this value is a key
-    # into. A plain on/off bool doesn't fit once there are more than two
+    # wi_super_root/query/__init__.py's _ANSWER_PIPELINES (main answer) and
+    # wi_super_root/answer_pipeline.py's _RECOMMENDATION_PIPELINES (people
+    # addendum), which this value is a key into. A plain on/off bool
+    # doesn't fit once there are more than two
     # implementations to choose between ("off"/"improvised"/"persisted"
     # today, more addable later by adding a registry entry). Still
     # answers the same question every flag above does - "which capability

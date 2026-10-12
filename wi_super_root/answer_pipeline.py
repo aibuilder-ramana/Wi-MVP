@@ -21,16 +21,15 @@ from wi_data_access.utils.demo import has_connected_google
 
 from .config import get_settings
 from .expertise import get_recommendation_addendum
-from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
+from .expertise.demo_mock import get_mock_recommendation_addendum, is_demo_user
 from .expertise.llm import complete
-from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
+from .query import get_answer, get_user_by_phone, google_not_connected_message, not_linked_message
 from .wi_social import _safe_social_addendum
 
 logger = logging.getLogger("wi_super_root")
 
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
-DEMO_NOT_FOUND_MESSAGE = "I don't have anything on that. Try asking about an upcoming flight, a bill, a meeting, or an appointment."
 
 
 async def _record_query_event(
@@ -256,71 +255,6 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
         return "", "", [], []
 
 
-async def _demo_answer_improvised(user_id, body: str, demo_config) -> Tuple[str, bool]:
-    """Registered under "improvised" in _ANSWER_PIPELINES. The answer
-    never reads this account's graph at all, only
-    expertise/demo_mock.py's small fixed fact set - a genuine miss
-    (get_mock_answer returns None) still needs a real reply sent back,
-    unlike an addendum which can just be omitted, so this falls back to
-    an honest "I don't have that" instead of silence.
-    """
-    mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
-    return (mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE), True
-
-
-async def _demo_answer_persisted(user_id, body: str, demo_config) -> Tuple[str, bool]:
-    """Registered under "persisted" - the main answer still reads this
-    demo account's own real graph (same as a real account), only the
-    separate recommendation addendum differs in this mode. Kept as its
-    own registry entry rather than reusing "off"'s function so a future
-    mode-specific change to persisted's main answer has somewhere to go
-    without touching "off".
-    """
-    return await answer_query(user_id, body), False
-
-
-async def _demo_answer_off(user_id, body: str, demo_config) -> Tuple[str, bool]:
-    """Registered under "off" (and the fallback for any value this
-    registry doesn't recognize) - a demo account's main answer is the
-    real graph answer, identical to a real account's.
-    """
-    return await answer_query(user_id, body), False
-
-
-# Keyed by FeatureFlags.demo_answer_pipeline's value - add a new demo
-# answer behavior by writing a function with this same
-# (user_id, body, demo_config) signature and adding it here, no existing
-# entry touched.
-_ANSWER_PIPELINES = {
-    "improvised": _demo_answer_improvised,
-    "persisted": _demo_answer_persisted,
-    "off": _demo_answer_off,
-}
-
-
-async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
-    """Chooses the MAIN answer's own source. A real (non-demo) account
-    always gets the real graph answer; a demo account's answer is picked
-    from _ANSWER_PIPELINES by FeatureFlags.demo_answer_pipeline.
-
-    Returns (answer, used_improvised_mock) - the second lets
-    _answer_and_reply drop a same-turn external-fallback suggestion (see
-    below), since the improvised mock already claims to fully answer a
-    find-a-service question with invented specific options (per
-    DEMO_MOCK_ANSWER_SYSTEM_PROMPT rule 1) - suggesting an outside platform
-    right after that contradicts an answer that already named someone. A
-    real network match doesn't have this problem, since it's genuinely new
-    information the mock couldn't have had.
-    """
-    if not await is_demo_user(user_id):
-        return await answer_query(user_id, body), False
-    demo_config = get_settings().demo
-    pipeline = _ANSWER_PIPELINES.get(
-        get_data_access_settings().feature_flags.demo_answer_pipeline, _demo_answer_off,
-    )
-    return await pipeline(user_id, body, demo_config)
-
-
 # Upper bound on how many separate WhatsApp messages one answer gets
 # split into - enough to feel like it's arriving progressively rather
 # than as one wall of text, without turning into a string of separate
@@ -447,7 +381,7 @@ async def _answer_and_reply(
             # bug in either can never affect the main answer or each
             # other.
             (answer, used_mock), should_recommend = await asyncio.gather(
-                _answer_or_mock(user.id, body),
+                get_answer(user.id, body),
                 _should_recommend_people(body),
             )
             if should_recommend:
@@ -471,7 +405,7 @@ async def _answer_and_reply(
             if used_mock and addendum_kind == "external_fallback":
                 # The improvised mock already claims to fully answer a
                 # find-a-service question with invented specific options
-                # (see _answer_or_mock) - suggesting an outside platform
+                # (see query/__init__.py's get_answer) - suggesting an outside platform
                 # right after that contradicts it, and has nothing left to
                 # usefully add once the mock has already "found" something.
                 # A real network match doesn't have this problem.

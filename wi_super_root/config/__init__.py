@@ -224,9 +224,10 @@ class DemoConfig(BaseSettings):
     is no longer a field here - that moved to wi_data_access's shared
     FeatureFlags.demo_answer_pipeline (a capability switch, same family
     as circle_recommendations_enabled etc.), read by
-    answer_pipeline.py's _ANSWER_PIPELINES/_RECOMMENDATION_PIPELINES
-    registries. This class now only holds the per-mode knobs those
-    registered functions need.
+    query/__init__.py's _ANSWER_PIPELINES (main answer) and
+    answer_pipeline.py's _RECOMMENDATION_PIPELINES (people addendum).
+    This class now only holds the per-mode knobs those registered
+    functions need.
     """
 
     model_config = SettingsConfigDict(env_prefix="DEMO_", env_file=_ENV_FILE, extra="ignore")
