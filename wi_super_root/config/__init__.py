@@ -215,23 +215,21 @@ class QueryConfig(BaseSettings):
 
 
 class DemoConfig(BaseSettings):
-    """Controls how a demo account's people-recommendation addendum
-    (wi_super_root/expertise/) is produced - see
-    wi_super_root/expertise/demo_mock.py's module docstring for the full
-    reasoning. Only affects accounts whose active GoogleConnection has
-    is_demo=True; a real connected account is never touched by this.
+    """Tuning knobs for a demo account's (GoogleConnection.is_demo=True)
+    answer/recommendation pipeline - see wi_super_root/expertise/
+    demo_mock.py's module docstring for the full reasoning. Only affects
+    demo accounts; a real connected account is never touched by this.
+
+    WHICH pipeline implementation runs ("off"/"improvised"/"persisted")
+    is no longer a field here - that moved to wi_data_access's shared
+    FeatureFlags.demo_answer_pipeline (a capability switch, same family
+    as circle_recommendations_enabled etc.), read by
+    answer_pipeline.py's _ANSWER_PIPELINES/_RECOMMENDATION_PIPELINES
+    registries. This class now only holds the per-mode knobs those
+    registered functions need.
     """
 
     model_config = SettingsConfigDict(env_prefix="DEMO_", env_file=_ENV_FILE, extra="ignore")
-
-    # "persisted": run the real recommendation pipeline (expertise/steps)
-    #   against real Expertise* rows seeded for that demo user - use once
-    #   a demo account has been seeded with a synthetic expertise dataset.
-    # "improvised": no expertise data needed - an LLM writes a
-    #   recommendation on the fly, constrained to roster_user_id's
-    #   ExpertisePerson rows, cached by cosine similarity for consistency.
-    # "off": today's default - no addendum for a demo account either.
-    recommendation_mode: str = Field(default="off")
 
     # The one real User row whose ExpertisePerson rows make up the fixed,
     # shared "who's allowed to be recommended" roster for "improvised"
@@ -249,13 +247,15 @@ class DemoConfig(BaseSettings):
     # claims/evidence) EVERY demo-flagged account's recommendation
     # addendum should read from - a shared view, not "persisted" mode's
     # per-demo-user seeded copy, since only this one account actually has
-    # real data today. Decoupled from recommendation_mode/"improvised" on
-    # purpose: a demo account's MAIN answer can stay LLM-improvised (see
-    # demo_mock.get_mock_answer) while its people-recommendation still
-    # runs the real classify/resolve/retrieve/rerank pipeline against real
-    # data - "who to ask" should never be weaker than what the underlying
-    # network actually supports just because the main answer is a mock.
-    # Empty falls back to recommendation_mode's existing behavior.
+    # real data today. Decoupled from FeatureFlags.demo_answer_pipeline/
+    # "improvised" on purpose: a demo account's MAIN answer can stay
+    # LLM-improvised (see demo_mock.get_mock_answer) while its
+    # people-recommendation still runs the real classify/resolve/
+    # retrieve/rerank pipeline against real data - "who to ask" should
+    # never be weaker than what the underlying network actually supports
+    # just because the main answer is a mock. Empty falls back to
+    # FeatureFlags.demo_answer_pipeline's registered behavior (see
+    # answer_pipeline.py's _RECOMMENDATION_PIPELINES).
     expertise_template_user_id: str = Field(default="")
 
 

@@ -152,12 +152,64 @@ async def _should_recommend_people(body: str) -> bool:
         return False
 
 
+async def _demo_recommendation_improvised(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
+    """Registered under "improvised" in _RECOMMENDATION_PIPELINES. No
+    expertise data needed - an LLM writes a recommendation on the fly,
+    constrained to roster_user_id's ExpertisePerson rows, cached by
+    cosine similarity for consistency. Unused while
+    DemoConfig.expertise_template_user_id is set (today's production
+    config, checked before this registry in _safe_recommendation_addendum
+    - see that function's docstring for why it jumps the registry
+    entirely).
+    """
+    if not demo_config.roster_user_id:
+        return "", "", [], []
+    # Single LLM call, no structured kind tag (see
+    # DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT rules 3 vs 4) - defaults to
+    # "people" since that's the common case for this roster-mode path.
+    text = await get_mock_recommendation_addendum(
+        body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
+    )
+    return text, ("people" if text else ""), [], []
+
+
+async def _demo_recommendation_persisted(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
+    """Registered under "persisted" - runs the real recommendation
+    pipeline (expertise/steps) against real Expertise* rows seeded for
+    THIS demo user specifically (unlike the expertise_template_user_id
+    override, which reads one shared template account for every
+    demo-flagged user) - use once a demo account has been seeded with its
+    own synthetic expertise dataset.
+    """
+    return await get_recommendation_addendum(user_id, body)
+
+
+async def _demo_recommendation_off(user_id, body: str, demo_config) -> Tuple[str, str, list, list]:
+    """Registered under "off" (today's FeatureFlags.demo_answer_pipeline
+    default fallback for any value this registry doesn't recognize) - no
+    addendum for a demo account.
+    """
+    return "", "", [], []
+
+
+# Keyed by FeatureFlags.demo_answer_pipeline's value - add a new demo
+# recommendation behavior by writing a function with this same
+# (user_id, body, demo_config) signature and adding it here, no existing
+# entry touched. See that flag's own docstring for why it's a registry
+# key rather than a bool.
+_RECOMMENDATION_PIPELINES = {
+    "improvised": _demo_recommendation_improvised,
+    "persisted": _demo_recommendation_persisted,
+    "off": _demo_recommendation_off,
+}
+
+
 async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list, list]:
-    """Wraps get_recommendation_addendum so a bug in the (separate, newer)
-    recommendation pipeline can never break the main answer - the two
+    """Wraps the real/demo recommendation pipelines so a bug on this
+    (separate, newer) side can never break the main answer - the two
     pipelines run in parallel via asyncio.gather below, and this is what
-    keeps a failure on this side from propagating into that gather and
-    taking the real answer down with it.
+    keeps a failure here from propagating into that gather and taking the
+    real answer down with it.
 
     Returns (text, kind, names, finalists) - kind is "people" or
     "external_fallback" (see expertise/context.py's addendum_kind), "" when
@@ -169,59 +221,87 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     ctx.finalists list behind a "people" addendum (see
     expertise/__init__.py's docstring) - for a caller building something
     structured per-person, e.g. a WhatsApp carousel card. Both names and
-    finalists are always [] for the improvised roster-mock path below,
-    which has no structured finalist list at all, only name/topic strings.
+    finalists are always [] for every demo pipeline below, none of which
+    have a structured finalist list, only name/topic strings.
 
     A demo account (see config.DemoConfig) gets its people-recommendation
     from expertise_template_user_id when that's configured - the real
     classify/resolve/retrieve/rerank pipeline (expertise/steps), run
     against the one account that actually has a real Expertise* dataset,
     shared read-only across every demo-flagged account the same way
-    wi_web_service/circle/demo.py shares it for Circle Intelligence.
-    Deliberately independent of recommendation_mode/"improvised": the main
-    answer can be an LLM mock while "who to ask" still reflects the real
-    network, never a weaker fake roster just because the main answer is
-    simulated. Falls back to the older roster-mock/persisted-mode behavior
-    only when no template account is configured. A real, non-demo account
-    is completely unaffected either way.
+    wi_web_service/circle/demo.py shares it for Circle Intelligence. This
+    check runs BEFORE _RECOMMENDATION_PIPELINES, deliberately independent
+    of FeatureFlags.demo_answer_pipeline: the main answer can be an LLM
+    mock while "who to ask" still reflects the real network, never a
+    weaker fake roster just because the main answer is simulated. The
+    registry only runs once no template account is configured. A real,
+    non-demo account is completely unaffected either way.
     """
     try:
         if not get_data_access_settings().feature_flags.circle_recommendations_enabled:
             return "", "", [], []
+        if not await is_demo_user(user_id):
+            return await get_recommendation_addendum(user_id, body)
         demo_config = get_settings().demo
-        if await is_demo_user(user_id):
-            if demo_config.expertise_template_user_id:
-                return await get_recommendation_addendum(
-                    uuid.UUID(demo_config.expertise_template_user_id), body,
-                )
-            if demo_config.recommendation_mode == "improvised" and demo_config.roster_user_id:
-                # Single LLM call, no structured kind tag (see
-                # DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT rules 3 vs 4) -
-                # defaults to "people" since that's the common case for
-                # this roster-mode path, unused while expertise_template_user_id
-                # is set (today's production config).
-                text = await get_mock_recommendation_addendum(
-                    body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
-                )
-                return text, ("people" if text else ""), [], []
-            if demo_config.recommendation_mode == "persisted":
-                return await get_recommendation_addendum(user_id, body)
-            return "", "", [], []
-        return await get_recommendation_addendum(user_id, body)
+        if demo_config.expertise_template_user_id:
+            return await get_recommendation_addendum(
+                uuid.UUID(demo_config.expertise_template_user_id), body,
+            )
+        pipeline = _RECOMMENDATION_PIPELINES.get(
+            get_data_access_settings().feature_flags.demo_answer_pipeline, _demo_recommendation_off,
+        )
+        return await pipeline(user_id, body, demo_config)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
         return "", "", [], []
 
 
+async def _demo_answer_improvised(user_id, body: str, demo_config) -> Tuple[str, bool]:
+    """Registered under "improvised" in _ANSWER_PIPELINES. The answer
+    never reads this account's graph at all, only
+    expertise/demo_mock.py's small fixed fact set - a genuine miss
+    (get_mock_answer returns None) still needs a real reply sent back,
+    unlike an addendum which can just be omitted, so this falls back to
+    an honest "I don't have that" instead of silence.
+    """
+    mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
+    return (mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE), True
+
+
+async def _demo_answer_persisted(user_id, body: str, demo_config) -> Tuple[str, bool]:
+    """Registered under "persisted" - the main answer still reads this
+    demo account's own real graph (same as a real account), only the
+    separate recommendation addendum differs in this mode. Kept as its
+    own registry entry rather than reusing "off"'s function so a future
+    mode-specific change to persisted's main answer has somewhere to go
+    without touching "off".
+    """
+    return await answer_query(user_id, body), False
+
+
+async def _demo_answer_off(user_id, body: str, demo_config) -> Tuple[str, bool]:
+    """Registered under "off" (and the fallback for any value this
+    registry doesn't recognize) - a demo account's main answer is the
+    real graph answer, identical to a real account's.
+    """
+    return await answer_query(user_id, body), False
+
+
+# Keyed by FeatureFlags.demo_answer_pipeline's value - add a new demo
+# answer behavior by writing a function with this same
+# (user_id, body, demo_config) signature and adding it here, no existing
+# entry touched.
+_ANSWER_PIPELINES = {
+    "improvised": _demo_answer_improvised,
+    "persisted": _demo_answer_persisted,
+    "off": _demo_answer_off,
+}
+
+
 async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
-    """Chooses the MAIN answer's own source, mirroring the same demo/real
-    branch _safe_recommendation_addendum applies to the separate
-    recommendation addendum - see that function's docstring for the three
-    modes. "improvised" here means the answer never reads this account's
-    graph at all, only expertise/demo_mock.py's small fixed fact set - a
-    genuine miss (get_mock_answer returns None) still needs a real reply
-    sent back, unlike an addendum which can just be omitted, so this falls
-    back to an honest "I don't have that" instead of silence.
+    """Chooses the MAIN answer's own source. A real (non-demo) account
+    always gets the real graph answer; a demo account's answer is picked
+    from _ANSWER_PIPELINES by FeatureFlags.demo_answer_pipeline.
 
     Returns (answer, used_improvised_mock) - the second lets
     _answer_and_reply drop a same-turn external-fallback suggestion (see
@@ -232,11 +312,13 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     real network match doesn't have this problem, since it's genuinely new
     information the mock couldn't have had.
     """
+    if not await is_demo_user(user_id):
+        return await answer_query(user_id, body), False
     demo_config = get_settings().demo
-    if demo_config.recommendation_mode == "improvised" and await is_demo_user(user_id):
-        mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
-        return (mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE), True
-    return await answer_query(user_id, body), False
+    pipeline = _ANSWER_PIPELINES.get(
+        get_data_access_settings().feature_flags.demo_answer_pipeline, _demo_answer_off,
+    )
+    return await pipeline(user_id, body, demo_config)
 
 
 # Upper bound on how many separate WhatsApp messages one answer gets
