@@ -18,8 +18,6 @@ from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
-from demo.wi_web_service_demo.api.workspace import router as workspace_demo_router
-
 from . import app_ui, ui
 from .api.circle import router as circle_router
 from .api.internal import _trigger_sync
@@ -79,7 +77,6 @@ async def log_unhandled_exception(request: Request, exc: Exception):
 
 app.include_router(settings_router)
 app.include_router(workspace_router)
-app.include_router(workspace_demo_router)
 app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
@@ -160,6 +157,16 @@ async def google_consent_disclosure(
     """
     return app_ui.render_google_consent_page(sources)
 
+
+@app.get("/connect/google/choose", response_class=HTMLResponse)
+async def google_choose_page(user: User = CurrentUser):
+    """Reached from /workspace's "Connect" button when a demo account is
+    configured - offers demo vs. real before committing to either. Picking
+    real proceeds to the normal /connect/google disclosure above; picking
+    demo calls /api/connectors/google/connect-demo directly and never
+    touches Google's OAuth flow at all.
+    """
+    return app_ui.render_google_choose_page()
 
 
 @app.get("/api/connectors/google/connect")

@@ -39,6 +39,8 @@ from .expertise import (
     ExpertiseClaimEvidence,
     ExpertisePersonTopicScore,
 )
+from .demo_cache import DemoAnswerCache, DemoRecommendationCache
+
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
     "UserStatus", "GoogleConnectionStatus", "GmailSyncStatus",
@@ -51,11 +53,5 @@ __all__ = [
     "EndpointCheckEvent", "WaitlistEntry",
     "FinancialTransaction", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
-    "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
+    "ExpertiseClaimEvidence", "ExpertisePersonTopicScore", "DemoRecommendationCache", "DemoAnswerCache",
 ]
-# DemoRecommendationCache/DemoAnswerCache moved to
-# demo.wi_data_access_demo.models.demo_cache 2026-10-12, alongside every
-# other demo-account-specific file - see wi_ingestion/migrations/env.py
-# for why they still need an explicit import there to stay registered on
-# Base.metadata for Alembic, now that this package no longer imports them
-# as a side effect of importing wi_data_access.models.

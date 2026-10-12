@@ -13,7 +13,7 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from demo.wi_data_access_demo.utils.demo import is_demo_connection
+from wi_data_access.utils.demo import is_demo_connection
 
 from ..config import get_settings
 

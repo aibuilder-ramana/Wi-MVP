@@ -1,11 +1,7 @@
 """Cache for the demo-account "improvised" recommendation flow (see
-demo/wi_super_root_demo/expertise/demo_mock.py) - a fully separate,
-one-off concern from the real expertise-recommendation tables in
-wi_data_access/models/expertise.py, kept in its own package so it's
-obviously removable if the demo flow ever goes away. Moved out of
-wi_data_access/models/ into this standalone demo/ package 2026-10-12 -
-see wi_ingestion/migrations/env.py for why these tables still need an
-explicit import there to stay registered on Base.metadata for Alembic.
+wi_super_root/expertise/demo_mock.py) - a fully separate, one-off concern
+from the real expertise-recommendation tables in expertise.py, kept in
+its own file so it's obviously removable if the demo flow ever goes away.
 
 Global/shared across every demo account, not per-user (no user_id column)
 - deliberate: the point is a consistent, investor-safe narrative every
@@ -24,7 +20,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from wi_data_access.models.base import Base, TimestampMixin, UUIDMixin
+from .base import Base, TimestampMixin, UUIDMixin
 
 # Matches OpenAI text-embedding-3-small's real output width (see
 # llm_gateway/clients/embeddings.py) - the feature-hash fallback used when
@@ -46,7 +42,7 @@ class DemoRecommendationCache(Base, UUIDMixin, TimestampMixin):
 class DemoAnswerCache(Base, UUIDMixin, TimestampMixin):
     """Same shape and reasoning as DemoRecommendationCache above, for the
     separate "main answer" improvised flow (see
-    demo/wi_super_root_demo/expertise/demo_mock.py's get_mock_answer) - kept in its
+    wi_super_root/expertise/demo_mock.py's get_mock_answer) - kept in its
     own table rather than sharing one, so a similarity search for "who
     should I ask about X" can never accidentally surface a cached personal-
     data answer or vice versa.

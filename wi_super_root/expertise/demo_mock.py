@@ -1,18 +1,18 @@
-"""The "improvised" demo flow (see demo.wi_super_root_demo.config.DemoConfig
-and wi_super_root/answer_pipeline.py's _answer_and_reply/
-_safe_recommendation_addendum) - two independent pieces for a demo account:
+"""The "improvised" demo flow (see config.DemoConfig and main.py's
+_answer_and_reply/_safe_recommendation_addendum) - two independent pieces
+for a demo account:
 
 - get_mock_answer: the MAIN answer itself, replacing answer_query
   entirely - no graph read, and (per explicit direction) no fixed fact set
   either. The LLM fully improvises a plausible answer to anything, playing
   a fully working assistant with real access - never refuses.
 - get_mock_recommendation_addendum: the separate "you might ask X" layer -
-  a fixed-roster fallback used only when DemoConfig's
+  a fixed-roster fallback used only when config.DemoConfig's
   expertise_template_user_id isn't set; when it IS set (the current
-  production setup), answer_pipeline.py's _safe_recommendation_addendum
-  bypasses this entirely and runs the real recommendation pipeline
-  (wi_super_root/expertise/steps) against that template account's real
-  Expertise* data instead, which is what actually backs "who to ask" today.
+  production setup), main.py's _safe_recommendation_addendum bypasses this
+  entirely and runs the real recommendation pipeline (expertise/steps)
+  against that template account's real Expertise* data instead, which is
+  what actually backs "who to ask" today.
 
 Consistency across repeated or paraphrased questions comes entirely from
 the cache below, not from a fixed fact list: every (question, answer) pair
@@ -22,10 +22,11 @@ than exact text - a paraphrase of an already-answered question reuses the
 same (possibly invented) answer instead of generating a new,
 different-sounding one.
 
-Moved out of wi_super_root/expertise/ into this standalone demo/ package
-2026-10-12, alongside every other demo-account-specific file - is_demo_user
-itself lives in demo.wi_data_access_demo.utils.demo, imported directly by
-callers now rather than re-exported from here.
+is_demo_user used to be defined here; it's now wi_data_access.utils.
+demo.is_demo_user, re-exported below unchanged so existing callers
+(answer_pipeline.py) need no import change - see that module's own
+docstring for why the check moved to a shared location both
+wi_super_root and wi_web_service can import.
 """
 import logging
 import re
@@ -37,19 +38,20 @@ from sqlalchemy import select
 
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import (
+    DemoAnswerCache,
+    DemoRecommendationCache,
     ExpertisePerson,
     ExpertisePersonTopicScore,
     ExpertiseTopic,
 )
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.demo import is_demo_user  # noqa: F401 - re-exported, see module docstring
 from llm_gateway.clients import get_embeddings
 
-from wi_super_root.expertise.llm import complete
-
-from demo.wi_data_access_demo.models.demo_cache import DemoAnswerCache, DemoRecommendationCache
+from .llm import complete
 from .prompts import DEMO_MOCK_ANSWER_SYSTEM_PROMPT, DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT
 
-logger = logging.getLogger("demo.wi_super_root_demo")
+logger = logging.getLogger("wi_super_root")
 
 _NOT_FOUND = "NOT_FOUND"
 

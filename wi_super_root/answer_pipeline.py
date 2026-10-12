@@ -10,18 +10,18 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from typing import List, Tuple
 from urllib.parse import quote
 
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
-
-from demo.wi_data_access_demo.utils.demo import has_connected_google, is_demo_user
-from demo.wi_super_root_demo import dispatch as demo_dispatch
+from wi_data_access.utils.demo import has_connected_google
 
 from .config import get_settings
 from .expertise import get_recommendation_addendum
+from .expertise.demo_mock import get_mock_answer, get_mock_recommendation_addendum, is_demo_user
 from .expertise.llm import complete
 from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
 from .wi_social import _safe_social_addendum
@@ -172,7 +172,7 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     finalists are always [] for the improvised roster-mock path below,
     which has no structured finalist list at all, only name/topic strings.
 
-    A demo account (see demo.wi_super_root_demo.config.DemoConfig) gets its people-recommendation
+    A demo account (see config.DemoConfig) gets its people-recommendation
     from expertise_template_user_id when that's configured - the real
     classify/resolve/retrieve/rerank pipeline (expertise/steps), run
     against the one account that actually has a real Expertise* dataset,
@@ -188,8 +188,25 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     try:
         if not get_data_access_settings().feature_flags.circle_recommendations_enabled:
             return "", "", [], []
+        demo_config = get_settings().demo
         if await is_demo_user(user_id):
-            return await demo_dispatch.recommendation_addendum(user_id, body, get_settings().demo)
+            if demo_config.expertise_template_user_id:
+                return await get_recommendation_addendum(
+                    uuid.UUID(demo_config.expertise_template_user_id), body,
+                )
+            if demo_config.recommendation_mode == "improvised" and demo_config.roster_user_id:
+                # Single LLM call, no structured kind tag (see
+                # DEMO_MOCK_RECOMMENDATION_SYSTEM_PROMPT rules 3 vs 4) -
+                # defaults to "people" since that's the common case for
+                # this roster-mode path, unused while expertise_template_user_id
+                # is set (today's production config).
+                text = await get_mock_recommendation_addendum(
+                    body, uuid.UUID(demo_config.roster_user_id), demo_config.cache_similarity_threshold,
+                )
+                return text, ("people" if text else ""), [], []
+            if demo_config.recommendation_mode == "persisted":
+                return await get_recommendation_addendum(user_id, body)
+            return "", "", [], []
         return await get_recommendation_addendum(user_id, body)
     except Exception:
         logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
@@ -201,7 +218,7 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     branch _safe_recommendation_addendum applies to the separate
     recommendation addendum - see that function's docstring for the three
     modes. "improvised" here means the answer never reads this account's
-    graph at all, only demo/wi_super_root_demo/expertise/demo_mock.py's small fixed fact set - a
+    graph at all, only expertise/demo_mock.py's small fixed fact set - a
     genuine miss (get_mock_answer returns None) still needs a real reply
     sent back, unlike an addendum which can just be omitted, so this falls
     back to an honest "I don't have that" instead of silence.
@@ -215,13 +232,10 @@ async def _answer_or_mock(user_id, body: str) -> Tuple[str, bool]:
     real network match doesn't have this problem, since it's genuinely new
     information the mock couldn't have had.
     """
-    if await is_demo_user(user_id):
-        demo_config = get_settings().demo
-        mock_answer = await demo_dispatch.improvised_answer(body, demo_config)
-        if mock_answer is not None:
-            return mock_answer, True
-        if demo_config.recommendation_mode == "improvised":
-            return DEMO_NOT_FOUND_MESSAGE, True
+    demo_config = get_settings().demo
+    if demo_config.recommendation_mode == "improvised" and await is_demo_user(user_id):
+        mock_answer = await get_mock_answer(body, demo_config.cache_similarity_threshold)
+        return (mock_answer if mock_answer is not None else DEMO_NOT_FOUND_MESSAGE), True
     return await answer_query(user_id, body), False
 
 

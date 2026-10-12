@@ -7,16 +7,14 @@ with each other (found live: wi_web_service's own workspace.py computed
 "is demo" via a string-compare against a configured email address,
 which disagreed with the real GoogleConnection.is_demo column whenever
 that config value and the column itself weren't both kept in lockstep).
-Moved out of wi_data_access/utils/ into this standalone demo/ package
-2026-10-12, alongside every other demo-account-specific file.
 """
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
-from wi_data_access.utils.database import db_manager
+from ..models import GoogleConnection, GoogleConnectionStatus
+from .database import db_manager
 
 
 async def is_demo_connection(session: AsyncSession, user_id: uuid.UUID) -> bool:

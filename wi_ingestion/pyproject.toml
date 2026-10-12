@@ -5,7 +5,6 @@ description = "Ingestion Pipeline - fetches Gmail/Calendar and feeds the knowled
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
-    "demo",
     "llm-gateway",
     "sqlalchemy>=2.0.0",
     "greenlet>=3.0.0",
