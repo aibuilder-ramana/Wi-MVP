@@ -39,7 +39,7 @@ class ClassifyRelevance(Step[ExpertiseContext]):
     ExpertiseContext.addendum / is_done in __init__.py) for the common
     "no" case, without ever touching the database.
 
-    Also the one step in expertise/steps/ that knows demo accounts exist
+    Also the one step in circle/steps/ that knows demo accounts exist
     (see _run_demo) - every other step always reads ctx.user_id as-is and
     has no idea whether it belongs to a real account, a demo account
     running its own data, or - after this step's template-account

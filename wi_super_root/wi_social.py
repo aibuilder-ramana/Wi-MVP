@@ -1,5 +1,5 @@
 """Wi Social - the "find me nearby X" pipeline, entirely separate from Wi
-Circle (expertise/, your own ExpertisePerson network). Circle answers "who
+Circle (circle/, your own ExpertisePerson network). Circle answers "who
 I already know can help with this"; Social answers "introduce me to a real
 Wi user I don't know yet, filtered by category and location."
 
@@ -128,7 +128,7 @@ _CLASSIFY_RESPONSE_FORMAT = {
 # emergencies - never re-litigated here), so the only real job left is
 # picking the single best-fitting stranger person-role for the need,
 # always committing to one rather than giving up - mirrors Circle's own
-# "never show nobody" guarantee (see expertise/steps/
+# "never show nobody" guarantee (see circle/steps/
 # step04c_generate_synthetic_match.py) so a recommend-worthy question
 # always gets a real shot at both avenues, not just whichever one
 # happened to have an obvious literal match.
@@ -220,7 +220,7 @@ async def generate_social_candidate(category: str, gender: Optional[str] = None)
     candidate list on its own - there must always be a recommendation,
     never a "nobody found" dead end (same reasoning Circle's
     GenerateSyntheticMatch step already applies when the real network has
-    no match - see expertise/steps/step04c_generate_synthetic_match.py).
+    no match - see circle/steps/step04c_generate_synthetic_match.py).
     The generated profile is kept in SOCIAL_PROFILES afterward so the
     same category finds it directly next time instead of generating a
     different person for an identical ask - mirrors how a synthetic
@@ -263,7 +263,7 @@ async def generate_social_candidate(category: str, gender: Optional[str] = None)
     return profile
 
 
-# Matches Circle's own upper bound (expertise/steps/step04_rerank_
+# Matches Circle's own upper bound (circle/steps/step04_rerank_
 # candidates.py's _FINALIST_COUNT) - a full set every time a Social
 # recommendation fires at all, never a partial one.
 _TARGET_SOCIAL_CANDIDATES = 3

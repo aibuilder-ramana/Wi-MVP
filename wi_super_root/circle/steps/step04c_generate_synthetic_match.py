@@ -21,7 +21,7 @@ from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import SYNTHESIZE_PERSON_MATCH_SYSTEM_PROMPT
 
-logger = logging.getLogger("wi_super_root.expertise")
+logger = logging.getLogger("wi_super_root.circle")
 
 _ROSTER_SAMPLE_SIZE = 20
 # Matches step04_rerank_candidates.py's _FINALIST_COUNT (3) - no point
