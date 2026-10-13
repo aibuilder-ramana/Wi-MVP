@@ -4,7 +4,7 @@ import uuid
 from wi_data_access.pipeline import Step
 from wi_data_access.utils.demo import is_demo_user
 
-from ...config import get_settings
+from ....config import get_settings
 from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT

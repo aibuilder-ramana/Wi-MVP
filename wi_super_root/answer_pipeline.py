@@ -18,10 +18,10 @@ from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.demo import has_connected_google
 
-from .circle import get_recommendation_addendum
-from .circle.llm import complete
+from .people.circle import get_recommendation_addendum
+from .people.circle.llm import complete
+from .people.social import _safe_social_addendum
 from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
-from .wi_social import _safe_social_addendum
 
 logger = logging.getLogger("wi_super_root")
 
@@ -156,19 +156,19 @@ async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, l
     taking the real answer down with it.
 
     Returns (text, kind, names, finalists) - kind is "people" or
-    "external_fallback" (see circle/context.py's addendum_kind), "" when
+    "external_fallback" (see people/circle/context.py's addendum_kind), "" when
     text is "" - so the caller (_answer_and_reply) can word a real network
     match differently from a suggested outside platform, instead of calling
     both "people who might help." names is the exact finalist names behind
     a "people" addendum, letting the caller attach a contact link per
     person without re-parsing the LLM's prose. finalists is the raw
     ctx.finalists list behind a "people" addendum (see
-    circle/__init__.py's docstring) - for a caller building something
+    people/circle/__init__.py's docstring) - for a caller building something
     structured per-person, e.g. a WhatsApp carousel card.
 
     Demo vs real is NOT decided here - get_recommendation_addendum runs
     the exact same RECOMMENDATION_PIPELINE either way.
-    circle/steps/step01_classify_relevance.py's ClassifyRelevance (which
+    people/circle/steps/step01_classify_relevance.py's ClassifyRelevance (which
     runs first) is the one step that knows demo accounts exist at all; see
     its own docstring for the template-account/roster-mock/off handling.
     This wrapper only ever applies circle_recommendations_enabled (a
@@ -305,8 +305,8 @@ async def _answer_and_reply(
             user_id = user.id
             # Three fully separate pipelines, run together: the existing
             # answer pipeline, Circle's real-network recommendation, and
-            # Social's stranger recommendation - see circle/__init__.py
-            # and wi_social.py. Both recommendation sides are wrapped so a
+            # Social's stranger recommendation - see people/circle/__init__.py
+            # and people/social/__init__.py. Both recommendation sides are wrapped so a
             # bug in either can never affect the main answer or each
             # other.
             answer, should_recommend = await asyncio.gather(

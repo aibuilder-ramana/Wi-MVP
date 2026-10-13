@@ -221,7 +221,7 @@ class DemoConfig(BaseSettings):
 
     Demo vs real is a plain is_demo_user check, not a mode flag - see
     query/steps/step01_classify_intent.py's ClassifyIntent (main answer)
-    and circle/steps/step01_classify_relevance.py's ClassifyRelevance
+    and people/circle/steps/step01_classify_relevance.py's ClassifyRelevance
     (people addendum), the one step in each pipeline that knows demo
     accounts exist. Both run the exact same pipeline for every account;
     the only thing a demo account's step can do differently is substitute

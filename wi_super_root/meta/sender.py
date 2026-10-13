@@ -250,7 +250,7 @@ def send_button_message(
     _handle_message). header_image_url/footer_text are optional (the
     plain "Create Group Chat" prompt uses neither) - footer_text is a real
     WhatsApp field, max 60 characters, not something simulated with body
-    text (see wi_social.py's use: "Your name and number stay private
+    text (see people/social/__init__.py's use: "Your name and number stay private
     unless you accept." at 54 characters). Returns the sent message's
     wamid (see _post).
     """

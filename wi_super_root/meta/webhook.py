@@ -51,7 +51,7 @@ from .sender import (
     send_reply_carousel_message,
     send_text_message,
 )
-from ..wi_social import _TARGET_SOCIAL_CANDIDATES, SocialProfile
+from ..people.social import _TARGET_SOCIAL_CANDIDATES, SocialProfile
 
 logger = logging.getLogger("wi_super_root.meta.webhook")
 
@@ -294,7 +294,7 @@ def _realistic_avatar_url(seed: str) -> str:
 
 async def _send_recommendation_carousel(from_number: str, finalists: list, question: str) -> None:
     """send_carousel_fn for _answer_and_reply - turns a "people" addendum's
-    raw ctx.finalists (see circle/__init__.py) into one native
+    raw ctx.finalists (see people/circle/__init__.py) into one native
     swipeable WhatsApp card per person, instead of the plain wa.me-link
     text block Twilio/SMS still get (see answer_pipeline.py's
     _answer_and_reply, which only takes this path when there are >=2
@@ -309,7 +309,7 @@ async def _send_recommendation_carousel(from_number: str, finalists: list, quest
     for finalist in finalists[:3]:
         person = finalist["person"]
         # The same grounded, evidence-based reason ctx.addendum's text is
-        # built from (see circle/__init__.py's docstring and
+        # built from (see people/circle/__init__.py's docstring and
         # step07_write_recommendation.py) - not re-derived from
         # relationship/location, which would be a weaker, genuinely
         # different "why" than what the LLM actually found in their
@@ -575,7 +575,7 @@ def _handle_social_response(from_number: str, match_id: str, accepted: bool) -> 
     # A real second match would also need their own Yes before this
     # fires - the mock candidate has no real phone of their own to ask,
     # so accepting proceeds straight to the group, standing in for
-    # "the other side already said yes" (see wi_social.py's module
+    # "the other side already said yes" (see people/social/__init__.py's module
     # docstring on this scope limitation).
     subject = f"Wi Social Intro: {candidate['name']}"[:128]
     description = f"Wi connected you because: {match['question']}"[:2048]

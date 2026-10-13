@@ -7,7 +7,7 @@ import asyncio
 
 from llm_gateway.clients import LLMClient, build_client
 
-from ..config import get_settings
+from ...config import get_settings
 
 
 def _fast_client() -> LLMClient:
