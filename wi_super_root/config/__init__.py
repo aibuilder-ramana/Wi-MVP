@@ -244,6 +244,18 @@ class DemoConfig(BaseSettings):
     expertise_template_user_id: str = Field(default="")
 
 
+class BotsConfig(BaseSettings):
+    """Where to reach each Wi-Bots MCP server (separate repo/runtime - see
+    https://github.com/aibuilder-ramana/Wi-Bots). One URL per bot since
+    each is its own independent deployment, not a shared host.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="BOTS_", env_file=_ENV_FILE, extra="ignore")
+
+    wi_email_url: str = Field(default="http://localhost:8100/mcp")
+    call_timeout_seconds: float = Field(default=20.0, gt=0)
+
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
@@ -282,6 +294,7 @@ class Settings(BaseSettings):
     llm: LLMConfig = LLMConfig()
     app: AppConfig = AppConfig()
     demo: DemoConfig = DemoConfig()
+    bots: BotsConfig = BotsConfig()
 
 
 @lru_cache

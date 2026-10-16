@@ -89,6 +89,14 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     duration_ms: Mapped[Optional[int]] = mapped_column(nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Wi-Bots shadow mode (FeatureFlags.email_tools_shadow_enabled): what the
+    # pre-classification step would have called, recorded without ever
+    # changing the actual reply - null means either shadow mode was off for
+    # this query, or the classifier decided no tool applied. Values are
+    # bot/tool names, e.g. "wi-email.email_summarize" - not a boolean,
+    # because the thing worth reviewing is precision (did it pick the
+    # *right* tool), not just whether it fired at all.
+    shadow_tool_decision: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     __table_args__ = (
         Index("ix_query_events_user_id", "user_id"),

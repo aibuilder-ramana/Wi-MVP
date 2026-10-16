@@ -116,3 +116,79 @@ def test_openai_client_max_concurrent_bounds_in_flight_requests(monkeypatch):
             t.join()
 
     assert peak == 2
+
+
+_WEATHER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Get the weather for a city.",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]},
+    },
+}
+
+
+def test_default_complete_with_tools_ignores_tools_and_just_answers():
+    """OfflineTemplateLLMClient (and any client that doesn't override this)
+    gets a working, if tool-blind, fallback for free - same fallback
+    pattern complete_stream() already relies on.
+    """
+    client = llm_client.OfflineTemplateLLMClient()
+    result = client.complete_with_tools("sys", "What's the weather?", [_WEATHER_TOOL])
+    assert result.text.strip()
+    assert result.tool_calls == []
+
+
+def test_openai_client_complete_with_tools_parses_tool_call_arguments():
+    client = llm_client.OpenAIChatLLMClient(model="gpt-4o-mini", api_key="sk-test")
+
+    fake_tool_call = type(
+        "ToolCall",
+        (),
+        {
+            "id": "call_123",
+            "function": type("Fn", (), {"name": "get_weather", "arguments": '{"city": "Austin"}'})(),
+        },
+    )()
+    fake_message = type("Msg", (), {"content": None, "tool_calls": [fake_tool_call]})()
+    fake_response = type("Response", (), {"choices": [type("Choice", (), {"message": fake_message})()]})()
+
+    with patch.object(client._client.chat.completions, "create", return_value=fake_response) as mock_create:
+        result = client.complete_with_tools("sys", "weather in Austin?", [_WEATHER_TOOL])
+
+    assert result.text == ""
+    assert len(result.tool_calls) == 1
+    assert result.tool_calls[0] == llm_client.ToolCall(id="call_123", name="get_weather", arguments={"city": "Austin"})
+    assert mock_create.call_args.kwargs["tools"] == [_WEATHER_TOOL]
+
+
+def test_openai_client_complete_with_tools_handles_no_tool_call():
+    client = llm_client.OpenAIChatLLMClient(model="gpt-4o-mini", api_key="sk-test")
+    fake_message = type("Msg", (), {"content": "No tool needed.", "tool_calls": None})()
+    fake_response = type("Response", (), {"choices": [type("Choice", (), {"message": fake_message})()]})()
+
+    with patch.object(client._client.chat.completions, "create", return_value=fake_response):
+        result = client.complete_with_tools("sys", "hi", [_WEATHER_TOOL])
+
+    assert result.text == "No tool needed."
+    assert result.tool_calls == []
+
+
+def test_anthropic_client_complete_with_tools_converts_schema_and_parses_tool_use():
+    client = llm_client.AnthropicLLMClient(model="claude-haiku-4-5-20251001", api_key="sk-ant-test")
+
+    text_block = type("Block", (), {"type": "text", "text": "Let me check."})()
+    tool_block = type(
+        "Block", (), {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Austin"}}
+    )()
+    fake_response = type("Response", (), {"content": [text_block, tool_block]})()
+
+    with patch.object(client._client.messages, "create", return_value=fake_response) as mock_create:
+        result = client.complete_with_tools("sys", "weather in Austin?", [_WEATHER_TOOL])
+
+    assert result.text == "Let me check."
+    assert result.tool_calls == [llm_client.ToolCall(id="toolu_1", name="get_weather", arguments={"city": "Austin"})]
+    sent_tools = mock_create.call_args.kwargs["tools"]
+    assert sent_tools == [
+        {"name": "get_weather", "description": "Get the weather for a city.", "input_schema": _WEATHER_TOOL["function"]["parameters"]}
+    ]
