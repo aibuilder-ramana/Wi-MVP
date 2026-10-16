@@ -74,12 +74,6 @@ class ChatCompletionRequest(BaseModel):
     provider: Optional[Literal["anthropic", "openai"]] = None
     api_key: Optional[str] = None
     base_url: Optional[str] = None
-    # Optional, OpenAI-style function-tool definitions
-    # (`{"type": "function", "function": {"name", "description",
-    # "parameters": <json schema>}}`). Unset for every existing caller -
-    # when omitted, behavior is identical to before this field existed.
-    # Streaming + tools together isn't supported yet (see chat_completions).
-    tools: Optional[List[Dict[str, Any]]] = None
 
 
 class EmbeddingsRequest(BaseModel):
@@ -120,44 +114,10 @@ async def chat_completions(request: ChatCompletionRequest):
     client = _resolve_client(request)
 
     if request.stream:
-        if request.tools:
-            raise HTTPException(status_code=400, detail="stream and tools cannot be used together yet")
         return StreamingResponse(
             _stream_chat_completion(client, system, prompt, request.max_tokens, request.model),
             media_type="text/event-stream",
         )
-
-    if request.tools:
-        try:
-            result = await asyncio.to_thread(
-                client.complete_with_tools, system, prompt, request.tools, request.max_tokens
-            )
-        except Exception as error:
-            raise HTTPException(status_code=502, detail=str(error)) from error
-
-        message: Dict[str, Any] = {"role": "assistant", "content": result.text or None}
-        if result.tool_calls:
-            message["tool_calls"] = [
-                {
-                    "id": call.id,
-                    "type": "function",
-                    "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
-                }
-                for call in result.tool_calls
-            ]
-        return {
-            "id": f"chatcmpl-{uuid.uuid4().hex[:24]}",
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": request.model or type(client).__name__,
-            "choices": [
-                {
-                    "index": 0,
-                    "message": message,
-                    "finish_reason": "tool_calls" if result.tool_calls else "stop",
-                }
-            ],
-        }
 
     complete_kwargs: Dict[str, Any] = {}
     if request.response_format is not None:

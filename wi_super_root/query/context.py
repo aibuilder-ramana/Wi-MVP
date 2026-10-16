@@ -42,10 +42,3 @@ class QueryContext:
     # when present, SynthesizeAnswer only phrases it, never recomputes it.
     structured_result: Optional[Dict[str, Any]] = None
     answer: Optional[str] = None
-    # Wi-Bots dispatch (WiBotsDispatch, PIPELINE's first step) - which
-    # tool it decided this question needs, e.g. "wi-email.email_search",
-    # or None if no tool applied. Set whenever FeatureFlags.
-    # email_tools_shadow_enabled OR email_tools_enabled is on, regardless
-    # of whether the bot was actually called - see QueryEvent.
-    # shadow_tool_decision, which this feeds.
-    shadow_tool_decision: Optional[str] = None

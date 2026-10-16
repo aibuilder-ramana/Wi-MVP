@@ -19,7 +19,6 @@ from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 
 from . import app_ui, ui
-from .api.bots import router as bots_router
 from .api.circle import router as circle_router
 from .api.internal import _trigger_sync
 from .api.internal import router as internal_router
@@ -83,7 +82,6 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
-app.include_router(bots_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 STATE_COOKIE = "oauth_state"

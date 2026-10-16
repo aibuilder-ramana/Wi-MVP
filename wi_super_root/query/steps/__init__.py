@@ -5,7 +5,6 @@ step by editing this list; nothing else needs to change.
 from wi_data_access.pipeline import Step
 
 from ..context import QueryContext
-from .step00_wi_bots_dispatch import WiBotsDispatch
 from .step01_classify_intent import ClassifyIntent
 from .step02_extract_keywords_and_dates import ExtractKeywordsAndDates
 from .step02b_classify_structured_intent import ClassifyStructuredIntent
@@ -19,7 +18,6 @@ from .step07_general_knowledge_fallback import GeneralKnowledgeFallback
 from .step08_not_found_fallback import NotFoundFallback
 
 PIPELINE: list[Step[QueryContext]] = [
-    WiBotsDispatch(),
     ClassifyIntent(),
     ExtractKeywordsAndDates(),
     # ClassifyStructuredIntent() / RunStructuredQuery() re-enabled
@@ -44,7 +42,6 @@ PIPELINE: list[Step[QueryContext]] = [
 __all__ = [
     "PIPELINE",
     "BuildContextSections",
-    "WiBotsDispatch",
     "ClassifyIntent",
     "ClassifyStructuredIntent",
     "ExtractKeywordsAndDates",

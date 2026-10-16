@@ -34,30 +34,6 @@ graph as if it were real email content - are recorded in ARCHITECTURE.md's
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass, field
-
-
-@dataclass
-class ToolCall:
-    """One tool invocation the model decided to make. `arguments` is
-    already-parsed (not the raw JSON string some SDKs hand back) so every
-    caller gets the same shape regardless of provider.
-    """
-
-    id: str
-    name: str
-    arguments: dict
-
-
-@dataclass
-class ToolCompletionResult:
-    """complete_with_tools()'s return - `text` is the model's reply text
-    (often empty when the model chose to call a tool instead of answering
-    directly), `tool_calls` is what it decided to invoke, if anything.
-    """
-
-    text: str
-    tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 class LLMClient(ABC):
@@ -104,28 +80,6 @@ class LLMClient(ABC):
             on_delta(text)
         return text
 
-    def complete_with_tools(
-        self,
-        system: str,
-        user_prompt: str,
-        tools: list[dict],
-        max_tokens: int = 400,
-    ) -> ToolCompletionResult:
-        """Tool-calling counterpart to complete(): `tools` is a list of
-        OpenAI-style function-tool definitions
-        (`{"type": "function", "function": {"name", "description",
-        "parameters": <json schema>}}`) - the one shape every caller builds,
-        converted internally per-provider since Anthropic's native tool
-        format differs.
-
-        Default implementation has no real tool-calling: it ignores `tools`
-        and just answers normally, same "every client satisfies the
-        interface uniformly" fallback complete_stream() already uses above.
-        Only AnthropicLLMClient and OpenAIChatLLMClient override this with
-        a real implementation; OfflineTemplateLLMClient gets this for free.
-        """
-        return ToolCompletionResult(text=self.complete(system, user_prompt, max_tokens))
-
 
 class OfflineTemplateLLMClient(LLMClient):
     """Deterministic, offline responder — no network, no API key required."""
@@ -144,21 +98,6 @@ class OfflineTemplateLLMClient(LLMClient):
             "• Connect a real model (set ANTHROPIC_API_KEY) for live answers\n"
             "• No backend is configured for this gateway right now"
         )
-
-
-def _openai_tool_to_anthropic(tool: dict) -> dict:
-    """Converts one OpenAI-style function-tool definition to Anthropic's
-    native tool shape. Every caller builds the OpenAI shape (it's what
-    main.py's ChatCompletionRequest.tools accepts) since that's already
-    this gateway's existing convention for provider-shaped params (see
-    response_format) - only AnthropicLLMClient needs to translate it.
-    """
-    fn = tool["function"]
-    return {
-        "name": fn["name"],
-        "description": fn.get("description", ""),
-        "input_schema": fn.get("parameters", {"type": "object", "properties": {}}),
-    }
 
 
 def _fold_response_format_into_system(system: str, response_format: dict | None) -> str:
@@ -215,28 +154,6 @@ class AnthropicLLMClient(LLMClient):
         )
         return "".join(block.text for block in response.content if block.type == "text")
 
-    def complete_with_tools(
-        self,
-        system: str,
-        user_prompt: str,
-        tools: list[dict],
-        max_tokens: int = 400,
-    ) -> ToolCompletionResult:
-        response = self._client.messages.create(
-            model=self._model,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user_prompt}],
-            tools=[_openai_tool_to_anthropic(t) for t in tools],
-        )
-        text = "".join(block.text for block in response.content if block.type == "text")
-        calls = [
-            ToolCall(id=block.id, name=block.name, arguments=block.input)
-            for block in response.content
-            if block.type == "tool_use"
-        ]
-        return ToolCompletionResult(text=text, tool_calls=calls)
-
 
 class OpenAIChatLLMClient(LLMClient):
     """Calls any OpenAI-compatible chat completions API - real OpenAI, or a
@@ -290,43 +207,6 @@ class OpenAIChatLLMClient(LLMClient):
             **kwargs,
         )
         return response.choices[0].message.content or ""
-
-    def complete_with_tools(
-        self,
-        system: str,
-        user_prompt: str,
-        tools: list[dict],
-        max_tokens: int = 400,
-    ) -> ToolCompletionResult:
-        if _openai_concurrency_semaphore is None:
-            return self._complete_with_tools(system, user_prompt, tools, max_tokens)
-        with _openai_concurrency_semaphore:
-            return self._complete_with_tools(system, user_prompt, tools, max_tokens)
-
-    def _complete_with_tools(
-        self,
-        system: str,
-        user_prompt: str,
-        tools: list[dict],
-        max_tokens: int,
-    ) -> ToolCompletionResult:
-        import json
-
-        response = self._client.chat.completions.create(
-            model=self._model,
-            max_tokens=max_tokens,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user_prompt},
-            ],
-            tools=tools,
-        )
-        message = response.choices[0].message
-        calls = [
-            ToolCall(id=tc.id, name=tc.function.name, arguments=json.loads(tc.function.arguments or "{}"))
-            for tc in (message.tool_calls or [])
-        ]
-        return ToolCompletionResult(text=message.content or "", tool_calls=calls)
 
 
 # A single self-hosted GPU instance (e.g. one vast.ai rental running
