@@ -9,31 +9,44 @@ for the team; this one is per-request, per-user bot-token gated and meant
 for Wi-Bots. Reusing /internal/* here would have put two unrelated auth
 models on the same path prefix.
 
-Not flag-gated here on top of the token check: FeatureFlags.
-email_tools_enabled already gates whether wi_super_root ever mints a token
-in the first place (see query/steps' Wi-Bots dispatch step) - a valid,
-unexpired, correctly-audienced token presented here is itself evidence
-that gate was already open when it was issued.
+Also checks FeatureFlags.email_tools_enabled directly on every request,
+not just the token's validity - belt-and-suspenders: wi_super_root only
+mints a token when that flag is on, but a route shouldn't rely solely on
+"this token happened to verify" as evidence the feature is still meant to
+be live (e.g. the flag gets flipped off mid-flight, or the signing key
+only *should* be secret - see InternalAuthConfig's docstring on why a
+weak/default key would otherwise make that assumption unsafe).
 """
 import logging
+import uuid
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.services.gmail import GmailAccessError, get_thread, search_messages
-from wi_data_access.utils.internal_auth import InvalidInternalToken, verify_internal_token
+from wi_data_access.utils.internal_auth import InternalTokenClaims, InvalidInternalToken, verify_internal_token
 
 router = APIRouter(prefix="/bots", tags=["bots"])
 logger = logging.getLogger("wi_web_service.bots")
 
 
-def _require_bot_token(audience: str, authorization: str | None):
+def _require_bot_token(audience: str, authorization: str | None) -> InternalTokenClaims:
+    if not get_data_access_settings().feature_flags.email_tools_enabled:
+        raise HTTPException(status_code=503, detail="Wi-Bots email tools are not enabled")
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing bearer token")
     try:
         return verify_internal_token(authorization.removeprefix("Bearer "), audience)
     except InvalidInternalToken as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
+
+
+def _connection_id(claims: InternalTokenClaims) -> uuid.UUID:
+    try:
+        return uuid.UUID(claims.account_id)
+    except ValueError as error:
+        raise HTTPException(status_code=401, detail="Token account_id is not a valid connection id") from error
 
 
 class GmailSearchRequest(BaseModel):
@@ -66,7 +79,9 @@ async def gmail_search(request: GmailSearchRequest, authorization: str | None = 
     if "gmail.read" not in claims.permissions:
         raise HTTPException(status_code=403, detail="Token lacks gmail.read permission")
     try:
-        results = await search_messages(claims.user_id, request.query, request.max_results)
+        results = await search_messages(
+            claims.user_id, _connection_id(claims), request.query, request.max_results
+        )
     except GmailAccessError as error:
         logger.warning("gmail_search failed for user %s: %s", claims.user_id, error)
         raise HTTPException(status_code=502, detail=str(error)) from error
@@ -79,7 +94,7 @@ async def gmail_thread(thread_id: str, authorization: str | None = Header(defaul
     if "gmail.read" not in claims.permissions:
         raise HTTPException(status_code=403, detail="Token lacks gmail.read permission")
     try:
-        thread = await get_thread(claims.user_id, thread_id)
+        thread = await get_thread(claims.user_id, _connection_id(claims), thread_id)
     except GmailAccessError as error:
         logger.warning("gmail_thread failed for user %s thread %s: %s", claims.user_id, thread_id, error)
         raise HTTPException(status_code=502, detail=str(error)) from error

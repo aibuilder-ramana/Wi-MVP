@@ -2,7 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Each nested *Config class below is its own independent BaseSettings, so
@@ -63,20 +63,31 @@ class EncryptionConfig(BaseSettings):
         return v
 
 
+_DEV_PLACEHOLDER_INTERNAL_AUTH_SECRET = "dev-only-internal-auth-secret-change-in-production"
+
+
 class InternalAuthConfig(BaseSettings):
     """Signs/verifies the short-lived, audience-bound tokens wi_super_root
-    issues per Wi-Bots tool call and wi_web_service's /internal/* routes
+    issues per Wi-Bots tool call and wi_web_service's /bots/* routes
     validate - see wi_data_access.utils.internal_auth. A separate key from
     EncryptionConfig's on purpose: that one encrypts stored OAuth tokens at
     rest (different security boundary, different rotation story) - this one
     signs tokens that live for seconds, never touch the database, and carry
     no secret payload of their own (no raw OAuth token ever goes in a
     claim - see internal_auth.py's module docstring).
+
+    The whole credential boundary this exists for depends on this key being
+    secret - anyone who knows it can mint their own "wi_super_root says
+    this user approved this bot call" token. See Settings.
+    _require_real_internal_auth_secret_outside_dev below, which refuses to
+    start outside APP_ENV=development if the placeholder default is still
+    in use - same pattern wi_web_service.config already uses for
+    SESSION_SECRET_KEY/SESSION_OTP_SECRET_KEY.
     """
 
     model_config = SettingsConfigDict(env_prefix="INTERNAL_AUTH_", env_file=_ENV_FILE, extra="ignore")
 
-    secret_key: str = Field(default="dev-only-internal-auth-secret-change-in-production")
+    secret_key: str = Field(default=_DEV_PLACEHOLDER_INTERNAL_AUTH_SECRET)
     default_ttl_seconds: int = Field(default=60, ge=1, le=600)
 
 
@@ -322,6 +333,27 @@ class Settings(BaseSettings):
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
     feature_flags: FeatureFlags = FeatureFlags()
+
+    @model_validator(mode="after")
+    def _require_real_internal_auth_secret_outside_dev(self) -> "Settings":
+        """Fails startup, rather than running insecurely, if a real
+        deployment (APP_ENV != "development") ever forgets to set
+        INTERNAL_AUTH_SECRET_KEY - the default is a placeholder string
+        committed to source control on a public repo, so silently
+        accepting it in production would mean anyone can forge a Wi-Bots
+        internal token (see InternalAuthConfig's docstring for what that
+        token guards). Same pattern wi_web_service.config already applies
+        to SESSION_SECRET_KEY/SESSION_OTP_SECRET_KEY.
+        """
+        if self.app.env == "development":
+            return self
+        if self.internal_auth.secret_key == _DEV_PLACEHOLDER_INTERNAL_AUTH_SECRET:
+            raise RuntimeError(
+                "INTERNAL_AUTH_SECRET_KEY must be set to a real secret when APP_ENV "
+                "is not 'development' - the default value is a known placeholder "
+                "committed to source control."
+            )
+        return self
 
 
 @lru_cache

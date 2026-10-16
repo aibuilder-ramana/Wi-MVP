@@ -23,6 +23,7 @@ from wi_data_access.services.gmail import (
 )
 
 USER_ID = uuid.uuid4()
+CONNECTION_ID = uuid.uuid4()
 
 
 def _b64(text: str) -> str:
@@ -101,7 +102,7 @@ async def test_search_messages_returns_summaries_skipping_404s(monkeypatch):
     fake_service.users.return_value.messages.return_value.get.side_effect = fake_get
 
     with patch("wi_data_access.services.gmail._gmail_service", new=AsyncMock(return_value=fake_service)):
-        results = await search_messages(USER_ID, "after:2026/10/15", max_results=10)
+        results = await search_messages(USER_ID, CONNECTION_ID, "after:2026/10/15", max_results=10)
 
     assert len(results) == 1
     assert results[0].id == "msg_1"
@@ -117,7 +118,7 @@ async def test_search_messages_raises_gmail_access_error_on_api_failure():
 
     with patch("wi_data_access.services.gmail._gmail_service", new=AsyncMock(return_value=fake_service)):
         with pytest.raises(GmailAccessError):
-            await search_messages(USER_ID, "q", max_results=10)
+            await search_messages(USER_ID, CONNECTION_ID, "q", max_results=10)
 
 
 @pytest.mark.asyncio
@@ -128,7 +129,7 @@ async def test_get_thread_returns_full_messages():
     }
 
     with patch("wi_data_access.services.gmail._gmail_service", new=AsyncMock(return_value=fake_service)):
-        thread = await get_thread(USER_ID, "thread_1")
+        thread = await get_thread(USER_ID, CONNECTION_ID, "thread_1")
 
     assert thread.thread_id == "thread_1"
     assert [m.body_text for m in thread.messages] == ["first", "second"]
@@ -144,4 +145,32 @@ async def test_get_thread_raises_on_missing_thread():
 
     with patch("wi_data_access.services.gmail._gmail_service", new=AsyncMock(return_value=fake_service)):
         with pytest.raises(GmailAccessError):
-            await get_thread(USER_ID, "missing_thread")
+            await get_thread(USER_ID, CONNECTION_ID, "missing_thread")
+
+
+@pytest.mark.asyncio
+async def test_active_connection_query_binds_both_connection_id_and_user_id():
+    """The actual security property: a connection_id that belongs to a
+    different user must not resolve - verified by inspecting the real
+    compiled WHERE clause (not just the function's return value), since a
+    query that silently dropped the user_id condition would still "work"
+    for the single-user case every other test here exercises.
+    """
+    from wi_data_access.services.gmail import _active_connection
+
+    fake_result = MagicMock()
+    fake_result.scalars.return_value.first.return_value = None
+    fake_session = AsyncMock()
+    fake_session.execute = AsyncMock(return_value=fake_result)
+    fake_session.__aenter__ = AsyncMock(return_value=fake_session)
+    fake_session.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("wi_data_access.services.gmail.db_manager") as mock_db_manager:
+        mock_db_manager.session.return_value = fake_session
+        with pytest.raises(GmailAccessError):
+            await _active_connection(USER_ID, CONNECTION_ID)
+
+    executed_statement = fake_session.execute.call_args.args[0]
+    compiled = str(executed_statement.whereclause.compile(compile_kwargs={"literal_binds": True}))
+    assert CONNECTION_ID.hex in compiled
+    assert USER_ID.hex in compiled

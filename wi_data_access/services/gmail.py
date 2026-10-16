@@ -60,28 +60,39 @@ class GmailThread:
     messages: list[GmailMessageFull] = field(default_factory=list)
 
 
-async def _active_connection(user_id: uuid.UUID) -> GoogleConnection:
+async def _active_connection(user_id: uuid.UUID, connection_id: uuid.UUID) -> GoogleConnection:
+    """`connection_id` is required, not inferred - a user can have several
+    Google connections (see GoogleConnection), so "the first active one"
+    silently picks a possibly-different account than the one the caller
+    actually authorized a token for. The WHERE clause binds both
+    conditions together: this also doubles as the ownership check (a
+    connection_id from a different user's token claim simply won't match
+    user_id here and comes back as "no connection found," never someone
+    else's data) - see callers, which get connection_id from the verified
+    token's account_id claim.
+    """
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
+                GoogleConnection.id == connection_id,
                 GoogleConnection.user_id == user_id,
                 GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             )
         )
         connection = result.scalars().first()
     if connection is None:
-        raise GmailAccessError(f"No active Google connection for user {user_id}")
+        raise GmailAccessError(f"No active Google connection {connection_id} for user {user_id}")
     return connection
 
 
-async def _gmail_service(user_id: uuid.UUID):
+async def _gmail_service(user_id: uuid.UUID, connection_id: uuid.UUID):
     """Refreshes a live access token and builds an authenticated Gmail API
-    client for this user's active connection - same two-step resolution
+    client for this specific connection - same two-step resolution
     (GoogleConnection only ever persists the encrypted refresh token) as
     wi_ingestion.sync.connections.initialize_connectors uses.
     """
     oauth_manager = GoogleOAuthManager()
-    connection = await _active_connection(user_id)
+    connection = await _active_connection(user_id, connection_id)
     token_data = await oauth_manager.refresh_access_token(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes
     )
@@ -131,15 +142,19 @@ def _parse_full(msg: dict) -> GmailMessageFull:
 
 
 async def search_messages(
-    user_id: uuid.UUID, query: str, max_results: int = 20
+    user_id: uuid.UUID, connection_id: uuid.UUID, query: str, max_results: int = 20
 ) -> list[GmailMessageSummary]:
     """`query` is Gmail's own search syntax (e.g. "after:2026/10/15",
     "from:someone@example.com is:unread") - passed straight through, not
     reinterpreted, since that's the vocabulary an LLM-built query will
     already be using. Returns summaries (no body text) - callers needing
     full content call get_thread for a specific result.
+
+    `connection_id` - which of the user's (possibly several) Google
+    connections to read, and must belong to `user_id` - see
+    _active_connection's docstring.
     """
-    service = await _gmail_service(user_id)
+    service = await _gmail_service(user_id, connection_id)
     try:
         listing = service.users().messages().list(
             userId="me", q=query, maxResults=max_results
@@ -163,12 +178,12 @@ async def search_messages(
     return summaries
 
 
-async def get_thread(user_id: uuid.UUID, thread_id: str) -> GmailThread:
+async def get_thread(user_id: uuid.UUID, connection_id: uuid.UUID, thread_id: str) -> GmailThread:
     """Full thread, every message's full body - the "get_thread" MCP tool
     needs complete context to draft a reply or summarize accurately, not
-    just metadata.
+    just metadata. See search_messages for connection_id.
     """
-    service = await _gmail_service(user_id)
+    service = await _gmail_service(user_id, connection_id)
     try:
         thread = service.users().threads().get(
             userId="me", id=thread_id, format="full"

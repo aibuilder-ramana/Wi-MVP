@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from wi_super_root.bots.mcp_client import BotCallError
 from wi_super_root.query.context import QueryContext
 from wi_super_root.query.steps.step00_wi_bots_dispatch import WiBotsDispatch
 
@@ -61,7 +62,11 @@ async def test_shadow_mode_records_decision_but_never_sets_answer():
 
 
 @pytest.mark.asyncio
-async def test_shadow_mode_classified_none_records_nothing():
+async def test_shadow_mode_classified_none_records_none_explicitly():
+    """NONE is recorded, not left null - otherwise it's indistinguishable
+    from shadow mode never having run at all (see dispatch's docstring on
+    this line).
+    """
     ctx = _ctx()
     settings = AsyncMock()
     settings.feature_flags = _flags(shadow=True, live=False)
@@ -73,7 +78,7 @@ async def test_shadow_mode_classified_none_records_nothing():
         with patch.object(step, "_classify", new=AsyncMock(return_value="NONE")):
             await step.run(ctx)
 
-    assert ctx.shadow_tool_decision is None
+    assert ctx.shadow_tool_decision == "NONE"
     assert ctx.answer is None
 
 
@@ -127,8 +132,6 @@ async def test_live_mode_calls_bot_for_allowlisted_connected_account():
 
 @pytest.mark.asyncio
 async def test_live_mode_falls_back_silently_on_bot_call_error():
-    from wi_super_root.bots.mcp_client import BotCallError
-
     ctx = _ctx()
     settings = AsyncMock()
     settings.feature_flags = _flags(shadow=False, live=True, allowlist=frozenset({"+19999999999"}))
@@ -152,3 +155,41 @@ async def test_live_mode_falls_back_silently_on_bot_call_error():
     # Falls through with no answer set - the rest of PIPELINE (ClassifyIntent
     # etc.) still runs normally, same as if this step had never fired.
     assert ctx.answer is None
+
+
+@pytest.mark.asyncio
+async def test_fetch_top_threads_dedupes_and_caps_at_max():
+    step = WiBotsDispatch()
+    search_result = {
+        "results": [
+            {"thread_id": "t1"}, {"thread_id": "t1"}, {"thread_id": "t2"},
+            {"thread_id": "t3"}, {"thread_id": "t4"}, {"thread_id": "t5"}, {"thread_id": "t6"},
+        ]
+    }
+    with patch(
+        "wi_super_root.query.steps.step00_wi_bots_dispatch.call_bot_tool",
+        new=AsyncMock(side_effect=lambda url, token, name, args, timeout: {"thread_id": args["thread_id"]}),
+    ) as mock_call:
+        threads = await step._fetch_top_threads("tok", AsyncMock(wi_email_url="u", call_timeout_seconds=1), search_result)
+
+    # t1 requested once despite appearing twice, capped at 5 distinct ids
+    assert mock_call.await_count == 5
+    assert [t["thread_id"] for t in threads] == ["t1", "t2", "t3", "t4", "t5"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_top_threads_continues_past_one_failure():
+    step = WiBotsDispatch()
+    search_result = {"results": [{"thread_id": "t1"}, {"thread_id": "t2"}]}
+
+    async def fake_call(url, token, name, args, timeout):
+        if args["thread_id"] == "t1":
+            raise BotCallError("boom")
+        return {"thread_id": args["thread_id"]}
+
+    with patch(
+        "wi_super_root.query.steps.step00_wi_bots_dispatch.call_bot_tool", new=AsyncMock(side_effect=fake_call)
+    ):
+        threads = await step._fetch_top_threads("tok", AsyncMock(wi_email_url="u", call_timeout_seconds=1), search_result)
+
+    assert threads == [{"thread_id": "t2"}]
