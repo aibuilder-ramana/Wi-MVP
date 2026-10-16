@@ -63,6 +63,23 @@ class EncryptionConfig(BaseSettings):
         return v
 
 
+class InternalAuthConfig(BaseSettings):
+    """Signs/verifies the short-lived, audience-bound tokens wi_super_root
+    issues per Wi-Bots tool call and wi_web_service's /internal/* routes
+    validate - see wi_data_access.utils.internal_auth. A separate key from
+    EncryptionConfig's on purpose: that one encrypts stored OAuth tokens at
+    rest (different security boundary, different rotation story) - this one
+    signs tokens that live for seconds, never touch the database, and carry
+    no secret payload of their own (no raw OAuth token ever goes in a
+    claim - see internal_auth.py's module docstring).
+    """
+
+    model_config = SettingsConfigDict(env_prefix="INTERNAL_AUTH_", env_file=_ENV_FILE, extra="ignore")
+
+    secret_key: str = Field(default="dev-only-internal-auth-secret-change-in-production")
+    default_ttl_seconds: int = Field(default=60, ge=1, le=600)
+
+
 class GoogleConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GOOGLE_", env_file=_ENV_FILE, extra="ignore")
 
@@ -256,6 +273,35 @@ class FeatureFlags(BaseSettings):
     delivery_confirmation_enabled: bool = Field(default=True)
     groups_enabled: bool = Field(default=True)
 
+    # Wi-Bots email tool-calling (wi_super_root's pre-classification step,
+    # ahead of step01_classify_intent - see query/steps/__init__.py).
+    # Unlike every flag above, both default False: this is new capability
+    # being introduced, not an existing one being made opt-out-able, so
+    # "off" has to be the safe default until proven, not "on".
+    #
+    # Two flags, not one three-state toggle, because shadow and live are
+    # genuinely different blast radii: shadow only classifies-and-logs
+    # (see QueryEvent.shadow_tool_decision) and never changes a reply;
+    # live actually calls the wi-email MCP bot and uses its result.
+    email_tools_shadow_enabled: bool = Field(default=False)
+    email_tools_enabled: bool = Field(default=False)
+
+    # Scopes email_tools_enabled to specific accounts while it's unproven,
+    # independent of shadow mode (which is safe to run for everyone).
+    # Comma-separated E.164 phone numbers; empty means nobody, not everybody
+    # - there's no "allow all" shorthand on purpose, so widening the
+    # rollout is always an explicit, reviewable list change.
+    email_tools_allowlist: str = Field(default="")
+
+    @field_validator("email_tools_allowlist")
+    @classmethod
+    def _normalize_allowlist(cls, value: str) -> str:
+        return ",".join(p.strip() for p in value.split(",") if p.strip())
+
+    @property
+    def email_tools_allowed_phones(self) -> frozenset[str]:
+        return frozenset(self.email_tools_allowlist.split(",")) if self.email_tools_allowlist else frozenset()
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -270,6 +316,7 @@ class Settings(BaseSettings):
     graphiti: GraphitiConfig = GraphitiConfig()
     s3: S3Config = S3Config()
     encryption: EncryptionConfig = EncryptionConfig()
+    internal_auth: InternalAuthConfig = InternalAuthConfig()
     google: GoogleConfig = GoogleConfig()
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()

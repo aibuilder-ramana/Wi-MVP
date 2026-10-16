@@ -26,6 +26,7 @@ from .steps import PIPELINE
 
 __all__ = [
     "answer_query",
+    "answer_query_full",
     "get_user_by_phone",
     "not_linked_message",
     "google_not_connected_message",
@@ -75,6 +76,18 @@ async def get_user_by_phone(phone_number: str) -> Optional[User]:
 
 
 async def answer_query(user_id: uuid.UUID, question: str) -> str:
+    ctx = await answer_query_full(user_id, question)
+    return ctx.answer
+
+
+async def answer_query_full(user_id: uuid.UUID, question: str) -> QueryContext:
+    """Same as answer_query, but returns the whole QueryContext rather than
+    just its answer - for callers that also need e.g.
+    ctx.shadow_tool_decision (see answer_pipeline.py's _record_query_event
+    call). answer_query itself stays a thin wrapper around this rather
+    than changing its own return type, since it has other callers
+    (expertise_demo_data's verification scripts) that only expect a str.
+    """
     ctx = QueryContext(user_id=user_id, question=question)
     await run_pipeline(PIPELINE, ctx, is_done=lambda c: c.answer is not None)
-    return ctx.answer
+    return ctx

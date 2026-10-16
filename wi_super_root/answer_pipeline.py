@@ -21,7 +21,7 @@ from wi_data_access.utils.demo import has_connected_google
 from .people.circle import get_recommendation_addendum
 from .people.circle.llm import complete
 from .people.social import _safe_social_addendum
-from .query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
+from .query import answer_query_full, get_user_by_phone, google_not_connected_message, not_linked_message
 
 logger = logging.getLogger("wi_super_root")
 
@@ -31,7 +31,7 @@ ACK_MESSAGE = "On it — give me a moment and I'll message you back with the ans
 
 async def _record_query_event(
     from_number: str, body: str, status: str, duration_ms: int, error_message: str | None,
-    user_id=None,
+    user_id=None, shadow_tool_decision: str | None = None,
 ) -> None:
     """Feeds the internal monitoring dashboard (wi_web_service/internal/) -
     the only place a WhatsApp question's outcome and timing get recorded
@@ -47,6 +47,7 @@ async def _record_query_event(
                 status=status,
                 duration_ms=duration_ms,
                 error_message=error_message[:2000] if error_message else None,
+                shadow_tool_decision=shadow_tool_decision,
             ))
     except Exception:
         logger.error("failed to record query_event", exc_info=True)
@@ -287,6 +288,7 @@ async def _answer_and_reply(
     error_message = None
     carousel_finalists = None
     social_candidates = None
+    shadow_tool_decision = None
     try:
         user = await get_user_by_phone(from_number)
         if user is None:
@@ -309,10 +311,12 @@ async def _answer_and_reply(
             # and people/social/__init__.py. Both recommendation sides are wrapped so a
             # bug in either can never affect the main answer or each
             # other.
-            answer, should_recommend = await asyncio.gather(
-                answer_query(user.id, body),
+            query_ctx, should_recommend = await asyncio.gather(
+                answer_query_full(user.id, body),
                 _should_recommend_people(body),
             )
+            answer = query_ctx.answer
+            shadow_tool_decision = query_ctx.shadow_tool_decision
             if should_recommend:
                 (
                     (addendum, addendum_kind, addendum_names, addendum_finalists),
@@ -363,7 +367,7 @@ async def _answer_and_reply(
         answer = SOMETHING_WENT_WRONG
 
     duration_ms = int((time.monotonic() - start) * 1000)
-    await _record_query_event(from_number, body, status, duration_ms, error_message, user_id)
+    await _record_query_event(from_number, body, status, duration_ms, error_message, user_id, shadow_tool_decision)
     await _send_chunked(send_fn, from_number, answer, confirm_fn=confirm_delivery_fn)
     # Circle before Social, and each one is fully awaited (including its
     # own internal delivery-confirmation waits) before the next starts -
