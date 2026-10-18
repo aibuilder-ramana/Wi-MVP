@@ -108,11 +108,24 @@ async def _record_agent_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
-async def _answer_via_agent(from_number: str, body: str, send_fn, confirm_delivery_fn=None) -> None:
+async def _answer_via_agent(
+    from_number: str, body: str, send_fn, confirm_delivery_fn=None,
+    send_carousel_fn=None, send_reply_carousel_fn=None,
+) -> None:
+    """send_carousel_fn/send_reply_carousel_fn are optional, injected the
+    same way send_fn is (see module docstring's channel-agnostic goal) -
+    meta_webhook.py passes its own Meta-specific carousel senders;
+    without them (or on a non-demo message, where recommendations never
+    happen at all), this function behaves exactly as before. Only ever
+    called for the demo branch below, since only wi_demo currently
+    produces recommendation data with per-finalist/candidate detail to
+    build a carousel from.
+    """
     start = time.monotonic()
     user_id = None
     status = "SUCCESS"
     error_message = None
+    carousel_sends: list = []  # [(kind, raw_data)] - sent after the main text answer, demo-only
     try:
         if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
             status = "AGENT_DISABLED"
@@ -134,11 +147,24 @@ async def _answer_via_agent(from_number: str, body: str, send_fn, confirm_delive
                 # compute_demo_recommendation are wi_demo's own
                 # independent pipelines.
                 user_id = user.id
-                answer, recommendation = await asyncio.gather(
+                answer, recommendations = await asyncio.gather(
                     compute_demo_answer(user.id, body),
                     compute_demo_recommendation(user.id, body),
                 )
-                answer = merge_answer_and_recommendation(answer, recommendation)
+                text_only = []
+                for rec in recommendations:
+                    # A carousel needs >=2 cards (Meta's own Carousel API
+                    # minimum) - a lone Circle finalist falls back to
+                    # plain text same as a "nothing to add" result would.
+                    # Social always reaches _TARGET_SOCIAL_CANDIDATES (3)
+                    # once it fires at all, so it's always carousel-worthy.
+                    if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
+                        carousel_sends.append(("circle", rec.finalists))
+                    elif send_reply_carousel_fn is not None and rec.kind == "social":
+                        carousel_sends.append(("social", rec.candidates))
+                    else:
+                        text_only.append(rec)
+                answer = merge_answer_and_recommendation(answer, text_only)
             else:
                 user_id = user.id
                 answer = await ainvoke_agent(user.id, from_number, body)
@@ -151,3 +177,11 @@ async def _answer_via_agent(from_number: str, body: str, send_fn, confirm_delive
     duration_ms = int((time.monotonic() - start) * 1000)
     await _record_agent_event(from_number, body, status, duration_ms, error_message, user_id=user_id)
     await _send_chunked(send_fn, from_number, answer, confirm_fn=confirm_delivery_fn)
+    for kind, raw_data in carousel_sends:
+        try:
+            if kind == "circle":
+                await send_carousel_fn(from_number, raw_data, body)
+            else:
+                await send_reply_carousel_fn(from_number, raw_data, body)
+        except Exception:
+            logger.error("carousel send failed", exc_info=True, extra={"from_number": from_number, "kind": kind})

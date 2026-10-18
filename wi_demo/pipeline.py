@@ -56,19 +56,24 @@ async def compute_answer(user_id: uuid.UUID, body: str) -> str:
     return await answer_query(answer_user_id, body)
 
 
-async def compute_recommendation(user_id: uuid.UUID, body: str) -> RecommendationResult:
+async def compute_recommendation(user_id: uuid.UUID, body: str) -> List[RecommendationResult]:
     """Circle + Social gathered together, each wrapped so a bug in
-    either can never break the main answer, merged into one
-    RecommendationResult. Both self-gate on relevance internally
-    (ClassifyRelevance, classify_social_query) - no separate "should we
-    recommend at all" check needed here.
+    either can never break the main answer. Returns a list (0-2 entries,
+    one per source that actually produced something) rather than a
+    single merged result, kept deliberately as two separate
+    RecommendationResults, not one merged - a carousel-aware caller
+    (wi_super_root/agent/meta_webhook.py) needs each source's raw
+    finalists/candidates kept apart to build a separate carousel per
+    source; merging them into one addendum string the way this used to
+    would have thrown that data away. Both self-gate on relevance
+    internally (ClassifyRelevance, classify_social_query) - no separate
+    "should we recommend at all" check needed here.
     """
     circle_result, social_result = await asyncio.gather(
         _safe_circle_result(user_id, body),
         _safe_social_result(body),
     )
-    parts = [r.addendum for r in (circle_result, social_result) if r.addendum]
-    return RecommendationResult(addendum="\n\n".join(parts))
+    return [r for r in (circle_result, social_result) if r.addendum]
 
 
 async def _safe_circle_result(user_id: uuid.UUID, body: str) -> RecommendationResult:
@@ -91,15 +96,15 @@ async def _safe_social_result(body: str) -> RecommendationResult:
         return RecommendationResult()
 
 
-def merge_answer_and_recommendation(answer: str, recommendation: RecommendationResult) -> str:
-    """Appends the recommendation addendum onto an already-computed
-    answer, plainly (no carousel). Shared by wi_demo's own standalone
-    flow and wi_super_root's orchestration, so the final answer looks
-    the same regardless of which caller assembled it.
+def merge_answer_and_recommendation(answer: str, recommendations: List[RecommendationResult]) -> str:
+    """Appends every recommendation's addendum onto an already-computed
+    answer, plainly (no carousel) - this is wi_demo's own standalone
+    flow's merge (see _answer_and_reply below); wi_super_root's
+    orchestration does its own carousel-vs-text split instead of calling
+    this, since it can render some of these as carousels rather than text.
     """
-    if recommendation.addendum:
-        return f"{answer}\n\n{recommendation.addendum}"
-    return answer
+    parts = [answer] + [r.addendum for r in recommendations if r.addendum]
+    return "\n\n".join(parts)
 
 
 _MAX_ANSWER_CHUNKS = 3
@@ -166,11 +171,11 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
             answer = google_not_connected_message()
         else:
             user_id = user.id
-            answer, recommendation = await asyncio.gather(
+            answer, recommendations = await asyncio.gather(
                 compute_answer(user.id, body),
                 compute_recommendation(user.id, body),
             )
-            answer = merge_answer_and_recommendation(answer, recommendation)
+            answer = merge_answer_and_recommendation(answer, recommendations)
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"

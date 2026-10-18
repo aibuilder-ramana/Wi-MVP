@@ -303,7 +303,7 @@ async def get_social_result(question: str) -> RecommendationResult:
             candidates.append(await generate_social_candidate(category, gender=next_gender))
         lines = [f"- {c['name']} ({c['category']}, {c['location_label']}): {c['bio']}" for c in candidates]
         addendum = f"Outside your network, for {category}:\n" + "\n".join(lines)
-        return RecommendationResult(addendum=addendum)
+        return RecommendationResult(addendum=addendum, kind="social", candidates=candidates)
     except Exception:
         logger.error("wi social addendum failed", exc_info=True, extra={"question_preview": question[:80]})
         return RecommendationResult()
