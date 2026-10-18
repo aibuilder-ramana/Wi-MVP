@@ -26,7 +26,7 @@ from fastapi.responses import PlainTextResponse
 
 from .config import get_settings
 from .pipeline import _answer_via_agent
-from .tools.carousel_cards import build_circle_cards, build_social_cards
+from .carousel_cards import build_circle_cards, build_social_cards
 from .tools.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,

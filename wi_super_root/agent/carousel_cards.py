@@ -7,13 +7,19 @@ candidate shape. Copied forward from the old wi_super_root/meta/
 webhook.py (2026-10, when wi_super_root became agent-only, then revived
 the same day once the demo branch started producing real recommendations
 again) - card fields/avatar sources unchanged, proven correct there.
+
+Lives directly under agent/, not agent/tools/ - this only ever runs on
+the demo branch (meta_webhook.py's _send_recommendation_carousel/
+_send_social_match_carousel), which never touches the agent/LangGraph
+at all (see pipeline.py's early is_demo_user branch). Living inside
+tools/ would wrongly imply it's part of the agent's own toolkit.
 """
 import hashlib
 import uuid
 from typing import Any, Dict, List, Tuple
 from urllib.parse import quote
 
-from .meta_tool import CarouselCard, CarouselReplyCard
+from .tools.meta_tool import CarouselCard, CarouselReplyCard
 
 # Every synthetic Circle finalist shares this one stand-in number when a
 # carousel's "Message" button opens a wa.me chat - there's no real phone
