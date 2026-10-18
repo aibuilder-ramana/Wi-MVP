@@ -865,10 +865,27 @@ function comingSoonRow(name) {
 
 const MESSAGES_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 5.94 2 10.8c0 2.62 1.3 4.96 3.36 6.56L4 22l4.76-1.9c1.02.27 2.1.4 3.24.4 5.52 0 10-3.94 10-8.8S17.52 2 12 2z"/></svg>';
 
-function contactRow(label, phoneNumber, channelKey, active) {
+function contactRow(label, phoneNumber, channelKey, active, disabled) {
   // Messages (plain SMS, via /webhooks/sms + sms_sender.py) now has a real
   // delivery pipeline, same as WhatsApp - both render as an ordinary
   // clickable row.
+  //
+  // `disabled` grays the row out as "Coming soon" instead - used only on
+  // demo.getwi.app for the Messages channel (see render()'s call site):
+  // demo visitors share one demo Google account, so a working SMS/Messages
+  // channel there would let any visitor message as if they were that
+  // shared account. beta.getwi.app is unaffected.
+  if (disabled) {
+    const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
+    return `
+      <div class="row" style="opacity:.45">
+        <span class="row-icon row-icon-whatsapp">${icon}</span>
+        <span style="flex:1;min-width:0">
+          <span class="row-label">${escapeHtml(label)}</span>
+          <span class="row-sub">Coming soon</span>
+        </span>
+      </div>`;
+  }
   const trailing = active ? '<span class="pill ok">Active</span>' : '<span class="chevron">&rsaquo;</span>';
   const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
   return `
@@ -897,7 +914,7 @@ function render(ws) {
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
       <div class="box rows">
-        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages')}
+        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages', ws.is_demo_host)}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
       </div>
     </div>
