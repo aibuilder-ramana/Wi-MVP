@@ -1,4 +1,5 @@
 """Calendar connector implementation with generic sync tracking."""
+import logging
 from typing import Any, Dict, List, Optional, AsyncIterator
 from datetime import datetime
 import uuid
@@ -19,6 +20,8 @@ from .retry import RateLimiter, call_with_retry
 from wi_data_access.config import get_settings as get_data_access_settings
 from ..processors.calendar import CalendarProcessor
 from .. import persistence
+
+logger = logging.getLogger("wi_ingestion.connectors.calendar")
 
 
 class CalendarConnector(BaseConnector):
@@ -96,8 +99,8 @@ class CalendarConnector(BaseConnector):
             
             self._service = build('calendar', 'v3', credentials=self._credentials, cache_discovery=False)
             return True
-        except Exception as e:
-            print(f"Calendar authentication failed: {e}")
+        except Exception:
+            logger.exception("Calendar authentication failed")
             return False
     
     async def fetch_incremental(

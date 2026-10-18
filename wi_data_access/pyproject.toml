@@ -36,8 +36,6 @@ packages = [
     "wi_data_access.config",
     "wi_data_access.graphiti",
     "wi_data_access.models",
-    "wi_data_access.repositories",
-    "wi_data_access.services",
     "wi_data_access.storage",
     "wi_data_access.utils",
 ]

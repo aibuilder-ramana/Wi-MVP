@@ -313,46 +313,6 @@ def render_google_consent_page(sources: str) -> str:
     return _app_page("Connect Google", body, extra_head=_LOGIN_STYLE)
 
 
-def render_google_choose_page() -> str:
-    """Reached from /workspace's "Connect" button (see connectorRow's
-    demoAvailable branch) instead of going straight to /connect/google -
-    the demo option needs its own step since picking it skips OAuth
-    entirely (see /api/connectors/google/connect-demo).
-    """
-    body = f"""
-<div class="login-wrap">
-  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
-  <h1>Connect Google</h1>
-  <p class="login-sub">Try Wi instantly with a demo account already loaded with
-  sample email and calendar data, or connect your own Google account.</p>
-  <p class="login-error" id="chooseError" style="display:none"></p>
-  <button class="btn btn-primary" style="width:100%;border:none;cursor:pointer;margin-bottom:12px" id="demoBtn" onclick="chooseDemo()">Use demo account</button>
-  <button class="btn" style="width:100%;cursor:pointer" onclick="location.href='/connect/google'">Connect your Google account</button>
-  <p class="login-links" style="margin-top:20px;text-align:center"><a href="/workspace">Cancel</a></p>
-</div>
-"""
-    script = r"""
-async function chooseDemo() {
-  const btn = document.getElementById('demoBtn');
-  const err = document.getElementById('chooseError');
-  err.style.display = 'none';
-  btn.disabled = true;
-  btn.textContent = 'Setting up…';
-  try {
-    const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
-    if (res.ok) { location.href = '/workspace'; return; }
-    const data = await res.json().catch(() => ({}));
-    err.textContent = data.detail || 'Could not set up the demo account';
-    err.style.display = 'block';
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Use demo account';
-  }
-}
-"""
-    return _app_page("Connect Google", body, script, extra_head=_LOGIN_STYLE)
-
-
 def render_login_page() -> str:
     """One page, one URL - phoneStep/codeStep toggle via JS instead of a
     server round-trip per step, and both fetch() the real JSON endpoints
@@ -644,13 +604,13 @@ async function sendCode() {
 }
 
 function showDevCode(devCode) {
-  // Twilio isn't configured yet - the backend hands the code straight
-  // back instead of texting it. Auto-fill it so testing the real login
-  // flow doesn't require reading server logs. Disappears the instant
-  // real Twilio credentials are set, since the field stops being sent.
+  // There's no real SMS/WhatsApp OTP delivery (Twilio removed, 2026-10) -
+  // the backend always hands the code straight back instead of texting
+  // it. Auto-fill it so testing the login flow doesn't require reading
+  // server logs.
   const hint = document.getElementById('devCodeHint');
   if (!devCode) { hint.style.display = 'none'; return; }
-  hint.textContent = `Dev mode (no Twilio configured yet): your code is ${devCode}`;
+  hint.textContent = `Your code is ${devCode}`;
   hint.style.display = 'block';
   const boxes = document.querySelectorAll('.code-boxes input');
   devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
@@ -844,7 +804,7 @@ const CONNECTOR_ICONS = {
   sms: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="14" rx="3" stroke="#0f2436" stroke-width="1.8"/><path d="M6 9h12M6 13h7" stroke="#0f2436" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 
-function connectorRow(c, demoAvailable) {
+function connectorRow(c, isDemoHost) {
   const icon = CONNECTOR_ICONS[c.key] || escapeHtml(c.name[0]);
   if (c._importing) {
     return `
@@ -871,8 +831,13 @@ function connectorRow(c, demoAvailable) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  const connectHref = (c.key === 'google' && demoAvailable) ? '/connect/google/choose' : '/connect/google';
-  const onclick = c.key === 'sms' ? 'connectSms()' : `location.href='${connectHref}'`;
+  // The domain alone decides which Google connect path a visitor gets -
+  // demo.getwi.app always clones the demo account instantly, every other
+  // domain (beta.getwi.app) always goes to real Google OAuth. No "pick
+  // one" page - see host_mode.is_demo_host.
+  const onclick = c.key === 'sms' ? 'connectSms()'
+    : (c.key === 'google' && isDemoHost) ? 'connectDemoGoogle()'
+    : `location.href='/connect/google'`;
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -939,7 +904,7 @@ function render(ws) {
     <div class="section">
       <span class="section-title">Sources</span>
       <span class="section-hint">Tools your Wi agent can use</span>
-      ${ws.connectors.map(c => connectorRow(c, ws.demo_account_available)).join('')}
+      ${ws.connectors.map(c => connectorRow(c, ws.is_demo_host)).join('')}
       ${COMING_SOON_SOURCES.map(comingSoonRow).join('')}
     </div>
   `;
@@ -983,15 +948,12 @@ async function setChannel(channel) {
 }
 
 function openWhatsapp(whatsappTab, wiWhatsappNumber, joinCode) {
-  // Wi's own WhatsApp Business number - this opens a chat *to* Wi, not to
-  // the signed-in user's own number. While this is still Twilio's shared
-  // WhatsApp Sandbox (see TwilioConfig.sandbox_join_code), a number that's
-  // never messaged it before MUST send "join <code>" as their literal
-  // first message or Twilio never forwards anything else they send - pre-
-  // filling it here (wa.me's ?text= param opens WhatsApp with it already
-  // typed, never auto-sent - the person still taps Send themselves) means
-  // they never need to know that requirement exists. joinCode is empty
-  // once this moves onto a real WhatsApp Business number.
+  // Wi's own WhatsApp Business number (direct Meta Graph API, 2026-10 -
+  // Twilio removed) - this opens a chat *to* Wi, not to the signed-in
+  // user's own number. joinCode is always empty now (no sandbox opt-in
+  // step on a real WhatsApp Business number) - the param is kept only so
+  // this function's signature doesn't need to change if a join-phrase
+  // requirement ever comes back for some other reason.
   const digits = wiWhatsappNumber.replace(/\D/g, '');
   const url = joinCode
     ? `https://wa.me/${digits}?text=${encodeURIComponent('join ' + joinCode)}`
@@ -1003,6 +965,18 @@ async function disconnectConnector(key) {
   if (!confirm('This will stop Wi from accessing this account and permanently delete everything Wi has learned from it. This cannot be undone.')) return;
   const res = await fetch(`/api/connectors/${key}/disconnect`, {method: 'POST', credentials: 'include'});
   if (res.ok) render(await res.json()); else alert('Could not disconnect');
+}
+
+// Instant demo clone, no real Google OAuth - only ever called from the
+// demo domain (connectorRow only wires this onclick when isDemoHost is
+// true), and the endpoint itself double-checks the same thing server
+// side (see api/workspace.py's connect_demo_google).
+async function connectDemoGoogle() {
+  const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
+  if (res.status === 401) { location.href = '/login'; return; }
+  if (res.ok) { render(await res.json()); return; }
+  const data = await res.json().catch(() => ({}));
+  alert(data.detail || 'Could not set up the demo account');
 }
 
 // No real SMS integration exists behind this (see api/workspace.py's

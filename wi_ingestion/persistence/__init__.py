@@ -197,7 +197,7 @@ async def persist_calendar_event(
     event.start_time = _parse_event_time(raw_data.get("start_time"))
     # Stashed on the instance rather than added to this function's return
     # tuple, which PersistSourceRow unpacks generically for every connector
-    # type (gmail/calendar/drive) - changing that shared shape to carry one
+    # type (gmail/calendar) - changing that shared shape to carry one
     # calendar-only field would ripple into connectors that have nothing to
     # do with reschedules. See step05b_write_supersedes_edge.py for the
     # only reader of this attribute.
@@ -229,7 +229,6 @@ def _parse_event_time(value: Optional[str]) -> Optional[datetime]:
 _SOURCE_TYPE_BY_CONNECTOR = {
     "gmail": SourceType.GMAIL_MESSAGE,
     "calendar": SourceType.CALENDAR_EVENT,
-    "drive": SourceType.DRIVE_FILE,
 }
 
 

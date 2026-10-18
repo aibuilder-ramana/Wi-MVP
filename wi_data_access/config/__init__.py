@@ -256,6 +256,24 @@ class FeatureFlags(BaseSettings):
     delivery_confirmation_enabled: bool = Field(default=True)
     groups_enabled: bool = Field(default=True)
 
+    # Gates the new LangGraph-based agent path (wi_super_root/agent/,
+    # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
+    # exception to this class's own "all default True" convention above,
+    # since this isn't an opt-out of existing behavior, it's a brand new,
+    # unproven orchestration layer running alongside (never replacing)
+    # the existing answer_pipeline._answer_and_reply flow. Defaults off
+    # everywhere until verified via the direct-script harness (see
+    # wi_answer_query/wi_rag_testing/real_user_data/test_agent.py), then flipped on for a handful of
+    # real test numbers via the allowlist below before any wider rollout.
+    langgraph_agent_enabled: bool = Field(default=False)
+    langgraph_agent_phone_allowlist: str = Field(default="")
+
+    def agent_enabled_for(self, phone_number: str) -> bool:
+        if not self.langgraph_agent_enabled:
+            return False
+        allowlist = [p.strip() for p in self.langgraph_agent_phone_allowlist.split(",") if p.strip()]
+        return not allowlist or phone_number in allowlist
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(

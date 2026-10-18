@@ -713,13 +713,6 @@ async def list_connectors():
                     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
                     "https://www.googleapis.com/auth/calendar.events.readonly"
                 ]
-            },
-            {
-                "type": "drive",
-                "name": "Google Drive",
-                "required_scopes": [
-                    "https://www.googleapis.com/auth/drive.readonly"
-                ]
             }
         ]
     }

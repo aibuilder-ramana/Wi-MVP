@@ -14,10 +14,12 @@ from graphiti_core.search.search_config import SearchResults
 from graphiti_core.search.search_config_recipes import COMBINED_HYBRID_SEARCH_CROSS_ENCODER
 from graphiti_core.search.search_filters import SearchFilters
 from llm_gateway.clients import get_embeddings
+from neo4j import AsyncGraphDatabase
 
 from ..config import get_settings
 from . import dedup_patches  # noqa: F401 - applies patch at import time, see module docstring
 from . import edge_invalidation_patches  # noqa: F401 - applies patch at import time, see module docstring
+from . import status_history_patches  # noqa: F401 - applies patch at import time, see module docstring
 from . import topic_backfill
 from .embedder_adapter import GatewaySDKEmbedder
 from .llm_adapter import GatewaySDKLLMClient
@@ -53,6 +55,18 @@ async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
             await asyncio.sleep(60)
 
 
+# Conservative char cap for text sent to embedding - the embedding model's
+# real limit is 8192 *tokens*, but episode content (raw email bodies) can
+# contain long runs of non-English text/HTML entities that tokenize far
+# denser than the ~4 chars/token English average, and a single oversized
+# passage fails the whole batched embeddings call, not just itself.
+_EMBEDDING_MAX_CHARS = 6000
+
+
+def _truncate_for_embedding(text: str) -> str:
+    return text[:_EMBEDDING_MAX_CHARS]
+
+
 def _cosine_similarity(a: List[float], b: List[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     norm_a = sum(x * x for x in a) ** 0.5
@@ -75,6 +89,30 @@ class GraphService:
             user=settings.neo4j.user,
             password=settings.neo4j.password,
             database=settings.neo4j.database,
+        )
+        # graphiti_core's Neo4jDriver.__init__ hardcodes its underlying
+        # neo4j client with no way to pass extra connection-pool config
+        # through (uri/user/password/database only) - that client's
+        # liveness_check_timeout defaults to None, meaning a pooled
+        # connection is handed back out for reuse with NO health probe no
+        # matter how long it sat idle. If the server silently dropped it
+        # in the meantime (an Aura-side restart/hiccup, observed live and
+        # repeatedly, 2026-10: the exact same "defunct connection"/
+        # SessionExpired failure recurring across unrelated runs over an
+        # hour+), that reuse only discovers the connection is dead mid-read,
+        # burning through retries before surfacing as a hard failure.
+        # Rebuilt here (not via Neo4jDriver's constructor, which has no
+        # hook for this) with a real liveness check: anything idle more
+        # than 30s gets a cheap health probe before reuse, so a connection
+        # that died while idle gets transparently replaced instead of
+        # handed back out and failing on first real use. Safe to replace
+        # immediately after construction - the driver client above never
+        # opens an actual connection until first use, so nothing is
+        # discarded mid-use here.
+        driver.client = AsyncGraphDatabase.driver(
+            uri=settings.neo4j.uri,
+            auth=(settings.neo4j.user or "", settings.neo4j.password or ""),
+            liveness_check_timeout=30,
         )
         self._graphiti = Graphiti(
             graph_driver=driver,
@@ -354,9 +392,11 @@ class GraphService:
     ) -> SearchResults:
         min_similarity = get_settings().graphiti.keyword_search_min_cosine_similarity
 
-        edge_passages = [edge.fact for edge in edges]
-        node_passages = [f"{node.name}: {node.summary}" for node in nodes]
-        episode_passages = [f"{episode.name}: {episode.content}" for episode in episodes]
+        edge_passages = [_truncate_for_embedding(edge.fact) for edge in edges]
+        node_passages = [_truncate_for_embedding(f"{node.name}: {node.summary}") for node in nodes]
+        episode_passages = [
+            _truncate_for_embedding(f"{episode.name}: {episode.content}") for episode in episodes
+        ]
 
         if not edge_passages and not node_passages and not episode_passages:
             return SearchResults(edges=[], nodes=[], episodes=[])

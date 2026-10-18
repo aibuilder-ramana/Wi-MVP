@@ -52,7 +52,7 @@ class IngestionPipeline:
         docstring for why the lock exists. Factored out so
         run_incremental_sync/run_full_sync can run every connector_type for
         a connection concurrently (asyncio.gather) instead of one at a time:
-        gmail/calendar/drive don't depend on each other's output, and each
+        gmail/calendar don't depend on each other's output, and each
         holds its own connector_type-scoped lock, so nothing here is
         actually serialized by needing to be. `make_items(connector)` builds
         the fetch_incremental()/fetch_full(window) call lazily, after the

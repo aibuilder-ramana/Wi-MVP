@@ -30,4 +30,3 @@ class ProcessorRegistry:
 # Register default processors
 ProcessorRegistry.register(ConnectorType.GMAIL, GmailProcessor)
 ProcessorRegistry.register(ConnectorType.CALENDAR, CalendarProcessor)
-# ProcessorRegistry.register(ConnectorType.DRIVE, DriveProcessor)  # When implemented

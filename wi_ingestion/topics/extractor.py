@@ -37,9 +37,7 @@ _SYSTEM_PROMPT_TEMPLATE = (
     "and never invent a topic the text doesn't actually discuss.\n\n"
     "For EACH real topic found, give:\n"
     '- "topic": a short, specific name for it, title-cased (e.g. '
-    '"Air Travel", "Recruiting", "Home Improvement") - the same real '
-    "topic mentioned elsewhere should always get the same name, not a "
-    "reworded variant.\n"
+    '"Air Travel", "Recruiting", "Home Improvement").\n'
     '- "category": pick exactly one from this fixed list: {categories}\n\n'
     "Respond with a single JSON object, no markdown fences, no commentary:\n"
     '{{"topics": [{{"topic": "...", "category": "..."}}, ...]}}\n'
@@ -52,6 +50,27 @@ _SYSTEM_PROMPT_TEMPLATE = (
 # the per-item pipeline context.
 _category_cache: dict = {"categories": [], "fetched_at": 0.0}
 _CACHE_TTL_SECONDS = 300
+
+# NOTE on topic-name consistency, 2026-10: this extractor used to be
+# shown the user's already-known topic names and told to reuse one
+# exactly when a new mention was "unmistakably" the same real subject -
+# removed again after confirming, live, that forcing this same/different
+# judgment per-episode, under time pressure with only that one episode's
+# text to go on, is the riskier failure direction: it correctly fixed
+# the fragmentation it was built for (one real "Lisbon offsite" thread
+# getting three different names across its own episodes), but also
+# nearly merged an unrelated "car registration renewal" into an existing
+# "Car Loan Refinancing" topic, and twice snapped a genuinely new
+# "Reykjavik offsite" onto a different, wrong existing name instead of
+# giving it its own. Every mention now just gets whatever specific name
+# honestly fits it, full stop - see normalize_topic_names.py
+# (wi_answer_query/wi_rag_testing/expertise_demo_data/scripts/) for where that consistency judgment now
+# happens instead: a separate, later, lower-stakes batch pass that
+# clusters genuinely-matching names into an aliases table (never
+# renaming/merging anything), with real content as evidence and multiple
+# verification safeguards - the same judgment this extractor used to
+# attempt in a single per-episode call, just no longer forced to get it
+# right immediately or not at all.
 
 
 @dataclass

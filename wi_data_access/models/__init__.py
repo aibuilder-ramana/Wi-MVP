@@ -1,7 +1,8 @@
 """Data-access models package: the single source of truth for Wi's Postgres schema.
 
 Organized by domain rather than one file: identity (user, google_connection),
-per-source data (gmail, calendar, drive), the canonical ingestion artifact
+per-source data (gmail, calendar) plus one shared sync checkpoint
+(sync_state), the canonical ingestion artifact
 (ingestion), and operational/audit records (operational). Every model still
 shares one Base/metadata, so cross-file ForeignKey references ("users.id"
 etc.) resolve normally as long as this module is imported first.
@@ -10,12 +11,8 @@ from .base import Base, BaseModel, UUIDMixin, TimestampMixin, SoftDeleteMixin, S
 from .enums import (
     UserStatus,
     GoogleConnectionStatus,
-    GmailSyncStatus,
-    CalendarSyncStatus,
+    SyncStatus,
     CalendarEventStatus,
-    DriveSyncStatus,
-    DriveFileType,
-    DriveScopeType,
     SourceType,
     SyncJobStatus,
     SyncJobType,
@@ -23,13 +20,13 @@ from .enums import (
 )
 from .user import User
 from .google_connection import GoogleConnection
-from .gmail import GmailThread, GmailMessage, GmailSyncState
-from .calendar import CalendarSyncState, CalendarEvent
-from .drive import DriveSyncState, DriveFile
+from .gmail import GmailThread, GmailMessage
+from .calendar import CalendarEvent
+from .sync_state import ConnectorSyncState
 from .ingestion import IngestionDocument
 from .operational import SyncJob, OAuthEvent, QueryEvent, IngestionItemEvent, EndpointCheckEvent
 from .waitlist import WaitlistEntry
-from .finance import FinancialTransaction
+from .topic_alias import TopicAlias
 from .topic_link import TopicLink
 from .expertise import (
     ExpertiseTopic,
@@ -39,19 +36,19 @@ from .expertise import (
     ExpertiseClaimEvidence,
     ExpertisePersonTopicScore,
 )
-from .demo_cache import DemoAnswerCache, DemoRecommendationCache
+from .agent_action import PendingAgentAction, PendingActionStatus
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
-    "UserStatus", "GoogleConnectionStatus", "GmailSyncStatus",
-    "CalendarSyncStatus", "CalendarEventStatus", "DriveSyncStatus",
-    "DriveFileType", "DriveScopeType", "SourceType", "SyncJobStatus", "SyncJobType",
+    "UserStatus", "GoogleConnectionStatus", "SyncStatus",
+    "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
     "OAuthEventType",
-    "User", "GoogleConnection", "GmailThread", "GmailMessage", "GmailSyncState",
-    "CalendarEvent", "CalendarSyncState", "DriveFile", "DriveSyncState",
+    "User", "GoogleConnection", "GmailThread", "GmailMessage",
+    "CalendarEvent", "ConnectorSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
     "EndpointCheckEvent", "WaitlistEntry",
-    "FinancialTransaction", "TopicLink",
+    "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
-    "ExpertiseClaimEvidence", "ExpertisePersonTopicScore", "DemoRecommendationCache", "DemoAnswerCache",
+    "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
+    "PendingAgentAction", "PendingActionStatus",
 ]

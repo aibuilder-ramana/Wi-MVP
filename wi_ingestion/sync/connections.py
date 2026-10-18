@@ -17,11 +17,11 @@ from wi_data_access.utils.database import db_manager
 from ..config import get_settings as get_ingestion_settings
 from ..connectors.base import BaseConnector, ConnectorConfig, ConnectorRegistry
 from ..connectors.manager import ConnectorManager
+from ..notifications import notify_reconnect_required
 # Imported for their ConnectorRegistry.register(...) side effect at module
 # load time - see connectors/gmail.py etc.
 from ..connectors import gmail as _gmail_connector  # noqa: F401
 from ..connectors import calendar as _calendar_connector  # noqa: F401
-from ..connectors import drive as _drive_connector  # noqa: F401
 from . import state as sync_state
 
 
@@ -57,6 +57,22 @@ def connector_types_for_connection(conn: GoogleConnection) -> List[str]:
     ]
 
 
+async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """Flips the connection to REAUTH_REQUIRED and notifies the user, but
+    only on the transition INTO that state - without the status check,
+    every single sync pass that hits the same still-broken connection
+    (the recurring cron sweep runs every few hours) would re-notify the
+    user each time, for as long as the token stays broken.
+    """
+    async with db_manager.session() as session:
+        conn = await session.get(GoogleConnection, connection_id)
+        if conn is None or conn.status == GoogleConnectionStatus.REAUTH_REQUIRED:
+            return
+        conn.status = GoogleConnectionStatus.REAUTH_REQUIRED
+        await session.commit()
+    await notify_reconnect_required(user_id)
+
+
 async def initialize_connectors(
     oauth_manager: GoogleOAuthManager,
     connector_manager: ConnectorManager,
@@ -79,6 +95,7 @@ async def initialize_connectors(
             conn.id, conn.encrypted_refresh_token, conn.granted_scopes
         )
         if not token_data:
+            await _mark_reauth_required_once(conn.id, user_id)
             continue
 
         for connector_type in matched_types:

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Pure-Compose app: use the AOSP theme so we don't need
-         com.google.android.material's XML theme (Compose material3 doesn't
-         provide XML styles). -->
-    <style name="Theme.Wi" parent="android:Theme.Material.Light.NoActionBar" />
-</resources>

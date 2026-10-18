@@ -2,6 +2,7 @@
 construction, shared by wi_web_service (grants the connection) and
 wi_ingestion (uses it to fetch data).
 """
+import logging
 import os
 from dataclasses import dataclass
 from typing import Optional, Dict, List, Tuple
@@ -27,6 +28,8 @@ from google_auth_oauthlib.flow import Flow
 from ..config import get_settings
 from ..models import GoogleConnection
 from ..utils.encryption import TokenEncryption
+
+logger = logging.getLogger("wi_data_access.auth.google_oauth")
 
 
 class GoogleCredentials:
@@ -98,8 +101,8 @@ class GoogleOAuthManager:
     ]
 
     # Scopes for different Google services. Widened 2026-09 to gmail.modify/
-    # the broad calendar/drive scopes (was gmail.readonly + two narrow
-    # calendar scopes + drive.readonly) - requested explicitly ahead of the
+    # the broad calendar scope (was gmail.readonly + two narrow
+    # calendar scopes) - requested explicitly ahead of the
     # connectors/processors that will use them, so they're already granted
     # once those get built instead of needing every user to reconnect
     # again. Connectors still only read today (see REQUIRED_SCOPES on each
@@ -111,9 +114,6 @@ class GoogleOAuthManager:
         ],
         'calendar': [
             'https://www.googleapis.com/auth/calendar',
-        ],
-        'drive': [
-            'https://www.googleapis.com/auth/drive',
         ],
         'contacts': [
             'https://www.googleapis.com/auth/contacts',
@@ -254,8 +254,8 @@ class GoogleOAuthManager:
                 'refresh_token': creds.refresh_token,
                 'expiry': creds.expiry.isoformat() if creds.expiry else None
             }
-        except Exception as e:
-            print(f"Token refresh failed for {connection_id}: {e}")
+        except Exception:
+            logger.exception("Token refresh failed for %s", connection_id)
             return None
 
     def get_credentials(self, connection: 'GoogleConnection', access_token: str) -> Credentials:

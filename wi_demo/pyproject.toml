@@ -1,0 +1,30 @@
+[project]
+name = "wi-demo"
+version = "0.1.0"
+description = "The simple, non-agent WhatsApp demo pipeline (answer_query + Circle/Social recommendation) - deliberately separate from wi_super_root's LangGraph agent, for demo purposes."
+requires-python = ">=3.11"
+dependencies = [
+    "wi-data-access",
+    "wi-answer-query",
+    "wi-people-recommendation",
+    "llm-gateway",
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.4.0",
+    "httpx>=0.27.0",
+    "structlog>=24.1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
+
+[tool.setuptools]
+packages = ["wi_demo"]
+
+[tool.setuptools.package-dir]
+wi_demo = "."
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

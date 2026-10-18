@@ -1,7 +1,7 @@
 """A user's connected Google account - the credential/authorization boundary.
 
-Deliberately separate from per-product sync state (gmail.py/calendar.py/
-drive.py's *SyncState models): this row is "who granted access and with
+Deliberately separate from per-product sync state (gmail.py/calendar.py's
+*SyncState models): this row is "who granted access and with
 what scopes," not "how far has any one product synced."
 """
 import uuid

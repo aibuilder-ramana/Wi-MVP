@@ -24,6 +24,11 @@ class AppConfig(BaseSettings):
     # row currently holds this email, ACTIVE, is the one cloned. Empty means
     # the "use a demo account" option is unavailable, not silently broken.
     demo_google_email: str = Field(default="", alias="DEMO_GOOGLE_EMAIL")
+    # Which domain gets the demo-only connector experience (see
+    # host_mode.is_demo_host) - every other domain (beta.getwi.app today)
+    # gets the real-only one. One service, one deploy; the domain alone
+    # decides, so there's no "pick one" page for a visitor to see.
+    demo_hostname: str = Field(default="demo.getwi.app", alias="DEMO_HOSTNAME")
     # Circle Intelligence (wi_web_service/circle/) has real Expertise* data
     # for exactly one account today - every OTHER demo-flagged account
     # (see GoogleConnection.is_demo) shares that one account's data as a
@@ -36,66 +41,9 @@ class AppConfig(BaseSettings):
     circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
 
 
-class TwilioConfig(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TWILIO_", extra="ignore")
-
-    # Twilio's shared WhatsApp Sandbox number, the same for every account -
-    # used to build the wa.me deep link opened from the workspace page's
-    # WhatsApp channel toggle. Override once this moves off the sandbox
-    # onto a real WhatsApp Business number.
-    whatsapp_number: str = Field(default="+14155238886")
-
-    # The Sandbox's own per-account opt-in phrase (Twilio console: Messaging
-    # > Try it out > Send a WhatsApp message - "join <two-words>"). A brand
-    # new WhatsApp number MUST send exactly this as their first message or
-    # Twilio silently never forwards anything else they send to our
-    # webhook - not a Wi bug, a sandbox requirement. Pre-filling it in the
-    # wa.me deep link (see openWhatsapp() in app_ui.py) means a new user
-    # only has to tap Send, not know this phrase exists at all. Empty once
-    # this moves off the sandbox onto a real WhatsApp Business number,
-    # which has no such opt-in step.
-    sandbox_join_code: str = Field(default="", alias="TWILIO_WHATSAPP_SANDBOX_JOIN_CODE")
-
-    # A real SMS-capable number (not the WhatsApp sandbox number above) -
-    # used to build the sms: deep link opened from the workspace page's
-    # Messages channel toggle. Same env var name as wi_super_root's
-    # TwilioConfig.sms_from_number, which is what actually sends/receives
-    # on this number; this is just the web UI's own copy of the same
-    # value, needed because the two are separate Railway services with
-    # independent variables. Empty until a real number is provisioned and
-    # set here too - the Messages row still saves the preference either
-    # way, it just has no number to deep-link to yet.
-    sms_number: str = Field(default="", alias="TWILIO_SMS_FROM_NUMBER")
-
-    # Real outbound-send credentials, needed for OTP delivery (auth/otp.py)
-    # - distinct from wi_super_root's TWILIO_AUTH_TOKEN, which only verifies
-    # *inbound* webhook signatures and never calls Twilio's REST API.
-    account_sid: str = Field(default="")
-    auth_token: str = Field(default="")
-    # Unused by the OTP flow itself now (Verify's WhatsApp channel sends
-    # from whatever WhatsApp sender is attached to the Verify Service in
-    # the Twilio console, not this number) - kept for any other direct-SMS
-    # sends this service might add later.
-    from_number: str = Field(default="")
-
-    # A Twilio Verify Service SID (see auth/otp.py) - Verify owns code
-    # generation/expiry/matching itself instead of this codebase's old
-    # stateless HMAC scheme, and its WhatsApp channel sends through
-    # Twilio's pre-approved authentication template rather than a freeform
-    # message, which WhatsApp would otherwise reject for a first-contact
-    # OTP. Empty means "Verify isn't configured" - otp.py then falls back
-    # to the old HMAC dev-mode code instead of actually sending anything.
-    verify_service_sid: str = Field(default="")
-    # "whatsapp" or "sms" - which channel Verify sends the code through.
-    # A pure config flip, not a code change, since the plan is WhatsApp now
-    # and possibly SMS (or a per-user choice) later.
-    otp_channel: str = Field(default="whatsapp")
-
-
 class MetaWhatsAppConfig(BaseSettings):
     """The direct Meta Graph API WhatsApp number's own display number -
-    kept entirely separate from TwilioConfig above (which stays wired for
-    OTP delivery and remains available to switch back to). This only
+    Meta is the sole WhatsApp channel (2026-10, Twilio removed). This only
     covers what the website itself needs: the real E.164 digits for the
     wa.me deep link built in openWhatsapp() (see app_ui.py) - the
     messaging/webhook side of this number lives in wi_super_root, not here.
@@ -103,11 +51,9 @@ class MetaWhatsAppConfig(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", extra="ignore")
 
-    # E.164 digits, no "+" (matches wa.me's own format) - the real WhatsApp
-    # Business number backing wi_super_root's direct Meta integration, not
-    # the Twilio sandbox number above. Empty means "not configured yet":
-    # workspace.py falls back to twilio.whatsapp_number in that case rather
-    # than deep-linking to a blank number.
+    # E.164 digits, no "+" (matches wa.me's own format). Empty means "not
+    # configured yet" - workspace.py omits the WhatsApp deep link in that
+    # case rather than deep-linking to a blank number.
     display_number: str = Field(default="")
 
 
@@ -130,8 +76,7 @@ class SessionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SESSION_", extra="ignore")
 
     # Signs the JWT session cookie (auth/session.py) - must be set to a
-    # real secret in any real deployment, same "must be set for real use"
-    # expectation as wi_super_root's TWILIO_AUTH_TOKEN. The default here is
+    # real secret in any real deployment. The default here is
     # deliberately obviously-a-placeholder rather than silently insecure -
     # Settings._require_real_secrets_outside_dev below refuses to start
     # outside development if this default is ever actually still in effect,
@@ -180,7 +125,6 @@ class Settings(BaseSettings):
     )
 
     app: AppConfig = AppConfig()
-    twilio: TwilioConfig = TwilioConfig()
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()

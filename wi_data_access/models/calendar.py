@@ -1,4 +1,4 @@
-"""Calendar source data: events and the incremental-sync checkpoint."""
+"""Calendar source data: events (sync checkpoint: see sync_state.py)."""
 import uuid
 from datetime import datetime
 from typing import List, Optional
@@ -8,33 +8,6 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UUIDMixin, TimestampMixin
-
-
-class CalendarSyncState(Base):
-    __tablename__ = "calendar_sync_state"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    connection_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("google_connections.id", ondelete="CASCADE"), nullable=False
-    )
-    calendar_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    calendar_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    sync_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    channel_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    resource_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    channel_expiration_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_full_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_incremental_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_successful_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    sync_status: Mapped[str] = mapped_column(default="INITIAL_SYNC", nullable=False)
-    last_error_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        UniqueConstraint("connection_id", "calendar_id", name="uq_connection_calendar"),
-        Index("ix_calendar_sync_state_connection_id", "connection_id"),
-        Index("ix_calendar_sync_state_status", "sync_status"),
-    )
 
 
 class CalendarEvent(Base, UUIDMixin, TimestampMixin):

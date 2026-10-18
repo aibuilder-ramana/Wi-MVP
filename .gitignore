@@ -49,6 +49,10 @@ logs/
 *.sqlite
 *.sqlite3
 
+# Real personal data pulled from a connected account for local testing -
+# never committed, regardless of format.
+wi_answer_query/wi_rag_testing/real_user_data/
+
 # Docker
 docker-compose.override.yml
 

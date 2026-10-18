@@ -1,19 +1,25 @@
 [project]
 name = "wi-super-root"
-version = "0.1.0"
-description = "Wi Super Root - WhatsApp query endpoint (fetch-only for now, no agent yet)"
+version = "0.2.0"
+description = "Wi Super Root - the LangGraph WhatsApp agent. Contains only the agent itself; the pipelines it calls into (personal RAG, people recommendation) live in their own packages (wi-answer-query, wi-people-recommendation) and are reached as tools - except demo accounts, branched off before the agent runs at all, straight to wi-demo's deterministic pipeline."
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
+    "wi-answer-query",
+    "wi-people-recommendation",
+    "wi-demo",
     "llm-gateway",
     "fastapi>=0.109.0",
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
-    "twilio>=9.0.0",
     "httpx>=0.27.0",
     "structlog>=24.1.0",
     "python-multipart>=0.0.6",
+    "langgraph>=0.2.60",
+    "langchain-core>=0.3.21",
+    "langchain-openai>=0.2.14",
+    "langchain-anthropic>=0.3.3",
 ]
 
 [project.optional-dependencies]
@@ -22,10 +28,8 @@ dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
 [tool.setuptools]
 packages = [
     "wi_super_root",
-    "wi_super_root.config",
-    "wi_super_root.query",
-    "wi_super_root.query.steps",
-    "wi_super_root.query.structured",
+    "wi_super_root.agent",
+    "wi_super_root.agent.tools",
 ]
 
 [tool.setuptools.package-dir]

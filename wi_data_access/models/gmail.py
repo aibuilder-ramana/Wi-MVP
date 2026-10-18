@@ -1,4 +1,4 @@
-"""Gmail source data: threads, messages, and the incremental-sync checkpoint."""
+"""Gmail source data: threads and messages (sync checkpoint: see sync_state.py)."""
 import uuid
 from datetime import datetime
 from typing import List, Optional
@@ -61,19 +61,3 @@ class GmailMessage(Base, UUIDMixin, TimestampMixin):
         Index("ix_gmail_messages_connection_id", "connection_id"),
         Index("ix_gmail_messages_internal_date", "internal_date"),
     )
-
-
-class GmailSyncState(Base):
-    __tablename__ = "gmail_sync_state"
-
-    connection_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("google_connections.id", ondelete="CASCADE"), primary_key=True
-    )
-    history_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    watch_expiration_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_full_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_incremental_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_successful_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    sync_status: Mapped[str] = mapped_column(default="INITIAL_SYNC", nullable=False)
-    last_error_code: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

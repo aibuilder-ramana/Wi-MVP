@@ -2,9 +2,7 @@
 aggregation questions ("how many people emailed about health", "how many
 meetings about travel").
 
-Exists for the same reason financial_transactions does (see
-wi_data_access/models/finance.py): direct graph inspection (2026-09)
-found Graphiti's LLM entity extraction is genuinely incomplete at
+Exists because direct graph inspection (2026-09) found Graphiti's LLM entity extraction is genuinely incomplete at
 creating Topic nodes - confirmed concretely by two emails whose subject
 literally read "Discussion: Recruiting"/"Discussion: Career Coaching"
 mentioning ONLY the sender, no Topic entity at all, and by category-count
@@ -36,8 +34,8 @@ class TopicLink(Base, UUIDMixin, TimestampMixin):
         ForeignKey("google_connections.id", ondelete="CASCADE"), nullable=False
     )
     # The source item's id (Gmail message id or calendar event id) - one
-    # item can have more than one topic, so unlike financial_transactions
-    # this is NOT unique alone; (connection_id, raw_item_id, topic) is.
+    # item can have more than one topic, so this is NOT unique alone;
+    # (connection_id, raw_item_id, topic) is.
     raw_item_id: Mapped[str] = mapped_column(String(255), nullable=False)
     connector_type: Mapped[str] = mapped_column(String(20), nullable=False)  # "gmail" | "calendar"
     topic: Mapped[str] = mapped_column(String(255), nullable=False)

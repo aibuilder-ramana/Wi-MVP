@@ -9,7 +9,7 @@ from typing import List
 import uuid
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -19,6 +19,7 @@ from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
 from ..config import get_settings
+from ..host_mode import is_demo_host
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
@@ -44,11 +45,11 @@ class WorkspaceResponse(BaseModel):
     wi_sms_number: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
-    demo_account_available: bool
+    is_demo_host: bool
 
 
 @router.get("/workspace", response_model=WorkspaceResponse)
-async def get_workspace(user: User = CurrentUser):
+async def get_workspace(request: Request, user: User = CurrentUser):
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -58,27 +59,20 @@ async def get_workspace(user: User = CurrentUser):
         )
         active_connection = result.scalars().first()
 
-    demo_email = get_settings().app.demo_google_email
-    # Read straight off the already-fetched connection's own column
-    # (the authoritative source - see wi_data_access/utils/demo.py)
-    # instead of re-deriving it via an email-string-compare against
-    # demo_email, which could silently disagree with the real column if
-    # that config value and GoogleConnection.is_demo ever drifted out of
-    # sync with each other. demo_email itself is still needed below for
-    # demo_account_available, a different question ("is a demo account
-    # configured for signup at all") than "is THIS user's connection the
-    # demo one."
+    # Read straight off the already-fetched connection's own column (the
+    # authoritative source - see wi_data_access/utils/demo.py) rather
+    # than re-deriving it from the domain - which account is flagged
+    # is_demo and which domain a visitor connects from are two different
+    # questions (e.g. a user who connected via demo.getwi.app a while
+    # back, now browsing beta.getwi.app with the same session).
     is_demo = bool(active_connection and active_connection.is_demo)
 
-    # Prefer the real Meta WhatsApp Business number over the Twilio sandbox
-    # number once one's configured (see config.MetaWhatsAppConfig) - Twilio
-    # itself stays fully wired (OTP delivery, the sms: deep link below)
-    # rather than being removed, this just changes which number the
-    # WhatsApp channel toggle deep-links to. A real number has no sandbox
-    # opt-in step, so no join phrase to prefill either.
-    meta_whatsapp_number = get_settings().meta_whatsapp.display_number
-    whatsapp_number = meta_whatsapp_number or get_settings().twilio.whatsapp_number
-    whatsapp_join_code = None if meta_whatsapp_number else (get_settings().twilio.sandbox_join_code or None)
+    # Meta is the sole WhatsApp channel (2026-10, Twilio removed) - a real
+    # WhatsApp Business number has no sandbox opt-in step, so no join
+    # phrase to prefill. Empty means the WhatsApp channel toggle has
+    # nothing to deep-link to yet.
+    whatsapp_number = get_settings().meta_whatsapp.display_number
+    whatsapp_join_code = None
 
     connectors = [
         ConnectorInfo(
@@ -103,10 +97,10 @@ async def get_workspace(user: User = CurrentUser):
         phone_number=user.phone_number,
         wi_whatsapp_number=whatsapp_number,
         wi_whatsapp_join_code=whatsapp_join_code,
-        wi_sms_number=get_settings().twilio.sms_number or None,
+        wi_sms_number=None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
-        demo_account_available=bool(demo_email),
+        is_demo_host=is_demo_host(request),
     )
 
 
@@ -137,7 +131,7 @@ async def _seed_demo_data_background(user_id: uuid.UUID) -> None:
 
 
 @router.post("/connectors/google/connect-demo", response_model=WorkspaceResponse)
-async def connect_demo_google(background_tasks: BackgroundTasks, user: User = CurrentUser):
+async def connect_demo_google(request: Request, background_tasks: BackgroundTasks, user: User = CurrentUser):
     """Instead of a real Google OAuth grant, clones the designated demo
     account's GoogleConnection onto this user - same google_subject_id/
     encrypted_refresh_token, new id/user_id (satisfies the model's
@@ -154,7 +148,13 @@ async def connect_demo_google(background_tasks: BackgroundTasks, user: User = Cu
     connector as connected; the seeded sample data simply isn't queryable
     yet for the handful of seconds until the background task finishes -
     an acceptable, much better trade than blocking the click on it.
+
+    Only reachable from the demo domain - someone on beta.getwi.app has
+    no "use demo account" button to click, but this guards the endpoint
+    itself too, not just the UI.
     """
+    if not is_demo_host(request):
+        raise HTTPException(status_code=400, detail="Demo connect isn't available on this domain")
     if not get_data_access_settings().feature_flags.google_connectors_enabled:
         raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
     demo_email = get_settings().app.demo_google_email
@@ -216,7 +216,7 @@ async def connect_demo_google(background_tasks: BackgroundTasks, user: User = Cu
         # request returns immediately instead of blocking on it.
         background_tasks.add_task(_seed_demo_data_background, user.id)
 
-    return await get_workspace(db_user)
+    return await get_workspace(request, db_user)
 
 
 class ContactChannelRequest(BaseModel):
@@ -224,7 +224,7 @@ class ContactChannelRequest(BaseModel):
 
 
 @router.patch("/workspace/contact-channel", response_model=WorkspaceResponse)
-async def set_contact_channel(body: ContactChannelRequest, user: User = CurrentUser):
+async def set_contact_channel(request: Request, body: ContactChannelRequest, user: User = CurrentUser):
     if body.reply_channel not in REPLY_CHANNELS:
         raise HTTPException(
             status_code=400, detail=f"reply_channel must be one of {REPLY_CHANNELS}"
@@ -233,11 +233,11 @@ async def set_contact_channel(body: ContactChannelRequest, user: User = CurrentU
         db_user = await session.get(User, user.id)
         db_user.reply_channel = body.reply_channel
         await session.flush()
-    return await get_workspace(db_user)
+    return await get_workspace(request, db_user)
 
 
 @router.post("/connectors/google/disconnect", response_model=WorkspaceResponse)
-async def disconnect_google(user: User = CurrentUser):
+async def disconnect_google(request: Request, user: User = CurrentUser):
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -277,14 +277,14 @@ async def disconnect_google(user: User = CurrentUser):
             user.id, exc_info=True,
         )
 
-    return await get_workspace(db_user)
+    return await get_workspace(request, db_user)
 
 
 @router.post("/connectors/sms/connect", response_model=WorkspaceResponse)
-async def connect_sms(user: User = CurrentUser):
+async def connect_sms(request: Request, user: User = CurrentUser):
     """No real SMS integration exists (there's no carrier/aggregator
     account behind this, unlike Google's real OAuth or WhatsApp's real
-    Twilio number) - this just flips a stored preference so the
+    Meta Business number) - this just flips a stored preference so the
     connector shows as connected. app_ui.py's connectSms() is what
     supplies the "Importing messages..." appearance client-side before
     calling this; the delay is cosmetic, not real import work.
@@ -293,13 +293,13 @@ async def connect_sms(user: User = CurrentUser):
         db_user = await session.get(User, user.id)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": True}
         await session.flush()
-    return await get_workspace(db_user)
+    return await get_workspace(request, db_user)
 
 
 @router.post("/connectors/sms/disconnect", response_model=WorkspaceResponse)
-async def disconnect_sms(user: User = CurrentUser):
+async def disconnect_sms(request: Request, user: User = CurrentUser):
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
         await session.flush()
-    return await get_workspace(db_user)
+    return await get_workspace(request, db_user)

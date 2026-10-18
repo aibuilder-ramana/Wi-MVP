@@ -12,7 +12,7 @@ mean Anthropic was active, when ANTHROPIC_API_KEY had never actually been
 set anywhere and every real call was silently going to OpenAI's
 gpt-4o-mini instead. Each service now resolves its own provider/model/key
 explicitly from its own config (see wi_data_access.config.LLMConfig,
-wi_super_root.config.LLMConfig) and passes them in - see build_client().
+wi_answer_query.config.LLMConfig, wi_super_root.agent.config.AgentConfig) and passes them in - see build_client().
 
 `OfflineTemplateLLMClient` is a deterministic, no-network fallback for when
 a caller explicitly has no provider configured.

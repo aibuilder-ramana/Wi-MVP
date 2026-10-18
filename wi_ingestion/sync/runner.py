@@ -45,8 +45,8 @@ class SyncRunner:
     comes from ConnectorRegistry - populated by each connector module at
     import time (see connectors/gmail.py) - rather than being hardcoded here
     as named constructor args. Adding a new connector type needs no edit to
-    this class; a type with no processor registered yet (e.g. drive, today)
-    simply isn't runnable until one is.
+    this class; a type with no processor registered yet simply isn't
+    runnable until one is.
     """
 
     def __init__(self, graph_service: GraphService):

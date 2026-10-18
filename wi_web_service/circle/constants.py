@@ -1,6 +1,6 @@
 """Fixed vocab for Circle Intelligence: how the real `relationship.type`
 values the synthetic dataset already writes (see
-expertise_demo_data/source_data and ExpertisePerson.relationship) map onto
+wi_answer_query/wi_rag_testing/expertise_demo_data/source_data and ExpertisePerson.relationship) map onto
 the 6 circles the UI groups people into, plus the reranking weights.
 """
 

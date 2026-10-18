@@ -31,6 +31,7 @@ from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
+from .host_mode import is_demo_host
 
 configure_logging("wi-web-service")
 logger = logging.getLogger("wi_web_service")
@@ -145,6 +146,7 @@ def _redirect_to_google_consent(
 
 @app.get("/connect/google", response_class=HTMLResponse)
 async def google_consent_disclosure(
+    request: Request,
     sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
     user: User = CurrentUser,
 ):
@@ -154,23 +156,18 @@ async def google_consent_disclosure(
     having been shown what's being requested and why. See
     /api/connectors/google/connect for the redirect this leads to once the
     user continues.
+
+    Real-OAuth-only - the demo domain never links here (see app_ui.py's
+    connectorRow), and this guards the route itself too.
     """
+    if is_demo_host(request):
+        raise HTTPException(status_code=400, detail="Connecting a real Google account isn't available on this domain")
     return app_ui.render_google_consent_page(sources)
-
-
-@app.get("/connect/google/choose", response_class=HTMLResponse)
-async def google_choose_page(user: User = CurrentUser):
-    """Reached from /workspace's "Connect" button when a demo account is
-    configured - offers demo vs. real before committing to either. Picking
-    real proceeds to the normal /connect/google disclosure above; picking
-    demo calls /api/connectors/google/connect-demo directly and never
-    touches Google's OAuth flow at all.
-    """
-    return app_ui.render_google_choose_page()
 
 
 @app.get("/api/connectors/google/connect")
 async def connect_google_from_workspace(
+    request: Request,
     sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
     user: User = CurrentUser,
 ):
@@ -181,6 +178,8 @@ async def connect_google_from_workspace(
     GoogleOAuthManager.SCOPES - there is no write scope to opt into here.
     Reached only after /connect/google's disclosure, not linked to directly.
     """
+    if is_demo_host(request):
+        raise HTTPException(status_code=400, detail="Connecting a real Google account isn't available on this domain")
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
 
@@ -274,16 +273,11 @@ async def request_otp(body: OTPRequestBody):
         dev_code = await otp.generate_and_send_otp(body.phone_number)
     except otp.OTPRateLimited as error:
         raise HTTPException(status_code=429, detail=str(error)) from error
-    except otp.OTPDeliveryFailed as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
-    result = {"status": "sent"}
-    if dev_code is not None:
-        # generate_and_send_otp only returns a code when Twilio isn't
-        # configured - real deployments never see this field.
-        result["dev_code"] = dev_code
-    return result
+    # generate_and_send_otp always returns the code directly now (no real
+    # delivery mechanism - see otp.py's module docstring).
+    return {"status": "sent", "dev_code": dev_code}
 
 
 class OTPVerifyBody(BaseModel):

@@ -1,0 +1,24 @@
+"""Graph state for the LangGraph agent - see docs/LANGGRAPH_AGENT_PLAN.md."""
+import uuid
+from typing import Annotated, Optional
+
+from langgraph.graph.message import add_messages
+from langgraph.managed import RemainingSteps
+from typing_extensions import NotRequired, TypedDict
+
+
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
+    # create_react_agent's own recursion-budget tracking - required on any
+    # custom state_schema passed to it (confirmed live: omitting this
+    # raises "Missing required key(s) {'remaining_steps'} in
+    # state_schema" at graph-build time in this installed LangGraph
+    # version). Not something this code reads/writes itself.
+    remaining_steps: NotRequired[RemainingSteps]
+    # Injected once at graph invocation (ainvoke_agent), never produced by
+    # the LLM - same trust boundary answer_query(user_id, question)
+    # already enforces today, since the phone number is authenticated
+    # upstream (get_user_by_phone) before the agent is ever invoked.
+    user_id: uuid.UUID
+    from_number: str
+    pending_action_id: Optional[str]

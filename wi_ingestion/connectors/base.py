@@ -347,13 +347,13 @@ class BaseConnector(ABC):
 class ConnectorRegistry:
     """The single source of truth for what connector types exist.
 
-    Each connector module (gmail.py, calendar.py, drive.py) registers itself
+    Each connector module (gmail.py, calendar.py) registers itself
     exactly once, at import time, with everything needed to use it: the
     connector class itself (which already carries REQUIRED_SCOPES), its
     processor, and its persist function. Every other component -
     sync/connections.py's scope matching, SyncRunner's processor/persist
     dispatch, pipeline.py's default connector-type lists - reads this
-    registry instead of hardcoding its own copy of "gmail, calendar, drive".
+    registry instead of hardcoding its own copy of "gmail, calendar".
     Adding a new connector means adding one registration call here and
     nowhere else in that call chain.
     """

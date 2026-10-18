@@ -3,17 +3,12 @@
 No entity/relation extraction happens here - see gmail.py's module docstring
 for why (Graphiti's own LLM does that from the `content` this returns).
 """
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 from datetime import datetime
-
-from ..config.connector_config import CalendarConnectorConfig
 
 
 class CalendarProcessor:
     """Normalizes a raw Calendar event into content ready for the graph."""
-
-    def __init__(self, config: Optional[CalendarConnectorConfig] = None):
-        self.config = config or CalendarConnectorConfig()
 
     async def process(self, raw_event: Dict[str, Any]) -> Dict[str, Any]:
         title = raw_event.get('title', 'Untitled')

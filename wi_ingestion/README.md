@@ -157,7 +157,7 @@ to decide on.
 │  │              │   │              │   │                              │    │
 │  │ • Gmail      │   │ • Gmail      │   │ Postgres: source rows +      │    │
 │  │ • Calendar   │   │ • Calendar   │   │ IngestionDocument (dedup'd   │    │
-│  │ • Drive (TBD)│   │ • Drive (TBD)│   │ by content hash)             │    │
+│  │              │   │              │   │ by content hash)             │    │
 │  └──────┬───────┘   └──────────────┘   └──────────────┬───────────────┘    │
 │         │                                              │                    │
 │         ▼                                              ▼ (new/changed only) │
@@ -184,7 +184,6 @@ hand-invented taxonomy instead of the LLM's own judgment.
 - **Base Connector** (`base.py`): Abstract interface for all connectors
 - **Gmail Connector** (`gmail.py`): Fetches emails with incremental sync via historyId
 - **Calendar Connector** (`calendar.py`): Fetches events with syncToken
-- **Drive Connector** (`drive.py`): Fetches file metadata (no processor wired up yet)
 
 ### Processors (`processors/`)
 - **Gmail Processor** (`gmail.py`): Normalizes a raw message into
@@ -203,7 +202,8 @@ hand-invented taxonomy instead of the LLM's own judgment.
 
 ### Sync internals (`sync/`)
 - **`state.py`**: load/save/fail the provider-native checkpoint (Gmail
-  `historyId`, Calendar `syncToken`, Drive `pageToken`). Only `save` on a
+  `historyId`, Calendar `syncToken`), all in one `connector_sync_state`
+  table keyed by connector type. Only `save` on a
   fully clean pass - see below for why.
 - **`connections.py`**: turns a user's `GoogleConnection` rows into
   authenticated connectors - resolves a live access token via
@@ -240,10 +240,6 @@ GMAIL_SCOPES = [
 CALENDAR_SCOPES = [
     'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
     'https://www.googleapis.com/auth/calendar.events.readonly'
-]
-
-DRIVE_SCOPES = [
-    'https://www.googleapis.com/auth/drive.readonly'
 ]
 ```
 
@@ -349,7 +345,7 @@ pytest --cov=wi_ingestion
 what connector types exist - `sync/connections.py`'s OAuth-scope matching,
 `SyncRunner`'s processor/persist dispatch, and `pipeline.py`'s default
 connector-type lists all read it instead of each hardcoding their own copy
-of "gmail, calendar, drive". Adding a new connector touches exactly three
+of "gmail, calendar". Adding a new connector touches exactly three
 files, all of which you'd write anyway:
 
 1. Create the connector in `connectors/` implementing `BaseConnector`, with
@@ -363,11 +359,11 @@ files, all of which you'd write anyway:
    function follows so `SyncRunner` can call any of them generically.
 4. At the bottom of the new connector module, register all three together:
    `ConnectorRegistry.register("newtype", NewConnector, processor=NewProcessor(), persist_fn=persistence.persist_newtype)`
-   (see `connectors/gmail.py`). Add a sync state model if the connector
-   needs its own checkpoint shape.
+   (see `connectors/gmail.py`). No sync-state table needed - checkpoints
+   go in the shared `connector_sync_state` table (connector-specific extras
+   in its `extra` JSON column).
 
-Nothing in `sync/connections.py`, `sync/runner.py`, or `pipeline.py` needs
-editing - they all discover the new type through the registry. (`drive.py`
-today registers only the connector, with no processor/persist_fn yet - a
-type registered without a processor is fetched but not ingested until one
-is written.)
+Nothing in `sync/connections.py`, `sync/state.py`, `sync/runner.py`, or `pipeline.py` needs
+editing - they all discover the new type through the registry. (A type
+registered without a processor is fetched but not ingested until one is
+written.)

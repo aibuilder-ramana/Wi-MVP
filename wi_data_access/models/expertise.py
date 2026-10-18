@@ -73,7 +73,7 @@ class ExpertisePerson(Base, TimestampMixin):
     (`ExpertiseTopic.aliases`/`.related_topic_ids`,
     `ExpertiseSourceObject.participant_person_ids`) rather than a new
     join table. It is precomputed once (see
-    expertise_demo_data/scripts/backfill_known_person_ids.py) from
+    wi_answer_query/wi_rag_testing/expertise_demo_data/scripts/backfill_known_person_ids.py) from
     `ExpertiseSourceObject.participant_person_ids` co-occurrence - two
     people who appear together in the same email thread/meeting/WhatsApp
     group are inferred to know each other. Real per-source ingestion

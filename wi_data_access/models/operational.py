@@ -5,8 +5,8 @@ None of these are source data or graph data - they're what makes the
 system's own behavior durable and auditable: SyncJob is the queryable
 record of one sync attempt (see wi_ingestion's SyncRunner), OAuthEvent is
 the audit trail for connect/reauth/disconnect, QueryEvent is the record of
-one WhatsApp question-and-answer attempt (see wi_super_root's
-_answer_and_reply) - which step it got to, how long it took, and why it
+one WhatsApp question-and-answer attempt (see wi_super_root.agent.pipeline's
+_answer_via_agent) - which step it got to, how long it took, and why it
 failed, for the internal monitoring dashboard in wi_web_service.
 """
 import uuid
@@ -85,7 +85,7 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
     )
     phone_number: Mapped[str] = mapped_column(String(20), nullable=False)
     question_preview: Mapped[str] = mapped_column(String(200), nullable=False)
-    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.main._answer_and_reply.
+    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.agent.pipeline._answer_via_agent.
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     duration_ms: Mapped[Optional[int]] = mapped_column(nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

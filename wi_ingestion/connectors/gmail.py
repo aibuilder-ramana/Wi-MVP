@@ -176,8 +176,8 @@ class GmailConnector(BaseConnector):
             
             self._service = build('gmail', 'v1', credentials=self._credentials, cache_discovery=False)
             return True
-        except Exception as e:
-            print(f"Gmail authentication failed: {e}")
+        except Exception:
+            logger.exception("Gmail authentication failed")
             return False
     
     async def fetch_incremental(
@@ -195,43 +195,91 @@ class GmailConnector(BaseConnector):
         history_id = self.sync_state.last_sync_token
 
         if not history_id:
-            # No historyId available, fall back to recent messages
-            async for msg in self._fetch_recent_messages(window):
+            # No checkpoint yet - fetch recent messages, and record where
+            # the mailbox is now so the next run can go incremental.
+            async for msg in self._fetch_recent_and_checkpoint(window):
                 yield msg
             return
 
-        try:
-            history = await self._call(
-                lambda: self._service.users().history().list(
-                    userId='me',
-                    startHistoryId=history_id,
-                    historyTypes=['messageAdded']
-                ).execute(),
-                "gmail history.list",
-            )
-        except HttpError as e:
-            if e.resp is not None and e.resp.status in (404, 410):
-                # historyId too old/invalid - Google's only recovery path is
-                # a fresh fetch, not a retry.
-                async for msg in self._fetch_recent_messages(window):
-                    yield msg
-                return
-            # A genuine failure (rate limit exhausted, permission error,
-            # etc.) - propagate so sync_connector marks this attempt
-            # failed and leaves the checkpoint untouched, instead of
-            # silently degrading to a partial fallback fetch.
-            raise
+        message_ids: List[str] = []
+        latest_history_id = None
+        page_token = None
+        while True:
+            try:
+                history = await self._call(
+                    lambda: self._service.users().history().list(
+                        userId='me',
+                        startHistoryId=history_id,
+                        historyTypes=['messageAdded'],
+                        pageToken=page_token,
+                    ).execute(),
+                    "gmail history.list",
+                )
+            except HttpError as e:
+                if e.resp is not None and e.resp.status in (404, 410):
+                    # historyId too old/invalid - Google's only recovery path is
+                    # a fresh fetch, not a retry.
+                    async for msg in self._fetch_recent_and_checkpoint(window):
+                        yield msg
+                    return
+                # A genuine failure (rate limit exhausted, permission error,
+                # etc.) - propagate so sync_connector marks this attempt
+                # failed and leaves the checkpoint untouched, instead of
+                # silently degrading to a partial fallback fetch.
+                raise
 
-        for record in history.get('history', []):
-            for msg in record.get('messagesAdded', []):
-                msg_id = msg['message']['id']
-                raw_data = await self._fetch_message(msg_id)
-                if raw_data:
-                    yield raw_data
+            for record in history.get('history', []):
+                for added in record.get('messagesAdded', []):
+                    message = added['message']
+                    if message['id'] not in message_ids and self._wanted_labels(message.get('labelIds', [])):
+                        message_ids.append(message['id'])
+            latest_history_id = history.get('historyId', latest_history_id)
+            # Every page has to be read before the checkpoint moves -
+            # advancing it after only the first page would skip the rest
+            # for good.
+            page_token = history.get('nextPageToken')
+            if not page_token:
+                break
 
-        if 'historyId' in history:
-            self.sync_state.update_sync_token(history['historyId'])
-    
+        already_ingested = await self._already_ingested_ids(message_ids)
+        for msg_id in message_ids:
+            if msg_id in already_ingested:
+                continue
+            raw_data = await self._fetch_message(msg_id)
+            if raw_data:
+                yield raw_data
+
+        if latest_history_id:
+            self.sync_state.update_sync_token(latest_history_id)
+
+    def _wanted_labels(self, label_ids: List[str]) -> bool:
+        """history.list has no search query, so the same exclusions the
+        messages.list paths apply via their query (spam/trash, excluded
+        category tabs) are applied here from each message's labels instead.
+        """
+        labels = set(label_ids)
+        if not self.include_spam_trash and labels & {"SPAM", "TRASH"}:
+            return False
+        return not labels & {f"CATEGORY_{c.upper()}" for c in self.exclude_categories}
+
+    async def _current_history_id(self) -> str:
+        profile = await self._call(
+            lambda: self._service.users().getProfile(userId='me').execute(),
+            "gmail users.getProfile",
+        )
+        return profile['historyId']
+
+    async def _fetch_recent_and_checkpoint(self, window: SyncWindow) -> AsyncIterator[Dict]:
+        """The no-usable-checkpoint path. The mailbox's historyId is read
+        before fetching, not after, so anything arriving mid-fetch is
+        still picked up by the next incremental run (already-ingested
+        messages are skipped then, so overlap costs nothing).
+        """
+        checkpoint = await self._current_history_id()
+        async for msg in self._fetch_recent_messages(window):
+            yield msg
+        self.sync_state.update_sync_token(checkpoint)
+
     async def fetch_full(
         self,
         window: SyncWindow
@@ -252,6 +300,13 @@ class GmailConnector(BaseConnector):
         ordering; within a single day, order is still whatever the API
         happens to return.
         """
+        if not self._service:
+            await self.authenticate()
+        # Read before fetching (see _fetch_recent_and_checkpoint) - a full
+        # sync is the usual first run, so without this a new connection
+        # would never get a checkpoint to go incremental from.
+        checkpoint = await self._current_history_id()
+
         day_end = window.end
         while day_end > window.start:
             day_start = max(day_end - timedelta(days=1), window.start)
@@ -283,6 +338,8 @@ class GmailConnector(BaseConnector):
                     break
 
             day_end = day_start
+
+        self.sync_state.update_sync_token(checkpoint)
     
     async def fetch_range(
         self,

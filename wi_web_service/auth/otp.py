@@ -1,21 +1,13 @@
 """Phone-number one-time-code login: generate_and_send_otp + verify_otp are
 the only two entry points main.py's /auth/otp/* routes need.
 
-Real delivery goes through Twilio Verify (settings.twilio.verify_service_sid)
-rather than this codebase generating/sending its own code - Verify owns
-code generation, expiry, and single-use matching on Twilio's side, and its
-WhatsApp channel sends through a pre-approved authentication template
-instead of a freeform message (which WhatsApp would otherwise reject for a
-cold OTP to someone who hasn't messaged first). Which channel it sends
-through - WhatsApp today, SMS later - is settings.twilio.otp_channel, a
-config flip rather than a code change.
-
-Dev mode (no verify_service_sid configured) falls back to the old
-stateless scheme: HMAC(otp_secret_key, phone_number + current 5-minute
-time window), the same idea TOTP authenticator apps use. verify_otp
-recomputes the same value and compares - nothing stored, nothing to look
-up, and the code is handed straight back to the caller instead of being
-sent anywhere. The in-process rate limiter below applies either way.
+Stateless scheme (2026-10, Twilio removed): HMAC(otp_secret_key,
+phone_number + current 5-minute time window), the same idea TOTP
+authenticator apps use. verify_otp recomputes the same value and
+compares - nothing stored, nothing to look up. The code is handed
+straight back to the caller instead of being sent anywhere - there is no
+real SMS/WhatsApp delivery; the caller (main.py) is responsible for
+getting it to the user. The in-process rate limiter below still applies.
 """
 import hashlib
 import hmac
@@ -23,9 +15,6 @@ import logging
 import secrets
 import time
 from typing import Optional
-
-from twilio.base.exceptions import TwilioException
-from twilio.rest import Client
 
 from wi_data_access.utils.phone import normalize_phone_number
 
@@ -53,14 +42,6 @@ class OTPInvalid(Exception):
     """Raised for a wrong or expired code."""
 
 
-class OTPDeliveryFailed(Exception):
-    """Raised when Twilio itself rejects or fails to send the SMS (bad/
-    missing credentials, invalid from_number, carrier rejection, ...) -
-    kept distinct from OTPInvalid/OTPRateLimited so callers can return a
-    503-style "delivery unavailable" instead of a client-error status.
-    """
-
-
 def _time_step(window_seconds: int = WINDOW_SECONDS) -> int:
     return int(time.time() // window_seconds)
 
@@ -78,12 +59,9 @@ def _compute_code(phone_number: str, time_step: int) -> str:
 
 
 async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
-    """Returns the code only when Twilio Verify isn't configured (dev mode)
-    - the real-Verify path returns None since the whole point there is that
-    the code only ever reaches the user's phone. The instant
-    TWILIO_ACCOUNT_SID/AUTH_TOKEN/VERIFY_SERVICE_SID are set, this silently
-    stops applying and every caller falls back to real delivery
-    automatically.
+    """Always returns the code directly - there is no real delivery
+    mechanism (see module docstring). The caller is responsible for
+    getting it to the user (today: handed back in the API response).
     """
     phone_number = normalize_phone_number(raw_phone_number)
 
@@ -94,28 +72,7 @@ async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
         logger.info("OTP send rate limit hit for %s", phone_number)
         raise OTPRateLimited("Too many codes requested for this number. Please wait a while and try again.")
 
-    settings = get_settings().twilio
-    if not (settings.account_sid and settings.auth_token and settings.verify_service_sid):
-        code = _compute_code(phone_number, _time_step())
-        logger.warning(
-            "Twilio Verify isn't configured - returning the OTP for %s directly instead of sending it.",
-            phone_number,
-        )
-        return code
-
-    try:
-        client = Client(settings.account_sid, settings.auth_token)
-        # Plain E.164, no "whatsapp:" wire prefix - unlike the raw Messaging
-        # API (wi_super_root's outbound sends), Verify routes the send by
-        # `channel` alone and rejects a prefixed `to` with error 60200
-        # ("Invalid parameter `To`"), confirmed against the live API.
-        client.verify.v2.services(settings.verify_service_sid).verifications.create(
-            to=phone_number, channel=settings.otp_channel,
-        )
-    except TwilioException as error:
-        logger.error("Twilio Verify failed to send an OTP to %s: %s", phone_number, error)
-        raise OTPDeliveryFailed("Could not send the verification code - try again shortly") from error
-    return None
+    return _compute_code(phone_number, _time_step())
 
 
 async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
@@ -129,26 +86,9 @@ async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
         raise OTPRateLimited("Too many incorrect attempts. Please wait a while, or request a new code.")
 
     submitted = submitted_code.strip()
-    settings = get_settings().twilio
-    if not (settings.account_sid and settings.auth_token and settings.verify_service_sid):
-        current_step = _time_step()
-        for step in range(current_step, current_step - WINDOW_LEEWAY - 1, -1):
-            expected = _compute_code(phone_number, step)
-            if secrets.compare_digest(expected, submitted):
-                return
-        raise OTPInvalid("Incorrect or expired code")
-
-    try:
-        client = Client(settings.account_sid, settings.auth_token)
-        check = client.verify.v2.services(settings.verify_service_sid).verification_checks.create(
-            to=phone_number, code=submitted,
-        )
-    except TwilioException as error:
-        # Twilio 404s a check against an expired/already-consumed/nonexistent
-        # verification - same "wrong or expired code" outcome as far as the
-        # caller's concerned, not a delivery failure.
-        logger.info("Twilio Verify check failed for %s: %s", phone_number, error)
-        raise OTPInvalid("Incorrect or expired code") from error
-
-    if check.status != "approved":
-        raise OTPInvalid("Incorrect or expired code")
+    current_step = _time_step()
+    for step in range(current_step, current_step - WINDOW_LEEWAY - 1, -1):
+        expected = _compute_code(phone_number, step)
+        if secrets.compare_digest(expected, submitted):
+            return
+    raise OTPInvalid("Incorrect or expired code")

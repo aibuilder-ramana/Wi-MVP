@@ -16,6 +16,15 @@ RUN pip install --no-cache-dir -e /llm_gateway
 COPY wi_data_access /wi_data_access
 RUN pip install --no-cache-dir -e /wi_data_access
 
+COPY wi_answer_query /wi_answer_query
+RUN pip install --no-cache-dir -e /wi_answer_query
+
+COPY wi_people_recommendation /wi_people_recommendation
+RUN pip install --no-cache-dir -e /wi_people_recommendation
+
+COPY wi_demo /wi_demo
+RUN pip install --no-cache-dir -e /wi_demo
+
 COPY wi_super_root /app
 RUN pip install --no-cache-dir -e .
 

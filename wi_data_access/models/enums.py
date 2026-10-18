@@ -16,16 +16,8 @@ class GoogleConnectionStatus(str, enum.Enum):
     ERROR = "ERROR"
 
 
-class GmailSyncStatus(str, enum.Enum):
-    INITIAL_SYNC = "INITIAL_SYNC"
-    SYNCING = "SYNCING"
-    ACTIVE = "ACTIVE"
-    FAILED = "FAILED"
-    REAUTH_REQUIRED = "REAUTH_REQUIRED"
-    FULL_RESYNC_REQUIRED = "FULL_RESYNC_REQUIRED"
-
-
-class CalendarSyncStatus(str, enum.Enum):
+class SyncStatus(str, enum.Enum):
+    """ConnectorSyncState.sync_status - shared by every connector type."""
     INITIAL_SYNC = "INITIAL_SYNC"
     SYNCING = "SYNCING"
     ACTIVE = "ACTIVE"
@@ -40,33 +32,9 @@ class CalendarEventStatus(str, enum.Enum):
     CANCELLED = "CANCELLED"
 
 
-class DriveSyncStatus(str, enum.Enum):
-    INITIAL_SYNC = "INITIAL_SYNC"
-    SYNCING = "SYNCING"
-    ACTIVE = "ACTIVE"
-    FAILED = "FAILED"
-    FULL_RESYNC_REQUIRED = "FULL_RESYNC_REQUIRED"
-
-
-class DriveFileType(str, enum.Enum):
-    FOLDER = "FOLDER"
-    GOOGLE_DOC = "GOOGLE_DOC"
-    GOOGLE_SHEET = "GOOGLE_SHEET"
-    GOOGLE_SLIDE = "GOOGLE_SLIDE"
-    PDF = "PDF"
-    IMAGE = "IMAGE"
-    OTHER = "OTHER"
-
-
-class DriveScopeType(str, enum.Enum):
-    MY_DRIVE = "MY_DRIVE"
-    SHARED_DRIVE = "SHARED_DRIVE"
-
-
 class SourceType(str, enum.Enum):
     GMAIL_MESSAGE = "GMAIL_MESSAGE"
     CALENDAR_EVENT = "CALENDAR_EVENT"
-    DRIVE_FILE = "DRIVE_FILE"
 
 
 class SyncJobStatus(str, enum.Enum):

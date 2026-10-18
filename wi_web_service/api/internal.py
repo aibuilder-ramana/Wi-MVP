@@ -790,7 +790,7 @@ function queryLogTable(log) {
     </table>`;
 }
 
-const CONNECTOR_LABELS = { gmail: 'Email', calendar: 'Calendar', drive: 'Drive' };
+const CONNECTOR_LABELS = { gmail: 'Email', calendar: 'Calendar' };
 
 function connectorLabel(c) {
   return CONNECTOR_LABELS[c] || esc(c);
@@ -798,7 +798,7 @@ function connectorLabel(c) {
 
 // One tab per connector this user actually has runs for (from ing.by_resource_type,
 // which is never itself connector-filtered) plus "All" - not a fixed source list,
-// since only gmail/calendar/drive exist as real connectors today.
+// since only gmail/calendar exist as real connectors today.
 function sourceTabs(ing, userId, label, connectorType) {
   const sources = [...new Set(ing.by_resource_type.map(r => r.resource_type.toLowerCase()))];
   const buttons = sources.map(c => `
