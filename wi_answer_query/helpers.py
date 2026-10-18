@@ -154,7 +154,7 @@ def _capitalized_candidates(question: str) -> List[str]:
 async def extract_topic_keywords(question: str) -> List[str]:
     keywords: List[str] = []
     try:
-        client = _fast_client()
+        client = _default_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -179,7 +179,7 @@ async def extract_topic_keywords(question: str) -> List[str]:
 
 async def extract_relevant_entity_types(question: str) -> List[str]:
     try:
-        client = _fast_client()
+        client = _default_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -199,9 +199,9 @@ async def extract_relevant_entity_types(question: str) -> List[str]:
 
 async def extract_date_range(question: str) -> Optional[Tuple[datetime, datetime]]:
     try:
-        # Narrow, low-ambiguity parsing ("last week" -> dates) - the fast
-        # tier, not the model reserved for the harder synthesis step below.
-        client = _fast_client()
+        # Full tier, same as synthesis below - query understanding is
+        # worth getting right even though it's a narrow extraction task.
+        client = _default_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -235,7 +235,7 @@ async def extract_comparison_periods(
     doesn't genuinely compare two periods (at most one range, or none).
     """
     try:
-        client = _fast_client()
+        client = _default_client()
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
