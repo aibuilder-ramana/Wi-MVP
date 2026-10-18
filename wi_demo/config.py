@@ -33,6 +33,38 @@ class AppConfig(BaseSettings):
     port: int = Field(default=8005, alias="PORT")
 
 
+class LLMConfig(BaseSettings):
+    """For circle/llm.py's own fast-model calls - a separate config
+    namespace from wi_demo.answer.config.LLMConfig (the RAG answer
+    pipeline's), moved here from wi_people_recommendation (2026-10,
+    that package was deleted and folded into wi_demo). Same shape, same
+    env vars, kept deliberately un-shared per this monorepo's per-
+    service/per-concern config convention.
+    """
+
+    model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
+
+    provider: str = Field(default="offline", alias="LLM_PROVIDER")
+    model: str = Field(default="", alias="LLM_MODEL")
+    fast_model: str = Field(default="", alias="LLM_FAST_MODEL")
+    base_url: str = Field(default="", alias="LLM_BASE_URL")
+
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+
+    @property
+    def api_key(self) -> str:
+        return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
+
+
+class QueryConfig(BaseSettings):
+    """Circle's own temperature knob - moved here alongside LLMConfig."""
+
+    model_config = SettingsConfigDict(env_prefix="QUERY_", env_file=_ENV_FILE, extra="ignore")
+
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+
+
 class DemoConfig(BaseSettings):
     """Tuning knobs for the demo answer pipeline - moved here from
     wi_answer_query (2026-10), which should have no demo-specific logic
@@ -61,6 +93,8 @@ class Settings(BaseSettings):
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     app: AppConfig = AppConfig()
     demo: DemoConfig = DemoConfig()
+    llm: LLMConfig = LLMConfig()
+    query: QueryConfig = QueryConfig()
 
 
 @lru_cache

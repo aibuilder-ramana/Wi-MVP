@@ -1,12 +1,11 @@
 [project]
 name = "wi-super-root"
 version = "0.2.0"
-description = "Wi Super Root - the LangGraph WhatsApp agent. Contains only the agent itself; the pipelines it calls into (personal RAG, people recommendation) live in their own packages (wi-answer-query, wi-people-recommendation) and are reached as tools - except demo accounts, branched off before the agent runs at all, straight to wi-demo's deterministic pipeline."
+description = "Wi Super Root - the LangGraph WhatsApp agent. Contains only the agent itself; the RAG pipeline it reaches as a tool lives in its own package (wi-answer-query) - except demo accounts, branched off before the agent runs at all, straight to wi-demo's deterministic pipeline (answer + people recommendation, both owned there now)."
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
     "wi-answer-query",
-    "wi-people-recommendation",
     "wi-demo",
     "llm-gateway",
     "fastapi>=0.109.0",

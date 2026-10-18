@@ -19,9 +19,6 @@ RUN pip install --no-cache-dir -e /wi_data_access
 COPY wi_answer_query /wi_answer_query
 RUN pip install --no-cache-dir -e /wi_answer_query
 
-COPY wi_people_recommendation /wi_people_recommendation
-RUN pip install --no-cache-dir -e /wi_people_recommendation
-
 COPY wi_demo /wi_demo
 RUN pip install --no-cache-dir -e /wi_demo
 
@@ -30,4 +27,4 @@ RUN pip install --no-cache-dir -e .
 
 EXPOSE 8000
 
-CMD ["uvicorn", "wi_super_root.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "wi_super_root.agent.server:app", "--host", "0.0.0.0", "--port", "8000"]

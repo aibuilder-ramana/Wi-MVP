@@ -1,8 +1,7 @@
 """wi_super_root's own local settings - now scoped to just the agent and
-its webhook transport, since query/people moved out to their own
-top-level packages (wi_answer_query, wi_people_recommendation) and
-wi_super_root contains only the LangGraph agent. Postgres/Neo4j config
-still comes from wi_data_access.
+its webhook transport, since the RAG pipeline moved out to its own
+top-level package (wi_answer_query) and wi_super_root contains only the
+LangGraph agent. Postgres/Neo4j config still comes from wi_data_access.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -34,8 +33,8 @@ class MetaWhatsAppConfig(BaseSettings):
 
 class AgentConfig(BaseSettings):
     """The LangGraph-based agent's own config - a fully separate LLM
-    config namespace from wi_answer_query/wi_people_recommendation's
-    LLMConfig on purpose. Those packages' internal narrow LLM calls
+    config namespace from wi_answer_query's/wi_demo's own LLMConfig on
+    purpose. Those packages' internal narrow LLM calls
     (classify, extract, synthesize) run their own backend; this is the
     central tool-calling orchestrator sitting on top of them, and is
     allowed to run a different provider/model without either affecting

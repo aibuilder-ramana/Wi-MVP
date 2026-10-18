@@ -4,13 +4,17 @@ calls _answer_via_agent, send_fn is its own send_text_message).
 Real users go through the LangGraph agent (ainvoke_agent) - its tools
 supersede the old hand-coded _answer_and_reply/asyncio.gather
 orchestration (ask_personal_knowledge_base replaces the old direct
-answer_query call, recommend_people replaces the old Circle+Social
-gather). Demo users are branched off BEFORE any of that, straight to
-wi_demo.pipeline.compute_answer (2026-10) - a demo message never enters
-the agent loop at all. This is a deliberate early decision, not a tool
-the agent could choose or skip; see wi_demo/pipeline.py for what demo
-accounts actually get answered with, and wi_answer_query - which has no
-demo-specific logic anywhere - for what real accounts get.
+answer_query call; recommend_people, the old Circle+Social tool, was
+removed entirely rather than kept pointed at synthetic data - see
+wi_super_root/agent/tools/__init__.py). Demo users are branched off
+BEFORE any of that (2026-10) - a demo message never enters the agent
+loop at all, and never reaches wi_answer_query either. This file calls
+exactly one package for a demo answer - wi_demo, which now also owns
+the former Circle/Social recommendation logic (wi_people_recommendation
+was deleted and folded in) - and does its own gather+merge, the same
+shape wi_demo/pipeline.py's own standalone _answer_and_reply uses for
+its own (non-wi_super_root) path. This is a deliberate early decision,
+not a tool the agent could choose or skip.
 
 Generic WhatsApp-delivery helpers (_split_into_chunks/_send_chunked) and
 QueryEvent logging moved here from the old answer_pipeline.py - still
@@ -26,7 +30,11 @@ from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.demo import has_connected_google, is_demo_user
 from wi_answer_query import get_user_by_phone, google_not_connected_message, not_linked_message
-from wi_demo.pipeline import compute_answer as compute_demo_answer
+from wi_demo.pipeline import (
+    compute_answer as compute_demo_answer,
+    compute_recommendation as compute_demo_recommendation,
+    merge_answer_and_recommendation,
+)
 
 from .graph import ainvoke_agent
 
@@ -121,9 +129,16 @@ async def _answer_via_agent(from_number: str, body: str, send_fn, confirm_delive
             elif await is_demo_user(user.id):
                 # Decided here, before the agent ever runs - not as a
                 # branch inside a tool (see rag_tool.py, untouched by
-                # this). A demo message never reaches ainvoke_agent.
+                # this). A demo message never reaches ainvoke_agent, and
+                # never reaches wi_answer_query - compute_demo_answer and
+                # compute_demo_recommendation are wi_demo's own
+                # independent pipelines.
                 user_id = user.id
-                answer = await compute_demo_answer(user.id, body)
+                answer, recommendation = await asyncio.gather(
+                    compute_demo_answer(user.id, body),
+                    compute_demo_recommendation(user.id, body),
+                )
+                answer = merge_answer_and_recommendation(answer, recommendation)
             else:
                 user_id = user.id
                 answer = await ainvoke_agent(user.id, from_number, body)

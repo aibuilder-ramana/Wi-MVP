@@ -5,11 +5,12 @@ Trimmed down (2026-10, when wi_super_root became agent-only) from the
 old meta/webhook.py - that file's briefs list, recommendation carousels,
 and group-chat lifecycle handling existed for the retired
 answer_pipeline._answer_and_reply flow (carousels rendered Circle/Social
-candidates, which the new agent's recommend_people tool returns as plain
-text instead). Only plain text in/out survives here; carousels/briefs/
-groups can come back as their own tool(s) later if the agent regains
-that capability - this is not a claim that nobody wants them, just that
-they don't have an agent-side equivalent yet.
+candidates; the real agent has no recommend_people tool at all now -
+see tools/__init__.py - that logic moved to wi_demo, demo-only). Only
+plain text in/out survives here; carousels/briefs/groups can come back
+as their own tool(s) later if the agent regains that capability - this
+is not a claim that nobody wants them, just that they don't have an
+agent-side equivalent yet.
 
 Meta is the sole WhatsApp channel (2026-10, Twilio removed) - see
 config.py's MetaWhatsAppConfig docstring.

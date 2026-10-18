@@ -1,103 +1,105 @@
 """The simple, non-agent WhatsApp demo pipeline - deliberately NOT the
 LangGraph agent in wi_super_root/agent/. Same deterministic flow this
 whole project ran on before the agent existed: look up the user, answer
-via wi_answer_query's answer_query, and (if warranted) gather in a
-people recommendation from wi_people_recommendation's Circle + Social.
+via this package's own answer/ (a fully independent copy of the RAG
+pipeline, not imported from wi_answer_query - see answer/__init__.py's
+docstring), and (if warranted) gather in a people recommendation from
+this package's own circle/ and social.py (also moved in-house, 2026-10 -
+wi_people_recommendation was deleted; the real agent has no
+recommend_people tool anymore rather than pointing it at this synthetic
+data). Everything demo-related now lives under this one package.
 
-Adapted from wi_super_root's original answer_pipeline.py (recovered from
-git history, 2026-10, when wi_super_root became agent-only) - trimmed of
-the recommendation-carousel-specific plumbing (send_carousel_fn/
-send_social_carousel_fn/contact-link injection) for a plain-text demo;
-the core two-pipeline-gather logic is otherwise unchanged.
+compute_answer() and compute_recommendation() below are each one piece
+of the final reply - wi_super_root/agent/pipeline.py's early demo
+branch calls both directly and does its own gather+merge, rather than
+going through a single wi_demo entry point that already has everything
+baked in. _answer_and_reply below (wi_demo's own standalone webhook
+path, not routed through wi_super_root at all) does the same
+gather+merge itself, independently. Both callers rely on
+RecommendationResult (recommendation.py) being a predefined, fixed
+shape - circle.py/social.py's internals can be rewritten freely without
+either caller ever needing to change.
 """
 import asyncio
-import json
 import logging
 import time
 import uuid
-from typing import List, Tuple
+from typing import List
 
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.demo import has_connected_google
-from wi_answer_query import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
-from wi_people_recommendation.circle import get_recommendation_addendum
-from wi_people_recommendation.circle.llm import complete
-from wi_people_recommendation.social import _safe_social_addendum
 
+from .answer import answer_query, get_user_by_phone, google_not_connected_message, not_linked_message
+from .circle import get_recommendation_result
 from .config import get_settings
+from .recommendation import RecommendationResult
+from .social import get_social_result
 
 logger = logging.getLogger("wi_demo")
 
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
 
-_SHOULD_RECOMMEND_SYSTEM_PROMPT = """A personal assistant is deciding whether a question would benefit from recommending specific people - either from the user's own network, or new people outside it - rather than just answering the question directly.
 
-Default to YES for any real-world need, decision, or problem - a service, a provider, a purchase, a place to go, a life situation to plan or decide on, a skill/technical problem. Judge by the underlying need, never by the phrasing.
+async def compute_answer(user_id: uuid.UUID, body: str) -> str:
+    """The RAG answer, on its own - no recommendation merging. See this
+    module's docstring for why that's a separate function.
 
-Reply NO only in two cases: (1) the question is purely a lookup of the user's own private data - an email, a bill, an account balance, a specific past transaction, or something already on their calendar - with no one to recommend for it, or (2) it's small talk or trivia with no real-world need behind it at all.
-
-A bare role or place name usually means the user wants to FIND one - YES. That same role paired with an appointment/meeting/booking/schedule word usually means they're checking something already scheduled, not searching for a provider - NO, unless the question also explicitly asks to find/need/look for one.
-
-Reply NO regardless of fit when the question involves: security/credentials specifics (passwords, account access, 2FA, PINs), medical/legal/financial specifics tied to the user's own situation, or an urgent/emergency situation (a safety risk, a crisis, something needing action "right now") - recommending a person is never the right response to these, even when a real-world need is genuinely present.
-
-Your reason must name the actual word(s) in THIS question that drove your decision and state which general rule above applied - never a vague restatement like "this is a lookup" with no words quoted.
-
-Reply with a JSON object: {"decision": "YES" or "NO", "reason": "..."}. Nothing else.
-"""
-
-_SHOULD_RECOMMEND_RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "should_recommend_people",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "decision": {"type": "string", "enum": ["YES", "NO"]},
-                "reason": {"type": "string"},
-            },
-            "required": ["decision", "reason"],
-            "additionalProperties": False,
-        },
-    },
-}
+    expertise_template_user_id substitution happens here: which
+    account's data to actually read is this package's job, not
+    answer/'s - answer/'s PIPELINE has no demo-specific logic at all.
+    """
+    template_user_id = get_settings().demo.expertise_template_user_id
+    answer_user_id = uuid.UUID(template_user_id) if template_user_id else user_id
+    return await answer_query(answer_user_id, body)
 
 
-async def _should_recommend_people(body: str) -> bool:
-    """Returns False on any failure - a people-recommendation is a
-    nice-to-have addition to the main answer, never worth risking a
-    broken reply over."""
-    try:
-        result = await complete(_SHOULD_RECOMMEND_SYSTEM_PROMPT, body, 150, response_format=_SHOULD_RECOMMEND_RESPONSE_FORMAT)
-        return json.loads(result)["decision"] == "YES"
-    except Exception:
-        logger.error("should-recommend-people check failed", exc_info=True, extra={"body_preview": body[:80]})
-        return False
+async def compute_recommendation(user_id: uuid.UUID, body: str) -> RecommendationResult:
+    """Circle + Social gathered together, each wrapped so a bug in
+    either can never break the main answer, merged into one
+    RecommendationResult. Both self-gate on relevance internally
+    (ClassifyRelevance, classify_social_query) - no separate "should we
+    recommend at all" check needed here.
+    """
+    circle_result, social_result = await asyncio.gather(
+        _safe_circle_result(user_id, body),
+        _safe_social_result(body),
+    )
+    parts = [r.addendum for r in (circle_result, social_result) if r.addendum]
+    return RecommendationResult(addendum="\n\n".join(parts))
 
 
-async def _safe_recommendation_addendum(user_id, body: str) -> Tuple[str, str, list, list]:
-    """Wraps get_recommendation_addendum so a bug there can never break
-    the main answer."""
+async def _safe_circle_result(user_id: uuid.UUID, body: str) -> RecommendationResult:
     try:
         if not get_data_access_settings().feature_flags.circle_recommendations_enabled:
-            return "", "", [], []
-        return await get_recommendation_addendum(user_id, body)
+            return RecommendationResult()
+        return await get_recommendation_result(user_id, body)
     except Exception:
-        logger.error("recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
-        return "", "", [], []
+        logger.error("circle recommendation failed", exc_info=True, extra={"body_preview": body[:80]})
+        return RecommendationResult()
 
 
-async def _safe_social_addendum_wrapped(body: str) -> Tuple[object, list]:
+async def _safe_social_result(body: str) -> RecommendationResult:
     try:
         if not get_data_access_settings().feature_flags.social_recommendations_enabled:
-            return None, []
-        return await _safe_social_addendum(body)
+            return RecommendationResult()
+        return await get_social_result(body)
     except Exception:
-        logger.error("social recommendation pipeline failed", exc_info=True, extra={"body_preview": body[:80]})
-        return None, []
+        logger.error("social recommendation failed", exc_info=True, extra={"body_preview": body[:80]})
+        return RecommendationResult()
+
+
+def merge_answer_and_recommendation(answer: str, recommendation: RecommendationResult) -> str:
+    """Appends the recommendation addendum onto an already-computed
+    answer, plainly (no carousel). Shared by wi_demo's own standalone
+    flow and wi_super_root's orchestration, so the final answer looks
+    the same regardless of which caller assembled it.
+    """
+    if recommendation.addendum:
+        return f"{answer}\n\n{recommendation.addendum}"
+    return answer
 
 
 _MAX_ANSWER_CHUNKS = 3
@@ -141,49 +143,13 @@ async def _record_query_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
-async def compute_answer(user_id: uuid.UUID, body: str) -> str:
-    """The answer-computation core of the demo flow: answer_query +
-    should-recommend gathered together -> if warranted, Circle + Social
-    gathered together -> merge any recommendation text plainly into the
-    answer. No lookup, no Google-connected check, no send/logging - those
-    are the caller's job (see _answer_and_reply below for wi_demo's own
-    standalone webhook path, and wi_super_root/agent/pipeline.py's
-    _answer_via_agent for the early-branch call that routes a demo user's
-    WhatsApp message here instead of into the agent loop).
-
-    expertise_template_user_id substitution happens here, not inside
-    answer_query - wi_answer_query itself has no demo-specific logic at
-    all; every demo decision (whether to come here instead of the agent,
-    and which account's data to actually read) is this package's job.
-    Only the answer_query call is substituted - the recommendation
-    addenda below still use the real user_id, same as before this moved.
-    """
-    template_user_id = get_settings().demo.expertise_template_user_id
-    answer_user_id = uuid.UUID(template_user_id) if template_user_id else user_id
-    answer, should_recommend = await asyncio.gather(
-        answer_query(answer_user_id, body),
-        _should_recommend_people(body),
-    )
-    if should_recommend:
-        (addendum, _kind, _names, _finalists), (category, candidates) = await asyncio.gather(
-            _safe_recommendation_addendum(user_id, body),
-            _safe_social_addendum_wrapped(body),
-        )
-    else:
-        addendum, category, candidates = "", None, []
-
-    if addendum:
-        answer = f"{answer}\n\n*People who might help:*\n{addendum}"
-    if category and candidates:
-        lines = [f"- {c['name']} ({c['category']}, {c['location_label']}): {c['bio']}" for c in candidates]
-        answer = f"{answer}\n\n*Outside your network, for {category}:*\n" + "\n".join(lines)
-    return answer
-
-
 async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
-    """The simple demo flow: lookup -> compute_answer -> reply. No
-    carousels, no confirmation-tracking, no agent - just the
-    deterministic pipeline.
+    """The simple demo flow: lookup -> compute_answer + compute_recommendation
+    gathered together -> merge -> reply. No carousels, no confirmation-
+    tracking, no agent - just the deterministic pipeline. This is
+    wi_demo's own standalone webhook path (see server.py), not routed
+    through wi_super_root - that path does its own, separate
+    gather+merge in agent/pipeline.py.
     """
     start = time.monotonic()
     user_id = None
@@ -200,7 +166,11 @@ async def _answer_and_reply(from_number: str, body: str, send_fn) -> None:
             answer = google_not_connected_message()
         else:
             user_id = user.id
-            answer = await compute_answer(user.id, body)
+            answer, recommendation = await asyncio.gather(
+                compute_answer(user.id, body),
+                compute_recommendation(user.id, body),
+            )
+            answer = merge_answer_and_recommendation(answer, recommendation)
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"

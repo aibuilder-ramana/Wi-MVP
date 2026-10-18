@@ -1,23 +1,24 @@
 """Wi Social - the "find me nearby X" pipeline, entirely separate from Wi
-Circle (../circle/, your own ExpertisePerson network). Circle answers "who
+Circle (./circle/, your own ExpertisePerson network). Circle answers "who
 I already know can help with this"; Social answers "introduce me to a real
 Wi user I don't know yet, filtered by category and location."
 
 Mock data only for now, by explicit choice - there's no real cross-user
 category/location data model yet (every registered User would need a
 self-reported or inferred category + location field, neither of which
-exists today). SOCIAL_PROFILES stands in for that future real pool, same
-bootstrapping approach wi_answer_query/wi_rag_testing/expertise_demo_data/ used before the real
-Circle pipeline existed.
+exists today). SOCIAL_PROFILES stands in for that future real pool.
 
 classify_social_query is a narrow LLM call (structured output, fast
-model), never a hardcoded "find me nearby" regex. It no longer decides
-WHETHER to recommend a stranger (that judgment moved to answer_pipeline.
-py's shared _should_recommend_people gate, run once and shared with
-Circle) - only called after that's already a yes, its job is purely
-picking the best-fitting stranger person-role for the need, always
-committing to one rather than giving up, same "never show nobody"
-guarantee Circle's own synthetic-match fallback already has.
+model), never a hardcoded "find me nearby" regex. It doesn't decide
+WHETHER to recommend a stranger - get_social_result() always calls it
+and relies on it to self-gate (see that function) - only its own
+picking-the-best-fitting-role judgment, always committing to one rather
+than giving up, same "never show nobody" guarantee Circle's own
+synthetic-match fallback already has.
+
+Moved here from wi_people_recommendation/social (2026-10, that package
+was deleted) - demo-only now; the real agent's recommend_people tool
+was removed rather than pointed at mock data.
 """
 import asyncio
 import json
@@ -27,9 +28,10 @@ from typing import Optional, TypedDict
 from llm_gateway.clients import build_client
 from wi_data_access.config import get_settings as get_data_access_settings
 
-from ..config import get_settings
+from .config import get_settings
+from .recommendation import RecommendationResult
 
-logger = logging.getLogger("wi_people_recommendation.social")
+logger = logging.getLogger("wi_demo.social")
 
 
 class SocialProfile(TypedDict):
@@ -269,26 +271,19 @@ async def generate_social_candidate(category: str, gender: Optional[str] = None)
 _TARGET_SOCIAL_CANDIDATES = 3
 
 
-async def _safe_social_addendum(question: str) -> tuple[Optional[str], list]:
+async def get_social_result(question: str) -> RecommendationResult:
     """Wraps classify_social_query + find_social_candidates/generate_
     social_candidate so a bug here can never affect the main answer or
-    Circle's own recommendation - mirrors answer_pipeline.py's
-    _safe_recommendation_addendum (Circle's equivalent safe wrapper),
-    called alongside it in the same asyncio.gather (see
-    answer_pipeline.py::_answer_and_reply). No demo-account branching
-    needed here, unlike Circle's wrapper - Social's mock pool is already
-    account-agnostic (see this module's docstring: there's no real
-    cross-user category/location data model yet, so every account gets
-    the same behavior regardless of demo status).
+    Circle's own recommendation, AND self-gates on relevance -
+    classify_social_query returning None means "doesn't apply", not a
+    failure. This is the one function wi_demo/pipeline.py calls for
+    Social; the predefined RecommendationResult.addendum shape (plain
+    text, "" when nothing to add) is what every caller can rely on
+    staying fixed even if everything below this point gets rewritten.
 
-    Returns (category, candidates) - only called once answer_pipeline.py's
-    shared gate already confirmed a recommendation is warranted, and
-    classify_social_query always commits to a category once called (see
-    its own docstring), so category is None/candidates [] only on an
-    actual internal failure now, not as a routine "doesn't apply" result.
-    candidates always reaches exactly _TARGET_SOCIAL_CANDIDATES when
-    category is not None - padded via generate_social_candidate the same
-    gender-balanced way as before, each padding candidate targeting
+    candidates always reaches exactly _TARGET_SOCIAL_CANDIDATES once a
+    category is found - padded via generate_social_candidate the same
+    gender-balanced way each time, each padding candidate targeting
     whichever gender is currently behind in the running list, so a
     category whose real mock matches are all one gender (e.g. both
     "insurance agent" profiles are men) still ends up a real mix rather
@@ -296,17 +291,19 @@ async def _safe_social_addendum(question: str) -> tuple[Optional[str], list]:
     """
     try:
         if not get_data_access_settings().feature_flags.social_recommendations_enabled:
-            return None, []
+            return RecommendationResult()
         category = await classify_social_query(question)
         if not category:
-            return None, []
+            return RecommendationResult()
         candidates = find_social_candidates(category)
         while len(candidates) < _TARGET_SOCIAL_CANDIDATES:
             men = sum(1 for c in candidates if c["gender"].strip().lower() == "man")
             women = len(candidates) - men
             next_gender = "Man" if men <= women else "Woman"
             candidates.append(await generate_social_candidate(category, gender=next_gender))
-        return category, candidates
+        lines = [f"- {c['name']} ({c['category']}, {c['location_label']}): {c['bio']}" for c in candidates]
+        addendum = f"Outside your network, for {category}:\n" + "\n".join(lines)
+        return RecommendationResult(addendum=addendum)
     except Exception:
         logger.error("wi social addendum failed", exc_info=True, extra={"question_preview": question[:80]})
-        return None, []
+        return RecommendationResult()

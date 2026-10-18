@@ -78,11 +78,6 @@ CASES: List[EvalCase] = [
              expect_any_of=["search_the_web"],
              forbid=["ask_personal_knowledge_base"]),
     ]),
-    EvalCase("people_recommendation", [
-        Turn("I need a divorce lawyer, know anyone?",
-             expect_any_of=["recommend_people"],
-             forbid=["ask_personal_knowledge_base", "search_the_web"]),
-    ]),
     EvalCase("live_calendar_vs_historical", [
         # The RAG tool's own docstring explicitly says "do NOT use for
         # live/current calendar state" - this is the one most likely to
@@ -130,7 +125,7 @@ CASES: List[EvalCase] = [
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
-            "ask_personal_knowledge_base", "search_the_web", "recommend_people",
+            "ask_personal_knowledge_base", "search_the_web",
             "draft_send_email", "confirm_send_email", "draft_create_event", "confirm_create_event",
         ]),
     ]),

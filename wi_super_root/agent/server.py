@@ -1,10 +1,12 @@
 """Wi Super Root - the WhatsApp agent endpoint.
 
 The LangGraph agent itself (see docs/LANGGRAPH_AGENT_PLAN.md) -
-wi_super_root contains only this agent; the pipelines it calls into
-(personal RAG, people recommendation) live in their own top-level
-packages (wi_answer_query, wi_people_recommendation) and are reached as
-tools (see tools/), not as sibling code inside this package.
+wi_super_root contains only this agent; the personal-RAG pipeline it
+calls into lives in its own top-level package (wi_answer_query) and is
+reached as a tool (see tools/), not as sibling code inside this
+package. Demo accounts bypass the agent entirely (see agent/pipeline.py)
+straight to wi_demo, which also owns people-recommendation now - the
+real agent has no recommend_people tool.
 
 Meta's direct Graph API webhook (meta_webhook.py) is the sole WhatsApp
 channel (2026-10, Twilio removed) - this file just hosts the FastAPI app

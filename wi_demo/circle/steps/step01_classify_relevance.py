@@ -2,7 +2,6 @@ import json
 import uuid
 
 from wi_data_access.pipeline import Step
-from wi_data_access.utils.demo import is_demo_user
 
 from ...config import get_settings
 from ..context import ExpertiseContext
@@ -39,13 +38,17 @@ class ClassifyRelevance(Step[ExpertiseContext]):
     ExpertiseContext.addendum / is_done in __init__.py) for the common
     "no" case, without ever touching the database.
 
-    Also the one step in circle/steps/ that knows demo accounts exist
-    (see _run_demo) - every other step always reads ctx.user_id as-is and
-    has no idea whether it belongs to a real account, a demo account
-    running its own data, or - after this step's template-account
-    substitution below - a completely different account than the one
-    that actually asked the question. Every step in this pipeline always
-    runs; nothing is ever skipped or invented.
+    Also the one step in circle/steps/ that substitutes ctx.user_id to a
+    shared template account (expertise_template_user_id) when configured -
+    every other step always just reads ctx.user_id as whatever it is by
+    the time it runs. This whole pipeline is demo-only now (the real
+    agent's recommend_people tool was removed rather than pointed at
+    synthetic data) - no is_demo_user branch needed here anymore, unlike
+    when this lived in wi_people_recommendation and also served real
+    accounts. No template configured just means this demo account runs
+    against its own (possibly empty) data - ClassifyRelevance/
+    RetrieveCandidates handle "nothing there" the same way regardless of
+    why it's empty.
 
     Forces a JSON {decision, reason} reply rather than a bare YES/NO -
     requiring the model to name the specific words behind its decision
@@ -57,12 +60,9 @@ class ClassifyRelevance(Step[ExpertiseContext]):
     """
 
     async def run(self, ctx: ExpertiseContext) -> None:
-        if await is_demo_user(ctx.user_id):
-            await self._run_demo(ctx)
-        else:
-            await self._run_real(ctx)
-
-    async def _run_real(self, ctx: ExpertiseContext) -> None:
+        template_user_id = get_settings().demo.expertise_template_user_id
+        if template_user_id:
+            ctx.user_id = uuid.UUID(template_user_id)
         try:
             result = await complete(
                 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT, ctx.question, 150,
@@ -73,21 +73,3 @@ class ClassifyRelevance(Step[ExpertiseContext]):
             ctx.is_relevant = False
         if not ctx.is_relevant:
             ctx.addendum = ""
-
-    async def _run_demo(self, ctx: ExpertiseContext) -> None:
-        # The real classify/resolve/retrieve/rerank pipeline below, run
-        # against the one account that actually has a real Expertise*
-        # dataset, shared read-only across every demo-flagged account the
-        # same way wi_web_service/circle/demo.py shares it for Circle
-        # Intelligence - "who to ask" should never be weaker than what the
-        # underlying network actually supports just because this is a
-        # demo account. Every step after this one just reads ctx.user_id,
-        # so this substitution is all they need to see. No template
-        # configured just means this demo account runs against its own
-        # (possibly empty) data, same as _run_real would for anyone else -
-        # ClassifyRelevance/RetrieveCandidates handle "nothing there"
-        # exactly the same way regardless of why it's empty.
-        template_user_id = get_settings().demo.expertise_template_user_id
-        if template_user_id:
-            ctx.user_id = uuid.UUID(template_user_id)
-        await self._run_real(ctx)

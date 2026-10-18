@@ -6,6 +6,7 @@ User row.
 """
 import secrets
 import uuid
+from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
@@ -93,10 +94,35 @@ async def complete_connection(
             session, user.id, profile.subject_id, profile.email,
             profile.name, encrypted_refresh_token, token_data["scopes"],
         )
+        await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
         await session.flush()
         await session.refresh(connection)
 
     return connection, is_new
+
+
+async def _disconnect_other_demo_connections(session, user_id: uuid.UUID, keep_connection_id: uuid.UUID) -> None:
+    """A demo connection is a placeholder/preview, never a real data
+    source - connecting any real Google account always supersedes it,
+    even though multiple REAL connections are allowed to coexist (a
+    separate, bigger multi-account feature, not touched here). Without
+    this, a phone number that tried demo on demo.getwi.app and then
+    connected a real account on beta.getwi.app ended up with two
+    simultaneously ACTIVE connections and no deliberate way to tell
+    which one every ".first()"-style "the active connection" query
+    throughout the codebase would actually pick.
+    """
+    result = await session.execute(
+        select(GoogleConnection).where(
+            GoogleConnection.user_id == user_id,
+            GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            GoogleConnection.is_demo.is_(True),
+            GoogleConnection.id != keep_connection_id,
+        )
+    )
+    for demo_connection in result.scalars().all():
+        demo_connection.status = GoogleConnectionStatus.DISCONNECTED
+        demo_connection.disconnected_at = datetime.now(timezone.utc)
 
 
 async def _find_or_create_user(
