@@ -104,6 +104,10 @@ async def health_check():
 async def landing_page(request: Request):
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
+    # demo.getwi.app only: a gif intro before the phone-entry form -
+    # beta.getwi.app goes straight to /login, unchanged.
+    if is_demo_host(request):
+        return HTMLResponse(app_ui.render_demo_intro_page())
     return RedirectResponse("/login")
 
 

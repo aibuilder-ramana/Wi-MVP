@@ -313,6 +313,23 @@ def render_google_consent_page(sources: str) -> str:
     return _app_page("Connect Google", body, extra_head=_LOGIN_STYLE)
 
 
+def render_demo_intro_page() -> str:
+    """demo.getwi.app-only landing step shown before /login's phone-entry
+    form - a single animated intro, then "Get started" hands off to /login.
+    beta.getwi.app skips straight to /login (see main.py's landing_page,
+    gated on host_mode.is_demo_host) and never renders this.
+    """
+    body = """
+<div class="login-wrap" style="text-align:center">
+  <img src="/static/demo-intro.gif" alt="Wi" style="width:100%;max-width:320px;border-radius:20px;margin:0 auto 28px;display:block">
+  <h1 style="text-align:center">Meet Wi</h1>
+  <p class="login-sub" style="text-align:center">Your AI assistant that already knows your world - try the live demo.</p>
+  <a class="btn-dark" style="text-decoration:none" href="/login">Get started &rarr;</a>
+</div>
+"""
+    return _app_page("Wi - Demo", body, extra_head=_LOGIN_STYLE)
+
+
 def render_login_page() -> str:
     """One page, one URL - phoneStep/codeStep toggle via JS instead of a
     server round-trip per step, and both fetch() the real JSON endpoints
