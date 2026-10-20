@@ -26,6 +26,7 @@ from .api.invite import router as invite_router
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
+from .api.whatsapp_link import router as whatsapp_link_router
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
@@ -82,6 +83,7 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
+app.include_router(whatsapp_link_router)
 app.include_router(internal_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
@@ -340,7 +342,7 @@ async def login_page(request: Request):
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return app_ui.render_login_page()
+    return app_ui.render_login_page(is_demo=is_demo_host(request))
 
 
 @app.get("/settings")

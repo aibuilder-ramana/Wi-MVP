@@ -330,12 +330,20 @@ def render_demo_intro_page() -> str:
     return _app_page("Wi - Demo", body, extra_head=_LOGIN_STYLE)
 
 
-def render_login_page() -> str:
+def render_login_page(is_demo: bool = False) -> str:
     """One page, one URL - phoneStep/codeStep toggle via JS instead of a
     server round-trip per step, and both fetch() the real JSON endpoints
     (/auth/otp/request, /auth/otp/verify) directly rather than posting to
     a dedicated /login/* route, so the address bar never changes and a
     failed/retried step never re-navigates.
+
+    is_demo (from main.py's host_mode.is_demo_host) only changes what
+    happens after a correct code: demo.getwi.app pauses briefly before
+    auto-filling it (simulating a real SMS arriving, rather than the
+    instant auto-fill beta gets - there's no real delivery either way,
+    see otp.py) and then shows a "Connect your WhatsApp" step before
+    /workspace; beta.getwi.app's flow is byte-for-byte what it was before
+    this changed.
     """
     body = f"""
 <div class="login-wrap">
@@ -391,9 +399,20 @@ def render_login_page() -> str:
       <a onclick="backToPhoneFromWaitlist()">Use a different number</a>
     </p>
   </div>
+
+  <div id="whatsappLinkStep" style="display:none">
+    <h1>Connect your WhatsApp</h1>
+    <p class="login-sub">Send Wi a quick WhatsApp message so it can recognize you there too.</p>
+    <p class="login-error" id="whatsappLinkError" style="display:none"></p>
+    <a class="btn-dark" id="whatsappLinkBtn" style="text-decoration:none;margin-bottom:14px" target="_blank" rel="noopener">Message Wi on WhatsApp &rarr;</a>
+    <p class="login-sub" id="whatsappLinkStatus" style="text-align:center">Waiting for your message&hellip;</p>
+    <p class="login-links" style="text-align:center">
+      <a onclick="skipWhatsappLink()">Skip for now</a>
+    </p>
+  </div>
 </div>
 """
-    script = r"""
+    script = f"const IS_DEMO = {'true' if is_demo else 'false'};\n" + r"""
 let currentPhone = '';
 let currentWaitlistPhone = '';
 let resendTimer = null;
@@ -620,6 +639,12 @@ async function sendCode() {
   }
 }
 
+// How long to pretend the code is "in transit" on demo.getwi.app before
+// auto-filling it - purely cosmetic, same spirit as the carousel
+// typing-indicator: a real OTP wouldn't land instantly, so instant autofill
+// gave the demo away. beta.getwi.app keeps the old instant behavior.
+const DEMO_OTP_SIMULATED_DELAY_MS = 1800;
+
 function showDevCode(devCode) {
   // There's no real SMS/WhatsApp OTP delivery (Twilio removed, 2026-10) -
   // the backend always hands the code straight back instead of texting
@@ -627,11 +652,21 @@ function showDevCode(devCode) {
   // server logs.
   const hint = document.getElementById('devCodeHint');
   if (!devCode) { hint.style.display = 'none'; return; }
-  hint.textContent = `Your code is ${devCode}`;
-  hint.style.display = 'block';
   const boxes = document.querySelectorAll('.code-boxes input');
-  devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
-  verifyCode(devCode);
+  if (!IS_DEMO) {
+    hint.textContent = `Your code is ${devCode}`;
+    hint.style.display = 'block';
+    devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
+    verifyCode(devCode);
+    return;
+  }
+  hint.textContent = 'Waiting for your code…';
+  hint.style.display = 'block';
+  setTimeout(() => {
+    devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
+    hint.textContent = 'Verifying…';
+    verifyCode(devCode);
+  }, DEMO_OTP_SIMULATED_DELAY_MS);
 }
 
 function startResendTimer() {
@@ -685,6 +720,56 @@ async function verifyCode(code) {
     document.querySelector('.code-boxes input').focus();
     return;
   }
+  if (IS_DEMO) {
+    document.getElementById('codeStep').style.display = 'none';
+    document.getElementById('whatsappLinkStep').style.display = 'block';
+    startWhatsappLink();
+    return;
+  }
+  location.href = '/workspace';
+}
+
+let whatsappPollTimer = null;
+
+async function startWhatsappLink() {
+  setError('whatsappLinkError', '');
+  try {
+    const res = await fetch('/api/whatsapp-link/start', {method: 'POST', credentials: 'include'});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setError('whatsappLinkError', data.detail || 'Could not set up WhatsApp linking - you can skip this for now.');
+      return;
+    }
+    document.getElementById('whatsappLinkBtn').href = data.wa_link;
+    clearInterval(whatsappPollTimer);
+    whatsappPollTimer = setInterval(() => pollWhatsappLink(data.code), 3000);
+  } catch (e) {
+    setError('whatsappLinkError', 'Could not set up WhatsApp linking - you can skip this for now.');
+  }
+}
+
+async function pollWhatsappLink(code) {
+  try {
+    const res = await fetch(`/api/whatsapp-link/status?code=${encodeURIComponent(code)}`, {credentials: 'include'});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    if (data.linked) {
+      clearInterval(whatsappPollTimer);
+      const status = document.getElementById('whatsappLinkStatus');
+      status.textContent = data.display_name ? `Connected as ${data.display_name}!` : 'Connected!';
+      status.style.color = '#5b8f13';
+      setTimeout(() => { location.href = '/workspace'; }, 1200);
+    } else if (data.expired) {
+      clearInterval(whatsappPollTimer);
+      document.getElementById('whatsappLinkStatus').textContent = 'That link expired - you can skip this for now.';
+    }
+  } catch (e) {
+    // transient - next poll tick retries
+  }
+}
+
+function skipWhatsappLink() {
+  clearInterval(whatsappPollTimer);
   location.href = '/workspace';
 }
 

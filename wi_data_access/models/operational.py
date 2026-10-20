@@ -132,6 +132,33 @@ class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
     )
 
 
+class WhatsAppLinkCode(Base, UUIDMixin, TimestampMixin):
+    """A short-lived, single-use code shown during demo.getwi.app signup's
+    "Connect your WhatsApp" step (see wi_web_service/api/whatsapp_link.py)
+    - the user sends it to Wi's WhatsApp number, and wi_super_root's Meta
+    webhook (meta_webhook.py's _consume_whatsapp_link_code) consumes it on
+    the matching inbound message, since that's the only way to get a
+    visitor's real WhatsApp display name (the Cloud API only reveals it on
+    an incoming message - it's never available from the phone number
+    alone). Distinct from User.invite_code (that one is permanent and
+    reusable); this one is single-use and expires.
+    """
+    __tablename__ = "whatsapp_link_codes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    whatsapp_display_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+
+    __table_args__ = (
+        Index("ix_whatsapp_link_codes_user_id", "user_id"),
+        Index("ix_whatsapp_link_codes_code", "code"),
+    )
+
+
 class EndpointCheckEvent(Base, UUIDMixin, TimestampMixin):
     """One row per live endpoint check the internal dashboard makes (see
     wi_web_service/api/internal.py's _SAFE_TO_CALL) - lets the dashboard show

@@ -19,10 +19,16 @@ import asyncio
 import hashlib
 import hmac
 import logging
-from typing import Any, Dict, List
+import re
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
+from sqlalchemy import select
+
+from wi_data_access.models import WhatsAppLinkCode
+from wi_data_access.utils.database import db_manager
 
 from .config import get_settings
 from .pipeline import _answer_via_agent
@@ -83,9 +89,10 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
+            contacts = value.get("contacts", [])
             for message in value.get("messages", []):
                 try:
-                    _handle_message(message, background_tasks)
+                    _handle_message(message, contacts, background_tasks)
                 except Exception:
                     # An unhandled error here must not propagate: Meta
                     # retries a non-2xx webhook response, resending the
@@ -150,7 +157,67 @@ def _handle_social_button_tap(from_number: str, button_id: str) -> None:
         send_text_message(from_number, "No problem - I won't make the introduction.")
 
 
-def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
+# Matches the 8-hex-char code wi_web_service's POST /api/whatsapp-link/start
+# generates (secrets.token_hex(4), same generator as User.invite_code) -
+# demo.getwi.app's signup flow prefills it into the wa.me message text, e.g.
+# "Hi Wi, connect my account a1b2c3d4".
+_LINK_CODE_RE = re.compile(r"\b([0-9a-f]{8})\b", re.IGNORECASE)
+
+
+def _profile_name_for(from_number: str, contacts: List[Dict[str, Any]]) -> Optional[str]:
+    for contact in contacts:
+        if contact.get("wa_id") == from_number:
+            return (contact.get("profile") or {}).get("name")
+    return None
+
+
+async def _try_consume_whatsapp_link_code(from_number: str, code: str, display_name: Optional[str]) -> bool:
+    """Resolves a demo.getwi.app signup's linking code against the message
+    that just arrived - this is the only way to learn a visitor's real
+    WhatsApp display name (see WhatsAppLinkCode's model docstring: the
+    Cloud API never reveals it from the phone number alone). Returns
+    whether a pending code actually matched, so the caller can fall back to
+    normal agent handling for a real user's message that just happens to
+    contain an 8-hex-char substring - see _handle_message_async below.
+    """
+    try:
+        async with db_manager.session() as session:
+            result = await session.execute(
+                select(WhatsAppLinkCode).where(WhatsAppLinkCode.code == code.lower())
+            )
+            link = result.scalar_one_or_none()
+            if link is None or link.consumed_at is not None or link.expires_at < datetime.now(timezone.utc):
+                return False
+            link.consumed_at = datetime.now(timezone.utc)
+            link.whatsapp_display_name = display_name
+    except Exception:
+        logger.error("failed to consume whatsapp link code", exc_info=True, extra={"code": code})
+        return False
+
+    greeting = f", {display_name}" if display_name else ""
+    send_text_message(from_number, f"You're connected{greeting}! ✅ Head back to the demo to continue.")
+    return True
+
+
+async def _handle_possible_link_code(
+    from_number: str, body: str, code: str, display_name: Optional[str],
+) -> None:
+    """Background-task entry point for a message containing an 8-hex-char
+    substring: tries it as a linking code first, and only if nothing
+    pending actually matched, treats the message as an ordinary question
+    and forwards it to the agent - so a real user whose message happens to
+    contain something that looks like a code is never silently dropped.
+    """
+    if await _try_consume_whatsapp_link_code(from_number, code, display_name):
+        return
+    await _answer_via_agent(
+        from_number, body, send_text_message,
+        send_carousel_fn=_send_recommendation_carousel,
+        send_reply_carousel_fn=_send_social_match_carousel,
+    )
+
+
+def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
 
     # Marks the inbound message read and shows WhatsApp's native
@@ -178,6 +245,20 @@ def _handle_message(message: dict, background_tasks: BackgroundTasks) -> None:
     body = (message.get("text", {}).get("body") or "").strip()
     if not from_number or not body:
         return
+
+    link_code_match = _LINK_CODE_RE.search(body)
+    if link_code_match:
+        # Likely a demo.getwi.app linking message ("Hi Wi, connect my
+        # account <code>") - _handle_possible_link_code falls back to the
+        # normal agent reply if the code doesn't actually match a pending
+        # one, so an ordinary message that happens to contain something
+        # code-shaped is never silently dropped.
+        background_tasks.add_task(
+            _handle_possible_link_code,
+            from_number, body, link_code_match.group(1), _profile_name_for(from_number, contacts),
+        )
+        return
+
     logger.info(
         "meta whatsapp message received",
         extra={"from_number": from_number, "body_preview": body[:80]},

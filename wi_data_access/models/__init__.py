@@ -24,7 +24,14 @@ from .gmail import GmailThread, GmailMessage
 from .calendar import CalendarEvent
 from .sync_state import ConnectorSyncState
 from .ingestion import IngestionDocument
-from .operational import SyncJob, OAuthEvent, QueryEvent, IngestionItemEvent, EndpointCheckEvent
+from .operational import (
+    SyncJob,
+    OAuthEvent,
+    QueryEvent,
+    IngestionItemEvent,
+    EndpointCheckEvent,
+    WhatsAppLinkCode,
+)
 from .waitlist import WaitlistEntry
 from .topic_alias import TopicAlias
 from .topic_link import TopicLink
@@ -46,7 +53,7 @@ __all__ = [
     "User", "GoogleConnection", "GmailThread", "GmailMessage",
     "CalendarEvent", "ConnectorSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
-    "EndpointCheckEvent", "WaitlistEntry",
+    "EndpointCheckEvent", "WhatsAppLinkCode", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
