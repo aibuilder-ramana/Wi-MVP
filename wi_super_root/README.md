@@ -173,7 +173,7 @@ TWILIO_FROM_NUMBER=whatsapp:+1415XXXXXXX
 TWILIO_VALIDATE_SIGNATURES=true
 
 # Where /login lives - used in the "this number isn't linked yet" message
-WEB_SERVICE_URL=https://my.getwi.app
+WEB_SERVICE_URL=https://beta.getwi.app
 ```
 
 ## API Endpoints
