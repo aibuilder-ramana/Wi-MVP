@@ -10,12 +10,7 @@ from googleapiclient.errors import HttpError
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 
-from .base import (
-    BaseConnector, ConnectorConfig, SyncWindow, RawData,
-    ConnectorRegistry, ConnectorConfig as BaseConnectorConfig,
-    SyncWindow as BaseSyncWindow, RawData as BaseRawData,
-    ConnectorConfig as BaseConnectorConfig
-)
+from .base import BaseConnector, ConnectorConfig, SyncWindow, ConnectorRegistry
 from .retry import RateLimiter, call_with_retry
 from wi_data_access.config import get_settings as get_data_access_settings
 from ..processors.calendar import CalendarProcessor
@@ -48,7 +43,7 @@ class CalendarConnector(BaseConnector):
         self._credentials = None
         self._rate_limiter = RateLimiter(config.rate_limit_per_minute)
 
-    async def _call(self, fn, description: str):
+    async def _call_google_api(self, fn, description: str):
         """Run one blocking `.execute()`-style Google API call through the
         shared retry/rate-limit wrapper - see retry.py. Every direct call
         to self._service below goes through this instead of calling
@@ -103,7 +98,7 @@ class CalendarConnector(BaseConnector):
             logger.exception("Calendar authentication failed")
             return False
     
-    async def fetch_incremental(
+    async def fetch_new_items_since_checkpoint(
         self,
         window: Optional[SyncWindow] = None
     ) -> AsyncIterator[Dict]:
@@ -122,7 +117,7 @@ class CalendarConnector(BaseConnector):
             sync_token = self.sync_state.last_sync_token
 
             try:
-                events = await self._call(
+                events = await self._call_google_api(
                     lambda: self._service.events().list(
                         calendarId=calendar_id,
                         syncToken=sync_token,
@@ -154,13 +149,13 @@ class CalendarConnector(BaseConnector):
             if 'nextSyncToken' in events:
                 self.sync_state.update_sync_token(events['nextSyncToken'])
     
-    async def fetch_full(
+    async def fetch_all_items_in_date_range(
         self,
         window: SyncWindow
     ) -> AsyncIterator[Dict]:
         """Fetch all events within a time window (for initial sync).
 
-        window is required - the caller (pipeline.run_full_sync) always
+        window is required - the caller (pipeline.trigger_sync) always
         has an explicit one from the job message, so there's no "now" for
         this connector to fall back to computing itself.
         """
@@ -170,17 +165,6 @@ class CalendarConnector(BaseConnector):
             async for event in self._fetch_all_events(calendar['id'], window):
                 yield event
     
-    async def fetch_range(
-        self,
-        start: datetime,
-        end: datetime,
-        page_token: Optional[str] = None
-    ) -> AsyncIterator[Dict]:
-        """Fetch events for a specific time range."""
-        window = SyncWindow(start=start, end=end, page_token=page_token)
-        async for event in self.fetch_full(window):
-            yield event
-    
     async def _get_calendars(self) -> List[Dict]:
         """Get list of calendars to sync.
 
@@ -189,7 +173,7 @@ class CalendarConnector(BaseConnector):
         silent data loss, since primary is what most users care about.
         """
         try:
-            calendar_list = await self._call(
+            calendar_list = await self._call_google_api(
                 lambda: self._service.calendarList().list().execute(),
                 "calendar calendarList.list",
             )
@@ -214,18 +198,18 @@ class CalendarConnector(BaseConnector):
         _fetch_all_events for why this reverses the API's ascending-only
         orderBy instead of using it directly)."""
         # window.start/end are already timezone-aware UTC datetimes
-        # (see orchestration/pipeline.py) - .isoformat() on those already
+        # (see sync/pipeline.py) - .isoformat() on those already
         # ends in "+00:00", a valid RFC3339 UTC designator Google's
         # Calendar API accepts. Appending a literal "Z" on top of that (the
         # old code here) produced "...+00:00Z", which isn't valid RFC3339
         # at all, and Google rejected every such request with a 400 - this
-        # broke every full sync and every sync-token-expiry recovery,
+        # broke every triggered sync and every sync-token-expiry recovery,
         # regardless of the OAuth credential bug fixed separately in
         # authenticate().
         time_min = window.start.isoformat()
         time_max = window.end.isoformat()
 
-        events_result = await self._call(
+        events_result = await self._call_google_api(
             lambda: self._service.events().list(
                 calendarId=calendar_id,
                 timeMin=time_min,
@@ -260,7 +244,7 @@ class CalendarConnector(BaseConnector):
         events: List[Dict] = []
         page_token = window.page_token
         while True:
-            events_result = await self._call(
+            events_result = await self._call_google_api(
                 lambda: self._service.events().list(
                     calendarId=calendar_id,
                     timeMin=time_min,
@@ -325,20 +309,6 @@ class CalendarConnector(BaseConnector):
     async def get_sync_state(self) -> Dict[str, Any]:
         """Get current sync state for persistence."""
         return self.get_sync_state_for_persistence()
-    
-    async def set_sync_state(self, state: Dict[str, Any]) -> None:
-        """Set sync state from persisted data."""
-        self.sync_state = SyncStateTracker.from_dict(state)
-    
-    async def test_connection(self) -> bool:
-        """Test if the connector is working."""
-        try:
-            if not self._service:
-                await self.authenticate()
-            calendar_list = self._service.calendarList().list().execute()
-            return 'items' in calendar_list
-        except:
-            return False
 
 
 # Register the connector, its processor, and its persist function together -

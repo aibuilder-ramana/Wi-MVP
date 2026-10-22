@@ -8,21 +8,9 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from wi_meta import MetaWhatsAppConfig
+
 _ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
-
-
-class MetaWhatsAppConfig(BaseSettings):
-    """Direct Meta Graph API WhatsApp credentials - the sole WhatsApp
-    channel (Twilio was removed repo-wide, 2026-10)."""
-
-    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", env_file=_ENV_FILE, extra="ignore")
-
-    access_token: str = Field(default="")
-    phone_number_id: str = Field(default="")
-    webhook_verify_token: str = Field(default="")
-    api_version: str = Field(default="v24.0")
-    app_secret: str = Field(default="")
-    validate_signatures: bool = Field(default=True)
 
 
 class AppConfig(BaseSettings):

@@ -12,12 +12,7 @@ from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from llm_gateway.clients import build_client
 
-from .base import (
-    BaseConnector, ConnectorConfig, SyncWindow, RawData,
-    ConnectorRegistry, ConnectorConfig as BaseConnectorConfig,
-    SyncWindow as BaseSyncWindow, RawData as BaseRawData,
-    ConnectorConfig as BaseConnectorConfig
-)
+from .base import BaseConnector, ConnectorConfig, SyncWindow, ConnectorRegistry
 from .retry import RateLimiter, call_with_retry
 from ..config import get_settings
 from wi_data_access.config import get_settings as get_data_access_settings
@@ -98,7 +93,7 @@ class GmailConnector(BaseConnector):
         self._credentials = None
         self._rate_limiter = RateLimiter(config.rate_limit_per_minute)
 
-    async def _call(self, fn, description: str):
+    async def _call_google_api(self, fn, description: str):
         """Run one blocking `.execute()`-style Google API call through the
         shared retry/rate-limit wrapper - see retry.py. Every direct call
         to self._service below goes through this instead of calling
@@ -180,7 +175,7 @@ class GmailConnector(BaseConnector):
             logger.exception("Gmail authentication failed")
             return False
     
-    async def fetch_incremental(
+    async def fetch_new_items_since_checkpoint(
         self,
         window: Optional[SyncWindow] = None
     ) -> AsyncIterator[Dict]:
@@ -197,7 +192,7 @@ class GmailConnector(BaseConnector):
         if not history_id:
             # No checkpoint yet - fetch recent messages, and record where
             # the mailbox is now so the next run can go incremental.
-            async for msg in self._fetch_recent_and_checkpoint(window):
+            async for msg in self._fallback_fetch_and_reset_checkpoint(window):
                 yield msg
             return
 
@@ -206,7 +201,7 @@ class GmailConnector(BaseConnector):
         page_token = None
         while True:
             try:
-                history = await self._call(
+                history = await self._call_google_api(
                     lambda: self._service.users().history().list(
                         userId='me',
                         startHistoryId=history_id,
@@ -219,7 +214,7 @@ class GmailConnector(BaseConnector):
                 if e.resp is not None and e.resp.status in (404, 410):
                     # historyId too old/invalid - Google's only recovery path is
                     # a fresh fetch, not a retry.
-                    async for msg in self._fetch_recent_and_checkpoint(window):
+                    async for msg in self._fallback_fetch_and_reset_checkpoint(window):
                         yield msg
                     return
                 # A genuine failure (rate limit exhausted, permission error,
@@ -263,31 +258,31 @@ class GmailConnector(BaseConnector):
         return not labels & {f"CATEGORY_{c.upper()}" for c in self.exclude_categories}
 
     async def _current_history_id(self) -> str:
-        profile = await self._call(
+        profile = await self._call_google_api(
             lambda: self._service.users().getProfile(userId='me').execute(),
             "gmail users.getProfile",
         )
         return profile['historyId']
 
-    async def _fetch_recent_and_checkpoint(self, window: SyncWindow) -> AsyncIterator[Dict]:
+    async def _fallback_fetch_and_reset_checkpoint(self, window: SyncWindow) -> AsyncIterator[Dict]:
         """The no-usable-checkpoint path. The mailbox's historyId is read
         before fetching, not after, so anything arriving mid-fetch is
         still picked up by the next incremental run (already-ingested
         messages are skipped then, so overlap costs nothing).
         """
         checkpoint = await self._current_history_id()
-        async for msg in self._fetch_recent_messages(window):
+        async for msg in self._fetch_messages_in_window(window):
             yield msg
         self.sync_state.update_sync_token(checkpoint)
 
-    async def fetch_full(
+    async def fetch_all_items_in_date_range(
         self,
         window: SyncWindow
     ) -> AsyncIterator[Dict]:
         """Fetch all messages within a time window (for initial sync),
         newest first.
 
-        window is required - the caller (pipeline.run_full_sync) always
+        window is required - the caller (pipeline.trigger_sync) always
         has an explicit one from the job message, so there's no "now" for
         this connector to fall back to computing itself.
 
@@ -302,7 +297,7 @@ class GmailConnector(BaseConnector):
         """
         if not self._service:
             await self.authenticate()
-        # Read before fetching (see _fetch_recent_and_checkpoint) - a full
+        # Read before fetching (see _fallback_fetch_and_reset_checkpoint) - a full
         # sync is the usual first run, so without this a new connection
         # would never get a checkpoint to go incremental from.
         checkpoint = await self._current_history_id()
@@ -314,7 +309,7 @@ class GmailConnector(BaseConnector):
             page_token = None
 
             while True:
-                results = await self._call(
+                results = await self._call_google_api(
                     lambda: self._service.users().messages().list(
                         userId='me',
                         q=query,
@@ -341,28 +336,21 @@ class GmailConnector(BaseConnector):
 
         self.sync_state.update_sync_token(checkpoint)
     
-    async def fetch_range(
-        self,
-        start: datetime,
-        end: datetime,
-        page_token: Optional[str] = None
-    ) -> AsyncIterator[Dict]:
-        """Fetch messages for a specific time range."""
-        window = SyncWindow(start=start, end=end, page_token=page_token)
-        async for msg in self.fetch_full(window):
-            yield msg
-    
-    async def _fetch_recent_messages(
+    async def _fetch_messages_in_window(
         self,
         window: SyncWindow,
         max_results: Optional[int] = None
     ) -> AsyncIterator[Dict]:
-        """Fetch recent messages as fallback."""
+        """One page of messages within window via messages.list's date
+        query - never paginated across multiple pages, unlike fetch_all_items_in_date_range's
+        day-by-day walk; only ever called as _fallback_fetch_and_reset_
+        checkpoint's one-shot catch-up fetch, not for exhaustive coverage.
+        """
         max_results = max_results or self.max_results_per_page
 
         query = f"after:{int(window.start.timestamp())} before:{int(window.end.timestamp())} {self._category_exclusion()}".strip()
 
-        results = await self._call(
+        results = await self._call_google_api(
             lambda: self._service.users().messages().list(
                 userId='me',
                 q=query,
@@ -402,7 +390,7 @@ class GmailConnector(BaseConnector):
         dropping the message forever.
         """
         try:
-            msg = await self._call(
+            msg = await self._call_google_api(
                 lambda: self._service.users().messages().get(
                     userId='me',
                     id=msg_id,
@@ -489,20 +477,6 @@ class GmailConnector(BaseConnector):
     async def get_sync_state(self) -> Dict[str, Any]:
         """Get current sync state for persistence."""
         return self.get_sync_state_for_persistence()
-    
-    async def set_sync_state(self, state: Dict[str, Any]) -> None:
-        """Set sync state from persisted data."""
-        self.sync_state = SyncStateTracker.from_dict(state)
-    
-    async def test_connection(self) -> bool:
-        """Test if the connector is working."""
-        try:
-            if not self._service:
-                await self.authenticate()
-            profile = self._service.users().getProfile(userId='me').execute()
-            return 'emailAddress' in profile
-        except:
-            return False
 
 
 # Register the connector, its processor, and its persist function together -

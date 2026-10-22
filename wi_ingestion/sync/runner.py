@@ -1,22 +1,22 @@
 """Turns raw connector items into durable Postgres rows + graph episodes.
 
 The per-item work (normalize -> persist source row -> upload to cold
-storage -> send to the graph -> record the episode) is ingest/'s step
-pipeline - see ingest/__init__.py and ingest/steps/ for the steps
-themselves, and ingest/steps/__init__.py's docstring for how to change,
-add, or remove one. This file is SyncRunner: the loop that drives that
-pipeline over a whole connector's worth of items under one SyncJob record.
+storage -> send to the graph -> record the episode) is steps.py's step
+pipeline - see steps.py for the steps themselves and its own docstring
+for how to change, add, or remove one. This file is SyncRunner: the loop
+that drives that pipeline over a whole connector's worth of items under
+one SyncJob record.
 
 Deliberately not one long-held transaction across a whole item: the two
 slow calls in the per-item pipeline (a cold-storage upload, and Graphiti's
 LLM extraction/embedding - observed taking 5-35+ seconds per item, much
 longer under a local/relayed model) never run while a Postgres transaction
 sits open, since that holds a pool connection (and whatever row locks the
-source-row write took) idle for the entire call. See ingest/steps/
-persist_source_row.py, record_ingestion_document.py, and
-mark_graph_synced.py for exactly where each of the three short
-transactions starts and ends, and how a crash between them is safely
-resumable without re-fetching or re-uploading already-durable work.
+source-row write took) idle for the entire call. See steps.py's
+PersistSourceRow, RecordIngestionDocument, and MarkGraphSynced steps for
+exactly where each of the three short transactions starts and ends, and
+how a crash between them is safely resumable without re-fetching or
+re-uploading already-durable work.
 """
 import asyncio
 from datetime import datetime
@@ -27,13 +27,14 @@ import uuid
 
 from wi_data_access.graphiti import GraphService
 from wi_data_access.models import IngestionItemEvent
+from wi_data_access.pipeline import run_pipeline
 from wi_data_access.utils.database import db_manager
 
 from .. import persistence
 from ..config import get_settings
 from ..connectors.base import BaseConnector
-from . import state as sync_state
-from .ingest import IngestionContext, run_ingest_pipeline
+from .context import IngestionContext
+from .steps import INGEST_PIPELINE
 
 logger = logging.getLogger("wi_ingestion.sync.runner")
 
@@ -66,12 +67,12 @@ class SyncRunner:
             connector_type=connector_type,
             raw_item=raw_item,
         )
-        await run_ingest_pipeline(ctx)
+        await run_pipeline(INGEST_PIPELINE, ctx, is_done=lambda c: c.result is not None)
         return ctx.result
 
     @staticmethod
     def _best_effort_item_title(raw_item: Any) -> Optional[str]:
-        """A failed item never reaches step07_build_ingested_result (the
+        """A failed item never reaches steps.py's BuildIngestedResult (the
         exception happens somewhere in the pipeline before ctx.result is
         set), so there's no processed["title"] to fall back on - both
         connectors we have use a plain "id" key on the raw item itself
@@ -240,10 +241,10 @@ class SyncRunner:
             status = "CANCELLED"
         elif errors == 0:
             new_sync_state = await connector.get_sync_state()
-            await sync_state.save_sync_state(connection_id, connector_type, new_sync_state)
+            await persistence.save_sync_state(connection_id, connector_type, new_sync_state)
             status = "COMPLETED"
         else:
-            await sync_state.mark_sync_attempt_failed(
+            await persistence.mark_sync_attempt_failed(
                 connection_id, connector_type, last_error or "unknown error"
             )
             status = "FAILED"

@@ -439,7 +439,7 @@ async def _trigger_sync(user_id: str, connector_types: Optional[List[str]] = Non
     if connector_types is not None:
         body["connector_types"] = connector_types
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(f"{admin.ingestion_url}/sync/full", json=body)
+        response = await client.post(f"{admin.ingestion_url}/sync/trigger", json=body)
     response.raise_for_status()
     return response.json()
 

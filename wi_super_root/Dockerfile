@@ -13,6 +13,9 @@ RUN apt-get update && apt-get install -y \
 COPY llm_gateway /llm_gateway
 RUN pip install --no-cache-dir -e /llm_gateway
 
+COPY wi_meta /wi_meta
+RUN pip install --no-cache-dir -e /wi_meta
+
 COPY wi_data_access /wi_data_access
 RUN pip install --no-cache-dir -e /wi_data_access
 

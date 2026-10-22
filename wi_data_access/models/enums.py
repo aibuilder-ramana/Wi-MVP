@@ -48,7 +48,7 @@ class SyncJobStatus(str, enum.Enum):
 class SyncJobType(str, enum.Enum):
     INITIAL = "INITIAL"
     INCREMENTAL = "INCREMENTAL"
-    FULL_RESYNC = "FULL_RESYNC"
+    TRIGGERED = "TRIGGERED"
 
 
 class OAuthEventType(str, enum.Enum):

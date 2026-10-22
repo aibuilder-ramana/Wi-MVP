@@ -7,8 +7,12 @@ from enum import Enum
 import uuid
 from abc import abstractmethod
 
-from ..config.connector_config import ConnectorType
 from ..config import get_settings
+
+
+class ConnectorType(str, Enum):
+    GMAIL = "gmail"
+    CALENDAR = "calendar"
 
 
 class SyncStateTracker:
@@ -26,27 +30,11 @@ class SyncStateTracker:
         self.total_records_fetched: int = 0
         self.total_records_processed: int = 0
     
-    def update_fetch_range(self, start: datetime, end: datetime):
-        """Update the fetch range tracking."""
-        self.last_fetch_range_start = start
-        self.last_fetch_range_end = end
-        self.last_fetch_at = datetime.utcnow()
-    
     def update_sync_token(self, token: str):
         """Update the sync token for incremental sync."""
         self.last_sync_token = token
         self.last_sync_at = datetime.utcnow()
-    
-    def record_fetch(self, count: int):
-        """Record a successful fetch."""
-        self.total_records_fetched += count
-        self.total_records_processed += count
-    
-    def record_error(self, error: str):
-        """Record an error."""
-        self.last_error = str(error)
-        self.last_error_at = datetime.utcnow()
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for persistence."""
         return {
@@ -149,54 +137,6 @@ class SyncWindow:
         self.end = end
         self.sync_token = sync_token
         self.page_token = page_token
-    
-    @property
-    def duration_days(self) -> int:
-        return (self.end - self.start).days
-    
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "start": self.start.isoformat(),
-            "end": self.end.isoformat(),
-            "sync_token": self.sync_token,
-            "page_token": self.page_token,
-        }
-    
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "SyncWindow":
-        return cls(
-            start=datetime.fromisoformat(data["start"]),
-            end=datetime.fromisoformat(data["end"]),
-            sync_token=data.get("sync_token"),
-            page_token=data.get("page_token"),
-        )
-
-
-class RawData:
-    """Raw data from a connector."""
-    
-    def __init__(
-        self,
-        source_id: str,
-        connector_type: str,
-        raw_data: Dict[str, Any],
-        fetched_at: datetime,
-        metadata: Optional[Dict[str, Any]] = None
-    ):
-        self.source_id = source_id
-        self.connector_type = connector_type
-        self.raw_data = raw_data
-        self.fetched_at = fetched_at
-        self.metadata = metadata or {}
-    
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "source_id": self.source_id,
-            "connector_type": self.connector_type,
-            "raw_data": self.raw_data,
-            "fetched_at": self.fetched_at.isoformat(),
-            "metadata": self.metadata,
-        }
 
 
 class BaseConnector(ABC):
@@ -207,10 +147,7 @@ class BaseConnector(ABC):
     
     # Required OAuth scopes for this connector
     REQUIRED_SCOPES: List[str] = []
-    
-    # Data model class to use for storage
-    DATA_MODEL: Optional[Type] = None
-    
+
     def __init__(
         self,
         config: ConnectorConfig,
@@ -239,7 +176,7 @@ class BaseConnector(ABC):
         pass
     
     @abstractmethod
-    async def fetch_incremental(
+    async def fetch_new_items_since_checkpoint(
         self,
         window: Optional[SyncWindow] = None
     ) -> AsyncIterator[Any]:
@@ -247,38 +184,18 @@ class BaseConnector(ABC):
         pass
     
     @abstractmethod
-    async def fetch_full(
+    async def fetch_all_items_in_date_range(
         self,
         window: Optional[SyncWindow] = None
     ) -> AsyncIterator[Any]:
         """Fetch all data within a time window (for initial sync)."""
         pass
-    
-    @abstractmethod
-    async def fetch_range(
-        self,
-        start: datetime,
-        end: datetime,
-        page_token: Optional[str] = None
-    ) -> AsyncIterator[Any]:
-        """Fetch data for a specific time range."""
-        pass
-    
+
     @abstractmethod
     async def get_sync_state(self) -> Dict[str, Any]:
         """Get current sync state for persistence."""
         pass
-    
-    @abstractmethod
-    async def set_sync_state(self, state: Dict[str, Any]) -> None:
-        """Set sync state from persisted data."""
-        pass
-    
-    @abstractmethod
-    async def test_connection(self) -> bool:
-        """Test if the connector is working."""
-        pass
-    
+
     async def get_sync_window(
         self,
         since: Optional[datetime] = None,
@@ -288,15 +205,10 @@ class BaseConnector(ABC):
         """Calculate the sync window based on last fetch and config.
 
         Resumes from last_sync_at (the real, persisted "when did this
-        connection last finish successfully" - see sync/state.py's
+        connection last finish successfully" - see persistence.py's
         save_sync_state, which sets last_successful_sync_at on every
         successful pass and IS correctly loaded back onto a fresh
-        connector instance) rather than last_fetch_range_end, which
-        nothing in this codebase ever actually sets (update_fetch_tracking,
-        the only method that would set it, is never called) - relying on
-        it meant this always fell through to the max_fetch_days default,
-        re-scanning the same window on every single incremental run
-        forever instead of narrowing to what's new since last time.
+        connector instance).
         """
         now = datetime.utcnow()
 
@@ -312,22 +224,15 @@ class BaseConnector(ABC):
             # Default to config max_fetch_days or 30 days
             max_days = max_days or self.config.config.get("max_fetch_days", 30)
             start = end - timedelta(days=max_days)
-        
-        # Get sync token if available
-        sync_token = getattr(self, 'sync_state', None)
+
         sync_token_value = self.sync_state.last_sync_token if self.sync_state else None
-        
+
         return SyncWindow(
             start=start,
             end=end,
             sync_token=sync_token_value
         )
-    
-    def update_fetch_tracking(self, window: SyncWindow, count: int):
-        """Update internal fetch tracking."""
-        self.sync_state.update_fetch_range(window.start, window.end)
-        self.sync_state.record_fetch(count)
-    
+
     def get_sync_state_for_persistence(self) -> Dict[str, Any]:
         """Get sync state for persistence to database."""
         return {

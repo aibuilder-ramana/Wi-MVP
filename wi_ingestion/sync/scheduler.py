@@ -32,20 +32,18 @@ try/except so a single stuck or erroring account can't block the sweep.
 """
 import asyncio
 import logging
-import uuid
 from typing import Dict, List
 
-from sqlalchemy import select
-
+from .. import persistence
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.graphiti.service import group_id_for_user
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+from wi_data_access.models import GoogleConnection
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.logging import configure_logging
 
 from ..config import get_settings
+from .connections import connector_types_for_connection
 from .pipeline import IngestionPipeline
-from ..sync import connector_types_for_connection
 
 configure_logging("wi-ingestion")
 logger = logging.getLogger("wi_ingestion.scheduler")
@@ -84,13 +82,7 @@ async def run_due_syncs() -> Dict[str, int]:
     printout and for the HTTP endpoint's response body. Blocks until every
     connection has been attempted.
     """
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE
-            )
-        )
-        connections = result.scalars().all()
+    connections = await persistence.get_all_active_connections()
 
     semaphore = asyncio.Semaphore(get_settings().sync.max_concurrent_syncs)
     tasks = []
@@ -121,13 +113,7 @@ async def rebuild_communities() -> Dict[str, int]:
     update_communities=True for cheap incremental upkeep between rebuilds,
     but Graphiti's docs note that drifts from optimal grouping over time.
     """
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection.user_id)
-            .where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
-            .distinct()
-        )
-        user_ids = [row[0] for row in result.all()]
+    user_ids = await persistence.get_user_ids_with_active_connection()
 
     group_ids = [group_id_for_user(user_id) for user_id in user_ids]
     summary = await get_graph_service().build_communities(group_ids=group_ids or None)
@@ -136,15 +122,17 @@ async def rebuild_communities() -> Dict[str, int]:
 
 
 async def _main() -> None:
-    """Standalone entry point (`python -m wi_ingestion.scheduler`, e.g. from
-    Railway Cron). Unlike the HTTP endpoint, which reuses the already-
-    running API process's initialized GraphService, this process is its
-    own short-lived script - it has to initialize (and close) the graph
+    """Standalone entry point (`python -m wi_ingestion.sync.scheduler`, e.g.
+    from Railway Cron - wi_ingestion/scheduler.py is a compatibility shim
+    that redirects here for a dashboard config not yet updated to this
+    path). Unlike the HTTP endpoint, which reuses the already-running API
+    process's initialized GraphService, this process is its own
+    short-lived script - it has to initialize (and close) the graph
     connection itself.
 
     `--rebuild-communities` runs the nightly community rebuild instead of
     the default incremental-sync sweep - point a second, separately-timed
-    Railway Cron trigger at `python -m wi_ingestion.scheduler --rebuild-communities`.
+    Railway Cron trigger at `python -m wi_ingestion.sync.scheduler --rebuild-communities`.
     """
     import sys
 

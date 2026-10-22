@@ -1,6 +1,7 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
 import logging
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -80,6 +81,21 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
     return f"user-{user_id}"
 
 
+# Matches wi_super_root/query/structured/events.py's own _START_TIME_RE
+# exactly - every calendar episode's content includes this line verbatim
+# (see wi_ingestion/processors/calendar.py: f"Start: {start_time}").
+# Duplicated rather than imported since wi_super_root is a separate
+# service with no shared import path for this.
+_START_TIME_RE = re.compile(r"^Start:\s*(.+)$", re.MULTILINE)
+
+
+def _normalize_start_time(raw: str) -> str:
+    try:
+        return datetime.fromisoformat(raw.strip()).isoformat()
+    except ValueError:
+        return raw.strip()
+
+
 class GraphService:
     def __init__(self):
         settings = get_settings()
@@ -156,7 +172,7 @@ class GraphService:
             # by coincidence when an episode extracts exactly 2 entities,
             # and raises ValueError("too many values to unpack") for any
             # other count. Off until that's fixed upstream; the periodic
-            # full build_communities() rebuild (see orchestration/scheduler.py)
+            # full build_communities() rebuild (see sync/scheduler.py)
             # is already this app's source of truth for communities anyway.
             update_communities=False,
         ))
@@ -201,7 +217,7 @@ class GraphService:
         return result
 
     async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
-        """Full community rebuild - see wi_ingestion.orchestration.scheduler's
+        """Full community rebuild - see wi_ingestion.sync.scheduler's
         nightly cron entry point. update_communities=True on add_episode
         above keeps communities incrementally current between rebuilds via
         label propagation, but Graphiti's own docs say that drifts from
@@ -615,6 +631,148 @@ class GraphService:
             "episodes_deleted": episode_result[0]["deleted"],
             "orphaned_entities_deleted": orphan_result[0]["deleted"],
         }
+
+    async def known_topic_categories(self, user_id: uuid.UUID) -> List[str]:
+        """Every distinct Topic.category value this user's graph currently
+        has - used by wi_ingestion.topics to constrain its per-item topic
+        extraction to categories that already exist, rather than letting
+        an LLM invent new ones per item.
+        """
+        group_id = group_id_for_user(user_id)
+        records, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH (t:Entity {group_id: $group_id}) WHERE 'Topic' IN labels(t) AND t.category IS NOT NULL "
+            "RETURN DISTINCT t.category AS category",
+            group_id=group_id,
+        )
+        return sorted({r["category"] for r in records if r["category"]})
+
+    async def write_supersedes_edge(
+        self, user_id: uuid.UUID, new_episode_uuid: str, episode_title: str, previous_start_time: str,
+    ) -> bool:
+        """When a calendar event's start_time genuinely changed on this
+        sync (see wi_ingestion.persistence.persist_calendar_event's
+        _rescheduled_from), writes a real
+        (new episode)-[:SUPERSEDES]->(old episode) edge - the design doc's
+        "invalidate/link SUPERSEDES, don't delete" bi-temporal pattern, as
+        real graph structure instead of only ever being reconstructed at
+        query time.
+
+        Deliberately additive, not a replacement: wi_super_root/query/
+        structured/events.py's compute_event_history_result still works the
+        same way it does today (re-deriving history by scanning raw episode
+        content) and is untouched by this. This only means the graph ALSO
+        carries the relationship explicitly, for whatever future use wants
+        to read SUPERSEDES edges directly instead of re-deriving them.
+
+        Returns False (not an exception) if no prior episode matching
+        previous_start_time was found - the caller decides whether that's
+        worth logging; it's expected on rare occasions (e.g. the previous
+        sync's episode didn't exist yet for some reason), not a failure
+        of this method itself.
+        """
+        group_id = group_id_for_user(user_id)
+        target_iso = _normalize_start_time(previous_start_time)
+        records, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH (ep:Episodic {group_id: $group_id, name: $name}) "
+            "WHERE ep.uuid <> $new_uuid "
+            "RETURN ep.uuid AS uuid, ep.content AS content",
+            group_id=group_id, name=episode_title, new_uuid=new_episode_uuid,
+        )
+        old_uuid = None
+        for record in records:
+            match = _START_TIME_RE.search(record["content"] or "")
+            if match and _normalize_start_time(match.group(1)) == target_iso:
+                old_uuid = record["uuid"]
+                break
+        if old_uuid is None:
+            return False
+
+        await self._graphiti.driver.execute_query(
+            "MATCH (new:Episodic {uuid: $new_uuid}), (old:Episodic {uuid: $old_uuid}) "
+            "MERGE (new)-[:SUPERSEDES]->(old)",
+            new_uuid=new_episode_uuid, old_uuid=old_uuid,
+        )
+        return True
+
+    async def write_attends_edges(
+        self, user_id: uuid.UUID, episode_uuid: str, attendees: List[Dict[str, Any]],
+    ) -> int:
+        """Deterministically ensures every real calendar attendee has a
+        correctly-attributed ATTENDS edge to this episode's Event node -
+        the same "deterministic fact over incomplete LLM extraction"
+        pattern used for the "Name <email>" binding fix in
+        wi_ingestion/processors/calendar.py and for write_supersedes_edge
+        above.
+
+        Found live (2026-10, complex-query testing): when a calendar event
+        has MULTIPLE attendees, Graphiti's own edge extraction can
+        misattribute one attendee's ATTENDS fact onto a DIFFERENT
+        attendee's Person node - confirmed directly in the graph: a real
+        "Priya Deshmukh is attending..." fact ended up as an edge sourced
+        from Victor Hale's node, while Priya's own node had zero ATTENDS
+        edges at all. This polluted Victor Hale's retrieved context with a
+        fact that wasn't about him, and left Priya's own attendance
+        undiscoverable under her own name entirely.
+
+        The caller already knows the correct, complete attendee list for
+        every calendar event (CalendarEvent.attendees) - no LLM guessing
+        needed, so this writes the real ATTENDS edge directly for each
+        attendee with a known email, naming THAT attendee specifically in
+        its own fact text. Deliberately additive, like
+        write_supersedes_edge: does not remove or correct whatever
+        Graphiti's own extraction wrote (right or wrong) - just guarantees
+        a correct edge also exists for every real attendee.
+
+        Returns the number of edges actually written (0 if the episode's
+        Event node isn't found yet, or no attendee has a matching Person
+        node - neither is an error, just nothing to attach to).
+        """
+        group_id = group_id_for_user(user_id)
+        event_records, _, _ = await self._graphiti.driver.execute_query(
+            "MATCH (ep:Episodic {uuid: $episode_uuid})-[:MENTIONS]->(e:Entity) "
+            "WHERE 'Event' IN labels(e) "
+            "RETURN e.uuid AS uuid, e.name AS name, e.start_time AS start_time",
+            episode_uuid=episode_uuid,
+        )
+        if not event_records:
+            return 0
+        event_uuid = event_records[0]["uuid"]
+        event_name = event_records[0]["name"]
+        event_start = event_records[0]["start_time"]
+
+        written = 0
+        for attendee in attendees:
+            email = (attendee.get("email") or "").strip()
+            if not email:
+                continue
+            name = attendee.get("name") or email
+
+            person_records, _, _ = await self._graphiti.driver.execute_query(
+                "MATCH (p:Entity {group_id: $group_id}) WHERE 'Person' IN labels(p) "
+                "AND toLower(p.email) = toLower($email) "
+                "RETURN p.uuid AS uuid LIMIT 1",
+                group_id=group_id, email=email,
+            )
+            if not person_records:
+                # Graphiti never created a Person node for this attendee
+                # at all - nothing to attach a deterministic edge to; a
+                # genuinely separate gap from the one this method fixes.
+                continue
+            person_uuid = person_records[0]["uuid"]
+
+            await self._graphiti.driver.execute_query(
+                "MATCH (p:Entity {uuid: $person_uuid}), (e:Entity {uuid: $event_uuid}) "
+                "MERGE (p)-[rel:RELATES_TO {name: 'ATTENDS'}]->(e) "
+                "ON CREATE SET rel.uuid = $edge_uuid, rel.group_id = $group_id, "
+                "rel.fact = $fact, rel.created_at = datetime(), "
+                "rel.valid_at = $valid_at, rel.episodes = [$episode_uuid]",
+                person_uuid=person_uuid, event_uuid=event_uuid,
+                edge_uuid=str(uuid.uuid4()), group_id=group_id,
+                fact=f"{name} is attending {event_name}.",
+                valid_at=event_start, episode_uuid=episode_uuid,
+            )
+            written += 1
+        return written
 
     async def close(self) -> None:
         await self._graphiti.close()

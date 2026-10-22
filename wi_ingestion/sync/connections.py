@@ -7,34 +7,23 @@ it's usable - this is where both get resolved.
 from typing import Dict, List
 import uuid
 
-from sqlalchemy import select
-
+from .. import persistence
 from wi_data_access.auth import GoogleOAuthManager
 from wi_data_access.config import get_settings
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
-from wi_data_access.utils.database import db_manager
+from wi_data_access.models import GoogleConnection
 
 from ..config import get_settings as get_ingestion_settings
 from ..connectors.base import BaseConnector, ConnectorConfig, ConnectorRegistry
-from ..connectors.manager import ConnectorManager
 from ..notifications import notify_reconnect_required
 # Imported for their ConnectorRegistry.register(...) side effect at module
 # load time - see connectors/gmail.py etc.
 from ..connectors import gmail as _gmail_connector  # noqa: F401
 from ..connectors import calendar as _calendar_connector  # noqa: F401
-from . import state as sync_state
 
 
 async def load_active_connections(user_id: uuid.UUID) -> List[GoogleConnection]:
     """Load the user's active Google connections, ready for initialize_connectors."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.user_id == user_id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            )
-        )
-        return list(result.scalars().all())
+    return await persistence.get_active_connections_for_user(user_id)
 
 
 def connector_types_for_connection(conn: GoogleConnection) -> List[str]:
@@ -64,22 +53,19 @@ async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUI
     (the recurring cron sweep runs every few hours) would re-notify the
     user each time, for as long as the token stays broken.
     """
-    async with db_manager.session() as session:
-        conn = await session.get(GoogleConnection, connection_id)
-        if conn is None or conn.status == GoogleConnectionStatus.REAUTH_REQUIRED:
-            return
-        conn.status = GoogleConnectionStatus.REAUTH_REQUIRED
-        await session.commit()
-    await notify_reconnect_required(user_id)
+    flipped = await persistence.mark_connection_reauth_required(connection_id)
+    if flipped:
+        await notify_reconnect_required(user_id)
 
 
 async def initialize_connectors(
     oauth_manager: GoogleOAuthManager,
-    connector_manager: ConnectorManager,
     user_id: uuid.UUID,
     connections: List[GoogleConnection],
 ) -> Dict[str, BaseConnector]:
-    """Authenticate one connector per connection and register it for sync."""
+    """Authenticate one connector per connection, keyed by connector_type -
+    the caller (IngestionPipeline) keeps this dict directly, no separate
+    manager object needed to hold what's already the return value."""
     connectors = {}
 
     for conn in connections:
@@ -99,7 +85,7 @@ async def initialize_connectors(
             continue
 
         for connector_type in matched_types:
-            sync_state_dict = await sync_state.load_sync_state(conn.id, connector_type)
+            sync_state_dict = await persistence.load_sync_state(conn.id, connector_type)
             sync_settings = get_ingestion_settings().sync
 
             config = ConnectorConfig(
@@ -113,8 +99,8 @@ async def initialize_connectors(
                     'max_results_per_page': sync_settings.max_results_per_page,
                     # Only consulted by a connector's own incremental-sync
                     # fallback when there's no checkpoint yet (see
-                    # BaseConnector.get_sync_window) - full syncs always
-                    # get an explicit window from the job message instead.
+                    # BaseConnector.get_sync_window) - a triggered sync always
+                    # gets an explicit window from the job message instead.
                     'max_fetch_days': get_settings().ingestion.default_full_sync_days,
                     'batch_size': sync_settings.batch_size,
                     'rate_limit_per_minute': sync_settings.rate_limit_per_minute,
@@ -133,6 +119,5 @@ async def initialize_connectors(
 
             if await connector.authenticate():
                 connectors[connector_type] = connector
-                connector_manager.register_connector(connector_type, connector)
 
     return connectors

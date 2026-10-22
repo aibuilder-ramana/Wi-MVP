@@ -26,7 +26,6 @@ from llm_gateway.clients import build_client
 
 from wi_data_access.config import get_settings
 from wi_data_access.graphiti import get_graph_service
-from wi_data_access.graphiti.service import group_id_for_user
 
 logger = logging.getLogger("wi_ingestion")
 
@@ -86,13 +85,7 @@ async def _known_categories(user_id: uuid.UUID) -> List[str]:
 
     gs = get_graph_service()
     await gs.initialize()
-    group_id = group_id_for_user(user_id)
-    records, _, _ = await gs._graphiti.driver.execute_query(
-        "MATCH (t:Entity {group_id: $group_id}) WHERE 'Topic' IN labels(t) AND t.category IS NOT NULL "
-        "RETURN DISTINCT t.category AS category",
-        group_id=group_id,
-    )
-    categories = sorted({r["category"] for r in records if r["category"]})
+    categories = await gs.known_topic_categories(user_id)
     _category_cache["categories"] = categories
     _category_cache["fetched_at"] = now
     return categories

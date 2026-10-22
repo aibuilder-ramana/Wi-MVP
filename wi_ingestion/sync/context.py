@@ -32,6 +32,6 @@ class IngestionContext:
     # the source_row's own _rescheduled_from attribute (see
     # persistence.persist_calendar_event) - the previous start_time when
     # this exact google_event_id's start_time just changed, None otherwise.
-    # step05b_write_supersedes_edge.py is the only reader.
+    # sync/steps.py's WriteSupersedesEdge is the only reader.
     rescheduled_from: Optional[datetime] = None
     result: Optional[Dict[str, Any]] = None

@@ -1,5 +1,5 @@
 """Prevents two syncs for the same (user, connector_type) from running at
-once - e.g. a just-triggered connect-time full sync and the 3-hour cron's
+once - e.g. a just-triggered connect-time sync and the 3-hour cron's
 incremental sweep both picking up the same brand-new connection. Without
 this, both can pass persistence.py's "not yet graphed" check
 (graphiti_episode_uuid IS NULL) for the same document before either

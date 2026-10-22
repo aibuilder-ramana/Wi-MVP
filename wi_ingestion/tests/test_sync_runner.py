@@ -19,7 +19,7 @@ from wi_ingestion.sync.runner import SyncRunner
 
 class _AsyncItemIterator:
     """Minimal async-iterable yielding a fixed list of raw items, matching
-    the shape a connector's fetch_incremental()/fetch_full() returns.
+    the shape a connector's fetch_new_items_since_checkpoint()/fetch_all_items_in_date_range() returns.
     """
 
     def __init__(self, items):
@@ -61,16 +61,15 @@ def _patch_infra(monkeypatch):
     error-accounting logic actually under test.
     """
     from wi_ingestion import persistence
-    from wi_ingestion.sync import state as sync_state
 
     monkeypatch.setattr(
         persistence, "create_sync_job", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
     )
     monkeypatch.setattr(persistence, "finish_sync_job", AsyncMock())
-    monkeypatch.setattr(sync_state, "save_sync_state", AsyncMock())
-    monkeypatch.setattr(sync_state, "mark_sync_attempt_failed", AsyncMock())
+    monkeypatch.setattr(persistence, "save_sync_state", AsyncMock())
+    monkeypatch.setattr(persistence, "mark_sync_attempt_failed", AsyncMock())
     monkeypatch.setattr(runner_module.db_manager, "session", lambda: _FakeSessionCM())
-    yield sync_state
+    yield persistence
 
 
 async def test_sync_connector_bounds_concurrent_item_processing(monkeypatch):
@@ -124,9 +123,7 @@ async def test_sync_connector_counts_errors_and_skips_checkpoint_on_failure(monk
     runner = SyncRunner(graph_service=SimpleNamespace())
     monkeypatch.setattr(runner, "process_and_ingest", fake_process_and_ingest)
 
-    sync_state = None
-    from wi_ingestion.sync import state as sync_state_module
-    sync_state = sync_state_module
+    from wi_ingestion import persistence
 
     result = await runner.sync_connector(
         uuid.uuid4(), _fake_connector(), "gmail", "INCREMENTAL",
@@ -136,8 +133,8 @@ async def test_sync_connector_counts_errors_and_skips_checkpoint_on_failure(monk
     assert result["processed"] == 3
     assert result["errors"] == 1
     assert result["updated"] == 2
-    sync_state.save_sync_state.assert_not_called()
-    sync_state.mark_sync_attempt_failed.assert_called_once()
+    persistence.save_sync_state.assert_not_called()
+    persistence.mark_sync_attempt_failed.assert_called_once()
 
 
 async def test_sync_connector_saves_checkpoint_when_no_errors(monkeypatch):
@@ -152,12 +149,12 @@ async def test_sync_connector_saves_checkpoint_when_no_errors(monkeypatch):
     runner = SyncRunner(graph_service=SimpleNamespace())
     monkeypatch.setattr(runner, "process_and_ingest", fake_process_and_ingest)
 
-    from wi_ingestion.sync import state as sync_state_module
+    from wi_ingestion import persistence
 
     result = await runner.sync_connector(
         uuid.uuid4(), _fake_connector(), "gmail", "INCREMENTAL", _AsyncItemIterator(["a", "b"]),
     )
 
     assert result["errors"] == 0
-    sync_state_module.save_sync_state.assert_called_once()
-    sync_state_module.mark_sync_attempt_failed.assert_not_called()
+    persistence.save_sync_state.assert_called_once()
+    persistence.mark_sync_attempt_failed.assert_not_called()

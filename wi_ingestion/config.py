@@ -9,6 +9,8 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from wi_meta import MetaWhatsAppConfig
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore")
 
@@ -17,23 +19,6 @@ class AppConfig(BaseSettings):
     log_format: str = Field(default="json", alias="LOG_FORMAT")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8004, alias="PORT")
-
-
-class MetaWhatsAppConfig(BaseSettings):
-    """Direct Meta Graph API WhatsApp send credentials - this service's own
-    small copy (see wi_super_root/agent/tools/meta_tool.py and
-    wi_demo/meta_sender.py for the identical pattern elsewhere), used only
-    for proactive notifications wi_ingestion itself needs to send (e.g.
-    "please reconnect your Google account" when a refresh token fails
-    during a sync - see sync/connections.py). Same env vars as those other
-    services, since it's the same real WhatsApp Business number.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="META_WHATSAPP_", extra="ignore")
-
-    access_token: str = Field(default="")
-    phone_number_id: str = Field(default="")
-    api_version: str = Field(default="v24.0")
 
 
 class SyncTuningConfig(BaseSettings):

@@ -15,8 +15,8 @@ trusting the LLM's own re-extraction to notice and correctly apply a
 status change (confirmed unreliable above), this reads the literal
 episode text directly after each add_episode call completes -
 deterministic fact over incomplete LLM re-extraction, the same
-principle used throughout this codebase (topics/extractor.py,
-step01c_extract_topics.py's ledger, the calendar processor's explicit
+principle used throughout this codebase (wi_ingestion/topics.py,
+sync/steps.py's ExtractTopics step's ledger, the calendar processor's explicit
 "Name <email>" binding) - and if a DIFFERENT valid status word for that
 entity type is literally present in the episode's own text, writes it
 as the new current value plus an explicit, dated history entry.
