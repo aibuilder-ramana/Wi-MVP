@@ -23,6 +23,7 @@ from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 
+from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
 from .meta_webhook import router as meta_whatsapp_router
 
@@ -33,7 +34,9 @@ logger = logging.getLogger("wi_super_root")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await get_graph_service().initialize()
+    await init_checkpointer()
     yield
+    await close_checkpointer()
     await get_graph_service().close()
     await db_manager.close()
 

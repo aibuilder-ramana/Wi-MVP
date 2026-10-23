@@ -28,6 +28,7 @@ from wi_data_access.graphiti import get_graph_service
 from wi_data_access.models import PendingActionStatus, PendingAgentAction
 from wi_data_access.utils.database import db_manager
 
+from .checkpointer import close_checkpointer, init_checkpointer
 from .graph import get_agent_graph
 
 USER_ID = uuid.UUID("d15247a2-f4da-468b-b3f0-a7d377653d6a")
@@ -134,9 +135,14 @@ CASES: List[EvalCase] = [
 
 async def _run_turn(turn: Turn) -> dict:
     graph = get_agent_graph()
+    # A fresh thread_id per turn - the graph now requires one (checkpointer
+    # is always attached, see graph.py), and this suite's own design
+    # intent is isolated single-message turns, not threaded conversation
+    # (see module docstring) - a real from_number would instead carry
+    # history forward across turns, same as production.
     result = await graph.ainvoke(
         {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER},
-        config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER}},
+        config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER, "thread_id": str(uuid.uuid4())}},
     )
     tools_called = [
         tc["name"]
@@ -225,9 +231,11 @@ def print_report(report: List[dict]) -> None:
 
 
 async def main() -> None:
+    await init_checkpointer()
     report = await run_evals()
     print_report(report)
     await _reset_pending_actions()  # don't leave drafts behind for the next run or real use of this account
+    await close_checkpointer()
     await get_graph_service().close()
 
 
