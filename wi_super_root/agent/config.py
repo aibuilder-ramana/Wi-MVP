@@ -34,6 +34,13 @@ class AgentConfig(BaseSettings):
 
     provider: str = Field(default="anthropic", alias="AGENT_LLM_PROVIDER")
     model: str = Field(default="claude-sonnet-5", alias="AGENT_LLM_MODEL")
+    # A second, cheaper/faster model for narrow single-purpose calls that
+    # don't need the main tool-calling model's full capability - see
+    # tools/_confirmation_classifier.py. Same convention as
+    # wi_answer_query.config.LLMConfig.fast_model. Empty (default) means
+    # "use `model`" - falls back automatically rather than requiring a
+    # second model to be configured before this works at all.
+    fast_model: str = Field(default="", alias="AGENT_LLM_FAST_MODEL")
     max_tool_iterations: int = Field(default=6, ge=1)
     # How long a drafted write action (send_email/create_event) stays
     # confirmable before it's treated as expired - see tools/email_tool.py

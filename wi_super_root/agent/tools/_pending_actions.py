@@ -15,11 +15,13 @@ more than one kind has something pending at once, guessing which one
 the user meant would be a real mistake, not a safe recovery - that case
 asks the user to say which one instead.
 """
+import uuid
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from wi_data_access.models import PendingActionStatus, PendingAgentAction
+from wi_data_access.utils.database import db_manager
 
 AMBIGUOUS = "AMBIGUOUS"
 
@@ -51,3 +53,28 @@ async def find_pending_action(
     # recent action of that kind, same "latest wins" behavior as before
     # this fallback existed.
     return actions[0], False
+
+
+def _describe(action: PendingAgentAction) -> str:
+    if action.kind == "send_email":
+        p = action.payload
+        return f"an email to {p['to']} with subject '{p['subject']}'"
+    p = action.payload
+    return f"a calendar event '{p['summary']}' from {p['start_iso']} to {p['end_iso']}"
+
+
+async def describe_single_pending_action(user_id: uuid.UUID) -> Optional[str]:
+    """A short, human-readable description of the one thing currently
+    pending for this user - used as context for the confirmation
+    classifier (_confirmation_classifier.py), run once per turn BEFORE
+    the main agent call so the classifier knows what "yes"/"book it"/etc
+    would actually be agreeing to. Returns None when nothing is pending,
+    or when more than one kind is pending at once (same ambiguous case
+    find_pending_action already handles by asking the user to clarify -
+    not this classifier's job to guess between them).
+    """
+    async with db_manager.session() as session:
+        action, ambiguous = await find_pending_action(session, user_id, "send_email", ["create_event"])
+    if action is None or ambiguous:
+        return None
+    return _describe(action)
