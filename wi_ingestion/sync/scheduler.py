@@ -35,6 +35,7 @@ import logging
 from typing import Dict, List
 
 from .. import persistence
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.graphiti.service import group_id_for_user
 from wi_data_access.models import GoogleConnection
@@ -81,7 +82,18 @@ async def run_due_syncs() -> Dict[str, int]:
     (connections seen, succeeded, failed) - useful both for the CLI's own
     printout and for the HTTP endpoint's response body. Blocks until every
     connection has been attempted.
+
+    A clean no-op while IngestionConfig.auto_sync_enabled is False
+    (default, 2026-10-23) - see that config field's own docstring for
+    why: this daily sweep is one of the two automatic-sync paths
+    disabled while nearly every real production connection's
+    REAUTH_REQUIRED flip gets investigated. Manual/on-demand sync
+    (POST /sync/trigger) is unaffected by this flag.
     """
+    if not get_data_access_settings().ingestion.auto_sync_enabled:
+        logger.info("run_due_syncs: auto_sync_enabled is False, skipping (on-demand sync only)")
+        return {"connections_seen": 0, "succeeded": 0, "failed": 0, "skipped": "auto_sync_disabled"}
+
     connections = await persistence.get_all_active_connections()
 
     semaphore = asyncio.Semaphore(get_settings().sync.max_concurrent_syncs)
@@ -112,7 +124,13 @@ async def rebuild_communities() -> Dict[str, int]:
     (e.g. nightly) than run_due_syncs - add_episode already passes
     update_communities=True for cheap incremental upkeep between rebuilds,
     but Graphiti's docs note that drifts from optimal grouping over time.
+
+    Same `auto_sync_enabled` gate as run_due_syncs - see its docstring.
     """
+    if not get_data_access_settings().ingestion.auto_sync_enabled:
+        logger.info("rebuild_communities: auto_sync_enabled is False, skipping")
+        return {"communities": 0, "community_edges": 0}
+
     user_ids = await persistence.get_user_ids_with_active_connection()
 
     group_ids = [group_id_for_user(user_id) for user_id in user_ids]

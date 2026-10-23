@@ -220,12 +220,22 @@ async def google_callback(
     except ValueError as error:
         return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
 
-    if is_new:
+    if is_new and settings.ingestion.auto_sync_enabled:
         # Kick off the 90-day historical backfill the moment a brand-new
         # Google account is connected - not on every reconnect, which would
         # otherwise needlessly redo a full backfill each time. /sync/trigger
         # accepts immediately and runs in the background (see wi_ingestion's
         # own endpoint), so this doesn't hold up the redirect below.
+        #
+        # Gated behind auto_sync_enabled (default False, 2026-10-23) - see
+        # IngestionConfig's own docstring for why: nearly every real
+        # connection in production had silently flipped to
+        # REAUTH_REQUIRED, and this automatic trigger is a prime suspect.
+        # While disabled, connecting Google only establishes the
+        # connection itself - fetching data is on-demand only (manual
+        # POST /sync/trigger, or the internal ops dashboard's "Trigger
+        # sync" button), until the real cause is found and this is
+        # re-enabled.
         try:
             await _trigger_sync(str(connection.user_id), connector_types=sources)
         except Exception:

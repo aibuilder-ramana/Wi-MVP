@@ -201,12 +201,26 @@ class IngestionConfig(BaseSettings):
     caller is resolving a relative request into an explicit
     (from_date, to_date) window - the ingestion pipeline itself never
     reads this, it only ever receives the resulting absolute dates.
+
+    auto_sync_enabled: a kill switch for every *automatic* sync trigger -
+    wi_web_service's "kick off a backfill the moment a new Google account
+    is connected" and wi_ingestion's own daily cron sweep
+    (run_due_syncs). Defaults to False (2026-10-23): found nearly every
+    real connection in production had silently flipped to
+    REAUTH_REQUIRED, and these automatic paths are the prime suspects -
+    turning them off stops new damage while the real cause gets found,
+    without touching any already-connected account's data. Manual/
+    on-demand sync (POST /sync/trigger called directly, or the internal
+    ops dashboard's "Trigger sync" button) is NOT gated by this - it
+    still works regardless, since it was never implicated and is exactly
+    the "on demand" path meant to replace automatic syncing for now.
     """
 
     model_config = SettingsConfigDict(env_prefix="INGESTION_", env_file=_ENV_FILE, extra="ignore")
 
     pipeline_url: str = Field(default="http://localhost:8004")
     default_full_sync_days: int = Field(default=30, ge=1)
+    auto_sync_enabled: bool = Field(default=False)
 
 
 class AppConfig(BaseSettings):
