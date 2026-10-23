@@ -16,6 +16,7 @@ the user meant would be a real mistake, not a safe recovery - that case
 asks the user to say which one instead.
 """
 import uuid
+from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
@@ -33,12 +34,26 @@ async def find_pending_action(
     False when nothing is pending at all. is_ambiguous is True (action is
     then the most recent one, as a reasonable default to mention, not to
     act on) when more than one kind has a pending action right now.
+
+    Excludes rows whose expires_at has already passed, even though their
+    status column still says PENDING - confirmed live as a real,
+    permanently-stuck bug: status only ever flips to EXPIRED lazily, the
+    one time a row is fetched AS the single target action further down
+    in confirm_send_email/confirm_create_event. A row that's never
+    fetched that way again (e.g. an old email draft nobody ever replied
+    to) stays PENDING forever and keeps counting toward "more than one
+    kind is pending", permanently blocking every future confirm of a
+    DIFFERENT kind with a false AMBIGUOUS - the account never recovers
+    without someone manually clearing it. Filtering by expiry here means
+    a truly stale row stops counting the moment it's past its TTL,
+    without needing a separate sweep job to flip its status first.
     """
     result = await session.execute(
         select(PendingAgentAction).where(
             PendingAgentAction.user_id == user_id,
             PendingAgentAction.kind.in_([own_kind, *other_kinds]),
             PendingAgentAction.status == PendingActionStatus.PENDING,
+            PendingAgentAction.expires_at >= datetime.now(timezone.utc),
         ).order_by(PendingAgentAction.created_at.desc())
     )
     actions = result.scalars().all()
