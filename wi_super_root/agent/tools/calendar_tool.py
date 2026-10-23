@@ -54,11 +54,21 @@ async def draft_create_event(
 ) -> str:
     """Draft a calendar event. This does NOT create it - it only prepares
     a draft and asks the user to confirm. start_iso/end_iso must be ISO
-    8601 datetimes (e.g. "2026-10-20T15:00:00-07:00"). Only call
-    confirm_create_event after the user has explicitly confirmed in their
-    very next message.
+    8601 datetimes INCLUDING a UTC offset (e.g. "2026-10-20T15:00:00-07:00"
+    or "...Z") - a naive datetime with no offset is rejected (see below),
+    since Google Calendar's API itself rejects it later with a much less
+    actionable error. Only call confirm_create_event after the user has
+    explicitly confirmed in their very next message.
     """
     user_id = config["configurable"]["user_id"]
+    try:
+        start_has_offset = datetime.fromisoformat(start_iso).tzinfo is not None
+        end_has_offset = datetime.fromisoformat(end_iso).tzinfo is not None
+    except ValueError:
+        return "start_iso/end_iso must be valid ISO 8601 datetimes."
+    if not (start_has_offset and end_has_offset):
+        return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user."
+
     ttl = get_settings().agent.pending_action_ttl_minutes
     async with db_manager.session() as session:
         action = PendingAgentAction(
