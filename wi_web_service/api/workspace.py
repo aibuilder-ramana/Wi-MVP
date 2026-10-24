@@ -162,15 +162,26 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
         raise HTTPException(status_code=400, detail="No demo account is configured")
 
     async with db_manager.session() as session:
+        # Deliberately NOT filtered by status == ACTIVE - confirmed live
+        # (2026-10-23) this is a real demo account's refresh token, and
+        # that account's own token going stale (REAUTH_REQUIRED) took the
+        # whole demo signup flow down with it, even though nothing below
+        # ever actually calls Gmail/Calendar live with this cloned token
+        # for a demo user (cosmetic avatar/name copy, then synthetic
+        # seeded sample data only - see _seed_demo_data_background and
+        # wi_super_root/agent/pipeline.py's demo branch, which never
+        # reaches the real agent/tools at all). The clone itself is
+        # always created with status=ACTIVE below regardless of the
+        # source's own status, so a demo user is never actually affected
+        # by whether this shared source token could still refresh.
         result = await session.execute(
             select(GoogleConnection).where(
                 GoogleConnection.google_email == demo_email,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             ).order_by(GoogleConnection.connected_at.desc())
         )
         source = result.scalars().first()
         if source is None:
-            raise HTTPException(status_code=404, detail="The demo account isn't connected right now")
+            raise HTTPException(status_code=404, detail="No demo account is configured")
 
         result = await session.execute(
             select(GoogleConnection).where(
