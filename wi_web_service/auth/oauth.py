@@ -18,12 +18,18 @@ from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.encryption import TokenEncryption
 from wi_data_access.utils.phone import generate_unique_invite_code
 
-# Sources this service knows how to request consent for. Matches
-# GoogleOAuthManager.SCOPES's keys - all requested now (2026-09) even
-# though contacts/tasks/documents/spreadsheets/presentations have no
-# connector yet, so the scopes are already granted once those get built
-# instead of needing every user to reconnect again.
-AVAILABLE_SOURCES = ["gmail", "calendar", "contacts", "tasks", "documents", "spreadsheets", "presentations"]
+# Sources this service actually requests consent for today. Used to
+# include contacts/tasks/documents/spreadsheets/presentations too,
+# requested ahead of any connector using them so a future feature
+# wouldn't need every user to reconnect - reverted 2026-10-25: Google's
+# OAuth verification requires a written justification AND a demo video
+# for every sensitive/restricted scope requested, and reviewers
+# specifically flag scopes with no real functionality behind them as a
+# rejection reason. Trimmed to just what's genuinely used
+# (GoogleOAuthManager.SCOPES still has entries for the others - add a
+# source back here if/when a real feature using it actually gets built,
+# and justify/demo it at that point against real functionality).
+AVAILABLE_SOURCES = ["gmail", "calendar"]
 
 oauth_manager = GoogleOAuthManager()
 encryption = TokenEncryption()

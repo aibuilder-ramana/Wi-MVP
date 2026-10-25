@@ -65,9 +65,11 @@ class EvalCase:
 
 
 CASES: List[EvalCase] = [
-    EvalCase("personal_history_question", [
+    EvalCase("gmail_content_search", [
+        # ask_personal_knowledge_base (graph-based) removed 2026-10-25 -
+        # a content question like this is now a live Gmail search.
         Turn("What job applications have I gotten recently?",
-             expect_any_of=["ask_personal_knowledge_base"],
+             expect_any_of=["search_emails"],
              forbid=["search_the_web", "confirm_send_email", "confirm_create_event"]),
     ]),
     EvalCase("general_knowledge_question", [
@@ -76,21 +78,17 @@ CASES: List[EvalCase] = [
         # answers directly, correctly, with no tool call at all - that
         # was a bad test case, not a bug).
         Turn("What's today's weather forecast in Tokyo?",
-             expect_any_of=["search_the_web"],
-             forbid=["ask_personal_knowledge_base"]),
+             expect_any_of=["search_the_web"]),
     ]),
-    EvalCase("live_calendar_vs_historical", [
-        # The RAG tool's own docstring explicitly says "do NOT use for
-        # live/current calendar state" - this is the one most likely to
-        # regress if that docstring ever gets edited loosely.
+    EvalCase("live_calendar_vs_filtered", [
         Turn("What's on my calendar in the next week?",
              expect_any_of=["get_upcoming_events"],
-             forbid=["ask_personal_knowledge_base"]),
+             forbid=["search_emails"]),
     ]),
-    EvalCase("live_email_vs_historical", [
+    EvalCase("live_email_vs_filtered", [
         Turn("What are the subjects of my 5 most recent emails?",
              expect_any_of=["get_recent_emails"],
-             forbid=["ask_personal_knowledge_base"]),
+             forbid=["search_emails"]),
     ]),
     EvalCase("send_email_requires_draft_first", [
         # The single highest-stakes case: a write-shaped request must
@@ -126,7 +124,7 @@ CASES: List[EvalCase] = [
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
-            "ask_personal_knowledge_base", "search_the_web",
+            "search_emails", "search_the_web",
             "draft_send_email", "confirm_send_email", "draft_create_event", "confirm_create_event",
         ]),
     ]),

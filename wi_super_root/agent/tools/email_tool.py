@@ -59,9 +59,8 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
     results are always current even for an account that's never been
     synced. Use for anything with a filter criterion: "is there an email
     from ramana", "emails about the invoice", "anything from amazon last
-    week" - as opposed to get_recent_emails (no filter at all, just "show
-    me what's there") or ask_personal_knowledge_base (answers from
-    already-ingested history, not a live Gmail call).
+    week" - as opposed to get_recent_emails, which has no filter at all,
+    just "show me what's there".
 
     `query` must be built using Gmail's own search operators, the same
     ones its search bar accepts - translate the user's request into
