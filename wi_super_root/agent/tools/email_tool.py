@@ -27,16 +27,13 @@ _OTHER_KINDS = ["create_event"]
 @tool
 async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> str:
     """Lists whatever is literally sitting in the inbox right now, by
-    subject/sender/date only, with no awareness of what any of it is
-    ABOUT. Use ONLY for "what's in my inbox" / "list my latest emails"
-    style requests. The word "recently" alone does NOT mean this tool -
-    confirmed live: "what job applications have I gotten recently" is a
-    question about CONTENT (which emails are job applications), which
-    this tool cannot answer at all (it never reads what an email is
-    about) - that always means ask_personal_knowledge_base, regardless
-    of how recent the request implies. Only use this tool when the
-    request has no subject-matter at all to look for, just "show me
-    what's there."
+    subject/sender/date only, with no filter of any kind. Use ONLY for
+    "what's in my inbox" / "list my latest emails" style requests with
+    NOTHING to search for - no sender, no topic, no date range. The
+    moment the request names ANY of those (a person, a subject, "last
+    week", "about the invoice"), use search_emails instead, which can
+    actually filter - this tool can't. Only use this tool when there's
+    truly nothing to search for, just "show me what's there."
     """
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "gmail", "v1")
@@ -53,6 +50,48 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> st
         headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
         lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, Date: {headers.get('Date', '?')}")
     return "\n".join(lines) if lines else "No recent emails found."
+
+
+@tool
+async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> str:
+    """Finds specific emails matching a sender, topic, or date, live from
+    Gmail directly - no knowledge graph or pre-ingested data involved, so
+    results are always current even for an account that's never been
+    synced. Use for anything with a filter criterion: "is there an email
+    from ramana", "emails about the invoice", "anything from amazon last
+    week" - as opposed to get_recent_emails (no filter at all, just "show
+    me what's there") or ask_personal_knowledge_base (answers from
+    already-ingested history, not a live Gmail call).
+
+    `query` must be built using Gmail's own search operators, the same
+    ones its search bar accepts - translate the user's request into
+    these yourself:
+      from:NAME_OR_EMAIL, to:NAME_OR_EMAIL, subject:WORD,
+      after:YYYY/MM/DD, before:YYYY/MM/DD, has:attachment, is:unread,
+      "exact phrase" in quotes. Combine with spaces for AND (e.g.
+      'from:ramana after:2026/10/01'). A bare keyword with no operator
+      searches subject+body+sender, same as typing it into Gmail's own
+      search box.
+    """
+    user_id = config["configurable"]["user_id"]
+    service, connection = await authed_service(user_id, "gmail", "v1")
+    if service is None:
+        return "No active Google account connected." if connection is None else "Could not refresh Google access - reconnect the account."
+    results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
+    message_ids = [m["id"] for m in results.get("messages", [])]
+    lines = []
+    for message_id in message_ids:
+        msg = service.users().messages().get(
+            userId="me", id=message_id, format="metadata",
+            metadataHeaders=["From", "Subject", "Date"],
+        ).execute()
+        headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+        snippet = msg.get("snippet", "")
+        lines.append(
+            f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
+            f"Date: {headers.get('Date', '?')}" + (f"\n  {snippet}" if snippet else "")
+        )
+    return "\n".join(lines) if lines else "No emails found matching that search."
 
 
 @tool
