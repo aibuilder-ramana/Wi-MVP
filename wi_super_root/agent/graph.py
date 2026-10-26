@@ -3,10 +3,13 @@ async function, callable directly from a script with no FastAPI/webhook
 dependency (see wi_answer_query/wi_rag_testing/real_user_data/test_agent.py).
 
 Conversation memory: the graph is compiled with the Postgres checkpointer
-(checkpointer.py), keyed by thread_id=from_number, so each WhatsApp
-number's message history persists across separate webhook calls - see
-checkpointer.py's docstring for why this was added. get_agent_graph()
-can only be called after init_checkpointer() has run (app startup).
+(checkpointer.py), keyed by thread_id=str(user_id) - NOT the channel
+address (from_number) - so the same account's history is one continuous
+thread no matter which channel a message arrives on (WhatsApp today;
+iMessage/ChatGPT/the Wi app later all resolve to the same user_id before
+calling here). See checkpointer.py's docstring for why this was added.
+get_agent_graph() can only be called after init_checkpointer() has run
+(app startup).
 
 Confirm/cancel detection: whether a message means "go ahead" or "drop
 it" relative to a pending draft is NOT decided by keyword-matching this
@@ -78,12 +81,13 @@ async def ainvoke_agent(user_id: uuid.UUID, from_number: str, question: str) -> 
         if label in ("CONFIRM", "CANCEL"):
             content = f"[Pending-action classifier: {label}] {question}"
 
-    # thread_id=from_number is what makes this WhatsApp number's history
-    # persist across separate webhook calls (checkpointer.py) - every
-    # other message here is only ever used by tools, not for history
-    # lookup.
+    # thread_id=str(user_id), not from_number - this is what makes the
+    # account's history persist as one thread across separate webhook
+    # calls AND across channels (checkpointer.py). from_number is still
+    # passed through in state/config for logging/tools, but no tool
+    # reads it today (confirmed) - it's not used for history lookup.
     result = await graph.ainvoke(
         {"messages": [("user", content)], "user_id": user_id, "from_number": from_number},
-        config={"configurable": {"user_id": user_id, "from_number": from_number, "thread_id": from_number}},
+        config={"configurable": {"user_id": user_id, "from_number": from_number, "thread_id": str(user_id)}},
     )
     return result["messages"][-1].content

@@ -12,9 +12,17 @@ conversation itself, no website signup needed. Flow:
     onboarding ends (onboarding_step -> None) regardless of what the
     model did this turn.
 
-Both phases share the same Postgres checkpointer and thread_id=from_number
-as the real agent (graph.py) - conversation memory carries across every
-handoff (presignup -> onboarding -> real agent) with nothing lost.
+Both phases share the same Postgres checkpointer as the real agent
+(graph.py), but the thread KEY changes once an account exists: phase 1
+(no User row yet) is necessarily keyed by thread_id=from_number, since
+there's no user_id to key on until confirm_signup creates one; phase 2
+and the real agent are keyed by thread_id=str(user_id) instead (see
+graph.py's docstring), so onboarding and all later authenticated
+conversation - on WhatsApp or any future channel - stay one continuous
+thread per account. The one handoff that does NOT carry message history
+across is presignup -> onboarding (different thread keys, by
+necessity) - harmless here since onboarding_graph's prompt doesn't
+depend on the presignup exchange, it's told directly what step it's on.
 
 Phase 2's step transition is owned by this module in plain Python, never
 by the model, so forward progress never depends on model obedience (only
@@ -47,7 +55,7 @@ async def continue_onboarding(user: User, from_number: str, body: str) -> str:
     graph = get_onboarding_graph()
     result = await graph.ainvoke(
         {"messages": [("user", body)], "user_id": user.id, "from_number": from_number},
-        config={"configurable": {"user_id": user.id, "from_number": from_number, "thread_id": from_number}},
+        config={"configurable": {"user_id": user.id, "from_number": from_number, "thread_id": str(user.id)}},
     )
     reply = result["messages"][-1].content
 

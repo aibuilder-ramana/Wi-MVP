@@ -10,9 +10,10 @@ case, but any other reference back to an earlier turn - "his email
 again", "move that to 3pm" - had nothing to resolve against).
 
 AsyncPostgresSaver persists the full LangGraph message history per
-thread_id (see graph.py - thread_id is the WhatsApp from_number, so a
-conversation survives across separate webhook calls and across
-restarts/redeploys, not just within one process's memory).
+thread_id (see graph.py - thread_id is str(user_id), not the channel
+address, so a conversation survives across separate webhook calls,
+across restarts/redeploys, and across channels for the same account -
+not just within one process's memory).
 """
 import logging
 

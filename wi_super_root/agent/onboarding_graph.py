@@ -8,11 +8,13 @@ one model mistake away from reaching draft_send_email/confirm_create_event
 - a second graph with a 2-tool surface makes that impossible by
 construction, not just by instruction.
 
-Shares the real graph's checkpointer and thread_id=from_number
-(graph.py), so the moment onboarding ends and pipeline.py starts calling
-the real graph for this number, it already sees the whole onboarding
-exchange (including presignup_graph.py's own turns, same thread) in its
-message history - no context lost at any handoff.
+Shares the real graph's checkpointer and thread_id=str(user_id)
+(graph.py; set by onboarding.continue_onboarding, not here), so the
+moment onboarding ends and pipeline.py starts calling the real graph for
+this account, it already sees this onboarding exchange in its message
+history - no context lost at that handoff. (presignup_graph.py's own
+turns are on a different thread, keyed by from_number since no
+user_id exists yet at that point - see onboarding.py's docstring.)
 
 The one onboarding_step value a User row holds while here
 (AWAITING_CONNECT_CHOICE) is set by presignup_graph.confirm_signup and
