@@ -1,14 +1,14 @@
-"""The one tool handling an EXPLICIT "connect my X" request at any point
-in a normal conversation - not just during onboarding. Onboarding's own
-start_google_connect (onboarding_graph.py) is a one-shot ask right after
-signup; every Google-needing tool's own not_connected_message
-(_google_connection.py) is the IMPLICIT path, triggered only when a tool
-that actually needs Google gets called and finds nothing to work with.
-Neither covers a user who, at some arbitrary later point, just says
-"connect my google" / "link gmail" / "connect outlook" out of the blue
-with no pending draft or failed tool call to react to - this tool is
-that third, explicit path, and the one place that knows which provider
-names resolve to which (if any) real integration.
+"""The one tool handling an EXPLICIT "connect my X" request, at any
+point in a normal conversation. Onboarding (presignup_graph.py) never
+asks to connect anything itself anymore (2026-10-26, see its own
+docstring) - connecting is entirely on-demand: either IMPLICIT (a
+Google-needing tool's own not_connected_message in
+_google_connection.py, triggered only when that tool is actually called
+and finds nothing to work with) or EXPLICIT (this tool - the user just
+says "connect my google" / "link gmail" / "connect outlook" out of the
+blue, with no pending draft or failed tool call to react to). This is
+the one place that knows which provider names resolve to which (if any)
+real integration.
 
 Only Google is a real, working provider today (Gmail + Calendar via
 GoogleConnection) - deliberately NOT scaffolding Outlook/Instagram/

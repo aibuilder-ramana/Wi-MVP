@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import logging
 import re
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -48,6 +49,32 @@ router = APIRouter()
 # generous relative to how long someone would plausibly take to read a
 # WhatsApp message and tap a button, not a meaningful security boundary.
 _SOCIAL_MATCH_TTL = timedelta(hours=24)
+
+# Meta redelivers a webhook it didn't get a fast 2xx for - confirmed live
+# as a real duplicate-send bug: a slow response (mark_read_with_typing_
+# indicator and friends make real, blocking HTTP calls before this
+# handler returns) gets the same inbound message delivered twice,
+# reprocessed as two separate "yes" replies - e.g. two separate connect
+# links minted and sent for one onboarding confirmation. Bounded,
+# in-memory, single-replica (same scope as this service's own other
+# short-lived, process-local state) - only needs to cover Meta's own
+# redelivery window (seconds, not hours), not survive a restart.
+_MAX_RECENT_MESSAGE_IDS = 2000
+_recent_message_ids: deque = deque()
+_recent_message_ids_set: set = set()
+
+
+def _already_processed(message_id: str) -> bool:
+    if not message_id:
+        return False
+    if message_id in _recent_message_ids_set:
+        return True
+    if len(_recent_message_ids) >= _MAX_RECENT_MESSAGE_IDS:
+        oldest = _recent_message_ids.popleft()
+        _recent_message_ids_set.discard(oldest)
+    _recent_message_ids.append(message_id)
+    _recent_message_ids_set.add(message_id)
+    return False
 
 
 @router.get("/webhooks/whatsapp-meta")
@@ -236,6 +263,16 @@ async def _handle_possible_link_code(
 
 def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
+    message_id = message.get("id", "")
+
+    # Meta redelivers a webhook call it didn't get a fast 2xx for - see
+    # _already_processed's own docstring. Checked before anything else
+    # (including the typing-indicator ack below) so a retried delivery
+    # is a true no-op, not just deduped past the point something had
+    # already been sent.
+    if _already_processed(message_id):
+        logger.info("duplicate webhook delivery ignored", extra={"from_number": from_number, "message_id": message_id})
+        return
 
     # Marks the inbound message read and shows WhatsApp's native
     # "typing..." under Wi's name immediately - every branch below
@@ -243,7 +280,6 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
     # unconditionally rather than special-casing it per message type.
     # This is the only "still working on it" signal - no text fallback
     # ack follows it, however long the real answer takes.
-    message_id = message.get("id", "")
     if message_id:
         mark_read_with_typing_indicator(message_id)
 

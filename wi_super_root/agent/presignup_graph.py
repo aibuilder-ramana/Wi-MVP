@@ -1,8 +1,12 @@
 """The very first thing a brand-new phone number talks to, before any
-User row exists at all - a third, separate, tiny compiled graph. Same
-isolation reasoning as onboarding_graph.py (see its own docstring): a
-2-tool surface that can only ever create an account or do nothing,
-never reach real functionality.
+User row exists at all - a second, separate, tiny compiled graph (the
+onboarding_graph.py "phase 2" this docstring used to describe was
+removed 2026-10-26: asking to connect Google right after signup was in
+tension with every other part of this codebase's own "ask only when
+needed" philosophy - see not_connected_message/connect_account - and
+confirmed live as a bad user experience on top of that). A 2-tool
+surface that can only ever create an account or do nothing, never reach
+real functionality.
 
 Relies entirely on the shared checkpointer's own conversation memory
 (thread_id=from_number) to know whether this is the first message (ask
@@ -11,6 +15,10 @@ database state needed before confirm_signup actually runs, since
 there's no User row to attach a step to yet. confirm_signup is the ONLY
 place a User row gets created for the WhatsApp-first path - nothing is
 written to the database before the user actually agrees to sign up.
+Once it runs, the account is fully live immediately - the very next
+message goes straight to the real agent (graph.py), which asks to
+connect Google itself, inline, the moment (if ever) a tool actually
+needs it.
 """
 import logging
 from typing import Annotated, Optional
@@ -28,7 +36,6 @@ from wi_data_access.utils.phone import count_active_users, find_or_create_user_b
 
 from .checkpointer import get_checkpointer
 from .llm import build_chat_model
-from .onboarding_graph import AWAITING_CONNECT_CHOICE
 
 logger = logging.getLogger("wi_super_root.agent.presignup_graph")
 
@@ -61,10 +68,15 @@ async def _signup_cap_reached(session) -> bool:
 
 def _welcome_message(profile_name: Optional[str]) -> str:
     # Capability hints already shown in the presignup pitch (the first
-    # message, before they agreed) - not repeated here, just confirming
-    # signup and moving straight to the connect offer.
+    # message, before they agreed) - not repeated here. Deliberately
+    # does NOT ask to connect Google right now (2026-10-26) - confirmed
+    # live as a bad experience, asking immediately after signup before
+    # the user has even tried anything. Connecting happens on demand
+    # instead: the real agent's own tools prompt inline the moment one
+    # actually needs Google (not_connected_message), or the user can ask
+    # explicitly anytime (connect_account).
     hello = f"You're all set, {profile_name}! 🎉" if profile_name else "You're all set! 🎉"
-    return f"{hello} Want to connect your Gmail/Calendar now so I can actually do these things?"
+    return f"{hello} Ask me anything - I'll let you know if I need you to connect Gmail or Calendar for something."
 
 
 @tool
@@ -90,7 +102,6 @@ async def confirm_signup(config: RunnableConfig) -> str:
             return _welcome_message(profile_name)
         if profile_name:
             user.name = profile_name
-        user.onboarding_step = AWAITING_CONNECT_CHOICE
         await session.flush()
 
     logger.info("signup confirmed for %s", from_number)

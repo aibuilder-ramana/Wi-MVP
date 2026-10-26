@@ -37,7 +37,7 @@ from typing import List, Optional
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.demo import has_connected_google, is_demo_user
+from wi_data_access.utils.demo import is_demo_user
 from wi_answer_query import get_user_by_phone, not_linked_message
 from wi_demo.pipeline import (
     compute_answer as compute_demo_answer,
@@ -46,7 +46,7 @@ from wi_demo.pipeline import (
 )
 
 from .graph import ainvoke_agent
-from .onboarding import continue_onboarding, handle_presignup
+from .onboarding import handle_presignup
 
 logger = logging.getLogger("wi_super_root")
 
@@ -150,16 +150,6 @@ async def _answer_via_agent(
                 else:
                     status = "PRESIGNUP"
                     answer = await handle_presignup(from_number, body, profile_name)
-            elif (user.onboarding_step is not None and not await has_connected_google(user.id)
-                  and flags.whatsapp_onboarding_enabled_for(from_number)):
-                # Only still-genuinely-mid-flow, not just a stale column -
-                # the moment Google is connected via ANY path (including
-                # finishing on the website instead), has_connected_google
-                # already says onboarding is done regardless of whether
-                # onboarding_step was ever explicitly cleared.
-                user_id = user.id
-                status = "ONBOARDING_CONTINUED"
-                answer = await continue_onboarding(user, from_number, body)
             elif await is_demo_user(user.id):
                 # Decided here, before the agent ever runs - not as a
                 # branch inside a tool (see rag_tool.py, untouched by

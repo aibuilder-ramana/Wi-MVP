@@ -69,19 +69,6 @@ class User(Base, UUIDMixin, TimestampMixin):
         SA_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True,
     )
 
-    # NULL once onboarding is complete, or for any user who never went
-    # through WhatsApp-first onboarding at all (e.g. a website/OTP
-    # signup) - find_or_create_user_by_phone never sets this itself,
-    # since it's shared with the OTP /auth/otp/verify flow, which has no
-    # onboarding conversation of its own. Set/advanced only by
-    # wi_super_root/agent/onboarding.py. The actual source of truth for
-    # "is onboarding done" is has_connected_google(), not this column -
-    # see pipeline.py's onboarding-continuation branch - this only
-    # decides which onboarding sub-prompt to show while someone is
-    # genuinely still mid-flow. Plain string, not a Postgres enum, so a
-    # future step value needs no migration.
-    onboarding_step: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
-
     # Set once a real inbound WhatsApp message has verified this account's
     # WhatsApp identity (demo.getwi.app's "Connect your WhatsApp" step -
     # see wi_web_service/api/whatsapp_link.py and

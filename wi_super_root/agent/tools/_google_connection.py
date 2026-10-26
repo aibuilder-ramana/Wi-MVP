@@ -62,8 +62,7 @@ async def build_connect_link(user_id: uuid.UUID) -> str:
     whatsapp_signing - no database write at all) and builds the real,
     clickable URL for it - the one place that knows the URL shape
     (wi_web_service's GET /connect/whatsapp/{token}). Shared by
-    onboarding_graph.py's start_google_connect and not_connected_message
-    below.
+    connector_tool.py's connect_account and not_connected_message below.
     """
     token = mint_token(_CONNECT_LINK_PURPOSE, user_id)
     base_url = get_settings().app.web_service_url.rstrip("/")
