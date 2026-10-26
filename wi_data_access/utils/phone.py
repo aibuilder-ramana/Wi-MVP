@@ -22,20 +22,29 @@ NATIONAL_NUMBER_LENGTH = 10
 
 
 def normalize_phone_number(raw: str) -> str:
-    """Clean a user-entered or Twilio-supplied number into E.164: strip the
-    "whatsapp:" wire-format prefix, collapse spaces/dashes/parens, keep a
-    leading "+" if present. Raises ValueError if nothing usable is left.
+    """Clean a user-entered, Twilio-supplied, or Meta-webhook number into
+    E.164: strip the "whatsapp:" wire-format prefix, collapse spaces/
+    dashes/parens/an existing "+", then always prepend exactly one "+" to
+    the remaining digits. Raises ValueError if nothing usable is left.
+
+    Confirmed live (2026-10-26): Meta's real webhook from_number is
+    always bare digits with no "+" at all (e.g. "918307952536", country
+    code included) - this function previously only added "+" back when
+    the input already had one, so it could never actually succeed for a
+    real WhatsApp number, only for web-collected ones (whose input
+    widget already includes "+"). find_user_by_phone's own lookup uses
+    the more lenient national_number() match instead, which is why every
+    WhatsApp message *lookup* worked fine all along - only *creation*
+    (find_or_create_user_by_phone, first exercised for a real bare-digit
+    number by WhatsApp-first onboarding) ever hit this path and failed.
     """
     phone = raw.strip()
     if phone.startswith("whatsapp:"):
         phone = phone[len("whatsapp:"):]
-    has_plus = phone.startswith("+")
     digits = re.sub(r"\D", "", phone)
     if not digits:
         raise ValueError("phone_number must contain digits")
-    phone = ("+" + digits) if has_plus else digits
-    if not phone.startswith("+"):
-        raise ValueError("phone_number must be in E.164 format, e.g. +14155551234")
+    phone = "+" + digits
     if len(digits) < NATIONAL_NUMBER_LENGTH:
         raise ValueError(f"phone_number must contain at least {NATIONAL_NUMBER_LENGTH} digits")
     return phone
