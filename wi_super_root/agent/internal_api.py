@@ -74,6 +74,17 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     if not last_question:
         return {"notified": True, "replayed": False}
 
+    # Meta's native "typing..." indicator can only attach to a real
+    # inbound message (mark_read_with_typing_indicator takes a
+    # message_id) - there is none here, this whole flow starts from an
+    # HTTP call out of wi_web_service, not a WhatsApp webhook event. The
+    # replay below runs a real agent turn (LLM + possibly a live Gmail/
+    # Calendar call), genuinely taking a few seconds - without some
+    # signal in between, confirmed live as a real UX problem: it reads
+    # as nothing happening, so the user assumes they need to resend.
+    # An explicit text message is the only signal this path can give.
+    send_text_message(user.phone_number, "Let me get that for you...")
+
     try:
         answer = await ainvoke_agent(user_id, user.phone_number, last_question)
         send_text_message(user.phone_number, answer)
