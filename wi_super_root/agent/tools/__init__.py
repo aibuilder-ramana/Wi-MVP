@@ -1,4 +1,5 @@
 from .calendar_tool import cancel_create_event, confirm_create_event, draft_create_event, get_upcoming_events
+from .connector_tool import connect_account
 from .email_tool import cancel_send_email, confirm_send_email, draft_send_email, get_recent_emails, search_emails
 from .search_tool import search_the_web
 
@@ -23,6 +24,7 @@ from .search_tool import search_the_web
 # AND the graph-answer accuracy issue above is separately addressed.
 ALL_TOOLS = [
     search_the_web,
+    connect_account,
     get_recent_emails,
     search_emails,
     draft_send_email,
