@@ -46,7 +46,7 @@ from wi_demo.pipeline import (
 )
 
 from .graph import ainvoke_agent
-from .onboarding import continue_onboarding, start_onboarding
+from .onboarding import continue_onboarding, handle_presignup
 
 logger = logging.getLogger("wi_super_root")
 
@@ -148,8 +148,8 @@ async def _answer_via_agent(
                     status = "NOT_LINKED"
                     answer = not_linked_message()
                 else:
-                    status = "ONBOARDING_STARTED"
-                    answer = await start_onboarding(from_number, body, profile_name)
+                    status = "PRESIGNUP"
+                    answer = await handle_presignup(from_number, body, profile_name)
             elif (user.onboarding_step is not None and not await has_connected_google(user.id)
                   and flags.whatsapp_onboarding_enabled_for(from_number)):
                 # Only still-genuinely-mid-flow, not just a stale column -

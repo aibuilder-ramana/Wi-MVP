@@ -22,6 +22,3 @@ class AgentState(TypedDict):
     user_id: uuid.UUID
     from_number: str
     pending_action_id: Optional[str]
-    # Only read by onboarding_graph.py's dynamic prompt (picks between
-    # its two sub-prompts) - harmless/unused by the real ALL_TOOLS graph.
-    onboarding_step: NotRequired[Optional[str]]
