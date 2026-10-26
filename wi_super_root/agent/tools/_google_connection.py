@@ -10,16 +10,19 @@ dependency that doesn't exist today. This uses the same underlying
 primitive those connectors use underneath (GoogleOAuthManager.build_service)
 directly.
 """
+import logging
 import uuid
 from typing import Optional, Tuple
 
 from sqlalchemy import select
 from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, OAuthEvent, OAuthEventType
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.whatsapp_signing import mint_token
 
 from ..config import get_settings
+
+logger = logging.getLogger("wi_super_root.agent.tools._google_connection")
 
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 _CONNECT_LINK_PURPOSE = "connect"
@@ -34,6 +37,37 @@ async def _load_active_connection(user_id: uuid.UUID) -> Optional[GoogleConnecti
             )
         )
         return result.scalars().first()
+
+
+async def _record_refresh_failure(connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    """A real refresh failure used to be a single log line
+    (GoogleOAuthManager.refresh_access_token's own logger.exception) with
+    nothing written to the database - lost the moment this service next
+    redeploys, and OAuthEventType.TOKEN_REFRESH_FAILED/REAUTH_REQUIRED
+    sat defined but never actually written anywhere in this codebase.
+    Mirrors wi_ingestion/sync/connections.py's own
+    _mark_reauth_required_once (transition-only, so a still-broken
+    connection doesn't get re-recorded on every single message) - kept
+    as a separate copy rather than a shared import, since reusing
+    wi_ingestion's version would add a wi_super_root -> wi_ingestion
+    dependency that doesn't exist today (same reasoning as this module's
+    own docstring). Doesn't send its own notification the way
+    wi_ingestion's version does - not_connected_message already tells
+    the user inline, in the same reply, so a separate push would be
+    redundant here.
+    """
+    async with db_manager.session() as session:
+        connection = await session.get(GoogleConnection, connection_id)
+        if connection is None or connection.status == GoogleConnectionStatus.REAUTH_REQUIRED:
+            return
+        connection.status = GoogleConnectionStatus.REAUTH_REQUIRED
+        session.add(OAuthEvent(
+            user_id=user_id, connection_id=connection_id,
+            event_type=OAuthEventType.TOKEN_REFRESH_FAILED,
+            reason="Live Google tool call failed to refresh the access token",
+        ))
+        await session.commit()
+    logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
 
 async def authed_service(
@@ -52,6 +86,7 @@ async def authed_service(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
     )
     if token_data is None:
+        await _record_refresh_failure(connection.id, user_id)
         return None, connection
     service = manager.build_service(connection, token_data["access_token"], service_name, version)
     return service, connection
