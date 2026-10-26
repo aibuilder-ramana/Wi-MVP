@@ -17,8 +17,12 @@ from sqlalchemy import select
 from wi_data_access.auth import GoogleOAuthManager
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.whatsapp_signing import mint_token
+
+from ..config import get_settings
 
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
+_CONNECT_LINK_PURPOSE = "connect"
 
 
 async def _load_active_connection(user_id: uuid.UUID) -> Optional[GoogleConnection]:
@@ -53,6 +57,19 @@ async def authed_service(
     return service, connection
 
 
+async def build_connect_link(user_id: uuid.UUID) -> str:
+    """Mints a stateless, signed connect link (wi_data_access.utils.
+    whatsapp_signing - no database write at all) and builds the real,
+    clickable URL for it - the one place that knows the URL shape
+    (wi_web_service's GET /connect/whatsapp/{token}). Shared by
+    onboarding_graph.py's start_google_connect and not_connected_message
+    below.
+    """
+    token = mint_token(_CONNECT_LINK_PURPOSE, user_id)
+    base_url = get_settings().app.web_service_url.rstrip("/")
+    return f"{base_url}/connect/whatsapp/{token}"
+
+
 async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> str:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect link (same mechanism as
@@ -64,8 +81,6 @@ async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleC
     that actually needs Google gets called and finds nothing to work
     with, so the prompt is specific to the question that triggered it.
     """
-    from ..connect_link import build_connect_link
-
     link = await build_connect_link(user_id)
     if connection is None:
         return f"You haven't connected your Google account yet - connect here: {link}"
