@@ -38,11 +38,17 @@ def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
         httponly=True,
         secure=True,
         samesite="lax",
+        domain=settings.cookie_domain or None,
     )
 
 
 def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(SESSION_COOKIE)
+    # Must match issue_session_cookie's domain= exactly - delete_cookie
+    # with a different (or missing) Domain attribute doesn't clear the
+    # real cookie, it just sets an unrelated second one, leaving the
+    # original behind.
+    settings = get_settings().session
+    response.delete_cookie(SESSION_COOKIE, domain=settings.cookie_domain or None)
 
 
 def _decode_user_id(token: str) -> uuid.UUID:

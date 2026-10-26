@@ -89,6 +89,16 @@ class SessionConfig(BaseSettings):
     # doesn't also compromise the other. Same "must be set for real use"
     # expectation, enforced the same way.
     otp_secret_key: str = Field(default=_DEV_PLACEHOLDER_OTP_SECRET_KEY)
+    # This service answers on two custom domains (beta.getwi.app and
+    # demo.getwi.app - same backend, same user DB, same JWT secret).
+    # Without this, set_cookie's default (no Domain attribute at all) is
+    # a host-only cookie - confirmed live as a real bug: a session
+    # established on one subdomain is invisible on the other, so
+    # /circle (demo.getwi.app) looked "broken" (redirected to /login)
+    # for someone already signed in on beta.getwi.app. Empty default is
+    # correct for local dev (plain localhost, no subdomain to share
+    # across); set to ".getwi.app" in production.
+    cookie_domain: str = Field(default="")
 
 
 class InternalDashboardConfig(BaseSettings):
