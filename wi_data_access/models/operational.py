@@ -151,3 +151,28 @@ class EndpointCheckEvent(Base, UUIDMixin, TimestampMixin):
     __table_args__ = (
         Index("ix_endpoint_check_events_lookup", "service_name", "method", "path", "created_at"),
     )
+
+
+class SocialMatchCandidate(Base, TimestampMixin):
+    """Short-lived handoff between meta_webhook.py sending a demo Social
+    carousel (_send_social_match_carousel) and the Yes/No button tap that
+    follows it (_handle_social_button_tap) - see carousel_cards.
+    build_social_cards. Persisted here (2026-10-26) rather than kept in a
+    plain in-memory dict: an in-memory dict is only correct for a single
+    Railway replica and is silently wiped on every redeploy mid-flow -
+    same class of risk PendingAgentAction's own docstring describes for
+    drafted write actions, just for a demo-only feature instead of a
+    real one.
+
+    No user_id FK - only from_number is known at carousel-send time, and
+    it's only needed to reply to the right chat on the later button tap,
+    not to attribute the row to an account. match_id (an 8-hex-char
+    string, see build_social_cards) is the primary key directly, not a
+    generated UUID - it's already what the button's own id carries.
+    """
+    __tablename__ = "social_match_candidates"
+
+    match_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    from_number: Mapped[str] = mapped_column(String(20), nullable=False)
+    candidate: Mapped[dict] = mapped_column(nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

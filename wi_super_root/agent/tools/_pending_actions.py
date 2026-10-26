@@ -1,5 +1,5 @@
-"""Shared pending-action lookup for email_tool.py/calendar_tool.py's
-confirm/cancel pairs - not a tool itself.
+"""Shared pending-action lifecycle for email_tool.py/calendar_tool.py's
+draft/confirm/cancel tools - not a tool itself.
 
 Each tool's own kind is tried first (the common, correct case when the
 LLM had enough context to pick the right tool). The cross-domain
@@ -10,13 +10,19 @@ bare "cancel it"/"yes" with no domain word in it gives the model nothing
 to disambiguate with if it guesses the wrong tool. Rather than failing
 the user's real intent just because the tool NAME didn't match, fall
 back to whatever's actually pending - but only when that's unambiguous
-(exactly one kind has something pending across the whole account).  If
+(exactly one kind has something pending across the whole account). If
 more than one kind has something pending at once, guessing which one
 the user meant would be a real mistake, not a safe recovery - that case
 asks the user to say which one instead.
+
+create_pending_action/resolve_pending factor out the boilerplate that
+was previously duplicated near-verbatim across email_tool.py's and
+calendar_tool.py's draft/confirm/cancel tools (4 call sites each for
+the confirm/cancel decision tree) - only the human-facing labels differ
+between domains now, not the logic.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
@@ -27,47 +33,109 @@ from wi_data_access.utils.database import db_manager
 AMBIGUOUS = "AMBIGUOUS"
 
 
+def _resolve_pending(
+    actions: List[PendingAgentAction], now: datetime,
+) -> Tuple[Optional[PendingAgentAction], bool]:
+    """The actual decision logic, pulled out of find_pending_action as its
+    own pure function (no DB access) so it's unit-testable without a
+    database - see wi_super_root/tests/test_pending_actions.py.
+
+    `actions` is every PENDING row across own_kind + other_kinds for this
+    user, newest-first (find_pending_action's own query already filters
+    to that). The expiry check happens HERE, in Python, rather than in
+    the SQL WHERE clause it used to live in - confirmed live as a real,
+    permanently-stuck bug otherwise: status only ever flips to EXPIRED
+    lazily, the one time a row is fetched AS the single target action in
+    confirm_send_email/confirm_create_event. A row that's never fetched
+    that way again (e.g. an old email draft nobody ever replied to)
+    would stay PENDING forever and keep counting toward "more than one
+    kind is pending", permanently blocking every future confirm of a
+    DIFFERENT kind with a false AMBIGUOUS - the account never recovers
+    without someone manually clearing it. Filtering by expiry means a
+    truly stale row stops counting the moment it's past its TTL, with no
+    separate sweep job needed to flip its status first.
+
+    Returns (action, is_ambiguous). action is None with is_ambiguous
+    False when nothing live is pending at all. is_ambiguous is True
+    (action is then the most recent live one, a reasonable default to
+    mention, not to act on) when more than one kind has a live pending
+    action right now.
+    """
+    live = [a for a in actions if a.expires_at >= now]
+    if not live:
+        return None, False
+
+    distinct_kinds = {a.kind for a in live}
+    if len(distinct_kinds) > 1:
+        return live[0], True
+
+    # Exactly one kind present (own_kind or one of other_kinds) - the most
+    # recent action of that kind, same "latest wins" behavior as before
+    # this fallback existed.
+    return live[0], False
+
+
 async def find_pending_action(
     session: AsyncSession, user_id, own_kind: str, other_kinds: List[str],
 ) -> Tuple[Optional[PendingAgentAction], bool]:
-    """Returns (action, is_ambiguous). action is None with is_ambiguous
-    False when nothing is pending at all. is_ambiguous is True (action is
-    then the most recent one, as a reasonable default to mention, not to
-    act on) when more than one kind has a pending action right now.
-
-    Excludes rows whose expires_at has already passed, even though their
-    status column still says PENDING - confirmed live as a real,
-    permanently-stuck bug: status only ever flips to EXPIRED lazily, the
-    one time a row is fetched AS the single target action further down
-    in confirm_send_email/confirm_create_event. A row that's never
-    fetched that way again (e.g. an old email draft nobody ever replied
-    to) stays PENDING forever and keeps counting toward "more than one
-    kind is pending", permanently blocking every future confirm of a
-    DIFFERENT kind with a false AMBIGUOUS - the account never recovers
-    without someone manually clearing it. Filtering by expiry here means
-    a truly stale row stops counting the moment it's past its TTL,
-    without needing a separate sweep job to flip its status first.
+    """Returns (action, is_ambiguous) - see _resolve_pending for the
+    actual decision. Status filtering happens here in SQL (cheap, index-
+    backed); expiry filtering happens in _resolve_pending (see its own
+    docstring for why).
     """
     result = await session.execute(
         select(PendingAgentAction).where(
             PendingAgentAction.user_id == user_id,
             PendingAgentAction.kind.in_([own_kind, *other_kinds]),
             PendingAgentAction.status == PendingActionStatus.PENDING,
-            PendingAgentAction.expires_at >= datetime.now(timezone.utc),
         ).order_by(PendingAgentAction.created_at.desc())
     )
-    actions = result.scalars().all()
-    if not actions:
-        return None, False
+    return _resolve_pending(result.scalars().all(), datetime.now(timezone.utc))
 
-    distinct_kinds = {a.kind for a in actions}
-    if len(distinct_kinds) > 1:
-        return actions[0], True
 
-    # Exactly one kind present (own_kind or one of other_kinds) - the most
-    # recent action of that kind, same "latest wins" behavior as before
-    # this fallback existed.
-    return actions[0], False
+async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, ttl_minutes: int) -> None:
+    """Persists a freshly-drafted write action awaiting confirmation -
+    shared by draft_send_email/draft_create_event, which differ only in
+    `kind`/`payload`.
+    """
+    async with db_manager.session() as session:
+        session.add(PendingAgentAction(
+            user_id=user_id,
+            kind=kind,
+            payload=payload,
+            status=PendingActionStatus.PENDING,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes),
+        ))
+        await session.commit()
+
+
+async def resolve_pending(
+    session: AsyncSession, user_id, own_kind: str, other_kinds: List[str],
+    own_label: str, other_label: str, verb: str, check_expiry: bool,
+) -> Tuple[Optional[PendingAgentAction], Optional[str]]:
+    """The ambiguous/missing/wrong-kind/expired decision tree shared by
+    all four confirm/cancel tools (email_tool.py/calendar_tool.py) - only
+    the labels and verb ("confirm"/"cancel") differ between call sites.
+
+    Returns (action, None) when the action is valid and the caller should
+    proceed to act on it; (None, message) when the caller should return
+    message immediately without doing anything further. check_expiry is
+    False for cancel (cancelling an already-expired draft is harmless and
+    was never gated on expiry) and True for confirm (acting on an expired
+    draft would actually try the real Gmail/Calendar write).
+    """
+    action, ambiguous = await find_pending_action(session, user_id, own_kind, other_kinds)
+    if ambiguous:
+        return None, f"You have more than one pending draft right now - say which one (the {own_label} or the {other_label}) to {verb}."
+    if action is None:
+        return None, f"There's no pending draft {own_label} to {verb}."
+    if action.kind != own_kind:
+        return None, f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {other_label} instead?"
+    if check_expiry and action.expires_at < datetime.now(timezone.utc):
+        action.status = PendingActionStatus.EXPIRED
+        await session.commit()
+        return None, "That draft has expired - ask me to draft it again."
+    return action, None
 
 
 def _describe(action: PendingAgentAction) -> str:

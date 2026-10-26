@@ -8,17 +8,16 @@ Write actions never call the real Gmail API directly from draft_send_email
 confirmation, not an in-memory handoff or a LangGraph interrupt).
 """
 import base64
-from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from wi_data_access.models import PendingActionStatus, PendingAgentAction
+from wi_data_access.models import PendingActionStatus
 from wi_data_access.utils.database import db_manager
 
 from ..config import get_settings
 from ._google_connection import GMAIL_MODIFY_SCOPE, authed_service, not_connected_message
-from ._pending_actions import find_pending_action
+from ._pending_actions import create_pending_action, resolve_pending
 
 _KIND = "send_email"
 _OTHER_KINDS = ["create_event"]
@@ -102,16 +101,7 @@ async def draft_send_email(to: str, subject: str, body: str, config: RunnableCon
     """
     user_id = config["configurable"]["user_id"]
     ttl = get_settings().agent.pending_action_ttl_minutes
-    async with db_manager.session() as session:
-        action = PendingAgentAction(
-            user_id=user_id,
-            kind=_KIND,
-            payload={"to": to, "subject": subject, "body": body},
-            status=PendingActionStatus.PENDING,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=ttl),
-        )
-        session.add(action)
-        await session.commit()
+    await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
     return (
         f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
         f"Reply 'yes' to send it, or tell me what to change."
@@ -126,21 +116,11 @@ async def confirm_send_email(config: RunnableConfig) -> str:
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, ambiguous = await find_pending_action(session, user_id, _KIND, _OTHER_KINDS)
-        if ambiguous:
-            return "You have more than one pending draft right now - say which one (the email or the calendar event) to confirm."
-        if action is None:
-            return "There's no pending draft email to confirm."
-        if action.kind != _KIND:
-            # Cross-domain fallback (see _pending_actions.py) - the only
-            # other pending thing right now is a calendar event, not an
-            # email, so that's almost certainly what "yes"/"confirm" was
-            # actually about even though this tool's own kind is email.
-            return "There's no pending draft email to confirm - did you mean to confirm the pending calendar event instead?"
-        if action.expires_at < datetime.now(timezone.utc):
-            action.status = PendingActionStatus.EXPIRED
-            await session.commit()
-            return "That draft has expired - ask me to draft it again."
+        action, error = await resolve_pending(
+            session, user_id, _KIND, _OTHER_KINDS, "email", "calendar event", "confirm", check_expiry=True,
+        )
+        if error:
+            return error
 
         service, connection = await authed_service(user_id, "gmail", "v1")
         if service is None:
@@ -166,13 +146,11 @@ async def cancel_send_email(config: RunnableConfig) -> str:
     cancel, don't send it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, ambiguous = await find_pending_action(session, user_id, _KIND, _OTHER_KINDS)
-        if ambiguous:
-            return "You have more than one pending draft right now - say which one (the email or the calendar event) to cancel."
-        if action is None:
-            return "There's no pending draft email to cancel."
-        if action.kind != _KIND:
-            return "There's no pending draft email to cancel - did you mean to cancel the pending calendar event instead?"
+        action, error = await resolve_pending(
+            session, user_id, _KIND, _OTHER_KINDS, "email", "calendar event", "cancel", check_expiry=False,
+        )
+        if error:
+            return error
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the email was not sent."

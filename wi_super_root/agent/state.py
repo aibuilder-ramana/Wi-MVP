@@ -1,6 +1,6 @@
 """Graph state for the LangGraph agent - see docs/LANGGRAPH_AGENT_PLAN.md."""
 import uuid
-from typing import Annotated, Optional
+from typing import Annotated
 
 from langgraph.graph.message import add_messages
 from langgraph.managed import RemainingSteps
@@ -21,4 +21,3 @@ class AgentState(TypedDict):
     # upstream (get_user_by_phone) before the agent is ever invoked.
     user_id: uuid.UUID
     from_number: str
-    pending_action_id: Optional[str]

@@ -30,6 +30,7 @@ from .operational import (
     QueryEvent,
     IngestionItemEvent,
     EndpointCheckEvent,
+    SocialMatchCandidate,
 )
 from .waitlist import WaitlistEntry
 from .topic_alias import TopicAlias
@@ -52,7 +53,7 @@ __all__ = [
     "User", "GoogleConnection", "GmailThread", "GmailMessage",
     "CalendarEvent", "ConnectorSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
-    "EndpointCheckEvent", "WaitlistEntry",
+    "EndpointCheckEvent", "SocialMatchCandidate", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",

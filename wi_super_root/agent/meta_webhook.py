@@ -20,13 +20,13 @@ import hashlib
 import hmac
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from wi_data_access.models import User
+from wi_data_access.models import SocialMatchCandidate, User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
 
@@ -44,14 +44,10 @@ logger = logging.getLogger("wi_super_root.agent.meta_webhook")
 
 router = APIRouter()
 
-# match_id -> candidate dict, populated when a Social carousel is sent,
-# consumed by the social_yes:/social_no: button tap that follows it - an
-# in-memory handoff between two separate webhook calls, not data that
-# needs to survive a restart. Safe as plain process memory only because
-# this service runs a single Railway replica; a second replica would
-# need this in Redis/Postgres instead, since each instance would have
-# its own, inconsistent copy.
-_SOCIAL_MATCHES: Dict[str, Dict[str, Any]] = {}
+# How long a sent-but-untapped Social carousel card stays resolvable -
+# generous relative to how long someone would plausibly take to read a
+# WhatsApp message and tap a button, not a meaningful security boundary.
+_SOCIAL_MATCH_TTL = timedelta(hours=24)
 
 
 @router.get("/webhooks/whatsapp-meta")
@@ -119,11 +115,20 @@ async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[s
 async def _send_social_match_carousel(from_number: str, candidates: List[Dict[str, Any]], question: str) -> None:
     """send_reply_carousel_fn for _answer_via_agent - Social's raw
     candidates into one swipeable Yes/No card each (see
-    carousel_cards.build_social_cards). Populates _SOCIAL_MATCHES so a
-    later button tap can be resolved back to its candidate.
+    carousel_cards.build_social_cards). Persists each match to Postgres
+    (SocialMatchCandidate) so a later button tap can be resolved back to
+    its candidate regardless of which replica/process handles that
+    later webhook call.
     """
     cards, matches = build_social_cards(candidates)
-    _SOCIAL_MATCHES.update(matches)
+    if matches:
+        expires_at = datetime.now(timezone.utc) + _SOCIAL_MATCH_TTL
+        async with db_manager.session() as session:
+            for match_id, candidate in matches.items():
+                session.add(SocialMatchCandidate(
+                    match_id=match_id, from_number=from_number,
+                    candidate=candidate, expires_at=expires_at,
+                ))
     await asyncio.to_thread(
         send_reply_carousel_message,
         from_number,
@@ -136,7 +141,7 @@ async def _send_social_match_carousel(from_number: str, candidates: List[Dict[st
     )
 
 
-def _handle_social_button_tap(from_number: str, button_id: str) -> None:
+async def _handle_social_button_tap(from_number: str, button_id: str) -> None:
     """Resolves a social_yes:<match_id> / social_no:<match_id> tap.
     "Yes" only ever acknowledges in text now - the old flow's automatic
     group-chat creation on accept was explicitly dropped as separate,
@@ -144,15 +149,19 @@ def _handle_social_button_tap(from_number: str, button_id: str) -> None:
     candidate to actually introduce anyone to).
     """
     action, _, match_id = button_id.partition(":")
-    match = _SOCIAL_MATCHES.pop(match_id, None)
-    if match is None:
-        logger.warning(
-            "social response with no matching pending match",
-            extra={"from_number": from_number, "match_id": match_id},
-        )
-        return
+    async with db_manager.session() as session:
+        match = await session.get(SocialMatchCandidate, match_id)
+        if match is None or match.expires_at < datetime.now(timezone.utc):
+            logger.warning(
+                "social response with no matching pending match",
+                extra={"from_number": from_number, "match_id": match_id},
+            )
+            return
+        candidate = match.candidate
+        await session.delete(match)
+
     if action == "social_yes":
-        send_text_message(from_number, f"Great, I'll make the introduction to {match['name']}!")
+        send_text_message(from_number, f"Great, I'll make the introduction to {candidate['name']}!")
     else:
         send_text_message(from_number, "No problem - I won't make the introduction.")
 
@@ -245,7 +254,7 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
         if interactive.get("type") == "button_reply":
             button_id = interactive.get("button_reply", {}).get("id", "")
             if button_id.startswith("social_yes:") or button_id.startswith("social_no:"):
-                _handle_social_button_tap(from_number, button_id)
+                background_tasks.add_task(_handle_social_button_tap, from_number, button_id)
         return
 
     if message_type != "text":
