@@ -51,3 +51,22 @@ async def authed_service(
         return None, connection
     service = manager.build_service(connection, token_data["access_token"], service_name, version)
     return service, connection
+
+
+async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> str:
+    """Shared reply for every tool's `service is None` case - a real,
+    clickable one-click connect/reconnect link (same mechanism as
+    WhatsApp-first onboarding's connect step), not a dead sentence.
+    Deliberately NOT gated at the pipeline level anymore (see
+    pipeline.py's module docstring) - a not-yet-connected user still
+    reaches the real agent for anything that doesn't need Google at all
+    (general knowledge, web search); this is what fires only when a tool
+    that actually needs Google gets called and finds nothing to work
+    with, so the prompt is specific to the question that triggered it.
+    """
+    from ..connect_link import build_connect_link
+
+    link = await build_connect_link(user_id)
+    if connection is None:
+        return f"You haven't connected your Google account yet - connect here: {link}"
+    return f"Your Google connection needs to be refreshed - reconnect here: {link}"

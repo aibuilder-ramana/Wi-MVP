@@ -12,7 +12,7 @@ from wi_data_access.models import PendingActionStatus, PendingAgentAction
 from wi_data_access.utils.database import db_manager
 
 from ..config import get_settings
-from ._google_connection import authed_service
+from ._google_connection import authed_service, not_connected_message
 from ._pending_actions import find_pending_action
 
 _KIND = "create_event"
@@ -23,13 +23,12 @@ _OTHER_KINDS = ["send_email"]
 async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> str:
     """Get the user's upcoming calendar events directly from Google
     Calendar, live - use for "what's on my calendar" style questions about
-    the near future. For past events, use the personal knowledge base
-    tool instead.
+    the near future.
     """
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
-        return "No active Google account connected." if connection is None else "Could not refresh Google access - reconnect the account."
+        return await not_connected_message(user_id, connection)
     now = datetime.now(timezone.utc).isoformat()
     results = service.events().list(
         calendarId="primary", timeMin=now, maxResults=max_results,
@@ -112,7 +111,7 @@ async def confirm_create_event(config: RunnableConfig) -> str:
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
-            return "Can't create the event right now - the Google account isn't connected."
+            return await not_connected_message(user_id, connection)
 
         payload = action.payload
         event = {

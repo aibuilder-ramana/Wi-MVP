@@ -3,8 +3,7 @@ calls _answer_via_agent, send_fn is its own send_text_message).
 
 Real users go through the LangGraph agent (ainvoke_agent) - its tools
 supersede the old hand-coded _answer_and_reply/asyncio.gather
-orchestration (ask_personal_knowledge_base replaces the old direct
-answer_query call; recommend_people, the old Circle+Social tool, was
+orchestration (recommend_people, the old Circle+Social tool, was
 removed entirely rather than kept pointed at synthetic data - see
 wi_super_root/agent/tools/__init__.py). Demo users are branched off
 BEFORE any of that (2026-10) - a demo message never enters the agent
@@ -15,6 +14,16 @@ was deleted and folded in) - and does its own gather+merge, the same
 shape wi_demo/pipeline.py's own standalone _answer_and_reply uses for
 its own (non-wi_super_root) path. This is a deliberate early decision,
 not a tool the agent could choose or skip.
+
+A user with no Google connection is NOT gated here anymore (2026-10-26)
+- they still reach the real agent for anything that doesn't need Google
+at all (general knowledge, web search). Each Google-touching tool
+(get_recent_emails/search_emails/get_upcoming_events/confirm_send_email/
+confirm_create_event - see tools/_google_connection.py's
+not_connected_message) returns its own real connect/reconnect link
+inline only when actually invoked, so the prompt to connect is specific
+to whatever question triggered it rather than blocking every single
+message from an unconnected user regardless of what they asked.
 
 Generic WhatsApp-delivery helpers (_split_into_chunks/_send_chunked) and
 QueryEvent logging moved here from the old answer_pipeline.py - still
@@ -36,7 +45,6 @@ from wi_demo.pipeline import (
     merge_answer_and_recommendation,
 )
 
-from .connect_link import build_google_connect_prompt
 from .graph import ainvoke_agent
 from .onboarding import continue_onboarding, start_onboarding
 
@@ -152,10 +160,6 @@ async def _answer_via_agent(
                 user_id = user.id
                 status = "ONBOARDING_CONTINUED"
                 answer = await continue_onboarding(user, from_number, body)
-            elif not await has_connected_google(user.id):
-                user_id = user.id
-                status = "GOOGLE_NOT_CONNECTED"
-                answer = await build_google_connect_prompt(user.id)
             elif await is_demo_user(user.id):
                 # Decided here, before the agent ever runs - not as a
                 # branch inside a tool (see rag_tool.py, untouched by

@@ -17,7 +17,7 @@ from wi_data_access.models import PendingActionStatus, PendingAgentAction
 from wi_data_access.utils.database import db_manager
 
 from ..config import get_settings
-from ._google_connection import GMAIL_MODIFY_SCOPE, authed_service
+from ._google_connection import GMAIL_MODIFY_SCOPE, authed_service, not_connected_message
 from ._pending_actions import find_pending_action
 
 _KIND = "send_email"
@@ -38,7 +38,7 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> st
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "gmail", "v1")
     if service is None:
-        return "No active Google account connected." if connection is None else "Could not refresh Google access - reconnect the account."
+        return await not_connected_message(user_id, connection)
     results = service.users().messages().list(userId="me", maxResults=max_results).execute()
     message_ids = [m["id"] for m in results.get("messages", [])]
     lines = []
@@ -75,7 +75,7 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "gmail", "v1")
     if service is None:
-        return "No active Google account connected." if connection is None else "Could not refresh Google access - reconnect the account."
+        return await not_connected_message(user_id, connection)
     results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
     message_ids = [m["id"] for m in results.get("messages", [])]
     lines = []
@@ -143,8 +143,10 @@ async def confirm_send_email(config: RunnableConfig) -> str:
             return "That draft has expired - ask me to draft it again."
 
         service, connection = await authed_service(user_id, "gmail", "v1")
-        if service is None or GMAIL_MODIFY_SCOPE not in (connection.granted_scopes if connection else []):
-            return "Can't send right now - the Google account isn't connected with permission to send email."
+        if service is None:
+            return await not_connected_message(user_id, connection)
+        if GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
+            return "Can't send right now - connected, but without permission to send email. Reconnect to grant it."
 
         mime = MIMEText(action.payload["body"])
         mime["To"] = action.payload["to"]
