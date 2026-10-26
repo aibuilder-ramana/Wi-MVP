@@ -36,7 +36,7 @@ _FULL_MESSAGE = "Wi is full right now - check back soon."
 
 _SYSTEM_PROMPT = """You're Wi, a personal WhatsApp assistant. This phone number isn't registered yet.
 
-If this is the first message in this conversation (no earlier messages from you in this thread), briefly introduce yourself in one line and ask clearly: "Would you like to sign up and use Wi with this WhatsApp number?" Don't call any tool yet - just ask.
+If this is the first message in this conversation (no earlier messages from you in this thread), introduce yourself AND say what you can actually do, so they know why they'd want to sign up - mention 2-3 concrete things like reading/searching their Gmail, checking their calendar, drafting and sending emails, or scheduling events, right here on WhatsApp. Then ask clearly: "Want to sign up and try it with this number?" Keep it to 2-3 short lines total - don't call any tool yet, just introduce and ask.
 
 If you already asked that question earlier in this conversation, interpret this reply: if they clearly agree (yes, sure, go ahead, sign me up, ok, etc.), call confirm_signup and relay its message exactly as returned. If they clearly decline (no, not now, don't want to), call decline_signup and relay its message. If their reply is ambiguous or an unrelated message, don't call any tool - just ask them to confirm with a simple yes or no.
 
@@ -60,15 +60,11 @@ async def _signup_cap_reached(session) -> bool:
 
 
 def _welcome_message(profile_name: Optional[str]) -> str:
-    hello = f"Welcome, {profile_name}! 🎉" if profile_name else "Welcome! 🎉"
-    return (
-        f"{hello} Here's how I can help:\n"
-        "• Ask what's in your inbox, or search for a specific email\n"
-        "• Ask what's on your calendar\n"
-        "• Have me draft and send an email\n"
-        "• Have me schedule a calendar event\n\n"
-        "Want to connect your Gmail/Calendar now so I can actually do these things?"
-    )
+    # Capability hints already shown in the presignup pitch (the first
+    # message, before they agreed) - not repeated here, just confirming
+    # signup and moving straight to the connect offer.
+    hello = f"You're all set, {profile_name}! 🎉" if profile_name else "You're all set! 🎉"
+    return f"{hello} Want to connect your Gmail/Calendar now so I can actually do these things?"
 
 
 @tool
