@@ -326,14 +326,16 @@ async def request_otp(body: OTPRequestBody):
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
 
     try:
-        dev_code = await otp.generate_and_send_otp(body.phone_number)
+        await otp.generate_and_send_otp(body.phone_number)
     except otp.OTPRateLimited as error:
         raise HTTPException(status_code=429, detail=str(error)) from error
+    except otp.OTPSendFailed as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
-    # generate_and_send_otp always returns the code directly now (no real
-    # delivery mechanism - see otp.py's module docstring).
-    return {"status": "sent", "dev_code": dev_code}
+    # Real WhatsApp delivery now (see otp.py's module docstring) - no code
+    # in the response anymore, that would defeat the entire point of OTP.
+    return {"status": "sent"}
 
 
 class OTPVerifyBody(BaseModel):

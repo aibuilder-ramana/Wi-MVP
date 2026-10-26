@@ -4,24 +4,40 @@ the only two entry points main.py's /auth/otp/* routes need.
 Stateless scheme (2026-10, Twilio removed): HMAC(otp_secret_key,
 phone_number + current 5-minute time window), the same idea TOTP
 authenticator apps use. verify_otp recomputes the same value and
-compares - nothing stored, nothing to look up. The code is handed
-straight back to the caller instead of being sent anywhere - there is no
-real SMS/WhatsApp delivery; the caller (main.py) is responsible for
-getting it to the user. The in-process rate limiter below still applies.
+compares - nothing stored, nothing to look up.
+
+Real delivery (2026-10-26) - the code is sent as a real WhatsApp message
+via the shared wi_meta client (same Meta Business number wi_super_root/
+wi_demo/wi_ingestion already send through), not handed back in the API
+response anymore - doing that made the "OTP" purely cosmetic, since
+anyone calling the endpoint could read the code directly without ever
+touching the phone. generate_and_send_otp now returns None on success
+(nothing left for the caller to do with) and raises if the real send
+itself fails, so a WhatsApp outage surfaces as a real error instead of a
+silent fake success.
 """
+import asyncio
 import hashlib
 import hmac
 import logging
 import secrets
 import time
-from typing import Optional
 
 from wi_data_access.utils.phone import normalize_phone_number
+from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
 from ..config import get_settings
 from .rate_limit import check_and_increment
 
 logger = logging.getLogger("wi_web_service.otp")
+
+_whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
+
+
+class OTPSendFailed(Exception):
+    """Raised when the code was generated but the real WhatsApp send
+    itself failed - distinct from OTPRateLimited, so main.py can surface
+    a "try again" message instead of pretending a code went out."""
 
 CODE_LENGTH = 6
 WINDOW_SECONDS = 5 * 60
@@ -58,10 +74,12 @@ def _compute_code(phone_number: str, time_step: int) -> str:
     return str(number).zfill(CODE_LENGTH)
 
 
-async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
-    """Always returns the code directly - there is no real delivery
-    mechanism (see module docstring). The caller is responsible for
-    getting it to the user (today: handed back in the API response).
+async def generate_and_send_otp(raw_phone_number: str) -> None:
+    """Sends the code as a real WhatsApp message - raises OTPSendFailed if
+    that send itself fails (e.g. the number has no WhatsApp, or a Meta
+    API outage), rather than silently reporting success. Returns nothing -
+    the code is never handed back to the caller (see module docstring for
+    why that made the whole scheme cosmetic).
     """
     phone_number = normalize_phone_number(raw_phone_number)
 
@@ -72,7 +90,19 @@ async def generate_and_send_otp(raw_phone_number: str) -> Optional[str]:
         logger.info("OTP send rate limit hit for %s", phone_number)
         raise OTPRateLimited("Too many codes requested for this number. Please wait a while and try again.")
 
-    return _compute_code(phone_number, _time_step())
+    code = _compute_code(phone_number, _time_step())
+    # Meta's Send API expects digits only, no leading "+" - matches the
+    # format every inbound from_number already arrives in throughout this
+    # codebase; normalize_phone_number always adds "+" for E.164 storage/
+    # comparison, so strip it back off just for this one call.
+    to_number = phone_number.lstrip("+")
+    wamid = await asyncio.to_thread(
+        _whatsapp_client.send_text_message, to_number,
+        f"Your Wi verification code is {code}. It expires in a few minutes - don't share it with anyone.",
+    )
+    if wamid is None:
+        logger.error("OTP WhatsApp send failed for %s", phone_number)
+        raise OTPSendFailed("Could not send the code over WhatsApp - please try again in a moment.")
 
 
 async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:

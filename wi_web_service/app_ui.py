@@ -338,12 +338,11 @@ def render_login_page(is_demo: bool = False) -> str:
     failed/retried step never re-navigates.
 
     is_demo (from main.py's host_mode.is_demo_host) only changes what
-    happens after a correct code: demo.getwi.app pauses briefly before
-    auto-filling it (simulating a real SMS arriving, rather than the
-    instant auto-fill beta gets - there's no real delivery either way,
-    see otp.py) and then shows a "Connect your WhatsApp" step before
-    /workspace; beta.getwi.app's flow is byte-for-byte what it was before
-    this changed.
+    happens after a correct code: demo.getwi.app then shows a "Connect
+    your WhatsApp" step before /workspace; beta.getwi.app goes straight
+    to /workspace. The code itself is real WhatsApp delivery now
+    (2026-10-26, see otp.py) on both domains - no auto-fill, the user
+    reads it off their own phone and types it in like any real OTP.
     """
     body = f"""
 <div class="login-wrap">
@@ -631,7 +630,7 @@ async function sendCode() {
     document.getElementById('codeStep').style.display = 'block';
     const boxes = document.querySelectorAll('.code-boxes input');
     boxes.forEach(b => b.value = '');
-    showDevCode(data.dev_code);
+    showCodeSentMessage();
     boxes[0].focus();
     startResendTimer();
   } finally {
@@ -639,34 +638,14 @@ async function sendCode() {
   }
 }
 
-// How long to pretend the code is "in transit" on demo.getwi.app before
-// auto-filling it - purely cosmetic, same spirit as the carousel
-// typing-indicator: a real OTP wouldn't land instantly, so instant autofill
-// gave the demo away. beta.getwi.app keeps the old instant behavior.
-const DEMO_OTP_SIMULATED_DELAY_MS = 1800;
-
-function showDevCode(devCode) {
-  // There's no real SMS/WhatsApp OTP delivery (Twilio removed, 2026-10) -
-  // the backend always hands the code straight back instead of texting
-  // it. Auto-fill it so testing the login flow doesn't require reading
-  // server logs.
+function showCodeSentMessage() {
+  // Real WhatsApp delivery now (2026-10-26) - the backend never hands
+  // the code back to this page at all, so there's nothing left to
+  // auto-fill or auto-verify. The user has to actually check WhatsApp
+  // and type the code in themselves, same on both beta and demo.
   const hint = document.getElementById('devCodeHint');
-  if (!devCode) { hint.style.display = 'none'; return; }
-  const boxes = document.querySelectorAll('.code-boxes input');
-  if (!IS_DEMO) {
-    hint.textContent = `Your code is ${devCode}`;
-    hint.style.display = 'block';
-    devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
-    verifyCode(devCode);
-    return;
-  }
-  hint.textContent = 'Waiting for your code…';
+  hint.textContent = 'We sent a code to your WhatsApp - enter it below.';
   hint.style.display = 'block';
-  setTimeout(() => {
-    devCode.split('').forEach((digit, i) => { if (boxes[i]) boxes[i].value = digit; });
-    hint.textContent = 'Verifying…';
-    verifyCode(devCode);
-  }, DEMO_OTP_SIMULATED_DELAY_MS);
 }
 
 function startResendTimer() {
@@ -696,7 +675,7 @@ async function resendCode() {
     body: JSON.stringify({phone_number: currentPhone, invite_code: inviteCodeFromUrl()}),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.ok) { showDevCode(data.dev_code); startResendTimer(); }
+  if (res.ok) { showCodeSentMessage(); startResendTimer(); }
 }
 
 function backToPhone() {
