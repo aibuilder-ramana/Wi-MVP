@@ -2,6 +2,7 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -10,9 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import User
+from wi_data_access.models import User, WhatsAppConnectToken
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
@@ -116,12 +118,13 @@ async def landing_page(request: Request):
 def _redirect_to_google_consent(
     sources: str, onboarding_user_id: uuid.UUID
 ) -> RedirectResponse:
-    """The one caller left is /api/connectors/google/connect (an
-    already-signed-in user connecting/reconnecting Google from /workspace) -
-    the old anonymous-onboarding entry point (/onboarding/start, a phone
-    number form ui.py used to render, and /auth/google/login) is gone now
-    that /login's phone+OTP flow is the only sign-in path, so
-    onboarding_user_id is always the real session user, never absent.
+    """Two callers: /api/connectors/google/connect (an already-signed-in
+    user connecting/reconnecting from /workspace, onboarding_user_id =
+    the real session user) and /connect/whatsapp/{token} (a WhatsApp-first
+    onboarding user who has no session yet at all - onboarding_user_id
+    comes from the consumed connect token instead, see that route's own
+    docstring). Either way, this function itself stays session-agnostic -
+    it only ever needs a user_id, never CurrentUser directly.
     """
     requested = [s.strip() for s in sources.split(",") if s.strip()]
     settings = get_data_access_settings()
@@ -148,6 +151,44 @@ def _redirect_to_google_consent(
         max_age=600, httponly=True, samesite="lax",
     )
     return response
+
+
+@app.get("/connect/whatsapp/{token}", response_class=HTMLResponse)
+async def connect_from_whatsapp(token: str):
+    """Consumes a WhatsAppConnectToken minted by wi_super_root's
+    onboarding flow (see wi_data_access.utils.connect_token) and sent to
+    the user as a clickable link from WhatsApp - issues a real session
+    cookie for that user_id with NO OTP step (Meta already proved phone
+    ownership by delivering their WhatsApp message in the first place),
+    then redirects straight into the same Google consent flow a
+    website-first signup would reach.
+
+    Deliberately no CurrentUser dependency, same as /auth/callback - the
+    trust basis here is "possession of an unexpired, single-use token
+    that was only ever sent over an authenticated Meta-verified WhatsApp
+    conversation," not an existing session.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(WhatsAppConnectToken).where(WhatsAppConnectToken.token == token)
+        )
+        record = result.scalar_one_or_none()
+        if (record is None or record.consumed_at is not None
+                or record.expires_at < datetime.now(timezone.utc)):
+            return HTMLResponse(
+                ui.render_error_page(
+                    "This link has expired or was already used - message Wi on WhatsApp again for a new one."
+                ),
+                status_code=400,
+            )
+        record.consumed_at = datetime.now(timezone.utc)
+        user_id = record.user_id
+
+    redirect_response = _redirect_to_google_consent(",".join(AVAILABLE_SOURCES), onboarding_user_id=user_id)
+    # Must set the session cookie on THIS SAME response object - setting
+    # it on a different Response instance gets silently dropped.
+    issue_session_cookie(redirect_response, user_id)
+    return redirect_response
 
 
 @app.get("/connect/google", response_class=HTMLResponse)

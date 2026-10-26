@@ -214,6 +214,7 @@ async def _handle_possible_link_code(
         from_number, body, send_text_message,
         send_carousel_fn=_send_recommendation_carousel,
         send_reply_carousel_fn=_send_social_match_carousel,
+        profile_name=display_name,
     )
 
 
@@ -267,4 +268,5 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
         _answer_via_agent, from_number, body, send_text_message,
         send_carousel_fn=_send_recommendation_carousel,
         send_reply_carousel_fn=_send_social_match_carousel,
+        profile_name=_profile_name_for(from_number, contacts),
     )

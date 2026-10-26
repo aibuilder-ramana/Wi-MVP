@@ -23,20 +23,22 @@ needed regardless of which orchestration approach produces the answer.
 import asyncio
 import logging
 import time
-from typing import List
+from typing import List, Optional
 
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.demo import has_connected_google, is_demo_user
-from wi_answer_query import get_user_by_phone, google_not_connected_message, not_linked_message
+from wi_answer_query import get_user_by_phone, not_linked_message
 from wi_demo.pipeline import (
     compute_answer as compute_demo_answer,
     compute_recommendation as compute_demo_recommendation,
     merge_answer_and_recommendation,
 )
 
+from .connect_link import build_google_connect_prompt
 from .graph import ainvoke_agent
+from .onboarding import continue_onboarding, start_onboarding
 
 logger = logging.getLogger("wi_super_root")
 
@@ -110,7 +112,7 @@ async def _record_agent_event(
 
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
-    send_carousel_fn=None, send_reply_carousel_fn=None,
+    send_carousel_fn=None, send_reply_carousel_fn=None, profile_name: Optional[str] = None,
 ) -> None:
     """send_carousel_fn/send_reply_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
@@ -132,13 +134,28 @@ async def _answer_via_agent(
             answer = NOT_YET_AVAILABLE_MESSAGE
         else:
             user = await get_user_by_phone(from_number)
+            flags = get_data_access_settings().feature_flags
             if user is None:
-                status = "NOT_LINKED"
-                answer = not_linked_message()
+                if not flags.whatsapp_onboarding_enabled_for(from_number):
+                    status = "NOT_LINKED"
+                    answer = not_linked_message()
+                else:
+                    status = "ONBOARDING_STARTED"
+                    answer = await start_onboarding(from_number, body, profile_name)
+            elif (user.onboarding_step is not None and not await has_connected_google(user.id)
+                  and flags.whatsapp_onboarding_enabled_for(from_number)):
+                # Only still-genuinely-mid-flow, not just a stale column -
+                # the moment Google is connected via ANY path (including
+                # finishing on the website instead), has_connected_google
+                # already says onboarding is done regardless of whether
+                # onboarding_step was ever explicitly cleared.
+                user_id = user.id
+                status = "ONBOARDING_CONTINUED"
+                answer = await continue_onboarding(user, from_number, body)
             elif not await has_connected_google(user.id):
                 user_id = user.id
                 status = "GOOGLE_NOT_CONNECTED"
-                answer = google_not_connected_message()
+                answer = await build_google_connect_prompt(user.id)
             elif await is_demo_user(user.id):
                 # Decided here, before the agent ever runs - not as a
                 # branch inside a tool (see rag_tool.py, untouched by

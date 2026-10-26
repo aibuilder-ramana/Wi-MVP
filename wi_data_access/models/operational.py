@@ -159,6 +159,42 @@ class WhatsAppLinkCode(Base, UUIDMixin, TimestampMixin):
     )
 
 
+class WhatsAppConnectToken(Base, UUIDMixin, TimestampMixin):
+    """Single-use, short-lived token minted by wi_super_root (either the
+    onboarding conversation's start_google_connect tool, or a later
+    "you haven't connected Google yet" prompt - see
+    wi_super_root/agent/connect_link.py) and sent to the user as a
+    clickable link. wi_web_service's GET /connect/whatsapp/{token}
+    consumes it, issues a real session cookie for that user_id (no OTP -
+    Meta already proved phone ownership by delivering their WhatsApp
+    message), and redirects straight into the existing Google OAuth
+    consent flow.
+
+    Deliberately NOT WhatsAppLinkCode, despite the similar shape: that
+    one is demo-only, INBOUND (a user types a code INTO WhatsApp), and
+    identifies a display name for an ALREADY-authenticated user. This is
+    real-traffic, OUTBOUND (a user clicks a link sent FROM WhatsApp), has
+    no demo gating, and identifies nothing - it only authorizes a
+    session for an already-known user_id.
+    """
+    __tablename__ = "whatsapp_connect_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # secrets.token_urlsafe(32) - long enough that WhatsAppLinkCode's
+    # retry-on-collision loop (needed for its short 8-hex code) isn't
+    # necessary here.
+    token: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_whatsapp_connect_tokens_user_id", "user_id"),
+        Index("ix_whatsapp_connect_tokens_token", "token"),
+    )
+
+
 class EndpointCheckEvent(Base, UUIDMixin, TimestampMixin):
     """One row per live endpoint check the internal dashboard makes (see
     wi_web_service/api/internal.py's _SAFE_TO_CALL) - lets the dashboard show

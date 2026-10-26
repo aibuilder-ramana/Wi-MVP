@@ -96,6 +96,15 @@ async def complete_connection(
         user = await _find_or_create_user(
             session, profile.email, profile.name, profile.picture, onboarding_user_id,
         )
+        # Explicit completion signal for WhatsApp-first onboarding
+        # (wi_super_root/agent/onboarding.py) - covers both the connect-
+        # link path AND the case where someone abandoned onboarding
+        # mid-flow and finished here (the web-first path) instead; a
+        # no-op for every other user, since onboarding_step is already
+        # NULL for them. pipeline.py's own has_connected_google() guard
+        # is the primary safety net - this just makes the column stop
+        # lying immediately rather than only on the next read.
+        user.onboarding_step = None
         connection, is_new = await _upsert_connection(
             session, user.id, profile.subject_id, profile.email,
             profile.name, encrypted_refresh_token, token_data["scopes"],

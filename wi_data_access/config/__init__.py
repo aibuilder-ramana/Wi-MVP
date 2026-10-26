@@ -229,6 +229,12 @@ class AppConfig(BaseSettings):
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     log_format: str = Field(default="json", alias="LOG_FORMAT")
+    # Signup cap, same MAX_USERS env var wi_web_service's own local
+    # AppConfig.max_users reads - duplicated here (not imported) since
+    # wi_super_root can't import wi_web_service at all, and both already
+    # read this shared env var independently rather than one depending on
+    # the other. See onboarding.py's _signup_cap_reached.
+    max_users: int = Field(default=200, alias="MAX_USERS")
 
 
 class FeatureFlags(BaseSettings):
@@ -286,6 +292,23 @@ class FeatureFlags(BaseSettings):
         if not self.langgraph_agent_enabled:
             return False
         allowlist = [p.strip() for p in self.langgraph_agent_phone_allowlist.split(",") if p.strip()]
+        return not allowlist or phone_number in allowlist
+
+    # Gates the WhatsApp-first cold-start onboarding path (a brand-new,
+    # unrecognized phone number getting auto-onboarded entirely in-chat -
+    # see wi_super_root/agent/onboarding.py) - same off-by-default +
+    # allowlist convention as langgraph_agent_enabled above, since this
+    # creates real User rows from unauthenticated inbound WhatsApp
+    # traffic and this app has had real incidents from under-gated
+    # changes. A phone number not on the allowlist keeps getting the old
+    # not_linked_message() dead end unchanged.
+    whatsapp_onboarding_enabled: bool = Field(default=False)
+    whatsapp_onboarding_phone_allowlist: str = Field(default="")
+
+    def whatsapp_onboarding_enabled_for(self, phone_number: str) -> bool:
+        if not self.whatsapp_onboarding_enabled:
+            return False
+        allowlist = [p.strip() for p in self.whatsapp_onboarding_phone_allowlist.split(",") if p.strip()]
         return not allowlist or phone_number in allowlist
 
 
