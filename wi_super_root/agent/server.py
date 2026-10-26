@@ -25,6 +25,7 @@ from wi_data_access.utils.logging import configure_logging
 
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
+from .internal_api import router as internal_router
 from .meta_webhook import router as meta_whatsapp_router
 
 configure_logging("wi-super-root")
@@ -50,6 +51,7 @@ app = FastAPI(
 
 install_endpoint_logging(app, "wi-super-root")
 app.include_router(meta_whatsapp_router)
+app.include_router(internal_router)
 
 
 @app.get("/health")

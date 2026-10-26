@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +21,7 @@ from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsap
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
-from .api.internal import _trigger_sync
+from .api.internal import _notify_google_connected, _trigger_sync
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.settings import router as settings_router
@@ -232,6 +232,7 @@ async def connect_google_from_workspace(
 @app.get("/auth/callback", response_class=HTMLResponse)
 async def google_callback(
     request: Request,
+    background_tasks: BackgroundTasks,
     code: Optional[str] = None,
     state: Optional[str] = None,
     error: Optional[str] = None,
@@ -280,6 +281,14 @@ async def google_callback(
             await _trigger_sync(str(connection.user_id), connector_types=sources)
         except Exception:
             logger.exception("failed to trigger initial backfill for user=%s", connection.user_id)
+
+    # Lets a WhatsApp-first user come back to a normal WhatsApp reply
+    # instead of a dead-end webpage - see api/internal.py's
+    # _notify_google_connected docstring. Every successful connection
+    # (new or reconnect), not gated behind auto_sync_enabled like the
+    # backfill above - this is a notification, unrelated to that gate.
+    # Backgrounded so it never holds up this redirect.
+    background_tasks.add_task(_notify_google_connected, str(connection.user_id))
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session

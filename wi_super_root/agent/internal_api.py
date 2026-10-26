@@ -1,0 +1,84 @@
+"""Internal endpoint wi_web_service calls right after a Google connection
+goes ACTIVE - either path (web-first /auth/callback, or a WhatsApp-first
+user clicking the connect link sent by not_connected_message/
+connect_account) funnels through that same callback. Without this, a
+WhatsApp-first user who clicked a connect link lands on a website page
+(/workspace) after Google's consent screen - a dead end on their phone's
+browser unless they manually switch back to WhatsApp and re-ask whatever
+they originally asked. Confirmed live as a real, repeated point of
+confusion.
+
+Internal-only (no auth) - reachable only via Railway's private network
+(wi-web-service calls wi-super-root.railway.internal, see wi_web_service/
+config's super_root_url), never exposed publicly. Same trust model as
+every other cross-service call in this codebase (wi_web_service's own
+internal/ingestion calls).
+"""
+import logging
+import uuid
+from typing import Optional
+
+from fastapi import APIRouter
+from langchain_core.messages import HumanMessage
+from pydantic import BaseModel
+from wi_data_access.models import User
+from wi_data_access.utils.database import db_manager
+
+from .graph import ainvoke_agent, get_agent_graph
+from .tools.meta_tool import send_text_message
+
+logger = logging.getLogger("wi_super_root.agent.internal_api")
+
+router = APIRouter(prefix="/internal")
+
+CONNECTED_MESSAGE = "You're connected! ✅"
+
+
+class GoogleConnectedRequest(BaseModel):
+    user_id: str
+
+
+async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
+    """The question to replay - whatever this account's thread's most
+    recent human message was. Correct by construction in the common
+    case: that message is exactly what triggered the "connect here" reply
+    they're coming back from, since nothing else could have been sent in
+    between (they hadn't reconnected yet). Imperfect if they sent other
+    stray messages after that before actually clicking the link (e.g. an
+    impatient "ok?") - replaying THAT instead is a known, accepted
+    limitation, not worth tracking precisely which bot reply was a
+    connect prompt just to cover.
+    """
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return message.content
+    return None
+
+
+@router.post("/google-connected")
+async def google_connected(body: GoogleConnectedRequest) -> dict:
+    user_id = uuid.UUID(body.user_id)
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        # No WhatsApp number on this account at all (a pure website
+        # signup) - nothing to notify, not an error.
+        return {"notified": False}
+
+    send_text_message(user.phone_number, CONNECTED_MESSAGE)
+
+    last_question = await _last_human_message(user_id)
+    if not last_question:
+        return {"notified": True, "replayed": False}
+
+    try:
+        answer = await ainvoke_agent(user_id, user.phone_number, last_question)
+        send_text_message(user.phone_number, answer)
+    except Exception:
+        logger.error("replay after google-connected failed", exc_info=True, extra={"user_id": str(user_id)})
+        return {"notified": True, "replayed": False}
+
+    return {"notified": True, "replayed": True}

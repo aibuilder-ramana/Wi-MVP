@@ -455,6 +455,27 @@ async def _cancel_sync(user_id: str, connector_types: Optional[List[str]] = None
     return response.json()
 
 
+async def _notify_google_connected(user_id: str) -> None:
+    """Fire-and-forget call into wi-super-root right after a Google
+    connection goes ACTIVE (see main.py's /auth/callback) - lets it send
+    a "you're connected" WhatsApp message and replay whatever question
+    originally triggered the connect link, so a WhatsApp-first user
+    never has to manually switch back to WhatsApp and re-ask. No-ops
+    server-side for an account with no phone number (a pure website
+    signup) - safe to call unconditionally. A generous timeout since the
+    replay runs a real agent turn (LLM + possibly a live Gmail/Calendar
+    call), but this already runs as a background task, so nothing
+    user-facing waits on it either way.
+    """
+    admin = get_settings().admin
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(f"{admin.super_root_url}/internal/google-connected", json={"user_id": user_id})
+        response.raise_for_status()
+    except httpx.HTTPError:
+        logger.exception("failed to notify wi-super-root of google connection for user=%s", user_id)
+
+
 async def _endpoint_history(service_name: str, method: str, path: str, limit: int = 10) -> List[Dict[str, Any]]:
     async with db_manager.session() as session:
         result = await session.execute(
