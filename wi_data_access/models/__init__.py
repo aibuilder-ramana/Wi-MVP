@@ -30,8 +30,6 @@ from .operational import (
     QueryEvent,
     IngestionItemEvent,
     EndpointCheckEvent,
-    WhatsAppLinkCode,
-    WhatsAppConnectToken,
 )
 from .waitlist import WaitlistEntry
 from .topic_alias import TopicAlias
@@ -54,7 +52,7 @@ __all__ = [
     "User", "GoogleConnection", "GmailThread", "GmailMessage",
     "CalendarEvent", "ConnectorSyncState",
     "IngestionDocument", "SyncJob", "OAuthEvent", "QueryEvent", "IngestionItemEvent",
-    "EndpointCheckEvent", "WhatsAppLinkCode", "WhatsAppConnectToken", "WaitlistEntry",
+    "EndpointCheckEvent", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",

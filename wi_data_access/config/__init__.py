@@ -235,6 +235,13 @@ class AppConfig(BaseSettings):
     # read this shared env var independently rather than one depending on
     # the other. See onboarding.py's _signup_cap_reached.
     max_users: int = Field(default=200, alias="MAX_USERS")
+    # Same SESSION_OTP_SECRET_KEY env var wi_web_service's SessionConfig
+    # reads for its own stateless HMAC OTP login codes - duplicated here
+    # (not imported) for the same cross-package reason as max_users
+    # above. Used by whatsapp_signing.py to mint/verify stateless
+    # WhatsApp connect/link tokens with the exact same technique,
+    # without needing a new secret provisioned anywhere.
+    whatsapp_signing_key: str = Field(default="", alias="SESSION_OTP_SECRET_KEY")
 
 
 class FeatureFlags(BaseSettings):

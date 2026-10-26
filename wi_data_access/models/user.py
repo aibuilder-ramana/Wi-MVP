@@ -81,3 +81,14 @@ class User(Base, UUIDMixin, TimestampMixin):
     # genuinely still mid-flow. Plain string, not a Postgres enum, so a
     # future step value needs no migration.
     onboarding_step: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+
+    # Set once a real inbound WhatsApp message has verified this account's
+    # WhatsApp identity (demo.getwi.app's "Connect your WhatsApp" step -
+    # see wi_web_service/api/whatsapp_link.py and
+    # wi_super_root/agent/meta_webhook.py's link-token handling). NULL
+    # until then. Replaces a dedicated WhatsAppLinkCode table (2026-10-26)
+    # - the code itself is now a stateless signed token
+    # (wi_data_access.utils.whatsapp_signing), so this is the one piece
+    # of real state that can't be made stateless: the captured result,
+    # needed later by a separate polling request.
+    whatsapp_linked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

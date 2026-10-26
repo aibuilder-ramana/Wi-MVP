@@ -2,7 +2,6 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -11,14 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from sqlalchemy import select
 
 from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import User, WhatsAppConnectToken
+from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
+from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
@@ -155,34 +154,34 @@ def _redirect_to_google_consent(
 
 @app.get("/connect/whatsapp/{token}", response_class=HTMLResponse)
 async def connect_from_whatsapp(token: str):
-    """Consumes a WhatsAppConnectToken minted by wi_super_root's
-    onboarding flow (see wi_data_access.utils.connect_token) and sent to
-    the user as a clickable link from WhatsApp - issues a real session
+    """Verifies a stateless, signed connect token minted by wi_super_root's
+    onboarding flow (see wi_data_access.utils.whatsapp_signing) and sent
+    to the user as a clickable link from WhatsApp - issues a real session
     cookie for that user_id with NO OTP step (Meta already proved phone
     ownership by delivering their WhatsApp message in the first place),
     then redirects straight into the same Google consent flow a
     website-first signup would reach.
 
+    No database lookup (2026-10-26, replacing a WhatsAppConnectToken
+    table) - the signature itself, checked against a short time window,
+    is the whole proof. No single-use enforcement as a result (a token
+    is valid for its whole ~20-30 min window, not just its first click) -
+    an accepted tradeoff since it only ever reaches a real person over an
+    authenticated Meta-verified WhatsApp conversation, not a realistic
+    replay risk.
+
     Deliberately no CurrentUser dependency, same as /auth/callback - the
-    trust basis here is "possession of an unexpired, single-use token
-    that was only ever sent over an authenticated Meta-verified WhatsApp
-    conversation," not an existing session.
+    trust basis here is "possession of a validly-signed, unexpired
+    token," not an existing session.
     """
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(WhatsAppConnectToken).where(WhatsAppConnectToken.token == token)
+    user_id = verify_whatsapp_token("connect", token)
+    if user_id is None:
+        return HTMLResponse(
+            ui.render_error_page(
+                "This link has expired - message Wi on WhatsApp again for a new one."
+            ),
+            status_code=400,
         )
-        record = result.scalar_one_or_none()
-        if (record is None or record.consumed_at is not None
-                or record.expires_at < datetime.now(timezone.utc)):
-            return HTMLResponse(
-                ui.render_error_page(
-                    "This link has expired or was already used - message Wi on WhatsApp again for a new one."
-                ),
-                status_code=400,
-            )
-        record.consumed_at = datetime.now(timezone.utc)
-        user_id = record.user_id
 
     redirect_response = _redirect_to_google_consent(",".join(AVAILABLE_SOURCES), onboarding_user_id=user_id)
     # Must set the session cookie on THIS SAME response object - setting

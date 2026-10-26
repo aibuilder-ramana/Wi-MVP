@@ -25,10 +25,10 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
 
-from wi_data_access.models import WhatsAppLinkCode
+from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
 
 from .config import get_settings
 from .pipeline import _answer_via_agent
@@ -157,11 +157,14 @@ def _handle_social_button_tap(from_number: str, button_id: str) -> None:
         send_text_message(from_number, "No problem - I won't make the introduction.")
 
 
-# Matches the 8-hex-char code wi_web_service's POST /api/whatsapp-link/start
-# generates (secrets.token_hex(4), same generator as User.invite_code) -
-# demo.getwi.app's signup flow prefills it into the wa.me message text, e.g.
-# "Hi Wi, connect my account a1b2c3d4".
-_LINK_CODE_RE = re.compile(r"\b([0-9a-f]{8})\b", re.IGNORECASE)
+# Matches wi_web_service's POST /api/whatsapp-link/start's stateless
+# signed token (wi_data_access.utils.whatsapp_signing.mint_token's
+# "{user_id}.{time_step}.{64-hex-char signature}" shape) -
+# demo.getwi.app's signup flow prefills it into the wa.me message text.
+_LINK_TOKEN_RE = re.compile(
+    r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\d+\.[0-9a-f]{64})\b",
+    re.IGNORECASE,
+)
 
 
 def _profile_name_for(from_number: str, contacts: List[Dict[str, Any]]) -> Optional[str]:
@@ -171,27 +174,31 @@ def _profile_name_for(from_number: str, contacts: List[Dict[str, Any]]) -> Optio
     return None
 
 
-async def _try_consume_whatsapp_link_code(from_number: str, code: str, display_name: Optional[str]) -> bool:
-    """Resolves a demo.getwi.app signup's linking code against the message
-    that just arrived - this is the only way to learn a visitor's real
-    WhatsApp display name (see WhatsAppLinkCode's model docstring: the
-    Cloud API never reveals it from the phone number alone). Returns
-    whether a pending code actually matched, so the caller can fall back to
-    normal agent handling for a real user's message that just happens to
-    contain an 8-hex-char substring - see _handle_message_async below.
+async def _try_consume_whatsapp_link_token(from_number: str, token: str, display_name: Optional[str]) -> bool:
+    """Verifies a demo.getwi.app signup's stateless link token against the
+    message that just arrived - this is the only way to learn a visitor's
+    real WhatsApp display name (the Cloud API never reveals it from the
+    phone number alone). On success, writes the result directly onto that
+    user's own row (User.whatsapp_linked_at/name) - no separate table
+    (2026-10-26). Returns whether the token actually verified, so the
+    caller can fall back to normal agent handling for a real user's
+    message that just happens to contain something token-shaped - see
+    _handle_possible_link_code below.
     """
+    user_id = verify_whatsapp_token("link", token)
+    if user_id is None:
+        return False
+
     try:
         async with db_manager.session() as session:
-            result = await session.execute(
-                select(WhatsAppLinkCode).where(WhatsAppLinkCode.code == code.lower())
-            )
-            link = result.scalar_one_or_none()
-            if link is None or link.consumed_at is not None or link.expires_at < datetime.now(timezone.utc):
+            user = await session.get(User, user_id)
+            if user is None:
                 return False
-            link.consumed_at = datetime.now(timezone.utc)
-            link.whatsapp_display_name = display_name
+            user.whatsapp_linked_at = datetime.now(timezone.utc)
+            if display_name:
+                user.name = display_name
     except Exception:
-        logger.error("failed to consume whatsapp link code", exc_info=True, extra={"code": code})
+        logger.error("failed to consume whatsapp link token", exc_info=True, extra={"user_id": str(user_id)})
         return False
 
     greeting = f", {display_name}" if display_name else ""
@@ -200,15 +207,15 @@ async def _try_consume_whatsapp_link_code(from_number: str, code: str, display_n
 
 
 async def _handle_possible_link_code(
-    from_number: str, body: str, code: str, display_name: Optional[str],
+    from_number: str, body: str, token: str, display_name: Optional[str],
 ) -> None:
-    """Background-task entry point for a message containing an 8-hex-char
-    substring: tries it as a linking code first, and only if nothing
-    pending actually matched, treats the message as an ordinary question
-    and forwards it to the agent - so a real user whose message happens to
-    contain something that looks like a code is never silently dropped.
+    """Background-task entry point for a message containing a token-shaped
+    substring: tries it as a linking token first, and only if it doesn't
+    actually verify, treats the message as an ordinary question and
+    forwards it to the agent - so a real user whose message happens to
+    contain something that looks like a token is never silently dropped.
     """
-    if await _try_consume_whatsapp_link_code(from_number, code, display_name):
+    if await _try_consume_whatsapp_link_token(from_number, token, display_name):
         return
     await _answer_via_agent(
         from_number, body, send_text_message,
@@ -247,16 +254,16 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
     if not from_number or not body:
         return
 
-    link_code_match = _LINK_CODE_RE.search(body)
-    if link_code_match:
+    link_token_match = _LINK_TOKEN_RE.search(body)
+    if link_token_match:
         # Likely a demo.getwi.app linking message ("Hi Wi, connect my
-        # account <code>") - _handle_possible_link_code falls back to the
-        # normal agent reply if the code doesn't actually match a pending
-        # one, so an ordinary message that happens to contain something
-        # code-shaped is never silently dropped.
+        # account <token>") - _handle_possible_link_code falls back to the
+        # normal agent reply if the token doesn't actually verify, so an
+        # ordinary message that happens to contain something token-shaped
+        # is never silently dropped.
         background_tasks.add_task(
             _handle_possible_link_code,
-            from_number, body, link_code_match.group(1), _profile_name_for(from_number, contacts),
+            from_number, body, link_token_match.group(1), _profile_name_for(from_number, contacts),
         )
         return
 
