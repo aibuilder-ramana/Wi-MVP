@@ -164,9 +164,14 @@ services:
       # key llm_gateway itself would, even though it does no LLM
       # "reasoning" of its own yet.
       - OPENAI_MODEL=gpt-4o-mini
+      - LLM_PROVIDER=${LLM_PROVIDER:-offline}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      - FEATURE_PERSONFINDER_ENABLED=${FEATURE_PERSONFINDER_ENABLED:-false}
+      - FEATURE_PERSONFINDER_PHONE_ALLOWLIST=${FEATURE_PERSONFINDER_PHONE_ALLOWLIST:-}
       - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
     depends_on:
       postgres:

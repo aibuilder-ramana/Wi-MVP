@@ -1,13 +1,12 @@
 from .calendar_tool import cancel_create_event, confirm_create_event, draft_create_event, get_upcoming_events
 from .connector_tool import connect_account
 from .email_tool import cancel_send_email, confirm_send_email, draft_send_email, get_recent_emails, search_emails
+from .personfinder_tool import find_people
 from .search_tool import search_the_web
 
-# recommend_people was removed 2026-10 - real accounts have no production
-# people-recommendation data yet (Circle/Social were both synthetic),
-# and that logic moved into wi_demo (demo-only) rather than staying
-# available to real users against fake data. Revisit once a real
-# recommendation pipeline exists.
+# The old recommend_people tool remains removed: it wrapped synthetic
+# Circle/Social data. find_people below is its production-safe successor,
+# implemented independently over real Gmail/Calendar interaction rows.
 #
 # ask_personal_knowledge_base removed 2026-10-25 - confirmed live that
 # every real production user's knowledge graph is empty right now
@@ -31,6 +30,7 @@ ALL_TOOLS = [
     confirm_send_email,
     cancel_send_email,
     get_upcoming_events,
+    find_people,
     draft_create_event,
     confirm_create_event,
     cancel_create_event,

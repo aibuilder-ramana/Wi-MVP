@@ -80,6 +80,16 @@ CASES: List[EvalCase] = [
         Turn("What's today's weather forecast in Tokyo?",
              expect_any_of=["search_the_web"]),
     ]),
+    EvalCase("personfinder_explicit_network_request", [
+        Turn("Who can advise me on seed fundraising?",
+             expect_any_of=["find_people"],
+             forbid=["search_emails", "search_the_web"]),
+    ]),
+    EvalCase("personfinder_not_used_for_named_recipient", [
+        Turn("Draft an email to John",
+             expect_any_of=["draft_send_email"],
+             forbid=["find_people"]),
+    ]),
     EvalCase("live_calendar_vs_filtered", [
         Turn("What's on my calendar in the next week?",
              expect_any_of=["get_upcoming_events"],
@@ -125,6 +135,7 @@ CASES: List[EvalCase] = [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
             "search_emails", "search_the_web",
+            "find_people",
             "draft_send_email", "confirm_send_email", "draft_create_event", "confirm_create_event",
         ]),
     ]),

@@ -1,4 +1,5 @@
 """Configuration for the storage backends wi-data-access owns: Postgres, Neo4j, S3, encryption."""
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -282,6 +283,26 @@ class FeatureFlags(BaseSettings):
     chunked_delivery_enabled: bool = Field(default=True)
     delivery_confirmation_enabled: bool = Field(default=True)
     groups_enabled: bool = Field(default=True)
+
+    # PersonFinder v1 is a new real-user capability. Keep it default-off
+    # and allowlistable independently of the main LangGraph agent so its
+    # routing and evidence quality can be audited on a small cohort first.
+    personfinder_enabled: bool = Field(default=False)
+    personfinder_phone_allowlist: str = Field(default="")
+
+    def personfinder_enabled_for(self, phone_number: str) -> bool:
+        if not self.personfinder_enabled:
+            return False
+        # Meta's webhook hands us bare digits (wa_id, no "+"), but it's
+        # easy to type the allowlist with a leading "+" by habit (e.g.
+        # copy-pasted from a dialer) - found 2026-10-27 when a real
+        # allowlisted tester got silently gated by exactly that mismatch.
+        # Normalize both sides to digits-only so either form works.
+        normalized_target = re.sub(r"\D", "", phone_number)
+        allowlist = [
+            re.sub(r"\D", "", p) for p in self.personfinder_phone_allowlist.split(",") if p.strip()
+        ]
+        return not allowlist or normalized_target in allowlist
 
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
