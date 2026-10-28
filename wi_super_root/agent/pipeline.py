@@ -19,7 +19,7 @@ A user with no Google connection is NOT gated here anymore (2026-10-26)
 - they still reach the real agent for anything that doesn't need Google
 at all (general knowledge, web search). Each Google-touching tool
 (get_recent_emails/search_emails/get_upcoming_events/confirm_send_email/
-confirm_create_event - see _google_connection.py's
+confirm_create_event - see helpers/_google_connection.py's
 not_connected_message) returns its own real connect/reconnect link
 inline only when actually invoked, so the prompt to connect is specific
 to whatever question triggered it rather than blocking every single

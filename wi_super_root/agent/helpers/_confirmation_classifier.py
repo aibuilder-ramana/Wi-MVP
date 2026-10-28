@@ -17,9 +17,9 @@ import logging
 
 from llm_gateway.clients import build_client
 
-from .config import get_settings
+from ..config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent._confirmation_classifier")
+logger = logging.getLogger("wi_super_root.agent.helpers._confirmation_classifier")
 
 _LABELS = ("CONFIRM", "CANCEL", "MODIFY", "UNRELATED")
 

@@ -16,8 +16,8 @@ from wi_data_access.models import PendingActionStatus
 from wi_data_access.utils.database import db_manager
 
 from ..config import get_settings
-from .._google_connection import GMAIL_MODIFY_SCOPE, authed_service, not_connected_message
-from .._pending_actions import create_pending_action, resolve_pending
+from ..helpers._google_connection import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE, authed_service, not_connected_message
+from ..helpers._pending_actions import create_pending_action, resolve_pending
 
 _KIND = "send_email"
 _OTHER_KINDS = ["create_event"]
@@ -125,7 +125,7 @@ async def confirm_send_email(config: RunnableConfig) -> str:
         service, connection = await authed_service(user_id, "gmail", "v1")
         if service is None:
             return await not_connected_message(user_id, connection)
-        if GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
+        if GMAIL_SEND_SCOPE not in connection.granted_scopes and GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
             return "Can't send right now - connected, but without permission to send email. Reconnect to grant it."
 
         mime = MIMEText(action.payload["body"])

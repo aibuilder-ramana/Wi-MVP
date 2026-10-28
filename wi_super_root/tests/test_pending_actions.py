@@ -1,7 +1,8 @@
 """Covers _pending_actions._resolve_pending - the actual ambiguous/expiry
 decision logic behind confirm_send_email/confirm_create_event's shared
-resolve_pending (see agent/_pending_actions.py's module docstring), pulled
-out as a pure function specifically so it's testable without a database.
+resolve_pending (see agent/helpers/_pending_actions.py's module docstring),
+pulled out as a pure function specifically so it's testable without a
+database.
 
 The case test_a_lone_expired_action_does_not_count_as_pending covers a
 real, previously-permanently-stuck bug: a stale PENDING row whose TTL had
@@ -12,7 +13,7 @@ false AMBIGUOUS.
 from datetime import datetime, timedelta, timezone
 
 from wi_data_access.models import PendingActionStatus, PendingAgentAction
-from wi_super_root.agent._pending_actions import _resolve_pending
+from wi_super_root.agent.helpers._pending_actions import _resolve_pending
 
 _NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 

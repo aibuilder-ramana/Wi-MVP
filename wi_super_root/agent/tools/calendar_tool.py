@@ -12,8 +12,8 @@ from wi_data_access.models import PendingActionStatus
 from wi_data_access.utils.database import db_manager
 
 from ..config import get_settings
-from .._google_connection import authed_service, not_connected_message
-from .._pending_actions import create_pending_action, resolve_pending
+from ..helpers._google_connection import authed_service, not_connected_message
+from ..helpers._pending_actions import create_pending_action, resolve_pending
 
 _KIND = "create_event"
 _OTHER_KINDS = ["send_email"]

@@ -31,17 +31,17 @@ from wi_data_access.models import SocialMatchCandidate, User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
 
-from .config import get_settings
-from .pipeline import _answer_via_agent
+from ..config import get_settings
+from ..pipeline import _answer_via_agent
 from .carousel_cards import build_circle_cards, build_social_cards
-from .meta_tool import (
+from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
     send_reply_carousel_message,
     send_text_message,
 )
 
-logger = logging.getLogger("wi_super_root.agent.meta_webhook")
+logger = logging.getLogger("wi_super_root.agent.channel.meta_webhook")
 
 router = APIRouter()
 

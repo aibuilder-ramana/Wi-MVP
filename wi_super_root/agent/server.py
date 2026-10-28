@@ -22,10 +22,10 @@ from wi_data_access.graphiti import get_graph_service
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.logging import configure_logging
 
+from .channel.internal_api import router as internal_router
+from .channel.meta_webhook import router as meta_whatsapp_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
-from .internal_api import router as internal_router
-from .meta_webhook import router as meta_whatsapp_router
 
 configure_logging("wi-super-root")
 logger = logging.getLogger("wi_super_root")

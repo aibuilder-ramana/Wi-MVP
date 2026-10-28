@@ -34,10 +34,10 @@ from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.phone import count_active_users, find_or_create_user_by_phone
 
-from .checkpointer import get_checkpointer
-from .llm import build_chat_model
+from ..checkpointer import get_checkpointer
+from ..llm import build_chat_model
 
-logger = logging.getLogger("wi_super_root.agent.presignup_graph")
+logger = logging.getLogger("wi_super_root.agent.onboarding.presignup_graph")
 
 _FULL_MESSAGE = "Wi is full right now - check back soon."
 

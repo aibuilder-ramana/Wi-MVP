@@ -100,17 +100,23 @@ class GoogleOAuthManager:
         "https://www.googleapis.com/auth/userinfo.profile",
     ]
 
-    # Scopes for different Google services. Widened 2026-09 to gmail.modify/
-    # the broad calendar scope (was gmail.readonly + two narrow
-    # calendar scopes) - requested explicitly ahead of the
-    # connectors/processors that will use them, so they're already granted
-    # once those get built instead of needing every user to reconnect
-    # again. Connectors still only read today (see REQUIRED_SCOPES on each
-    # connector class, widened to accept either the old or new scope
-    # string so an already-granted narrow-scope connection keeps working).
+    # Scopes for different Google services.
+    #
+    # gmail: narrowed back from gmail.modify to gmail.readonly + gmail.send
+    # (2026-10-29) - confirmed live that no code anywhere uses gmail.modify's
+    # extra capability (label changes, trash, mark read/unread); every real
+    # call is either a read (.list()/.get()) or confirm_send_email's
+    # .send(). gmail.modify is a Restricted scope (requires an annual CASA
+    # security assessment to get approved); gmail.readonly and gmail.send
+    # are both Sensitive, not Restricted - narrowing to what's actually
+    # used removes the CASA requirement entirely, not just a least-
+    # privilege nicety. An already-connected user's existing gmail.modify
+    # grant keeps working untouched (connectors/gmail.py's REQUIRED_SCOPES
+    # still recognizes it) - this only changes what NEW connections request.
     SCOPES = {
         'gmail': [
-            'https://www.googleapis.com/auth/gmail.modify',
+            'https://www.googleapis.com/auth/gmail.readonly',
+            'https://www.googleapis.com/auth/gmail.send',
         ],
         'calendar': [
             'https://www.googleapis.com/auth/calendar',
