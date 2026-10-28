@@ -17,7 +17,7 @@ prompt - confirmed live that a hardcoded example-word list here ("yes",
 "confirm", "go ahead"...) missed real phrasing ("book it") and still let
 the model re-draft instead of confirming on unambiguous language. Fixed
 by moving that judgment into its own dedicated, structured classifier
-call (tools/_confirmation_classifier.py) that runs once per turn,
+call (_confirmation_classifier.py) that runs once per turn,
 BEFORE this prompt is even used, whenever exactly one draft is pending -
 see ainvoke_agent below. Its verdict gets folded into the human message
 itself as a bracketed note; this prompt just has to trust and act on
@@ -31,8 +31,8 @@ from .checkpointer import get_checkpointer
 from .llm import build_chat_model
 from .state import AgentState
 from .tools import ALL_TOOLS
-from .tools._confirmation_classifier import classify_pending_reply
-from .tools._pending_actions import describe_single_pending_action
+from ._confirmation_classifier import classify_pending_reply
+from ._pending_actions import describe_single_pending_action
 
 _SYSTEM_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.

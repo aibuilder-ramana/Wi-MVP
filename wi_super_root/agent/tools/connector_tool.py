@@ -21,7 +21,7 @@ tool, onboarding, or any Google-needing tool's own gate.
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from ._google_connection import build_connect_link
+from .._google_connection import build_connect_link
 
 # Free-text aliases a user might actually type, mapped to the one real
 # provider they resolve to. Extend this (and the branch in connect_account

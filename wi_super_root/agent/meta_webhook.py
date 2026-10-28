@@ -1,5 +1,5 @@
 """Direct Meta Graph API webhook - inbound receiving + dispatch to the
-agent, outbound send via tools/meta_tool.py.
+agent, outbound send via meta_tool.py.
 
 Trimmed down (2026-10, when wi_super_root became agent-only) from the
 old meta/webhook.py, then partially revived the same day once the demo
@@ -34,7 +34,7 @@ from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsap
 from .config import get_settings
 from .pipeline import _answer_via_agent
 from .carousel_cards import build_circle_cards, build_social_cards
-from .tools.meta_tool import (
+from .meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
     send_reply_carousel_message,

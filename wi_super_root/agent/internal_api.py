@@ -25,7 +25,7 @@ from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
 
 from .graph import ainvoke_agent, get_agent_graph
-from .tools.meta_tool import send_text_message
+from .meta_tool import send_text_message
 
 logger = logging.getLogger("wi_super_root.agent.internal_api")
 

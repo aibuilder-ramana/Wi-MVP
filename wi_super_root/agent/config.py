@@ -36,7 +36,7 @@ class AgentConfig(BaseSettings):
     model: str = Field(default="claude-sonnet-5", alias="AGENT_LLM_MODEL")
     # A second, cheaper/faster model for narrow single-purpose calls that
     # don't need the main tool-calling model's full capability - see
-    # tools/_confirmation_classifier.py. Same convention as
+    # _confirmation_classifier.py. Same convention as
     # wi_answer_query.config.LLMConfig.fast_model. Empty (default) means
     # "use `model`" - falls back automatically rather than requiring a
     # second model to be configured before this works at all.

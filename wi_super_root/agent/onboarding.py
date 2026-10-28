@@ -10,7 +10,7 @@ decline_signup creates nothing. The account is fully live the moment
 confirm_signup runs - there is no further onboarding step after this;
 the very next message goes straight to the real agent (graph.py, via
 pipeline.py), which asks to connect Google itself, inline, only if/when
-a tool actually needs it (see tools/_google_connection.py's
+a tool actually needs it (see _google_connection.py's
 not_connected_message and tools/connector_tool.py's connect_account).
 An earlier version of this file had a second, forced "want to connect
 Google now?" step right after signup (onboarding_graph.py, removed

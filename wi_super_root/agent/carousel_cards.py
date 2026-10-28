@@ -19,7 +19,7 @@ import uuid
 from typing import Any, Dict, List, Tuple
 from urllib.parse import quote
 
-from .tools.meta_tool import CarouselCard, CarouselReplyCard
+from .meta_tool import CarouselCard, CarouselReplyCard
 
 # Every synthetic Circle finalist shares this one stand-in number when a
 # carousel's "Message" button opens a wa.me chat - there's no real phone

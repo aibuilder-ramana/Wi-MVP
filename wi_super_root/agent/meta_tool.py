@@ -11,7 +11,7 @@ carousels) lives there now, not duplicated here.
 """
 from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton
 
-from ..config import get_settings
+from .config import get_settings
 
 _client = MetaWhatsAppClient(get_settings().meta_whatsapp)
 
