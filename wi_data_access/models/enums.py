@@ -51,15 +51,6 @@ class SyncJobType(str, enum.Enum):
     TRIGGERED = "TRIGGERED"
 
 
-class OAuthEventType(str, enum.Enum):
-    CONNECTED = "CONNECTED"
-    REAUTHORIZED = "REAUTHORIZED"
-    TOKEN_REFRESH_FAILED = "TOKEN_REFRESH_FAILED"
-    REAUTH_REQUIRED = "REAUTH_REQUIRED"
-    DISCONNECTED = "DISCONNECTED"
-    REVOKED = "REVOKED"
-
-
 # No EntityType/RelationType enum here: Graphiti's LLM extraction names
 # entities and relationships freely rather than picking from a fixed
 # taxonomy we'd have to invent and maintain ourselves.

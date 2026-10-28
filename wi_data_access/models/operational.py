@@ -1,13 +1,12 @@
-"""Operational/audit records: sync job runs, OAuth lifecycle events, and
-WhatsApp query attempts.
+"""Operational/audit records: sync job runs and WhatsApp query attempts.
 
 None of these are source data or graph data - they're what makes the
 system's own behavior durable and auditable: SyncJob is the queryable
-record of one sync attempt (see wi_ingestion's SyncRunner), OAuthEvent is
-the audit trail for connect/reauth/disconnect, QueryEvent is the record of
-one WhatsApp question-and-answer attempt (see wi_super_root.agent.pipeline's
-_answer_via_agent) - which step it got to, how long it took, and why it
-failed, for the internal monitoring dashboard in wi_web_service.
+record of one sync attempt (see wi_ingestion's SyncRunner), QueryEvent is
+the record of one WhatsApp question-and-answer attempt (see
+wi_super_root.agent.pipeline's _answer_via_agent) - which step it got to,
+how long it took, and why it failed, for the internal monitoring
+dashboard in wi_web_service.
 """
 import uuid
 from datetime import datetime
@@ -51,26 +50,6 @@ class SyncJob(Base, UUIDMixin, TimestampMixin):
         Index("ix_sync_jobs_connection_id", "connection_id"),
         Index("ix_sync_jobs_status", "status"),
         Index("ix_sync_jobs_created_at", "created_at"),
-    )
-
-
-class OAuthEvent(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "oauth_events"
-
-    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
-    )
-    connection_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("google_connections.id", ondelete="SET NULL"), nullable=True
-    )
-    event_type: Mapped[str] = mapped_column(nullable=False)
-    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        Index("ix_oauth_events_user_id", "user_id"),
-        Index("ix_oauth_events_connection_id", "connection_id"),
-        Index("ix_oauth_events_event_type", "event_type"),
-        Index("ix_oauth_events_created_at", "created_at"),
     )
 
 

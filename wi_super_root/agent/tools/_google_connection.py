@@ -16,7 +16,7 @@ from typing import Optional, Tuple
 
 from sqlalchemy import select
 from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, OAuthEvent, OAuthEventType
+from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.whatsapp_signing import mint_token
 
@@ -39,33 +39,25 @@ async def _load_active_connection(user_id: uuid.UUID) -> Optional[GoogleConnecti
         return result.scalars().first()
 
 
-async def _record_refresh_failure(connection_id: uuid.UUID, user_id: uuid.UUID) -> None:
+async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     """A real refresh failure used to be a single log line
     (GoogleOAuthManager.refresh_access_token's own logger.exception) with
-    nothing written to the database - lost the moment this service next
-    redeploys, and OAuthEventType.TOKEN_REFRESH_FAILED/REAUTH_REQUIRED
-    sat defined but never actually written anywhere in this codebase.
-    Mirrors wi_ingestion/sync/connections.py's own
-    _mark_reauth_required_once (transition-only, so a still-broken
-    connection doesn't get re-recorded on every single message) - kept
-    as a separate copy rather than a shared import, since reusing
-    wi_ingestion's version would add a wi_super_root -> wi_ingestion
-    dependency that doesn't exist today (same reasoning as this module's
-    own docstring). Doesn't send its own notification the way
-    wi_ingestion's version does - not_connected_message already tells
-    the user inline, in the same reply, so a separate push would be
-    redundant here.
+    nothing persisted - lost the moment this service next redeploys.
+    Flipping status to REAUTH_REQUIRED here is itself the persisted
+    record: it's what the next find-an-active-connection query actually
+    acts on, and TimestampMixin's updated_at auto-bumps on this same
+    write, so "did this fail, and roughly when" is answerable straight
+    off the connection row - no separate event table needed for a
+    single-column signal. Transition-only (skips the write if already
+    REAUTH_REQUIRED), same reasoning as wi_ingestion/sync/connections.py's
+    own _mark_reauth_required_once: don't touch the row again on every
+    single message hitting the same still-broken connection.
     """
     async with db_manager.session() as session:
         connection = await session.get(GoogleConnection, connection_id)
         if connection is None or connection.status == GoogleConnectionStatus.REAUTH_REQUIRED:
             return
         connection.status = GoogleConnectionStatus.REAUTH_REQUIRED
-        session.add(OAuthEvent(
-            user_id=user_id, connection_id=connection_id,
-            event_type=OAuthEventType.TOKEN_REFRESH_FAILED,
-            reason="Live Google tool call failed to refresh the access token",
-        ))
         await session.commit()
     logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
@@ -86,7 +78,7 @@ async def authed_service(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
     )
     if token_data is None:
-        await _record_refresh_failure(connection.id, user_id)
+        await _record_refresh_failure(connection.id)
         return None, connection
     service = manager.build_service(connection, token_data["access_token"], service_name, version)
     return service, connection

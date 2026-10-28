@@ -16,7 +16,6 @@ infrastructure:
 - WhatsApp queries: wi_data_access.models.QueryEvent, written by
   wi_super_root's _answer_and_reply on every question - status, duration,
   error_message.
-- OAuth: wi_data_access.models.OAuthEvent, already written by oauth.py.
 
 No new always-on cost: everything here is either a table already being
 written to for other reasons, or a request made only when a human opens
@@ -37,7 +36,6 @@ from ..auth.session import get_signed_in_user_or_none
 from wi_data_access.models import (
     GoogleConnection,
     IngestionItemEvent,
-    OAuthEvent,
     QueryEvent,
     SyncJob,
     User,
@@ -242,23 +240,6 @@ async def _query_summary(since: datetime, until: datetime) -> Dict[str, Any]:
         "p95_duration_ms": p95_duration_ms,
         "recent_failures": recent_failures,
         "full_log": full_log,
-    }
-
-
-async def _oauth_summary(since: datetime, until: datetime) -> Dict[str, Any]:
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(OAuthEvent).where(OAuthEvent.created_at >= since, OAuthEvent.created_at <= until)
-        )
-        events = list(result.scalars().all())
-
-    by_type: Dict[str, int] = {}
-    for event in events:
-        by_type[event.event_type] = by_type.get(event.event_type, 0) + 1
-
-    return {
-        "total": len(events),
-        "by_event_type": [{"event_type": k, "count": v} for k, v in sorted(by_type.items())],
     }
 
 
@@ -626,7 +607,7 @@ function entityTypeTable(stats) {
 
 function renderSummary(data) {
   const el = document.getElementById('summaryContent');
-  const q = data.queries, oauth = data.oauth;
+  const q = data.queries;
   el.innerHTML = `
     <div class="grid">
       <div class="card">
@@ -644,12 +625,6 @@ function renderSummary(data) {
           <div class="stat"><div class="num">${fmtMs(q.avg_duration_ms)}</div><div class="label">Avg time</div></div>
           <div class="stat"><div class="num">${fmtMs(q.p95_duration_ms)}</div><div class="label">P95 time</div></div>
         </div>
-      </div>
-      <div class="card">
-        <h2>Google auth events</h2>
-        ${oauth.by_event_type.length ? oauth.by_event_type.map(e => `
-          <div class="svc-row"><div class="svc-name">${esc(e.event_type)}</div><span class="pill ${e.event_type.includes('FAIL') || e.event_type.includes('ERROR') ? 'bad' : 'ok'}">${e.count}</span></div>
-        `).join('') : '<p class="empty">None in this window.</p>'}
       </div>
     </div>
 
@@ -1033,12 +1008,10 @@ async def dashboard_summary(
     since, until = _resolve_range(days, since, until)
     services = await _service_health()
     queries = await _query_summary(since, until)
-    oauth = await _oauth_summary(since, until)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "services": services,
         "queries": queries,
-        "oauth": oauth,
     }
 
 
