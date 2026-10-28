@@ -1,6 +1,6 @@
 """The internal ops dashboard - GET /internal/dashboard (the page), plus one
 data endpoint per tab/section (/dashboard/summary, /dashboard/users/{id}/detail,
-/dashboard/endpoints, /dashboard/connected-users) so each loads and
+/dashboard/connected-users) so each loads and
 refreshes independently instead of one monolithic fetch. Every
 fetch is deliberately on-demand, not live/websocket, to avoid running a
 constant polling cost: this is read-only monitoring for the team, not a
@@ -35,7 +35,6 @@ from sqlalchemy import func, or_, select
 
 from ..auth.session import get_signed_in_user_or_none
 from wi_data_access.models import (
-    EndpointCheckEvent,
     GoogleConnection,
     IngestionItemEvent,
     OAuthEvent,
@@ -100,95 +99,6 @@ async def _service_health() -> List[Dict[str, Any]]:
         await _check_service("llm-gateway", admin.llm_gateway_url),
     ]
     return [self_status, *others]
-
-
-# Endpoints safe to actually invoke for a health check: no path params, no
-# request body, and no side effects (never a real sync, a real WhatsApp
-# send, or a real LLM call - this is a monitoring page, not a load
-# generator). Every other documented route is still listed, just not
-# called, so the dashboard shows the service's real, current API surface
-# (pulled live from its own OpenAPI schema) without risking triggering
-# real work or needing fake input for routes that require it.
-_SAFE_TO_CALL = {"/health", "/connectors", "/v1/models"}
-
-
-async def _service_endpoints(name: str, base_url: str) -> Dict[str, Any]:
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(f"{base_url}/openapi.json")
-        response.raise_for_status()
-        schema = response.json()
-    except Exception as error:
-        return {"name": name, "error": f"{type(error).__name__}: {error}", "endpoints": []}
-
-    routes = []
-    for path, methods in schema.get("paths", {}).items():
-        for method in methods:
-            if method.upper() not in ("GET", "POST", "PATCH", "PUT", "DELETE"):
-                continue
-            routes.append({"method": method.upper(), "path": path})
-
-    # Force a fresh ping for the routes safe to call with no side effects -
-    # the target service's own install_endpoint_logging middleware records
-    # it into endpoint_check_events like any other real request, so there's
-    # no separate write here.
-    for route in routes:
-        if route["method"] == "GET" and route["path"] in _SAFE_TO_CALL:
-            try:
-                async with httpx.AsyncClient(timeout=5.0) as client:
-                    await client.get(f"{base_url}{route['path']}")
-            except Exception:
-                pass
-
-    # Every route's most recent REAL request (if any) - not just the small
-    # safe-to-call set this dashboard actively probes, but genuine traffic
-    # the app itself generated (a real sync trigger, a real webhook call).
-    # This is the only thing that decides "Listed" (never actually used)
-    # vs. a real status/code/latency to show.
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(EndpointCheckEvent)
-            .where(EndpointCheckEvent.service_name == name)
-            .order_by(EndpointCheckEvent.created_at.desc())
-            .limit(500)
-        )
-        recent_events = list(result.scalars().all())
-    latest_by_route: Dict[tuple, EndpointCheckEvent] = {}
-    for event in recent_events:
-        key = (event.method, event.path)
-        if key not in latest_by_route:
-            latest_by_route[key] = event
-
-    checked = []
-    for route in sorted(routes, key=lambda r: r["path"]):
-        entry: Dict[str, Any] = {"method": route["method"], "path": route["path"], "status": "listed"}
-        latest = latest_by_route.get((route["method"], route["path"]))
-        if latest is not None:
-            entry["status"] = latest.status
-            entry["http_status"] = latest.http_status
-            entry["latency_ms"] = latest.latency_ms
-            entry["detail"] = latest.detail
-        checked.append(entry)
-
-    return {"name": name, "error": None, "endpoints": checked}
-
-
-async def _all_service_endpoints() -> List[Dict[str, Any]]:
-    admin = get_settings().admin
-    # 8000, not settings.app.port (defaults to 8003, only used by the
-    # `if __name__ == "__main__"` local-dev fallback in main.py) - the
-    # real Dockerfile hardcodes `uvicorn ... --port 8000`, same as every
-    # other service's Dockerfile here.
-    return [
-        # 127.0.0.1, not "localhost" - some container network stacks
-        # resolve "localhost" to the IPv6 loopback (::1) first, which
-        # httpx then fails to connect to since uvicorn here only binds the
-        # IPv4 0.0.0.0 interface (see the Dockerfile's --host 0.0.0.0).
-        await _service_endpoints("wi-web-service", "http://127.0.0.1:8000"),
-        await _service_endpoints("wi-ingestion", admin.ingestion_url),
-        await _service_endpoints("wi-super-root", admin.super_root_url),
-        await _service_endpoints("llm-gateway", admin.llm_gateway_url),
-    ]
 
 
 def _duration_seconds(job: SyncJob) -> Optional[float]:
@@ -476,32 +386,6 @@ async def _notify_google_connected(user_id: str) -> None:
         logger.exception("failed to notify wi-super-root of google connection for user=%s", user_id)
 
 
-async def _endpoint_history(service_name: str, method: str, path: str, limit: int = 10) -> List[Dict[str, Any]]:
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(EndpointCheckEvent)
-            .where(
-                EndpointCheckEvent.service_name == service_name,
-                EndpointCheckEvent.method == method,
-                EndpointCheckEvent.path == path,
-            )
-            .order_by(EndpointCheckEvent.created_at.desc())
-            .limit(limit)
-        )
-        events = list(result.scalars().all())
-
-    return [
-        {
-            "created_at": e.created_at.isoformat(),
-            "status": e.status,
-            "http_status": e.http_status,
-            "latency_ms": e.latency_ms,
-            "detail": e.detail,
-        }
-        for e in events
-    ]
-
-
 async def _user_ingestion_items(
     user_id: str, since: datetime, until: datetime, connector_type: Optional[str],
 ) -> List[Dict[str, Any]]:
@@ -599,14 +483,6 @@ _PAGE = """<!doctype html>
   }
   .range-row.custom-hidden { display: none; }
   label.toggle { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
-  .endpoint-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
-  .endpoint-row:first-child { border-top: none; }
-  .endpoint-method { flex: none; font-weight: 700; font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: #eef1ee; color: var(--muted); width: 42px; text-align: center; }
-  .endpoint-path { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
-  .endpoint-status { flex: none; font-size: 11px; font-weight: 700; }
-  .endpoint-status.ok { color: var(--ok); }
-  .endpoint-status.error { color: var(--bad); }
-  .endpoint-status.listed { color: var(--muted); font-weight: 500; }
   .tabs { display: flex; gap: 6px; margin-bottom: 18px; }
   .tab { background: none; border: none; padding: 8px 4px; font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; border-radius: 0; }
   .tab.active { color: var(--text); border-bottom-color: var(--accent); }
@@ -639,7 +515,6 @@ _PAGE = """<!doctype html>
   <div class="tabs">
     <button class="tab active" id="tabSummary" onclick="showView('summary')">Summary</button>
     <button class="tab" id="tabIngestion" onclick="showView('ingestion')">Ingestion</button>
-    <button class="tab" id="tabEndpoints" onclick="showView('endpoints')">Endpoints</button>
   </div>
   <div id="summaryView">
     <div class="range-row" style="margin-bottom:14px;">
@@ -654,13 +529,6 @@ _PAGE = """<!doctype html>
       <span id="usersUpdatedAt" class="svc-detail"></span>
     </div>
     <div id="usersContent"><div class="loading">Loading&hellip;</div></div>
-  </div>
-  <div id="endpointsView" hidden>
-    <div class="range-row" style="margin-bottom:14px;">
-      <button onclick="loadEndpointsTab()">Refresh</button>
-      <span id="endpointsUpdatedAt" class="svc-detail"></span>
-    </div>
-    <div id="endpointsGrid"><div class="loading">Loading&hellip;</div></div>
   </div>
 </div>
 <script>
@@ -1001,86 +869,6 @@ function buildQuery() {
   return params.toString();
 }
 
-let endpointRowCounter = 0;
-
-function endpointList(svc) {
-  if (svc.error) return `<p class="empty">Could not reach ${esc(svc.name)}: ${esc(svc.error)}</p>`;
-  if (!svc.endpoints.length) return '<p class="empty">No routes found.</p>';
-  return svc.endpoints.map(e => {
-    const parts = [];
-    if (e.http_status !== undefined) parts.push(`HTTP ${e.http_status}`);
-    if (e.latency_ms !== undefined) parts.push(`${e.latency_ms}ms`);
-    const label = parts.length ? parts.join(' &middot; ') : 'Listed';
-    const invoked = e.status !== 'listed';
-    const idx = endpointRowCounter++;
-    const rowAttrs = invoked
-      ? `class="endpoint-row clickable" onclick="toggleEndpointHistory(${idx}, '${esc(svc.name)}', '${e.method}', '${e.path.replace(/'/g, "\\'")}')"`
-      : `class="endpoint-row"`;
-    return `
-      <div ${rowAttrs}>
-        <span class="endpoint-method">${esc(e.method)}</span>
-        <span class="endpoint-path">${esc(e.path)}</span>
-        <span class="endpoint-status ${e.status}">${label}</span>
-        ${e.detail ? `<div class="svc-detail" style="flex-basis:100%; margin-left:52px;">${esc(e.detail)}</div>` : ''}
-      </div>
-      ${invoked ? `<div id="endpoint-history-${idx}" hidden style="padding:8px 0 8px 52px;"></div>` : ''}`;
-  }).join('');
-}
-
-async function toggleEndpointHistory(idx, serviceName, method, path) {
-  const el = document.getElementById(`endpoint-history-${idx}`);
-  if (!el.hidden) { el.hidden = true; return; }
-  el.hidden = false;
-  el.dataset.service = serviceName; el.dataset.method = method; el.dataset.path = path;
-  await loadEndpointHistory(idx);
-}
-
-async function loadEndpointHistory(idx) {
-  const el = document.getElementById(`endpoint-history-${idx}`);
-  const limit = el.dataset.limit || '10';
-  el.innerHTML = '<p class="empty">Loading&hellip;</p>';
-  try {
-    const params = new URLSearchParams({
-      token, service_name: el.dataset.service, method: el.dataset.method, path: el.dataset.path, limit,
-    });
-    const res = await fetch(`/internal/dashboard/endpoint-history?${params.toString()}`);
-    const data = await res.json();
-    const picker = `
-      <div class="range-row" style="margin-bottom:8px;">
-        <label>Show last
-          <select onchange="document.getElementById('endpoint-history-${idx}').dataset.limit = this.value; loadEndpointHistory(${idx})">
-            ${[10, 25, 50, 100].map(n => `<option value="${n}" ${String(n) === limit ? 'selected' : ''}>${n}</option>`).join('')}
-          </select>
-        requests</label>
-      </div>`;
-    if (!data.history.length) { el.innerHTML = picker + '<p class="empty">No recorded requests yet.</p>'; return; }
-    const rows = data.history.map(h => `
-      <tr>
-        <td>${new Date(h.created_at).toLocaleString()}</td>
-        <td><span class="pill ${h.status === 'ok' ? 'ok' : 'bad'}">${h.status === 'ok' ? 'Success' : 'Failure'}</span></td>
-        <td>${h.http_status ?? '—'}</td>
-        <td>${h.latency_ms !== null ? h.latency_ms + 'ms' : '—'}</td>
-        <td>${esc(h.detail || '')}</td>
-      </tr>`).join('');
-    el.innerHTML = picker + `
-      <table>
-        <thead><tr><th>When</th><th>Result</th><th>Status code</th><th>Latency</th><th>Reason</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-  } catch (e) {
-    el.innerHTML = '<p class="empty">Could not load history.</p>';
-  }
-}
-
-function renderEndpoints(endpoints) {
-  endpointRowCounter = 0;
-  return endpoints.map(svc => `
-    <div class="section">
-      <h2>${esc(svc.name)}</h2>
-      ${endpointList(svc)}
-    </div>`).join('');
-}
-
 async function loadSummary() {
   const el = document.getElementById('summaryContent');
   el.innerHTML = '<div class="loading">Loading&hellip;</div>';
@@ -1096,30 +884,14 @@ async function loadSummary() {
   }
 }
 
-async function loadEndpointsTab() {
-  const el = document.getElementById('endpointsGrid');
-  el.innerHTML = '<div class="loading">Loading&hellip;</div>';
-  try {
-    const res = await fetch(`/internal/dashboard/endpoints?token=${encodeURIComponent(token)}`);
-    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
-    const data = await res.json();
-    el.innerHTML = renderEndpoints(data.endpoints);
-    document.getElementById('endpointsUpdatedAt').textContent = 'Updated ' + new Date(data.generated_at).toLocaleString();
-    endpointsLoaded = true;
-  } catch (e) {
-    el.innerHTML = '<div class="loading">Could not reach the server.</div>';
-  }
-}
-
 let currentView = 'summary';
 let autoRefreshTimer = null;
-let summaryLoaded = false, endpointsLoaded = false, usersLoaded = false;
+let summaryLoaded = false, usersLoaded = false;
 let currentDetailUserId = null, currentDetailLabel = null, currentDetailConnectorType = null;
 
 function refreshCurrent() {
   if (currentView === 'summary') loadSummary();
   else if (currentView === 'ingestion') loadUsers();
-  else if (currentView === 'endpoints') loadEndpointsTab();
 }
 
 function onAutoRefreshToggle() {
@@ -1132,15 +904,12 @@ function showView(view) {
   currentView = view;
   document.getElementById('summaryView').hidden = view !== 'summary';
   document.getElementById('ingestionView').hidden = view !== 'ingestion';
-  document.getElementById('endpointsView').hidden = view !== 'endpoints';
   document.getElementById('tabSummary').classList.toggle('active', view === 'summary');
   document.getElementById('tabIngestion').classList.toggle('active', view === 'ingestion');
-  document.getElementById('tabEndpoints').classList.toggle('active', view === 'endpoints');
   // Lazy: each tab fetches its own data only the first time it's opened,
-  // not all three up front - use the tab's own Refresh button afterward.
+  // not both up front - use the tab's own Refresh button afterward.
   if (view === 'summary' && !summaryLoaded) loadSummary();
   if (view === 'ingestion' && !usersLoaded) loadUsers();
-  if (view === 'endpoints' && !endpointsLoaded) loadEndpointsTab();
 }
 
 function userLabel(u) {
@@ -1273,16 +1042,6 @@ async def dashboard_summary(
     }
 
 
-@router.get("/dashboard/endpoints")
-async def dashboard_endpoints_route(request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
-    endpoints = await _all_service_endpoints()
-    return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "endpoints": endpoints,
-    }
-
-
 class ReclassifyBody(BaseModel):
     entity_uuids: List[str]
     new_type: str
@@ -1371,19 +1130,6 @@ async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: 
     """
     await _require_admin(request, token)
     return await _proxy_to_ingestion("/admin/seed-real-google-data", body, timeout=60.0)
-
-
-@router.get("/dashboard/endpoint-history")
-async def dashboard_endpoint_history(
-    request: Request,
-    service_name: str = Query(...),
-    method: str = Query(...),
-    path: str = Query(...),
-    token: Optional[str] = Query(default=None),
-    limit: int = Query(default=10, ge=1, le=200),
-):
-    await _require_admin(request, token)
-    return {"history": await _endpoint_history(service_name, method, path, limit=limit)}
 
 
 @router.get("/dashboard/users/{user_id}/items")

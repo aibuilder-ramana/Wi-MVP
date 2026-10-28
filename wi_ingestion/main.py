@@ -12,7 +12,6 @@ from .config import get_settings
 from . import persistence
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.utils.database import db_manager, get_db
-from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.graphiti import get_graph_service
 
@@ -65,7 +64,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-install_endpoint_logging(app, "wi-ingestion")
 app.include_router(admin_seed_router)
 app.include_router(dashboard_router)
 

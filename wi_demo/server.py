@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 
 from .config import get_settings
@@ -36,7 +35,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-install_endpoint_logging(app, "wi-demo")
 app.include_router(meta_whatsapp_router)
 
 

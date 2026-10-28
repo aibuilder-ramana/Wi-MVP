@@ -132,27 +132,6 @@ class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
     )
 
 
-class EndpointCheckEvent(Base, UUIDMixin, TimestampMixin):
-    """One row per live endpoint check the internal dashboard makes (see
-    wi_web_service/api/internal.py's _SAFE_TO_CALL) - lets the dashboard show
-    a real history of past requests to an endpoint, not just its current
-    live status.
-    """
-    __tablename__ = "endpoint_check_events"
-
-    service_name: Mapped[str] = mapped_column(String(50), nullable=False)
-    method: Mapped[str] = mapped_column(String(10), nullable=False)
-    path: Mapped[str] = mapped_column(String(200), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)
-    http_status: Mapped[Optional[int]] = mapped_column(nullable=True)
-    latency_ms: Mapped[Optional[int]] = mapped_column(nullable=True)
-    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        Index("ix_endpoint_check_events_lookup", "service_name", "method", "path", "created_at"),
-    )
-
-
 class SocialMatchCandidate(Base, TimestampMixin):
     """Short-lived handoff between meta_webhook.py sending a demo Social
     carousel (_send_social_match_carousel) and the Yes/No button tap that

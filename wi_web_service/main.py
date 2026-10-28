@@ -14,7 +14,6 @@ from pydantic import BaseModel
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
@@ -58,8 +57,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-install_endpoint_logging(app, "wi-web-service")
 
 @app.exception_handler(Exception)
 async def log_unhandled_exception(request: Request, exc: Exception):

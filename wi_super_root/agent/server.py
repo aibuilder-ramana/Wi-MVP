@@ -20,7 +20,6 @@ from fastapi.responses import JSONResponse
 
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.endpoint_logging import install_endpoint_logging
 from wi_data_access.utils.logging import configure_logging
 
 from .checkpointer import close_checkpointer, init_checkpointer
@@ -49,7 +48,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-install_endpoint_logging(app, "wi-super-root")
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
 
