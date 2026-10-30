@@ -7,7 +7,7 @@ meta_webhook.py's in-memory duplicate-delivery guard.
 Run this BEFORE deploying the webhook or the nudges worker.
 
 Revision ID: c3e5a7b9d104
-Revises: a48f18e9a9bd
+Revises: 1f6be6daa45d
 Create Date: 2026-10-29 16:00:00.000000
 
 """
@@ -20,7 +20,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'c3e5a7b9d104'
-down_revision: Union[str, None] = 'a48f18e9a9bd'
+down_revision: Union[str, None] = '1f6be6daa45d'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -18,8 +18,9 @@ from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent import inbound, pipeline
 from wi_super_root.agent.channel import meta_webhook as hook
 from wi_super_root.agent.reply import AgentReply
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS, _confirmation_classifier as classifier
-from wi_super_root.agent.tools import _pending_actions as pending
+from wi_super_root.agent.helpers import _confirmation_classifier as classifier
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
+from wi_super_root.agent.helpers import _pending_actions as pending
 
 # SHA-256 of the prompts and the tool list as they were BEFORE Nudges (taken
 # from git history). If one of these changes the dark path is no longer

@@ -47,9 +47,14 @@ window use free-form buttons and don't need templates.
    DATABASE_URL_SYNC="postgresql+psycopg2://USER:PASSWORD@HOST:5432/DBNAME" alembic upgrade head
    ```
    On Railway the internal database host is not reachable from your laptop; apply the reviewed SQL instead
-   (`alembic upgrade a48f18e9a9bd:c3e5a7b9d104 --sql`, one transaction) as
+   (`alembic upgrade 1f6be6daa45d:c3e5a7b9d104 --sql`, one transaction) as
    [NUDGES_PRODUCTION_ROLLOUT.md](NUDGES_PRODUCTION_ROLLOUT.md) does. Nothing reads the new tables until the
    plumbing is on.
+
+   **If the tables already exist** (they were applied by hand for the first production test - see the rollout
+   log), do NOT run the migration: it would fail on `CREATE TABLE`. Once the migrations before it are applied,
+   record this one instead:
+   `UPDATE alembic_version SET version_num='c3e5a7b9d104' WHERE version_num='1f6be6daa45d';`
 3. **Create the worker service** (Railway -> New service from the same repo):
    - Dockerfile path `wi_nudges/Dockerfile`, build context = repo root (same convention as the other services).
    - Start command `python -m wi_nudges.worker` (the image's default CMD).
