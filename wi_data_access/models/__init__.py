@@ -41,6 +41,21 @@ from .expertise import (
     ExpertisePersonTopicScore,
 )
 from .agent_action import PendingAgentAction, PendingActionStatus
+from .inbound_message import InboundMessage
+from .nudge import (
+    Nudge,
+    NudgeAuditEvent,
+    NudgeDeliveryAttempt,
+    NudgeKind,
+    NudgeListSnapshot,
+    NudgeOccurrence,
+    NudgeOperation,
+    NudgePreference,
+    NudgeRuntimeFlag,
+    NudgeState,
+    NudgeStatusEvent,
+    OccurrenceState,
+)
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
@@ -54,4 +69,8 @@ __all__ = [
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
+    "InboundMessage",
+    "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
+    "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
+    "OccurrenceState",
 ]
