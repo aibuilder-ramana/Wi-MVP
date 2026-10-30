@@ -172,6 +172,9 @@ services:
       - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
       - FEATURE_PERSONFINDER_ENABLED=${FEATURE_PERSONFINDER_ENABLED:-false}
       - FEATURE_PERSONFINDER_PHONE_ALLOWLIST=${FEATURE_PERSONFINDER_PHONE_ALLOWLIST:-}
+      - FEATURE_NUDGES_PLUMBING_ENABLED=${FEATURE_NUDGES_PLUMBING_ENABLED:-false}
+      - FEATURE_NUDGES_ENABLED=${FEATURE_NUDGES_ENABLED:-false}
+      - FEATURE_NUDGES_PHONE_ALLOWLIST=${FEATURE_NUDGES_PHONE_ALLOWLIST:-}
       - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
     depends_on:
       postgres:
@@ -180,6 +183,27 @@ services:
         condition: service_healthy
     volumes:
       - ./wi_super_root:/app
+    profiles:
+      - services
+
+  # Nudges delivery worker: always-on (Railway Cron's 5-minute minimum is
+  # too coarse for reminders), polls every few seconds for due reminders and
+  # sends them over WhatsApp. Run the Alembic migration first.
+  wi-nudges-worker:
+    build:
+      context: .
+      dockerfile: wi_nudges/Dockerfile
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
+      - META_WHATSAPP_ACCESS_TOKEN=${META_WHATSAPP_ACCESS_TOKEN:-}
+      - META_WHATSAPP_PHONE_NUMBER_ID=${META_WHATSAPP_PHONE_NUMBER_ID:-}
+      - FEATURE_NUDGES_DELIVERY_ENABLED=${FEATURE_NUDGES_DELIVERY_ENABLED:-true}
+      - NUDGES_TEMPLATES_APPROVED=${NUDGES_TEMPLATES_APPROVED:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./wi_nudges:/app
     profiles:
       - services
 
