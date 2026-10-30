@@ -27,10 +27,37 @@ from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import PendingActionStatus, PendingAgentAction
 from wi_data_access.utils.database import db_manager
 
 AMBIGUOUS = "AMBIGUOUS"
+
+# Reminder (wi_nudges) questions parked while the user answers - a cancel
+# confirmation, "this one or all future?", and the first-use steps (time
+# zone, consent, "which day?"). They sit in the same table and take part
+# in the same typed-"yes" arbitration as email and calendar drafts, so one
+# bare "yes" can never be applied to the wrong pending thing. Each carries
+# a human-readable payload["summary"], so nothing here needs to know its
+# payload shape.
+NUDGE_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create")
+
+_KIND_LABELS = {
+    "send_email": "email draft",
+    "create_event": "calendar event draft",
+    **{kind: "reminder question" for kind in NUDGE_KINDS},
+}
+
+
+def nudge_kinds_in_play() -> tuple:
+    """Reminder questions take part in the arbitration only when the Nudges
+    plumbing is on - off, the email/calendar confirm queries are exactly what
+    they were before reminders existed."""
+    return NUDGE_KINDS if get_data_access_settings().feature_flags.nudges_plumbing_enabled else ()
+
+
+def label_for(kind: str, default: str = "pending item") -> str:
+    return _KIND_LABELS.get(kind, default)
 
 
 def _resolve_pending(
@@ -124,13 +151,16 @@ async def resolve_pending(
     was never gated on expiry) and True for confirm (acting on an expired
     draft would actually try the real Gmail/Calendar write).
     """
+    # Reminder questions take part in the arbitration too (see NUDGE_KINDS).
+    other_kinds = list(dict.fromkeys([*other_kinds, *nudge_kinds_in_play()]))
     action, ambiguous = await find_pending_action(session, user_id, own_kind, other_kinds)
     if ambiguous:
-        return None, f"You have more than one pending draft right now - say which one (the {own_label} or the {other_label}) to {verb}."
+        labels = await _live_labels(session, user_id, [own_kind, *other_kinds])
+        return None, f"You have more than one pending item right now - say which one ({labels}) to {verb}."
     if action is None:
         return None, f"There's no pending draft {own_label} to {verb}."
     if action.kind != own_kind:
-        return None, f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {other_label} instead?"
+        return None, f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {label_for(action.kind, other_label)} instead?"
     if check_expiry and action.expires_at < datetime.now(timezone.utc):
         action.status = PendingActionStatus.EXPIRED
         await session.commit()
@@ -138,7 +168,24 @@ async def resolve_pending(
     return action, None
 
 
+async def _live_labels(session: AsyncSession, user_id, kinds: List[str]) -> str:
+    """"the calendar event draft or the reminder question" - the labels of
+    what is actually pending, for the ambiguity message."""
+    result = await session.execute(
+        select(PendingAgentAction).where(
+            PendingAgentAction.user_id == user_id,
+            PendingAgentAction.kind.in_(kinds),
+            PendingAgentAction.status == PendingActionStatus.PENDING,
+        )
+    )
+    now = datetime.now(timezone.utc)
+    labels = sorted({label_for(a.kind) for a in result.scalars().all() if a.expires_at >= now})
+    return " or ".join(f"the {label}" for label in labels)
+
+
 def _describe(action: PendingAgentAction) -> str:
+    if action.kind in NUDGE_KINDS:
+        return f"a reminder question - {action.payload.get('summary', 'waiting for an answer')}"
     if action.kind == "send_email":
         p = action.payload
         return f"an email to {p['to']} with subject '{p['subject']}'"
@@ -157,7 +204,7 @@ async def describe_single_pending_action(user_id: uuid.UUID) -> Optional[str]:
     not this classifier's job to guess between them).
     """
     async with db_manager.session() as session:
-        action, ambiguous = await find_pending_action(session, user_id, "send_email", ["create_event"])
+        action, ambiguous = await find_pending_action(session, user_id, "send_email", ["create_event", *nudge_kinds_in_play()])
     if action is None or ambiguous:
         return None
     return _describe(action)

@@ -74,3 +74,45 @@ def test_an_expired_action_of_one_kind_does_not_make_the_other_kind_ambiguous():
     action, ambiguous = _resolve_pending([stale_email, live_event], _NOW)
     assert ambiguous is False
     assert action is live_event
+
+
+# ---- reminder (wi_nudges) questions share the same arbitration -----------
+
+def test_a_nudge_question_and_an_email_draft_together_are_ambiguous():
+    nudge = _action("nudge_cancel", minutes_until_expiry=30)
+    email = _action("send_email", minutes_until_expiry=30)
+    action, ambiguous = _resolve_pending([nudge, email], _NOW)
+    assert ambiguous is True and action is nudge
+
+
+def test_two_nudge_kinds_pending_are_ambiguous_but_one_kind_is_not():
+    assert _resolve_pending([_action("nudge_cancel", 30), _action("nudge_pending_create", 30)], _NOW)[1] is True
+    assert _resolve_pending([_action("nudge_cancel", 30), _action("nudge_cancel", 45)], _NOW)[1] is False
+
+
+def test_an_expired_nudge_question_does_not_block_an_email_confirmation():
+    live_email = _action("send_email", minutes_until_expiry=30)
+    stale_nudge = _action("nudge_cancel", minutes_until_expiry=-5)
+    action, ambiguous = _resolve_pending([live_email, stale_nudge], _NOW)
+    assert action is live_email and ambiguous is False
+
+
+def test_nudge_kinds_are_described_for_the_confirmation_classifier():
+    from wi_super_root.agent.helpers._pending_actions import NUDGE_KINDS, _describe, label_for
+
+    pending = PendingAgentAction(kind="nudge_cancel", payload={"summary": "cancel the reminder: call Mom"},
+                                 status=PendingActionStatus.PENDING, expires_at=_NOW)
+    assert _describe(pending) == "a reminder question - cancel the reminder: call Mom"
+    assert all(label_for(kind) == "reminder question" for kind in NUDGE_KINDS)
+    assert label_for("send_email") == "email draft" and label_for("create_event") == "calendar event draft"
+
+
+def test_the_email_and_calendar_descriptions_are_unchanged():
+    from wi_super_root.agent.helpers._pending_actions import _describe
+
+    email = PendingAgentAction(kind="send_email", payload={"to": "a@b.c", "subject": "hi"},
+                               status=PendingActionStatus.PENDING, expires_at=_NOW)
+    event = PendingAgentAction(kind="create_event", payload={"summary": "Standup", "start_iso": "s", "end_iso": "e"},
+                               status=PendingActionStatus.PENDING, expires_at=_NOW)
+    assert _describe(email) == "an email to a@b.c with subject 'hi'"
+    assert _describe(event) == "a calendar event 'Standup' from s to e"

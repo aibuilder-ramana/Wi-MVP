@@ -16,6 +16,7 @@ import asyncio
 import logging
 
 from llm_gateway.clients import build_client
+from wi_data_access.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
 
@@ -23,7 +24,7 @@ logger = logging.getLogger("wi_super_root.agent.helpers._confirmation_classifier
 
 _LABELS = ("CONFIRM", "CANCEL", "MODIFY", "UNRELATED")
 
-_SYSTEM_PROMPT = """A personal assistant just drafted something for the user (an email or a calendar event) and is waiting to hear whether to go ahead. You're given what's pending and the user's very next message. Classify that message as exactly one word, nothing else:
+_BASE_SYSTEM_PROMPT = """A personal assistant just drafted something for the user (an email or a calendar event) and is waiting to hear whether to go ahead. You're given what's pending and the user's very next message. Classify that message as exactly one word, nothing else:
 
 - CONFIRM - the user wants the assistant to proceed with the pending draft, in any phrasing - not just the words "yes"/"confirm". "book it", "send it", "go ahead", "do it", "sounds good", "proceed", a thumbs-up emoji, or anything else that reads as a clear green light all count. Judge by meaning, not by matching exact words.
 - CANCEL - the user wants the draft dropped/discarded ("no", "cancel", "don't", "nevermind", "scrap it").
@@ -32,6 +33,18 @@ _SYSTEM_PROMPT = """A personal assistant just drafted something for the user (an
 
 Examples: pending "an email to x@y.com with subject 'hi'", message "yes" -> CONFIRM. pending "a calendar event 'Standup' from tomorrow 9am to 10am", message "book it" -> CONFIRM. message "change it to 3pm" -> MODIFY. message "actually don't bother" -> CANCEL. message "what's the weather today" -> UNRELATED. These are illustrations, not an exhaustive list - judge any other phrasing by what it actually means in context.
 """
+
+# With the Nudges plumbing on, a pending reminder question (cancel it? turn
+# reminders on?) is something "yes" can answer too.
+_NUDGES_SYSTEM_PROMPT = _BASE_SYSTEM_PROMPT.replace(
+    "A personal assistant just drafted something for the user (an email or a calendar event) and is waiting to hear whether to go ahead.",
+    "A personal assistant just drafted something for the user (an email, a calendar event) or asked them a yes/no question about a reminder (cancelling it, turning reminders on) and is waiting to hear whether to go ahead.",
+)
+
+
+def _system_prompt() -> str:
+    return _NUDGES_SYSTEM_PROMPT if get_data_access_settings().feature_flags.nudges_plumbing_enabled else _BASE_SYSTEM_PROMPT
+
 
 
 def _fast_client():
@@ -51,7 +64,7 @@ async def classify_pending_reply(message: str, pending_description: str) -> str:
     try:
         client = _fast_client()
         user_prompt = f"Pending: {pending_description}\nUser's message: {message!r}"
-        result = await asyncio.to_thread(client.complete, _SYSTEM_PROMPT, user_prompt, 10, None, 0.0)
+        result = await asyncio.to_thread(client.complete, _system_prompt(), user_prompt, 10, None, 0.0)
         label = result.strip().upper()
         if label in _LABELS:
             return label

@@ -1,6 +1,7 @@
 from .calendar_tool import cancel_create_event, confirm_create_event, draft_create_event, get_upcoming_events
 from .connector_tool import connect_account
 from .email_tool import cancel_send_email, confirm_send_email, draft_send_email, get_recent_emails, search_emails
+from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
 
@@ -21,7 +22,9 @@ from .search_tool import search_the_web
 # Gmail search) now covers what this was meant to answer for Gmail
 # content questions. Re-add once ingestion is actually turned back on
 # AND the graph-answer accuracy issue above is separately addressed.
-ALL_TOOLS = [
+# The agent as it was before reminders existed. Kept as its own list so a
+# number that isn't allowed to use Nudges is served by exactly this.
+BASE_TOOLS = [
     search_the_web,
     connect_account,
     get_recent_emails,
@@ -35,3 +38,8 @@ ALL_TOOLS = [
     confirm_create_event,
     cancel_create_event,
 ]
+
+# Added only for numbers allowed to use reminders (graph.get_agent_graph).
+NUDGE_TOOLS = [manage_nudges]
+
+ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS

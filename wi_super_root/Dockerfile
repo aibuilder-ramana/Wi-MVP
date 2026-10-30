@@ -28,6 +28,9 @@ RUN pip install --no-cache-dir -e /wi_demo
 COPY wi_personfinder /wi_personfinder
 RUN pip install --no-cache-dir -e /wi_personfinder
 
+COPY wi_nudges /wi_nudges
+RUN pip install --no-cache-dir -e /wi_nudges
+
 COPY wi_super_root /app
 RUN pip install --no-cache-dir -e .
 
