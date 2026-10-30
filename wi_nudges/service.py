@@ -1,0 +1,142 @@
+"""wi_nudges' public API - what the agent tool, the WhatsApp webhook and
+the worker call. Everything here owns its own transaction.
+
+Idempotency: every command and tap is keyed by (user, inbound message id,
+kind, command key) in nudge_operations, written in the same transaction
+as its effect. A webhook retry or a restart mid-processing replays the
+stored reply instead of acting twice; a concurrent duplicate loses the
+unique-constraint race and returns the winner's stored reply.
+"""
+import hashlib
+import json
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Awaitable, Callable, List, Optional
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from wi_data_access.config import get_settings
+from wi_data_access.utils.database import db_manager
+
+from . import commands, delivery, payloads, presentation, repository as repo, taps
+from .common import reply
+from .schemas import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
+
+logger = logging.getLogger("wi_nudges.service")
+
+LlmComplete = Optional[Callable[[str, str], Awaitable[str]]]
+_MAX_TRIES = 3
+
+
+def command_key(command: NudgeCommand) -> str:
+    """Identity of a command inside one message. Content-based rather than
+    positional: parallel tool calls run in nondeterministic order, so an
+    index could pair a retry's command with the wrong stored result."""
+    def norm(value: Optional[str]) -> str:
+        return " ".join((value or "").lower().split())
+
+    material = json.dumps([
+        command.action, norm(command.title), command.kind, norm(command.when_text),
+        norm(command.target_text), command.scope,
+    ])
+    return hashlib.sha1(material.encode()).hexdigest()[:24]
+
+
+def nudges_enabled_for(phone_number: str) -> bool:
+    return get_settings().feature_flags.nudges_enabled_for(phone_number)
+
+
+async def _idempotent(
+    ctx: NudgeContext, kind: str, key: str, run: Callable[[AsyncSession], Awaitable[NudgeReply]],
+) -> NudgeReply:
+    if ctx.inbound_message_id is None:
+        async with db_manager.session() as session:
+            return await run(session)
+    last_error: Optional[Exception] = None
+    for _ in range(_MAX_TRIES):
+        try:
+            async with db_manager.session() as session:
+                stored = await repo.get_operation(session, ctx.user_id, ctx.inbound_message_id, kind, key)
+                if stored is not None:
+                    return NudgeReply.model_validate(stored.result)
+                result = await run(session)
+                repo.add_operation(
+                    session, ctx.user_id, ctx.inbound_message_id, kind, key, result.model_dump(mode="json"),
+                )
+                return result
+        except IntegrityError as error:
+            # A concurrent duplicate committed first; loop and read its result.
+            last_error = error
+    assert last_error is not None
+    raise last_error
+
+
+async def handle_command(
+    ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete = None,
+) -> NudgeReply:
+    return await _idempotent(
+        ctx, "command", command_key(command), lambda session: commands.dispatch(session, ctx, command, llm_complete),
+    )
+
+
+async def handle_tap(
+    user_id: uuid.UUID, from_number: str, raw_payload: str, wamid: Optional[str],
+    now: Optional[datetime] = None, llm_complete: LlmComplete = None,
+) -> NudgeReply:
+    """A button tap (template quick-reply or interactive reply - the
+    webhook normalises both to the raw payload string)."""
+    decoded = payloads.decode(raw_payload)
+    if decoded is None:
+        return reply(NudgeStatus.NOT_FOUND, "That button is no longer valid.")
+    ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(timezone.utc))
+    return await _idempotent(
+        ctx, "tap", hashlib.sha1(raw_payload.encode()).hexdigest()[:24],
+        lambda session: taps.handle(session, ctx, decoded, llm_complete),
+    )
+
+
+@dataclass(frozen=True)
+class Disclosure:
+    occurrence_id: str
+    text: str
+
+
+async def pending_disclosures(user_id: uuid.UUID, now: Optional[datetime] = None) -> List[Disclosure]:
+    """Reminders that failed to deliver and haven't been mentioned yet - the
+    webhook sends these before handling the user's next message."""
+    now = now or datetime.now(timezone.utc)
+    async with db_manager.session() as session:
+        rows = await repo.undisclosed_failures(session, user_id)
+    out = []
+    for occurrence, nudge in rows:
+        when = presentation.format_when(occurrence.due_at, nudge.tz, now)
+        title = presentation.truncate(presentation.clean_title(nudge.title), presentation.MAX_TITLE_IN_REPLY)
+        out.append(Disclosure(
+            str(occurrence.id),
+            f"I tried to remind you about \"{title}\" ({when}) but it may not have reached you. "
+            "It's still open - say \"done\", or tell me when to remind you again.",
+        ))
+    return out
+
+
+async def mark_disclosed(occurrence_ids: List[str], now: Optional[datetime] = None) -> None:
+    now = now or datetime.now(timezone.utc)
+    async with db_manager.session() as session:
+        for occurrence_id in occurrence_ids:
+            found = await repo.get_occurrence(session, uuid.UUID(occurrence_id), for_update=True)
+            if found is not None and found[0].disclosed_at is None:
+                found[0].disclosed_at = now
+
+
+async def touch_inbound(user_id: uuid.UUID, now: Optional[datetime] = None) -> None:
+    """Records that the user just messaged us - starts the 24h window in
+    which free-form reminder buttons can be sent."""
+    async with db_manager.session() as session:
+        await repo.touch_inbound(session, user_id, now or datetime.now(timezone.utc))
+
+
+apply_status = delivery.apply_status
+record_status = delivery.record_status

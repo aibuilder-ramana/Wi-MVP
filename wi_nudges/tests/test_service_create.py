@@ -1,0 +1,199 @@
+"""service.handle_command: create, idempotency, timezone and consent flows."""
+import asyncio
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import func, select
+
+from wi_data_access.models import CalendarEvent, GoogleConnection, Nudge, NudgePreference
+from wi_nudges import service
+from wi_nudges.schemas import NudgeStatus
+
+from .helpers import NOW, cmd, ctx, occurrences, only_occurrence
+
+pytestmark = pytest.mark.asyncio
+S = NudgeStatus
+
+
+async def create(user_id, phone, title="call Mom", when="tomorrow at 3pm", msg="wamid.1", **kw):
+    return await service.handle_command(
+        ctx(user_id, phone, msg), cmd("create", f"remind me to {title} {when}", title=title, when_text=when, **kw))
+
+
+async def test_remind_me_tomorrow_saves_and_states_the_exact_time(db, make_user):
+    user_id, phone = await make_user()
+    reply = await create(user_id, phone)
+    assert reply.status == S.COMPLETED
+    assert reply.text == "Set - I'll remind you to call Mom tomorrow (Fri Oct 30) at 3:00 PM PDT."
+    occurrence, nudge = await only_occurrence(db, user_id)
+    assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=timezone.utc)
+    assert occurrence.next_fire_at == occurrence.due_at
+    assert occurrence.state == "SCHEDULED" and nudge.tz == "America/Los_Angeles"
+
+
+async def test_a_failed_save_never_says_set_and_leaves_nothing_behind(db, make_user, monkeypatch):
+    user_id, phone = await make_user()
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("db down")
+
+    from wi_nudges import repository
+    monkeypatch.setattr(repository, "create_occurrence", boom)
+    with pytest.raises(RuntimeError):
+        await create(user_id, phone)
+    async with db.session() as session:
+        assert (await session.execute(select(func.count()).select_from(Nudge))).scalar_one() == 0
+
+
+async def test_the_same_inbound_message_twice_creates_one_reminder(db, make_user):
+    user_id, phone = await make_user()
+    first = await create(user_id, phone, msg="wamid.DUP")
+    second = await create(user_id, phone, msg="wamid.DUP")          # webhook retry / restart
+    assert second.text == first.text and second.nudge_id == first.nudge_id
+    assert len(await occurrences(db, user_id)) == 1
+
+
+async def test_concurrent_duplicates_race_to_one_reminder(db, make_user):
+    user_id, phone = await make_user()
+    replies = await asyncio.gather(*[create(user_id, phone, msg="wamid.RACE") for _ in range(5)])
+    assert len({r.nudge_id for r in replies}) == 1
+    assert len(await occurrences(db, user_id)) == 1
+
+
+async def test_two_reminders_in_one_message_are_both_created(db, make_user):
+    user_id, phone = await make_user()
+    await create(user_id, phone, "call Mom", "tomorrow at 3pm", msg="wamid.TWO")
+    await create(user_id, phone, "pay rent", "friday at 9am", msg="wamid.TWO")
+    assert len(await occurrences(db, user_id)) == 2
+
+
+async def test_unknown_timezone_asks_once_then_resumes_the_reminder(db, make_user):
+    user_id, phone = await make_user(tz=None, opted_in=True)
+    ask = await create(user_id, phone)
+    assert ask.status == S.NEEDS_CLARIFICATION and "time zone" in ask.text
+    assert await occurrences(db, user_id) == []
+
+    done = await service.handle_command(
+        ctx(user_id, phone, "wamid.2"), cmd("settings", "Pacific", when_text="Pacific"))
+    assert done.status == S.COMPLETED
+    assert done.text.startswith("Got it - using Pacific time.") and "call Mom" in done.text
+    occurrence, nudge = await only_occurrence(db, user_id)
+    assert nudge.tz == "America/Los_Angeles"
+    async with db.session() as session:
+        prefs = await session.get(NudgePreference, user_id)
+    assert (prefs.timezone, prefs.timezone_source) == ("America/Los_Angeles", "asked")
+
+
+async def test_calendar_timezone_is_used_and_disclosed(db, make_user):
+    user_id, phone = await make_user(tz=None, opted_in=True)
+    async with db.session() as session:
+        connection = GoogleConnection(
+            user_id=user_id, google_subject_id="g1", google_email="x@y.z", encrypted_refresh_token="x", granted_scopes=[])
+        session.add(connection)
+        await session.flush()
+        for index in range(3):
+            session.add(CalendarEvent(
+                user_id=user_id, connection_id=connection.id, calendar_id="primary", google_event_id=f"e{index}",
+                title="t", start_time=NOW, end_time=NOW, timezone="America/New_York"))
+    reply = await create(user_id, phone, when="tomorrow at 3pm")
+    assert reply.status == S.COMPLETED
+    assert "Eastern time from your calendar" in reply.text and "3:00 PM EDT" in reply.text
+    async with db.session() as session:
+        prefs = await session.get(NudgePreference, user_id)
+    assert (prefs.timezone, prefs.timezone_source) == ("America/New_York", "calendar")
+
+
+async def test_an_explicit_zone_in_the_request_applies_to_that_reminder_only(db, make_user):
+    user_id, phone = await make_user()
+    reply = await create(user_id, phone, when="tomorrow at 9am in london")
+    assert reply.status == S.COMPLETED and "BST" in reply.text or "GMT" in reply.text
+    _occurrence, nudge = await only_occurrence(db, user_id)
+    assert nudge.tz == "Europe/London"
+    async with db.session() as session:
+        assert (await session.get(NudgePreference, user_id)).timezone == "America/Los_Angeles"
+
+
+async def test_the_phone_number_prefix_is_never_used_as_a_timezone(db, make_user):
+    user_id, phone = await make_user(phone="+442071234567", tz=None, opted_in=True)
+    reply = await create(user_id, phone)
+    assert reply.status == S.NEEDS_CLARIFICATION            # asks - does not assume London
+
+
+async def test_first_reminder_asks_for_opt_in_and_a_yes_tap_completes_it(db, make_user):
+    user_id, phone = await make_user(opted_in=False)
+    ask = await create(user_id, phone)
+    assert ask.status == S.NEEDS_CONFIRMATION and [b.title for b in ask.buttons] == ["Yes, remind me", "No thanks"]
+    assert await occurrences(db, user_id) == []
+    done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.tap1", now=NOW)
+    assert done.status == S.COMPLETED and done.text.startswith("Set - I'll remind you")
+    async with db.session() as session:
+        assert (await session.get(NudgePreference, user_id)).opted_in_at is not None
+    assert len(await occurrences(db, user_id)) == 1
+
+
+async def test_declining_opt_in_creates_nothing(db, make_user):
+    user_id, phone = await make_user(opted_in=False)
+    ask = await create(user_id, phone)
+    reply = await service.handle_tap(user_id, phone, ask.buttons[1].id, "wamid.tap2", now=NOW)
+    assert "won't set" in reply.text
+    assert await occurrences(db, user_id) == []
+
+
+@pytest.mark.parametrize("when,fragment", [
+    ("whenever", "couldn't work out"),
+    ("today at 2pm", "already passed"),
+])
+async def test_unusable_times_ask_instead_of_guessing(db, make_user, when, fragment):
+    user_id, phone = await make_user()
+    reply = await create(user_id, phone, when=when)
+    assert reply.status == S.NEEDS_CLARIFICATION and fragment in reply.text
+    assert await occurrences(db, user_id) == []
+
+
+async def test_midnight_to_4am_with_no_day_offers_two_dates(db, make_user):
+    user_id, phone = await make_user()
+    ask = await create(user_id, phone, when="at 1am")
+    assert ask.status == S.NEEDS_CLARIFICATION and len(ask.buttons) == 2
+    chosen = await service.handle_tap(user_id, phone, ask.buttons[1].id, "wamid.tap3", now=NOW)
+    assert chosen.status == S.COMPLETED
+    occurrence, _ = await only_occurrence(db, user_id)
+    assert occurrence.due_local == datetime(2026, 10, 31, 1, 0)
+
+
+async def test_the_31st_asks_about_short_months_then_creates_the_series(db, make_user):
+    user_id, phone = await make_user()
+    ask = await create(user_id, phone, "pay the card", "every month on the 31st")
+    assert ask.status == S.NEEDS_CLARIFICATION and [b.title for b in ask.buttons] == ["Last day", "Skip them"]
+    done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.tap4", now=NOW)
+    assert done.status == S.COMPLETED and "every month on the 31st (last day in shorter months)" in done.text
+    _, nudge = await only_occurrence(db, user_id)
+    assert nudge.recurrence["month_end"] == "last_day"
+
+
+async def test_recurring_creation_states_the_cadence_and_end(db, make_user):
+    user_id, phone = await make_user()
+    reply = await create(user_id, phone, "send the report", "every friday at 5pm until dec 31")
+    assert "every Friday" in reply.text and "starting tomorrow (Fri Oct 30) at 5:00 PM PDT" in reply.text
+    assert "ends Thu Dec 31" in reply.text
+
+
+async def test_an_llm_reading_is_confirmed_before_anything_is_created(db, make_user):
+    user_id, phone = await make_user()
+
+    async def llm(system, user):
+        return '{"local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}'
+
+    ask = await service.handle_command(
+        ctx(user_id, phone, "wamid.llm"), cmd("create", "x", title="dentist", when_text="the thursday after next"), llm)
+    assert ask.status == S.NEEDS_CONFIRMATION and "Thu Nov 5 at 10:30 AM PST" in ask.text
+    assert await occurrences(db, user_id) == []
+    done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.llm.tap", now=NOW)
+    assert done.status == S.COMPLETED
+    occurrence, _ = await only_occurrence(db, user_id)
+    assert occurrence.due_local == datetime(2026, 11, 5, 10, 30)
+
+
+async def test_a_missing_title_asks_what_to_remind(db, make_user):
+    user_id, phone = await make_user()
+    reply = await service.handle_command(ctx(user_id, phone), cmd("create", "remind me", when_text="tomorrow"))
+    assert reply.status == S.NEEDS_CLARIFICATION and "What should I remind you about" in reply.text
