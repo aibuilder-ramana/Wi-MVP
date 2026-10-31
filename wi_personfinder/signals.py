@@ -4,6 +4,16 @@ There is no Google Contacts model in this repository today.  A v1 "contact"
 therefore means a non-self participant actually observed in the user's synced
 Gmail or Calendar data.  This module deliberately does not touch Graphiti or
 the synthetic/demo Expertise tables.
+
+2026-10-31: gmail_messages/gmail_threads/calendar_events were dropped (their
+content moved to IngestionDocument + cold storage - see wi_producer/
+persistence.py's module docstring) and this module's direct SQL join against
+them went with them. retrieve_candidate_signals below now returns no
+candidates - a known, accepted regression, not a bug - until this is rebuilt
+against wi_personfinder/ingestion_consumer.py's event-log consumer instead
+(see that module's _handle, currently also a stub). Kept importable and
+callable with its original signature/return shape so wi_super_root doesn't
+need to change anything at its call site when that happens.
 """
 
 from __future__ import annotations
@@ -18,16 +28,9 @@ from typing import Any
 
 from sqlalchemy import select
 
-from wi_data_access.models import (
-    CalendarEvent,
-    GmailMessage,
-    GmailThread,
-    GoogleConnection,
-)
+from wi_data_access.models import GoogleConnection
 from wi_data_access.utils.database import db_manager
 
-_MAX_GMAIL_ROWS = 1500
-_MAX_CALENDAR_ROWS = 750
 _MAX_CANDIDATES = 30
 _MAX_EVIDENCE_PER_CANDIDATE = 5
 
@@ -274,34 +277,12 @@ async def retrieve_candidate_signals(
         connection_ids = [row.id for row in connection_rows]
         own_emails = {_normalise_email(row.google_email) for row in connection_rows}
 
-        gmail_rows = []
-        if connection_ids:
-            gmail_rows = (
-                await session.execute(
-                    select(GmailMessage, GmailThread)
-                    .join(GmailThread, GmailThread.id == GmailMessage.thread_id)
-                    .where(
-                        GmailThread.user_id == user_id,
-                        GmailMessage.connection_id.in_(connection_ids),
-                        GmailMessage.is_deleted.is_(False),
-                    )
-                    .order_by(GmailMessage.internal_date.desc())
-                    .limit(_MAX_GMAIL_ROWS)
-                )
-            ).all()
-
-        calendar_rows = list(
-            (
-                await session.execute(
-                    select(CalendarEvent)
-                    .where(CalendarEvent.user_id == user_id)
-                    .order_by(CalendarEvent.start_time.desc())
-                    .limit(_MAX_CALENDAR_ROWS)
-                )
-            )
-            .scalars()
-            .all()
-        )
+    # No source of interaction rows any more - see this module's
+    # docstring. connection_ids/own_emails above are kept (still cheap,
+    # still correct) so the real fix only has to add data back in, not
+    # also re-derive this part.
+    gmail_rows: list = []
+    calendar_rows: list = []
 
     for message, thread in gmail_rows:
         subject = message.subject or thread.subject or "(no subject)"

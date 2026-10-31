@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 
-from wi_ingestion.topics.extractor import extract_topics
+from wi_producer.topics.extractor import extract_topics
 
 USER_ID = uuid.UUID("1ae4fb5e-2c1c-4044-86ba-8a2ce0909a74")
 

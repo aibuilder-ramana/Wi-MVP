@@ -1,5 +1,5 @@
 """Generic step-pipeline scaffolding, shared by wi_super_root's query
-pipeline and wi_ingestion's ingestion pipeline - one interface every step
+pipeline and wi_producer's ingestion pipeline - one interface every step
 in either implements, so a step written for one reads the same way as a
 step in the other.
 

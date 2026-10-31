@@ -2,10 +2,10 @@
 tool itself, just the OAuth/service-building boilerplate both need.
 
 Deliberately a new, lightweight module rather than reusing
-GmailConnector/CalendarConnector (wi_ingestion/connectors/) - those are
+GmailConnector/CalendarConnector (wi_producer/connectors/) - those are
 built around ConnectorConfig/SyncWindow and a scheduled SyncJob lifecycle
-(wi_ingestion/sync/connections.py), the wrong shape for a one-off live
-call, and reusing them would add a wi_super_root -> wi_ingestion
+(wi_producer/sync/connections.py), the wrong shape for a one-off live
+call, and reusing them would add a wi_super_root -> wi_producer
 dependency that doesn't exist today. This uses the same underlying
 primitive those connectors use underneath (GoogleOAuthManager.build_service)
 directly.
@@ -56,7 +56,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     write, so "did this fail, and roughly when" is answerable straight
     off the connection row - no separate event table needed for a
     single-column signal. Transition-only (skips the write if already
-    REAUTH_REQUIRED), same reasoning as wi_ingestion/sync/connections.py's
+    REAUTH_REQUIRED), same reasoning as wi_producer/sync/connections.py's
     own _mark_reauth_required_once: don't touch the row again on every
     single message hitting the same still-broken connection.
     """

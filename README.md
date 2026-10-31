@@ -12,7 +12,7 @@ that side of the project is preserved there).
 
 ```
 wi_data_access/           Postgres models, Neo4j/Graphiti (GraphService), S3
-wi_ingestion/              Google Workspace connectors → knowledge graph
+wi_producer/              Google Workspace connectors → knowledge graph
 wi_super_root/             The LangGraph WhatsApp agent - see docs/LANGGRAPH_AGENT_PLAN.md
 wi_answer_query/           Personal-RAG answer pipeline, called by wi_super_root as a tool
 wi_personfinder/            Real-network people matching, called by wi_super_root as a tool

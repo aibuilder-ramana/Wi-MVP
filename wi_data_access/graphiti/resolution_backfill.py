@@ -12,7 +12,7 @@ across 57 email-sharing groups, including the Jordan Blake/Marcus Webb
 fragmentation found via calendar cross-source testing. This module turns
 that one-off script into a reusable, idempotent function so it can run
 on a schedule instead of needing another manual run every time new
-fragmentation slips through - see wi_ingestion/main.py's _run_triggered_sync,
+fragmentation slips through - see wi_producer/main.py's _run_triggered_sync,
 which calls run_backfill_all_labels after every triggered sync, piggybacking
 on the existing daily-batch-sync cadence (see the sync_cadence_design
 project note) rather than needing new scheduling infra of its own.
@@ -143,7 +143,7 @@ async def run_backfill_all_labels(user_id: uuid.UUID) -> Dict:
     property. Never raises - a failure here must never take down the
     sync pipeline it's piggybacking on; logs and returns per-label error
     info instead (same "additive, never a hard dependency" principle as
-    wi_ingestion/sync/steps.py's ExtractTopics step)."""
+    wi_producer/sync/steps.py's ExtractTopics step)."""
     results: Dict[str, Dict] = {}
     for label in _CORROBORATION_PROPERTY:
         try:

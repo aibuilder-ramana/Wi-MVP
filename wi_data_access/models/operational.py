@@ -2,7 +2,7 @@
 
 None of these are source data or graph data - they're what makes the
 system's own behavior durable and auditable: SyncJob is the queryable
-record of one sync attempt (see wi_ingestion's SyncRunner), QueryEvent is
+record of one sync attempt (see wi_producer's SyncRunner), QueryEvent is
 the record of one WhatsApp question-and-answer attempt (see
 wi_super_root.agent.pipeline's _answer_via_agent) - which step it got to,
 how long it took, and why it failed, for the internal monitoring
@@ -31,7 +31,7 @@ class SyncJob(Base, UUIDMixin, TimestampMixin):
     resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
     sync_type: Mapped[str] = mapped_column(default="INCREMENTAL", nullable=False)
     status: Mapped[str] = mapped_column(default="QUEUED", nullable=False)
-    # Set by wi_ingestion's POST /sync/cancel/{user_id} on a RUNNING row;
+    # Set by wi_producer's POST /sync/cancel/{user_id} on a RUNNING row;
     # SyncRunner.sync_connector polls this between items and, once seen,
     # stops pulling new ones (already-dispatched items still finish) and
     # finalizes status as CANCELLED instead of COMPLETED/FAILED - see
@@ -80,7 +80,7 @@ class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
     """One row per individual item (one email, one calendar event, ...)
     processed within a SyncJob - SyncJob itself only has an aggregate
     records_processed count, not which items or what happened to each one.
-    Written by wi_ingestion's SyncRunner.sync_connector, one row right
+    Written by wi_producer's SyncRunner.sync_connector, one row right
     after each process_and_ingest call succeeds or raises, so the
     dashboard's connector drill-down can show real item-level history
     ("this specific email failed, here's why") instead of only a per-run

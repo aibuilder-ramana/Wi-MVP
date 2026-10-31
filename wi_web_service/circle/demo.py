@@ -3,7 +3,7 @@ given signed-in user - almost always their own, except a demo-flagged
 account (see wi_data_access.models.GoogleConnection.is_demo), which shares
 one demo template account's real Expertise* data instead of having its own
 empty network. This is a shared VIEW, not a private per-demo-user copy the
-way wi_ingestion's sample-episode seeding gives each demo user their own
+way wi_producer's sample-episode seeding gives each demo user their own
 private graph - deliberately simpler for now, since building/maintaining a
 private copy of a 2000-person network per demo signup is a heavier problem
 than Circle Intelligence needs solved today (see config's

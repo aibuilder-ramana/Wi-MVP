@@ -19,10 +19,9 @@ from .enums import (
 )
 from .user import User
 from .google_connection import GoogleConnection
-from .gmail import GmailThread, GmailMessage
-from .calendar import CalendarEvent
 from .sync_state import ConnectorSyncState
 from .ingestion import IngestionDocument
+from .ingestion_event import IngestionEvent, IngestionEventCursor, IngestionEventFailure
 from .operational import (
     SyncJob,
     QueryEvent,
@@ -61,9 +60,9 @@ __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
     "UserStatus", "GoogleConnectionStatus", "SyncStatus",
     "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
-    "User", "GoogleConnection", "GmailThread", "GmailMessage",
-    "CalendarEvent", "ConnectorSyncState",
-    "IngestionDocument", "SyncJob", "QueryEvent", "IngestionItemEvent",
+    "User", "GoogleConnection", "ConnectorSyncState",
+    "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
+    "SyncJob", "QueryEvent", "IngestionItemEvent",
     "SocialMatchCandidate", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",

@@ -826,7 +826,7 @@
       "change": "Added _unwrap_schema_fragment_values: a field value that's an echoed JSON-Schema fragment for an Optional[str] (e.g. {'anyOf': [{'type':'string','value':'Manager'},{'type':'null'}], 'default': null}) instead of the plain value is now unwrapped to the real value instead of crashing the episode when Neo4j rejects the nested object as a property.",
       "reason": "3/9 failures this batch were this exact CypherTypeError ('Property values can only be of primitive types'). Verified fix directly against the real failure payload before deploying.",
       "deployed_to": [
-        "wi-ingestion"
+        "wi-producer"
       ]
     },
     {
@@ -842,7 +842,7 @@
       "change": "_retry_on_rate_limit's attempts raised from 3 to 6 (2 minutes of retry budget -> 5 minutes).",
       "reason": "5/9 failures this batch were RateLimitError surviving the full 3-attempt/2-minute budget - the account's per-minute TPM bucket stayed saturated longer than that under sustained load. Not a fundamental fix (a permanently-exhausted account still eventually fails), but meaningfully reduces false failures from transient multi-minute congestion.",
       "deployed_to": [
-        "wi-ingestion"
+        "wi-producer"
       ]
     },
     {
@@ -850,7 +850,7 @@
       "change": "Schema-echo retry loop raised from 2 attempts (1 corrective retry) to 3 attempts (2 corrective retries).",
       "reason": "1/9 failures this batch was the model echoing the JSON Schema definition twice in a row, exhausting the single existing retry. One more corrective attempt gives it another chance before giving up.",
       "deployed_to": [
-        "wi-ingestion"
+        "wi-producer"
       ]
     }
   ],
@@ -865,11 +865,11 @@
     },
     {
       "issue": "5/9 failures were RateLimitError even after the original 3x/60s retry.",
-      "status": "FIXED after this report was first written - retry budget raised 3->6 attempts (2min->5min). Deployed to wi-ingestion."
+      "status": "FIXED after this report was first written - retry budget raised 3->6 attempts (2min->5min). Deployed to wi-producer."
     },
     {
       "issue": "1/9 failures was the model returning a JSON Schema definition instead of filled-in data, even after the original single retry.",
-      "status": "FIXED after this report was first written - retry budget raised 2->3 attempts (1->2 corrective retries). Deployed to wi-ingestion."
+      "status": "FIXED after this report was first written - retry budget raised 2->3 attempts (1->2 corrective retries). Deployed to wi-producer."
     }
   ]
 }

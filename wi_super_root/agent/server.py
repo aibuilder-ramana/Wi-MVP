@@ -12,11 +12,14 @@ Meta's direct Graph API webhook (meta_webhook.py) is the sole WhatsApp
 channel (2026-10, Twilio removed) - this file just hosts the FastAPI app
 and mounts it.
 """
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
+from wi_rag import ingestion_consumer as rag_ingestion_consumer
 
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.utils.database import db_manager
@@ -35,7 +38,22 @@ logger = logging.getLogger("wi_super_root")
 async def lifespan(app: FastAPI):
     await get_graph_service().initialize()
     await init_checkpointer()
+    # Neither wi_personfinder nor wi_rag has a process of its own - their
+    # ingestion consumers (feature-flagged off by default, see
+    # FeatureFlags.personfinder_ingestion_consumer_enabled/
+    # rag_ingestion_consumer_enabled) piggyback on this already-running
+    # service instead of needing a new one each.
+    stop_personfinder_consumer = asyncio.Event()
+    stop_rag_consumer = asyncio.Event()
+    personfinder_consumer_task = asyncio.create_task(
+        personfinder_ingestion_consumer.run(stop_personfinder_consumer)
+    )
+    rag_consumer_task = asyncio.create_task(rag_ingestion_consumer.run(stop_rag_consumer))
     yield
+    stop_personfinder_consumer.set()
+    stop_rag_consumer.set()
+    await personfinder_consumer_task
+    await rag_consumer_task
     await close_checkpointer()
     await get_graph_service().close()
     await db_manager.close()

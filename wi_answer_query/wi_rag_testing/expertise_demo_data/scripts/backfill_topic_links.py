@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from wi_data_access.models import CalendarEvent, GmailMessage, IngestionDocument, SourceType, TopicLink
 from wi_data_access.storage import get_cold_storage
 from wi_data_access.utils.database import db_manager
-from wi_ingestion.topics.extractor import extract_topics
+from wi_producer.topics.extractor import extract_topics
 
 _SOURCE_MODEL = {
     SourceType.GMAIL_MESSAGE.value: (GmailMessage, "google_message_id", "internal_date", "gmail"),

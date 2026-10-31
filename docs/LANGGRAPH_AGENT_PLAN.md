@@ -25,7 +25,7 @@ Add to `wi_super_root/pyproject.toml`:
 "langchain-openai>=0.2.14",
 "langchain-anthropic>=0.3.3",
 ```
-Nothing else new — email/calendar write uses `google-api-python-client`/`google-auth`, already transitive deps of `wi_data_access`. No dependency on `wi_ingestion` is added; the new email/calendar module talks to Google directly via `wi_data_access.auth.GoogleOAuthManager`, which `wi_super_root` can already import (`wi-data-access` is already a dependency).
+Nothing else new — email/calendar write uses `google-api-python-client`/`google-auth`, already transitive deps of `wi_data_access`. No dependency on `wi_producer` is added; the new email/calendar module talks to Google directly via `wi_data_access.auth.GoogleOAuthManager`, which `wi_super_root` can already import (`wi-data-access` is already a dependency).
 
 **Why a separate LLM stack for the orchestrator:** `llm_gateway.clients.LLMClient.complete()` is single-turn, text-only, no `tools`/`tool_choice` param, returns a bare `str` — teaching it tool-calling means reimplementing what `langchain-openai`/`langchain-anthropic` already do and what LangGraph's `create_react_agent` consumes via `.bind_tools()`. This is scoped narrowly: every tool's *internal* LLM calls (RAG's classify/extract/synthesize, Circle's steps, Social's classify) keep using `build_client()`/`LLMClient` exactly as today, untouched. Two LLM stacks coexist on purpose.
 
@@ -56,7 +56,7 @@ wi_super_root/
 New shared-layer additions (outside `wi_super_root`, following existing cross-cutting-table conventions):
 ```
 wi_data_access/models/agent_action.py        # PendingAgentAction, PendingActionStatus
-wi_ingestion/migrations/versions/<ts>_add_pending_agent_actions.py
+wi_producer/migrations/versions/<ts>_add_pending_agent_actions.py
 ```
 
 ## Config and feature flag
@@ -148,13 +148,13 @@ async def authed_service(user_id, service_name, version):
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes)
     return GoogleOAuthManager().build_service(connection, token_data["access_token"], service_name, version), connection
 ```
-This is a **new, lightweight helper**, not an extension of `GmailConnector`/`CalendarConnector` — those connectors are built around `ConnectorConfig`/`SyncWindow` and a scheduled `SyncJob` lifecycle (`wi_ingestion/sync/connections.py`), the wrong shape for a one-off live call, and reusing them would add a `wi_super_root -> wi_ingestion` dependency that doesn't exist today.
+This is a **new, lightweight helper**, not an extension of `GmailConnector`/`CalendarConnector` — those connectors are built around `ConnectorConfig`/`SyncWindow` and a scheduled `SyncJob` lifecycle (`wi_producer/sync/connections.py`), the wrong shape for a one-off live call, and reusing them would add a `wi_super_root -> wi_producer` dependency that doesn't exist today.
 
 **`email_tool.py`**: `@tool get_recent_emails(max_results=10)` (live read, `service.users().messages().list/get(...)`), `@tool draft_send_email(to, subject, body)`, `@tool confirm_send_email()`, `@tool cancel_send_email()`.
 
 **`calendar_tool.py`**: `@tool get_upcoming_events(max_results=10)` (live read, `service.events().list(...)`), `@tool draft_create_event(summary, start_iso, end_iso, attendees=None, location="")`, `@tool confirm_create_event()`, `@tool cancel_create_event()`.
 
-Each draft/confirm/cancel tool reuses the real `.send()`/`.events().insert()` calls (the raw-message construction for send is the same `email.mime.text.MIMEText` + base64 pattern already proven in `wi_ingestion/main.py`'s seed-data endpoint, calling the real `.send()` there instead of its deliberate `.insert()`), and checks `"https://www.googleapis.com/auth/gmail.modify" in connection.granted_scopes` before attempting a send.
+Each draft/confirm/cancel tool reuses the real `.send()`/`.events().insert()` calls (the raw-message construction for send is the same `email.mime.text.MIMEText` + base64 pattern already proven in `wi_producer/main.py`'s seed-data endpoint, calling the real `.send()` there instead of its deliberate `.insert()`), and checks `"https://www.googleapis.com/auth/gmail.modify" in connection.granted_scopes` before attempting a send.
 
 **Confirmation mechanics (two-tool-call pattern per tool, Postgres-backed, not an in-memory handoff or LangGraph `interrupt`):** a LangGraph `interrupt` pauses the *same* in-process run waiting on the *same* thread to resume — wrong fit, since the confirming "yes" arrives as an independent webhook call, possibly after a process restart.
 1. `draft_send_email(...)`/`draft_create_event(...)` never call the real API. Each writes its own `PendingAgentAction` row (`kind="send_email"`/`"create_event"`, `status=PENDING`, `payload={...}`, `expires_at`), and returns a preview string for the LLM to relay ("Reply yes to send, or tell me what to change").
@@ -177,7 +177,7 @@ class PendingAgentAction(Base, UUIDMixin, TimestampMixin):
     executed_result: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     __table_args__ = (Index("ix_pending_agent_actions_user_id_status", "user_id", "status"),)
 ```
-Register in `wi_data_access/models/__init__.py`. Add an Alembic migration under `wi_ingestion/migrations/versions/` (same generator/convention as the existing `add_topic_aliases` migration).
+Register in `wi_data_access/models/__init__.py`. Add an Alembic migration under `wi_producer/migrations/versions/` (same generator/convention as the existing `add_topic_aliases` migration).
 
 ## Meta handler — not a tool
 

@@ -43,7 +43,7 @@ window use free-form buttons and don't need templates.
    `DATABASE_URL_SYNC` (not `DATABASE_URL`), so set both when running it by hand - without it Alembic quietly
    falls back to the local default database:
    ```bash
-   cd wi_ingestion
+   cd wi_producer
    DATABASE_URL_SYNC="postgresql+psycopg2://USER:PASSWORD@HOST:5432/DBNAME" alembic upgrade head
    ```
    On Railway the internal database host is not reachable from your laptop; apply the reviewed SQL instead

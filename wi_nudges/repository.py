@@ -17,9 +17,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_data_access.models import (
-    CalendarEvent, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
+    IngestionDocument, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
     NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeState, OccurrenceState, PendingActionStatus,
-    PendingAgentAction, User,
+    PendingAgentAction, SourceType, User,
 )
 
 from .state_machine import FIREABLE, LIVE
@@ -59,12 +59,23 @@ async def touch_inbound(session: AsyncSession, user_id: uuid.UUID, now: datetime
 
 
 async def calendar_timezone(session: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
-    """The most common valid IANA timezone across the user's synced
-    Calendar events - the suggested zone when none is stored yet."""
+    """The most common valid IANA timezone across the user's recently
+    synced Calendar events - the suggested zone when none is stored yet.
+
+    Reads IngestionDocument.doc_metadata (calendar_events, which had its
+    own indexed start_time/timezone columns, was dropped 2026-10-31 - see
+    wi_producer/persistence.py's module docstring). Ordered by
+    updated_at as a proxy for "recently synced" - there's no indexed
+    per-event start_time here the way calendar_events had. An accepted,
+    real performance trade (an unindexed JSONB scan vs. that old indexed
+    column), not a correctness issue - same result as long as content_hash
+    hasn't changed it right back.
+    """
     rows = await session.execute(
-        select(CalendarEvent.timezone).where(
-            CalendarEvent.user_id == user_id, CalendarEvent.timezone.is_not(None),
-        ).order_by(CalendarEvent.start_time.desc()).limit(200)
+        select(IngestionDocument.doc_metadata["timezone"].as_string()).where(
+            IngestionDocument.user_id == user_id,
+            IngestionDocument.source_type == SourceType.CALENDAR_EVENT,
+        ).order_by(IngestionDocument.updated_at.desc()).limit(200)
     )
     counts = Counter(tz for (tz,) in rows.all() if tz and valid_timezone(tz))
     return counts.most_common(1)[0][0] if counts else None

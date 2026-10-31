@@ -13,7 +13,7 @@ is" - not a "still importing" caveat worth surfacing.
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
-from wi_data_access.models import CalendarEvent, GmailMessage, GoogleConnection, SyncJob
+from wi_data_access.models import GoogleConnection, SyncJob
 from wi_data_access.pipeline import Step
 from wi_data_access.utils.database import db_manager
 
@@ -32,14 +32,18 @@ class CheckDataCompleteness(Step[QueryContext]):
             return
 
         async with db_manager.session() as session:
+            # Maintained running minimums on GoogleConnection (see
+            # wi_producer/persistence.py's update_earliest_reference_time)
+            # rather than a live MIN() scan over per-item source rows -
+            # there are no such rows any more (gmail_messages/
+            # calendar_events were dropped once their content moved to
+            # IngestionDocument + cold storage).
             earliest_gmail = (await session.execute(
-                select(func.min(GmailMessage.internal_date))
-                .join(GoogleConnection, GoogleConnection.id == GmailMessage.connection_id)
+                select(func.min(GoogleConnection.earliest_gmail_at))
                 .where(GoogleConnection.user_id == ctx.user_id)
             )).scalar()
             earliest_calendar = (await session.execute(
-                select(func.min(CalendarEvent.start_time))
-                .join(GoogleConnection, GoogleConnection.id == CalendarEvent.connection_id)
+                select(func.min(GoogleConnection.earliest_calendar_at))
                 .where(GoogleConnection.user_id == ctx.user_id)
             )).scalar()
 

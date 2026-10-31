@@ -2,7 +2,7 @@
 
 A full inventory of every LLM call, every embedding, every similarity
 calculation, and every search/ranking algorithm in the live system (the 5
-deployed services: `wi_web_service`, `wi_ingestion`, `wi_super_root`,
+deployed services: `wi_web_service`, `wi_producer`, `wi_super_root`,
 `wi_data_access`, `llm_gateway`) - plus concrete recommendations for each.
 `applications/wi_agent` is excluded - it's a separate, older prototype, not
 one of the live services.
@@ -26,7 +26,7 @@ Techniques 1, 2, and 3 run together on every single search
 (`COMBINED_HYBRID_SEARCH_CROSS_ENCODER`, in
 `wi_data_access/graphiti/service.py::search()`), then 4 reranks the merged
 results. 5 and 6 run separately, on a schedule, to build/maintain
-Communities (see `wi_ingestion/README.md`).
+Communities (see `wi_producer/README.md`).
 
 ---
 
@@ -46,8 +46,8 @@ different needs, from "output one word" to "write the final answer."
 | `...::extract_relevant_entity_types` | Guesses which of the 16 categories the question is about | Tiny | Same big model | Small/fast model | Same. |
 | `...::extract_date_range` | Resolves "last week" etc. into real dates | Tiny-medium (needs correct date arithmetic) | Same big model | Small/fast model - verify date math holds up before downgrading | Simple but easy to get subtly wrong. |
 | `...::answer_from_general_knowledge` | Answers non-personal questions ("capital of France") | Small-medium | Same big model | Small/fast model | General trivia doesn't need the best model. |
-| `wi_ingestion/processors/gmail.py::_clean_content` | Strips email boilerplate while preserving every fact exactly | Medium (precision-sensitive - must never reword a fact) | Same big model | Small/fast model, but test it first | Has a strict "never reword" requirement - verify before downgrading. |
-| `wi_ingestion/main.py` `/graph/ontology-gaps/suggest` | Occasional, human-triggered clustering of "misc" items into candidate category names | Small, infrequent | Same big model | Doesn't matter - runs rarely, on a button click | Not worth optimizing. |
+| `wi_producer/processors/gmail.py::_clean_content` | Strips email boilerplate while preserving every fact exactly | Medium (precision-sensitive - must never reword a fact) | Same big model | Small/fast model, but test it first | Has a strict "never reword" requirement - verify before downgrading. |
+| `wi_producer/main.py` `/graph/ontology-gaps/suggest` | Occasional, human-triggered clustering of "misc" items into candidate category names | Small, infrequent | Same big model | Doesn't matter - runs rarely, on a button click | Not worth optimizing. |
 
 **Pattern:** one expensive model currently handles everything from "classify
 into 4 buckets" to "write the final answer." Splitting into a **small/fast

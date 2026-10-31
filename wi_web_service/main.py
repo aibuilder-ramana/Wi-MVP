@@ -262,7 +262,7 @@ async def google_callback(
         # Kick off the 90-day historical backfill the moment a brand-new
         # Google account is connected - not on every reconnect, which would
         # otherwise needlessly redo a full backfill each time. /sync/trigger
-        # accepts immediately and runs in the background (see wi_ingestion's
+        # accepts immediately and runs in the background (see wi_producer's
         # own endpoint), so this doesn't hold up the redirect below.
         #
         # Gated behind auto_sync_enabled (default False, 2026-10-23) - see

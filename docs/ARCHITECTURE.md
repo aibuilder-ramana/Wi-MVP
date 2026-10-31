@@ -246,13 +246,13 @@ never fabricate personal facts.
 ## LLM/embeddings backend — retired the control-plane experiment
 
 **Current setup:** `llm_gateway.clients.get_default_client()` (used by
-every LLM call in both `wi_super_root` and `wi_ingestion`) now picks a
+every LLM call in both `wi_super_root` and `wi_producer`) now picks a
 backend by priority: Anthropic, then any OpenAI-compatible endpoint, then
 an offline demo placeholder - no relay to a paired desktop anymore.
 `wi_super_root` (the synchronous WhatsApp query path) is configured with
 `ANTHROPIC_API_KEY` and `LLM_GATEWAY_MODEL=claude-haiku-4-5-20251001` -
 fast and predictable, which the webhook timeout budget above needs.
-`wi_ingestion` (no hard latency budget - it's a background cron sweep) is
+`wi_producer` (no hard latency budget - it's a background cron sweep) is
 configured with `OPENAI_API_KEY`/`OPENAI_BASE_URL` pointed at a GPU rented
 on-demand (vast.ai), rather than a hosted API, for cost. A caller can also
 override api_key/model/base_url per-request instead of using either
@@ -480,7 +480,7 @@ Matches `wi_data_access.utils.database`'s `db_manager` pattern.
 
 From our own code's side, building the graph is one call —
 `GraphService.add_episode()`, called once per document from
-`wi_ingestion/sync/ingest/steps/push_to_graph.py`. We write zero
+`wi_producer/sync/ingest/steps/push_to_graph.py`. We write zero
 extraction logic ourselves. Everything else happens inside
 `graphiti-core`'s library:
 
@@ -570,7 +570,7 @@ serializing on one blocked thread.
 
 ---
 
-# wi_ingestion
+# wi_producer
 
 ## `sync/ingest/` — the per-item ingestion pipeline
 

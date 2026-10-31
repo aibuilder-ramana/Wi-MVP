@@ -74,7 +74,7 @@ async def delete_account(response: Response, user: User = CurrentUser):
             await client.delete(f"{pipeline_url}/users/{user.id}/graph")
     except httpx.HTTPError:
         logger.error(
-            "account deleted but could not reach wi_ingestion to delete graph data for user=%s",
+            "account deleted but could not reach wi_producer to delete graph data for user=%s",
             user.id, exc_info=True,
         )
 

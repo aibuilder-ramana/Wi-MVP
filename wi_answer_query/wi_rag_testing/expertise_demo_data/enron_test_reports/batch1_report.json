@@ -865,9 +865,9 @@
       "change": "GraphService.add_episode() retries 3x with a 60s wait on openai.RateLimitError instead of failing immediately.",
       "reason": "70/200 emails in this batch were lost to a fresh account's per-minute TPM cap. Also protects real production ingestion, which was independently found to be hitting the same class of rate limit.",
       "deployed_to": [
-        "wi-ingestion",
-        "wi-ingestion-cron",
-        "wi-ingestion-communities-cron"
+        "wi-producer",
+        "wi-producer-cron",
+        "wi-producer-communities-cron"
       ]
     },
     {
@@ -875,9 +875,9 @@
       "change": "update_communities=False on add_episode (was True).",
       "reason": "graphiti-core 0.30.2 bug: its internal semaphore_gather-based community update crashes with 'too many values to unpack' unless an episode extracts exactly 2 entities. Off until fixed upstream; the periodic full build_communities() rebuild is already the app's real source of truth for communities.",
       "deployed_to": [
-        "wi-ingestion",
-        "wi-ingestion-cron",
-        "wi-ingestion-communities-cron"
+        "wi-producer",
+        "wi-producer-cron",
+        "wi-producer-communities-cron"
       ]
     },
     {
@@ -885,7 +885,7 @@
       "change": "Added _backfill_missing_list_fields: a required list-typed field documented 'empty list if none' (e.g. EdgeDuplicate.contradicted_facts) that the model omits entirely is now backfilled to [] instead of crashing the episode.",
       "reason": "Real validation failure hit in this batch (index 7, keiser-k/inbox/104.: '1 validation error for EdgeDuplicate'). Verified fix directly against the real EdgeDuplicate model post-deploy.",
       "deployed_to": [
-        "wi-ingestion"
+        "wi-producer"
       ]
     },
     {

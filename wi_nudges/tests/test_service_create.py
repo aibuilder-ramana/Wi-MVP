@@ -1,11 +1,12 @@
 """service.handle_command: create, idempotency, timezone and consent flows."""
 import asyncio
+import uuid
 from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import func, select
 
-from wi_data_access.models import CalendarEvent, GoogleConnection, Nudge, NudgePreference
+from wi_data_access.models import IngestionDocument, Nudge, NudgePreference, SourceType
 from wi_nudges import service
 from wi_nudges.schemas import NudgeStatus
 
@@ -87,14 +88,14 @@ async def test_unknown_timezone_asks_once_then_resumes_the_reminder(db, make_use
 async def test_calendar_timezone_is_used_and_disclosed(db, make_user):
     user_id, phone = await make_user(tz=None, opted_in=True)
     async with db.session() as session:
-        connection = GoogleConnection(
-            user_id=user_id, google_subject_id="g1", google_email="x@y.z", encrypted_refresh_token="x", granted_scopes=[])
-        session.add(connection)
-        await session.flush()
+        # calendar_timezone() reads IngestionDocument.doc_metadata, not a
+        # calendar_events row (dropped 2026-10-31 - see
+        # wi_nudges/repository.py's calendar_timezone).
         for index in range(3):
-            session.add(CalendarEvent(
-                user_id=user_id, connection_id=connection.id, calendar_id="primary", google_event_id=f"e{index}",
-                title="t", start_time=NOW, end_time=NOW, timezone="America/New_York"))
+            session.add(IngestionDocument(
+                user_id=user_id, source_type=SourceType.CALENDAR_EVENT, source_id=uuid.uuid4(),
+                content_hash=f"h{index}", content_location=f"l{index}",
+                doc_metadata={"timezone": "America/New_York"}))
     reply = await create(user_id, phone, when="tomorrow at 3pm")
     assert reply.status == S.COMPLETED
     assert "Eastern time from your calendar" in reply.text and "3:00 PM EDT" in reply.text

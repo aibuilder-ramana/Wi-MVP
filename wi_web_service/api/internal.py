@@ -11,7 +11,7 @@ infrastructure:
 - Service health: a live GET /health against each of the other 3 services
   over Railway's private network, right when the dashboard loads.
 - Ingestion: wi_data_access.models.SyncJob, already written by
-  wi_ingestion's SyncRunner on every sync attempt - status, duration,
+  wi_producer's SyncRunner on every sync attempt - status, duration,
   error_message, records_processed per resource type.
 - WhatsApp queries: wi_data_access.models.QueryEvent, written by
   wi_super_root's _answer_and_reply on every question - status, duration,
@@ -92,7 +92,7 @@ async def _service_health() -> List[Dict[str, Any]]:
     admin = get_settings().admin
     self_status = {"name": "wi-web-service", "healthy": True, "latency_ms": 0, "detail": None}
     others = [
-        await _check_service("wi-ingestion", admin.ingestion_url),
+        await _check_service("wi-producer", admin.ingestion_url),
         await _check_service("wi-super-root", admin.super_root_url),
         await _check_service("llm-gateway", admin.llm_gateway_url),
     ]
@@ -582,7 +582,7 @@ function stuckJobsBanner(stuckJobs) {
 }
 
 function graphStatsCard(stats) {
-  if (stats.error) return `<div class="card"><h2>Knowledge graph</h2><p class="empty">Could not reach wi-ingestion: ${esc(stats.error)}</p></div>`;
+  if (stats.error) return `<div class="card"><h2>Knowledge graph</h2><p class="empty">Could not reach wi-producer: ${esc(stats.error)}</p></div>`;
   const dimWarning = !stats.embedding_dims_consistent ? `
     <p class="svc-detail" style="color:var(--bad)">⚠ Mixed embedding dimensions found (${stats.node_embedding_dims.concat(stats.edge_embedding_dims).join(', ')}) - search will be unreliable until re-ingested.</p>` : '';
   return `
@@ -756,7 +756,7 @@ function showUserDetailTab(tab) {
 }
 
 function renderOntologyGaps(gaps) {
-  if (gaps.error) return `<p class="empty">Could not reach wi-ingestion: ${esc(gaps.error)}</p>`;
+  if (gaps.error) return `<p class="empty">Could not reach wi-producer: ${esc(gaps.error)}</p>`;
   const typeOptions = gaps.known_entity_types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
   const entityRows = gaps.untyped_entity_samples.length ? gaps.untyped_entity_samples.map(s => `
     <tr>
@@ -1050,7 +1050,7 @@ async def dashboard_trigger_sync(user_id: str, request: Request, token: Optional
     try:
         return await _trigger_sync(user_id)
     except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
 
 
 @router.post("/dashboard/users/{user_id}/cancel-sync")
@@ -1059,7 +1059,7 @@ async def dashboard_cancel_sync(user_id: str, request: Request, token: Optional[
     try:
         return await _cancel_sync(user_id)
     except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
 
 
 class SeedSampleDataRequest(BaseModel):
@@ -1076,13 +1076,13 @@ async def _proxy_to_ingestion(path: str, body: SeedSampleDataRequest, timeout: f
     except httpx.HTTPStatusError as error:
         raise HTTPException(status_code=error.response.status_code, detail=error.response.text) from error
     except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-ingestion: {error}") from error
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
 
 
 @router.post("/dashboard/seed-sample-data")
 async def dashboard_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
-    """Thin proxy to wi_ingestion's POST /admin/seed-sample-data - only
-    wi_web_service has a public domain, wi_ingestion doesn't (Railway
+    """Thin proxy to wi_producer's POST /admin/seed-sample-data - only
+    wi_web_service has a public domain, wi_producer doesn't (Railway
     private networking only), same reason _trigger_sync exists.
     """
     await _require_admin(request, token)
@@ -1097,7 +1097,7 @@ async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, request: 
 
 @router.post("/dashboard/seed-real-google-data")
 async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
-    """Proxies to wi_ingestion's POST /admin/seed-real-google-data - writes
+    """Proxies to wi_producer's POST /admin/seed-real-google-data - writes
     real Gmail messages/Calendar events/Contacts into the user's actual
     connected Google account, not this app's own graph.
     """

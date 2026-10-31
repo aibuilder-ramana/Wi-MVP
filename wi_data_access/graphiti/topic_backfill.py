@@ -1,5 +1,5 @@
 """Supplementary topic detection - a narrow, dedicated LLM call (same
-pattern as wi_ingestion/topics/extractor.py, never regex - see that module's
+pattern as wi_producer/topics/extractor.py, never regex - see that module's
 own docstring for why) that runs only when the main add_episode extraction
 found no Topic entity at all for an episode.
 

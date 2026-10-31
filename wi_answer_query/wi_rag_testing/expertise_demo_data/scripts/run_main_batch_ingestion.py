@@ -15,7 +15,7 @@ import sys
 import uuid
 
 from wi_data_access.graphiti import get_graph_service
-from wi_ingestion.sync.runner import SyncRunner
+from wi_producer.sync.runner import SyncRunner
 
 USER_ID = uuid.UUID("1ae4fb5e-2c1c-4044-86ba-8a2ce0909a74")
 

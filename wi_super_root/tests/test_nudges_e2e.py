@@ -40,12 +40,12 @@ def tool_call(call_id="1", **args):
 async def user():
     from wi_data_access.models import (
         Base, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
-        NudgeOperation, NudgePreference, NudgeRuntimeFlag, PendingAgentAction, User, CalendarEvent, GoogleConnection,
+        NudgeOperation, NudgePreference, NudgeRuntimeFlag, PendingAgentAction, User, GoogleConnection,
     )
     from wi_data_access.utils.database import db_manager
 
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
-    tables = [User, GoogleConnection, CalendarEvent, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
+    tables = [User, GoogleConnection, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
               NudgeOperation, NudgeDeliveryAttempt, NudgeAuditEvent, NudgeListSnapshot, NudgePreference, NudgeRuntimeFlag]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in tables]))

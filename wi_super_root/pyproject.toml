@@ -9,6 +9,7 @@ dependencies = [
     "wi-demo",
     "wi-personfinder",
     "wi-nudges",
+    "wi-rag",
     "wi-meta",
     "llm-gateway",
     "fastapi>=0.109.0",

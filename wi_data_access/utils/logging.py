@@ -1,7 +1,7 @@
 """One structured-logging setup shared by all five services.
 
 Before this, each service either called logging.basicConfig(level=INFO)
-with the default plain-text formatter (wi_ingestion, wi_super_root) or set
+with the default plain-text formatter (wi_producer, wi_super_root) or set
 up nothing at all (wi_web_service, llm_gateway) - so the only way to find
 out something broke in production was `railway logs` and manual grepping
 (that's how the users.whatsapp_number crash in wi_super_root was found).

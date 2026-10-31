@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-# Build context is the repo root (like wi_super_root/wi_ingestion): sibling
+# Build context is the repo root (like wi_super_root/wi_producer): sibling
 # packages are not on PyPI, so each is copied in and installed editable in
 # dependency order. The worker needs the shared Meta client and the data
 # layer - not the LangGraph agent. Start command (python -m

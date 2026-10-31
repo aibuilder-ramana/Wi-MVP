@@ -5,7 +5,7 @@ a genuine "the same meeting got rescheduled over time" test rather than
 several concurrent, unordered writes about one event racing each other.
 
 Run this SEPARATELY from the main staged_raw_items.json batch ingestion,
-after it, on the wi-ingestion container (needs GraphService + Postgres).
+after it, on the wi-producer container (needs GraphService + Postgres).
 
 Uses a plain relative path for reschedule_sequences.json (not the local
 source_data/ layout) - this file gets transferred standalone to /tmp on
@@ -19,7 +19,7 @@ import sys
 import uuid
 
 from wi_data_access.graphiti import get_graph_service
-from wi_ingestion.sync.runner import SyncRunner
+from wi_producer.sync.runner import SyncRunner
 
 USER_ID = uuid.UUID("1ae4fb5e-2c1c-4044-86ba-8a2ce0909a74")
 # Same connection_id the main batch used - reuse whatever's on record for

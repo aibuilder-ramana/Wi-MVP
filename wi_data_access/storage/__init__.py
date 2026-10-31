@@ -30,7 +30,7 @@ _RAW_PREFIX = "raw-messages"
 class ColdStorage:
     """A thin, synchronous boto3 wrapper - calls run in a thread via
     asyncio.to_thread so they don't block the event loop, the same
-    pattern used for Google API calls in wi_ingestion/connectors/retry.py.
+    pattern used for Google API calls in wi_producer/connectors/retry.py.
     """
 
     def __init__(self):

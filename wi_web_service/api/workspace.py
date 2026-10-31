@@ -275,16 +275,16 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
     # Any sync still mid-run for this user needs to actually stop, though -
     # a disconnect used to leave it running blind, still writing episodes
     # for a connection that's no longer supposed to be active (see
-    # sync_jobs.cancel_requested / POST /sync/cancel, wi_ingestion/main.py).
+    # sync_jobs.cancel_requested / POST /sync/cancel, wi_producer/main.py).
     # Best-effort like the old graph-delete call was: never fail the
-    # disconnect itself over an unreachable wi_ingestion.
+    # disconnect itself over an unreachable wi_producer.
     pipeline_url = get_data_access_settings().ingestion.pipeline_url
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(f"{pipeline_url}/sync/cancel/{user.id}")
     except httpx.HTTPError:
         logger.error(
-            "google disconnected but could not reach wi_ingestion to cancel any running sync for user=%s",
+            "google disconnected but could not reach wi_producer to cancel any running sync for user=%s",
             user.id, exc_info=True,
         )
 

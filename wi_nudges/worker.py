@@ -19,6 +19,7 @@ from wi_data_access.utils.database import db_manager
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
 from . import delivery
+from . import ingestion_consumer
 from .config import get_config
 
 logger = logging.getLogger("wi_nudges.worker")
@@ -69,7 +70,13 @@ async def main() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("nudges worker starting", extra={"worker_id": worker_id})
     try:
-        await run_forever(MetaWhatsAppClient(MetaWhatsAppConfig()), stop, worker_id)
+        await asyncio.gather(
+            run_forever(MetaWhatsAppClient(MetaWhatsAppConfig()), stop, worker_id),
+            # Same process, same service, no new infrastructure - a
+            # feature-flagged no-op (ingestion_consumer.run) until turned
+            # on; see wi_data_access.config.FeatureFlags.nudges_ingestion_consumer_enabled.
+            ingestion_consumer.run(stop),
+        )
     finally:
         await db_manager.close()
         logger.info("nudges worker stopped", extra={"worker_id": worker_id})

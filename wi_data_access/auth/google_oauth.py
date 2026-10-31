@@ -1,6 +1,6 @@
 """Google OAuth manager: the consent flow, token refresh, and API client
 construction, shared by wi_web_service (grants the connection) and
-wi_ingestion (uses it to fetch data).
+wi_producer (uses it to fetch data).
 """
 import logging
 import os

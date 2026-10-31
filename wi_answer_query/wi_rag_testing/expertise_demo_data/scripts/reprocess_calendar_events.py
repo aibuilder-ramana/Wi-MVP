@@ -1,6 +1,6 @@
 """Reprocesses the 100 already-ingested calendar events through the now-
 fixed CalendarProcessor (attendee name+email pairing, see
-wi_ingestion/processors/calendar.py) - the general "reprocess old data
+wi_producer/processors/calendar.py) - the general "reprocess old data
 once extraction logic improves" capability, applied here to fix the
 calendar-organizer-email-leak bug going forward.
 
@@ -15,7 +15,7 @@ import asyncio
 import json
 import uuid
 
-from wi_ingestion.sync.runner import SyncRunner
+from wi_producer.sync.runner import SyncRunner
 from wi_data_access.graphiti import get_graph_service
 
 USER_ID = uuid.UUID("1ae4fb5e-2c1c-4044-86ba-8a2ce0909a74")

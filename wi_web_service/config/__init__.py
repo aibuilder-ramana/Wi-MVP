@@ -35,7 +35,7 @@ class AppConfig(BaseSettings):
     # read-only view instead of seeing its own empty network, so "connect
     # via demo" gives the same Circle Intelligence experience irrespective
     # of which phone number connected. This is a SHARED view, not a private
-    # per-demo-user copy like wi_ingestion's sample-episode seeding gives -
+    # per-demo-user copy like wi_producer's sample-episode seeding gives -
     # deliberately simpler for now (see circle/demo.py). Empty disables the
     # substitution entirely, so a demo user just sees their own empty graph.
     circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
@@ -121,7 +121,7 @@ class InternalDashboardConfig(BaseSettings):
     # any deployment that hasn't set at least one of these.
     token: str = Field(default="")
     phone_number: str = Field(default="", alias="ADMIN_PHONE_NUMBER")
-    ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
+    ingestion_url: str = Field(default="http://wi-producer.railway.internal:8000")
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
     llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")
 

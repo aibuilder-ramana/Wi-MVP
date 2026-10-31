@@ -83,7 +83,7 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
 
 # Matches wi_super_root/query/structured/events.py's own _START_TIME_RE
 # exactly - every calendar episode's content includes this line verbatim
-# (see wi_ingestion/processors/calendar.py: f"Start: {start_time}").
+# (see wi_producer/processors/calendar.py: f"Start: {start_time}").
 # Duplicated rather than imported since wi_super_root is a separate
 # service with no shared import path for this.
 _START_TIME_RE = re.compile(r"^Start:\s*(.+)$", re.MULTILINE)
@@ -217,7 +217,7 @@ class GraphService:
         return result
 
     async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
-        """Full community rebuild - see wi_ingestion.sync.scheduler's
+        """Full community rebuild - see wi_producer.sync.scheduler's
         nightly cron entry point. update_communities=True on add_episode
         above keeps communities incrementally current between rebuilds via
         label propagation, but Graphiti's own docs say that drifts from
@@ -634,7 +634,7 @@ class GraphService:
 
     async def known_topic_categories(self, user_id: uuid.UUID) -> List[str]:
         """Every distinct Topic.category value this user's graph currently
-        has - used by wi_ingestion.topics to constrain its per-item topic
+        has - used by wi_producer.topics to constrain its per-item topic
         extraction to categories that already exist, rather than letting
         an LLM invent new ones per item.
         """
@@ -650,7 +650,7 @@ class GraphService:
         self, user_id: uuid.UUID, new_episode_uuid: str, episode_title: str, previous_start_time: str,
     ) -> bool:
         """When a calendar event's start_time genuinely changed on this
-        sync (see wi_ingestion.persistence.persist_calendar_event's
+        sync (see wi_producer.persistence.persist_calendar_event's
         _rescheduled_from), writes a real
         (new episode)-[:SUPERSEDES]->(old episode) edge - the design doc's
         "invalidate/link SUPERSEDES, don't delete" bi-temporal pattern, as
@@ -701,7 +701,7 @@ class GraphService:
         correctly-attributed ATTENDS edge to this episode's Event node -
         the same "deterministic fact over incomplete LLM extraction"
         pattern used for the "Name <email>" binding fix in
-        wi_ingestion/processors/calendar.py and for write_supersedes_edge
+        wi_producer/processors/calendar.py and for write_supersedes_edge
         above.
 
         Found live (2026-10, complex-query testing): when a calendar event

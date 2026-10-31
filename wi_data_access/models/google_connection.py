@@ -53,6 +53,16 @@ class GoogleConnection(Base, TimestampMixin):
     )
     last_token_refresh_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     disconnected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The running minimum reference_time (internal_date / start_time) ever
+    # recorded for this connection, kept up to date by
+    # wi_producer/sync/steps.py's RecordIngestionDocument. Exists so
+    # wi_answer_query's CheckDataCompleteness step (and wi_demo's copy)
+    # can answer "how far back does this user's data go" in O(1) without
+    # a live MIN() scan over per-item source rows - there are no such rows
+    # any more (gmail_messages/calendar_events were dropped once their
+    # content moved to IngestionDocument + cold storage).
+    earliest_gmail_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    earliest_calendar_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "google_subject_id", name="uq_user_google_subject"),

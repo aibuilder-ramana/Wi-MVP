@@ -37,7 +37,7 @@ def pytest_collection_modifyitems(config, items):
 @pytest_asyncio.fixture
 async def db():
     from wi_data_access.models import (
-        Base, CalendarEvent, GoogleConnection, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
+        Base, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
         NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
         PendingAgentAction, User,
     )
@@ -45,7 +45,7 @@ async def db():
 
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
     tables = [
-        User, GoogleConnection, CalendarEvent, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
+        User, GoogleConnection, IngestionDocument, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
         NudgeOperation, NudgeDeliveryAttempt, NudgeAuditEvent, NudgeListSnapshot, NudgePreference, NudgeRuntimeFlag,
         NudgeStatusEvent,
     ]

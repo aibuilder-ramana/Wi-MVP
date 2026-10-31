@@ -11,7 +11,7 @@ the query layer to use the graph's own (correctly normalized)
 Topic.category property. The graph's Topic extraction is real and mostly
 works, but "mostly" isn't good enough for an exact count - this table is
 populated by a narrow, dedicated LLM call per item (see
-wi_ingestion/topics/extractor.py), independent of whatever Graphiti's own
+wi_producer/topics/extractor.py), independent of whatever Graphiti's own
 broader extraction happens to notice, the same fix shape that made sender
 attribution and financial amounts reliable.
 """

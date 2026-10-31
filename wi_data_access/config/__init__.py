@@ -107,7 +107,7 @@ class GraphitiConfig(BaseSettings):
     # bank as one of many stock tickers) scored 0.23-0.34 - a clear gap.
     # Set to -1 (accepts everything - cosine similarity can't go lower) as
     # of 2026-09: noise exclusion moved to ingestion time instead (see
-    # wi_ingestion/connectors/gmail.py's _classify_with_llm) rather than
+    # wi_producer/connectors/gmail.py's _classify_with_llm) rather than
     # filtering at query time, per "extract more, not less" - a real
     # newsletter/promo email should never reach the graph as an
     # episode in the first place, so retrieval no longer needs its own
@@ -157,7 +157,7 @@ class GraphitiConfig(BaseSettings):
 class LLMConfig(BaseSettings):
     """Explicit LLM backend choice for GraphService's own calls (extraction
     via graphiti/llm_adapter.py, reranking via graphiti/reranker.py, and
-    wi_ingestion's Gmail content cleaning) - one named provider, not
+    wi_producer's Gmail content cleaning) - one named provider, not
     inferred from which of several possible provider keys happens to be
     set (see llm_gateway.clients.llm_client for why that guessing was
     removed).
@@ -192,10 +192,10 @@ class LLMConfig(BaseSettings):
 
 
 class IngestionConfig(BaseSettings):
-    """Shared by every caller that triggers a sync on wi_ingestion directly
+    """Shared by every caller that triggers a sync on wi_producer directly
     over HTTP (wi_web_service on connect, wi_super_root's future agent
-    tools, wi_ingestion's own scheduler) - there is no queue in between,
-    so this is both "where is wi_ingestion" and "how many days back does a
+    tools, wi_producer's own scheduler) - there is no queue in between,
+    so this is both "where is wi_producer" and "how many days back does a
     full/backfill sync default to."
 
     default_full_sync_days is only used at trigger time, by whichever
@@ -205,7 +205,7 @@ class IngestionConfig(BaseSettings):
 
     auto_sync_enabled: a kill switch for every *automatic* sync trigger -
     wi_web_service's "kick off a backfill the moment a new Google account
-    is connected" and wi_ingestion's own daily cron sweep
+    is connected" and wi_producer's own daily cron sweep
     (run_due_syncs). Defaults to False (2026-10-23): found nearly every
     real connection in production had silently flipped to
     REAUTH_REQUIRED, and these automatic paths are the prime suspects -
@@ -375,6 +375,16 @@ class FeatureFlags(BaseSettings):
             return False
         allowlist = [p.strip() for p in self.whatsapp_onboarding_phone_allowlist.split(",") if p.strip()]
         return not allowlist or phone_number in allowlist
+
+    # One switch per ingestion-event consumer (see wi_data_access.event_log) -
+    # each a fully independent on/off, not an allowlist (these gate a
+    # background worker loop, not per-user behavior). Off just pauses that
+    # consumer's poll loop; its cursor (ingestion_event_cursors) isn't
+    # touched, so turning it back on resumes from exactly where it left
+    # off - no replay, no reprocessing, no gap-filling logic needed.
+    nudges_ingestion_consumer_enabled: bool = Field(default=False)
+    personfinder_ingestion_consumer_enabled: bool = Field(default=False)
+    rag_ingestion_consumer_enabled: bool = Field(default=False)
 
 
 class Settings(BaseSettings):

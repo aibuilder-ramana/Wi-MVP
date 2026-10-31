@@ -1105,7 +1105,7 @@
       "change": "_unwrap_schema_fragment_values generalized to also handle self-referential nesting - {'title': {'title': 'Former VP Risk...'}} instead of just {'title': 'Former VP Risk...'} - not just the earlier anyOf/default schema-echo shape.",
       "reason": "1/10 failures this batch was this exact new CypherTypeError variant, not caught by the earlier anyOf-only fix. Verified against the real failure payload before deploying, and confirmed the original anyOf case still works too.",
       "deployed_to": [
-        "wi-ingestion"
+        "wi-producer"
       ]
     }
   ],

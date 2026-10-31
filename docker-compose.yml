@@ -115,7 +115,7 @@ services:
   ingestion-pipeline:
     build:
       context: .
-      dockerfile: wi_ingestion/Dockerfile
+      dockerfile: wi_producer/Dockerfile
     ports:
       - "8004:8000"
     environment:
@@ -143,7 +143,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - ./wi_ingestion:/app
+      - ./wi_producer:/app
     profiles:
       - services
 
@@ -175,6 +175,11 @@ services:
       - FEATURE_NUDGES_PLUMBING_ENABLED=${FEATURE_NUDGES_PLUMBING_ENABLED:-false}
       - FEATURE_NUDGES_ENABLED=${FEATURE_NUDGES_ENABLED:-false}
       - FEATURE_NUDGES_PHONE_ALLOWLIST=${FEATURE_NUDGES_PHONE_ALLOWLIST:-}
+      # wi_personfinder's and wi_rag's ingestion-event-log consumers run as
+      # background tasks inside this service (see agent/server.py's
+      # lifespan) - both off by default.
+      - FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED=${FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED:-false}
+      - FEATURE_RAG_INGESTION_CONSUMER_ENABLED=${FEATURE_RAG_INGESTION_CONSUMER_ENABLED:-false}
       - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
     depends_on:
       postgres:
@@ -199,6 +204,9 @@ services:
       - META_WHATSAPP_PHONE_NUMBER_ID=${META_WHATSAPP_PHONE_NUMBER_ID:-}
       - FEATURE_NUDGES_DELIVERY_ENABLED=${FEATURE_NUDGES_DELIVERY_ENABLED:-true}
       - NUDGES_TEMPLATES_APPROVED=${NUDGES_TEMPLATES_APPROVED:-false}
+      # wi_nudges's ingestion-event-log consumer runs as a background task
+      # inside this worker (see worker.py's main()) - off by default.
+      - FEATURE_NUDGES_INGESTION_CONSUMER_ENABLED=${FEATURE_NUDGES_INGESTION_CONSUMER_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy

@@ -85,7 +85,7 @@ Required for a safe test run:
     manual test; worth a real regression test rather than assuming the
     mitigation works)*.
 
-## 2. wi_ingestion
+## 2. wi_producer
 
 ### Connectors (mocked Google API responses - no live calls)
 19. Gmail `fetch_new_items_since_checkpoint`: valid `historyId` → only
@@ -267,7 +267,7 @@ Required for a safe test run:
 77. `/connect/google` on the demo host redirects to `connect_demo_google`
     instead of real OAuth; on the real host, the reverse.
 78. First-ever Google connect (`is_new=True`) auto-fires the backfill
-    call to `wi_ingestion`; a reconnect of an existing connection
+    call to `wi_producer`; a reconnect of an existing connection
     (`is_new=False`) does **not** (the exact behavior clarified this
     session, worth locking in as a regression test).
 79. Connecting a real Google account disconnects any other active demo
@@ -276,7 +276,7 @@ Required for a safe test run:
     `issue_session_cookie` → `get_current_user`; expired/tampered token
     is rejected, not silently accepted.
 81. Account deletion removes the real Neo4j graph data for that user
-    (calls `wi_ingestion`'s `DELETE /users/{id}/graph`) in addition to
+    (calls `wi_producer`'s `DELETE /users/{id}/graph`) in addition to
     whatever Postgres cleanup it does.
 82. Internal ops dashboard auth: signed-in admin phone number succeeds;
     correct shared token succeeds; neither configured → refused, not
@@ -300,7 +300,7 @@ Required for a safe test run:
 ## 9. True end-to-end (multiple real services, the expensive/slow tier)
 
 These need the full local stack running together (`wi_web_service`,
-`wi_ingestion`, `wi_super_root`/`wi_demo`, `llm_gateway`, test Postgres,
+`wi_producer`, `wi_super_root`/`wi_demo`, `llm_gateway`, test Postgres,
 test Neo4j, test MinIO) - run these last, and run them least often.
 
 87. **New user, first connect, first query**: sign up → connect a real
@@ -467,6 +467,44 @@ is a distinct failure mode, not a variation of an existing test.
      resolves to exactly one branch - demo or real, never both, never
      neither.
 
+### Two different phone numbers connecting the same Google account
+
+This is explicitly allowed by the schema - `GoogleConnection`'s unique
+constraint is `(user_id, google_subject_id)`, not `google_subject_id`
+alone - so the same real Gmail/Calendar account legitimately being
+connected under two separate Wi identities isn't a bug to prevent, it's
+a supported case to get right.
+
+112. Phone number A connects `real@gmail.com`, then phone number B
+     (a different `User`/`GoogleConnection` row entirely) connects the
+     **same** `real@gmail.com` → both succeed independently - no
+     unique-constraint collision, two separate `GoogleConnection` rows
+     with two separate `encrypted_refresh_token`s, each its own
+     `is_new=True` backfill.
+113. **Zero cross-contamination**, even though both are syncing the
+     literal same mailbox content: each connection gets its own
+     `connector_sync_state` checkpoint, its own Postgres source rows
+     (`connection_id`-scoped), and its own Neo4j `group_id` (scoped by
+     Wi `user_id`, not by the underlying Google account) - a query from
+     phone A must never surface an answer, entity, or fact that only
+     ever came in through phone B's sync, or vice versa.
+114. **Shared Google-side quota, not independent capacity**: Google
+     scopes some quota (e.g. Gmail's per-user-per-project limit) to the
+     *authenticated Google account*, not to each separate OAuth grant -
+     syncing both connections concurrently draws from the **same**
+     per-user quota pool underneath, unlike two connections to two
+     genuinely different Gmail accounts. Document this as a known
+     resource-sharing characteristic (a burst sync on phone A's
+     connection can visibly slow or rate-limit phone B's concurrent
+     sync of the same underlying account), not assume the two
+     connections have independent capacity just because they're
+     separate `GoogleConnection` rows.
+115. Disconnecting phone A's connection to the shared Google account
+     (status → `DISCONNECTED`, or a full delete) leaves phone B's
+     independent connection, checkpoint, and synced data completely
+     untouched - confirm no accidental cascade through the shared
+     `google_subject_id`.
+
 ## 11. Infra & config sanity checks
 
 These aren't functional tests of business logic - they're the category
@@ -475,22 +513,22 @@ Dockerfile `CMD`, a packaging-list gap) and never once required a
 behavioral mistake to cause. Cheap to write, cheap to run, high
 signal-to-noise.
 
-112. For every service with a Dockerfile (`wi_ingestion`,
+116. For every service with a Dockerfile (`wi_producer`,
      `wi_super_root`, `wi_web_service`, `llm_gateway`), its `CMD` points
      at a module path that actually exists and actually matches that
      service's real app object - build the real image and start the
      real container, don't just `grep` the Dockerfile text.
-113. Each service boots and **fails fast with a clear error** if a
+117. Each service boots and **fails fast with a clear error** if a
      required credential/env var is missing, rather than starting
      successfully and only crashing on the first real request that
      needs it (the exact shape of the missing-`ANTHROPIC_API_KEY`
      incident found earlier this session).
-114. Each service's `pyproject.toml` `packages` list actually matches
+118. Each service's `pyproject.toml` `packages` list actually matches
      every module genuinely imported somewhere in that service - build
      the real Docker image and import every module inside the
      container, don't just trust the local dev environment (which may
      have packages installed differently than a fresh container would)
-     - the exact shape of the `wi_ingestion.topics` packaging gap found
+     - the exact shape of the `wi_producer.topics` packaging gap found
      earlier this session.
 
 ---

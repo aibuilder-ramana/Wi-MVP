@@ -1,5 +1,5 @@
 """Targeted cleanup for the calendar-organizer-email-leak bug (see
-wi_ingestion/processors/calendar.py's fix): any Person node whose
+wi_producer/processors/calendar.py's fix): any Person node whose
 "email" field equals the account owner's OWN email, but whose name isn't
 literally that email string, has a provably wrong email (a real person
 cannot share the account owner's personal email address) - traced to two
