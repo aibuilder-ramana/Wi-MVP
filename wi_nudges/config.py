@@ -1,0 +1,52 @@
+"""wi_nudges' own tunables (worker cadence, retry schedule, templates).
+The capability/delivery feature flags live in wi_data_access's
+FeatureFlags (shared by the agent service and the worker); these are
+operational knobs only the nudges code reads, all overridable via NUDGES_*.
+"""
+from functools import lru_cache
+from typing import List
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class NudgesConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="NUDGES_", env_file=".env", extra="ignore")
+
+    poll_interval_seconds: float = Field(default=20.0, gt=0)
+    claim_batch_size: int = Field(default=25, ge=1)
+    # Sends in flight at once within a batch. Meta allows far more per
+    # second per number; sequential sends made 100 reminders due together
+    # take minutes at realistic API latency.
+    send_concurrency: int = Field(default=8, ge=1, le=32)
+    # How long a claimed occurrence is held before the reaper may take it
+    # back - comfortably longer than one send (20s HTTP timeout).
+    lease_seconds: int = Field(default=90, ge=30)
+    # Backoff before each retry of a retryable rejection, from the first
+    # failure on; once exhausted the occurrence is flagged not_delivered.
+    retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    # A session (free-form) send is only attempted if the 24h window has
+    # at least this much time left.
+    window_hours: float = Field(default=24.0)
+    window_margin_minutes: int = Field(default=5, ge=0)
+    # Approved templates (outside-window sends). Until templates are
+    # approved, an outside-window reminder is flagged not_delivered
+    # (reason template_unavailable) instead of being attempted.
+    templates_approved: bool = Field(default=False)
+    template_todo: str = Field(default="wi_nudge_todo_v1")
+    template_event: str = Field(default="wi_nudge_event_v1")
+    template_language: str = Field(default="en")
+    # On resuming after a delivery pause, reminders more than this overdue
+    # are still sent once, labelled with their original time.
+    late_label_after_minutes: int = Field(default=120, ge=1)
+    undo_window_hours: int = Field(default=24, ge=1)
+    max_refires: int = Field(default=5, ge=1)
+    confirmation_ttl_minutes: int = Field(default=30, ge=1)
+    snapshot_ttl_hours: int = Field(default=24, ge=1)
+    focus_ttl_minutes: int = Field(default=30, ge=1)
+    inbound_reclaim_seconds: int = Field(default=120, ge=10)
+
+
+@lru_cache
+def get_config() -> NudgesConfig:
+    return NudgesConfig()

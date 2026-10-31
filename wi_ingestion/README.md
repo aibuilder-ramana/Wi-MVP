@@ -300,7 +300,7 @@ alongside the always-on `wi-ingestion` API service:
 ### Development
 ```bash
 pip install -e ".[dev]"
-alembic upgrade head
+alembic upgrade head   # reads DATABASE_URL_SYNC (the sync psycopg2 URL), not DATABASE_URL
 python -m wi_ingestion.main
 ```
 

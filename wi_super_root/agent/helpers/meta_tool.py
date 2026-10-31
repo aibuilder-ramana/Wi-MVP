@@ -9,9 +9,13 @@ Thin wrapper around wi_meta's shared client, bound to this service's own
 config - the actual Graph API request-building (text, typing indicator,
 carousels) lives there now, not duplicated here.
 """
-from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton
+import logging
+
+from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton, Sent
 
 from ..config import get_settings
+
+logger = logging.getLogger("wi_super_root.agent.tools.meta")
 
 _client = MetaWhatsAppClient(get_settings().meta_whatsapp)
 
@@ -21,6 +25,7 @@ __all__ = [
     "ReplyButton",
     "mark_read_with_typing_indicator",
     "send_carousel_message",
+    "send_reply_buttons_message",
     "send_reply_carousel_message",
     "send_text_message",
 ]
@@ -42,3 +47,14 @@ def send_reply_carousel_message(
     to_number: str, body_text: str, cards: list[CarouselReplyCard],
 ) -> str | None:
     return _client.send_reply_carousel_message(to_number, body_text, cards)
+
+
+def send_reply_buttons_message(to_number: str, body: str, buttons: list[ReplyButton]) -> str | None:
+    """Free-form reply buttons (1-3). Returns the wamid, or None when the
+    send did not go through - callers fall back to a plain text send so
+    the user still sees the message."""
+    result = _client.send_reply_buttons(to_number, body, buttons)
+    if isinstance(result, Sent):
+        return result.wamid
+    logger.error("reply buttons send did not complete", extra={"to_number": to_number, "result": repr(result)})
+    return None

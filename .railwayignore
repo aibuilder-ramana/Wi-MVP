@@ -1,0 +1,18 @@
+# What `railway up` must NOT upload from this working tree. Railway builds
+# from the uploaded directory, so anything here that isn't ignored leaves
+# the machine - including secret-bearing backups. (.gitignore alone doesn't
+# cover .env.bak*, which is why this file exists.)
+.env
+.env.*
+!.env.example
+.claude/
+.ruff_cache/
+.DS_Store
+.git/
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/*.egg-info/
+**/node_modules/
+docs/*.pdf

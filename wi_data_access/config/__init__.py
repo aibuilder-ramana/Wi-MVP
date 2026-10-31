@@ -304,6 +304,43 @@ class FeatureFlags(BaseSettings):
         ]
         return not allowlist or normalized_target in allowlist
 
+    # Nudges (typed reminders) has THREE independent switches, all default-off
+    # or inert so a build containing it behaves exactly like the old build
+    # until they are turned on:
+    #
+    #   nudges_plumbing_enabled  - the master switch for every shared code path
+    #       the feature touches for ALL users: durable inbound-message dedupe,
+    #       delivery-status handling, per-message 24h-window tracking and
+    #       failed-delivery disclosure, nudge button-tap routing, and the
+    #       email/calendar "yes" arbitration including reminder questions.
+    #       Off = the webhook and pipeline run the pre-Nudges code paths.
+    #   nudges_enabled + nudges_phone_allowlist - who may CREATE and manage
+    #       reminders. Only an allowlisted number is given the manage_nudges
+    #       tool and its prompt text at all (see graph.get_agent_graph), so
+    #       everyone else talks to the unchanged agent. Needs plumbing on.
+    #       An empty allowlist (with both on) means every agent-enabled number.
+    #   nudges_delivery_enabled  - pauses outbound reminder sends (the worker
+    #       also honors a DB override row, see NudgeRuntimeFlag). Nothing is
+    #       dropped.
+    #
+    # Neither the creation flag nor the allowlist stops delivery of reminders
+    # already promised or their button taps - turning creation off must not
+    # strand existing reminders. Turning the plumbing off does (it is the
+    # full "dark" switch).
+    nudges_plumbing_enabled: bool = Field(default=False)
+    nudges_enabled: bool = Field(default=False)
+    nudges_phone_allowlist: str = Field(default="")
+    nudges_delivery_enabled: bool = Field(default=True)
+
+    def nudges_enabled_for(self, phone_number: str) -> bool:
+        if not (self.nudges_plumbing_enabled and self.nudges_enabled):
+            return False
+        normalized_target = re.sub(r"\D", "", phone_number)
+        allowlist = [
+            re.sub(r"\D", "", p) for p in self.nudges_phone_allowlist.split(",") if p.strip()
+        ]
+        return not allowlist or normalized_target in allowlist
+
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
     # exception to this class's own "all default True" convention above,

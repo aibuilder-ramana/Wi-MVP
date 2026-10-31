@@ -45,8 +45,11 @@ from wi_demo.pipeline import (
     merge_answer_and_recommendation,
 )
 
+from wi_nudges import service as nudges_service
+
 from .graph import ainvoke_agent
 from .onboarding import handle_presignup
+from .reply import AgentReply
 
 logger = logging.getLogger("wi_super_root")
 
@@ -96,6 +99,51 @@ async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -
             await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)
 
 
+async def send_agent_reply(
+    send_fn, send_buttons_fn, from_number: str, reply: AgentReply, confirm_fn=None,
+) -> None:
+    """Sends an AgentReply. A message with buttons goes out whole as one
+    interactive message (never chunked); plain text is chunked as before.
+    If the buttons send fails the text is still delivered, so the user
+    never loses the message itself."""
+    for index, message in enumerate(reply.messages):
+        if index:
+            await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)   # keep multi-message replies in order
+        if message.buttons and send_buttons_fn is not None:
+            wamid = await asyncio.to_thread(send_buttons_fn, from_number, message.text, message.buttons)
+            if wamid is None:
+                await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+            elif confirm_fn is not None:
+                await confirm_fn(wamid)
+        else:
+            await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+
+
+async def send_pending_nudge_disclosures(user_id, from_number: str, send_fn) -> None:
+    """Before handling a user's new message, tell them about any reminder
+    that failed to deliver (once each) - they must not find out by
+    silence. Never blocks the message that triggered it."""
+    try:
+        items = await nudges_service.pending_disclosures(user_id)
+        disclosed = []
+        for item in items:
+            if await asyncio.to_thread(send_fn, from_number, item.text):
+                disclosed.append(item.occurrence_id)
+        if disclosed:
+            await nudges_service.mark_disclosed(disclosed)
+    except Exception:
+        logger.error("failed to disclose undelivered reminders", exc_info=True, extra={"from_number": from_number})
+
+
+async def touch_nudge_window(user_id) -> None:
+    """Records this inbound message as the start of the 24h WhatsApp
+    window (free-form reminder buttons are only allowed inside it)."""
+    try:
+        await nudges_service.touch_inbound(user_id)
+    except Exception:
+        logger.error("failed to record inbound for the nudge window", exc_info=True)
+
+
 async def _record_agent_event(
     from_number: str, body: str, status: str, duration_ms: int, error_message: str | None,
     user_id=None,
@@ -121,6 +169,7 @@ async def _record_agent_event(
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
     send_carousel_fn=None, send_reply_carousel_fn=None, profile_name: Optional[str] = None,
+    message_id: Optional[str] = None, send_buttons_fn=None,
 ) -> None:
     """send_carousel_fn/send_reply_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
@@ -136,6 +185,7 @@ async def _answer_via_agent(
     status = "SUCCESS"
     error_message = None
     carousel_sends: list = []  # [(kind, raw_data)] - sent after the main text answer, demo-only
+    agent_reply: Optional[AgentReply] = None
     try:
         if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
             status = "AGENT_DISABLED"
@@ -178,7 +228,11 @@ async def _answer_via_agent(
                 answer = merge_answer_and_recommendation(answer, text_only)
             else:
                 user_id = user.id
-                answer = await ainvoke_agent(user.id, from_number, body)
+                if flags.nudges_plumbing_enabled:
+                    await touch_nudge_window(user.id)
+                    await send_pending_nudge_disclosures(user.id, from_number, send_fn)
+                agent_reply = await ainvoke_agent(user.id, from_number, body, inbound_message_id=message_id)
+                answer = agent_reply.text
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"
@@ -187,7 +241,9 @@ async def _answer_via_agent(
 
     duration_ms = int((time.monotonic() - start) * 1000)
     await _record_agent_event(from_number, body, status, duration_ms, error_message, user_id=user_id)
-    await _send_chunked(send_fn, from_number, answer, confirm_fn=confirm_delivery_fn)
+    if agent_reply is None or status != "SUCCESS":
+        agent_reply = AgentReply.from_text(answer)
+    await send_agent_reply(send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_delivery_fn)
     for kind, raw_data in carousel_sends:
         try:
             if kind == "circle":

@@ -1,13 +1,14 @@
 [project]
 name = "wi-super-root"
 version = "0.2.0"
-description = "Wi Super Root - the LangGraph WhatsApp agent. Capabilities are imported as in-process packages, including wi-personfinder for real-network matching; demo accounts still branch to wi-demo before the agent runs."
+description = "Wi Super Root - the LangGraph WhatsApp agent. Capabilities are imported as in-process packages, including wi-personfinder for real-network matching and wi-nudges for reminders; demo accounts still branch to wi-demo before the agent runs."
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
     "wi-answer-query",
     "wi-demo",
     "wi-personfinder",
+    "wi-nudges",
     "wi-meta",
     "llm-gateway",
     "fastapi>=0.109.0",

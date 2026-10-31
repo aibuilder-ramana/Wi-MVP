@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import logging
 import re
+import sys
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
@@ -27,16 +28,25 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from wi_answer_query import get_user_by_phone
+from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import SocialMatchCandidate, User
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.demo import is_demo_user
 from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_nudges import payloads as nudge_payloads
+from wi_nudges import service as nudges_service
 
+from .. import inbound
 from ..config import get_settings
-from ..pipeline import _answer_via_agent
+from ..graph import record_assistant_message
+from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
+from ..reply import AgentReply, OutboundMessage
 from .carousel_cards import build_circle_cards, build_social_cards
 from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
+    send_reply_buttons_message,
     send_reply_carousel_message,
     send_text_message,
 )
@@ -45,11 +55,28 @@ logger = logging.getLogger("wi_super_root.agent.channel.meta_webhook")
 
 router = APIRouter()
 
+# Pauses between retries of an idempotent webhook step (a tap, a status).
+_RETRY_DELAYS = (0.5, 2.0)
+
+
+def _plumbing_on() -> bool:
+    """FEATURE_NUDGES_PLUMBING_ENABLED - the master switch for everything in
+    this file that is new with Nudges and runs for ALL users: durable
+    dedupe, status handling, window tracking and nudge taps. Off, this
+    webhook behaves exactly as it did before Nudges existed."""
+    return get_data_access_settings().feature_flags.nudges_plumbing_enabled
+
 # How long a sent-but-untapped Social carousel card stays resolvable -
 # generous relative to how long someone would plausibly take to read a
 # WhatsApp message and tap a button, not a meaningful security boundary.
 _SOCIAL_MATCH_TTL = timedelta(hours=24)
 
+# FALLBACK ONLY (2026-10-29): duplicate-delivery protection is now durable
+# (inbound.claim_inbound -> the inbound_messages table, survives restarts
+# and works across replicas). This in-memory guard is used only if that
+# database check itself fails, so a DB hiccup degrades to the old
+# behavior instead of dropping or double-processing messages.
+#
 # Meta redelivers a webhook it didn't get a fast 2xx for - confirmed live
 # as a real duplicate-send bug: a slow response (mark_read_with_typing_
 # indicator and friends make real, blocking HTTP calls before this
@@ -113,9 +140,12 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
         for change in entry.get("changes", []):
             value = change.get("value", {})
             contacts = value.get("contacts", [])
+            if _plumbing_on():
+                for event in inbound.parse_statuses(value):
+                    background_tasks.add_task(_handle_status, event)
             for message in value.get("messages", []):
                 try:
-                    _handle_message(message, contacts, background_tasks)
+                    await _handle_message(message, contacts, background_tasks)
                 except Exception:
                     # An unhandled error here must not propagate: Meta
                     # retries a non-2xx webhook response, resending the
@@ -127,6 +157,117 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
                     )
 
     return {"status": "received"}
+
+
+async def _with_retries(fn, delays=_RETRY_DELAYS):
+    """Runs `fn`, retrying after each delay on any exception (a transient
+    database error is the realistic cause); re-raises the last one. Only for
+    idempotent work."""
+    for delay in (0.0, *delays):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            return await fn()
+        except Exception:
+            last = sys.exc_info()[1]
+            logger.warning("webhook handler step failed - will retry", exc_info=True)
+    raise last
+
+
+async def _handle_status(event: inbound.StatusEvent) -> None:
+    """A delivery-status event (sent/delivered/read/failed). `failed` is
+    stored durably before it is applied (wi_nudges.record_status), so a
+    database blip, or a status that beats the worker's commit of the message
+    id, is picked up by the worker's sweep instead of being lost. A wamid
+    that isn't a reminder is ignored."""
+    try:
+        await _with_retries(lambda: nudges_service.record_status(
+            event.wamid, event.status, event.timestamp, event.error_code, event.error_message,
+        ))
+    except Exception:
+        logger.error("failed to apply delivery status", exc_info=True, extra={"wamid": event.wamid})
+
+
+_TAP_FAILED_MESSAGE = "I couldn't do that just now - please tap the button again in a moment."
+
+
+async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> None:
+    """A nudge button tap (Done / Got it / Snooze / Ask Wi / confirmation),
+    routed straight to wi_nudges - the model never sees it. Taps work
+    whatever the creation flag says: reminders already promised must keep
+    working.
+
+    The tap itself is retried (it is transactional and idempotent, keyed by
+    this message's id). If it still fails the user is told - a silent
+    failure would look like a dead button - and the error is re-raised so
+    the inbound message is recorded FAILED and a redelivery is processed."""
+    async def resolve():
+        user = await get_user_by_phone(from_number)
+        if user is None or await is_demo_user(user.id):
+            return None, None
+        return user, await nudges_service.handle_tap(user.id, from_number, payload, message_id)
+
+    try:
+        user, reply = await _with_retries(resolve)
+    except Exception:
+        logger.error("nudge tap failed after retries", exc_info=True, extra={"from_number": from_number})
+        try:
+            await asyncio.to_thread(send_text_message, from_number, _TAP_FAILED_MESSAGE)
+        except Exception:
+            logger.error("could not tell the user their tap failed", exc_info=True)
+        raise
+    if user is None:
+        return
+    await touch_nudge_window(user.id)
+    await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
+    await send_agent_reply(
+        send_text_message, send_reply_buttons_message, from_number,
+        AgentReply([OutboundMessage(reply.text, [{"id": b.id, "title": b.title} for b in reply.buttons])]),
+    )
+    await record_assistant_message(user.id, from_number, reply.text)   # the agent's thread never saw this tap
+
+
+async def _finish(message_id: str) -> None:
+    if not message_id or not _plumbing_on():
+        return
+    try:
+        await inbound.finish_inbound(message_id)
+    except Exception:
+        logger.error("failed to mark inbound message done", exc_info=True, extra={"message_id": message_id})
+
+
+async def _fail(message_id: str) -> None:
+    if not message_id or not _plumbing_on():
+        return
+    try:
+        await inbound.fail_inbound(message_id)
+    except Exception:
+        logger.error("failed to mark inbound message failed", exc_info=True, extra={"message_id": message_id})
+
+
+async def _run_and_finish(wamid: str, fn, *args, **kwargs) -> None:
+    """Runs a background handler. DONE only if it succeeded; if it raised,
+    the message is recorded FAILED (and the error propagates to be logged),
+    so a redelivery is reprocessed rather than suppressed as finished.
+    (Named `wamid`, not `message_id`, so it can't swallow a message_id=
+    keyword meant for `fn`.)"""
+    try:
+        await fn(*args, **kwargs)
+    except Exception:
+        await _fail(wamid)
+        raise
+    await _finish(wamid)
+
+
+def _schedule(background_tasks: BackgroundTasks, plumbing: bool, wamid: str, fn, /, *args, **kwargs) -> None:
+    """Queues a background handler. With the plumbing on it is wrapped so
+    the inbound message is recorded DONE/FAILED; off, it is queued bare, as
+    it was before Nudges. (`wamid` and the positional-only marker keep this
+    from swallowing a message_id= keyword meant for `fn`.)"""
+    if plumbing:
+        background_tasks.add_task(_run_and_finish, wamid, fn, *args, **kwargs)
+    else:
+        background_tasks.add_task(fn, *args, **kwargs)
 
 
 async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[str, Any]], question: str) -> None:
@@ -243,7 +384,7 @@ async def _try_consume_whatsapp_link_token(from_number: str, token: str, display
 
 
 async def _handle_possible_link_code(
-    from_number: str, body: str, token: str, display_name: Optional[str],
+    from_number: str, body: str, token: str, display_name: Optional[str], message_id: Optional[str] = None,
 ) -> None:
     """Background-task entry point for a message containing a token-shaped
     substring: tries it as a linking token first, and only if it doesn't
@@ -258,21 +399,34 @@ async def _handle_possible_link_code(
         send_carousel_fn=_send_recommendation_carousel,
         send_reply_carousel_fn=_send_social_match_carousel,
         profile_name=display_name,
+        message_id=message_id, send_buttons_fn=send_reply_buttons_message,
     )
 
 
-def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_tasks: BackgroundTasks) -> None:
+async def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_id = message.get("id", "")
 
+    plumbing = _plumbing_on()
+
     # Meta redelivers a webhook call it didn't get a fast 2xx for - see
-    # _already_processed's own docstring. Checked before anything else
-    # (including the typing-indicator ack below) so a retried delivery
-    # is a true no-op, not just deduped past the point something had
-    # already been sent.
-    if _already_processed(message_id):
-        logger.info("duplicate webhook delivery ignored", extra={"from_number": from_number, "message_id": message_id})
-        return
+    # _already_processed's own docstring. With the plumbing on this is
+    # durable (inbound_messages): a restart or another replica can't make a
+    # redelivery act twice. Off, it is the original in-memory guard. Checked
+    # before anything else (including the typing-indicator ack below) so a
+    # retried delivery is a true no-op.
+    if message_id:
+        if plumbing:
+            try:
+                first_time = await inbound.claim_inbound(message_id, from_number)
+            except Exception:
+                logger.error("durable duplicate check failed - using the in-memory guard", exc_info=True)
+                first_time = not _already_processed(message_id)
+        else:
+            first_time = not _already_processed(message_id)
+        if not first_time:
+            logger.info("duplicate webhook delivery ignored", extra={"from_number": from_number, "message_id": message_id})
+            return
 
     # Marks the inbound message read and shows WhatsApp's native
     # "typing..." under Wi's name immediately - every branch below
@@ -281,22 +435,32 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
     # This is the only "still working on it" signal - no text fallback
     # ack follows it, however long the real answer takes.
     if message_id:
-        mark_read_with_typing_indicator(message_id)
+        if plumbing:
+            await asyncio.to_thread(mark_read_with_typing_indicator, message_id)
+        else:
+            mark_read_with_typing_indicator(message_id)
 
     message_type = message.get("type")
 
-    if message_type == "interactive":
-        interactive = message.get("interactive", {})
-        if interactive.get("type") == "button_reply":
-            button_id = interactive.get("button_reply", {}).get("id", "")
-            if button_id.startswith("social_yes:") or button_id.startswith("social_no:"):
-                background_tasks.add_task(_handle_social_button_tap, from_number, button_id)
+    if message_type in ("interactive", "button"):
+        # Two shapes of the same thing: a session reply-button tap
+        # (interactive.button_reply.id) and a template quick-reply tap
+        # (button.payload). Routed by payload prefix, before the model.
+        tap = inbound.normalize_tap(message)
+        if tap is not None and (tap.payload.startswith("social_yes:") or tap.payload.startswith("social_no:")):
+            _schedule(background_tasks, plumbing, message_id, _handle_social_button_tap, from_number, tap.payload)
+        elif tap is not None and plumbing and nudge_payloads.is_nudge_payload(tap.payload):
+            _schedule(background_tasks, plumbing, message_id, _handle_nudge_tap, from_number, tap.payload, message_id)
+        else:
+            await _finish(message_id)
         return
 
     if message_type != "text":
+        await _finish(message_id)
         return
     body = (message.get("text", {}).get("body") or "").strip()
     if not from_number or not body:
+        await _finish(message_id)
         return
 
     link_token_match = _LINK_TOKEN_RE.search(body)
@@ -306,9 +470,9 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
         # normal agent reply if the token doesn't actually verify, so an
         # ordinary message that happens to contain something token-shaped
         # is never silently dropped.
-        background_tasks.add_task(
-            _handle_possible_link_code,
-            from_number, body, link_token_match.group(1), _profile_name_for(from_number, contacts),
+        _schedule(
+            background_tasks, plumbing, message_id, _handle_possible_link_code,
+            from_number, body, link_token_match.group(1), _profile_name_for(from_number, contacts), message_id,
         )
         return
 
@@ -316,9 +480,10 @@ def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_ta
         "meta whatsapp message received",
         extra={"from_number": from_number, "body_preview": body[:80]},
     )
-    background_tasks.add_task(
-        _answer_via_agent, from_number, body, send_text_message,
+    _schedule(
+        background_tasks, plumbing, message_id, _answer_via_agent, from_number, body, send_text_message,
         send_carousel_fn=_send_recommendation_carousel,
         send_reply_carousel_fn=_send_social_match_carousel,
         profile_name=_profile_name_for(from_number, contacts),
+        message_id=message_id, send_buttons_fn=send_reply_buttons_message,
     )

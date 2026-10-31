@@ -23,18 +23,25 @@ see ainvoke_agent below. Its verdict gets folded into the human message
 itself as a bracketed note; this prompt just has to trust and act on
 that note when present, not re-derive the judgment itself from examples.
 """
+import asyncio
+import logging
 import uuid
+from typing import List, Optional
 
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from wi_data_access.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
 from .checkpointer import get_checkpointer
 from .llm import build_chat_model
+from .reply import AgentReply, OutboundMessage
 from .state import AgentState
-from .tools import ALL_TOOLS
+from .tools import ALL_TOOLS, BASE_TOOLS
+from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._pending_actions import describe_single_pending_action
 
-_SYSTEM_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
+_BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
 - search_emails for anything about the user's Gmail with a filter - a sender, a topic, a date range ("is there an email from ramana", "anything about the invoice", "emails from amazon last week"). This searches live, directly against Gmail, always current.
 - get_upcoming_events / get_recent_emails for live "what's happening right now" questions with NO filter at all - these just list what's there.
@@ -48,25 +55,82 @@ You see this WhatsApp number's earlier messages in this same conversation - use 
 Be concise - this is a WhatsApp reply, not an essay. Never fabricate information not returned by a tool.
 """
 
-_graph = None
+# Only an allowlisted number is given the manage_nudges tool, and with it this
+# text (see get_agent_graph). Everyone else gets _BASE_PROMPT, byte-for-byte
+# the prompt the agent had before reminders existed.
+_NUDGES_BULLET = """- manage_nudges for reminders: "remind me to...", "nudge me", "don't let me forget", and managing existing reminders - list them ("what reminders do I have"), move/change, snooze, done/got it, skip, cancel ("cancel 3" after a list), undo, and reminder settings ("stop messaging me", time zone, hide reminder text). Put the user's own words in when_text/target_text - never work out a date or time yourself. Use it - not draft_create_event - for "remind me about the dentist Tuesday 3pm"; use draft_create_event only when the user asks to put something on their calendar, schedule/book a meeting, or invite people. "What reminders do I have" is manage_nudges (list); "what's on my calendar / coming up" is get_upcoming_events. manage_nudges' reply goes to the user exactly as returned: call it on its own (not alongside another tool), once per reminder, and add nothing after it. If manage_nudges just asked the user a question (their time zone, permission to message them, "this one or all future?") and their next message answers it, call manage_nudges again: action=settings with when_text set to their answer for a time zone, otherwise action=confirm (yes) or decline (no). Use confirm/decline only when the message itself is a yes/no; anything else is a new request even if you asked a question earlier (they may have answered it by tapping a button).
+"""
+_NUDGES_PENDING_NOTE = ''' (A pending "reminder question" is answered with manage_nudges confirm/decline, not the email/calendar tools.)'''
+_SEARCH_BULLET = "- search_the_web for current/general"
+_PENDING_ANCHOR = "as a dead end."
 
 
-def build_agent_graph():
+def build_system_prompt(include_nudges: bool) -> str:
+    if not include_nudges:
+        return _BASE_PROMPT
+    assert _SEARCH_BULLET in _BASE_PROMPT and _PENDING_ANCHOR in _BASE_PROMPT
+    prompt = _BASE_PROMPT.replace(_SEARCH_BULLET, _NUDGES_BULLET + _SEARCH_BULLET, 1)
+    return prompt.replace(_PENDING_ANCHOR, _PENDING_ANCHOR + _NUDGES_PENDING_NOTE, 1)
+
+
+logger = logging.getLogger("wi_super_root.agent.graph")
+
+_graphs: dict = {}
+
+
+def build_agent_graph(include_nudges: bool = False):
+    """include_nudges=False is the agent exactly as it was before reminders
+    existed (same tools, same prompt). True adds manage_nudges and its
+    prompt text - used only for numbers allowed to use reminders."""
+    tools = ALL_TOOLS if include_nudges else BASE_TOOLS
     return create_react_agent(
-        build_chat_model(), ALL_TOOLS, state_schema=AgentState, prompt=_SYSTEM_PROMPT,
+        build_chat_model(), tools, state_schema=AgentState, prompt=build_system_prompt(include_nudges),
         checkpointer=get_checkpointer(),
     )
 
 
-def get_agent_graph():
-    global _graph
-    if _graph is None:
-        _graph = build_agent_graph()
-    return _graph
+def get_agent_graph(include_nudges: bool = False):
+    if include_nudges not in _graphs:
+        _graphs[include_nudges] = build_agent_graph(include_nudges)
+    return _graphs[include_nudges]
 
 
-async def ainvoke_agent(user_id: uuid.UUID, from_number: str, question: str) -> str:
-    graph = get_agent_graph()
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):  # provider content blocks
+        return "".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return str(content)
+
+
+def reply_from_result(result: dict) -> AgentReply:
+    """Turns a finished graph run into what gets sent. Replies a tool
+    produced as an artifact (manage_nudges) are used VERBATIM, in order,
+    from this turn only - the checkpointer keeps earlier turns in the same
+    message list, so anything before this turn's HumanMessage is ignored.
+    With no such artifact it is the model's final message, as before."""
+    messages: List = result["messages"]
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
+    outbound: List[OutboundMessage] = []
+    for message in messages[start:]:
+        artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
+        if isinstance(artifact, dict) and artifact.get("kind") == NUDGE_ARTIFACT_KIND:
+            outbound.append(OutboundMessage(
+                text=artifact["text"], buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
+            ))
+    if outbound:
+        return AgentReply(outbound)
+    return AgentReply.from_text(_text_of(messages[-1].content))
+
+
+async def ainvoke_agent(
+    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: Optional[str] = None,
+) -> AgentReply:
+    # Only an allowlisted number gets the reminder tool and prompt; everyone
+    # else is served by the unchanged agent (see FeatureFlags in
+    # wi_data_access.config).
+    include_nudges = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    graph = get_agent_graph(include_nudges)
 
     # Run the dedicated confirm/cancel classifier BEFORE the main agent
     # sees this message, only when exactly one draft is pending (see
@@ -90,6 +154,37 @@ async def ainvoke_agent(user_id: uuid.UUID, from_number: str, question: str) -> 
     # reads it today (confirmed) - it's not used for history lookup.
     result = await graph.ainvoke(
         {"messages": [("user", content)], "user_id": user_id, "from_number": from_number},
-        config={"configurable": {"user_id": user_id, "from_number": from_number, "thread_id": str(user_id)}},
+        config={"configurable": {
+            "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
+            # Meta's id for this inbound message - tools that must not act
+            # twice on a redelivered webhook (manage_nudges) key off it.
+            "inbound_message_id": inbound_message_id,
+        }},
     )
-    return result["messages"][-1].content
+    return reply_from_result(result)
+
+
+_HISTORY_WRITE_TIMEOUT_SECONDS = 5.0
+
+
+async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: str) -> None:
+    """Adds a message the agent did not write - the reply to a button tap,
+    which is handled outside the graph - to the account's thread.
+
+    Without it the thread still ends on the reminder question the tap just
+    answered ("Can I message you here? Yes / No"), and the model reads the
+    user's NEXT message as the answer to it: measured against gpt-4o, "what
+    reminders do I have" went out as confirm 3 times in 6. Recording the tap's
+    outcome removes the stale question (0 of 48 misrouted).
+
+    Best effort: a failure here must never affect the tap that was handled."""
+    include_nudges = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    try:
+        await asyncio.wait_for(
+            get_agent_graph(include_nudges).aupdate_state(
+                {"configurable": {"thread_id": str(user_id)}}, {"messages": [AIMessage(content=text)]},
+            ),
+            _HISTORY_WRITE_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        logger.warning("could not record a tap reply in the agent thread", exc_info=True)

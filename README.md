@@ -16,6 +16,7 @@ wi_ingestion/              Google Workspace connectors → knowledge graph
 wi_super_root/             The LangGraph WhatsApp agent - see docs/LANGGRAPH_AGENT_PLAN.md
 wi_answer_query/           Personal-RAG answer pipeline, called by wi_super_root as a tool
 wi_personfinder/            Real-network people matching, called by wi_super_root as a tool
+wi_nudges/                  Typed reminders (Nudges Phase 1): tool logic + the always-on WhatsApp delivery worker - see docs/NUDGES_RUNBOOK.md
 wi_demo/                   The simple, non-agent WhatsApp demo pipeline (answer + recommendation)
 wi_web_service/            Phone+OTP web login, Google OAuth, settings/workspace API
 llm_gateway/                Chat completions + embeddings + reranking, for all of the above

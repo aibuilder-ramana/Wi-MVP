@@ -16,6 +16,7 @@ from typing import List, Optional, TypedDict
 import httpx
 
 from .config import MetaWhatsAppConfig
+from .results import TRANSIENT_ERROR_CODES, Rejected, SendResult, Sent, Unknown
 
 logger = logging.getLogger("wi_meta.client")
 
@@ -36,6 +37,11 @@ class CarouselReplyCard(TypedDict):
     image_url: str
     body_text: str
     buttons: List[ReplyButton]
+
+
+# WhatsApp's own limits for a reply-buttons message.
+MAX_REPLY_BUTTONS = 3
+MAX_BUTTON_TITLE_LENGTH = 20
 
 
 class MetaWhatsAppClient:
@@ -80,6 +86,104 @@ class MetaWhatsAppClient:
             return None
         messages = response.get("messages") or []
         return messages[0]["id"] if messages else None
+
+    def _post_checked(self, payload: dict) -> SendResult:
+        """Like _post, but never returns None or raises for a send failure
+        - every outcome is Sent, Rejected (definitely not delivered) or
+        Unknown (may have been delivered). A connect-phase failure is
+        Rejected/retryable (the request never left this machine); a
+        timeout or reset after the request was written is Unknown.
+        """
+        if not self._config.access_token or not self._config.phone_number_id:
+            return Rejected(None, "not_configured", "META_WHATSAPP_ACCESS_TOKEN/PHONE_NUMBER_ID not configured", False)
+        try:
+            response = httpx.post(
+                self._graph_url("messages"),
+                headers={"Authorization": f"Bearer {self._config.access_token}"},
+                json=payload,
+                timeout=20.0,
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as error:
+            return Rejected(None, "connect_error", type(error).__name__, True)
+        except httpx.TransportError as error:
+            return Unknown(type(error).__name__)
+
+        if response.is_error:
+            code, message = None, response.text[:300]
+            try:
+                err = (response.json() or {}).get("error") or {}
+                code = err.get("code")
+                message = err.get("message") or message
+            except ValueError:
+                pass
+            retryable = response.status_code >= 500 or response.status_code == 429 or code in TRANSIENT_ERROR_CODES
+            logger.error(
+                "meta whatsapp checked send rejected",
+                extra={"status_code": response.status_code, "error_code": code},
+            )
+            return Rejected(response.status_code, str(code) if code is not None else "http_error", message, retryable)
+        try:
+            messages = response.json().get("messages") or []
+            wamid = messages[0]["id"]
+        except (ValueError, KeyError, IndexError, AttributeError):
+            return Unknown("no_message_id_in_response")
+        return Sent(wamid)
+
+    def send_reply_buttons(self, to_number: str, body: str, buttons: List[ReplyButton]) -> SendResult:
+        """Free-form interactive reply buttons (1-3, titles <= 20 chars) -
+        only deliverable inside an open 24h session. A tap arrives as
+        message.interactive.button_reply.{id,title}.
+        """
+        if not 1 <= len(buttons) <= MAX_REPLY_BUTTONS:
+            raise ValueError(f"reply buttons need 1-{MAX_REPLY_BUTTONS} buttons, got {len(buttons)}")
+        for button in buttons:
+            if len(button["title"]) > MAX_BUTTON_TITLE_LENGTH:
+                raise ValueError(f"button title {button['title']!r} exceeds {MAX_BUTTON_TITLE_LENGTH} characters")
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "interactive",
+            "interactive": {
+                "type": "button",
+                "body": {"text": body},
+                "action": {
+                    "buttons": [
+                        {"type": "reply", "reply": {"id": b["id"], "title": b["title"]}}
+                        for b in buttons
+                    ],
+                },
+            },
+        })
+
+    def send_template(
+        self, to_number: str, name: str, language: str,
+        body_params: List[str], button_payloads: Optional[List[str]] = None,
+    ) -> SendResult:
+        """An approved message template - the only thing deliverable
+        outside the 24h session. body_params fill {{1}}, {{2}}... in order;
+        button_payloads are the payloads of the template's quick-reply
+        buttons in order. A tap arrives as message.type == "button" with
+        button.payload / button.text (NOT interactive.button_reply).
+        """
+        components: list = []
+        if body_params:
+            components.append({
+                "type": "body",
+                "parameters": [{"type": "text", "text": text} for text in body_params],
+            })
+        for index, payload in enumerate(button_payloads or []):
+            components.append({
+                "type": "button",
+                "sub_type": "quick_reply",
+                "index": str(index),
+                "parameters": [{"type": "payload", "payload": payload}],
+            })
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "template",
+            "template": {"name": name, "language": {"code": language}, "components": components},
+        })
 
     def send_text_message(self, to_number: str, body: str) -> Optional[str]:
         """Returns the sent message's wamid, or None if the send failed."""

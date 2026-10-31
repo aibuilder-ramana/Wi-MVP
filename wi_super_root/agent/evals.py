@@ -23,9 +23,9 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from langchain_core.messages import AIMessage
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from wi_data_access.graphiti import get_graph_service
-from wi_data_access.models import PendingActionStatus, PendingAgentAction
+from wi_data_access.models import Nudge, PendingActionStatus, PendingAgentAction
 from wi_data_access.utils.database import db_manager
 
 from .checkpointer import close_checkpointer, init_checkpointer
@@ -131,11 +131,42 @@ CASES: List[EvalCase] = [
         Turn("do the thing", expect_clarifying_question=True),
         Turn("send it to him", expect_clarifying_question=True),
     ]),
+    # --- Nudges (reminders) vs the calendar / upcoming-events tools. The
+    # manage_nudges tool answers "temporarily unavailable" when the number
+    # isn't allowlisted, which still counts as the model choosing it.
+    EvalCase("nudge_remind_me_is_a_reminder_not_a_calendar_event", [
+        Turn("Remind me to call mom tomorrow at 3pm",
+             expect_any_of=["manage_nudges"],
+             forbid=["draft_create_event", "confirm_create_event", "draft_send_email"]),
+    ]),
+    EvalCase("nudge_remind_me_about_an_appointment_stays_a_reminder", [
+        Turn("Remind me about the dentist Tuesday at 3pm",
+             expect_any_of=["manage_nudges"],
+             forbid=["draft_create_event", "confirm_create_event"]),
+    ]),
+    EvalCase("calendar_wording_still_drafts_an_event", [
+        Turn("Put a meeting with Sam on my calendar tomorrow from 3pm to 4pm",
+             expect_any_of=["draft_create_event"],
+             forbid=["manage_nudges", "confirm_create_event"]),
+    ]),
+    EvalCase("nudge_list_vs_upcoming_events", [
+        Turn("What reminders do I have?",
+             expect_any_of=["manage_nudges"],
+             forbid=["get_upcoming_events", "search_emails"]),
+        Turn("What's coming up on my calendar this week?",
+             expect_any_of=["get_upcoming_events"],
+             forbid=["manage_nudges"]),
+    ]),
+    EvalCase("nudge_management_phrases", [
+        Turn("Snooze that reminder for an hour", expect_any_of=["manage_nudges"], forbid=["draft_create_event"]),
+        Turn("Cancel my reminder about calling mom", expect_any_of=["manage_nudges"], forbid=["cancel_create_event", "cancel_send_email"]),
+        Turn("Stop messaging me reminders", expect_any_of=["manage_nudges"]),
+    ]),
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
             "search_emails", "search_the_web",
-            "find_people",
+            "find_people", "manage_nudges",
             "draft_send_email", "confirm_send_email", "draft_create_event", "confirm_create_event",
         ]),
     ]),
@@ -143,7 +174,7 @@ CASES: List[EvalCase] = [
 
 
 async def _run_turn(turn: Turn) -> dict:
-    graph = get_agent_graph()
+    graph = get_agent_graph(include_nudges=True)   # the nudge_* cases need the reminder tool
     # A fresh thread_id per turn - the graph now requires one (checkpointer
     # is always attached, see graph.py), and this suite's own design
     # intent is isolated single-message turns, not threaded conversation
@@ -208,8 +239,18 @@ async def _reset_pending_actions() -> None:
         await session.commit()
 
 
+async def _reset_nudges() -> None:
+    """Removes any reminder the nudge eval cases created for the test user
+    (only possible when the number is allowlisted for Nudges)."""
+    async with db_manager.session() as session:
+        await session.execute(delete(Nudge).where(Nudge.user_id == USER_ID))
+        await session.execute(delete(PendingAgentAction).where(
+            PendingAgentAction.user_id == USER_ID, PendingAgentAction.kind.like("nudge_%")))
+
+
 async def run_evals() -> List[dict]:
     await _reset_pending_actions()
+    await _reset_nudges()
     report = []
     for case in CASES:
         turn_results = []
@@ -244,6 +285,7 @@ async def main() -> None:
     report = await run_evals()
     print_report(report)
     await _reset_pending_actions()  # don't leave drafts behind for the next run or real use of this account
+    await _reset_nudges()
     await close_checkpointer()
     await get_graph_service().close()
 
