@@ -451,6 +451,19 @@ async def _handle_message(message: dict, contacts: List[Dict[str, Any]], backgro
             _schedule(background_tasks, plumbing, message_id, _handle_social_button_tap, from_number, tap.payload)
         elif tap is not None and plumbing and nudge_payloads.is_nudge_payload(tap.payload):
             _schedule(background_tasks, plumbing, message_id, _handle_nudge_tap, from_number, tap.payload, message_id)
+        elif tap is not None and tap.payload.startswith("welcome_action:"):
+            # A wi_welcome_v1 quick-reply tap ("Set a reminder" etc.) -
+            # not a special action of its own, just routed through the
+            # exact same path a typed message would take, using the
+            # button's own display text as the body - see confirm_signup,
+            # the only sender of this template.
+            _schedule(
+                background_tasks, plumbing, message_id, _answer_via_agent, from_number, tap.title, send_text_message,
+                send_carousel_fn=_send_recommendation_carousel,
+                send_reply_carousel_fn=_send_social_match_carousel,
+                profile_name=_profile_name_for(from_number, contacts),
+                message_id=message_id, send_buttons_fn=send_reply_buttons_message,
+            )
         else:
             await _finish(message_id)
         return

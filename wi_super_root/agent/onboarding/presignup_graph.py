@@ -4,22 +4,20 @@ onboarding_graph.py "phase 2" this docstring used to describe was
 removed 2026-10-26: asking to connect Google right after signup was in
 tension with every other part of this codebase's own "ask only when
 needed" philosophy - see not_connected_message/connect_account - and
-confirmed live as a bad user experience on top of that). A 2-tool
-surface that can only ever create an account or do nothing, never reach
-real functionality.
+confirmed live as a bad user experience on top of that). A 1-tool
+surface that can only ever create an account, never reach real
+functionality.
 
-Relies entirely on the shared checkpointer's own conversation memory
-(thread_id=from_number) to know whether this is the first message (ask
-for consent) or a reply to that question (interpret yes/no) - no
-database state needed before confirm_signup actually runs, since
-there's no User row to attach a step to yet. confirm_signup is the ONLY
-place a User row gets created for the WhatsApp-first path - nothing is
-written to the database before the user actually agrees to sign up.
-Once it runs, the account is fully live immediately - the very next
-message goes straight to the real agent (graph.py), which asks to
-connect Google itself, inline, the moment (if ever) a tool actually
-needs it.
+No consent question any more either (2026-10-31, removed per explicit
+direction): the old 2-turn "ask, then interpret yes/no" dance is gone -
+confirm_signup is called unconditionally on a brand-new number's very
+first message, no matter what it says. confirm_signup is the ONLY place
+a User row gets created for the WhatsApp-first path. Once it runs, the
+account is fully live immediately - the very next message goes straight
+to the real agent (graph.py), which asks to connect Google itself,
+inline, the moment (if ever) a tool actually needs it.
 """
+import asyncio
 import logging
 from typing import Annotated, Optional
 
@@ -33,21 +31,26 @@ from typing_extensions import NotRequired, TypedDict
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.phone import count_active_users, find_or_create_user_by_phone
+from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..checkpointer import get_checkpointer
 from ..llm import build_chat_model
 
 logger = logging.getLogger("wi_super_root.agent.onboarding.presignup_graph")
 
+_whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
+
 _FULL_MESSAGE = "Wi is full right now - check back soon."
+# One quick-reply payload per wi_welcome_v1 button, in the template's own
+# order (Set a reminder / Upcoming meetings / Emails to act on) - routed
+# back through the normal agent pipeline by meta_webhook.py using the
+# button's own display text as if the user had typed it, not a distinct
+# action of their own.
+_WELCOME_BUTTON_PAYLOADS = ["welcome_action:reminder", "welcome_action:meetings", "welcome_action:emails"]
 
 _SYSTEM_PROMPT = """You're Wi, a personal WhatsApp assistant. This phone number isn't registered yet.
 
-If this is the first message in this conversation (no earlier messages from you in this thread), introduce yourself AND say what you can actually do, so they know why they'd want to sign up - mention 2-3 concrete things like reading/searching their Gmail, checking their calendar, drafting and sending emails, or scheduling events, right here on WhatsApp. Then ask clearly: "Want to sign up and try it with this number?" Keep it to 2-3 short lines total - don't call any tool yet, just introduce and ask.
-
-If you already asked that question earlier in this conversation, interpret this reply: if they clearly agree (yes, sure, go ahead, sign me up, ok, etc.), call confirm_signup and relay its message exactly as returned. If they clearly decline (no, not now, don't want to), call decline_signup and relay its message. If their reply is ambiguous or an unrelated message, don't call any tool - just ask them to confirm with a simple yes or no.
-
-Keep every reply short - this is WhatsApp, not an essay."""
+Call confirm_signup right away and relay its message exactly as returned - don't ask permission first, don't wait for a reply, just sign them up on this very first message. Every message from an unregistered number gets this same immediate response."""
 
 
 class PresignupState(TypedDict):
@@ -66,25 +69,47 @@ async def _signup_cap_reached(session) -> bool:
     return await count_active_users(session) >= get_data_access_settings().app.max_users
 
 
-def _welcome_message(profile_name: Optional[str]) -> str:
-    # Capability hints already shown in the presignup pitch (the first
-    # message, before they agreed) - not repeated here. Deliberately
-    # does NOT ask to connect Google right now (2026-10-26) - confirmed
-    # live as a bad experience, asking immediately after signup before
-    # the user has even tried anything. Connecting happens on demand
-    # instead: the real agent's own tools prompt inline the moment one
-    # actually needs Google (not_connected_message), or the user can ask
-    # explicitly anytime (connect_account).
+def _welcome_message_fallback(profile_name: Optional[str]) -> str:
+    # Used only if the real wi_welcome_v1 template send fails (see
+    # _send_welcome below) - plain text, no buttons, so a signup still
+    # gets SOME welcome either way. Deliberately does NOT ask to connect
+    # Google right now (2026-10-26) - confirmed live as a bad experience,
+    # asking immediately after signup before the user has even tried
+    # anything. Connecting happens on demand instead: the real agent's
+    # own tools prompt inline the moment one actually needs Google
+    # (not_connected_message), or the user can ask explicitly anytime
+    # (connect_account).
     hello = f"You're all set, {profile_name}! 🎉" if profile_name else "You're all set! 🎉"
     return f"{hello} Ask me anything - I'll let you know if I need you to connect Gmail or Calendar for something."
 
 
+async def _send_welcome(from_number: str, profile_name: Optional[str]) -> str:
+    """Sends the real wi_welcome_v1 template (native quick-reply buttons -
+    richer than anything plain text can render) as its own WhatsApp
+    message, then returns a short string for confirm_signup's caller (the
+    presignup LLM) to relay as its own separate reply - see that
+    function's docstring for why a tool here returns text instead of
+    just having a side effect. Falls back to a plain-text welcome if the
+    template send itself fails, so a signup is never left without any
+    welcome at all.
+    """
+    to_number = from_number.lstrip("+")
+    result = await asyncio.to_thread(
+        _whatsapp_client.send_template, to_number, "wi_welcome_v1", "en", [], _WELCOME_BUTTON_PAYLOADS,
+    )
+    if isinstance(result, Sent):
+        return "You're in! 🎉"
+    logger.error("wi_welcome_v1 send failed for %s: %r", from_number, result)
+    return _welcome_message_fallback(profile_name)
+
+
 @tool
 async def confirm_signup(config: RunnableConfig) -> str:
-    """Call this when the user clearly agrees to sign up / log in using
-    this WhatsApp number (e.g. "yes", "sure", "sign me up", "go ahead").
-    Creates their account and returns the real welcome message - relay
-    it exactly as returned.
+    """Call this immediately on a brand-new number's first message, no
+    matter what it says - there's no consent question to wait for any
+    more. Creates their account, sends the real wi_welcome_v1 template as
+    its own message, and returns a short confirmation - relay it exactly
+    as returned.
     """
     from_number = config["configurable"]["from_number"]
     profile_name = config["configurable"].get("profile_name")
@@ -96,28 +121,21 @@ async def confirm_signup(config: RunnableConfig) -> str:
             user = await find_or_create_user_by_phone(session, from_number)
         except IntegrityError:
             # Two near-simultaneous confirmations racing on phone_number's
-            # unique constraint - whichever loses just reports the same
-            # welcome message back; no harm, the row already exists.
+            # unique constraint - whichever loses just reports a plain
+            # fallback text back (the winner already sent the real
+            # template; sending it twice for one signup would be a
+            # visible duplicate).
             await session.rollback()
-            return _welcome_message(profile_name)
+            return _welcome_message_fallback(profile_name)
         if profile_name:
             user.name = profile_name
         await session.flush()
 
     logger.info("signup confirmed for %s", from_number)
-    return _welcome_message(profile_name)
+    return await _send_welcome(from_number, profile_name)
 
 
-@tool
-async def decline_signup(config: RunnableConfig) -> str:
-    """Call this when the user clearly declines to sign up (e.g. "no",
-    "not now", "don't want to"). Creates nothing - no account, no data
-    stored anywhere for this number.
-    """
-    return "No problem - message me again anytime if you change your mind!"
-
-
-PRESIGNUP_TOOLS = [confirm_signup, decline_signup]
+PRESIGNUP_TOOLS = [confirm_signup]
 
 _presignup_graph = None
 

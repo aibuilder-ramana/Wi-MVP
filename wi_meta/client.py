@@ -214,6 +214,31 @@ class MetaWhatsAppClient:
             },
         })
 
+    def send_url_button_template(self, to_number: str, name: str, language: str, url_param: str) -> SendResult:
+        """A template whose only dynamic piece is a URL button's {{1}}
+        suffix (e.g. wi_connect_google_v1's
+        https://beta.getwi.app/connect/whatsapp/{{1}}) - no body
+        parameters, unlike send_otp_template's button+body pair or
+        send_template's quick-reply buttons. url_param is just the
+        suffix (a token), not the full URL - Meta appends it to the
+        button's own configured base URL.
+        """
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "template",
+            "template": {
+                "name": name,
+                "language": {"code": language},
+                "components": [
+                    {
+                        "type": "button", "sub_type": "url", "index": "0",
+                        "parameters": [{"type": "text", "text": url_param}],
+                    },
+                ],
+            },
+        })
+
     def send_text_message(self, to_number: str, body: str) -> Optional[str]:
         """Returns the sent message's wamid, or None if the send failed."""
         return self._post_for_wamid({

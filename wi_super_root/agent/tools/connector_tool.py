@@ -21,7 +21,7 @@ tool, onboarding, or any Google-needing tool's own gate.
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from ..helpers._google_connection import build_connect_link
+from ..helpers._google_connection import build_connect_link, send_connect_prompt
 
 # Free-text aliases a user might actually type, mapped to the one real
 # provider they resolve to. Extend this (and the branch in connect_account
@@ -47,6 +47,9 @@ async def connect_account(provider: str, config: RunnableConfig) -> str:
     user_id = config["configurable"]["user_id"]
     resolved = _PROVIDER_ALIASES.get(provider.strip().lower())
     if resolved == "GOOGLE":
+        sent = await send_connect_prompt(user_id)
+        if sent is not None:
+            return sent
         link = await build_connect_link(user_id)
         return f"Connect here: {link}\n(This link is just for you and expires soon.)"
     return (

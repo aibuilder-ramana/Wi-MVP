@@ -10,19 +10,23 @@ dependency that doesn't exist today. This uses the same underlying
 primitive those connectors use underneath (GoogleOAuthManager.build_service)
 directly.
 """
+import asyncio
 import logging
 import uuid
 from typing import Optional, Tuple
 
 from sqlalchemy import select
 from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.whatsapp_signing import mint_token
+from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.helpers._google_connection")
+
+_whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 
 # New connections request gmail.send (narrowed from gmail.modify
 # 2026-10-29 - see google_oauth.py's SCOPES docstring for why). An
@@ -91,21 +95,56 @@ async def authed_service(
     return service, connection
 
 
+def _mint_connect_token(user_id: uuid.UUID) -> str:
+    return mint_token(_CONNECT_LINK_PURPOSE, user_id)
+
+
 async def build_connect_link(user_id: uuid.UUID) -> str:
     """Mints a stateless, signed connect link (wi_data_access.utils.
     whatsapp_signing - no database write at all) and builds the real,
     clickable URL for it - the one place that knows the URL shape
-    (wi_web_service's GET /connect/whatsapp/{token}). Shared by
-    connector_tool.py's connect_account and not_connected_message below.
+    (wi_web_service's GET /connect/whatsapp/{token}). Used for the
+    plain-text fallback below and by connector_tool.py's connect_account.
     """
-    token = mint_token(_CONNECT_LINK_PURPOSE, user_id)
+    token = _mint_connect_token(user_id)
     base_url = get_settings().app.web_service_url.rstrip("/")
     return f"{base_url}/connect/whatsapp/{token}"
 
 
+async def send_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
+    """Sends the real wi_connect_google_v1 template (a native URL button
+    - richer than a plain pasted link) directly as its own WhatsApp
+    message. Returns a short confirmation string on success, or None if
+    the send itself failed - callers fall back to a plain-text link in
+    that case, so the link is never lost.
+
+    wi_connect_google_v1 is currently MARKETING category, not UTILITY -
+    Meta's classifier re-assigned it even after a 2026-10-31 rewrite to
+    plain account-status language (the only override path, forcing a
+    category via the edit API, was removed by Meta ~April 2025). A
+    MARKETING send can be rejected for a user who hasn't given marketing
+    opt-in, which this function's None-on-failure return is specifically
+    there to catch - not a bug, an accepted limitation of this template's
+    current category.
+    """
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        return None
+    token = _mint_connect_token(user_id)
+    to_number = user.phone_number.lstrip("+")
+    result = await asyncio.to_thread(
+        _whatsapp_client.send_url_button_template, to_number, "wi_connect_google_v1", "en", token,
+    )
+    if isinstance(result, Sent):
+        return "I just sent you a button to connect your Google account - tap it to continue."
+    logger.warning("wi_connect_google_v1 send failed for user %s: %r", user_id, result)
+    return None
+
+
 async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> str:
     """Shared reply for every tool's `service is None` case - a real,
-    clickable one-click connect/reconnect link (same mechanism as
+    clickable one-click connect/reconnect prompt (same mechanism as
     WhatsApp-first onboarding's connect step), not a dead sentence.
     Deliberately NOT gated at the pipeline level anymore (see
     pipeline.py's module docstring) - a not-yet-connected user still
@@ -114,6 +153,9 @@ async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleC
     that actually needs Google gets called and finds nothing to work
     with, so the prompt is specific to the question that triggered it.
     """
+    sent = await send_connect_prompt(user_id)
+    if sent is not None:
+        return sent
     link = await build_connect_link(user_id)
     if connection is None:
         return f"You haven't connected your Google account yet - connect here: {link}"
