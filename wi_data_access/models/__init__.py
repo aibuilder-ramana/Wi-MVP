@@ -41,6 +41,7 @@ from .expertise import (
 )
 from .agent_action import PendingAgentAction, PendingActionStatus
 from .inbound_message import InboundMessage
+from .linkedin_profile import UserLinkedInProfile
 from .nudge import (
     Nudge,
     NudgeAuditEvent,
@@ -68,7 +69,7 @@ __all__ = [
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
-    "InboundMessage",
+    "InboundMessage", "UserLinkedInProfile",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState",

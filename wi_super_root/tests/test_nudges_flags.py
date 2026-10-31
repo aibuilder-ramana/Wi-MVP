@@ -92,7 +92,10 @@ def test_the_nudge_prompt_only_adds_text():
 def test_the_two_agents_are_built_and_cached_separately(monkeypatch):
     built = []
     monkeypatch.setattr(graph_module, "_graphs", {})
-    monkeypatch.setattr(graph_module, "build_agent_graph", lambda include: built.append(include) or object())
+    monkeypatch.setattr(
+        graph_module, "build_agent_graph",
+        lambda include_nudges, include_linkedin=False: built.append(include_nudges) or object(),
+    )
     dark, lit = graph_module.get_agent_graph(False), graph_module.get_agent_graph(True)
     assert dark is not lit and graph_module.get_agent_graph(False) is dark and graph_module.get_agent_graph(True) is lit
     assert built == [False, True]
@@ -107,7 +110,7 @@ class _StubGraph:
 def chosen(monkeypatch):
     picks = []
 
-    def get(include_nudges=False):
+    def get(include_nudges=False, include_linkedin=False):
         picks.append(include_nudges)
         return _StubGraph()
 

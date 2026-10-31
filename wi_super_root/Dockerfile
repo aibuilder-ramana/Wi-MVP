@@ -34,6 +34,9 @@ RUN pip install --no-cache-dir -e /wi_nudges
 COPY wi_rag /wi_rag
 RUN pip install --no-cache-dir -e /wi_rag
 
+COPY wi_linkedin /wi_linkedin
+RUN pip install --no-cache-dir -e /wi_linkedin
+
 COPY wi_super_root /app
 RUN pip install --no-cache-dir -e .
 

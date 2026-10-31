@@ -1,6 +1,7 @@
 from .calendar_tool import cancel_create_event, confirm_create_event, draft_create_event, get_upcoming_events
 from .connector_tool import connect_account
 from .email_tool import cancel_send_email, confirm_send_email, draft_send_email, get_recent_emails, search_emails
+from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
@@ -41,5 +42,8 @@ BASE_TOOLS = [
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
 NUDGE_TOOLS = [manage_nudges]
+
+# Added only for numbers allowed to use LinkedIn career context (graph.get_agent_graph).
+LINKEDIN_TOOLS = [career_context, connect_linkedin]
 
 ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS

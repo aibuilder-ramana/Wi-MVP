@@ -1,35 +1,42 @@
 """The one stable entrypoint callers (an agent tool, a website route)
 use: lookup_linkedin_profile(url) -> LinkedInProfile. This signature and
 schemas.LinkedInProfile's shape are the contract - a later version
-replacing how extraction actually works (a real scraping provider,
-LinkedIn's own OAuth for the account owner's own profile) only ever
-changes what happens inside this function's body, never what it takes
-or returns.
+replacing how extraction actually works only ever changes what happens
+inside this function's body, never what it takes or returns.
 
-V1: a plain Google search for the URL, first result, whatever a narrow
-LLM call can read out of its title+snippet. Crude on purpose - see the
-module docstrings on search.py/extractor.py for why each piece is built
-the way it is.
+V2 (2026-11-01, replaced V1's Google Custom Search - that API closed to
+new customers): a broad web search via a search-grounded LLM
+(search.py), then a narrow structured-extraction pass over that text
+(extractor.py). See both modules' docstrings for why it's split into
+two calls rather than one.
 """
 from .extractor import extract_fields
-from .schemas import LinkedInProfile
-from .search import google_search
+from .schemas import EducationEntry, LinkedInProfile, WorkExperienceEntry
+from .search import broad_search
 
-_SOURCE_V1 = "google_search_v1"
+_SOURCE_V2 = "llm_search_v2"
+
+# Raw research text is capped before storage - transparency/debugging
+# only, not meant to be a full transcript.
+_RAW_SNIPPET_MAX_CHARS = 2000
 
 
 async def lookup_linkedin_profile(linkedin_url: str) -> LinkedInProfile:
-    results = await google_search(f"linkedin {linkedin_url}", num_results=1)
-    if not results:
-        return LinkedInProfile(linkedin_url=linkedin_url, found=False, source=_SOURCE_V1)
+    raw_text = await broad_search(linkedin_url)
+    if not raw_text:
+        return LinkedInProfile(linkedin_url=linkedin_url, found=False, source=_SOURCE_V2)
 
-    first = results[0]
-    fields = await extract_fields(first)
+    fields = await extract_fields(raw_text)
     return LinkedInProfile(
         linkedin_url=linkedin_url,
         found=True,
-        name=fields.get("name"),
-        headline=fields.get("headline"),
-        source=_SOURCE_V1,
-        raw_snippet=first.snippet,
+        source=_SOURCE_V2,
+        name=fields["name"],
+        headline=fields["headline"],
+        location=fields["location"],
+        work_experience=[WorkExperienceEntry(**entry) for entry in fields["work_experience"]],
+        education=[EducationEntry(**entry) for entry in fields["education"]],
+        skills=fields["skills"],
+        summary=fields["summary"],
+        raw_snippet=raw_text[:_RAW_SNIPPET_MAX_CHARS],
     )

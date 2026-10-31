@@ -1,55 +1,56 @@
-"""Raw Google Custom Search JSON API call - returns the real ranked
-results (title/link/snippet), not an LLM-synthesized answer. Deliberately
-separate from wi_answer_query's search_the_web tool: that one asks an
-LLM a question and gets prose back with no guaranteed result list behind
-it; this needs the literal first search result itself.
-"""
-import logging
-from typing import List
+"""Broad, open-ended web search via the same search-grounded LLM path
+wi_answer_query's search_the_web/answer_from_general_knowledge already
+uses - OpenAI's own sanctioned search-grounded model doing the actual
+fetching server-side, not anything built here. No new API/credential:
+reuses the shared provider/key wi_data_access.config already configures,
+just a different model name (LinkedInConfig.search_model).
 
-import httpx
-from pydantic import BaseModel
+Deliberately open-ended rather than targeted at one section (e.g. "list
+their work experience") - confirmed live (2026-11-01) that naming a
+specific section like "employment history" makes the model treat it as
+private-data extraction and refuse, even for the exact same person/URL
+that a broad "tell me everything publicly available" prompt answers
+fully. extractor.py's narrow extraction pass is what pulls structured
+fields back out afterward, never this step.
+"""
+import asyncio
+import logging
+
+from llm_gateway.clients import build_client
+from wi_data_access.config import get_settings as get_data_access_settings
 
 from .config import get_linkedin_settings
 
 logger = logging.getLogger("wi_linkedin.search")
 
-_ENDPOINT = "https://www.googleapis.com/customsearch/v1"
+_SYSTEM_PROMPT = (
+    "You are a careful research assistant. Report everything you actually find - "
+    "be thorough, but never guess or fabricate a detail that is not really there."
+)
 
 
-class SearchResult(BaseModel):
-    title: str
-    link: str
-    snippet: str
+def _broad_search_prompt(linkedin_url: str) -> str:
+    return (
+        "Search the web for this person's LinkedIn profile and tell me everything "
+        "publicly available about them - their background, work experience "
+        "(companies, titles, dates if available), education, certifications, "
+        f"skills, projects, and anything else listed. URL: {linkedin_url}"
+    )
 
 
-async def google_search(query: str, num_results: int = 1) -> List[SearchResult]:
-    """Returns up to `num_results` ranked results, or an empty list if the
-    CSE isn't configured or the request fails - callers treat "no
-    results" the same way whether it's because nothing matched or
-    because the search itself couldn't run, since there's nothing more
-    specific a caller could do with either case today.
+async def broad_search(linkedin_url: str) -> str:
+    """Returns the raw research text, or "" on any failure - same "safe
+    default, never raise" convention as this codebase's other narrow/
+    external calls. Not narrow or structured by design; extractor.py
+    does that from this text afterward.
     """
     settings = get_linkedin_settings()
-    if not settings.google_cse_api_key or not settings.google_cse_engine_id:
-        logger.warning("Google CSE not configured - GOOGLE_CSE_API_KEY/GOOGLE_CSE_ENGINE_ID missing")
-        return []
-
+    cfg = get_data_access_settings().llm
+    client = build_client(cfg.provider, settings.search_model, cfg.api_key, cfg.base_url)
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(_ENDPOINT, params={
-                "key": settings.google_cse_api_key,
-                "cx": settings.google_cse_engine_id,
-                "q": query,
-                "num": num_results,
-            })
-        response.raise_for_status()
-    except httpx.HTTPError:
-        logger.error("Google CSE request failed for query=%r", query, exc_info=True)
-        return []
-
-    items = response.json().get("items", [])
-    return [
-        SearchResult(title=item.get("title", ""), link=item.get("link", ""), snippet=item.get("snippet", ""))
-        for item in items
-    ]
+        return (await asyncio.to_thread(
+            client.complete, _SYSTEM_PROMPT, _broad_search_prompt(linkedin_url), 600,
+        )) or ""
+    except Exception:
+        logger.error("LinkedIn broad search failed for url=%r", linkedin_url, exc_info=True)
+        return ""

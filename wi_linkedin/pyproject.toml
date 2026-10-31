@@ -1,12 +1,11 @@
 [project]
 name = "wi-linkedin"
 version = "0.1.0"
-description = "LinkedIn profile lookup from a shared URL - V1 extracts via a Google search result; the stable LinkedInProfile contract in schemas.py is what lets later versions swap the extraction method without changing callers."
+description = "LinkedIn profile lookup from a shared URL - V2 extracts via a search-grounded LLM call plus narrow structured extraction; the stable LinkedInProfile contract in schemas.py is what lets later versions swap the extraction method without changing callers."
 requires-python = ">=3.11"
 dependencies = [
     "wi-data-access",
     "llm-gateway",
-    "httpx>=0.27.0",
     "pydantic>=2.8.0",
 ]
 

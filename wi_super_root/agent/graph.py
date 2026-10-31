@@ -36,7 +36,7 @@ from .checkpointer import get_checkpointer
 from .llm import build_chat_model
 from .reply import AgentReply, OutboundMessage
 from .state import AgentState
-from .tools import ALL_TOOLS, BASE_TOOLS
+from .tools import ALL_TOOLS, BASE_TOOLS, LINKEDIN_TOOLS
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._pending_actions import describe_single_pending_action
@@ -64,13 +64,25 @@ _NUDGES_PENDING_NOTE = ''' (A pending "reminder question" is answered with manag
 _SEARCH_BULLET = "- search_the_web for current/general"
 _PENDING_ANCHOR = "as a dead end."
 
+# Only an allowlisted number is given career_context/connect_linkedin, and
+# with it this text (see get_agent_graph) - same off-by-default +
+# allowlist convention as Nudges/PersonFinder, this app has had real
+# production incidents from under-gated changes.
+_LINKEDIN_BULLET = """- career_context before answering any career/profession-related question (work history, job search, resume, professional background) - returns their LinkedIn info if already on file so you can use it, or sends a real connect prompt if nothing's on file yet (relay that message exactly as returned, then still answer their original question as best you can without it - don't block on this or call it twice in one turn).
+- connect_linkedin when the user shares/pastes a LinkedIn profile URL (linkedin.com/in/...), whether or not you asked for it.
+"""
 
-def build_system_prompt(include_nudges: bool) -> str:
-    if not include_nudges:
-        return _BASE_PROMPT
-    assert _SEARCH_BULLET in _BASE_PROMPT and _PENDING_ANCHOR in _BASE_PROMPT
-    prompt = _BASE_PROMPT.replace(_SEARCH_BULLET, _NUDGES_BULLET + _SEARCH_BULLET, 1)
-    return prompt.replace(_PENDING_ANCHOR, _PENDING_ANCHOR + _NUDGES_PENDING_NOTE, 1)
+
+def build_system_prompt(include_nudges: bool, include_linkedin: bool = False) -> str:
+    prompt = _BASE_PROMPT
+    if include_nudges:
+        assert _SEARCH_BULLET in prompt and _PENDING_ANCHOR in prompt
+        prompt = prompt.replace(_SEARCH_BULLET, _NUDGES_BULLET + _SEARCH_BULLET, 1)
+        prompt = prompt.replace(_PENDING_ANCHOR, _PENDING_ANCHOR + _NUDGES_PENDING_NOTE, 1)
+    if include_linkedin:
+        assert _SEARCH_BULLET in prompt
+        prompt = prompt.replace(_SEARCH_BULLET, _LINKEDIN_BULLET + _SEARCH_BULLET, 1)
+    return prompt
 
 
 logger = logging.getLogger("wi_super_root.agent.graph")
@@ -78,21 +90,26 @@ logger = logging.getLogger("wi_super_root.agent.graph")
 _graphs: dict = {}
 
 
-def build_agent_graph(include_nudges: bool = False):
-    """include_nudges=False is the agent exactly as it was before reminders
-    existed (same tools, same prompt). True adds manage_nudges and its
-    prompt text - used only for numbers allowed to use reminders."""
+def build_agent_graph(include_nudges: bool = False, include_linkedin: bool = False):
+    """include_nudges=False, include_linkedin=False is the agent exactly
+    as it was before reminders/LinkedIn existed (same tools, same
+    prompt). Each flag adds its own tools and prompt text independently -
+    used only for numbers allowed to use that capability."""
     tools = ALL_TOOLS if include_nudges else BASE_TOOLS
+    if include_linkedin:
+        tools = tools + LINKEDIN_TOOLS
     return create_react_agent(
-        build_chat_model(), tools, state_schema=AgentState, prompt=build_system_prompt(include_nudges),
+        build_chat_model(), tools, state_schema=AgentState,
+        prompt=build_system_prompt(include_nudges, include_linkedin),
         checkpointer=get_checkpointer(),
     )
 
 
-def get_agent_graph(include_nudges: bool = False):
-    if include_nudges not in _graphs:
-        _graphs[include_nudges] = build_agent_graph(include_nudges)
-    return _graphs[include_nudges]
+def get_agent_graph(include_nudges: bool = False, include_linkedin: bool = False):
+    key = (include_nudges, include_linkedin)
+    if key not in _graphs:
+        _graphs[key] = build_agent_graph(include_nudges, include_linkedin)
+    return _graphs[key]
 
 
 def _text_of(content) -> str:
@@ -126,11 +143,14 @@ def reply_from_result(result: dict) -> AgentReply:
 async def ainvoke_agent(
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: Optional[str] = None,
 ) -> AgentReply:
-    # Only an allowlisted number gets the reminder tool and prompt; everyone
-    # else is served by the unchanged agent (see FeatureFlags in
-    # wi_data_access.config).
-    include_nudges = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
-    graph = get_agent_graph(include_nudges)
+    # Only an allowlisted number gets the reminder tool and prompt, and
+    # separately only an allowlisted number gets career_context/
+    # connect_linkedin; everyone else is served by the unchanged agent
+    # (see FeatureFlags in wi_data_access.config).
+    flags = get_data_access_settings().feature_flags
+    include_nudges = flags.nudges_enabled_for(from_number)
+    include_linkedin = flags.linkedin_career_context_enabled_for(from_number)
+    graph = get_agent_graph(include_nudges, include_linkedin)
 
     # Run the dedicated confirm/cancel classifier BEFORE the main agent
     # sees this message, only when exactly one draft is pending (see
