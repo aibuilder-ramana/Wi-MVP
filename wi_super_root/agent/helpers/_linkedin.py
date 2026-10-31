@@ -23,31 +23,32 @@ FIXED_CONNECT_URL = "https://www.linkedin.com/in/me/"
 
 async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
     """None if nothing's stored yet - callers send the connect prompt in
-    that case. Otherwise a plain-text summary of the stored profile, for
-    the model to actually use when answering a career question (not
-    just a yes/no "is it connected" check)."""
+    that case. Otherwise a plain-text summary read out of the stored
+    profile_data JSON blob, for the model to actually use when answering
+    a career question (not just a yes/no "is it connected" check)."""
     async with db_manager.session() as session:
         profile = await session.get(UserLinkedInProfile, user_id)
     if profile is None:
         return None
 
+    data = profile.profile_data or {}
     lines = []
-    if profile.name:
-        lines.append(f"Name: {profile.name}")
-    if profile.headline:
-        lines.append(f"Headline: {profile.headline}")
-    if profile.location:
-        lines.append(f"Location: {profile.location}")
-    for entry in profile.work_experience or []:
+    if data.get("name"):
+        lines.append(f"Name: {data['name']}")
+    if data.get("headline"):
+        lines.append(f"Headline: {data['headline']}")
+    if data.get("location"):
+        lines.append(f"Location: {data['location']}")
+    for entry in data.get("work_experience") or []:
         bits = [entry.get("title"), entry.get("company"), entry.get("dates")]
         lines.append("Work experience: " + " at ".join(b for b in bits[:2] if b) + (f" ({bits[2]})" if bits[2] else ""))
-    for entry in profile.education or []:
+    for entry in data.get("education") or []:
         bits = [entry.get("degree"), entry.get("school"), entry.get("dates")]
         lines.append("Education: " + ", ".join(b for b in bits[:2] if b) + (f" ({bits[2]})" if bits[2] else ""))
-    if profile.skills:
-        lines.append("Skills: " + ", ".join(profile.skills))
-    if profile.summary:
-        lines.append(f"Summary: {profile.summary}")
+    if data.get("skills"):
+        lines.append("Skills: " + ", ".join(data["skills"]))
+    if data.get("summary"):
+        lines.append(f"Summary: {data['summary']}")
     return "\n".join(lines) if lines else None
 
 
@@ -91,13 +92,9 @@ async def store_linkedin_profile(user_id: uuid.UUID, linkedin_url: str) -> Linke
             existing = UserLinkedInProfile(user_id=user_id)
             session.add(existing)
         existing.linkedin_url = profile.linkedin_url
-        existing.name = profile.name
-        existing.headline = profile.headline
-        existing.location = profile.location
-        existing.work_experience = [entry.model_dump() for entry in profile.work_experience]
-        existing.education = [entry.model_dump() for entry in profile.education]
-        existing.skills = profile.skills
-        existing.summary = profile.summary
         existing.source = profile.source
         existing.raw_snippet = profile.raw_snippet
+        existing.profile_data = profile.model_dump(
+            include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
+        )
     return profile
