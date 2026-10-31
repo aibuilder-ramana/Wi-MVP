@@ -86,19 +86,19 @@ def _welcome_message_fallback(profile_name: Optional[str]) -> str:
 async def _send_welcome(from_number: str, profile_name: Optional[str]) -> str:
     """Sends the real wi_welcome_v1 template (native quick-reply buttons -
     richer than anything plain text can render) as its own WhatsApp
-    message, then returns a short string for confirm_signup's caller (the
-    presignup LLM) to relay as its own separate reply - see that
-    function's docstring for why a tool here returns text instead of
-    just having a side effect. Falls back to a plain-text welcome if the
-    template send itself fails, so a signup is never left without any
-    welcome at all.
+    message. Returns "" on success - onboarding/__init__.py's
+    handle_presignup uses this tool's raw return value directly (not the
+    model's own follow-up text), and an empty string there means "send
+    nothing else," so the template is the only message the user gets.
+    Falls back to a real plain-text welcome if the template send itself
+    fails, so a signup is never left without any welcome at all.
     """
     to_number = from_number.lstrip("+")
     result = await asyncio.to_thread(
         _whatsapp_client.send_template, to_number, "wi_welcome_v1", "en", [], _WELCOME_BUTTON_PAYLOADS,
     )
     if isinstance(result, Sent):
-        return "You're in! 🎉"
+        return ""
     logger.error("wi_welcome_v1 send failed for %s: %r", from_number, result)
     return _welcome_message_fallback(profile_name)
 
@@ -107,9 +107,9 @@ async def _send_welcome(from_number: str, profile_name: Optional[str]) -> str:
 async def confirm_signup(config: RunnableConfig) -> str:
     """Call this immediately on a brand-new number's first message, no
     matter what it says - there's no consent question to wait for any
-    more. Creates their account, sends the real wi_welcome_v1 template as
-    its own message, and returns a short confirmation - relay it exactly
-    as returned.
+    more. Creates their account and sends the real wi_welcome_v1 template
+    as its own message - that's the only reply the user should get, so
+    don't add anything of your own after calling this.
     """
     from_number = config["configurable"]["from_number"]
     profile_name = config["configurable"].get("profile_name")

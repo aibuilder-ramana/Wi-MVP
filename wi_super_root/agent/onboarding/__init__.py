@@ -29,4 +29,14 @@ async def handle_presignup(from_number: str, body: str, profile_name: Optional[s
         {"messages": [("user", body)], "from_number": from_number, "profile_name": profile_name},
         config={"configurable": {"from_number": from_number, "profile_name": profile_name, "thread_id": from_number}},
     )
+    # confirm_signup's own return value, not whatever the model says after
+    # seeing it - the model is instructed to "relay exactly as returned,"
+    # but that's not reliable enough to trust for the empty-string case
+    # (confirm_signup returns "" once it has already sent the real
+    # welcome template itself - a model asked to relay "" verbatim isn't
+    # guaranteed to produce a truly empty message back). Walking the
+    # messages for the last ToolMessage sidesteps that entirely.
+    for message in reversed(result["messages"]):
+        if getattr(message, "type", None) == "tool":
+            return message.content
     return result["messages"][-1].content
