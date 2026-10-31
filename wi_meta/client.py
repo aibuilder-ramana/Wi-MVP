@@ -185,6 +185,35 @@ class MetaWhatsAppClient:
             "template": {"name": name, "language": {"code": language}, "components": components},
         })
 
+    def send_otp_template(self, to_number: str, name: str, language: str, code: str) -> SendResult:
+        """An AUTHENTICATION-category template with a COPY_CODE button -
+        Meta requires exactly one such button on every authentication
+        template (confirmed live: submitting one with none, or a
+        different button type, is rejected outright). Deliberately a
+        separate method from send_template rather than overloading its
+        button_payloads param: the code fills BOTH the body's {{1}} and
+        the button's own parameter, a different shape from quick-reply's
+        per-button distinct payloads, and Meta's copy-code button is
+        still, under the hood, sub_type "url" at send time - not
+        "quick_reply".
+        """
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "template",
+            "template": {
+                "name": name,
+                "language": {"code": language},
+                "components": [
+                    {"type": "body", "parameters": [{"type": "text", "text": code}]},
+                    {
+                        "type": "button", "sub_type": "url", "index": "0",
+                        "parameters": [{"type": "text", "text": code}],
+                    },
+                ],
+            },
+        })
+
     def send_text_message(self, to_number: str, body: str) -> Optional[str]:
         """Returns the sent message's wamid, or None if the send failed."""
         return self._post_for_wamid({

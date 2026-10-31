@@ -15,6 +15,14 @@ touching the phone. generate_and_send_otp now returns None on success
 (nothing left for the caller to do with) and raises if the real send
 itself fails, so a WhatsApp outage surfaces as a real error instead of a
 silent fake success.
+
+Sent via the approved wi_otp_v1 AUTHENTICATION template (2026-10-31),
+not a free-form text message - a free-form send only works within an
+open 24h customer-service window (the user messaged Wi recently), which
+a first-time web login has no reason to have. An AUTHENTICATION template
+is deliverable to anyone regardless of that window, same as any
+template. code_expiration_minutes on the template is set to match
+WINDOW_SECONDS below (5 min) - keep them in sync if either changes.
 """
 import asyncio
 import hashlib
@@ -24,7 +32,7 @@ import secrets
 import time
 
 from wi_data_access.utils.phone import normalize_phone_number
-from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
+from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..config import get_settings
 from .rate_limit import check_and_increment
@@ -96,12 +104,11 @@ async def generate_and_send_otp(raw_phone_number: str) -> None:
     # codebase; normalize_phone_number always adds "+" for E.164 storage/
     # comparison, so strip it back off just for this one call.
     to_number = phone_number.lstrip("+")
-    wamid = await asyncio.to_thread(
-        _whatsapp_client.send_text_message, to_number,
-        f"Your Wi verification code is {code}. It expires in a few minutes - don't share it with anyone.",
+    result = await asyncio.to_thread(
+        _whatsapp_client.send_otp_template, to_number, "wi_otp_v1", "en", code,
     )
-    if wamid is None:
-        logger.error("OTP WhatsApp send failed for %s", phone_number)
+    if not isinstance(result, Sent):
+        logger.error("OTP WhatsApp send failed for %s: %r", phone_number, result)
         raise OTPSendFailed("Could not send the code over WhatsApp - please try again in a moment.")
 
 
