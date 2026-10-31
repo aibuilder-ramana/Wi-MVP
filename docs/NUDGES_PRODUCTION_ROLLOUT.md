@@ -203,7 +203,7 @@ Only your number is now served by the agent that has the reminder tool. Rollback
 
 | # | Do | Expect | Check |
 |---|---|---|---|
-| T1 | "remind me in 3 minutes to test nudges" | Asks your time zone (or uses Calendar's and says so) → answer it → asks permission with **Yes, remind me / No thanks** → tap Yes → "Set - I'll remind you to test nudges today (…) at h:mm PM ZZZ." | `nudge_preferences` has tz + source + `opted_in_at`; one `nudges` and one `SCHEDULED` occurrence |
+| T1 | "remind me in 3 minutes to test nudges" | Asks your time zone (or uses Calendar's and says so) → answer it → "Set - I'll remind you to test nudges today (…) at h:mm PM ZZZ." | `nudge_preferences` has tz + source + `opted_in_at`; one `nudges` and one `SCHEDULED` occurrence |
 | T2 | Wait for it to fire | Within ~30 s of the due time: "⏰ Reminder: test nudges" with **Done · Snooze · Ask Wi** | `nudge_delivery_attempts`: `SENT`/`session` with a wamid |
 | T3 | Statuses | Within a minute the attempt's `wa_status` becomes `delivered`/`read` | **If it stays NULL, statuses aren't reaching the webhook — stop and fix before going further** |
 | T4 | Tap **Snooze → In 1 hour** | "Snoozed - I'll nudge you again…"; occurrence `SNOOZED`, `due_at` unchanged | |

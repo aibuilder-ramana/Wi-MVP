@@ -186,19 +186,22 @@ async def create(
                 S.NEEDS_CLARIFICATION,
             )
 
-    # 2. Consent to proactive messages (spec 5.5).
-    if prefs.opted_in_at is None or prefs.opted_out_at is not None:
-        text = (
-            "You've turned reminders off. Want me to turn them back on and set this one?"
-            if prefs.opted_out_at is not None else
-            "I can message you here on WhatsApp when a reminder is due. Want me to do that? "
-            "(Say \"stop messaging me\" any time to turn it off.)"
-        )
+    # 2. Consent to proactive messages (spec 5.5). Asking for a reminder IS
+    #    the opt-in - the confirmation says Wi will message them and how to
+    #    stop, so there is no separate Yes/No first. Only someone who turned
+    #    reminders off is asked again.
+    consent_note: Optional[str] = None
+    if prefs.opted_out_at is not None:
         return await _ask(
             session, ctx, "nudge_pending_create",
             {"awaiting": "optin", "command": command_dump, "summary": f"turn on reminders and set: {title}"},
-            text, S.NEEDS_CONFIRMATION, lambda pid: presentation.confirm_buttons(pid, "Yes, remind me", "No thanks"),
+            "You've turned reminders off. Want me to turn them back on and set this one?",
+            S.NEEDS_CONFIRMATION, lambda pid: presentation.confirm_buttons(pid, "Yes, remind me", "No thanks"),
         )
+    if prefs.opted_in_at is None:
+        prefs.opted_in_at = ctx.now
+        repo.audit(session, ctx.user_id, "opted_in", "user")
+        consent_note = "I'll message you here when it's due - say \"stop messaging me\" any time to turn reminders off."
 
     # 3. Resolve the time.
     parse_text = time_rules.strip_timezone_hint(when_text) if explicit_tz else when_text
@@ -254,7 +257,7 @@ async def create(
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None
     text = presentation.created_text(
         title, presentation.format_when(due_utc, tz_name, ctx.now), resolved.recurrence,
-        resolved.assumptions, tz_note, ends_text,
+        resolved.assumptions, "\n".join(n for n in (tz_note, consent_note) if n) or None, ends_text,
     )
     return reply(S.COMPLETED, text, nudge_id=nudge.id, occurrence_ids=[occurrence.id])
 

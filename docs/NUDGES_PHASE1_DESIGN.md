@@ -250,7 +250,7 @@ Rules: reads `user_id`, `from_number`, `inbound_message_id` from `config["config
 - Phase 1 does not create a calendar event from a reminder.
 - Lists show at most 5 items, numbered; "cancel 3" resolves against the latest unexpired snapshot and only acts if that occurrence's `version` is unchanged, otherwise re-lists.
 - "Stop messaging me" sets the global opt-out without deleting reminders. "Why?" answers that the user created it (no Gmail/Calendar source in Phase 1).
-- First reminder: if the timezone is unknown, ask once with buttons; if opt-in is missing, record it before scheduling.
+- First reminder: if the timezone is unknown, ask once; asking for a reminder is itself the opt-in, so it is recorded and the reminder is set at once, and the confirmation says Wi will message them here and how to stop ("stop messaging me"). Only someone who has turned reminders off is asked (Yes, remind me / No thanks) before a new one is set.
 - Routing evals added to [evals.py](../wi_super_root/agent/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
 
 ---
