@@ -319,15 +319,15 @@ async def close_target(
     if nudge.recurrence:
         following = await ensure_next_occurrence(session, nudge, occurrence, ctx.now)
         if following is not None:
-            next_text = f" Next: {presentation.format_when(following.due_at, nudge.tz, ctx.now)}."
+            next_text = f" Next: {presentation.format_when(following.due_at, nudge.tz, ctx.now, zone=False)}."
     if event is Event.DONE:
-        text = f"Done - {title}.{next_text}"
+        text = f"Marked \"{title}\" as done.{next_text}"
     elif event is Event.ACK:
-        text = f"Got it - {title}.{next_text}"
+        text = f"Got it - \"{title}\".{next_text}"
     elif event is Event.SKIP:
-        text = f"Skipped this one: {title}.{next_text}"
+        text = f"Skipped this one: \"{title}\".{next_text}"
     else:
-        text = f"Cancelled: {title}."
+        text = f"Cancelled \"{title}\"."
     return reply(S.COMPLETED, text, presentation.undo_button(str(occurrence.id)), nudge.id, [occurrence.id])
 
 
@@ -376,12 +376,12 @@ def apply_snooze(
                 "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
                 None, nudge.id, [occurrence.id],
             )
-    when = presentation.format_when(until_utc, nudge.tz, ctx.now)
+    when = presentation.format_when(until_utc, nudge.tz, ctx.now, zone=occurrence.state == OccurrenceState.SCHEDULED.value)
     if occurrence.state == OccurrenceState.SCHEDULED.value:
         reschedule_occurrence(session, occurrence, until_utc.astimezone(ZoneInfo(nudge.tz)).replace(tzinfo=None), until_utc, "user", ctx.now)
-        return reply(S.COMPLETED, f"Moved - I'll remind you to {title} {when}.", None, nudge.id, [occurrence.id])
+        return reply(S.COMPLETED, f"Moved - I'll remind you about \"{title}\" {when}.", None, nudge.id, [occurrence.id])
     snooze_occurrence(session, occurrence, until_utc, "user")
-    return reply(S.COMPLETED, f"Snoozed - I'll nudge you again {when}.", None, nudge.id, [occurrence.id])
+    return reply(S.COMPLETED, f"Snoozed \"{title}\" until {when}.", None, nudge.id, [occurrence.id])
 
 
 async def snooze(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) -> NudgeReply:
@@ -735,7 +735,7 @@ async def typed_answer(
             # Not a yes/no at all - say what Wi can do instead of a wrong "nothing waiting".
             return reply(S.NEEDS_CLARIFICATION,
                          "I can set, list, move, snooze, finish or cancel reminders - what would you like to do?")
-        return reply(S.NOT_FOUND, "There's nothing waiting on a yes or no right now.")
+        return reply(S.NOT_FOUND, "I'm not waiting on an answer from you right now. What would you like to do?")
     if len({p.kind for p in live}) > 1:
         labels = sorted({_kind_label(p.kind) for p in live})
         return reply(S.NEEDS_CLARIFICATION, f"You have more than one thing waiting ({' and '.join(labels)}) - say which one you mean.")

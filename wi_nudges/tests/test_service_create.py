@@ -25,7 +25,7 @@ async def test_remind_me_tomorrow_saves_and_states_the_exact_time(db, make_user)
     user_id, phone = await make_user()
     reply = await create(user_id, phone)
     assert reply.status == S.COMPLETED
-    assert reply.text == "Set - I'll remind you to call Mom tomorrow (Fri Oct 30) at 3:00 PM PDT."
+    assert reply.text == "Reminder set - I'll remind you about \"call Mom\" tomorrow at 3:00 PM PDT."
     occurrence, nudge = await only_occurrence(db, user_id)
     assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=timezone.utc)
     assert occurrence.next_fire_at == occurrence.due_at
@@ -94,7 +94,7 @@ async def test_a_brand_new_user_answers_only_the_timezone_question_then_the_remi
     done = await service.handle_command(
         ctx(user_id, phone, "wamid.2"), cmd("settings", "New York", when_text="New York"))
     assert done.status == S.COMPLETED and done.buttons == []
-    assert done.text.startswith("Got it - using Eastern time.") and "Set - I'll remind you" in done.text
+    assert done.text.startswith("Got it - using Eastern time.") and "Reminder set - I'll remind you about" in done.text
     assert "stop messaging me" in done.text
     assert len(await occurrences(db, user_id)) == 1
 
@@ -137,7 +137,7 @@ async def test_the_phone_number_prefix_is_never_used_as_a_timezone(db, make_user
 async def test_asking_for_a_first_reminder_is_the_opt_in_so_it_is_set_at_once(db, make_user):
     user_id, phone = await make_user(opted_in=False)
     first = await create(user_id, phone)
-    assert first.status == S.COMPLETED and first.text.startswith("Set - I'll remind you") and first.buttons == []
+    assert first.status == S.COMPLETED and first.text.startswith("Reminder set - I'll remind you about") and first.buttons == []
     assert "stop messaging me" in first.text                       # how to turn it off is said once
     async with db.session() as session:
         assert (await session.get(NudgePreference, user_id)).opted_in_at is not None
@@ -159,7 +159,7 @@ async def test_someone_who_turned_reminders_off_is_asked_before_a_new_one_is_set
     assert ask.status == S.NEEDS_CONFIRMATION and [b.title for b in ask.buttons] == ["Yes, remind me", "No thanks"]
     assert await occurrences(db, user_id) == []
     done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.tap1", now=NOW)
-    assert done.status == S.COMPLETED and done.text.startswith("Set - I'll remind you")
+    assert done.status == S.COMPLETED and done.text.startswith("Reminder set - I'll remind you about")
     async with db.session() as session:
         prefs = await session.get(NudgePreference, user_id)
         assert prefs.opted_out_at is None and prefs.opted_in_at is not None
@@ -209,7 +209,7 @@ async def test_the_31st_asks_about_short_months_then_creates_the_series(db, make
 async def test_recurring_creation_states_the_cadence_and_end(db, make_user):
     user_id, phone = await make_user()
     reply = await create(user_id, phone, "send the report", "every friday at 5pm until dec 31")
-    assert "every Friday" in reply.text and "starting tomorrow (Fri Oct 30) at 5:00 PM PDT" in reply.text
+    assert "every Friday" in reply.text and "starting tomorrow at 5:00 PM PDT" in reply.text
     assert "ends Thu Dec 31" in reply.text
 
 

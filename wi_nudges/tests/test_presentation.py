@@ -15,10 +15,16 @@ def due(day, hour, minute=0):
     return datetime(2026, 10, day, hour, minute, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(timezone.utc)
 
 
-def test_format_when_names_the_day_date_time_and_zone():
-    assert p.format_when(due(30, 15), "America/Los_Angeles", NOW) == "tomorrow (Fri Oct 30) at 3:00 PM PDT"
-    assert p.format_when(due(29, 17, 30), "America/Los_Angeles", NOW) == "today (Thu Oct 29) at 5:30 PM PDT"
+def test_format_when_names_the_day_time_and_zone():
+    assert p.format_when(due(30, 15), "America/Los_Angeles", NOW) == "tomorrow at 3:00 PM PDT"
+    assert p.format_when(due(29, 17, 30), "America/Los_Angeles", NOW) == "today at 5:30 PM PDT"
+    assert p.format_when(due(28, 9), "America/Los_Angeles", NOW) == "yesterday at 9:00 AM PDT"
     assert p.format_when(due(31, 9), "America/Los_Angeles", NOW) == "Sat Oct 31 at 9:00 AM PDT"
+
+
+def test_format_when_can_leave_the_zone_out():
+    assert p.format_when(due(29, 17, 30), "America/Los_Angeles", NOW, zone=False) == "today at 5:30 PM"
+    assert p.format_when(due(31, 9), "America/Los_Angeles", NOW, zone=False) == "Sat Oct 31 at 9:00 AM"
 
 
 def test_format_when_includes_the_year_when_it_differs():
@@ -61,8 +67,8 @@ def test_event_and_todo_wording_differ():
 
 
 def test_a_snoozed_refire_shows_the_original_due_time():
-    assert "Due today (Thu Oct 29) at 9:00 AM PDT" in p.reminder_body(
-        "call mom", "todo", "detailed", "today (Thu Oct 29) at 9:00 AM PDT", refire=True)
+    assert "(was due today at 9:00 AM)" in p.reminder_body(
+        "call mom", "todo", "detailed", "today at 9:00 AM", refire=True)
 
 
 @pytest.mark.parametrize("raw", [
@@ -92,8 +98,8 @@ def test_truncation_does_not_split_an_emoji_sequence():
 
 
 def test_created_text_one_time_and_recurring():
-    one = p.created_text("call mom", "tomorrow (Fri Oct 30) at 3:00 PM PDT", None, [])
-    assert one == "Set - I'll remind you to call mom tomorrow (Fri Oct 30) at 3:00 PM PDT."
+    one = p.created_text("call mom", "tomorrow at 3:00 PM PDT", None, [])
+    assert one == "Reminder set - I'll remind you about \"call mom\" tomorrow at 3:00 PM PDT."
     rec = p.created_text("send the report", "Fri Oct 30 at 5:00 PM PDT", {"freq": "weekly", "interval": 1, "byday": [4]}, [],
                          ends_text="Thu Dec 31")
     assert "every Friday" in rec and "starting Fri Oct 30" in rec and "ends Thu Dec 31" in rec
@@ -107,5 +113,12 @@ def test_created_text_states_assumptions_and_timezone_source():
 def test_list_text_numbers_items_and_counts_overflow():
     items = [{"title": f"item {i}", "line": "tomorrow"} for i in range(1, 4)]
     text = p.list_text(items, total=8)
-    assert "1. item 1 - tomorrow" in text and "...and 5 more." in text and "done 1" in text
+    assert text.startswith("You have 8 reminders:") and "1. item 1\n   tomorrow" in text and "...and 5 more." in text
+    assert 'Reply "done 1", "cancel 2" or "move 1 to 5pm".' in text
     assert "no open reminders" in p.list_text([], 0)
+
+
+def test_list_text_examples_only_use_numbers_that_exist():
+    text = p.list_text([{"title": "payment", "line": "Today at 7:06 PM"}], total=1)
+    assert text == ("You have 1 reminder:\n\n1. payment\n   Today at 7:06 PM\n\n"
+                    'Reply "done 1", "cancel 1" or "move 1 to 5pm".')

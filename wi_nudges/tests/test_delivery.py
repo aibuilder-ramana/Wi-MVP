@@ -257,7 +257,7 @@ async def test_a_reminder_that_is_long_overdue_is_labelled_with_its_original_tim
     await make_nudge(db, user_id, "call Mom", due=at(hours=-5))
     sender = FakeSender()
     await delivery.run_once(sender, "w1", NOW)
-    assert "(Due today (Thu Oct 29) at 10:00 AM PDT)" in sender.calls[0][2]
+    assert "(was due today at 10:00 AM)" in sender.calls[0][2]
 
 
 # ------------------------------------------------------------- pause / opt-out

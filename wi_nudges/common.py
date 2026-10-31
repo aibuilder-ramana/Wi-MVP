@@ -40,15 +40,15 @@ def reply(
 
 def line_for(occurrence: NudgeOccurrence, nudge: Nudge, ctx: NudgeContext) -> str:
     """One list line: when it is due (or what it is waiting on)."""
-    when = presentation.format_when(occurrence.due_at, nudge.tz, ctx.now)
+    when = presentation.format_when(occurrence.due_at, nudge.tz, ctx.now, zone=False)
     if occurrence.state == OccurrenceState.OPEN.value:
-        line = f"waiting on you (was due {when})"
+        line = f"Was due {when} - not marked done yet"
     elif occurrence.state == OccurrenceState.SNOOZED.value and occurrence.next_fire_at:
-        line = f"snoozed until {presentation.format_when(occurrence.next_fire_at, nudge.tz, ctx.now)}"
+        line = f"Snoozed until {presentation.format_when(occurrence.next_fire_at, nudge.tz, ctx.now, zone=False)}"
     elif occurrence.state == OccurrenceState.PAUSED.value:
-        line = f"paused ({when})"
+        line = f"Paused (was {when})"
     else:
-        line = when
+        line = when[:1].upper() + when[1:]
     if nudge.recurrence:
         line += f" - {describe(nudge.recurrence)}"
     return line

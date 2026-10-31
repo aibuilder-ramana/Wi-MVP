@@ -68,22 +68,27 @@ def format_date(day) -> str:
     return f"{_WEEKDAYS[day.weekday()]} {_MONTHS[day.month - 1]} {day.day}"
 
 
-def format_when(due_utc: datetime, tz_name: str, now_utc: datetime) -> str:
-    """"tomorrow (Fri Oct 30) at 3:00 PM PDT" - weekday, date, time and
-    zone, so a misread phrase is visible to the user in the confirmation."""
+def format_when(due_utc: datetime, tz_name: str, now_utc: datetime, zone: bool = True) -> str:
+    """"tomorrow at 3:00 PM PDT" / "Mon Nov 2 at 3:00 PM PDT". The zone is
+    kept in confirmations so a misread phrase is visible, and left out
+    (zone=False) where it would only repeat the user's own zone."""
     tz = ZoneInfo(tz_name)
     local = due_utc.astimezone(tz)
     today = now_utc.astimezone(tz).date()
     hour12 = local.hour % 12 or 12
-    clock = f"{hour12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'} {tz_abbreviation(local)}".strip()
+    clock = f"{hour12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    if zone:
+        clock = f"{clock} {tz_abbreviation(local)}".strip()
     date_label = f"{_WEEKDAYS[local.weekday()]} {_MONTHS[local.month - 1]} {local.day}"
     if local.year != today.year:
         date_label += f", {local.year}"
     delta_days = (local.date() - today).days
     if delta_days == 0:
-        return f"today ({date_label}) at {clock}"
+        return f"today at {clock}"
     if delta_days == 1:
-        return f"tomorrow ({date_label}) at {clock}"
+        return f"tomorrow at {clock}"
+    if delta_days == -1:
+        return f"yesterday at {clock}"
     return f"{date_label} at {clock}"
 
 
@@ -137,7 +142,7 @@ def reminder_body(
         return body + (f"\n{due_text}" if due_text else "")
     body = f"⏰ Reminder: {title}"
     if refire and due_text:
-        body += f"\n(Due {due_text})"
+        body += f"\n(was due {due_text})"
     return body
 
 
@@ -155,11 +160,11 @@ def created_text(
 ) -> str:
     title = truncate(clean_title(title), MAX_TITLE_IN_REPLY)
     if recurrence:
-        text = f"Set - I'll remind you to {title} {describe(recurrence)}, starting {due_text}."
+        text = f"Reminder set - I'll remind you about \"{title}\" {describe(recurrence)}, starting {due_text}."
         if ends_text:
             text += f" It ends {ends_text}."
     else:
-        text = f"Set - I'll remind you to {title} {due_text}."
+        text = f"Reminder set - I'll remind you about \"{title}\" {due_text}."
     notes = [n for n in assumptions if n]
     if notes:
         text += f" ({'; '.join(notes)})"
@@ -172,8 +177,11 @@ def list_text(items: List[dict], total: int) -> str:
     """items: {"title", "line"} already ordered; at most MAX_LIST_ITEMS."""
     if not items:
         return "You have no open reminders. Tell me what to remind you about and when."
-    lines = [f"{index}. {truncate(clean_title(item['title']), 80)} - {item['line']}" for index, item in enumerate(items, 1)]
-    text = "Your reminders:\n" + "\n".join(lines)
+    header = "You have 1 reminder:" if total == 1 else f"You have {total} reminders:"
+    blocks = [f"{index}. {truncate(clean_title(item['title']), 80)}\n   {item['line']}" for index, item in enumerate(items, 1)]
+    text = header + "\n\n" + "\n".join(blocks)
     if total > len(items):
         text += f"\n...and {total - len(items)} more."
-    return text + "\nReply with e.g. \"done 1\", \"cancel 2\" or \"move 3 to 5pm\"."
+    # Examples use numbers that exist - "cancel 2" with one reminder reads as nonsense.
+    cancel_n = 2 if len(items) >= 2 else 1
+    return text + f"\n\nReply \"done 1\", \"cancel {cancel_n}\" or \"move 1 to 5pm\"."

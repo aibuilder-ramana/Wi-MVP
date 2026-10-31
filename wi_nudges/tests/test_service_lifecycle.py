@@ -37,8 +37,9 @@ async def test_list_numbers_open_first_then_upcoming(db, make_user):
     await make_nudge(db, user_id, "open thing", due=at(hours=-3), fired=True)
     reply = await run(user_id, phone, "list")
     lines = [l for l in reply.text.splitlines() if l[:2] in ("1.", "2.", "3.")]
-    assert [l.split(" - ")[0] for l in lines] == ["1. open thing", "2. soon thing", "3. later thing"]
-    assert "waiting on you" in lines[0]
+    assert lines == ["1. open thing", "2. soon thing", "3. later thing"]
+    assert reply.text.startswith("You have 3 reminders:")
+    assert "not marked done yet" in reply.text and "Today at 5:00 PM" in reply.text
 
 
 async def test_empty_list_says_so(db, make_user):
@@ -542,7 +543,7 @@ async def test_a_paused_reminder_never_fires_and_resumes_on_request(db, make_use
     sender = FakeSender()
     await delivery.run_once(sender, "w1", at(hours=2))                         # well past its due time
     assert sender.calls == [] and (await get_occurrence_row(db, occ)).state == "PAUSED"
-    assert "paused" in (await run(user_id, phone, "list")).text
+    assert "Paused" in (await run(user_id, phone, "list")).text
 
     await run(user_id, phone, "resume", "resume gym", target_text="gym")       # due is still ahead
     # (NOW is 3 PM; the reminder is due 4 PM)
@@ -640,4 +641,15 @@ async def test_a_non_answer_with_nothing_pending_gets_a_helpful_reply(db, make_u
 async def test_a_real_yes_or_no_with_nothing_pending_still_says_nothing_waiting(db, make_user, text):
     user_id, phone = await make_user()
     reply = await run(user_id, phone, "confirm", text)
-    assert reply.status == S.NOT_FOUND and "nothing waiting" in reply.text
+    assert reply.status == S.NOT_FOUND and "not waiting on an answer" in reply.text
+
+
+# ------------------------------------------------------------ reply wording
+
+async def test_done_and_snooze_replies_quote_the_title_and_read_naturally(db, make_user):
+    user_id, phone = await make_user()
+    _, occ = await make_nudge(db, user_id, "payment", due=at(hours=-1), fired=True)
+    snoozed = await service.handle_tap(user_id, phone, payloads.encode("snzto", str(occ), "1h"), "wamid.s1", now=NOW)
+    assert snoozed.text == 'Snoozed "payment" until today at 4:00 PM.'
+    done = await service.handle_tap(user_id, phone, payloads.encode("done", str(occ)), "wamid.d1", now=NOW)
+    assert done.text == 'Marked "payment" as done.'
