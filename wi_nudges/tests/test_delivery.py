@@ -4,9 +4,9 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from wi_data_access.models import NudgePreference
+from wi_data_access.models import NudgePreference, NudgeStatusEvent
 from wi_meta import Rejected, Sent, Unknown
 from wi_nudges import delivery, payloads, repository as repo, service
 from wi_nudges.config import get_config
@@ -680,6 +680,8 @@ async def test_cosmetic_statuses_are_applied_but_never_stored(db, make_user):
 
 async def test_events_for_messages_that_are_not_reminders_are_pruned_after_three_days(db):
     await service.record_status("wamid.CHAT", "failed", NOW, "131026", "x")
+    async with db.session() as session:      # received_at defaults to the real clock; the test runs on NOW
+        await session.execute(update(NudgeStatusEvent).values(received_at=NOW))
     assert await delivery.apply_pending_status_events(NOW + timedelta(days=1)) == 0
     assert len(await _events(db)) == 1
     await delivery.apply_pending_status_events(NOW + timedelta(days=4))
