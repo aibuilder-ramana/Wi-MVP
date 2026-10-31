@@ -175,8 +175,6 @@ services:
       - FEATURE_NUDGES_PLUMBING_ENABLED=${FEATURE_NUDGES_PLUMBING_ENABLED:-false}
       - FEATURE_NUDGES_ENABLED=${FEATURE_NUDGES_ENABLED:-false}
       - FEATURE_NUDGES_PHONE_ALLOWLIST=${FEATURE_NUDGES_PHONE_ALLOWLIST:-}
-      - FEATURE_LINKEDIN_CAREER_CONTEXT_ENABLED=${FEATURE_LINKEDIN_CAREER_CONTEXT_ENABLED:-false}
-      - FEATURE_LINKEDIN_CAREER_CONTEXT_PHONE_ALLOWLIST=${FEATURE_LINKEDIN_CAREER_CONTEXT_PHONE_ALLOWLIST:-}
       # wi_personfinder's and wi_rag's ingestion-event-log consumers run as
       # background tasks inside this service (see agent/server.py's
       # lifespan) - both off by default.

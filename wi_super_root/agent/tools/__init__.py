@@ -28,6 +28,8 @@ from .search_tool import search_the_web
 BASE_TOOLS = [
     search_the_web,
     connect_account,
+    career_context,
+    connect_linkedin,
     get_recent_emails,
     search_emails,
     draft_send_email,
@@ -42,8 +44,5 @@ BASE_TOOLS = [
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
 NUDGE_TOOLS = [manage_nudges]
-
-# Added only for numbers allowed to use LinkedIn career context (graph.get_agent_graph).
-LINKEDIN_TOOLS = [career_context, connect_linkedin]
 
 ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS

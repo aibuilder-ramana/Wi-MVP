@@ -386,21 +386,6 @@ class FeatureFlags(BaseSettings):
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
     rag_ingestion_consumer_enabled: bool = Field(default=False)
 
-    # Gates career_context/connect_linkedin (wi_super_root/agent/tools/
-    # linkedin_tool.py) - off-by-default + allowlist, same convention as
-    # personfinder_enabled above.
-    linkedin_career_context_enabled: bool = Field(default=False)
-    linkedin_career_context_phone_allowlist: str = Field(default="")
-
-    def linkedin_career_context_enabled_for(self, phone_number: str) -> bool:
-        if not self.linkedin_career_context_enabled:
-            return False
-        normalized_target = re.sub(r"\D", "", phone_number)
-        allowlist = [
-            re.sub(r"\D", "", p) for p in self.linkedin_career_context_phone_allowlist.split(",") if p.strip()
-        ]
-        return not allowlist or normalized_target in allowlist
-
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(

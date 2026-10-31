@@ -22,15 +22,19 @@ from wi_super_root.agent.helpers import _confirmation_classifier as classifier
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 from wi_super_root.agent.helpers import _pending_actions as pending
 
-# SHA-256 of the prompts and the tool list as they were BEFORE Nudges (taken
-# from git history). If one of these changes the dark path is no longer
-# byte-identical to the old agent - that must be a deliberate decision.
-ORIGINAL_AGENT_PROMPT_SHA256 = "5ea0d3e5fb50fa847e3fce0c6f35e4c8ab8b52573dc530962de3b283b1e2a48f"
+# SHA-256 of the prompt and the tool list the dark (nudges-off) agent is
+# pinned to. If one of these changes the dark path is no longer
+# byte-identical to this baseline - that must be a deliberate decision,
+# confirmed by updating the pinned value here (as happened 2026-11-01,
+# when career_context/connect_linkedin became permanent, unflagged
+# BASE_TOOLS per explicit direction - not gated behind any flag the way
+# Nudges/PersonFinder are).
+ORIGINAL_AGENT_PROMPT_SHA256 = "e807d0ce255b744626bc6c62c19135210101fb6fcc205a3a3d21af54190b1e14"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
-    "search_the_web", "connect_account", "get_recent_emails", "search_emails", "draft_send_email",
-    "confirm_send_email", "cancel_send_email", "get_upcoming_events", "find_people", "draft_create_event",
-    "confirm_create_event", "cancel_create_event",
+    "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
+    "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
+    "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
 ]
 
 
@@ -92,10 +96,7 @@ def test_the_nudge_prompt_only_adds_text():
 def test_the_two_agents_are_built_and_cached_separately(monkeypatch):
     built = []
     monkeypatch.setattr(graph_module, "_graphs", {})
-    monkeypatch.setattr(
-        graph_module, "build_agent_graph",
-        lambda include_nudges, include_linkedin=False: built.append(include_nudges) or object(),
-    )
+    monkeypatch.setattr(graph_module, "build_agent_graph", lambda include: built.append(include) or object())
     dark, lit = graph_module.get_agent_graph(False), graph_module.get_agent_graph(True)
     assert dark is not lit and graph_module.get_agent_graph(False) is dark and graph_module.get_agent_graph(True) is lit
     assert built == [False, True]
@@ -110,7 +111,7 @@ class _StubGraph:
 def chosen(monkeypatch):
     picks = []
 
-    def get(include_nudges=False, include_linkedin=False):
+    def get(include_nudges=False):
         picks.append(include_nudges)
         return _StubGraph()
 
