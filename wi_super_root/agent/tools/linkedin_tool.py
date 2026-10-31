@@ -36,23 +36,29 @@ def _normalize(matched: str) -> str:
     return matched if matched.lower().startswith("http") else f"https://{matched}"
 
 
-@tool
-async def career_context(config: RunnableConfig) -> str:
+LINKEDIN_ARTIFACT_KIND = "linkedin_connect_prompt"
+
+
+@tool(response_format="content_and_artifact")
+async def career_context(config: RunnableConfig) -> tuple:
     """Call this when the user asks a career/profession-related question
-    (work history, job search, resume, professional background) before
-    answering it. If their LinkedIn info is already on file, this
-    returns it directly - use it to answer their question. If nothing's
-    on file yet, this sends a real connect prompt instead - relay that
-    message exactly as returned, then still answer their original
-    question as best you can without LinkedIn data for now (don't block
-    on it, don't call this again later in the same turn).
+    about THEIR OWN background (work history, job search, resume,
+    professional advice for themselves) before answering it - not when
+    they're asking to find OTHER people (that's find_people). If their
+    LinkedIn info is already on file, this returns it as plain
+    information for you to use - go ahead and answer their question with
+    it, you're not done yet. If nothing's on file yet, this sends a real
+    connect prompt directly as its own message - that's already the
+    user-facing reply for this turn, so don't add anything else of your
+    own after calling it and don't call it again in the same turn.
     """
     user_id = config["configurable"]["user_id"]
     stored = await get_stored_linkedin_context(user_id)
     if stored is not None:
-        return stored
+        return stored, None
     sent = await send_linkedin_connect_prompt(user_id)
-    return sent if sent is not None else linkedin_connect_fallback_text()
+    text = sent if sent is not None else linkedin_connect_fallback_text()
+    return text, {"kind": LINKEDIN_ARTIFACT_KIND, "text": text}
 
 
 @tool

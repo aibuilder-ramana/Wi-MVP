@@ -38,6 +38,7 @@ from .reply import AgentReply, OutboundMessage
 from .state import AgentState
 from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._pending_actions import describe_single_pending_action
 
@@ -45,11 +46,11 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
 - search_emails for anything about the user's Gmail with a filter - a sender, a topic, a date range ("is there an email from ramana", "anything about the invoice", "emails from amazon last week"). This searches live, directly against Gmail, always current.
 - get_upcoming_events / get_recent_emails for live "what's happening right now" questions with NO filter at all - these just list what's there.
-- find_people when the user asks who they know, who can help, who has relevant experience, or who they should speak with for a goal, problem, decision, or introduction. Pass the user's actual ask and only relevant constraints established in the current conversation. Do NOT use it for a purely factual question, an email/calendar lookup, a request to summarize messages, a task that merely names an intended recipient, or a broad advice question that does not ask for a person. It searches observed Gmail/Calendar relationships only and never contacts anyone.
+- find_people when the user explicitly asks WHO they know, who can help, or who they should speak WITH - a request for a person or introduction. Pass the user's actual ask and only relevant constraints established in the current conversation. Do NOT use it for a purely factual question, an email/calendar lookup, a request to summarize messages, a task that merely names an intended recipient, or any career/professional-advice question that doesn't explicitly ask to find or talk to someone (that's career_context below, even when phrased generically like "I need career advice" or "need professional advice" - default to career_context unless they specifically ask for a person). It searches observed Gmail/Calendar relationships only and never contacts anyone.
 - draft_send_email / draft_create_event to prepare a write action, or to CHANGE a detail of a draft you haven't sent/created yet (e.g. "change the time to 3pm" - just call the draft tool again with the corrected fields, don't ask the user to restate the whole thing).
 - confirm_send_email / confirm_create_event to actually go ahead with a drafted action, cancel_send_email / cancel_create_event to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
 - search_the_web for current/general information outside the user's own data.
-- career_context before answering any career/profession-related question (work history, job search, resume, professional background) - returns their LinkedIn info if already on file so you can use it, or sends a real connect prompt if nothing's on file yet (relay that message exactly as returned, then still answer their original question as best you can without it - don't block on this or call it twice in one turn).
+- career_context before answering any career/profession-related question about the user's OWN background (work history, job search, resume, professional advice for themselves - "I need career advice", "need professional advice") - this covers that question by default; only use find_people instead if they explicitly ask to find or talk to a specific kind of person. If LinkedIn info is already on file, the tool hands it back as information for you to answer with (you're not done after calling it - go on to actually answer). If nothing's on file yet, it sends a connect prompt directly as its own message - that's already the full reply for this turn, add nothing else.
 - connect_linkedin when the user shares/pastes a LinkedIn profile URL (linkedin.com/in/...), whether or not you asked for it.
 
 You see this WhatsApp number's earlier messages in this same conversation - use them to resolve "it"/"that"/"the one from before" against what was actually said or drafted earlier, rather than asking the user to repeat themselves. If a confirm/cancel tool replies that there's nothing pending of its kind but asks whether you meant the OTHER pending draft instead, call that other tool next, in this same turn - don't just relay its message back to the user as a dead end.
@@ -105,22 +106,37 @@ def _text_of(content) -> str:
     return str(content)
 
 
+_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND}
+
+
 def reply_from_result(result: dict) -> AgentReply:
-    """Turns a finished graph run into what gets sent. Replies a tool
-    produced as an artifact (manage_nudges) are used VERBATIM, in order,
-    from this turn only - the checkpointer keeps earlier turns in the same
-    message list, so anything before this turn's HumanMessage is ignored.
-    With no such artifact it is the model's final message, as before."""
+    """Turns a finished graph run into what gets sent. A reply a tool
+    produced as an artifact (manage_nudges, career_context's connect-
+    prompt branch) is used VERBATIM, in order, from this turn only - the
+    checkpointer keeps earlier turns in the same message list, so
+    anything before this turn's HumanMessage is ignored - and the
+    model's own subsequent text is discarded entirely, even if the
+    artifact's own text is empty (meaning "send nothing": the tool
+    already sent something directly, e.g. a WhatsApp template - confirmed
+    live 2026-11-01 that without this, the model still generates its own
+    extra message on top, since "relay exactly as returned" alone isn't
+    reliable enough to stop it). With no such artifact anywhere in this
+    turn, it's the model's final message, as before.
+    """
     messages: List = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: List[OutboundMessage] = []
+    found_verbatim_artifact = False
     for message in messages[start:]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
-        if isinstance(artifact, dict) and artifact.get("kind") == NUDGE_ARTIFACT_KIND:
-            outbound.append(OutboundMessage(
-                text=artifact["text"], buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
-            ))
-    if outbound:
+        if isinstance(artifact, dict) and artifact.get("kind") in _VERBATIM_ARTIFACT_KINDS:
+            found_verbatim_artifact = True
+            if artifact.get("text"):
+                outbound.append(OutboundMessage(
+                    text=artifact["text"],
+                    buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
+                ))
+    if found_verbatim_artifact:
         return AgentReply(outbound)
     return AgentReply.from_text(_text_of(messages[-1].content))
 

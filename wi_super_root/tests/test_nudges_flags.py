@@ -29,7 +29,7 @@ from wi_super_root.agent.helpers import _pending_actions as pending
 # when career_context/connect_linkedin became permanent, unflagged
 # BASE_TOOLS per explicit direction - not gated behind any flag the way
 # Nudges/PersonFinder are).
-ORIGINAL_AGENT_PROMPT_SHA256 = "e807d0ce255b744626bc6c62c19135210101fb6fcc205a3a3d21af54190b1e14"
+ORIGINAL_AGENT_PROMPT_SHA256 = "41222fe7bb481a0733b752a5bc90275ef42ef46f13cffba38cec9e76e872e5f7"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
