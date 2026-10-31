@@ -43,10 +43,30 @@ _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 _FULL_MESSAGE = "Wi is full right now - check back soon."
 # One quick-reply payload per wi_welcome_v1 button, in the template's own
 # order (Set a reminder / Upcoming meetings / Emails to act on) - routed
-# back through the normal agent pipeline by meta_webhook.py using the
-# button's own display text as if the user had typed it, not a distinct
-# action of their own.
+# back through the normal agent pipeline by meta_webhook.py, not a
+# distinct action of their own.
 _WELCOME_BUTTON_PAYLOADS = ["welcome_action:reminder", "welcome_action:meetings", "welcome_action:emails"]
+
+# meta_webhook.py feeds this (not the button's own display text) in as
+# the user's message when one of the three gets tapped - confirmed live
+# (2026-11-01) that passing the raw 3-word label through ("Emails to act
+# on") produced nothing useful: it's not a real Gmail search operator
+# the model can translate into anything concrete (get_recent_emails has
+# no body content to judge actionability from, and search_emails only
+# understands Gmail's own filter syntax), so the model had nothing solid
+# to act on. A deliberate, specific instruction here gives it something
+# concrete regardless of which button was tapped.
+WELCOME_BUTTON_QUERIES = {
+    "welcome_action:reminder": "Set a reminder",
+    "welcome_action:meetings": "What meetings do I have coming up?",
+    # "Search" + "unread" deliberately, not "check"/"recent" - confirmed
+    # live (2026-11-01) that softer phrasing let the model pick
+    # get_recent_emails (subject/sender/date only, no body snippet) over
+    # search_emails (is:unread, which does include a snippet) - this
+    # needs the snippet to say anything real about *why* an email needs
+    # action.
+    "welcome_action:emails": "Search my unread emails and tell me which ones need a response or action from me, and why.",
+}
 
 _SYSTEM_PROMPT = """You're Wi, a personal WhatsApp assistant. This phone number isn't registered yet.
 

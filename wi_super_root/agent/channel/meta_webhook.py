@@ -40,6 +40,7 @@ from wi_nudges import service as nudges_service
 from .. import inbound
 from ..config import get_settings
 from ..graph import record_assistant_message
+from ..onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
 from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
 from ..reply import AgentReply, OutboundMessage
 from .carousel_cards import build_circle_cards, build_social_cards
@@ -454,11 +455,16 @@ async def _handle_message(message: dict, contacts: List[Dict[str, Any]], backgro
         elif tap is not None and tap.payload.startswith("welcome_action:"):
             # A wi_welcome_v1 quick-reply tap ("Set a reminder" etc.) -
             # not a special action of its own, just routed through the
-            # exact same path a typed message would take, using the
-            # button's own display text as the body - see confirm_signup,
-            # the only sender of this template.
+            # exact same path a typed message would take. Uses the
+            # payload's own mapped query (WELCOME_BUTTON_QUERIES), not
+            # the button's raw display text - confirmed live (2026-11-01)
+            # that "Emails to act on" alone gave the model nothing
+            # concrete to translate into a real tool call; falls back to
+            # the display text only if the payload isn't recognized
+            # (shouldn't normally happen).
+            query = WELCOME_BUTTON_QUERIES.get(tap.payload, tap.title)
             _schedule(
-                background_tasks, plumbing, message_id, _answer_via_agent, from_number, tap.title, send_text_message,
+                background_tasks, plumbing, message_id, _answer_via_agent, from_number, query, send_text_message,
                 send_carousel_fn=_send_recommendation_carousel,
                 send_reply_carousel_fn=_send_social_match_carousel,
                 profile_name=_profile_name_for(from_number, contacts),
