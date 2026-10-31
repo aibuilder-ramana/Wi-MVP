@@ -7,6 +7,9 @@ dependencies = [
     "wi-data-access",
     "llm-gateway",
     "pydantic>=2.8.0",
+    "langchain-core>=0.3.21",
+    "langchain-openai>=0.2.14",
+    "langchain-anthropic>=0.3.3",
 ]
 
 [project.optional-dependencies]
