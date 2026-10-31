@@ -19,7 +19,21 @@ from ..helpers._linkedin import (
     store_linkedin_profile,
 )
 
-_LINKEDIN_URL_RE = re.compile(r"https?://(?:[a-z]{2}\.)?linkedin\.com/\S+", re.IGNORECASE)
+# Deliberately permissive - confirmed live (2026-11-01) that what a user
+# actually pastes varies: no "https://" (common when copied from an
+# address bar display, or just typed), LinkedIn's own lnkd.in short
+# links (what the mobile app's "Share profile" can produce instead of
+# the full linkedin.com/in/... URL), tracking query params appended
+# (?utm_source=...). The scheme is optional here and added back in
+# _normalize below rather than required up front, so a bare
+# "linkedin.com/in/x" or "lnkd.in/xyz" still matches.
+_LINKEDIN_URL_RE = re.compile(
+    r"(?:https?://)?(?:[a-z]{2}\.)?(?:www\.)?(?:linkedin\.com/\S+|lnkd\.in/\S+)", re.IGNORECASE,
+)
+
+
+def _normalize(matched: str) -> str:
+    return matched if matched.lower().startswith("http") else f"https://{matched}"
 
 
 @tool
@@ -53,7 +67,7 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
         return "That doesn't look like a LinkedIn profile link - could you double check and resend it?"
 
     user_id = config["configurable"]["user_id"]
-    profile = await store_linkedin_profile(user_id, match.group(0))
+    profile = await store_linkedin_profile(user_id, _normalize(match.group(0)))
 
     if not profile.found:
         return "Got it, but I couldn't find anything for that link - want to try again, or just tell me about your background directly?"
