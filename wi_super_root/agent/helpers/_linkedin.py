@@ -53,10 +53,13 @@ async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
 
 
 async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
-    """Sends wi_linkedin_connect_v1 directly - returns a short
-    confirmation string on success, or None if the send failed (not yet
-    approved, or a real send error) - caller falls back to plain text in
-    that case, same pattern as _google_connection.py's send_connect_prompt.
+    """Sends wi_linkedin_connect_v1 directly - returns "" on success (the
+    template is the whole message; confirmed live 2026-11-01 that a
+    confirmation sentence on top of it is unwanted, same "the tool
+    already sent something, don't add text" pattern as confirm_signup/
+    wi_welcome_v1), or None if the send failed (not yet approved, or a
+    real send error) - caller falls back to plain text in that case,
+    same pattern as _google_connection.py's send_connect_prompt.
     """
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
@@ -67,7 +70,7 @@ async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
         _whatsapp_client.send_template, to_number, "wi_linkedin_connect_v1", "en", [], None,
     )
     if isinstance(result, Sent):
-        return "I just sent you a button to open LinkedIn - once you've got your profile link, just paste it here."
+        return ""
     logger.warning("wi_linkedin_connect_v1 send failed for user %s: %r", user_id, result)
     return None
 
