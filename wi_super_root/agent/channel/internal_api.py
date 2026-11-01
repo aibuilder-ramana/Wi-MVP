@@ -19,7 +19,7 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
 from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
@@ -40,20 +40,37 @@ class GoogleConnectedRequest(BaseModel):
 
 async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
     """The question to replay - whatever this account's thread's most
-    recent human message was. Correct by construction in the common
-    case: that message is exactly what triggered the "connect here" reply
-    they're coming back from, since nothing else could have been sent in
-    between (they hadn't reconnected yet). Imperfect if they sent other
-    stray messages after that before actually clicking the link (e.g. an
-    impatient "ok?") - replaying THAT instead is a known, accepted
-    limitation, not worth tracking precisely which bot reply was a
-    connect prompt just to cover.
+    recent human message was, but ONLY if the connect-prompt it triggered
+    was the IMPLICIT kind (a real question a tool couldn't answer without
+    Google - see not_connected_message's docstring) rather than the
+    EXPLICIT kind (the user just said "connect my google" out of the
+    blue - connector_tool.py's connect_account). Both produce the exact
+    same reply text (send_connect_prompt), so they can't be told apart by
+    content - only by which tool actually ran, via the preceding
+    ToolMessage's own name. Replaying "connect my google" after they just
+    finished connecting would be pointless and confusing (confirmed live,
+    2026-11-01) - there's no real question underneath an explicit connect
+    request to answer.
+
+    Correct by construction in the common IMPLICIT case: that human
+    message is exactly what triggered the connect reply they're coming
+    back from, since nothing else could have been sent in between (they
+    hadn't reconnected yet). Imperfect if they sent other stray messages
+    after that before actually clicking the link (e.g. an impatient
+    "ok?") - replaying THAT instead is a known, accepted limitation, not
+    worth tracking precisely which bot reply was a connect prompt just to
+    cover.
     """
     graph = get_agent_graph()
     snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
     messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    last_tool_name = None
     for message in reversed(messages):
+        if isinstance(message, ToolMessage) and last_tool_name is None:
+            last_tool_name = message.name
         if isinstance(message, HumanMessage):
+            if last_tool_name == "connect_account":
+                return None
             return message.content
     return None
 
