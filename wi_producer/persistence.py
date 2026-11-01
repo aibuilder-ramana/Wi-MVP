@@ -31,6 +31,7 @@ SQLAlchemy query. Six groups, in order below:
 6. Topic links - the topic_links upsert for wi_producer's per-item topic
    extraction.
 """
+import logging
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -38,6 +39,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger("wi_producer.persistence")
 
 from wi_data_access.models import (
     ConnectorSyncState,
@@ -442,6 +445,29 @@ async def save_sync_state(
         row.last_successful_sync_at = now
 
 
+async def save_watch_channel(
+    connection_id: uuid.UUID,
+    connector_type: str,
+    expiration_at: Optional[datetime] = None,
+    channel_id: Optional[str] = None,
+    channel_resource_id: Optional[str] = None,
+) -> None:
+    """Record a push-notification subscription's own state (Gmail
+    users.watch()'s expiration, or - once built - a Calendar channel's
+    id/resourceId), separate from save_sync_state's checkpoint fields so
+    registering/renewing a watch never has to touch (or risk clobbering)
+    sync_token.
+    """
+    async with db_manager.session() as session:
+        row = await _get_sync_state_row(session, connection_id, connector_type)
+        if row is None:
+            row = _new_sync_state_row(connection_id, connector_type)
+            session.add(row)
+        row.channel_expiration_at = expiration_at
+        row.channel_id = channel_id
+        row.channel_resource_id = channel_resource_id
+
+
 async def mark_sync_attempt_failed(
     connection_id: uuid.UUID,
     connector_type: str,
@@ -476,6 +502,33 @@ async def get_active_connections_for_user(user_id: uuid.UUID) -> List[GoogleConn
             )
         )
         return list(result.scalars().all())
+
+
+async def get_connection_by_google_email(google_email: str) -> Optional[GoogleConnection]:
+    """Maps a Gmail push notification's bare `emailAddress` back to a
+    connection/user_id - the webhook gets no other identifier. google_email
+    has no unique constraint (the demo-clone flow in wi_web_service can
+    give two users the same connected address, see GoogleConnection's own
+    is_demo docstring), so this doesn't assume one match: it picks the
+    oldest active connection deterministically and logs when more than
+    one genuinely exists, rather than silently guessing.
+    """
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(GoogleConnection)
+            .where(
+                GoogleConnection.google_email == google_email,
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            )
+            .order_by(GoogleConnection.connected_at.asc())
+        )
+        matches = list(result.scalars().all())
+        if len(matches) > 1:
+            logger.warning(
+                "multiple active connections share google_email=%s (%s) - using the oldest",
+                google_email, [str(c.id) for c in matches],
+            )
+        return matches[0] if matches else None
 
 
 async def get_all_active_connections() -> List[GoogleConnection]:

@@ -20,6 +20,14 @@ class AppConfig(BaseSettings):
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8004, alias="PORT")
 
+    # Full Pub/Sub topic resource name ("projects/<project>/topics/<topic>")
+    # that push_gmail.register_watch tells Gmail's users.watch() to publish
+    # to - the same topic the console-created push subscription forwards
+    # to /webhooks/gmail-pubsub. Empty by default so a deploy without this
+    # set fails loudly (register_watch raises) rather than silently calling
+    # watch() with an empty topicName.
+    gmail_pubsub_topic: str = Field(default="", alias="GMAIL_PUBSUB_TOPIC")
+
 
 class SyncTuningConfig(BaseSettings):
     """Every hardcoded number/limit in the actual sync/fetch path

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from . import persistence
+from . import push_gmail
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.utils.database import db_manager, get_db
 from wi_data_access.utils.logging import configure_logging
@@ -85,21 +86,53 @@ async def health_check():
     return {"status": "healthy", "service": "ingestion-pipeline"}
 
 
-@app.post("/webhooks/gmail-pubsub")
-async def gmail_pubsub_webhook(request: Request):
-    """Pub/Sub push target for Gmail's users.watch() notifications
-    (2026-11-01, real-time ingestion build - see docs/... once written).
-    STUB: just decodes and logs the payload for now - the real
-    notification-queue write (and users.history.list follow-up) is a
-    separate, not-yet-built step. Exists now so the Pub/Sub push
-    subscription has a real endpoint to register against instead of a
-    placeholder.
+async def _run_gmail_push_sync(user_id: uuid.UUID) -> None:
+    """Runs after the webhook has already acked Pub/Sub - same
+    fire-and-forget BackgroundTasks pattern as _run_triggered_sync below.
+    Deliberately calls run_incremental_sync(), not a sync built from the
+    notification's own historyId: GmailConnector.fetch_new_items_since_
+    checkpoint() always resumes from the connection's *stored* checkpoint
+    (set by the previous run, or by push_gmail.register_watch's initial
+    seed), not from whatever a given push notification happens to carry -
+    this way an out-of-order or duplicate notification (Pub/Sub does not
+    guarantee ordering or exactly-once delivery) just triggers a sync that
+    correctly finds nothing new, rather than needing its own reconciliation.
+    """
+    try:
+        pipeline = IngestionPipeline()
+        connections = await pipeline.load_active_connections(user_id)
+        await pipeline.initialize_connectors(user_id, connections)
+        result = await pipeline.run_incremental_sync(user_id, connector_types=["gmail"])
+        logger.info("push-triggered gmail sync finished user=%s result=%s", user_id, result)
+    except Exception:
+        logger.exception("push-triggered gmail sync crashed user=%s", user_id)
 
-    Pub/Sub requires a fast 2xx response (ack deadline, default 10s) -
-    this does no Gmail API work inline, just acks. No OIDC token
-    verification yet (Pub/Sub push can sign requests so we can confirm
-    they're really from Pub/Sub, not spoofed) - TODO before this does
-    anything real with the payload.
+
+@app.post("/webhooks/gmail-pubsub")
+async def gmail_pubsub_webhook(request: Request, background_tasks: BackgroundTasks):
+    """Pub/Sub push target for Gmail's users.watch() notifications
+    (2026-11-01, real-time ingestion build). Decodes the notification,
+    maps its emailAddress back to a user via persistence.
+    get_connection_by_google_email, and triggers that user's incremental
+    gmail sync as a background task - the actual fetch (history.list,
+    then messages.get per changed id) happens in GmailConnector, unchanged
+    from the cron path; this just triggers it immediately instead of
+    waiting for the next scheduled sweep.
+
+    Pub/Sub requires a fast 2xx response (ack deadline, default 10s), so
+    every branch below returns immediately and does no Gmail API work
+    inline - even an "unknown email"/malformed payload is acked, not
+    errored, since Pub/Sub would otherwise just keep redelivering it.
+
+    No OIDC token verification yet - this endpoint is public and currently
+    trusts any POST that looks like a Pub/Sub envelope. The blast radius
+    of a spoofed call is bounded (it can only trigger a real sync for
+    whatever emailAddress it claims, and that sync re-derives truth from
+    Gmail's own API, not from the payload), but a malicious caller could
+    still use this to hammer a specific user's sync. TODO before this is
+    exposed long-term: either Pub/Sub's push OIDC auth (add
+    `oidcToken.serviceAccountEmail` to the subscription, verify the
+    bearer token here) or a shared-secret query param on the endpoint URL.
     """
     body = await request.json()
     message = body.get("message", {})
@@ -107,12 +140,39 @@ async def gmail_pubsub_webhook(request: Request):
     try:
         decoded = json.loads(base64.b64decode(data_b64).decode("utf-8")) if data_b64 else {}
     except Exception:
-        decoded = {"raw_b64": data_b64}
+        logger.warning("gmail pubsub payload not decodable", extra={"message_id": message.get("messageId")})
+        return {"status": "ignored"}
+
+    email_address = decoded.get("emailAddress")
+    history_id = decoded.get("historyId")
+    if not email_address:
+        logger.warning("gmail pubsub notification missing emailAddress: %s", decoded)
+        return {"status": "ignored"}
+
+    connection = await persistence.get_connection_by_google_email(email_address)
+    if connection is None:
+        logger.warning("gmail pubsub notification for unknown/inactive email=%s", email_address)
+        return {"status": "ignored"}
+
     logger.info(
-        "gmail pubsub notification received (stub, not yet processed)",
-        extra={"message_id": message.get("messageId"), "decoded": decoded},
+        "gmail pubsub notification: email=%s history_id=%s user_id=%s",
+        email_address, history_id, connection.user_id,
     )
-    return {"status": "received"}
+    background_tasks.add_task(_run_gmail_push_sync, connection.user_id)
+    return {"status": "accepted"}
+
+
+@app.post("/push/gmail/watch/{user_id}")
+async def register_gmail_watch(user_id: str):
+    """Manual trigger for push_gmail.register_watch - calling this is how
+    a connection actually starts receiving Pub/Sub notifications at all;
+    nothing calls it automatically yet (no hook on Google connect, no
+    daily-renewal cron - both are follow-ups, not done here). Exists as
+    its own endpoint so it can be tested/driven directly against a real
+    user_id without needing either of those built first.
+    """
+    result = await push_gmail.register_watch(uuid.UUID(user_id))
+    return result
 
 
 # Ingestion endpoints - run the sync directly, in-process, via
