@@ -1,4 +1,6 @@
 """Ingestion Pipeline - Main entry point with API routes."""
+import base64
+import json
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timedelta, timezone
@@ -81,6 +83,36 @@ async def log_unhandled_exception(request: Request, exc: Exception):
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "service": "ingestion-pipeline"}
+
+
+@app.post("/webhooks/gmail-pubsub")
+async def gmail_pubsub_webhook(request: Request):
+    """Pub/Sub push target for Gmail's users.watch() notifications
+    (2026-11-01, real-time ingestion build - see docs/... once written).
+    STUB: just decodes and logs the payload for now - the real
+    notification-queue write (and users.history.list follow-up) is a
+    separate, not-yet-built step. Exists now so the Pub/Sub push
+    subscription has a real endpoint to register against instead of a
+    placeholder.
+
+    Pub/Sub requires a fast 2xx response (ack deadline, default 10s) -
+    this does no Gmail API work inline, just acks. No OIDC token
+    verification yet (Pub/Sub push can sign requests so we can confirm
+    they're really from Pub/Sub, not spoofed) - TODO before this does
+    anything real with the payload.
+    """
+    body = await request.json()
+    message = body.get("message", {})
+    data_b64 = message.get("data", "")
+    try:
+        decoded = json.loads(base64.b64decode(data_b64).decode("utf-8")) if data_b64 else {}
+    except Exception:
+        decoded = {"raw_b64": data_b64}
+    logger.info(
+        "gmail pubsub notification received (stub, not yet processed)",
+        extra={"message_id": message.get("messageId"), "decoded": decoded},
+    )
+    return {"status": "received"}
 
 
 # Ingestion endpoints - run the sync directly, in-process, via
