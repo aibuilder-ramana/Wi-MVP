@@ -175,6 +175,25 @@ async def register_gmail_watch(user_id: str):
     return result
 
 
+@app.post("/push/gmail/watch-by-phone/{phone_number}")
+async def register_gmail_watch_by_phone(phone_number: str):
+    """Same as register_gmail_watch, keyed by WhatsApp phone number instead
+    of user_id - exists purely so this can be driven from the outside
+    (manual testing, ops) without a separate DB lookup to first resolve a
+    phone number to a user_id.
+    """
+    from wi_data_access.utils.database import db_manager as _db_manager
+    from wi_data_access.utils.phone import find_user_by_phone
+
+    async with _db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+        if user is None:
+            return {"status": "no_such_user"}
+        user_id = user.id
+
+    return await push_gmail.register_watch(user_id)
+
+
 # Ingestion endpoints - run the sync directly, in-process, via
 # BackgroundTasks: the HTTP request returns immediately (202-style
 # "accepted"), the actual work happens after the response is sent. There is
