@@ -1,42 +1,44 @@
-"""The producer/consumer event log between wi_producer and its consumers
-(wi_nudges, wi_personfinder, wi_rag, ...). Deliberately not called a
-"queue": nothing is ever dequeued or removed, and the same row is read
-independently by every consumer - it's an append-only log, each consumer
-just tracks its own read position (cursor) through it, closer to a
-Kafka-style log than a traditional work queue. See
-wi_data_access/models/ingestion_event.py for the three tables this
-operates on and why IngestionEvent.id is a plain bigint, not a UUID.
+"""The producer/consumer event system between wi_producer and its
+consumers (wi_nudges, wi_personfinder, wi_rag, ...) - a real Kafka-API-
+compatible broker (self-hosted Redpanda), not the Postgres-polling design
+this replaces (2026-11-01).
 
-Producer side: emit_event - called once per newly-created-or-changed
-IngestionDocument (wi_producer/sync/steps.py's RecordIngestionDocument is
-the only caller, in the same transaction as the IngestionDocument write).
+IngestionEvent/emit_event (models in wi_data_access/models/ingestion_event.py)
+stay exactly as they were: the same Postgres table, written in the same
+transaction as wi_producer/sync/steps.py's RecordIngestionDocument writes
+IngestionDocument. This is NOT "still using Postgres instead of Kafka" -
+it's the standard fix for the dual-write problem (an app cannot atomically
+write to Postgres and Kafka in one operation). Without it, a crash between
+the Postgres commit and a Kafka publish would silently and permanently
+lose that event for any document whose content never changes again (see
+PersistSourceRow's already-graphed/unchanged short-circuit - nothing would
+ever re-trigger the publish). IngestionEvent is the durable outbox;
+run_outbox_relay_loop below is the one thing that drains it into Kafka.
 
-Consumer side: run_consumer_loop - a generic poll loop any consumer
-package starts as a background task. Each consumer:
-  - names itself (consumer_name - the ingestion_event_cursors row's key).
-  - declares which SourceType values it cares about (source_types) -
-    filtered at the query level, but the cursor still advances past every
-    event in between, including ones it doesn't care about, so a
-    consumer that only wants CALENDAR_EVENT doesn't stall or rescan
-    forever through a long run of GMAIL_MESSAGE events.
-  - provides process_fn(event) -> awaitable, called once per matching
-    event, in id order.
+What moves fully onto Kafka, with no Postgres remnant: IngestionEventCursor
+(-> Kafka consumer-group offsets, one real group per consumer) and
+IngestionEventFailure (-> the ingestion-events-dlq topic) are both now
+dead code, kept only through the cutover window (see run_consumer_loop's
+own docstring) - not used by any producer or consumer any more.
 
-Failure handling: a process_fn that raises is retried (that event's id
-blocks the cursor from advancing past it) up to max_attempts times,
-tracked per (consumer_name, event_id) in ingestion_event_failures - past
-that, it's dead-lettered: logged at CRITICAL and skipped, so one
-permanently-broken event can never block a consumer forever.
+Topics (created explicitly, not auto-create - see scripts/create_kafka_topics.sh):
+  ingestion-events: 3 partitions, keyed by user_id, 90-day retention.
+  gmail-push-notifications: 1 partition - wi_producer's Pub/Sub webhook
+    durability fix (main.py), unrelated to IngestionEvent/the relay loop.
+  ingestion-events-dlq: 1 partition, unbounded retention.
 """
 import asyncio
+import json
 import logging
-from typing import Awaitable, Callable, Optional, Sequence
+from typing import Any, Awaitable, Callable, Optional, Sequence
 from uuid import UUID
 
+from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .config import get_settings
 from .models import IngestionEvent, IngestionEventCursor, IngestionEventFailure
 from .storage import get_cold_storage
 from .utils.database import db_manager
@@ -47,28 +49,119 @@ DEFAULT_BATCH_SIZE = 200
 DEFAULT_POLL_INTERVAL_SECONDS = 30.0
 DEFAULT_MAX_ATTEMPTS = 5
 
-ProcessFn = Callable[[IngestionEvent], Awaitable[None]]
-# What every consumer actually implements: given an event and its content
-# (already read from cold storage - no consumer touches content_location
-# or get_cold_storage() itself), do whatever that package does with it.
-# This is the one piece that's genuinely different per consumer; reading
-# the event and the content behind it is identical for all of them, so
-# that part lives once, here, in with_content below.
-ContentHandler = Callable[[IngestionEvent, str], Awaitable[None]]
+INGESTION_EVENTS_TOPIC = "ingestion-events"
+DLQ_TOPIC = "ingestion-events-dlq"
+_RELAY_CURSOR_NAME = "__kafka_relay__"
+
+# run_kafka_consumer_loop's process_fn takes the raw decoded JSON payload
+# (a dict) - deliberately not IngestionEvent-shaped, since not every topic
+# carries that shape (gmail-push-notifications' payload is just
+# {user_id, history_id, received_at}, no content_location/source_type at
+# all). with_content below is what layers the IngestionEvent-specific
+# shape (and its S3 read) on top, for the topics that actually need it.
+ProcessFn = Callable[[dict], Awaitable[None]]
+# What the three ingestion_consumer.py packages actually implement: given
+# a reconstructed event and its content (already read from cold storage -
+# no consumer touches content_location or get_cold_storage() itself), do
+# whatever that package does with it. Kept attribute-style (event.id, not
+# event["id"]) to match their existing, unchanged _handle signatures.
+ContentHandler = Callable[[Any, str], Awaitable[None]]
+
+
+class _ConsumedEvent:
+    """Reconstructs just enough of IngestionEvent's shape from a Kafka
+    message's JSON body for a ContentHandler to use - consumers never got
+    a real ORM row anyway (the whole point of decoupling them from
+    Postgres), only ever read these same fields off it.
+    """
+    def __init__(self, payload: dict):
+        self.id = payload["id"]
+        self.user_id = UUID(payload["user_id"])
+        self.source_type = payload["source_type"]
+        self.source_id = UUID(payload["source_id"])
+        self.content_location = payload["content_location"]
+        self.content_hash = payload["content_hash"]
 
 
 def with_content(handler: ContentHandler) -> ProcessFn:
     """Wraps a consumer's handler(event, content) into the process_fn
-    shape run_consumer_loop expects - every consumer passes its handler
-    through this, so the S3 read (and any future change to how/where
-    content is stored) happens in exactly one place, not once per
-    consumer package.
+    shape run_kafka_consumer_loop expects - every ingestion-events
+    consumer passes its handler through this, so the IngestionEvent
+    reconstruction and the S3 read both happen in exactly one place.
     """
-    async def process_fn(event: IngestionEvent) -> None:
+    async def process_fn(payload: dict) -> None:
+        event = _ConsumedEvent(payload)
         content = await get_cold_storage().get_text(event.content_location)
         await handler(event, content)
 
     return process_fn
+
+
+def log_task_exception(name: str) -> Callable[[asyncio.Task], None]:
+    """Attach via task.add_done_callback(...) to every background
+    consumer/relay task - without this, an exception raised while a
+    fire-and-forget asyncio.create_task'd task is running (not yet
+    awaited) is completely silent: it surfaces only when something later
+    awaits the task (e.g. at shutdown), or not at all. Confirmed live gap
+    in wi_super_root/agent/server.py's lifespan before this existed.
+    """
+    def _cb(task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.critical("background task %s died: %r", name, exc, exc_info=exc)
+    return _cb
+
+
+def _event_to_json(event: IngestionEvent) -> bytes:
+    return json.dumps({
+        "id": event.id,
+        "user_id": str(event.user_id),
+        "source_type": event.source_type,
+        "source_id": str(event.source_id),
+        "content_location": event.content_location,
+        "content_hash": event.content_hash,
+        "created_at": event.created_at.isoformat(),
+    }).encode("utf-8")
+
+
+_producer: Optional[AIOKafkaProducer] = None
+_producer_lock = asyncio.Lock()
+
+
+async def _get_producer() -> AIOKafkaProducer:
+    """Lazy singleton, guarded by a lock - concurrent first-callers are a
+    real scenario here (multiple sync pipeline steps running concurrently
+    across different users), and AIOKafkaProducer.start() is not safe to
+    call twice concurrently.
+    """
+    global _producer
+    if _producer is not None:
+        return _producer
+    async with _producer_lock:
+        if _producer is None:
+            producer = AIOKafkaProducer(
+                bootstrap_servers=get_settings().kafka.bootstrap_servers,
+                acks="all",
+                enable_idempotence=True,
+            )
+            await producer.start()
+            _producer = producer
+        return _producer
+
+
+async def publish_json(topic: str, *, key: str, payload: dict) -> None:
+    """Publishes an arbitrary JSON payload to any topic, confirmed
+    (send_and_wait) before returning - used by callers outside the
+    IngestionEvent/ingestion-events flow, e.g. wi_producer's Pub/Sub
+    webhook publishing to gmail-push-notifications. Raises on failure
+    (never swallows it) - the caller decides what "the publish failed"
+    means for its own durability story (the webhook, for one, must NOT
+    ack Pub/Sub if this raises).
+    """
+    producer = await _get_producer()
+    await producer.send_and_wait(topic, value=json.dumps(payload).encode("utf-8"), key=key.encode("utf-8"))
 
 
 async def emit_event(
@@ -84,7 +177,8 @@ async def emit_event(
     content_hash) - a retry of the same already-committed content never
     produces a second event. Call this in the same session/transaction as
     the write it's describing, not a separate one - either both commit or
-    neither does.
+    neither does. Unchanged from before Kafka existed - see this module's
+    own docstring for why.
     """
     stmt = (
         pg_insert(IngestionEvent)
@@ -100,112 +194,46 @@ async def emit_event(
     await session.execute(stmt)
 
 
-async def _get_cursor(session: AsyncSession, consumer_name: str) -> int:
-    cursor = await session.get(IngestionEventCursor, consumer_name)
-    if cursor is None:
-        cursor = IngestionEventCursor(consumer_name=consumer_name, last_processed_event_id=0)
-        session.add(cursor)
-        await session.flush()
-    return cursor.last_processed_event_id
-
-
-async def _advance_cursor(session: AsyncSession, consumer_name: str, event_id: int) -> None:
-    cursor = await session.get(IngestionEventCursor, consumer_name)
-    cursor.last_processed_event_id = event_id
-
-
-async def _record_failure(session: AsyncSession, consumer_name: str, event_id: int, error: str) -> int:
-    """Upserts the per-(consumer, event) attempt counter, returns the new count."""
-    stmt = (
-        pg_insert(IngestionEventFailure)
-        .values(consumer_name=consumer_name, event_id=event_id, attempt_count=1, last_error=error[:2000])
-        .on_conflict_do_update(
-            index_elements=["consumer_name", "event_id"],
-            set_={
-                "attempt_count": IngestionEventFailure.attempt_count + 1,
-                "last_error": error[:2000],
-                "last_attempted_at": func.now(),
-            },
-        )
-        .returning(IngestionEventFailure.attempt_count)
-    )
-    result = await session.execute(stmt)
-    return result.scalar_one()
-
-
-async def _poll_once(
-    consumer_name: str,
-    source_type_set: set,
-    process_fn: ProcessFn,
-    batch_size: int,
-    max_attempts: int,
+async def run_outbox_relay_loop(
+    *, stop: Optional[asyncio.Event] = None, poll_interval_seconds: float = 5.0,
 ) -> None:
-    async with db_manager.session() as session:
-        cursor = await _get_cursor(session, consumer_name)
-        result = await session.execute(
-            select(IngestionEvent)
-            .where(IngestionEvent.id > cursor)
-            .order_by(IngestionEvent.id)
-            .limit(batch_size)
-        )
-        window = result.scalars().all()
-        if not window:
-            return
+    """Drains IngestionEvent rows into the ingestion-events Kafka topic,
+    in id order, advancing a single fixed-name relay cursor only after a
+    confirmed broker ack (send_and_wait) - a crash at any point just means
+    those rows get republished on the next pass (at-least-once into
+    Kafka), never silently lost. One instance only: if wi_producer ever
+    runs >1 replica, guard with a Postgres advisory lock (not needed at
+    today's scale - double-publish is otherwise tolerable since every
+    downstream consumer is already idempotent/at-least-once).
 
-        safe_cursor = cursor
-        for event in window:
-            if event.source_type not in source_type_set:
-                safe_cursor = event.id
-                continue
-            try:
-                await process_fn(event)
-                safe_cursor = event.id
-            except Exception as exc:
-                attempts = await _record_failure(session, consumer_name, event.id, repr(exc))
-                if attempts >= max_attempts:
-                    logger.critical(
-                        "consumer=%s dead-lettering event_id=%s after %d attempts: %r",
-                        consumer_name, event.id, attempts, exc,
-                    )
-                    safe_cursor = event.id
-                    continue
-                logger.warning(
-                    "consumer=%s event_id=%s failed (attempt %d/%d), will retry: %r",
-                    consumer_name, event.id, attempts, max_attempts, exc,
-                )
-                break
-
-        await _advance_cursor(session, consumer_name, safe_cursor)
-
-
-async def run_consumer_loop(
-    consumer_name: str,
-    source_types: Sequence[str],
-    process_fn: ProcessFn,
-    *,
-    batch_size: int = DEFAULT_BATCH_SIZE,
-    poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-    stop: Optional[asyncio.Event] = None,
-) -> None:
-    """Runs forever - start as a background task alongside whatever else
-    that service's process is already doing, gated by that consumer's own
-    feature flag at the call site (see wi_data_access.config.FeatureFlags).
-    Each poll fetches a raw window of up to batch_size events after the
-    cursor regardless of source_type (so the cursor can advance through
-    types this consumer doesn't care about), processes the matching ones
-    in id order, and on the first non-dead-lettered failure stops and
-    advances the cursor only up to the last confirmed-safe id - that
-    event retries on the next poll.
-
-    Pass the same stop Event the host process already uses for its own
-    SIGTERM handling (see wi_nudges/worker.py's main()) so this task exits
-    its sleep immediately on shutdown instead of finishing out a full
-    poll_interval_seconds first.
+    Started only in wi_producer's own lifespan - this is the producer
+    side, not something any consumer package runs.
     """
-    source_type_set = set(source_types)
+    producer = await _get_producer()
     while stop is None or not stop.is_set():
-        await _poll_once(consumer_name, source_type_set, process_fn, batch_size, max_attempts)
+        async with db_manager.session() as session:
+            cursor_row = await session.get(IngestionEventCursor, _RELAY_CURSOR_NAME)
+            if cursor_row is None:
+                cursor_row = IngestionEventCursor(consumer_name=_RELAY_CURSOR_NAME, last_processed_event_id=0)
+                session.add(cursor_row)
+                await session.flush()
+            cursor = cursor_row.last_processed_event_id
+
+            result = await session.execute(
+                select(IngestionEvent)
+                .where(IngestionEvent.id > cursor)
+                .order_by(IngestionEvent.id)
+                .limit(DEFAULT_BATCH_SIZE)
+            )
+            window = result.scalars().all()
+
+            for event in window:
+                await producer.send_and_wait(
+                    INGESTION_EVENTS_TOPIC, value=_event_to_json(event), key=str(event.user_id).encode("utf-8"),
+                )
+                cursor_row.last_processed_event_id = event.id
+                await session.flush()
+
         if stop is None:
             await asyncio.sleep(poll_interval_seconds)
         else:
@@ -213,3 +241,106 @@ async def run_consumer_loop(
                 await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
             except asyncio.TimeoutError:
                 pass
+
+
+async def run_kafka_consumer_loop(
+    topic: str,
+    consumer_name: str,
+    process_fn: ProcessFn,
+    *,
+    source_types: Optional[Sequence[str]] = None,
+    dlq_topic: str = DLQ_TOPIC,
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    stop: Optional[asyncio.Event] = None,
+) -> None:
+    """Runs forever - start as a background task alongside whatever else
+    that service's process is already doing, gated by that consumer's own
+    feature flag at the call site (see wi_data_access.config.FeatureFlags).
+
+    If source_types is given, a non-matching message is committed forward
+    immediately, before with_content/process_fn ever runs - never fetch
+    S3 content for an event type this consumer doesn't care about (mirrors
+    the old Postgres poller's query-level filter).
+
+    Per-message retry: below max_attempts, back off and retry without
+    committing (the same message is redelivered next poll). At
+    max_attempts, publish to dlq_topic and only commit forward once THAT
+    publish itself succeeds - retried on its own failure, so a DLQ-publish
+    hiccup never forces a commit that would silently drop a message that
+    didn't actually reach the DLQ.
+
+    The outer receive loop also catches broker-connectivity errors
+    specifically (distinct from per-message processing failures, which
+    have their own retry/DLQ path above) and backs off/resumes - a
+    transient Redpanda restart shouldn't permanently kill a consumer.
+    """
+    producer = await _get_producer()
+    source_type_set = set(source_types) if source_types is not None else None
+    attempt_counts: dict = {}
+
+    while stop is None or not stop.is_set():
+        try:
+            consumer = AIOKafkaConsumer(
+                topic,
+                bootstrap_servers=get_settings().kafka.bootstrap_servers,
+                group_id=consumer_name,
+                enable_auto_commit=False,
+            )
+            await consumer.start()
+        except Exception:
+            logger.exception("consumer=%s failed to connect to broker, retrying", consumer_name)
+            await asyncio.sleep(5.0)
+            continue
+
+        try:
+            while stop is None or not stop.is_set():
+                try:
+                    batches = await consumer.getmany(timeout_ms=1000)
+                except Exception:
+                    logger.exception("consumer=%s broker error while receiving, reconnecting", consumer_name)
+                    break
+
+                for tp, messages in batches.items():
+                    for message in messages:
+                        payload = json.loads(message.value)
+                        msg_key = (tp.partition, message.offset)
+
+                        if source_type_set is not None and payload.get("source_type") not in source_type_set:
+                            await consumer.commit({tp: message.offset + 1})
+                            continue
+
+                        try:
+                            await process_fn(payload)
+                            attempt_counts.pop(msg_key, None)
+                            await consumer.commit({tp: message.offset + 1})
+                        except Exception as exc:
+                            attempts = attempt_counts.get(msg_key, 0) + 1
+                            attempt_counts[msg_key] = attempts
+                            if attempts < max_attempts:
+                                logger.warning(
+                                    "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
+                                    consumer_name, payload, attempts, max_attempts, exc,
+                                )
+                                await asyncio.sleep(min(2 ** attempts, 30))
+                                break
+                            try:
+                                await producer.send_and_wait(
+                                    dlq_topic,
+                                    value=json.dumps({"error": repr(exc), "event": payload}).encode("utf-8"),
+                                    key=message.key,
+                                )
+                            except Exception:
+                                logger.exception(
+                                    "consumer=%s payload=%s failed to DLQ after %d attempts - "
+                                    "not committing, will retry",
+                                    consumer_name, payload, attempts,
+                                )
+                                break
+                            logger.critical(
+                                "consumer=%s dead-lettering payload=%s after %d attempts: %r",
+                                consumer_name, payload, attempts, exc,
+                            )
+                            attempt_counts.pop(msg_key, None)
+                            await consumer.commit({tp: message.offset + 1})
+        finally:
+            await consumer.stop()

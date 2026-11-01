@@ -1,4 +1,5 @@
 """Ingestion Pipeline - Main entry point with API routes."""
+import asyncio
 import base64
 import json
 from contextlib import asynccontextmanager
@@ -13,7 +14,9 @@ from fastapi.responses import JSONResponse
 from .config import get_settings
 from . import persistence
 from . import push_gmail
+from . import push_consumer
 from wi_data_access.config import get_settings as get_data_access_settings
+from wi_data_access.event_log import log_task_exception, publish_json, run_outbox_relay_loop
 from wi_data_access.utils.database import db_manager, get_db
 from wi_data_access.utils.logging import configure_logging
 from wi_data_access.graphiti import get_graph_service
@@ -42,11 +45,30 @@ async def lifespan(app: FastAPI):
     silently diverges from migration history the moment a real ALTER
     (not just a new table) is needed, and collides with alembic upgrade
     if it's ever run against the same already-booted database.
+
+    Also starts two Kafka background tasks (2026-11-01): the outbox relay
+    (drains IngestionEvent rows into the ingestion-events topic - see
+    wi_data_access/event_log.py's own docstring for why that table still
+    exists at all) and the gmail-push-notifications consumer (push_consumer.py
+    - the durable replacement for the old BackgroundTasks-triggered fetch).
+    Both get log_task_exception's done-callback so a crash while serving
+    requests is logged immediately instead of silently swallowed until
+    shutdown.
     """
     # Startup
     await get_graph_service().initialize()
+    stop_relay = asyncio.Event()
+    stop_push_consumer = asyncio.Event()
+    relay_task = asyncio.create_task(run_outbox_relay_loop(stop=stop_relay))
+    relay_task.add_done_callback(log_task_exception("wi_producer_outbox_relay"))
+    push_consumer_task = asyncio.create_task(push_consumer.run(stop=stop_push_consumer))
+    push_consumer_task.add_done_callback(log_task_exception("wi_producer_gmail_push_consumer"))
     yield
     # Shutdown
+    stop_relay.set()
+    stop_push_consumer.set()
+    await relay_task
+    await push_consumer_task
     await get_graph_service().close()
     await db_manager.close()
 
@@ -87,9 +109,10 @@ async def health_check():
 
 
 async def _run_gmail_push_sync(user_id: uuid.UUID) -> None:
-    """Runs after the webhook has already acked Pub/Sub - same
-    fire-and-forget BackgroundTasks pattern as _run_triggered_sync below.
-    Deliberately calls run_incremental_sync(), not a sync built from the
+    """Called by push_consumer.py's Kafka consumer loop, decoupled from
+    the webhook request that originally received the notification (see
+    that module's own docstring). Deliberately calls run_incremental_sync(),
+    not a sync built from the
     notification's own historyId: GmailConnector.fetch_new_items_since_
     checkpoint() always resumes from the connection's *stored* checkpoint
     (set by the previous run, or by push_gmail.register_watch's initial
@@ -109,20 +132,26 @@ async def _run_gmail_push_sync(user_id: uuid.UUID) -> None:
 
 
 @app.post("/webhooks/gmail-pubsub")
-async def gmail_pubsub_webhook(request: Request, background_tasks: BackgroundTasks):
+async def gmail_pubsub_webhook(request: Request):
     """Pub/Sub push target for Gmail's users.watch() notifications
     (2026-11-01, real-time ingestion build). Decodes the notification,
     maps its emailAddress back to a user via persistence.
-    get_connection_by_google_email, and triggers that user's incremental
-    gmail sync as a background task - the actual fetch (history.list,
-    then messages.get per changed id) happens in GmailConnector, unchanged
-    from the cron path; this just triggers it immediately instead of
-    waiting for the next scheduled sweep.
+    get_connection_by_google_email, and durably publishes it to the
+    gmail-push-notifications Kafka topic (push_consumer.py is what
+    actually runs the sync, decoupled from this request) - replaces the
+    old BackgroundTasks trigger, which silently dropped the notification
+    on any crash/redeploy between acking Pub/Sub and the task finishing.
 
     Pub/Sub requires a fast 2xx response (ack deadline, default 10s), so
-    every branch below returns immediately and does no Gmail API work
-    inline - even an "unknown email"/malformed payload is acked, not
-    errored, since Pub/Sub would otherwise just keep redelivering it.
+    every branch returns quickly and does no Gmail API work inline - even
+    an "unknown email"/malformed payload is acked, not errored, since
+    Pub/Sub would otherwise just keep redelivering it. The one exception
+    is the Kafka publish itself: it's awaited (send_and_wait, inside
+    publish_json) and the response is only sent once it's confirmed - if
+    the publish fails, this returns a 500 and does NOT ack, so Pub/Sub
+    redelivers the notification later instead of it being silently lost
+    (no separate Postgres outbox needed for this path - Pub/Sub's own
+    redelivery already covers it).
 
     No OIDC token verification yet - this endpoint is public and currently
     trusts any POST that looks like a Pub/Sub envelope. The blast radius
@@ -154,11 +183,27 @@ async def gmail_pubsub_webhook(request: Request, background_tasks: BackgroundTas
         logger.warning("gmail pubsub notification for unknown/inactive email=%s", email_address)
         return {"status": "ignored"}
 
+    try:
+        await publish_json(
+            push_consumer.TOPIC,
+            key=str(connection.user_id),
+            payload={
+                "user_id": str(connection.user_id),
+                "history_id": history_id,
+                "received_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+    except Exception:
+        logger.exception(
+            "failed to publish gmail push notification for user=%s - not acking, Pub/Sub will redeliver",
+            connection.user_id,
+        )
+        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+
     logger.info(
         "gmail pubsub notification: email=%s history_id=%s user_id=%s",
         email_address, history_id, connection.user_id,
     )
-    background_tasks.add_task(_run_gmail_push_sync, connection.user_id)
     return {"status": "accepted"}
 
 

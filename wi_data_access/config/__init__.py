@@ -50,6 +50,16 @@ class S3Config(BaseSettings):
     region: str = Field(default="us-east-1")
 
 
+class KafkaConfig(BaseSettings):
+    """Connection to the self-hosted Redpanda broker (wi_data_access/
+    event_log.py's producer/consumer system) - same shape as S3Config
+    above, pointing at the equivalent self-hosted Railway service.
+    """
+    model_config = SettingsConfigDict(env_prefix="KAFKA_", env_file=_ENV_FILE, extra="ignore")
+
+    bootstrap_servers: str = Field(default="localhost:9092")
+
+
 class EncryptionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
@@ -399,6 +409,7 @@ class Settings(BaseSettings):
     neo4j: Neo4jConfig = Neo4jConfig()
     graphiti: GraphitiConfig = GraphitiConfig()
     s3: S3Config = S3Config()
+    kafka: KafkaConfig = KafkaConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
     llm: LLMConfig = LLMConfig()

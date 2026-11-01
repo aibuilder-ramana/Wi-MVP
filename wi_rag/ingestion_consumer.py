@@ -24,7 +24,7 @@ import logging
 from typing import Optional
 
 from wi_data_access.config import get_settings
-from wi_data_access.event_log import run_consumer_loop, with_content
+from wi_data_access.event_log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_data_access.models import IngestionEvent, SourceType
 
 logger = logging.getLogger("wi_rag.ingestion_consumer")
@@ -49,4 +49,6 @@ async def _handle(event: IngestionEvent, content: str) -> None:
 async def run(stop: Optional[asyncio.Event] = None) -> None:
     if not get_settings().feature_flags.rag_ingestion_consumer_enabled:
         return
-    await run_consumer_loop(CONSUMER_NAME, SOURCE_TYPES, with_content(_handle), stop=stop)
+    await run_kafka_consumer_loop(
+        INGESTION_EVENTS_TOPIC, CONSUMER_NAME, with_content(_handle), source_types=SOURCE_TYPES, stop=stop,
+    )

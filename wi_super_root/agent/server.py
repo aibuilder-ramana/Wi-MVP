@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 
+from wi_data_access.event_log import log_task_exception
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.logging import configure_logging
@@ -43,12 +44,21 @@ async def lifespan(app: FastAPI):
     # FeatureFlags.personfinder_ingestion_consumer_enabled/
     # rag_ingestion_consumer_enabled) piggyback on this already-running
     # service instead of needing a new one each.
+    #
+    # log_task_exception's done-callback (2026-11-01): without it, an
+    # exception raised while one of these tasks runs is completely
+    # silent - not even logged - until something later awaits the task
+    # (shutdown, below). Confirmed live gap; closed now since these
+    # Kafka consumers are the only delivery mechanism for their packages,
+    # with no Postgres-polling fallback left once the old design is gone.
     stop_personfinder_consumer = asyncio.Event()
     stop_rag_consumer = asyncio.Event()
     personfinder_consumer_task = asyncio.create_task(
         personfinder_ingestion_consumer.run(stop_personfinder_consumer)
     )
+    personfinder_consumer_task.add_done_callback(log_task_exception("wi_personfinder_ingestion_consumer"))
     rag_consumer_task = asyncio.create_task(rag_ingestion_consumer.run(stop_rag_consumer))
+    rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()

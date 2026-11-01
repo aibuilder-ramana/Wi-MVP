@@ -63,6 +63,40 @@ services:
       timeout: 20s
       retries: 3
 
+  # Kafka-API-compatible broker for wi_data_access/event_log.py's
+  # producer/consumer system - pinned version (not :latest, unlike minio)
+  # since a broker version bump can change wire-protocol behavior under
+  # aiokafka. Single node, --mode dev-container tunes rpk's hardware
+  # checks (XFS/swap/clocksource) for a container instead of bare metal.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.2.6
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --default-log-level=info
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:9092
+      - --rpc-addr
+      - 0.0.0.0:33145
+      - --advertise-rpc-addr
+      - redpanda:33145
+    ports:
+      - "9092:9092"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info", "-X", "brokers=localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+
   # Services
   llm-gateway:
     build:
@@ -135,12 +169,15 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - INGESTION_DEFAULT_FULL_SYNC_DAYS=30
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
       postgres:
         condition: service_healthy
       neo4j:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
     volumes:
       - ./wi_producer:/app
@@ -181,10 +218,13 @@ services:
       - FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED=${FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED:-false}
       - FEATURE_RAG_INGESTION_CONSUMER_ENABLED=${FEATURE_RAG_INGESTION_CONSUMER_ENABLED:-false}
       - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
       postgres:
         condition: service_healthy
       neo4j:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
     volumes:
       - ./wi_super_root:/app
@@ -207,8 +247,11 @@ services:
       # wi_nudges's ingestion-event-log consumer runs as a background task
       # inside this worker (see worker.py's main()) - off by default.
       - FEATURE_NUDGES_INGESTION_CONSUMER_ENABLED=${FEATURE_NUDGES_INGESTION_CONSUMER_ENABLED:-false}
+      - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
       postgres:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
     volumes:
       - ./wi_nudges:/app
@@ -220,3 +263,4 @@ volumes:
   neo4j_data:
   redis_data:
   minio_data:
+  redpanda_data:
