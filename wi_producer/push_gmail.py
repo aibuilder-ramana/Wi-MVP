@@ -45,9 +45,25 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
         return {"status": "reauth_required"}
 
     service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
+    # Excludes promotions/social at the subscription level itself - same
+    # category list GmailConnector._wanted_labels() already filters
+    # post-fetch (sync.exclude_gmail_categories), applied here so Gmail
+    # never sends a Pub/Sub notification for that mail at all, instead of
+    # us receiving and then discarding it downstream. Gmail's category
+    # tabs are plain system labels (CATEGORY_PROMOTIONS, CATEGORY_SOCIAL,
+    # ...) - labelFilterBehavior="exclude" means "notify on everything
+    # except a change to one of these labels."
+    exclude_labels = [
+        f"CATEGORY_{category.upper()}"
+        for category in get_settings().sync.exclude_gmail_categories_list
+    ]
     response = service.users().watch(
         userId="me",
-        body={"topicName": topic_name, "labelFilterBehavior": "include"},
+        body={
+            "topicName": topic_name,
+            "labelIds": exclude_labels,
+            "labelFilterBehavior": "exclude",
+        },
     ).execute()
 
     expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=timezone.utc)
