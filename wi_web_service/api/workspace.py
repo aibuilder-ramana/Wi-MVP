@@ -288,6 +288,22 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
             user.id, exc_info=True,
         )
 
+    # Best-effort, same reasoning as the sync-cancel call above: tells
+    # Google to actually stop pushing Gmail notifications for this
+    # connection instead of leaving it to expire on its own over the
+    # next 7 days. By connection_id, not user_id - this connection is
+    # already DISCONNECTED by the time this runs, so a user_id-keyed
+    # "active connection" lookup on wi_producer's side would find
+    # nothing (see push_gmail.stop_watch's own docstring).
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.post(f"{pipeline_url}/push/gmail/stop/{connection.id}")
+    except httpx.HTTPError:
+        logger.error(
+            "google disconnected but could not reach wi_producer to stop its gmail watch for connection=%s",
+            connection.id, exc_info=True,
+        )
+
     return await get_workspace(request, db_user)
 
 

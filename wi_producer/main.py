@@ -194,6 +194,16 @@ async def register_gmail_watch_by_phone(phone_number: str):
     return await push_gmail.register_watch(user_id)
 
 
+@app.post("/push/gmail/stop/{connection_id}")
+async def stop_gmail_watch(connection_id: str):
+    """Called by wi_web_service's disconnect_google (best-effort, same
+    pattern as the existing /sync/cancel call it already makes there) so
+    a disconnected connection's Gmail watch actually stops instead of
+    silently running until its own 7-day expiry.
+    """
+    return await push_gmail.stop_watch(uuid.UUID(connection_id))
+
+
 # Ingestion endpoints - run the sync directly, in-process, via
 # BackgroundTasks: the HTTP request returns immediately (202-style
 # "accepted"), the actual work happens after the response is sent. There is

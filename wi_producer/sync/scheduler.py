@@ -35,6 +35,7 @@ import logging
 from typing import Dict, List
 
 from .. import persistence
+from .. import push_gmail
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.graphiti import get_graph_service
 from wi_data_access.graphiti.service import group_id_for_user
@@ -90,6 +91,15 @@ async def run_due_syncs() -> Dict[str, int]:
     REAUTH_REQUIRED flip gets investigated. Manual/on-demand sync
     (POST /sync/trigger) is unaffected by this flag.
     """
+    # Gmail watch renewal rides along on whatever cadence this cron
+    # already runs at, unconditionally - unlike the sync sweep below, it
+    # carries none of the REAUTH_REQUIRED-flip risk auto_sync_enabled
+    # exists to contain (see that flag's own docstring), it's just
+    # re-registering an idempotent 7-day subscription. Keeps this the
+    # only place that needs to run daily instead of standing up a
+    # separate Railway Cron service just for this.
+    await renew_gmail_watches()
+
     if not get_data_access_settings().ingestion.auto_sync_enabled:
         logger.info("run_due_syncs: auto_sync_enabled is False, skipping (on-demand sync only)")
         return {"connections_seen": 0, "succeeded": 0, "failed": 0, "skipped": "auto_sync_disabled"}
@@ -116,6 +126,36 @@ async def run_due_syncs() -> Dict[str, int]:
         connections_seen, succeeded, failed,
     )
     return {"connections_seen": connections_seen, "succeeded": succeeded, "failed": failed}
+
+
+async def renew_gmail_watches() -> Dict[str, int]:
+    """Re-registers every active gmail-scoped connection's Gmail watch.
+    users.watch() maxes out at 7 days and Google's own docs recommend
+    renewing daily regardless of how close to expiry a given watch
+    actually is - calling it again is just an idempotent extension, so
+    this is safe to run on whatever cadence this cron already runs at,
+    not only once near-expiry. Sequential, not concurrent like
+    _sync_connection - current connection counts don't need it, and a
+    failed renewal for one connection (logged, not raised) just leaves
+    that connection's existing watch to expire on its own schedule
+    rather than blocking everyone else's.
+    """
+    connections = await persistence.get_all_active_connections()
+    renewed = 0
+    failed = 0
+    for conn in connections:
+        if "gmail" not in connector_types_for_connection(conn):
+            continue
+        try:
+            await push_gmail.register_watch(conn.user_id)
+            renewed += 1
+        except Exception:
+            logger.exception(
+                "gmail watch renewal failed for connection=%s user=%s", conn.id, conn.user_id,
+            )
+            failed += 1
+    logger.info("renew_gmail_watches: %d renewed, %d failed", renewed, failed)
+    return {"renewed": renewed, "failed": failed}
 
 
 async def rebuild_communities() -> Dict[str, int]:

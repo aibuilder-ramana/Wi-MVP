@@ -504,6 +504,18 @@ async def get_active_connections_for_user(user_id: uuid.UUID) -> List[GoogleConn
         return list(result.scalars().all())
 
 
+async def get_connection_by_id(connection_id: uuid.UUID) -> Optional[GoogleConnection]:
+    """Status-agnostic lookup (unlike get_active_connections_for_user) -
+    push_gmail.stop_watch needs to find a connection that's already been
+    flipped to DISCONNECTED by the caller (wi_web_service's
+    disconnect_google sets that status in its own transaction before
+    telling wi_producer to stop watching it), so filtering to ACTIVE here
+    would always return nothing for exactly the case this exists for.
+    """
+    async with db_manager.session() as session:
+        return await session.get(GoogleConnection, connection_id)
+
+
 async def get_connection_by_google_email(google_email: str) -> Optional[GoogleConnection]:
     """Maps a Gmail push notification's bare `emailAddress` back to a
     connection/user_id - the webhook gets no other identifier. google_email

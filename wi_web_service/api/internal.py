@@ -335,6 +335,27 @@ async def _trigger_sync(user_id: str, connector_types: Optional[List[str]] = Non
     return response.json()
 
 
+async def _register_gmail_watch(user_id: str) -> None:
+    """Tells wi_producer to register a Gmail push-notification watch for
+    this user - called right after a successful Google connect
+    (main.py's /auth/callback) so real-time push is live from the first
+    connection, not something that has to be triggered by hand. Safe to
+    call on every connect/reconnect, not just a brand-new one: watch()
+    is idempotent, and a reconnect after REAUTH_REQUIRED means whatever
+    watch existed before is stale anyway. Runs as a background task, so
+    a failure here (logged, not raised) just means this connection falls
+    back to the next daily renewal sweep (scheduler.py's
+    renew_gmail_watches) instead of being push-enabled immediately.
+    """
+    admin = get_settings().admin
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(f"{admin.ingestion_url}/push/gmail/watch/{user_id}")
+        response.raise_for_status()
+    except httpx.HTTPError:
+        logger.exception("failed to register gmail watch for user=%s", user_id)
+
+
 async def _cancel_sync(user_id: str, connector_types: Optional[List[str]] = None) -> Dict[str, Any]:
     admin = get_settings().admin
     body: Dict[str, Any] = {}

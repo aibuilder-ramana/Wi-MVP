@@ -74,3 +74,35 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
         "history_id": response["historyId"],
         "expiration": expiration_at.isoformat(),
     }
+
+
+async def stop_watch(connection_id: uuid.UUID) -> Dict[str, Any]:
+    """Tells Gmail to stop pushing notifications for this connection
+    (users.stop) - called on disconnect so Google isn't left trying to
+    notify a connection that's no longer active for the rest of its
+    7-day lifetime. Purely a courtesy: not calling this wouldn't break
+    anything (main.py's webhook only looks up ACTIVE connections by
+    email, so a stray notification for a disconnected one is already
+    just ignored), it only stops the unnecessary traffic/API calls.
+
+    Takes connection_id, not user_id - the caller (wi_web_service's
+    disconnect_google) already flips the connection's status to
+    DISCONNECTED in its own transaction before calling this, so looking
+    it up by "the user's active connection" would always find nothing.
+    """
+    connection = await persistence.get_connection_by_id(connection_id)
+    if connection is None:
+        return {"status": "no_such_connection"}
+
+    oauth_manager = GoogleOAuthManager()
+    token_data = await oauth_manager.refresh_access_token(
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+    )
+    if not token_data:
+        return {"status": "reauth_required"}
+
+    service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
+    service.users().stop(userId="me").execute()
+
+    logger.info("stopped gmail watch connection=%s", connection_id)
+    return {"status": "stopped"}

@@ -20,7 +20,7 @@ from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsap
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
-from .api.internal import _notify_google_connected, _trigger_sync
+from .api.internal import _notify_google_connected, _register_gmail_watch, _trigger_sync
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.settings import router as settings_router
@@ -286,6 +286,19 @@ async def google_callback(
     # backfill above - this is a notification, unrelated to that gate.
     # Backgrounded so it never holds up this redirect.
     background_tasks.add_task(_notify_google_connected, str(connection.user_id))
+
+    # Real-time Gmail push (2026-11-01): every successful connection that
+    # includes gmail, new or reconnect - watch() is idempotent, and a
+    # reconnect after REAUTH_REQUIRED means any prior watch is stale
+    # anyway. Not gated behind auto_sync_enabled (unrelated flag, see
+    # the backfill branch above) - registering a watch doesn't itself
+    # fetch anything. Backgrounded, best-effort: a failure here (e.g.
+    # wi_producer briefly unreachable) just means this connection relies
+    # on the next daily renewal sweep (scheduler.py's
+    # renew_gmail_watches) to pick it up instead of being push-enabled
+    # immediately - never worth failing the connect itself over.
+    if "gmail" in sources:
+        background_tasks.add_task(_register_gmail_watch, str(connection.user_id))
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session
