@@ -96,6 +96,10 @@ class Resolved:
     question: Optional[str] = None
     # which_day only: the two candidate naive wall-clock datetimes.
     candidates: List[datetime] = field(default_factory=list)
+    # A model-read result (parser_fallback) is confirmed with the user before
+    # a reminder is created, except a plain duration from now ("another 5
+    # mins"), which code computes exactly and the reply states in full.
+    confirm: bool = False
 
 
 # ---------------------------------------------------------------- tz helpers
@@ -484,11 +488,11 @@ def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
     text = re.sub(r"\b(?:this\s+)?(?:morning|afternoon|evening|night)\b|\b(?:today|tonight)\b", " ", text)
     if [w for w in re.findall(r"[a-z0-9']+", text) if w not in _FILLER]:
         result.needs = "unparsed"
-        result.question = "I couldn't work out when you mean - try something like \"tomorrow at 3pm\" or \"Friday morning\"."
+        result.question = "I couldn't work out when you mean - try something like \"in 5 minutes\", \"tomorrow at 3pm\" or \"Friday morning\"."
         return result
 
     if clock is None and part is None and date_value is None and rule is None:
-        result.needs, result.question = "unparsed", "I couldn't work out when you mean - try something like \"tomorrow at 3pm\" or \"Friday morning\"."
+        result.needs, result.question = "unparsed", "I couldn't work out when you mean - try something like \"in 5 minutes\", \"tomorrow at 3pm\" or \"Friday morning\"."
         return result
 
     # Time of day: explicit clock beats a part-of-day word beats the 9 AM default.

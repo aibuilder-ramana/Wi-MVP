@@ -19,9 +19,11 @@ logger = logging.getLogger("wi_nudges.parser_fallback")
 
 LlmComplete = Callable[[str, str], Awaitable[str]]
 
+MAX_DURATION_MINUTES = 7 * 24 * 60   # longer spans are dates, so they go through the confirmed "local" path
+
 _SYSTEM = """You convert a reminder time phrase into a structured schedule. You are given the user's current local date/time and a phrase. Reply with ONLY a JSON object, nothing else:
-{"local": "YYYY-MM-DDTHH:MM" or null, "recurrence": null or {"freq": "daily"|"weekly"|"monthly", "interval": 1, "byday": [0-6, Monday=0], "month_day": 1-31 or "last"}, "ends_on": "YYYY-MM-DD" or null}
-"local" is the FIRST time the reminder should fire, in the user's local time, strictly in the future. If a date is given with no time use 09:00. If you cannot determine a time, return {"local": null}. Never guess a date the phrase does not support."""
+{"in_minutes": integer or null, "local": "YYYY-MM-DDTHH:MM" or null, "recurrence": null or {"freq": "daily"|"weekly"|"monthly", "interval": 1, "byday": [0-6, Monday=0], "month_day": 1-31 or "last"}, "ends_on": "YYYY-MM-DD" or null}
+Use "in_minutes" ONLY when the phrase is a plain length of time from now, however it is worded ("in 5 mins", "another 5 minutes", "after an hour", "a couple of hours from now" -> 120, "half an hour" -> 30); never compute a clock time for it. Otherwise "local" is the FIRST time the reminder should fire, in the user's local time, strictly in the future. If a date is given with no time use 09:00. If you cannot determine a time, return {"local": null, "in_minutes": null}."""
 
 
 async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete) -> Optional[Resolved]:
@@ -32,6 +34,14 @@ async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: L
         raw = await llm_complete(_SYSTEM, user)
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         data = json.loads(match.group(0)) if match else {}
+        minutes = data.get("in_minutes")
+        if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and 1 <= minutes <= MAX_DURATION_MINUTES:
+            # A duration is added to "now" by code - the model never does the clock arithmetic.
+            due_utc = now_utc.replace(second=0, microsecond=0) + timedelta(minutes=int(minutes))
+            return Resolved(
+                due_local=due_utc.astimezone(tz).replace(tzinfo=None), due_utc=due_utc, tz=tz_name,
+                explicit_time=True, confirm=False,
+            )
         local = data.get("local")
         if not local:
             return None
@@ -49,7 +59,7 @@ async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: L
         ends_on = date.fromisoformat(data["ends_on"]) if data.get("ends_on") else None
         resolved = Resolved(
             due_local=due_local, due_utc=localize(due_local, tz), tz=tz_name,
-            recurrence=recurrence, ends_on=ends_on, explicit_time=True,
+            recurrence=recurrence, ends_on=ends_on, explicit_time=True, confirm=True,
         )
         return resolved
     except Exception:
