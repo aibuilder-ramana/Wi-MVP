@@ -25,7 +25,8 @@ from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
 
 from ..graph import ainvoke_agent, get_agent_graph
-from ..helpers.meta_tool import send_text_message
+from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
+from ..pipeline import send_agent_reply
 
 logger = logging.getLogger("wi_super_root.agent.channel.internal_api")
 
@@ -103,8 +104,9 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     send_text_message(user.phone_number, "Let me get that for you...")
 
     try:
-        answer = await ainvoke_agent(user_id, user.phone_number, last_question)
-        send_text_message(user.phone_number, answer)
+        # ainvoke_agent returns an AgentReply (text and/or buttons), not a string.
+        reply = await ainvoke_agent(user_id, user.phone_number, last_question)
+        await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
     except Exception:
         logger.error("replay after google-connected failed", exc_info=True, extra={"user_id": str(user_id)})
         return {"notified": True, "replayed": False}

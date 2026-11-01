@@ -91,7 +91,7 @@ async def test_a_reminder_is_created_and_confirmed_with_the_exact_time(user):
                                                   title="call Mom", when_text="in 2 hours")]),
               AIMessage("I SET IT FOR 5PM (a model rewrite that must never be sent)")]
     reply = await run_agent(user_id, script, "wamid.E2E1")
-    assert len(reply.messages) == 1 and reply.messages[0].text.startswith("Set - I'll remind you to call Mom")
+    assert len(reply.messages) == 1 and reply.messages[0].text.startswith("Reminder set - I'll remind you about \"call Mom\"")
     assert "I SET IT" not in reply.text
     from wi_data_access.models import NudgeOccurrence
     async with db.session() as session:

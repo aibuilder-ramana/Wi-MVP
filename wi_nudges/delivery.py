@@ -230,7 +230,7 @@ async def _prepare(
     privacy = nudge.privacy_mode or prefs.privacy_mode
     refire = occurrence.fire_count > 0
     late = now - occurrence.due_at > timedelta(minutes=cfg.late_label_after_minutes)
-    due_text = presentation.format_when(occurrence.due_at, nudge.tz, now) if (refire or late) else None
+    due_text = presentation.format_when(occurrence.due_at, nudge.tz, now, zone=False) if (refire or late) else None
     buttons: List[ButtonSpec] = presentation.fire_buttons(nudge.kind, str(occurrence.id))
     attempt = repo.new_attempt(session, occurrence.id, len(attempts) + 1, channel, template)
     attempt.state = "SENDING"

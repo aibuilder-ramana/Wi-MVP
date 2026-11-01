@@ -186,19 +186,22 @@ async def create(
                 S.NEEDS_CLARIFICATION,
             )
 
-    # 2. Consent to proactive messages (spec 5.5).
-    if prefs.opted_in_at is None or prefs.opted_out_at is not None:
-        text = (
-            "You've turned reminders off. Want me to turn them back on and set this one?"
-            if prefs.opted_out_at is not None else
-            "I can message you here on WhatsApp when a reminder is due. Want me to do that? "
-            "(Say \"stop messaging me\" any time to turn it off.)"
-        )
+    # 2. Consent to proactive messages (spec 5.5). Asking for a reminder IS
+    #    the opt-in - the confirmation says Wi will message them and how to
+    #    stop, so there is no separate Yes/No first. Only someone who turned
+    #    reminders off is asked again.
+    consent_note: Optional[str] = None
+    if prefs.opted_out_at is not None:
         return await _ask(
             session, ctx, "nudge_pending_create",
             {"awaiting": "optin", "command": command_dump, "summary": f"turn on reminders and set: {title}"},
-            text, S.NEEDS_CONFIRMATION, lambda pid: presentation.confirm_buttons(pid, "Yes, remind me", "No thanks"),
+            "You've turned reminders off. Want me to turn them back on and set this one?",
+            S.NEEDS_CONFIRMATION, lambda pid: presentation.confirm_buttons(pid, "Yes, remind me", "No thanks"),
         )
+    if prefs.opted_in_at is None:
+        prefs.opted_in_at = ctx.now
+        repo.audit(session, ctx.user_id, "opted_in", "user")
+        consent_note = "I'll message you here when it's due - say \"stop messaging me\" any time to turn reminders off."
 
     # 3. Resolve the time.
     parse_text = time_rules.strip_timezone_hint(when_text) if explicit_tz else when_text
@@ -226,7 +229,9 @@ async def create(
         )
     if resolved.needs == "unparsed" and llm_complete is not None and when_text.strip():
         fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete)
-        if fallback is not None:
+        if fallback is not None and not fallback.confirm:
+            resolved = fallback          # a plain duration: code-computed, stated in full in the reply
+        elif fallback is not None:
             when = presentation.format_when(fallback.due_utc, tz_name, ctx.now)
             cadence = f", {describe(fallback.recurrence)}" if fallback.recurrence else ""
             return await _ask(
@@ -254,7 +259,7 @@ async def create(
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None
     text = presentation.created_text(
         title, presentation.format_when(due_utc, tz_name, ctx.now), resolved.recurrence,
-        resolved.assumptions, tz_note, ends_text,
+        resolved.assumptions, "\n".join(n for n in (tz_note, consent_note) if n) or None, ends_text,
     )
     return reply(S.COMPLETED, text, nudge_id=nudge.id, occurrence_ids=[occurrence.id])
 
@@ -316,15 +321,15 @@ async def close_target(
     if nudge.recurrence:
         following = await ensure_next_occurrence(session, nudge, occurrence, ctx.now)
         if following is not None:
-            next_text = f" Next: {presentation.format_when(following.due_at, nudge.tz, ctx.now)}."
+            next_text = f" Next: {presentation.format_when(following.due_at, nudge.tz, ctx.now, zone=False)}."
     if event is Event.DONE:
-        text = f"Done - {title}.{next_text}"
+        text = f"Marked \"{title}\" as done.{next_text}"
     elif event is Event.ACK:
-        text = f"Got it - {title}.{next_text}"
+        text = f"Got it - \"{title}\".{next_text}"
     elif event is Event.SKIP:
-        text = f"Skipped this one: {title}.{next_text}"
+        text = f"Skipped this one: \"{title}\".{next_text}"
     else:
-        text = f"Cancelled: {title}."
+        text = f"Cancelled \"{title}\"."
     return reply(S.COMPLETED, text, presentation.undo_button(str(occurrence.id)), nudge.id, [occurrence.id])
 
 
@@ -346,6 +351,20 @@ async def skip(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) 
 
 
 # ------------------------------------------------------------------- snooze
+
+async def _read_by_model_if_unparsed(
+    when_text: str, resolved: Resolved, ctx: NudgeContext, tz_name: str, llm_complete: LlmComplete,
+) -> Resolved:
+    """The grammar can't list every way to say a time ("another 5 mins",
+    "after 5 mins"). Snooze and move give the phrase to the model instead of
+    asking the user to rephrase; code still does the clock math and the
+    reply states the exact time."""
+    if resolved.needs == "unparsed" and llm_complete is not None and (when_text or "").strip():
+        fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete)
+        if fallback is not None and fallback.recurrence is None:
+            return fallback
+    return resolved
+
 
 _BARE_DURATION = re.compile(r"^(?:(?:\d+(?:\.\d+)?|an?|half an?)\s*(?:min(?:ute)?s?|hours?|hrs?|days?|weeks?))$", re.I)
 
@@ -373,15 +392,17 @@ def apply_snooze(
                 "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
                 None, nudge.id, [occurrence.id],
             )
-    when = presentation.format_when(until_utc, nudge.tz, ctx.now)
+    when = presentation.format_when(until_utc, nudge.tz, ctx.now, zone=occurrence.state == OccurrenceState.SCHEDULED.value)
     if occurrence.state == OccurrenceState.SCHEDULED.value:
         reschedule_occurrence(session, occurrence, until_utc.astimezone(ZoneInfo(nudge.tz)).replace(tzinfo=None), until_utc, "user", ctx.now)
-        return reply(S.COMPLETED, f"Moved - I'll remind you to {title} {when}.", None, nudge.id, [occurrence.id])
+        return reply(S.COMPLETED, f"Moved - I'll remind you about \"{title}\" {when}.", None, nudge.id, [occurrence.id])
     snooze_occurrence(session, occurrence, until_utc, "user")
-    return reply(S.COMPLETED, f"Snoozed - I'll nudge you again {when}.", None, nudge.id, [occurrence.id])
+    return reply(S.COMPLETED, f"Snoozed \"{title}\" until {when}.", None, nudge.id, [occurrence.id])
 
 
-async def snooze(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) -> NudgeReply:
+async def snooze(
+    session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete = None,
+) -> NudgeReply:
     target = await resolve_target(session, ctx, command.target_text)
     if not isinstance(target, Target):
         return target if isinstance(target, NudgeReply) else reply(S.NEEDS_CLARIFICATION, "Which reminder?")
@@ -391,6 +412,7 @@ async def snooze(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
                      presentation.snooze_buttons(str(target.occurrence.id), bool(target.nudge.recurrence)),
                      target.nudge.id, [target.occurrence.id])
     resolved = snooze_resolution(command.when_text, ctx, target.nudge.tz)
+    resolved = await _read_by_model_if_unparsed(command.when_text, resolved, ctx, target.nudge.tz, llm_complete)
     if resolved.needs or resolved.due_utc is None:
         return reply(S.NEEDS_CLARIFICATION, resolved.question or "Snooze for how long?")
     return apply_snooze(session, ctx, target, resolved.due_utc)
@@ -566,7 +588,9 @@ async def resume(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
 
 # ------------------------------------------------------------------- modify
 
-async def modify(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) -> NudgeReply:
+async def modify(
+    session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete = None,
+) -> NudgeReply:
     target = await resolve_target(session, ctx, command.target_text)
     if not isinstance(target, Target):
         return target if isinstance(target, NudgeReply) else reply(S.NEEDS_CLARIFICATION, "Which reminder?")
@@ -587,16 +611,18 @@ async def modify(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
             S.NEEDS_CONFIRMATION, lambda pid: _first_pending_scope_buttons(pid, cancel=False),
         )
     scope = "series" if command.scope in ("series", "all") else "occurrence"
-    return await apply_modify(session, ctx, target, when_text, new_title, scope)
+    return await apply_modify(session, ctx, target, when_text, new_title, scope, llm_complete)
 
 
 async def apply_modify(
     session: AsyncSession, ctx: NudgeContext, target: Target, when_text: str, new_title: str, scope: str,
+    llm_complete: LlmComplete = None,
 ) -> NudgeReply:
     nudge, occurrence = target.nudge, target.occurrence
     resolved: Optional[Resolved] = None
     if when_text:
         resolved = time_rules.resolve(when_text, ctx.now, nudge.tz)
+        resolved = await _read_by_model_if_unparsed(when_text, resolved, ctx, nudge.tz, llm_complete)
         if resolved.needs == "which_day":
             return reply(S.NEEDS_CLARIFICATION,
                          "Do you mean tonight or tomorrow night? Say it with a day, like \"tomorrow at 1am\".")
@@ -732,7 +758,7 @@ async def typed_answer(
             # Not a yes/no at all - say what Wi can do instead of a wrong "nothing waiting".
             return reply(S.NEEDS_CLARIFICATION,
                          "I can set, list, move, snooze, finish or cancel reminders - what would you like to do?")
-        return reply(S.NOT_FOUND, "There's nothing waiting on a yes or no right now.")
+        return reply(S.NOT_FOUND, "I'm not waiting on an answer from you right now. What would you like to do?")
     if len({p.kind for p in live}) > 1:
         labels = sorted({_kind_label(p.kind) for p in live})
         return reply(S.NEEDS_CLARIFICATION, f"You have more than one thing waiting ({' and '.join(labels)}) - say which one you mean.")
@@ -786,7 +812,7 @@ async def resolve_pending(
             return reply(S.CONFLICT, "That reminder changed since I asked - tell me again what to change.")
         pending.status = PendingActionStatus.EXECUTED
         return await apply_modify(session, ctx, Target(*found), payload["when_text"], payload.get("title", ""),
-                                  "occurrence" if answer == "1" else "series")
+                                  "occurrence" if answer == "1" else "series", llm_complete)
 
     if pending.kind == "nudge_pending_create":
         return await _resume_create(session, ctx, pending, answer, llm_complete)
@@ -838,9 +864,9 @@ async def dispatch(
     if action == "list":
         return await list_nudges(session, ctx, command)
     if action == "modify":
-        return await modify(session, ctx, command)
+        return await modify(session, ctx, command, llm_complete)
     if action == "snooze":
-        return await snooze(session, ctx, command)
+        return await snooze(session, ctx, command, llm_complete)
     if action == "complete":
         return await complete(session, ctx, command)
     if action == "skip":

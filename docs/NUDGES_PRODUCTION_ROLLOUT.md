@@ -203,17 +203,17 @@ Only your number is now served by the agent that has the reminder tool. Rollback
 
 | # | Do | Expect | Check |
 |---|---|---|---|
-| T1 | "remind me in 3 minutes to test nudges" | Asks your time zone (or uses Calendar's and says so) → answer it → asks permission with **Yes, remind me / No thanks** → tap Yes → "Set - I'll remind you to test nudges today (…) at h:mm PM ZZZ." | `nudge_preferences` has tz + source + `opted_in_at`; one `nudges` and one `SCHEDULED` occurrence |
+| T1 | "remind me in 3 minutes to test nudges" | Asks your time zone (or uses Calendar's and says so) → answer it → "Reminder set - I'll remind you about \"test nudges\" today at h:mm PM ZZZ." plus, the first time, the line about "stop messaging me" | `nudge_preferences` has tz + source + `opted_in_at`; one `nudges` and one `SCHEDULED` occurrence |
 | T2 | Wait for it to fire | Within ~30 s of the due time: "⏰ Reminder: test nudges" with **Done · Snooze · Ask Wi** | `nudge_delivery_attempts`: `SENT`/`session` with a wamid |
 | T3 | Statuses | Within a minute the attempt's `wa_status` becomes `delivered`/`read` | **If it stays NULL, statuses aren't reaching the webhook — stop and fix before going further** |
-| T4 | Tap **Snooze → In 1 hour** | "Snoozed - I'll nudge you again…"; occurrence `SNOOZED`, `due_at` unchanged | |
-| T5 | Tap **Done** on the *original* message | "Done - test nudges." with **Undo**; state `DONE` | old tap still works |
+| T4 | Tap **Snooze → In 1 hour** | "Snoozed \"test nudges\" until …"; occurrence `SNOOZED`, `due_at` unchanged | |
+| T5 | Tap **Done** on the *original* message | "Marked \"test nudges\" as done." with **Undo**; state `DONE` | old tap still works |
 | T6 | Tap **Undo** | "Back on your list…(I won't re-send it)"; state `OPEN` | no second notification arrives |
 | T7 | "what reminders do I have" → "cancel 1" → tap **Yes, cancel** → "undo" | numbered list; confirmation buttons; cancelled; restored | |
 | T8 | "remind me every day at <4 min from now> to test recurring" | Confirms "every day, starting today…"; fires; tap Done → "Next: tomorrow…" | next occurrence exists |
 | T9 | "cancel it" → **All future** | series ended | `nudges.state = ENDED` |
 | T10 | Pause test: run L1's pause SQL, create a reminder due in 2 min | Nothing is sent; after the resume SQL it sends within ~20 s | |
-| T11 | "stop messaging me", then a reminder comes due | Nothing sent; it appears in "what reminders do I have" as waiting on you; then "turn reminders back on" | |
+| T11 | "stop messaging me", then a reminder comes due | Nothing sent; it appears in "what reminders do I have" as "not marked done yet"; then "turn reminders back on" | |
 | T12 | Window test (templates are not approved yet): create a reminder, then `UPDATE nudge_preferences SET last_inbound_at = now() - interval '25 hours' WHERE user_id = '<your id>';` | Not sent; occurrence `OPEN`, `not_delivered`, reason `template_unavailable`; your next message is preceded by "I tried to remind you about…" | proves the 24 h rule and the failed-delivery disclosure |
 | T13 | Regression with a **non-allowlisted** number (a teammate, or temporarily another test number) | Normal Q&A works and "remind me…" behaves exactly as before Nudges (that number is served by the unchanged agent, which has no reminder tool) | `inbound_messages` still records its messages (plumbing is global); no reminder rows are created for it |
 | T14 | Metrics | `railway ssh --service wi-nudges-worker -- python -m wi_nudges.metrics --hours 2` shows the events above; `fire_lag_seconds.p95` under 60; `overdue_unsent` 0 | |
