@@ -16,6 +16,7 @@ The guarantees, and where each comes from:
 """
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -455,6 +456,9 @@ async def apply_status(
         return True
 
 
+_last_lookup_warning = float("-inf")
+
+
 async def _apply_suggestion_status(
     session: AsyncSession, wamid: str, status: str, timestamp: Optional[datetime],
     error_code: Optional[str], error_message: Optional[str],
@@ -469,7 +473,12 @@ async def _apply_suggestion_status(
         async with session.begin_nested():
             return await deadline_sender.apply_status(session, wamid, status, timestamp, error_code, error_message)
     except DBAPIError:
-        logger.warning("could not look up a deadline suggestion for a delivery status", exc_info=True)
+        # Most likely the migration has not run yet. Every delivery status of every
+        # message comes through here, so say it once a minute, without a traceback.
+        global _last_lookup_warning
+        if time.monotonic() - _last_lookup_warning > 60:
+            _last_lookup_warning = time.monotonic()
+            logger.warning("could not look up a deadline suggestion for a delivery status - has the migration run?")
         return False
 
 

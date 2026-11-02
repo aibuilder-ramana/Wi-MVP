@@ -88,7 +88,7 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
                     stats.sent, stats.retried, stats.failed, stats.unknown, stats.expired, stats.held,
                     extra={"worker_id": worker_id},
                 )
-            if time.monotonic() - last_purge >= _PURGE_SECONDS:
+            if flags.nudges_plumbing_enabled and time.monotonic() - last_purge >= _PURGE_SECONDS:
                 purged = await deadline_sender.purge()
                 if purged:
                     logger.info("purged %d old deadline suggestions", purged)

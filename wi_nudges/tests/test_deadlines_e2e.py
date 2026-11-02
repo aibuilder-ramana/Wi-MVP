@@ -203,3 +203,22 @@ async def test_the_funnel_is_reported_per_requested_window(db, make_user, live):
         just_day_three = await metrics.collect(session, NOW + timedelta(days=2), NOW + timedelta(days=4))
     assert everything["deadline_funnel"] == {"stored": 1, "same_deadline": 1}
     assert just_day_three["deadline_funnel"] == {"same_deadline": 1}
+
+
+async def test_the_deadline_loop_touches_nothing_while_the_plumbing_is_off(db, monkeypatch):
+    """A build deployed before its migration, with the feature flags off, must be completely inert."""
+    purged = []
+
+    async def purge():
+        purged.append(1)
+        return 0
+
+    monkeypatch.setattr(worker.deadline_sender, "purge", purge)
+    monkeypatch.setattr(get_settings().feature_flags, "nudges_plumbing_enabled", False)
+    monkeypatch.setattr(worker.get_config(), "poll_interval_seconds", 0.01)
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker.run_deadlines_forever(object(), stop, "w"))
+    await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(task, 2)
+    assert purged == []

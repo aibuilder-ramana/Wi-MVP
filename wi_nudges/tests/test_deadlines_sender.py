@@ -844,3 +844,18 @@ async def test_an_answered_question_whose_send_was_never_recorded_is_settled_by_
     await run(FakeSender(), NOW + timedelta(minutes=1))
     row = await only_row(db)
     assert (row.status, row.delivery_state, row.claimed_by) == ("ACCEPTED", "SENT", None)
+
+
+async def test_before_the_migration_status_handling_warns_once_a_minute_without_a_traceback(db, make_user, live, caplog):
+    from sqlalchemy import text as sql
+    import logging
+
+    await asked(db, make_user, live)
+    async with db._engine.begin() as conn:
+        await conn.execute(sql("DROP TABLE deadline_suggestions"))
+    delivery._last_lookup_warning = float("-inf")
+    with caplog.at_level(logging.WARNING, logger="wi_nudges.delivery"):
+        for index in range(5):
+            assert await delivery.record_status(f"wamid.other.{index}", "delivered", NOW) is False
+    warnings = [r for r in caplog.records if "has the migration run" in r.message]
+    assert len(warnings) == 1 and warnings[0].exc_info is None
