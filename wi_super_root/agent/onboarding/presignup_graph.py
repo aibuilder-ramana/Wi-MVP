@@ -145,6 +145,13 @@ async def confirm_signup(config: RunnableConfig) -> str:
             # fallback text back (the winner already sent the real
             # template; sending it twice for one signup would be a
             # visible duplicate).
+            # TEMPORARY: logged with full traceback (2026-11-02) - this
+            # silent path was indistinguishable from a genuine race by
+            # symptom alone (same fallback text, no user row ends up
+            # persisted either way) when confirm_signup kept re-firing on
+            # every message for one real number. Remove the log line (not
+            # the rollback/return) once the real cause is found.
+            logger.error("confirm_signup IntegrityError for %s", from_number, exc_info=True)
             await session.rollback()
             return _welcome_message_fallback(profile_name)
         if profile_name:
