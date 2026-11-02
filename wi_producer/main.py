@@ -403,6 +403,29 @@ async def list_connectors():
     }
 
 
+@app.post("/internal/reregister-gmail-watch/{phone_number}")
+async def reregister_gmail_watch(phone_number: str):
+    """TEMPORARY, test-only: re-registers a single user's Gmail push
+    watch by phone number. Confirmed live (2026-11-02) as the actual
+    reason a connected, real Gmail account never triggered any ingestion
+    at all - the watch had been stopped (push_gmail.stop_watch, likely
+    from an earlier disconnect/reconnect cycle during testing) and never
+    re-registered since, so Gmail had nothing telling it to notify Wi of
+    new mail. push_gmail.register_watch is idempotent (same one
+    sync/scheduler.py's daily renew_gmail_watches cron calls) - safe to
+    call here directly rather than waiting for that cron's next run.
+    Remove this endpoint once confirmed working.
+    """
+    from wi_data_access.utils.phone import find_user_by_phone
+
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+    if user is None:
+        raise HTTPException(status_code=404, detail="No user for that phone number")
+    result = await push_gmail.register_watch(user.id)
+    return {"status": "ok", "user_id": str(user.id), "register_result": result}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
