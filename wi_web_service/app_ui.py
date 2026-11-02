@@ -1177,13 +1177,21 @@ _CIRCLE_STYLE = """
   .ci-overview-bubble { position: absolute; transform: translate(-50%,-50%); box-sizing: border-box;
     border-radius: 50%; border: 2px solid; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 4px; padding: 10px; text-align: center; cursor: pointer;
-    transition: transform .15s ease; font-family: inherit; }
+    transition: transform .15s ease; font-family: inherit; overflow: hidden; }
   .ci-overview-bubble:hover { transform: translate(-50%,-50%) scale(1.04); }
-  .ci-bubble-faces { display: flex; padding-left: 6px; }
+  .ci-bubble-faces { display: flex; padding-left: 6px; flex-shrink: 0; }
   .ci-bubble-faces span { width: 24px; height: 24px; margin-left: -7px; border-radius: 50%; color: #fff;
     font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
     border: 1.5px solid #fff; }
-  .ci-bubble-topics { font-size: 11.5px; color: #3d4d59; line-height: 1.3; }
+  /* Clamped to 2 lines with an ellipsis, not left to wrap freely - the
+     bubble's own fixed circular size (see overviewHtml's `size`) has no
+     room to grow with it, and overflow:hidden above was silently
+     clipping mid-word instead of just not overflowing the page (found
+     2026-11-02 via a live screenshot: real topic labels like "Home
+     Repair & Contractors · Freelance Taxes" ran straight out of the
+     circle and over whatever bubble sat below it). */
+  .ci-bubble-topics { font-size: 11.5px; color: #3d4d59; line-height: 1.3; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .ci-help-sort { margin-top: 3px; background: #0f2436; border: none; border-radius: 999px; padding: 4px 11px;
     font-family: inherit; font-size: 11.5px; font-weight: 600; color: #fff; cursor: pointer; }
   .ci-sort-panel { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 8;
