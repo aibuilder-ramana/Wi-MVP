@@ -93,11 +93,18 @@ def build_circle_cards(finalists: List[Dict[str, Any]], question: str) -> List[C
 
 
 def _social_card_text(candidate: Dict[str, Any], max_length: int = 160) -> str:
+    # No name here, on purpose - the carousel's own intro text promises
+    # "your name and number stay private unless you accept," and that
+    # promise has to hold for the candidate's identity too, not just the
+    # asking user's. _handle_social_button_tap's "Yes" acknowledgment is
+    # the one place the name is ever revealed, and only after accepting.
+    # Found live (2026-11-02): the card itself was showing the full name
+    # up front, directly contradicting the intro text right above it.
     bio = candidate.get("bio", "")
     tags = candidate.get("tags") or []
     tags_line = f"Interests: {', '.join(tags)}" if tags else ""
     body_text = (
-        f"*{candidate['name']}*, {candidate['age']} - {candidate['location_label']}\n\n"
+        f"*{candidate['age']}* - {candidate['location_label']}\n\n"
         f"{bio}\n\n"
         f"{tags_line}"
     )
@@ -106,7 +113,7 @@ def _social_card_text(candidate: Dict[str, Any], max_length: int = 160) -> str:
     overflow = len(body_text) - max_length + 3  # +3 for the "..." marker
     bio = bio[: max(0, len(bio) - overflow)].rstrip() + "..."
     return (
-        f"*{candidate['name']}*, {candidate['age']} - {candidate['location_label']}\n\n"
+        f"*{candidate['age']}* - {candidate['location_label']}\n\n"
         f"{bio}"
     )
 

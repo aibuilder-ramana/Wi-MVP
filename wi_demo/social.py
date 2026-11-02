@@ -115,42 +115,45 @@ _CLASSIFY_RESPONSE_FORMAT = {
         "schema": {
             "type": "object",
             "properties": {
+                "applicable": {"type": "boolean"},
                 "category": {"type": "string"},
             },
-            "required": ["category"],
+            "required": ["applicable", "category"],
             "additionalProperties": False,
         },
     },
 }
 
-# No "default to false"/exclusion logic here anymore - this only ever
-# runs after answer_pipeline.py's shared _should_recommend_people gate
-# already confirmed recommending someone would help (including its own
-# safety exclusions: security/credentials, medical/legal/financial,
-# emergencies - never re-litigated here), so the only real job left is
-# picking the single best-fitting stranger person-role for the need,
-# always committing to one rather than giving up - mirrors Circle's own
-# "never show nobody" guarantee (see ../circle/steps/
-# step04c_generate_synthetic_match.py) so a recommend-worthy question
-# always gets a real shot at both avenues, not just whichever one
-# happened to have an obvious literal match.
-_CLASSIFY_SYSTEM_PROMPT = """Given a question that's already been confirmed to warrant recommending someone, pick the single best-fitting stranger person-role - a human's profession, hobby, or role (e.g. "insurance agent", "running buddy", "divorce lawyer", "real estate agent") - someone outside the user's own contacts who'd genuinely help with the underlying need. Judge the underlying need, not just the literal phrasing: "my lease is ending soon" -> "real estate agent"; "I'm trying to get back into shape" -> "running buddy".
+# This IS the relevance gate - there is no separate upstream check
+# (the "answer_pipeline.py shared _should_recommend_people gate" this
+# used to defer to was removed at some point; this prompt's old text
+# still assumed it existed). Confirmed live (2026-11-02): a plain
+# "hello" was getting "always commit to one plausible category"'d into
+# a fabricated stranger recommendation and shown as a real carousel -
+# get_social_result's own docstring already claimed this function
+# self-gates on relevance ("classify_social_query returning None means
+# 'doesn't apply'"), so this prompt now actually does that job instead
+# of just asserting it already happened.
+_CLASSIFY_SYSTEM_PROMPT = """Decide whether this message genuinely calls for introducing the user to a stranger who could help - a real, specific need (a task, problem, plan, or goal), not small talk, a greeting, an acknowledgment, a vague or empty message, or a question already answerable from the user's own world (ask about their own contacts/data, general knowledge, etc.).
+
+If it does NOT call for a stranger recommendation: {"applicable": false, "category": ""}.
+
+If it DOES: pick the single best-fitting stranger person-role - a human's profession, hobby, or role (e.g. "insurance agent", "running buddy", "divorce lawyer", "real estate agent") - someone outside the user's own contacts who'd genuinely help with the underlying need. Judge the underlying need, not just the literal phrasing: "my lease is ending soon" -> "real estate agent"; "I'm trying to get back into shape" -> "running buddy".
 
 The category itself must be a PERSON-ROLE NOUN, never a VENUE, PROGRAM, BUSINESS, or PRODUCT - these name the THING being looked for, not a person to meet. "looking for kids classes" -> "kids' activity instructor" (the person who runs them), not "kids classes" itself; "any good yoga studios nearby" -> "yoga instructor", not "yoga studio".
 
-Always commit to one plausible category, even when the question doesn't name a role explicitly or is phrased as asking about the user's own contacts - pick the role a stranger with the right expertise would fill, as an additional option alongside whatever their own network offers. Reply with a JSON object: {"category": "..."}. Nothing else.
+Reply with a JSON object: {"applicable": true/false, "category": "..."}. Nothing else.
 """
 
 
 async def classify_social_query(question: str) -> Optional[str]:
     """Returns the best-fitting stranger person-role category for this
-    question - called only after answer_pipeline.py's shared
-    _should_recommend_people gate already confirmed a recommendation is
-    warranted (see _safe_social_addendum), so this always commits to a
-    category rather than deciding whether one applies at all. Returns
-    None only on an actual failure (the LLM call itself breaking), never
-    as a "doesn't apply" judgment anymore - that judgment already
-    happened upstream, once, shared with Circle.
+    question, or None if it doesn't call for a stranger recommendation at
+    all (greetings, small talk, vague/empty messages, anything already
+    answerable from the user's own world) - this IS the relevance gate,
+    see _CLASSIFY_SYSTEM_PROMPT's own comment for why. None also covers
+    an actual failure (the LLM call itself breaking) - same safe default
+    either way, nothing to recommend.
     """
     try:
         client = _fast_client()
@@ -162,6 +165,8 @@ async def classify_social_query(question: str) -> Optional[str]:
         logger.error("social query classification failed", exc_info=True, extra={"question": question[:80]})
         return None
 
+    if not parsed.get("applicable"):
+        return None
     return parsed.get("category") or None
 
 
