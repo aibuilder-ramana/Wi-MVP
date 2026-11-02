@@ -2,7 +2,6 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -441,41 +440,6 @@ async def usage_page(request: Request):
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())
-
-
-@app.post("/internal/disconnect-demo-connections")
-async def disconnect_demo_connections():
-    """TEMPORARY, test-only, one-shot: disconnects every GoogleConnection
-    row with status=ACTIVE and is_demo=True. Safety cleanup for removing
-    demo.getwi.app's Google-account-cloning mechanism (2026-11-02,
-    api/workspace.py's now-deleted _clone_demo_connection) - any account
-    that cloned the demo connection in the past holds a literal copy of
-    the real demo-source account's own refresh token, and
-    wi_super_root/agent/pipeline.py no longer has a branch that keeps
-    such accounts away from the real agent's live Gmail/Calendar tools.
-    Leaving one of these ACTIVE would mean the real agent uses that
-    cloned token for live calls - exposing the real demo-source person's
-    real inbox to whoever holds the clone. Same disconnect shape as
-    auth/oauth.py's _disconnect_other_demo_connections, applied to every
-    matching row rather than one user's. Remove this endpoint once run.
-    """
-    from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
-    from sqlalchemy import select
-
-    now = datetime.now(timezone.utc)
-    disconnected = []
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-                GoogleConnection.is_demo.is_(True),
-            )
-        )
-        for connection in result.scalars().all():
-            connection.status = GoogleConnectionStatus.DISCONNECTED
-            connection.disconnected_at = now
-            disconnected.append(str(connection.id))
-    return {"status": "ok", "disconnected": disconnected}
 
 
 if __name__ == "__main__":
