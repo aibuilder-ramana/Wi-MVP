@@ -278,7 +278,11 @@ async def send_gmail_test_payment_email(phone_number: str):
 
     service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
     stamp = int(time.time())
-    due_date = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%Y-%m-%d")
+    # "Due tomorrow" is the fast path in wi_nudges/deadlines/plan.py - it
+    # schedules an evening reminder today instead of waiting until the
+    # day before a further-out due date, so a live test doesn't need to
+    # wait a day for the WhatsApp question to actually fire.
+    due_date = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d")
     body_text = (
         f"Your payment of $84.20 for account ending 4417 is due on {due_date}. "
         f"Please pay by this date to avoid a late fee. (test {stamp})"
