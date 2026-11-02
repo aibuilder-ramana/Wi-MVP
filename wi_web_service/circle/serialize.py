@@ -117,7 +117,29 @@ async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> dict:
             for label in topic_hits_by_person.get(m.id, []):
                 topic_counts[label] = topic_counts.get(label, 0) + 1
         top_topics = sorted(topic_counts, key=lambda t: topic_counts[t], reverse=True)[:2]
-        sample = sorted(members, key=lambda m: (m.relationship or {}).get("relationship_strength", 0), reverse=True)[:3]
+        # At least one dormant member is always included (not just the
+        # strongest ties) so the bubble's face row can actually show the
+        # dotted/dashed "not contacted recently" treatment - plain top-3-
+        # by-tie-strength almost never surfaced one, since tie strength
+        # and recency are correlated in practice (requested live,
+        # 2026-11-02, after the first 3 faces per bubble all turned out
+        # to be recent contacts).
+        by_tie = sorted(members, key=lambda m: (m.relationship or {}).get("relationship_strength", 0), reverse=True)
+        dormant_member = next(
+            (
+                m for m in sorted(
+                    members,
+                    key=lambda m: _days_since((m.relationship or {}).get("last_interaction_at")) or 0,
+                    reverse=True,
+                )
+                if (_days_since((m.relationship or {}).get("last_interaction_at")) or 0) > 180
+            ),
+            None,
+        )
+        slots = 2 if dormant_member else 3
+        sample = [m for m in by_tie if m is not dormant_member][:slots]
+        if dormant_member:
+            sample.append(dormant_member)
         avg_tie = (
             sum((m.relationship or {}).get("relationship_strength", 0.0) for m in members) / len(members)
             if members else 0.0
@@ -130,7 +152,13 @@ async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> dict:
             "count": len(members),
             "avg_tie": round(avg_tie, 2),
             "top_topics": top_topics,
-            "sample_initials": [_initial(m.name) for m in sample],
+            "sample_people": [
+                {
+                    "initial": _initial(m.name),
+                    "dormant": (_days_since((m.relationship or {}).get("last_interaction_at")) or 0) > 180,
+                }
+                for m in sample
+            ],
         })
 
     return {

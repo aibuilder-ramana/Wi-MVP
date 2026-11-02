@@ -1340,6 +1340,19 @@ function redirectIfUnauthorized(res) {
   return false;
 }
 
+async function loadMe() {
+  // Same sidebar-footer (name/phone/avatar) every other signed-in page
+  // shows (Workspace, Invite, Usage, Settings) - Circle was the one page
+  // that never fetched /api/me at all, so it alone showed an empty
+  // footer (found live 2026-11-02). Independent of loadOverview()'s own
+  // fetch/redirect - either one redirecting to /login on a lapsed
+  // session is fine, they don't need to coordinate.
+  const res = await fetch('/api/me', {credentials: 'include'});
+  if (redirectIfUnauthorized(res)) return;
+  const me = await res.json();
+  renderSidebarFooter(me.name, me.phone_number, me.avatar_url);
+}
+
 async function loadOverview() {
   const res = await fetch('/api/circle/overview', {credentials: 'include'});
   if (redirectIfUnauthorized(res)) return;
@@ -1440,7 +1453,16 @@ function overviewHtml(overview) {
       <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
         <span style="font-size:13px;font-weight:700;color:${c.color}">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
-        <div class="ci-bubble-faces">${c.sample_initials.map(i => `<span style="background:${isUnsorted ? '#fff' : c.color};color:${isUnsorted ? c.color : '#fff'};border-color:${c.color}">${escapeHtml(i)}</span>`).join('')}</div>
+        <div class="ci-bubble-faces">${(c.sample_people || []).map(sp => {
+          // Dormant (no contact in 6+ months) renders hollow with a
+          // dashed border - same visual language the person list/detail
+          // already use for "dormant" (see app_ui.py's `hollow` var and
+          // the "No contact in 6+ months" label) - not a new convention.
+          const style = sp.dormant
+            ? `background:#fff;color:${c.color};border:1.5px dashed ${c.color}`
+            : `background:${isUnsorted ? '#fff' : c.color};color:${isUnsorted ? c.color : '#fff'};border-color:${c.color}`;
+          return `<span style="${style}" title="${sp.dormant ? 'No contact in 6+ months' : ''}">${escapeHtml(sp.initial)}</span>`;
+        }).join('')}</div>
         <span class="ci-bubble-topics" style="max-width:${size - 24}px">${topicsText}</span>
         ${isUnsorted ? `<button class="ci-help-sort" onclick="event.stopPropagation();startSort('${escapeHtml(c.label)}')">Help sort</button>` : ''}
       </div>`;
@@ -2046,6 +2068,7 @@ function reRenderPanel() {
   renderBody();
 }
 
+loadMe();
 loadOverview();
 """
     return _app_page("Circle", body, script, extra_head=_CIRCLE_STYLE)
