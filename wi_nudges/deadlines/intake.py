@@ -1,0 +1,189 @@
+"""The Kafka handler for a document-ready event: the gates from "is this
+even for us" down to a stored suggestion. Cheap checks first, so the one
+model call runs on a small fraction of mail. Reads Postgres (metadata) and
+the content the consumer already fetched from S3; never calls Gmail.
+
+Returns the outcome name (also logged, ids only) - the tests assert on it,
+and the log line is what a shadow-week review counts.
+"""
+import logging
+from datetime import datetime, timezone
+from email.utils import parseaddr
+from typing import Awaitable, Callable, Optional
+
+from sqlalchemy import select
+
+from wi_data_access.config import get_settings
+from wi_data_access.models import (
+    GoogleConnection, IngestionDocument, SourceType, SuggestionDelivery, SuggestionStatus, User,
+)
+from wi_data_access.utils.database import db_manager
+
+from .. import repository as repo
+from ..config import get_config
+from ..time_rules import to_local, valid_timezone
+from . import detect, fingerprint, store, texts
+from .plan import plan_reminder
+
+logger = logging.getLogger("wi_nudges.deadlines.intake")
+
+S = SuggestionStatus
+LlmComplete = detect.LlmComplete
+
+
+def _received_at(doc: IngestionDocument) -> datetime:
+    raw = (doc.doc_metadata or {}).get("internal_date")
+    try:
+        parsed = datetime.fromisoformat(str(raw))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except ValueError:
+        created = doc.created_at
+        return created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+
+
+def _sender_display(sender_header: str) -> Optional[str]:
+    name, address = parseaddr(sender_header or "")
+    value = name or address
+    return value[:320] if value else None
+
+
+# Outcomes that say nothing about deadlines (most of all mail is simply not ours to read).
+_UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in")
+
+
+async def handle(
+    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: Optional[datetime] = None,
+) -> str:
+    now = now or datetime.now(timezone.utc)
+    try:
+        outcome = await _handle(event, content, llm_complete, model_name, now)
+    except detect.ExtractionError as error:
+        await _count(now, f"extract_failed:{error.kind}")
+        logger.error("deadline extraction failed event_id=%s user_id=%s kind=%s", event.id, event.user_id, error.kind)
+        raise
+    log = logger.debug if outcome in _UNCOUNTED else logger.info
+    log("deadline intake event_id=%s user_id=%s outcome=%s", event.id, event.user_id, outcome)
+    if outcome not in _UNCOUNTED:
+        await _count(now, outcome)
+    return outcome
+
+
+async def _count(now: datetime, outcome: str) -> None:
+    """Never lets bookkeeping break the handler: a missed count is a small
+    gap in a funnel, a raised error would retry (and re-bill) the email."""
+    try:
+        async with db_manager.session() as session:
+            await store.count_outcome(session, now.date(), outcome[:64])
+    except Exception:
+        logger.warning("could not count deadline outcome %s", outcome, exc_info=True)
+
+
+async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
+    cfg = get_config()
+    if event.source_type != SourceType.GMAIL_MESSAGE.value:
+        return "not_gmail"
+
+    # ---- gates that only read
+    async with db_manager.session() as session:
+        user = await session.get(User, event.user_id)
+        if user is None or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number or ""):
+            return "flag_off"
+        prefs = await repo.get_preferences(session, event.user_id)
+        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+            return "not_opted_in"
+
+        doc = (await session.execute(
+            select(IngestionDocument).where(
+                IngestionDocument.source_type == event.source_type, IngestionDocument.source_id == event.source_id,
+            )
+        )).scalar_one_or_none()
+        if doc is None:
+            return "no_document"
+        if doc.user_id != event.user_id or doc.content_hash != event.content_hash:
+            return "document_mismatch"
+
+        meta = doc.doc_metadata or {}
+        sender = meta.get("sender") or ""
+        labels = meta.get("labels") or []
+        if "SENT" in labels:
+            return "from_self"
+        if not labels:
+            own = (await session.execute(
+                select(GoogleConnection.google_email).where(GoogleConnection.user_id == event.user_id)
+            )).scalars().all()
+            if fingerprint.sender_address(sender) in {e.lower() for e in own}:
+                return "from_self"
+        received = _received_at(doc)
+        if (now - received).days >= cfg.deadline_max_email_age_days:
+            return "too_old"
+        if await store.get_by_source(session, event.user_id, event.source_id) is not None:
+            return "duplicate_event"
+
+        if not detect.looks_like_deadline(content, received.date()):
+            return "no_keywords"
+        tz_name = prefs.timezone if prefs.timezone and valid_timezone(prefs.timezone) else None
+        tz_name = tz_name or await repo.calendar_timezone(session, event.user_id)
+        if tz_name is None:
+            return "no_timezone"
+        today = to_local(now, tz_name).date()
+
+        thread_id = meta.get("thread_id") or None
+        domain = fingerprint.sender_domain(sender)
+        identity = {
+            "user_id": event.user_id, "source_type": event.source_type, "source_id": event.source_id,
+            "gmail_thread_id": thread_id, "content_hash": event.content_hash, "content_location": event.content_location,
+            "email_received_at": received, "sender_domain": domain, "sender_display": _sender_display(sender),
+            "extractor_version": detect.EXTRACTOR_VERSION, "model_name": model_name or None, "tz": tz_name,
+        }
+
+    # ---- the one model call, with no transaction held open. A timeout, a failed
+    # call or a reply that is not the JSON we asked for RAISES (the consumer
+    # retries, then dead-letters) - it is never recorded as "no deadline".
+    raw = await detect.extract(content, received, today, tz_name, llm_complete, cfg)
+    if raw is None:
+        return "no_deadline"
+    result = detect.validate(raw, content, received, cfg)
+    if isinstance(result, str):
+        return f"rejected:{result}"
+    if result.already_handled:
+        return "already_handled"
+
+    amount_norm = fingerprint.normalize_amount(result.amount)
+    account_ref = fingerprint.normalize_account_ref(result.account_ref)
+    found = {
+        **identity, "kind": result.kind, "action": texts.title_base(result.kind, identity["sender_display"]),
+        "amount_text": result.amount, "amount_norm": amount_norm, "account_ref": account_ref,
+        "due_date": result.due_date, "evidence": result.evidence, "confidence": result.confidence,
+        "deadline_key": fingerprint.deadline_key(domain, result.due_date, amount_norm, account_ref),
+    }
+
+    # ---- write
+    async with db_manager.session() as session:
+        if await store.get_by_source(session, event.user_id, event.source_id) is not None:
+            return "duplicate_event"
+        if await store.find_same_deadline(
+            session, event.user_id, domain, result.due_date, amount_norm, account_ref, thread_id,
+        ):
+            await store.insert(session, status=S.SUPPRESSED.value, suppressed_reason="same_deadline", **found)
+            return "same_deadline"
+        if result.confidence != "high":
+            await store.insert(session, status=S.SUPPRESSED.value, suppressed_reason="low_confidence", **found)
+            return "low_confidence"
+        plan = plan_reminder(result.due_date, now, tz_name, cfg)
+        if plan is None:
+            await store.insert(
+                session, status=S.EXPIRED.value, last_error_code="no_time_left", answered_at=now, **found,
+            )
+            return "no_time_left"
+        row = await store.insert(
+            session, status=S.PENDING.value, delivery_state=SuggestionDelivery.NOT_SENT.value,
+            remind_at=plan.remind_at, **found,
+        )
+        return "stored" if row is not None else "duplicate_event"
+
+
+def make_handler(llm_complete: LlmComplete, model_name: str = "") -> Callable[[object, str], Awaitable[None]]:
+    """The ContentHandler the Kafka consumer loop calls."""
+    async def handler(event, content: str) -> None:
+        await handle(event, content, llm_complete, model_name)
+    return handler

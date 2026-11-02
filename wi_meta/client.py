@@ -155,6 +155,19 @@ class MetaWhatsAppClient:
             },
         })
 
+    def send_text_checked(self, to_number: str, body: str) -> SendResult:
+        """Free-form text with the full outcome (Sent / Rejected with Meta's
+        error code / Unknown) - only deliverable inside an open 24h
+        session. send_text_message hides the error code behind a None, which
+        a caller that must tell "window closed" from "try again" cannot use.
+        """
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "text",
+            "text": {"body": body},
+        })
+
     def send_template(
         self, to_number: str, name: str, language: str,
         body_params: List[str], button_payloads: Optional[List[str]] = None,

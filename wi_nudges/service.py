@@ -22,6 +22,7 @@ from wi_data_access.config import get_settings
 from wi_data_access.utils.database import db_manager
 
 from . import commands, delivery, payloads, presentation, repository as repo, taps
+from .deadlines import answers as deadline_answers, texts as deadline_texts
 from .common import reply
 from .schemas import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 
@@ -96,6 +97,50 @@ async def handle_tap(
         ctx, "tap", hashlib.sha1(raw_payload.encode()).hexdigest()[:24],
         lambda session: taps.handle(session, ctx, decoded, llm_complete),
     )
+
+
+def is_deadline_reply_candidate(text: str) -> bool:
+    """A bare yes / no / details - cheap enough to test before any lookup, so
+    ordinary messages never cost a database round trip."""
+    return deadline_answers.classify_reply(text) is not None
+
+
+async def handle_deadline_reply(
+    user_id: uuid.UUID, from_number: str, text: str, wamid: Optional[str],
+    now: Optional[datetime] = None, llm_complete: LlmComplete = None,
+) -> Optional[NudgeReply]:
+    """A typed yes / no / details to a deadline suggestion, routed before the
+    model: the agent's conversation never saw the question (Wi sent it from
+    the worker), so a bare "yes" would otherwise mean nothing to it.
+
+    Returns None when this is not an answer to an open suggestion - nothing
+    is waiting, or something else is also waiting (an email draft) and the
+    agent's own arbitration should pick - so the caller sends the message to
+    the agent as usual."""
+    answer = deadline_answers.classify_reply(text)
+    if answer is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    key = hashlib.sha1(f"deadline_reply:{answer}".encode()).hexdigest()[:24]
+    async with db_manager.session() as session:
+        if wamid is not None:                    # a redelivered message replays its first answer
+            stored = await repo.get_operation(session, user_id, wamid, "deadline_reply", key)
+            if stored is not None:
+                return NudgeReply.model_validate(stored.result)
+        live = await repo.live_pending(session, user_id, now)
+    ours = [p for p in live if p.kind == deadline_texts.NUDGE_PENDING_KIND]
+    if not ours or len(ours) != len(live):
+        return None
+    pending_id = ours[0].id                      # newest first
+    ctx = NudgeContext(user_id, from_number, wamid, now)
+
+    async def run(session: AsyncSession) -> NudgeReply:
+        pending = await repo.get_pending(session, pending_id, for_update=True)
+        if pending is None or pending.user_id != user_id:
+            return reply(NudgeStatus.NOT_FOUND, "That question is no longer valid - just ask me again.")
+        return await commands.resolve_pending(session, ctx, pending, answer, llm_complete)
+
+    return await _idempotent(ctx, "deadline_reply", key, run)
 
 
 @dataclass(frozen=True)

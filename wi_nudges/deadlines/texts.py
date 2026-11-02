@@ -1,0 +1,91 @@
+"""Every word the user sees for a deadline suggestion.
+
+Privacy: the question, the template variables and the confirmation name
+only the KIND of thing and the dates - never the sender, amount or account,
+which could be read on a locked phone. Those appear only in the Details
+reply, which the user asks for.
+"""
+from datetime import date, datetime
+from typing import Optional
+
+from .. import presentation
+from .plan import ReminderPlan
+
+NUDGE_PENDING_KIND = "nudge_deadline_suggestion"
+
+
+def _time(local: datetime) -> str:
+    return f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+
+
+def _long_date(day: date) -> str:
+    return f"{day:%A}, {day:%B} {day.day}"
+
+
+def short_date(day: date) -> str:
+    return f"{day:%a} {day:%b} {day.day}"
+
+
+def what(kind: Optional[str], due: date) -> str:
+    """"a payment due Friday, November 14" / "a deadline on Friday, November 14"."""
+    return f"a payment due {_long_date(due)}" if kind == "payment" else f"a deadline on {_long_date(due)}"
+
+
+def when(plan: ReminderPlan) -> str:
+    """"on Thursday, November 13 at 9:00 AM" / "this evening at 6:00 PM"."""
+    if plan.style == "evening":
+        return f"this evening at {_time(plan.remind_local)}"
+    return f"on {_long_date(plan.remind_local.date())} at {_time(plan.remind_local)}"
+
+
+def question(kind: Optional[str], due: date, plan: ReminderPlan) -> str:
+    return (
+        f"An email says you have {what(kind, due)}. Want a reminder {when(plan)}? "
+        "Reply YES or NO, or DETAILS to see what it is about."
+    )
+
+
+def details(sender: Optional[str], received: Optional[datetime], evidence: Optional[str], plan: ReminderPlan) -> str:
+    source = f"{presentation.truncate(sender, 60)} email" if sender else "email"
+    arrived = f" received {received:%b} {received.day}" if received else ""
+    quote = f" It says: \"{presentation.truncate(presentation.clean_title(evidence), 300)}\"" if evidence else ""
+    return f"This came from an {source}{arrived}.{quote} Want a reminder {when(plan)}? Reply YES or NO."
+
+
+def accepted(plan: ReminderPlan) -> str:
+    return f"Done. I'll remind you {when(plan)}."
+
+
+DECLINED = "Okay, no reminder."
+TOO_LATE = "That one is too close to its deadline for me to set a reminder."
+EXPIRED = "That question has expired - if you still want a reminder, just ask me."
+
+
+def template_params(kind: Optional[str], due: date, plan: ReminderPlan) -> list:
+    return [what(kind, due), when(plan)]
+
+
+def title_base(kind: Optional[str], sender: Optional[str]) -> str:
+    """"Payment to Acme Electric" / "Deadline from Lincoln School" - built
+    from the sender, never from model-written text."""
+    name = presentation.truncate(presentation.clean_title(sender or ""), 60)
+    if kind == "payment":
+        return f"Payment to {name}" if name else "Payment"
+    return f"Deadline from {name}" if name else "Deadline"
+
+
+def reminder_title(kind: Optional[str], sender: Optional[str], amount_text: Optional[str], due: date) -> str:
+    """The stored title. Shown only when the user taps Ask Wi, because the
+    reminder is private."""
+    base = title_base(kind, sender)
+    if amount_text:
+        base = f"{base} ({amount_text})"
+    return f"{base}, due {short_date(due)}"
+
+
+def why(title: str, sender: Optional[str], received: Optional[datetime], said_yes: str) -> str:
+    """The answer to "why did you remind me?" for a reminder that came from
+    a suggestion - the user asked, so naming the sender is fine here."""
+    source = f"an email from {presentation.truncate(sender, 60)}" if sender else "an email"
+    arrived = f" (received {received:%b} {received.day})" if received else ""
+    return f"I suggested \"{title}\" after {source}{arrived} mentioned the deadline, and you said yes {said_yes}."

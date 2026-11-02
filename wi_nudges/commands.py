@@ -24,6 +24,7 @@ from wi_data_access.models import Nudge, NudgeState, OccurrenceState, PendingAct
 from . import parser_fallback, payloads, presentation, repository as repo, time_rules
 from .common import Target, list_reply, rank_matches, reply, resolve_target, set_focus
 from .config import get_config
+from .deadlines import answers as deadline_answers, store as deadline_store, texts as deadline_texts
 from .recurrence import describe
 from .lifecycle import (
     close_occurrence, ensure_next_occurrence, reschedule_occurrence, restore_occurrence, snooze_occurrence,
@@ -285,6 +286,12 @@ async def list_nudges(session: AsyncSession, ctx: NudgeContext, command: NudgeCo
         if isinstance(target, Target):
             title = presentation.truncate(presentation.clean_title(target.nudge.title), presentation.MAX_TITLE_IN_REPLY)
             created = presentation.format_when(target.nudge.created_at, target.nudge.tz, ctx.now)
+            if target.nudge.source == "deadline_email":
+                found = await deadline_store.get_by_nudge(session, target.nudge.id)
+                if found is not None:
+                    return reply(S.COMPLETED, deadline_texts.why(title, found.sender_display or found.sender_domain,
+                                                                found.email_received_at, created),
+                                 None, target.nudge.id, [target.occurrence.id])
             return reply(S.COMPLETED, f"You asked me to remind you about \"{title}\" - you set it {created}.",
                          None, target.nudge.id, [target.occurrence.id])
         return target if isinstance(target, NudgeReply) else reply(S.NEEDS_CLARIFICATION, "Which reminder do you mean?")
@@ -772,7 +779,9 @@ async def typed_answer(
 
 
 def _kind_label(kind: str) -> str:
-    return {"send_email": "email draft", "create_event": "calendar event draft"}.get(kind, "reminder question")
+    return {
+        "send_email": "email draft", "create_event": "calendar event draft", "nudge_deadline_suggestion": "deadline question",
+    }.get(kind, "reminder question")
 
 
 def _needs_choice(pending) -> bool:
@@ -785,6 +794,10 @@ async def resolve_pending(
 ) -> NudgeReply:
     """Applies an answer (y / n / 1 / 2) to a parked question. Used for a
     tapped button (the payload names the pending id) and a typed reply."""
+    if pending.kind == deadline_texts.NUDGE_PENDING_KIND:
+        # Handled before the generic expiry check: a repeated yes after accepting,
+        # or a late one, gets its own sensible answer instead of "expired".
+        return await deadline_answers.resolve(session, ctx, pending, answer)
     if pending.status != PendingActionStatus.PENDING or pending.expires_at < ctx.now:
         return reply(S.NOT_FOUND, "That question has expired - just ask me again.")
     payload = pending.payload

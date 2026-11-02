@@ -351,6 +351,29 @@ class FeatureFlags(BaseSettings):
         ]
         return not allowlist or normalized_target in allowlist
 
+    # Nudges Phase 2.a (deadline reminders found in email) - independent of
+    # the switches above, and stricter because it is the one part of Nudges
+    # that contacts people about something they did not type:
+    #
+    #   nudges_deadlines_enabled + nudges_deadlines_phone_allowlist - who is
+    #       scanned and asked. Unlike the flags above, an EMPTY allowlist
+    #       means nobody, so turning the flag on can never reach everyone by
+    #       mistake. Needs the plumbing flag and the ingestion consumer on.
+    #   nudges_deadlines_send_enabled - off = shadow mode: deadlines are
+    #       detected and stored but no question is ever sent.
+    nudges_deadlines_enabled: bool = Field(default=False)
+    nudges_deadlines_phone_allowlist: str = Field(default="")
+    nudges_deadlines_send_enabled: bool = Field(default=False)
+
+    def nudges_deadlines_enabled_for(self, phone_number: str) -> bool:
+        if not (self.nudges_plumbing_enabled and self.nudges_deadlines_enabled):
+            return False
+        normalized_target = re.sub(r"\D", "", phone_number or "")
+        allowlist = [
+            re.sub(r"\D", "", p) for p in self.nudges_deadlines_phone_allowlist.split(",") if p.strip()
+        ]
+        return bool(normalized_target) and normalized_target in allowlist
+
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
     # exception to this class's own "all default True" convention above,
