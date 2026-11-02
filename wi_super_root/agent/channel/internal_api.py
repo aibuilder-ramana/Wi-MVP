@@ -116,6 +116,24 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     return {"notified": True, "replayed": True}
 
 
+@router.get("/test-user-state/{phone_number}")
+async def test_user_state(phone_number: str):
+    """TEMPORARY, read-only, test-only: reports whether a User row exists
+    for a phone number and, if so, its id/name/phone_number as stored -
+    debugging why a number keeps re-triggering presignup's confirm_signup
+    (see presignup_graph.py) instead of being recognized as already
+    signed up on its second+ message. Remove once resolved.
+    """
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+    if user is None:
+        return {"status": "no_user"}
+    return {
+        "status": "ok", "user_id": str(user.id), "name": user.name,
+        "stored_phone_number": user.phone_number,
+    }
+
+
 @router.delete("/test-conversation/{phone_number}")
 async def delete_test_conversation(phone_number: str):
     """TEMPORARY, test-only: wipes this phone number's LangGraph
