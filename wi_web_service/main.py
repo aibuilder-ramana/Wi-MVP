@@ -456,6 +456,59 @@ async def usage_page(request: Request):
     return HTMLResponse(app_ui.render_usage_page())
 
 
+@app.get("/internal/circle-demo-diagnostic")
+async def circle_demo_diagnostic():
+    """TEMPORARY, read-only, test-only: reports CIRCLE_DEMO_TEMPLATE_USER_ID
+    and current row counts per Expertise* table for it, without ever
+    needing to read the env var's value through any Railway tool (it's
+    resolved server-side, same as every other temporary diagnostic
+    endpoint this session). Remove once the Circle demo-data seeding
+    plan's step 1 (identify the template user) is done.
+    """
+    from sqlalchemy import func, select
+    from wi_data_access.models import (
+        ExpertiseClaim, ExpertiseClaimEvidence, ExpertisePerson,
+        ExpertisePersonTopicScore, ExpertiseSourceObject, ExpertiseTopic,
+    )
+
+    template_id_raw = get_settings().app.circle_demo_template_user_id
+    if not template_id_raw:
+        return {"status": "not_configured"}
+    template_id = uuid.UUID(template_id_raw)
+
+    async with db_manager.session() as session:
+        user = await session.get(User, template_id)
+        counts = {}
+        for label, model in [
+            ("topics", ExpertiseTopic), ("persons", ExpertisePerson),
+            ("source_objects", ExpertiseSourceObject), ("claims", ExpertiseClaim),
+            ("claim_evidence", ExpertiseClaimEvidence), ("person_topic_scores", ExpertisePersonTopicScore),
+        ]:
+            result = await session.execute(select(func.count()).select_from(model).where(model.user_id == template_id))
+            counts[label] = result.scalar_one()
+
+        # Also report the top-5 user_ids by expertise_persons row count, in
+        # case the configured template id turns out to be empty/wrong and
+        # the real demo-ready data lives under a different user entirely.
+        top_result = await session.execute(
+            select(ExpertisePerson.user_id, func.count())
+            .group_by(ExpertisePerson.user_id)
+            .order_by(func.count().desc())
+            .limit(5)
+        )
+        top_users = [{"user_id": str(uid), "person_count": cnt} for uid, cnt in top_result.all()]
+
+    return {
+        "status": "ok",
+        "template_user_id": str(template_id),
+        "template_user_name": user.name if user else None,
+        "template_user_email": user.email if user else None,
+        "template_user_exists": user is not None,
+        "counts": counts,
+        "top_users_by_person_count": top_users,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
 
