@@ -859,3 +859,58 @@ async def test_before_the_migration_status_handling_warns_once_a_minute_without_
             assert await delivery.record_status(f"wamid.other.{index}", "delivered", NOW) is False
     warnings = [r for r in caplog.records if "has the migration run" in r.message]
     assert len(warnings) == 1 and warnings[0].exc_info is None
+
+
+# ------------------------------------------------------- holding is explained
+
+async def held_reasons(db, make_user, live, caplog, *, user_kw=None, now=NOW, setup=None):
+    import logging
+    from wi_nudges.deadlines import sender as sender_module
+
+    user_id, phone = await make_user(**(user_kw or {}))
+    live(phone)
+    await pending_row(db, user_id)
+    if setup:
+        await setup(user_id)
+    sender_module._hold_logged.clear()
+    with caplog.at_level(logging.INFO, logger="wi_nudges.deadlines.sender"):
+        stats = await run(FakeSender(), now)
+    return stats, [r.getMessage() for r in caplog.records if "held" in r.getMessage()]
+
+
+async def test_a_suggestion_held_for_the_send_hours_says_so_with_the_local_time(db, make_user, live, caplog):
+    stats, lines = await held_reasons(db, make_user, live, caplog, now=datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc))
+    assert stats.held_reasons == {"outside_send_hours": 1}
+    assert "reason=outside_send_hours" in lines[0] and "local_time=05:00" in lines[0] and "tz=America/Los_Angeles" in lines[0]
+
+
+async def test_a_suggestion_held_for_the_window_says_when_the_user_last_wrote(db, make_user, live, caplog):
+    stats, lines = await held_reasons(db, make_user, live, caplog, user_kw=dict(window_open=False))
+    assert stats.held_reasons == {"whatsapp_window_closed": 1} and "last_message_from_user=never" in lines[0]
+
+
+async def test_each_hold_reason_is_counted(db, make_user, live, caplog):
+    async def opt_out(user_id):
+        async with db.session() as session:
+            (await session.get(NudgePreference, user_id)).opted_out_at = NOW
+
+    stats, lines = await held_reasons(db, make_user, live, caplog, setup=opt_out)
+    assert stats.held_reasons == {"not_opted_in": 1} and "reason=not_opted_in" in lines[0]
+
+
+async def test_the_same_hold_is_logged_once_not_every_twenty_seconds(db, make_user, live, caplog):
+    import logging
+    user_id, phone = await make_user(window_open=False)
+    live(phone)
+    await pending_row(db, user_id)
+    from wi_nudges.deadlines import sender as sender_module
+    sender_module._hold_logged.clear()
+    with caplog.at_level(logging.INFO, logger="wi_nudges.deadlines.sender"):
+        for _ in range(5):
+            await run(FakeSender())
+    assert len([r for r in caplog.records if "held" in r.getMessage()]) == 1
+
+
+async def test_a_hold_log_never_contains_email_content(db, make_user, live, caplog):
+    _, lines = await held_reasons(db, make_user, live, caplog, user_kw=dict(window_open=False))
+    assert lines and not any(word in lines[0] for word in ("Acme", "84.20", "payment"))

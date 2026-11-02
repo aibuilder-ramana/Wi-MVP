@@ -16,10 +16,11 @@ message.
 """
 import asyncio
 import logging
+import time as time_module
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
-from typing import Callable, List, Optional, Protocol
+from typing import Callable, Dict, List, Optional, Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +56,7 @@ class SendStats:
     considered: int = 0
     sent: int = 0
     held: int = 0
+    held_reasons: Dict[str, int] = field(default_factory=dict)
     expired: int = 0
     retried: int = 0
     failed: int = 0
@@ -63,6 +65,24 @@ class SendStats:
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+_HOLD_LOG_EVERY = 600.0
+_hold_logged: Dict[tuple, float] = {}
+
+
+def _hold(stats: SendStats, row: DeadlineSuggestion, reason: str, detail: str = "") -> None:
+    """A suggestion that is waiting, and why. Holding is normal (outside the send
+    hours, the daily limit, the 24-hour window), but silent holds made "why was I
+    not asked?" impossible to answer from the logs, so each distinct reason is
+    logged once per row every ten minutes. Ids and reasons only, never content."""
+    stats.held += 1
+    stats.held_reasons[reason] = stats.held_reasons.get(reason, 0) + 1
+    key = (row.id, reason)
+    now = time_module.monotonic()
+    if now - _hold_logged.get(key, float("-inf")) >= _HOLD_LOG_EVERY:
+        _hold_logged[key] = now
+        logger.info("deadline suggestion held id=%s user_id=%s reason=%s %s", row.id, row.user_id, reason, detail)
 
 
 def _cancel_pending(session: AsyncSession, pending: Optional[PendingAgentAction]) -> None:
@@ -96,17 +116,16 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             backoff = cfg.deadline_retry_backoff_seconds
             wait = backoff[min(row.attempt_count, len(backoff)) - 1] if backoff else 0
             if now < row.last_attempt_at + timedelta(seconds=wait) and row.last_error_code not in delivery.WINDOW_CLOSED_CODES:
-                stats.held += 1
+                _hold(stats, row, "retry_backoff", f"attempts={row.attempt_count}")
                 return None
 
         user = await session.get(User, user_id)
         prefs = await repo.get_preferences(session, user_id)
-        if (
-            user is None or not user.phone_number
-            or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number)
-            or prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None
-        ):
-            stats.held += 1
+        if user is None or not user.phone_number or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number):
+            _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
+            return None
+        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+            _hold(stats, row, "not_opted_in")
             return None
 
         due, tz_name = row.due_date, row.tz or prefs.timezone
@@ -119,14 +138,14 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
 
         local = to_local(now, tz_name)
         if not (cfg.deadline_send_start_hour <= local.hour < cfg.deadline_send_end_hour):
-            stats.held += 1
+            _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} allowed={cfg.deadline_send_start_hour}-{cfg.deadline_send_end_hour}")
             return None
         if await store.has_open(session, user_id, now):
-            stats.held += 1
+            _hold(stats, row, "another_question_open")
             return None
         day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
         if await store.asked_since(session, user_id, day_start) >= cfg.deadline_daily_cap:
-            stats.held += 1
+            _hold(stats, row, "daily_limit", f"cap={cfg.deadline_daily_cap}")
             return None
 
         window_rejected = (
@@ -139,7 +158,8 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         elif cfg.deadline_templates_approved:
             channel = "template"
         else:
-            stats.held += 1
+            last = f"{prefs.last_inbound_at:%Y-%m-%d %H:%MZ}" if prefs.last_inbound_at else "never"
+            _hold(stats, row, "whatsapp_window_closed", f"last_message_from_user={last}")
             return None
 
         expires_at = now + timedelta(hours=cfg.deadline_suggestion_ttl_hours)

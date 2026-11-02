@@ -70,12 +70,12 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
     or failing suggestion never delays a due reminder. Does nothing visible
     until nudges_deadlines_send_enabled is on (shadow mode)."""
     cfg = get_config()
-    last_purge = last_alarm = 0.0
+    last_purge = last_alarm = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
     while not stop.is_set():
         try:
             flags = get_settings().feature_flags
             if flags.nudges_deadlines_enabled and flags.nudges_ingestion_consumer_enabled and (
-                time.monotonic() - last_alarm >= _CONFIG_ALARM_SECONDS or not last_alarm
+                time.monotonic() - last_alarm >= _CONFIG_ALARM_SECONDS
             ):
                 problem = deadline_llm.config_problem()
                 if problem:
