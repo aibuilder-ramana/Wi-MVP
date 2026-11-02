@@ -337,12 +337,15 @@ def render_login_page(is_demo: bool = False) -> str:
     a dedicated /login/* route, so the address bar never changes and a
     failed/retried step never re-navigates.
 
-    is_demo (from main.py's host_mode.is_demo_host) only changes what
-    happens after a correct code: demo.getwi.app then shows a "Connect
-    your WhatsApp" step before /workspace; beta.getwi.app goes straight
-    to /workspace. The code itself is real WhatsApp delivery now
-    (2026-10-26, see otp.py) on both domains - no auto-fill, the user
-    reads it off their own phone and types it in like any real OTP.
+    is_demo (from main.py's host_mode.is_demo_host) changes two things
+    (2026-11-02): the code itself is a fixed dummy (DEMO_DUMMY_OTP_CODE in
+    main.py) that this page auto-fills and auto-submits via
+    autoFillDemoCode() - a demo visitor never needs a real phone or to
+    wait on a real send - and, after that auto-verifies, demo.getwi.app
+    shows a "Connect your WhatsApp" step before /workspace while
+    beta.getwi.app goes straight to /workspace. On beta, the code is
+    still real WhatsApp delivery (2026-10-26, see otp.py) - no auto-fill,
+    the user reads it off their own phone and types it in like any real OTP.
     """
     body = f"""
 <div class="login-wrap">
@@ -631,8 +634,12 @@ async function sendCode() {
     const boxes = document.querySelectorAll('.code-boxes input');
     boxes.forEach(b => b.value = '');
     showCodeSentMessage();
-    boxes[0].focus();
-    startResendTimer();
+    if (IS_DEMO) {
+      autoFillDemoCode();
+    } else {
+      boxes[0].focus();
+      startResendTimer();
+    }
   } finally {
     btn.disabled = false;
   }
@@ -641,11 +648,28 @@ async function sendCode() {
 function showCodeSentMessage() {
   // Real WhatsApp delivery now (2026-10-26) - the backend never hands
   // the code back to this page at all, so there's nothing left to
-  // auto-fill or auto-verify. The user has to actually check WhatsApp
-  // and type the code in themselves, same on both beta and demo.
+  // auto-fill or auto-verify on the real (beta) host. The demo host is
+  // the one exception (see DEMO_DUMMY_OTP_CODE/autoFillDemoCode) - a demo
+  // visitor should never need a real phone or to wait on a real send.
   const hint = document.getElementById('devCodeHint');
-  hint.textContent = 'We sent a code to your WhatsApp - enter it below.';
+  hint.textContent = IS_DEMO
+    ? 'Demo mode - signing you in automatically...'
+    : 'We sent a code to your WhatsApp - enter it below.';
   hint.style.display = 'block';
+}
+
+function autoFillDemoCode() {
+  // Visually fills each box like a real code arriving, then verifies -
+  // "automatic" should still look like something happened, not teleport
+  // straight to codeStep vanishing with no explanation.
+  const boxes = document.querySelectorAll('.code-boxes input');
+  const digits = '000000'.split('');
+  digits.forEach((digit, i) => {
+    setTimeout(() => {
+      boxes[i].value = digit;
+      if (i === digits.length - 1) verifyCode(digits.join(''));
+    }, 120 * (i + 1));
+  });
 }
 
 function startResendTimer() {

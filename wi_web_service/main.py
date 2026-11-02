@@ -331,8 +331,15 @@ class OTPRequestBody(BaseModel):
     invite_code: Optional[str] = None
 
 
+# Demo host only (see host_mode.is_demo_host) - a fixed code the frontend
+# auto-fills and auto-submits itself (app_ui.py's render_login_page), so a
+# demo visitor never has to own a real phone or wait on a real WhatsApp
+# send. Never checked/accepted on any other host.
+DEMO_DUMMY_OTP_CODE = "000000"
+
+
 @app.post("/auth/otp/request")
-async def request_otp(body: OTPRequestBody):
+async def request_otp(body: OTPRequestBody, request: Request):
     """Always returns the same generic response regardless of whether this
     phone number belongs to an existing account - this IS the login
     mechanism (find_or_create happens on verify, not here), so there's
@@ -343,6 +350,11 @@ async def request_otp(body: OTPRequestBody):
         await _check_signup_allowed(body.phone_number, body.invite_code)
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
+
+    if is_demo_host(request):
+        # Nothing real to send - verify_otp_and_login below accepts
+        # DEMO_DUMMY_OTP_CODE unconditionally on this host instead.
+        return {"status": "sent"}
 
     try:
         await otp.generate_and_send_otp(body.phone_number)
@@ -364,11 +376,15 @@ class OTPVerifyBody(BaseModel):
 
 
 @app.post("/auth/otp/verify")
-async def verify_otp_and_login(body: OTPVerifyBody, response: Response):
-    try:
-        await otp.verify_otp(body.phone_number, body.code)
-    except otp.OTPInvalid as error:
-        raise HTTPException(status_code=401, detail=str(error)) from error
+async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
+    if is_demo_host(request):
+        if body.code.strip() != DEMO_DUMMY_OTP_CODE:
+            raise HTTPException(status_code=401, detail="Incorrect or expired code")
+    else:
+        try:
+            await otp.verify_otp(body.phone_number, body.code)
+        except otp.OTPInvalid as error:
+            raise HTTPException(status_code=401, detail=str(error)) from error
 
     phone = normalize_phone_number(body.phone_number)
     async with db_manager.session() as session:
