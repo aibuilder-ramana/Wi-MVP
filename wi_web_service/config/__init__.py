@@ -40,16 +40,17 @@ class AppConfig(BaseSettings):
     # deliberately simpler for now (see circle/demo.py). Empty disables the
     # substitution entirely, so a demo user just sees their own empty graph.
     circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
-    # Lets specific phone numbers get demo treatment (dummy OTP,
-    # "Connect Demo Google" cloning, which in turn makes Circle Intelligence
-    # resolve to the shared template graph above) on beta.getwi.app itself,
-    # not just on demo_hostname - see host_mode.is_demo_eligible, the only
-    # place this should be read from. There's no separate "demo.getwi.app
-    # feature" to maintain: the host check and this allowlist are just two
-    # ways of answering the same "is this demo-eligible?" question. Closed
-    # by default (empty = nobody) - unlike the open-by-default phone
-    # allowlists in wi_data_access/config (this is additive to the host
-    # check, not a master on/off switch for an existing behavior).
+    # Lets specific phone numbers see the shared demo Circle Intelligence
+    # graph (circle_demo_template_user_id above) on beta.getwi.app itself,
+    # without needing demo_hostname - see circle/demo.py's
+    # resolve_circle_user_id, the only place this should be read from.
+    # Deliberately NOT a general "is this account demo-eligible" switch:
+    # OTP and the Google connection (api/workspace.py's connect_demo_google)
+    # stay strictly host-gated - an allowlisted number keeps real OTP and
+    # whatever real Google connection it has. Only Circle visibility
+    # follows this allowlist. Closed by default (empty = nobody) - unlike
+    # the open-by-default phone allowlists in wi_data_access/config (this
+    # is additive to demo_hostname, not a master on/off switch).
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
 
     def is_demo_phone(self, phone_number: str | None) -> bool:

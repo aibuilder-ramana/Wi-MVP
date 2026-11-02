@@ -337,20 +337,20 @@ def render_login_page(is_demo: bool = False) -> str:
     a dedicated /login/* route, so the address bar never changes and a
     failed/retried step never re-navigates.
 
-    Two separate flags drive this, deliberately not the same thing
-    (2026-11-02). is_demo (this param, from host_mode.is_demo_host, host-
-    only) decides whether /workspace is reached directly or via a
-    "Connect your WhatsApp" step first - that step only makes sense for
-    someone sharing demo.getwi.app's one cloned Google account, so it
-    never applies to a beta.getwi.app login even an allowlisted one.
-    requestDemoMode (JS, set per /auth/otp/request call from its
-    demo_mode field - true for demo.getwi.app OR a beta phone on
-    config.AppConfig.demo_phone_allowlist, see host_mode.is_demo_eligible)
-    decides the dummy-code auto-fill/auto-submit (DEMO_DUMMY_OTP_CODE in
-    main.py, autoFillDemoCode() here) - a demo-eligible visitor never
-    needs to wait on a real WhatsApp send, whichever way they qualified.
-    Anyone else gets real WhatsApp delivery (2026-10-26, see otp.py) - no
-    auto-fill, they read the code off their own phone and type it in.
+    OTP (and the Google connection - see api/workspace.py's
+    connect_demo_google) is strictly host-gated, unlike Circle visibility
+    (circle/demo.py), which also checks config.AppConfig.demo_phone_allowlist
+    directly - a whitelisted beta.getwi.app number still goes through real
+    OTP here. Two flags carry this host check through, kept separate on
+    purpose (2026-11-02): is_demo (this param, from host_mode.is_demo_host,
+    read once at page load) decides whether /workspace is reached directly
+    or via a "Connect your WhatsApp" step first. requestDemoMode (JS, set
+    per /auth/otp/request call from its demo_mode field - the same
+    is_demo_host check, just re-read per request rather than assumed from
+    page load) decides the dummy-code auto-fill/auto-submit
+    (DEMO_DUMMY_OTP_CODE in main.py, autoFillDemoCode() here). Anyone else
+    gets real WhatsApp delivery (2026-10-26, see otp.py) - no auto-fill,
+    they read the code off their own phone and type it in.
     """
     body = f"""
 <div class="login-wrap">
@@ -423,12 +423,11 @@ def render_login_page(is_demo: bool = False) -> str:
 let currentPhone = '';
 let currentWaitlistPhone = '';
 let resendTimer = null;
-// Per-request, from /auth/otp/request's demo_mode field - true for a
-// demo.getwi.app visitor OR a beta.getwi.app phone on the demo allowlist
-// (see host_mode.is_demo_eligible). Drives the dummy-OTP auto-fill below;
-// deliberately NOT the same thing as the page-load IS_DEMO constant, which
-// stays host-only for the WhatsApp-link step further down (that step only
-// makes sense for someone sharing demo.getwi.app's one cloned account).
+// Per-request, from /auth/otp/request's demo_mode field (host_mode.
+// is_demo_host, re-read per request rather than assumed from page load).
+// Drives the dummy-OTP auto-fill below - see render_login_page's own
+// docstring for why this and the page-load IS_DEMO constant are kept as
+// two separate flags despite currently agreeing on the same host check.
 let requestDemoMode = false;
 
 // [name, ISO 3166-1 alpha-2, E.164 calling code] - the flag is derived from
@@ -923,7 +922,7 @@ const CONNECTOR_ICONS = {
   sms: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="14" rx="3" stroke="#0f2436" stroke-width="1.8"/><path d="M6 9h12M6 13h7" stroke="#0f2436" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 
-function connectorRow(c, isDemoEligible) {
+function connectorRow(c, isDemoHost) {
   const icon = CONNECTOR_ICONS[c.key] || escapeHtml(c.name[0]);
   if (c._importing) {
     return `
@@ -950,12 +949,13 @@ function connectorRow(c, isDemoEligible) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  // Demo eligibility decides which Google connect path a visitor gets -
-  // demo.getwi.app, or an allowlisted beta.getwi.app phone, clones the
-  // demo account instantly; everyone else goes to real Google OAuth. No
-  // "pick one" page - see host_mode.is_demo_eligible.
+  // The domain alone decides which Google connect path a visitor gets -
+  // demo.getwi.app always clones the demo account instantly, every other
+  // domain (beta.getwi.app) always goes to real Google OAuth, regardless
+  // of the phone allowlist (that only affects Circle visibility, see
+  // circle/demo.py). No "pick one" page - see host_mode.is_demo_host.
   const onclick = c.key === 'sms' ? 'connectSms()'
-    : (c.key === 'google' && isDemoEligible) ? 'connectDemoGoogle()'
+    : (c.key === 'google' && isDemoHost) ? 'connectDemoGoogle()'
     : `location.href='/connect/google'`;
   return `
     <div class="connector">
@@ -989,12 +989,13 @@ function contactRow(label, phoneNumber, channelKey, active, disabled) {
   // delivery pipeline, same as WhatsApp - both render as an ordinary
   // clickable row.
   //
-  // `disabled` grays the row out as "Coming soon" instead - used only for
-  // demo-eligible accounts' Messages channel (see render()'s call site):
-  // anyone who clones the demo Google connection shares that one account,
-  // so a working SMS/Messages channel there would let any of them message
-  // as if they were that shared account - whether they got there via
-  // demo.getwi.app or the beta allowlist. Everyone else is unaffected.
+  // `disabled` grays the row out as "Coming soon" instead - used only on
+  // demo.getwi.app for the Messages channel (see render()'s call site):
+  // demo visitors share one demo Google account, so a working SMS/Messages
+  // channel there would let any visitor message as if they were that
+  // shared account. beta.getwi.app is unaffected, even for an allowlisted
+  // number - the phone allowlist only affects Circle visibility, never
+  // which Google account gets connected (see circle/demo.py).
   if (disabled) {
     const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
     return `
@@ -1034,14 +1035,14 @@ function render(ws) {
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
       <div class="box rows">
-        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages', ws.is_demo_eligible)}
+        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages', ws.is_demo_host)}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
       </div>
     </div>
     <div class="section">
       <span class="section-title">Sources</span>
       <span class="section-hint">Tools your Wi agent can use</span>
-      ${ws.connectors.map(c => connectorRow(c, ws.is_demo_eligible)).join('')}
+      ${ws.connectors.map(c => connectorRow(c, ws.is_demo_host)).join('')}
       ${COMING_SOON_SOURCES.map(comingSoonRow).join('')}
     </div>
   `;

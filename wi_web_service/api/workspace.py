@@ -19,7 +19,7 @@ from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
 from ..config import get_settings
-from ..host_mode import is_demo_eligible
+from ..host_mode import is_demo_host
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
@@ -45,7 +45,7 @@ class WorkspaceResponse(BaseModel):
     wi_sms_number: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
-    is_demo_eligible: bool
+    is_demo_host: bool
 
 
 @router.get("/workspace", response_model=WorkspaceResponse)
@@ -100,7 +100,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
         wi_sms_number=None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
-        is_demo_eligible=is_demo_eligible(request, user.phone_number),
+        is_demo_host=is_demo_host(request),
     )
 
 
@@ -140,16 +140,18 @@ async def _clone_demo_connection(user_id: uuid.UUID) -> bool:
     real, isolated account from here on. No real sync is triggered.
 
     Shared by connect_demo_google (the manual "Connect Google" button) and
-    main.py's /auth/otp/verify (automatic, right at login, for anyone
-    demo-eligible - see host_mode.is_demo_eligible) - one clone
+    main.py's /auth/otp/verify (automatic, right at login on demo.getwi.app
+    only - is_demo_host, not Circle's broader allowlist check) - one clone
     implementation, two ways to trigger it.
 
     Returns True iff a NEW clone was created (callers use this to decide
     whether to kick off the one-time sample-data seed). Returns False, a
     no-op, if: no demo account is configured, or this user already has a
-    REAL (non-demo) active Google connection - an allowlisted beta number
-    that has genuinely connected their own Google account is never
-    silently overridden just because they're demo-eligible too.
+    REAL (non-demo) active Google connection - kept as a safety guard even
+    though both callers are host-gated, so real OAuth should already be
+    unreachable for them (see google_consent_disclosure's own is_demo_host
+    check) - belt and suspenders, never silently override a real
+    connection regardless of how it got there.
     """
     demo_email = get_settings().app.demo_google_email
     if not demo_email:
@@ -231,20 +233,17 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
     """Manual "Connect Google" button version of the demo clone (see
     _clone_demo_connection for the shared implementation and
     main.py's /auth/otp/verify for the automatic, at-login version) -
-    kept around for an explicit reconnect, and because it's the only path
-    an already-signed-in user who became demo-eligible after their last
-    login (freshly added to the allowlist) has to pick it up without
-    logging out and back in.
+    kept around for an explicit reconnect.
 
-    Reachable from the demo domain, or from beta.getwi.app for a phone on
-    config.AppConfig.demo_phone_allowlist (see host_mode.is_demo_eligible -
-    there's no separate "demo.getwi.app feature" here, just this one
-    eligibility check). Someone on beta.getwi.app who isn't allowlisted has
-    no "use demo account" button to click, but this guards the endpoint
-    itself too, not just the UI.
+    Demo host only, same as OTP (see main.py's DEMO_DUMMY_OTP_CODE
+    comment) - which Google account gets connected doesn't follow the
+    phone allowlist the way Circle visibility does (circle/demo.py), so a
+    whitelisted beta.getwi.app number keeps whatever real Google
+    connection it has untouched. Reachable only from the demo domain; this
+    guards the endpoint itself too, not just the UI.
     """
-    if not is_demo_eligible(request, user.phone_number):
-        raise HTTPException(status_code=400, detail="Demo connect isn't available for this account")
+    if not is_demo_host(request):
+        raise HTTPException(status_code=400, detail="Demo connect isn't available on this domain")
     if not get_data_access_settings().feature_flags.google_connectors_enabled:
         raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
     if not get_settings().app.demo_google_email:

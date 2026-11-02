@@ -33,7 +33,7 @@ from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
-from .host_mode import is_demo_eligible, is_demo_host
+from .host_mode import is_demo_host
 
 configure_logging("wi-web-service")
 logger = logging.getLogger("wi_web_service")
@@ -332,11 +332,15 @@ class OTPRequestBody(BaseModel):
     invite_code: Optional[str] = None
 
 
-# Demo-eligible only (see host_mode.is_demo_eligible: demo.getwi.app, OR a
-# beta.getwi.app phone on config.AppConfig.demo_phone_allowlist) - a fixed
-# code the frontend auto-fills and auto-submits itself (app_ui.py's
+# Demo host only (see host_mode.is_demo_host) - OTP and the Google
+# connection are both strictly host-gated, unlike Circle visibility
+# (circle/demo.py), which also checks config.AppConfig.demo_phone_allowlist
+# directly. A whitelisted beta.getwi.app number still goes through real
+# OTP and keeps whatever real Google connection it has - only which
+# account Circle Intelligence reads from is affected by the allowlist.
+# A fixed code the frontend auto-fills and auto-submits itself (app_ui.py's
 # sendCode/autoFillDemoCode) once /auth/otp/request's response says
-# demo_mode, so a demo-eligible visitor never has to wait on a real
+# demo_mode, so a demo.getwi.app visitor never has to wait on a real
 # WhatsApp send. Never checked/accepted for anyone else.
 DEMO_DUMMY_OTP_CODE = "000000"
 
@@ -354,7 +358,7 @@ async def request_otp(body: OTPRequestBody, request: Request):
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
 
-    demo_mode = is_demo_eligible(request, body.phone_number)
+    demo_mode = is_demo_host(request)
     if demo_mode:
         # Nothing real to send - verify_otp_and_login below accepts
         # DEMO_DUMMY_OTP_CODE unconditionally for this request instead.
@@ -381,7 +385,7 @@ class OTPVerifyBody(BaseModel):
 
 @app.post("/auth/otp/verify")
 async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response, background_tasks: BackgroundTasks):
-    demo_mode = is_demo_eligible(request, body.phone_number)
+    demo_mode = is_demo_host(request)
     if demo_mode:
         if body.code.strip() != DEMO_DUMMY_OTP_CODE:
             raise HTTPException(status_code=401, detail="Incorrect or expired code")
@@ -405,19 +409,17 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
         name = user.name
 
     if demo_mode:
-        # Clones the demo Google connection onto this account right now,
-        # synchronously, before the session cookie is even issued - so the
-        # very first /api/circle/overview call the just-signed-in browser
-        # makes already resolves to the shared demo template graph (see
-        # circle/demo.py's resolve_circle_user_id) instead of this
-        # brand-new account's own empty one. Without this, demo-eligible
-        # login looked exactly like a real signup: Circle Intelligence
-        # empty until a separate manual "Connect Google" click (see
-        # api/workspace.py's connect_demo_google, which still exists for
-        # an already-signed-in user who becomes demo-eligible later).
-        # No-op (see _clone_demo_connection) if this account already has
-        # its own real, non-demo Google connection - never silently
-        # overridden just because the account is demo-eligible too.
+        # demo.getwi.app only (demo_mode here is is_demo_host, not Circle's
+        # broader eligibility check - see DEMO_DUMMY_OTP_CODE's comment
+        # above). Clones the demo Google connection onto this account
+        # right now, synchronously, before the session cookie is even
+        # issued - so the very first /api/circle/overview call the just-
+        # signed-in browser makes already resolves to the shared demo
+        # template graph (see circle/demo.py's resolve_circle_user_id)
+        # instead of this brand-new account's own empty one. Without this,
+        # a demo.getwi.app login looked exactly like a real signup: Circle
+        # Intelligence empty until a separate manual "Connect Google"
+        # click (see api/workspace.py's connect_demo_google).
         newly_cloned = await _clone_demo_connection(user_id)
         if newly_cloned:
             background_tasks.add_task(_seed_demo_data_background, user_id)
