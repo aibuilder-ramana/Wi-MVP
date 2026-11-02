@@ -303,15 +303,15 @@ class FeatureFlags(BaseSettings):
     def personfinder_enabled_for(self, phone_number: str) -> bool:
         if not self.personfinder_enabled:
             return False
-        # Meta's webhook hands us bare digits (wa_id, no "+"), but it's
-        # easy to type the allowlist with a leading "+" by habit (e.g.
-        # copy-pasted from a dialer) - found 2026-10-27 when a real
-        # allowlisted tester got silently gated by exactly that mismatch.
-        # Normalize both sides to digits-only so either form works.
-        normalized_target = re.sub(r"\D", "", phone_number)
-        allowlist = [
-            re.sub(r"\D", "", p) for p in self.personfinder_phone_allowlist.split(",") if p.strip()
-        ]
+        # national_number (last 10 digits), not just digits-only - a
+        # leading "+" was the originally found mismatch (2026-10-27), but
+        # a missing/extra country code is the same class of bug (confirmed
+        # live 2026-11-02 for the sibling nudges_enabled_for/is_demo_phone
+        # checks) and plain digit-stripping doesn't fix that one.
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.personfinder_phone_allowlist.split(",") if p.strip()}
         return not allowlist or normalized_target in allowlist
 
     # Nudges (typed reminders) has THREE independent switches, all default-off
@@ -345,11 +345,46 @@ class FeatureFlags(BaseSettings):
     def nudges_enabled_for(self, phone_number: str) -> bool:
         if not (self.nudges_plumbing_enabled and self.nudges_enabled):
             return False
-        normalized_target = re.sub(r"\D", "", phone_number)
-        allowlist = [
-            re.sub(r"\D", "", p) for p in self.nudges_phone_allowlist.split(",") if p.strip()
-        ]
+        # national_number (last 10 digits), not a raw digit-stripped match -
+        # an inbound number almost always has a country code baked in
+        # (Meta/WhatsApp sends bare digits with one included, e.g.
+        # "918307952536"), while an allowlist entry typed by hand often
+        # won't ("8307952536") - confirmed live (2026-11-02) as the reason
+        # an allowlisted number's manage_nudges tool never actually
+        # unlocked. Same fix as config.AppConfig.is_demo_phone elsewhere
+        # in this codebase for the identical bug.
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.nudges_phone_allowlist.split(",") if p.strip()}
         return not allowlist or normalized_target in allowlist
+
+    # Nudges Phase 2.a (deadline reminders found in email) - independent of
+    # the switches above, and stricter because it is the one part of Nudges
+    # that contacts people about something they did not type:
+    #
+    #   nudges_deadlines_enabled + nudges_deadlines_phone_allowlist - who is
+    #       scanned and asked. Unlike the flags above, an EMPTY allowlist
+    #       means nobody, so turning the flag on can never reach everyone by
+    #       mistake. Needs the plumbing flag and the ingestion consumer on.
+    #   nudges_deadlines_send_enabled - off = shadow mode: deadlines are
+    #       detected and stored but no question is ever sent.
+    nudges_deadlines_enabled: bool = Field(default=False)
+    nudges_deadlines_phone_allowlist: str = Field(default="")
+    nudges_deadlines_send_enabled: bool = Field(default=False)
+
+    def nudges_deadlines_enabled_for(self, phone_number: str) -> bool:
+        if not (self.nudges_plumbing_enabled and self.nudges_deadlines_enabled):
+            return False
+        if not phone_number:
+            return False
+        # national_number, not a raw digit-stripped match - same bug/fix
+        # as nudges_enabled_for just above.
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.nudges_deadlines_phone_allowlist.split(",") if p.strip()}
+        return normalized_target in allowlist
 
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
@@ -366,8 +401,14 @@ class FeatureFlags(BaseSettings):
     def agent_enabled_for(self, phone_number: str) -> bool:
         if not self.langgraph_agent_enabled:
             return False
-        allowlist = [p.strip() for p in self.langgraph_agent_phone_allowlist.split(",") if p.strip()]
-        return not allowlist or phone_number in allowlist
+        # national_number, not raw equality - same country-code/formatting
+        # mismatch bug as the other *_enabled_for checks in this class
+        # (confirmed live 2026-11-02), just never noticed here since this
+        # allowlist is normally empty (open to everyone) in production.
+        from ..utils.phone import national_number
+
+        allowlist = {national_number(p) for p in self.langgraph_agent_phone_allowlist.split(",") if p.strip()}
+        return not allowlist or national_number(phone_number) in allowlist
 
     # Gates the WhatsApp-first cold-start onboarding path (a brand-new,
     # unrecognized phone number getting auto-onboarded entirely in-chat -
@@ -383,8 +424,12 @@ class FeatureFlags(BaseSettings):
     def whatsapp_onboarding_enabled_for(self, phone_number: str) -> bool:
         if not self.whatsapp_onboarding_enabled:
             return False
-        allowlist = [p.strip() for p in self.whatsapp_onboarding_phone_allowlist.split(",") if p.strip()]
-        return not allowlist or phone_number in allowlist
+        # national_number, not raw equality - same fix as agent_enabled_for
+        # just above, for the same reason.
+        from ..utils.phone import national_number
+
+        allowlist = {national_number(p) for p in self.whatsapp_onboarding_phone_allowlist.split(",") if p.strip()}
+        return not allowlist or national_number(phone_number) in allowlist
 
     # Lets a specific WhatsApp number get the demo Circle "people you
     # might ask" carousel tacked onto its real agent answer (see

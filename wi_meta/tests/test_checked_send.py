@@ -91,3 +91,36 @@ def test_template_payload_shape(monkeypatch):
     buttons = [c for c in template["components"] if c["type"] == "button"]
     assert [b["index"] for b in buttons] == ["0", "1", "2"]
     assert buttons[0]["parameters"] == [{"type": "payload", "payload": "nudge:done:1"}]
+
+
+# ------------------------------------------- send_text_checked (deadline suggestions)
+
+def test_checked_text_returns_the_wamid_and_posts_a_plain_text_message(monkeypatch):
+    seen = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen["json"] = json
+        return _response(200, {"messages": [{"id": "wamid.TXT"}]})
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert _client().send_text_checked("1555", "hello there") == Sent("wamid.TXT")
+    assert seen["json"] == {"messaging_product": "whatsapp", "to": "1555", "type": "text", "text": {"body": "hello there"}}
+
+
+def test_checked_text_keeps_the_window_closed_error_code(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: _response(400, {"error": {"code": 131047, "message": "Re-engagement"}}))
+    result = _client().send_text_checked("1555", "hi")
+    assert isinstance(result, Rejected) and result.code == "131047" and result.retryable is False
+
+
+def test_checked_text_without_credentials_is_a_permanent_rejection():
+    result = _client(token="").send_text_checked("1555", "hi")
+    assert isinstance(result, Rejected) and result.code == "not_configured" and result.retryable is False
+
+
+@pytest.mark.parametrize("error,kind", [(httpx.ConnectError("refused"), Rejected), (httpx.ReadTimeout("slow"), Unknown)])
+def test_checked_text_separates_never_sent_from_maybe_sent(monkeypatch, error, kind):
+    def boom(*a, **k):
+        raise error
+    monkeypatch.setattr(httpx, "post", boom)
+    assert isinstance(_client().send_text_checked("1555", "hi"), kind)

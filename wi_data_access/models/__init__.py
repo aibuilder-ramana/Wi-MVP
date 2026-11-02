@@ -43,6 +43,8 @@ from .agent_action import PendingAgentAction, PendingActionStatus
 from .inbound_message import InboundMessage
 from .linkedin_profile import UserLinkedInProfile
 from .nudge import (
+    DeadlineIntakeStat,
+    DeadlineSuggestion,
     Nudge,
     NudgeAuditEvent,
     NudgeDeliveryAttempt,
@@ -55,6 +57,8 @@ from .nudge import (
     NudgeState,
     NudgeStatusEvent,
     OccurrenceState,
+    SuggestionDelivery,
+    SuggestionStatus,
 )
 
 __all__ = [
@@ -72,5 +76,5 @@ __all__ = [
     "InboundMessage", "UserLinkedInProfile",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
-    "OccurrenceState",
+    "OccurrenceState", "DeadlineSuggestion", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",
 ]

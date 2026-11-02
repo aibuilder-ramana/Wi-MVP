@@ -262,8 +262,13 @@ async def run_kafka_consumer_loop(
     S3 content for an event type this consumer doesn't care about (mirrors
     the old Postgres poller's query-level filter).
 
-    Per-message retry: below max_attempts, back off and retry without
-    committing (the same message is redelivered next poll). At
+    Per-message retry: below max_attempts, back off, REWIND the partition
+    to the failed offset (consumer.seek) and retry without committing -
+    getmany() has already advanced the in-memory position past the whole
+    batch, so without the seek the next poll would hand over the messages
+    AFTER the failed one and a later commit would silently skip it. No
+    later offset on that partition is processed until the failed one
+    succeeds or is dead-lettered. At
     max_attempts, publish to dlq_topic and only commit forward once THAT
     publish itself succeeds - retried on its own failure, so a DLQ-publish
     hiccup never forces a commit that would silently drop a message that
@@ -322,6 +327,7 @@ async def run_kafka_consumer_loop(
                                     consumer_name, payload, attempts, max_attempts, exc,
                                 )
                                 await asyncio.sleep(min(2 ** attempts, 30))
+                                consumer.seek(tp, message.offset)
                                 break
                             try:
                                 await producer.send_and_wait(
@@ -335,6 +341,7 @@ async def run_kafka_consumer_loop(
                                     "not committing, will retry",
                                     consumer_name, payload, attempts,
                                 )
+                                consumer.seek(tp, message.offset)
                                 break
                             logger.critical(
                                 "consumer=%s dead-lettering payload=%s after %d attempts: %r",

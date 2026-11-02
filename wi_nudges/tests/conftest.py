@@ -37,7 +37,7 @@ def pytest_collection_modifyitems(config, items):
 @pytest_asyncio.fixture
 async def db():
     from wi_data_access.models import (
-        Base, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
+        Base, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
         NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
         PendingAgentAction, User,
     )
@@ -47,12 +47,13 @@ async def db():
     tables = [
         User, GoogleConnection, IngestionDocument, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
         NudgeOperation, NudgeDeliveryAttempt, NudgeAuditEvent, NudgeListSnapshot, NudgePreference, NudgeRuntimeFlag,
-        NudgeStatusEvent,
+        NudgeStatusEvent, DeadlineSuggestion, DeadlineIntakeStat,
     ]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in tables]))
         await conn.execute(text(
-            "TRUNCATE users, nudge_runtime_flags, nudge_status_events, inbound_messages RESTART IDENTITY CASCADE"
+            "TRUNCATE users, nudge_runtime_flags, nudge_status_events, inbound_messages, deadline_intake_stats "
+            "RESTART IDENTITY CASCADE"
         ))
     previous = (db_manager._engine, db_manager._session_factory)
     db_manager._engine = engine
@@ -76,6 +77,9 @@ def _reset_config(monkeypatch):
     monkeypatch.setattr(flags, "nudges_enabled", True)
     monkeypatch.setattr(flags, "nudges_phone_allowlist", "")
     monkeypatch.setattr(flags, "nudges_delivery_enabled", True)
+    monkeypatch.setattr(flags, "nudges_deadlines_enabled", False)
+    monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", "")
+    monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", False)
 
 
 @pytest_asyncio.fixture
@@ -137,6 +141,14 @@ class FakeSender:
 
     def send_reply_buttons(self, to_number, body, buttons):
         return self._finish(*self._record(("session", to_number, body, buttons)))
+
+    def send_text_checked(self, to_number, body):
+        number, queued = self._record(("text", to_number, body))
+        if isinstance(queued, BaseException):
+            with self._lock:
+                self._in_flight -= 1
+            raise queued
+        return self._finish(number, queued)
 
     def send_template(self, to_number, name, language, body_params, button_payloads=None):
         return self._finish(*self._record(("template", to_number, name, body_params, button_payloads)))

@@ -16,7 +16,7 @@ dependencies = [
 dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "asyncpg>=0.29.0"]
 
 [tool.setuptools]
-packages = ["wi_nudges"]
+packages = ["wi_nudges", "wi_nudges.deadlines"]
 
 [tool.setuptools.package-dir]
 wi_nudges = "."

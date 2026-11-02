@@ -25,7 +25,7 @@ from wi_data_access.models import (
 from .state_machine import FIREABLE, LIVE
 from .time_rules import valid_timezone
 
-NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create")
+NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
 OTHER_PENDING_KINDS = ("send_email", "create_event")
 
 
@@ -89,11 +89,11 @@ async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> Optional[
 
 async def create_nudge(
     session: AsyncSession, user_id: uuid.UUID, title: str, kind: str, tz: str,
-    recurrence: Optional[dict], ends_on, privacy_mode: Optional[str] = None,
+    recurrence: Optional[dict], ends_on, privacy_mode: Optional[str] = None, source: str = "typed",
 ) -> Nudge:
     nudge = Nudge(
         user_id=user_id, title=title, kind=kind, tz=tz, recurrence=recurrence, ends_on=ends_on,
-        privacy_mode=privacy_mode, state=NudgeState.ACTIVE.value, series_version=1, source="typed",
+        privacy_mode=privacy_mode, state=NudgeState.ACTIVE.value, series_version=1, source=source,
     )
     session.add(nudge)
     await session.flush()

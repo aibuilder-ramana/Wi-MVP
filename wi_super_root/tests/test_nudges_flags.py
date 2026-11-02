@@ -311,10 +311,7 @@ def agent_pipeline(flags, monkeypatch):
     calls = SimpleNamespace(touched=[], disclosed=[], sent=[])
 
     async def get_user(phone):
-        return SimpleNamespace(id=uuid.uuid4())
-
-    async def not_demo(user_id):
-        return False
+        return SimpleNamespace(id=uuid.uuid4(), phone_number=phone)
 
     async def agent(user_id, from_number, body, inbound_message_id=None):
         return AgentReply.from_text("the answer")
@@ -334,7 +331,6 @@ def agent_pipeline(flags, monkeypatch):
     monkeypatch.setattr(get_settings().feature_flags, "langgraph_agent_enabled", True)
     monkeypatch.setattr(get_settings().feature_flags, "langgraph_agent_phone_allowlist", "")
     monkeypatch.setattr(pipeline, "get_user_by_phone", get_user)
-    monkeypatch.setattr(pipeline, "is_demo_user", not_demo)
     monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
     monkeypatch.setattr(pipeline, "_record_agent_event", record)
     monkeypatch.setattr(pipeline, "touch_nudge_window", touch)

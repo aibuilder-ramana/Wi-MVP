@@ -268,3 +268,103 @@ class NudgeStatusEvent(Base, UUIDMixin):
             postgresql_where=text("applied_at IS NULL"),
         ),
     )
+
+
+class SuggestionStatus(str, enum.Enum):
+    PENDING = "PENDING"          # found, waiting to be asked
+    OPEN = "OPEN"                # a question may be in front of the user
+    ACCEPTED = "ACCEPTED"
+    DECLINED = "DECLINED"
+    EXPIRED = "EXPIRED"
+    FAILED = "FAILED"
+    SUPPRESSED = "SUPPRESSED"    # duplicate; kept for audit and metrics
+
+
+class SuggestionDelivery(str, enum.Enum):
+    NOT_SENT = "NOT_SENT"
+    SENDING = "SENDING"          # committed before Meta is called
+    SENT = "SENT"
+    UNKNOWN = "UNKNOWN"          # outcome not known - never resent
+    FAILED = "FAILED"
+
+
+class DeadlineSuggestion(Base, UUIDMixin, TimestampMixin):
+    """A due date Wi found in a just-ingested email, and the one question
+    it asks the user about it ("want a reminder?"). Nudges Phase 2.a.
+    Holds the short supporting quote and sender for the Details reply,
+    never the email body.
+    """
+    __tablename__ = "deadline_suggestions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+
+    # identity and provenance
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    gmail_thread_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    content_location: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    email_received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    sender_domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    sender_display: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    extractor_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    model_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+
+    # what was found
+    kind: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)           # payment | other
+    action: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    amount_text: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    amount_norm: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    account_ref: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    deadline_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    # lifecycle
+    status: Mapped[str] = mapped_column(String(12), default=SuggestionStatus.PENDING.value, nullable=False)
+    suppressed_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    tz: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    remind_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_action_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+    nudge_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+
+    # delivery
+    delivery_state: Mapped[str] = mapped_column(String(10), default=SuggestionDelivery.NOT_SENT.value, nullable=False)
+    claimed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    wamid: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, unique=True)
+    # Meta's delivery status for the question, monotonic: sent < delivered < read.
+    # A later `failed` never overrides delivered/read.
+    wa_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_id", name="uq_deadline_suggestion_source"),
+        Index("ix_deadline_suggestions_nudge", "nudge_id"),
+        Index("ix_deadline_suggestions_status_created", "status", "created_at"),
+        Index("ix_deadline_suggestions_user_sender_due", "user_id", "sender_domain", "due_date"),
+    )
+
+
+class DeadlineIntakeStat(Base):
+    """A per-day count of what became of each email the deadline handler
+    looked at (no_keywords, no_deadline, rejected:..., extract_failed:...,
+    stored, ...). The suggestion rows only cover what was found; this is the
+    funnel, so false negatives and model failures can be measured. Counts
+    only - never any email content."""
+    __tablename__ = "deadline_intake_stats"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    outcome: Mapped[str] = mapped_column(String(64), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

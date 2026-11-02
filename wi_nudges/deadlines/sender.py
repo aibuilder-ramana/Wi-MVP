@@ -1,0 +1,382 @@
+"""Asks the user the one question, safely. The order is what makes it
+crash-safe:
+
+  1. claim    pick a row, check the user-level rules, create the pending
+              action (what a "yes" resolves) and mark the row OPEN/SENDING
+  2. commit   - only now does anything leave the building
+  3. send     call Meta
+  4. record   SENT + message id, or the failure
+
+A crash after step 2 leaves a row OPEN/SENDING whose pending action
+exists, so a "yes" to a message that DID arrive still works. When the
+lease runs out the outcome is UNKNOWN and the question is never resent.
+A definite rejection cancels the pending action and, if Meta says the
+24-hour window is closed, puts the row back to wait for the user's next
+message.
+"""
+import asyncio
+import logging
+import time as time_module
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta, timezone
+from typing import Callable, Dict, List, Optional, Protocol
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from wi_data_access.config import get_settings
+from wi_data_access.models import (
+    DeadlineSuggestion, PendingActionStatus, PendingAgentAction, SuggestionDelivery, SuggestionStatus, User,
+)
+from wi_data_access.utils.database import db_manager
+from wi_meta import Rejected, SendResult, Sent, Unknown
+
+from .. import delivery, payloads, repository as repo
+from ..config import get_config
+from ..time_rules import localize, to_local
+from . import store, texts
+from .plan import plan_reminder
+
+logger = logging.getLogger("wi_nudges.deadlines.sender")
+
+S = SuggestionStatus
+D = SuggestionDelivery
+
+
+class Sender(Protocol):
+    def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
+    def send_template(
+        self, to_number: str, name: str, language: str, body_params: List[str], button_payloads: Optional[List[str]] = None,
+    ) -> SendResult: ...
+
+
+@dataclass
+class SendStats:
+    considered: int = 0
+    sent: int = 0
+    held: int = 0
+    held_reasons: Dict[str, int] = field(default_factory=dict)
+    expired: int = 0
+    retried: int = 0
+    failed: int = 0
+    unknown: int = 0
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+_HOLD_LOG_EVERY = 600.0
+_hold_logged: Dict[tuple, float] = {}
+
+
+def _hold(stats: SendStats, row: DeadlineSuggestion, reason: str, detail: str = "") -> None:
+    """A suggestion that is waiting, and why. Holding is normal (outside the send
+    hours, the daily limit, the 24-hour window), but silent holds made "why was I
+    not asked?" impossible to answer from the logs, so each distinct reason is
+    logged once per row every ten minutes. Ids and reasons only, never content."""
+    stats.held += 1
+    stats.held_reasons[reason] = stats.held_reasons.get(reason, 0) + 1
+    key = (row.id, reason)
+    now = time_module.monotonic()
+    if now - _hold_logged.get(key, float("-inf")) >= _HOLD_LOG_EVERY:
+        _hold_logged[key] = now
+        logger.info("deadline suggestion held id=%s user_id=%s reason=%s %s", row.id, row.user_id, reason, detail)
+
+
+def _cancel_pending(session: AsyncSession, pending: Optional[PendingAgentAction]) -> None:
+    if pending is not None and pending.status == PendingActionStatus.PENDING:
+        pending.status = PendingActionStatus.CANCELLED
+
+
+async def _pending_for(session: AsyncSession, row: DeadlineSuggestion) -> Optional[PendingAgentAction]:
+    return await session.get(PendingAgentAction, row.pending_action_id) if row.pending_action_id else None
+
+
+def _back_to_waiting(row: DeadlineSuggestion) -> None:
+    row.status, row.delivery_state = S.PENDING.value, D.NOT_SENT.value
+    row.claimed_by = row.lease_until = row.pending_action_id = row.expires_at = None
+    row.version += 1
+
+
+# ------------------------------------------------------------------ claim
+
+async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> Optional[dict]:
+    """Step 1-2. Returns the send plan after COMMITTING the claim, or None
+    (the row stays PENDING and waits, or was closed)."""
+    cfg = get_config()
+    async with db_manager.session() as session:
+        await store.lock_user(session, user_id)
+        row = await store.get(session, suggestion_id, for_update=True)
+        if row is None or row.status != S.PENDING.value or row.delivery_state != D.NOT_SENT.value:
+            return None
+
+        if row.attempt_count and row.last_attempt_at:
+            backoff = cfg.deadline_retry_backoff_seconds
+            wait = backoff[min(row.attempt_count, len(backoff)) - 1] if backoff else 0
+            if now < row.last_attempt_at + timedelta(seconds=wait) and row.last_error_code not in delivery.WINDOW_CLOSED_CODES:
+                _hold(stats, row, "retry_backoff", f"attempts={row.attempt_count}")
+                return None
+
+        user = await session.get(User, user_id)
+        prefs = await repo.get_preferences(session, user_id)
+        if user is None or not user.phone_number or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number):
+            _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
+            return None
+        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+            _hold(stats, row, "not_opted_in")
+            return None
+
+        due, tz_name = row.due_date, row.tz or prefs.timezone
+        plan = plan_reminder(due, now, tz_name, cfg) if due and tz_name else None
+        if plan is None or due is None or tz_name is None:
+            row.status, row.last_error_code, row.answered_at = S.EXPIRED.value, "no_time_left", now
+            row.version += 1
+            stats.expired += 1
+            return None
+
+        local = to_local(now, tz_name)
+        if not (cfg.deadline_send_start_hour <= local.hour < cfg.deadline_send_end_hour):
+            _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} allowed={cfg.deadline_send_start_hour}-{cfg.deadline_send_end_hour}")
+            return None
+        if await store.has_open(session, user_id, now):
+            _hold(stats, row, "another_question_open")
+            return None
+        day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
+        if await store.asked_since(session, user_id, day_start) >= cfg.deadline_daily_cap:
+            _hold(stats, row, "daily_limit", f"cap={cfg.deadline_daily_cap}")
+            return None
+
+        window_rejected = (
+            row.last_error_code in delivery.WINDOW_CLOSED_CODES
+            and (prefs.last_inbound_at is None or (row.last_attempt_at is not None and prefs.last_inbound_at <= row.last_attempt_at))
+        )
+        question = texts.question(row.kind, due, plan)
+        if delivery.session_window_open(prefs, now, window_rejected):
+            channel = "session"
+        elif cfg.deadline_templates_approved:
+            channel = "template"
+        else:
+            last = f"{prefs.last_inbound_at:%Y-%m-%d %H:%MZ}" if prefs.last_inbound_at else "never"
+            _hold(stats, row, "whatsapp_window_closed", f"last_message_from_user={last}")
+            return None
+
+        expires_at = now + timedelta(hours=cfg.deadline_suggestion_ttl_hours)
+        pending = repo.add_pending(
+            session, user_id, texts.NUDGE_PENDING_KIND,
+            {"suggestion_id": str(row.id), "label": "reminder", "question": question}, expires_at,
+        )
+        await session.flush()
+        row.status, row.delivery_state = S.OPEN.value, D.SENDING.value
+        row.claimed_by, row.lease_until = worker_id, now + timedelta(seconds=cfg.deadline_lease_seconds)
+        row.attempt_count += 1
+        row.last_attempt_at, row.expires_at = now, expires_at
+        row.pending_action_id, row.remind_at = pending.id, plan.remind_at
+        row.version += 1
+        plan_out = {
+            "id": row.id, "channel": channel, "to": "".join(c for c in user.phone_number if c.isdigit()),
+            "body": question, "pending_id": str(pending.id),
+            "params": texts.template_params(row.kind, due, plan),
+        }
+    return plan_out
+
+
+def _send(sender: Sender, plan: dict) -> SendResult:
+    cfg = get_config()
+    try:
+        if plan["channel"] == "session":
+            return sender.send_text_checked(plan["to"], plan["body"])
+        buttons = [payloads.encode("cf", plan["pending_id"], arg) for arg in ("y", "n", "d")]
+        return sender.send_template(plan["to"], cfg.template_deadline_suggestion, cfg.template_language, plan["params"], buttons)
+    except ValueError as error:           # our own pre-send validation: never reached Meta
+        return Rejected(None, "invalid_message", str(error)[:200], False)
+    except Exception as error:  # noqa: BLE001 - we cannot tell whether it went out
+        return Unknown(type(error).__name__)
+
+
+# ----------------------------------------------------------------- record
+
+async def _record(suggestion_id: uuid.UUID, result: SendResult, now: datetime) -> Optional[str]:
+    cfg = get_config()
+    async with db_manager.session() as session:
+        row = await store.get(session, suggestion_id, for_update=True)
+        if row is None:
+            return None
+        if isinstance(result, Sent):
+            row.delivery_state, row.wamid, row.sent_at = D.SENT.value, result.wamid, now
+            row.claimed_by = row.lease_until = None
+            row.last_error_code = row.last_error_message = None
+            row.version += 1
+            return "sent"
+        if row.status != S.OPEN.value:
+            # The user answered while the send was still in flight, so the
+            # question demonstrably reached them: settle the delivery state and
+            # leave the answer alone (a failure here must not undo an acceptance).
+            row.delivery_state = D.SENT.value
+            row.claimed_by = row.lease_until = None
+            row.version += 1
+            return None
+        if isinstance(result, Unknown):
+            # Never resent: the message may have arrived, and the pending action stays so a reply still works.
+            row.delivery_state, row.last_error_code, row.last_error_message = D.UNKNOWN.value, "unknown", result.reason
+            row.claimed_by = row.lease_until = None
+            row.version += 1
+            return "unknown"
+        row.last_error_code, row.last_error_message = result.code, result.message[:500]
+        _cancel_pending(session, await _pending_for(session, row))
+        if result.code in delivery.WINDOW_CLOSED_CODES:
+            _back_to_waiting(row)               # waits for the user's next message
+            return "retried"
+        if result.retryable and row.attempt_count <= len(cfg.deadline_retry_backoff_seconds):
+            _back_to_waiting(row)               # backoff is enforced from last_attempt_at
+            return "retried"
+        row.status, row.delivery_state, row.claimed_by, row.lease_until = S.FAILED.value, D.FAILED.value, None, None
+        row.version += 1
+        return "failed"
+
+
+_RECORD_RETRY_DELAYS = (0.2, 1.0)
+
+
+async def _record_with_retry(
+    suggestion_id: uuid.UUID, result: SendResult, clock: Callable[[], datetime], stats: SendStats,
+) -> None:
+    last_error: Optional[BaseException] = None
+    for delay in (0.0, *_RECORD_RETRY_DELAYS):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            outcome = await _record(suggestion_id, result, clock())
+        except Exception as error:
+            last_error = error
+            logger.warning("recording a suggestion send failed - retrying", exc_info=True)
+            continue
+        if outcome:
+            setattr(stats, outcome, getattr(stats, outcome) + 1)
+        return
+    # Still unrecorded: the row stays SENDING and the reaper makes it UNKNOWN when the lease expires.
+    logger.error(
+        "deadline suggestion send outcome could not be recorded", exc_info=last_error,
+        extra={"suggestion_id": str(suggestion_id), "wamid": result.wamid if isinstance(result, Sent) else None},
+    )
+
+
+async def deliver_one(sender: Sender, candidate: DeadlineSuggestion, worker_id: str, clock: Callable[[], datetime], stats: SendStats) -> None:
+    stats.considered += 1
+    plan = await _prepare(candidate.id, candidate.user_id, worker_id, clock(), stats)
+    if plan is None:
+        return
+    result = await asyncio.to_thread(_send, sender, plan)
+    await _record_with_retry(plan["id"], result, clock, stats)
+
+
+# ------------------------------------------------------------------ sweeps
+
+async def reap(now: datetime) -> int:
+    """Rows still SENDING after their lease ran out: the worker died between
+    committing the claim and recording the outcome. A question nobody answered
+    is UNKNOWN (never resent; its pending action stays so a reply still works);
+    one that was answered obviously arrived."""
+    reaped = 0
+    async with db_manager.session() as session:
+        for row in await store.sending_expired(session, now):
+            if row.status == S.OPEN.value:
+                row.delivery_state, row.last_error_code = D.UNKNOWN.value, "lease_expired"
+            else:
+                row.delivery_state = D.SENT.value
+            row.claimed_by = row.lease_until = None
+            row.version += 1
+            reaped += 1
+    return reaped
+
+
+async def expire(now: datetime) -> int:
+    """Questions past their lifetime, and rows whose deadline has passed.
+    The pending action expires with the suggestion."""
+    expired = 0
+    async with db_manager.session() as session:
+        for row in await store.due_for_expiry(session, now):
+            pending = await _pending_for(session, row)
+            if pending is not None and pending.status == PendingActionStatus.PENDING:
+                pending.status = PendingActionStatus.EXPIRED
+            row.status, row.answered_at = S.EXPIRED.value, now
+            row.last_error_code = row.last_error_code or ("no_reply" if row.expires_at else "deadline_passed")
+            row.version += 1
+            expired += 1
+    return expired
+
+
+_STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3}
+
+
+async def apply_status(
+    session: AsyncSession, wamid: str, status: str, timestamp: Optional[datetime],
+    error_code: Optional[str], error_message: Optional[str],
+) -> bool:
+    """A Meta delivery status for a suggestion's message. Monotonic, like
+    reminders: sent < delivered < read, and a `failed` that arrives after
+    `delivered`/`read` changes nothing. A failure for a question the user has
+    not answered means it did not reach them, so it is cancelled and either
+    waits for the window or fails for good. Returns False for a wamid that
+    isn't a suggestion's."""
+    row = await store.by_wamid(session, wamid)
+    if row is None:
+        return False
+    row = await store.get(session, row.id, for_update=True)
+    if row is None:
+        return False
+    if status != "failed":
+        rank = _STATUS_RANK.get(status)
+        if rank is not None and rank > _STATUS_RANK.get(row.wa_status or "", 0):
+            row.wa_status = status
+        if rank is not None and rank >= 2 and row.delivery_state in (D.SENDING.value, D.UNKNOWN.value):
+            row.delivery_state = D.SENT.value
+        return True
+    if row.wa_status in ("delivered", "read"):
+        return True                      # it arrived; a late or out-of-order failure is noise
+    if row.status != S.OPEN.value:
+        return True                      # already answered, or already closed: it did arrive
+    row.wa_status = "failed"
+    row.last_error_code = str(error_code) if error_code else "meta_failed"
+    row.last_error_message = error_message
+    _cancel_pending(session, await _pending_for(session, row))
+    if row.last_error_code in delivery.WINDOW_CLOSED_CODES:
+        _back_to_waiting(row)
+    else:
+        row.status, row.delivery_state = S.FAILED.value, D.FAILED.value
+        row.version += 1
+    return True
+
+
+# -------------------------------------------------------------------- pass
+
+async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = None) -> SendStats:
+    """One pass: sweeps run whenever the nudges plumbing is on; new questions
+    go out only with the deadlines and send switches on (off = shadow mode)
+    and delivery not paused."""
+    stats = SendStats()
+    clock = (lambda: now) if now is not None else _utcnow
+    flags = get_settings().feature_flags
+    if not flags.nudges_plumbing_enabled:
+        return stats
+    # Housekeeping for questions already asked never depends on the creation or
+    # send switches: turning those off must not strand a question in flight.
+    await reap(clock())
+    stats.expired += await expire(clock())
+    if not (flags.nudges_deadlines_enabled and flags.nudges_deadlines_send_enabled):
+        return stats
+    async with db_manager.session() as session:
+        if not await delivery.delivery_enabled(session):
+            return stats
+        candidates = await store.sendable_candidates(session, clock())
+    for candidate in candidates:
+        await deliver_one(sender, candidate, worker_id, clock, stats)
+    return stats
+
+
+async def purge(now: Optional[datetime] = None) -> int:
+    cfg = get_config()
+    now = now or _utcnow()
+    async with db_manager.session() as session:
+        return await store.purge(session, now.date(), now, cfg.deadline_retention_days, cfg.deadline_suppressed_retention_days)

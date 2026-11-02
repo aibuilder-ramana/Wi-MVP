@@ -12,7 +12,7 @@ from typing import Optional
 
 from sqlalchemy import func, select
 
-from wi_data_access.models import NudgeAuditEvent, NudgeDeliveryAttempt, NudgeOccurrence
+from wi_data_access.models import DeadlineIntakeStat, DeadlineSuggestion, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeOccurrence
 from wi_data_access.utils.database import db_manager
 
 from .state_machine import FIREABLE
@@ -65,6 +65,31 @@ async def collect(session, since: datetime, now: Optional[datetime] = None) -> d
         ).where(NudgeOccurrence.fired_at >= since, NudgeOccurrence.fire_count == 1)
     )).one()
 
+    suggestions = {
+        f"{status}/{delivery}": count for status, delivery, count in (await session.execute(
+            select(DeadlineSuggestion.status, DeadlineSuggestion.delivery_state, func.count())
+            .where(DeadlineSuggestion.created_at >= since)
+            .group_by(DeadlineSuggestion.status, DeadlineSuggestion.delivery_state)
+        )).all()
+    }
+    suppressed = {
+        reason: count for reason, count in (await session.execute(
+            select(DeadlineSuggestion.suppressed_reason, func.count())
+            .where(DeadlineSuggestion.created_at >= since, DeadlineSuggestion.suppressed_reason.is_not(None))
+            .group_by(DeadlineSuggestion.suppressed_reason)
+        )).all()
+    }
+    unknown_outcome = (await session.execute(
+        select(func.count()).select_from(DeadlineSuggestion).where(
+            DeadlineSuggestion.delivery_state == "UNKNOWN", DeadlineSuggestion.last_attempt_at >= since)
+    )).scalar_one()
+    funnel = {
+        outcome: count for outcome, count in (await session.execute(
+            select(DeadlineIntakeStat.outcome, func.sum(DeadlineIntakeStat.count))
+            .where(DeadlineIntakeStat.day >= since.date()).group_by(DeadlineIntakeStat.outcome)
+        )).all()
+    }
+
     return {
         "since": since.isoformat(),
         "events": events,                      # created, fired, closed_done, closed_ack, snoozed, ...
@@ -74,6 +99,10 @@ async def collect(session, since: datetime, now: Optional[datetime] = None) -> d
         "overdue_unsent": overdue,             # due >60s ago and not yet claimed: the worker is behind
         "undisclosed_failures": undisclosed,
         "fire_lag_seconds": {"p50": lag[0], "p95": lag[1]},
+        "deadline_suggestions": suggestions,            # status/delivery_state counts
+        "deadline_suppressed": suppressed,              # same_thread | same_deadline | low_confidence
+        "deadline_unknown_outcome": unknown_outcome,    # asked in the window, delivery unknown, never resent
+        "deadline_funnel": funnel,                      # per-day outcome counts: no_keywords, no_deadline, rejected:*, extract_failed:*, stored, ...
     }
 
 

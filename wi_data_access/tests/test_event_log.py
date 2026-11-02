@@ -8,9 +8,10 @@ Three things matter here, per the module's own docstring:
   - dead-lettering after max_attempts only commits once the DLQ publish
     itself succeeds - a DLQ-publish failure must block the commit and retry
 """
+import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -138,6 +139,7 @@ def _one_shot_consumer(messages, stop_event):
     consumer = AsyncMock()
     consumer.getmany = getmany
     consumer.commit = AsyncMock()
+    consumer.seek = MagicMock()          # aiokafka's seek() is synchronous
     return consumer, tp
 
 
@@ -190,3 +192,162 @@ async def test_consumer_loop_does_not_commit_if_the_dlq_publish_itself_fails(mon
     await event_log.run_kafka_consumer_loop("topic", "consumer-a", process_fn, max_attempts=1, stop=stop)
 
     consumer.commit.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Retry semantics against a consumer that models Kafka's POSITION: getmany()
+# advances it past everything it hands over, only seek() rewinds it. The
+# one-shot fake above could not see a failed message being skipped.
+
+_real_sleep = asyncio.sleep       # captured before tests patch it, so a runaway loop still yields to wait_for
+
+
+class _PositionConsumer:
+    def __init__(self, log, stop):
+        self.log = log                                   # {tp: [_FakeMessage, ...]}
+        self.position = {tp: 0 for tp in log}
+        self.commits = []                                # every commit() call, in order
+        self.committed = {tp: 0 for tp in log}
+        self.seeks = []
+        self.stop_event = stop
+
+    async def start(self):
+        pass
+
+    async def getmany(self, timeout_ms=1000):
+        await _real_sleep(0)
+        batch = {}
+        for tp, messages in self.log.items():
+            chunk = messages[self.position[tp]:]
+            if chunk:
+                batch[tp] = chunk
+                self.position[tp] = len(messages)
+        if not batch and all(self.committed[tp] >= len(self.log[tp]) for tp in self.log):
+            self.stop_event.set()
+        return batch
+
+    def seek(self, tp, offset):
+        self.seeks.append((tp.partition, offset))
+        self.position[tp] = offset
+
+    async def commit(self, offsets):
+        for tp, offset in offsets.items():
+            self.commits.append((tp.partition, offset))
+            self.committed[tp] = offset
+
+
+def _wire(monkeypatch, consumer, producer=None):
+    async def stop():
+        pass
+
+    consumer.stop = stop
+    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer or AsyncMock()))
+    monkeypatch.setattr(event_log, "AIOKafkaConsumer", lambda *a, **k: consumer)
+    monkeypatch.setattr(event_log.asyncio, "sleep", AsyncMock())
+
+
+def _log(*partitions):
+    """partitions: lists of ids; returns ({tp: messages}, [tp, ...])."""
+    log, tps = {}, []
+    for number, ids in enumerate(partitions):
+        tp = _FakeTopicPartition(number)
+        tps.append(tp)
+        log[tp] = [_FakeMessage({"id": i, "source_type": "GMAIL_MESSAGE"}, offset=n) for n, i in enumerate(ids)]
+    return log, tps
+
+
+async def test_a_transient_failure_is_retried_before_any_later_offset_is_processed(monkeypatch):
+    stop = asyncio.Event()
+    log, [tp] = _log([10, 11, 12])
+    consumer = _PositionConsumer(log, stop)
+    _wire(monkeypatch, consumer)
+    seen = []
+    failed_once = {"done": False}
+
+    async def process(payload):
+        seen.append(payload["id"])
+        if payload["id"] == 10 and not failed_once["done"]:
+            failed_once["done"] = True
+            raise RuntimeError("transient")
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen == [10, 10, 11, 12]                   # 10 again BEFORE 11 and 12
+    assert consumer.commits == [(0, 1), (0, 2), (0, 3)]
+    assert consumer.seeks == [(0, 0)] and consumer.committed[tp] == 3
+
+
+async def test_a_message_that_always_fails_is_dead_lettered_after_five_attempts_and_the_next_one_still_runs(monkeypatch):
+    stop = asyncio.Event()
+    log, [tp] = _log([10, 11])
+    consumer = _PositionConsumer(log, stop)
+    producer = AsyncMock()
+    _wire(monkeypatch, consumer, producer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+        if payload["id"] == 10:
+            raise RuntimeError("poison")
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen == [10] * 5 + [11]
+    producer.send_and_wait.assert_awaited_once()
+    assert json.loads(producer.send_and_wait.await_args.kwargs["value"])["event"]["id"] == 10
+    assert consumer.commits == [(0, 1), (0, 2)]       # 10 only committed once it reached the DLQ
+
+
+async def test_nothing_after_a_failed_message_is_committed_while_the_dlq_is_unreachable(monkeypatch):
+    stop = asyncio.Event()
+    log, [tp] = _log([10, 11])
+    consumer = _PositionConsumer(log, stop)
+    producer = AsyncMock()
+    producer.send_and_wait.side_effect = RuntimeError("broker unreachable")
+    _wire(monkeypatch, consumer, producer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+        if len(seen) > 12:
+            stop.set()
+        if payload["id"] == 10:
+            raise RuntimeError("poison")
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, max_attempts=1, stop=stop), 5)
+    assert consumer.commits == [] and 11 not in seen
+    assert len(consumer.seeks) >= 2                   # rewound each time, not skipped
+
+
+async def test_a_failure_on_one_partition_does_not_hold_up_another(monkeypatch):
+    stop = asyncio.Event()
+    log, [tp0, tp1] = _log([10, 11], [20, 21])
+    consumer = _PositionConsumer(log, stop)
+    _wire(monkeypatch, consumer)
+    seen = []
+    failed_once = {"done": False}
+
+    async def process(payload):
+        seen.append(payload["id"])
+        if payload["id"] == 10 and not failed_once["done"]:
+            failed_once["done"] = True
+            raise RuntimeError("transient")
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen.index(20) < seen.index(11) or seen.index(21) < seen.index(11)      # partition 1 kept moving
+    assert seen.count(10) == 2 and seen.index(11) > seen.index(10, seen.index(10) + 1)    # 11 only after 10 succeeded
+    assert consumer.committed == {tp0: 2, tp1: 2}
+
+
+async def test_messages_of_other_source_types_still_commit_forward_without_processing(monkeypatch):
+    stop = asyncio.Event()
+    tp = _FakeTopicPartition(0)
+    log = {tp: [_FakeMessage({"id": 1, "source_type": "CALENDAR_EVENT"}, offset=0),
+                _FakeMessage({"id": 2, "source_type": "GMAIL_MESSAGE"}, offset=1)]}
+    consumer = _PositionConsumer(log, stop)
+    _wire(monkeypatch, consumer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, source_types=["GMAIL_MESSAGE"], stop=stop), 5)
+    assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]

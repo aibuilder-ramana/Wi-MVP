@@ -46,6 +46,31 @@ class NudgesConfig(BaseSettings):
     focus_ttl_minutes: int = Field(default=30, ge=1)
     inbound_reclaim_seconds: int = Field(default=120, ge=10)
 
+    # --- Phase 2.a: deadline suggestions (see wi_nudges/deadlines/)
+    # How long a question stays answerable. The pending action expires with
+    # it, so a typed yes and a button tap stop working together.
+    deadline_suggestion_ttl_hours: float = Field(default=24.0, gt=0)
+    deadline_daily_cap: int = Field(default=1, ge=1)
+    # Local hours (start inclusive, end exclusive) in which a question may be sent.
+    deadline_send_start_hour: int = Field(default=8, ge=0, le=23)
+    deadline_send_end_hour: int = Field(default=21, ge=1, le=24)
+    deadline_remind_hour: int = Field(default=9, ge=0, le=23)
+    deadline_evening_hour: int = Field(default=18, ge=0, le=23)
+    deadline_evening_lead_minutes: int = Field(default=30, ge=0)
+    deadline_min_lead_minutes: int = Field(default=15, ge=0)
+    deadline_max_email_age_days: int = Field(default=7, ge=1)
+    deadline_max_horizon_days: int = Field(default=120, ge=1)
+    # A model call that outlives this raises, so the consumer's own retry /
+    # dead-letter path applies instead of stalling the partition.
+    deadline_extractor_timeout_seconds: float = Field(default=20.0, gt=0)
+    deadline_lease_seconds: int = Field(default=90, ge=30)
+    deadline_retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    deadline_retention_days: int = Field(default=90, ge=1)
+    deadline_suppressed_retention_days: int = Field(default=30, ge=1)
+    # Separate from the Phase 1 reminder templates and their approval switch.
+    deadline_templates_approved: bool = Field(default=False)
+    template_deadline_suggestion: str = Field(default="wi_deadline_suggestion_v1")
+
 
 @lru_cache
 def get_config() -> NudgesConfig:

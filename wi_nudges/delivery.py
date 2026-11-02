@@ -16,6 +16,7 @@ The guarantees, and where each comes from:
 """
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,7 @@ from typing import Callable, List, Optional, Protocol, Sequence, Tuple
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_data_access.config import get_settings
@@ -46,6 +48,7 @@ _RANK = {"sent": 1, "delivered": 2, "read": 3}
 
 class Sender(Protocol):
     def send_reply_buttons(self, to_number: str, body: str, buttons: list) -> SendResult: ...
+    def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
     def send_template(
         self, to_number: str, name: str, language: str, body_params: List[str], button_payloads: Optional[List[str]] = None,
     ) -> SendResult: ...
@@ -83,23 +86,32 @@ def rejections_in_cycle(attempts: Sequence) -> int:
     )
 
 
-def choose_channel(
-    prefs: NudgePreference, now: datetime, attempts: Sequence, kind: str,
-) -> Tuple[Optional[str], Optional[str]]:
-    """session (free-form buttons) inside the 24h window, an approved
-    template outside it, or (None, None) when neither is possible."""
+def session_window_open(prefs: NudgePreference, now: datetime, window_rejected: bool = False) -> bool:
+    """Whether a free-form message can go out: the user messaged us less
+    than the window length ago (less a safety margin) and Meta has not just
+    refused a free-form send since. The one definition of the WhatsApp
+    24-hour window - reminders and deadline suggestions both use it."""
     cfg = get_config()
     margin = timedelta(minutes=cfg.window_margin_minutes)
     window_open = (
         prefs.last_inbound_at is not None
         and now - prefs.last_inbound_at < timedelta(hours=cfg.window_hours) - margin
     )
+    return window_open and not window_rejected
+
+
+def choose_channel(
+    prefs: NudgePreference, now: datetime, attempts: Sequence, kind: str,
+) -> Tuple[Optional[str], Optional[str]]:
+    """session (free-form buttons) inside the 24h window, an approved
+    template outside it, or (None, None) when neither is possible."""
+    cfg = get_config()
     last_fire = _last_fire_attempt_no(attempts)
     window_rejected = any(
         a.state == "REJECTED" and a.channel == "session" and a.attempt_no > last_fire
         and a.error_code in WINDOW_CLOSED_CODES for a in attempts
     )
-    if window_open and not window_rejected:
+    if session_window_open(prefs, now, window_rejected):
         return "session", None
     if cfg.templates_approved:
         return "template", cfg.template_event if kind == "event" else cfg.template_todo
@@ -416,11 +428,11 @@ async def apply_status(
     read, and a stale or duplicate event never moves an attempt backward.
     `failed` is recorded unless the message was already delivered, and
     marks the occurrence not_delivered so it is disclosed to the user.
-    Returns False for a wamid that isn't a nudge send."""
+    Returns False for a wamid that isn't a nudge or deadline-suggestion send."""
     async with db_manager.session() as session:
         attempt = await repo.attempt_by_wamid(session, wamid)
         if attempt is None:
-            return False
+            return await _apply_suggestion_status(session, wamid, status, timestamp, error_code, error_message)
         if status == "failed":
             if attempt.wa_status in ("delivered", "read"):
                 return True
@@ -442,6 +454,32 @@ async def apply_status(
         if rank > _RANK.get(attempt.wa_status or "", 0):
             attempt.wa_status, attempt.wa_status_at = status, timestamp
         return True
+
+
+_last_lookup_warning = float("-inf")
+
+
+async def _apply_suggestion_status(
+    session: AsyncSession, wamid: str, status: str, timestamp: Optional[datetime],
+    error_code: Optional[str], error_message: Optional[str],
+) -> bool:
+    """A message id that is not a reminder may be a deadline suggestion's.
+    Always checked (a question already in flight must be reconciled even after
+    the feature is switched off), but isolated in a savepoint so a database
+    that lacks the table can never break status handling for reminders."""
+    from .deadlines import sender as deadline_sender
+
+    try:
+        async with session.begin_nested():
+            return await deadline_sender.apply_status(session, wamid, status, timestamp, error_code, error_message)
+    except DBAPIError:
+        # Most likely the migration has not run yet. Every delivery status of every
+        # message comes through here, so say it once a minute, without a traceback.
+        global _last_lookup_warning
+        if time.monotonic() - _last_lookup_warning > 60:
+            _last_lookup_warning = time.monotonic()
+            logger.warning("could not look up a deadline suggestion for a delivery status - has the migration run?")
+        return False
 
 
 # Failed-status events are kept this long, applied or not, then pruned.

@@ -15,15 +15,19 @@ import signal
 import socket
 import time
 
+from wi_data_access.config import get_settings
 from wi_data_access.utils.database import db_manager
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
 from . import delivery
 from . import ingestion_consumer
+from .deadlines import llm as deadline_llm, sender as deadline_sender
 from .config import get_config
 
 logger = logging.getLogger("wi_nudges.worker")
 _HEARTBEAT_SECONDS = 60
+_PURGE_SECONDS = 6 * 3600
+_CONFIG_ALARM_SECONDS = 600
 
 
 async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
@@ -61,6 +65,42 @@ async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
             pass
 
 
+async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
+    """Asks about deadlines found in email, and sweeps. Its own loop so a slow
+    or failing suggestion never delays a due reminder. Does nothing visible
+    until nudges_deadlines_send_enabled is on (shadow mode)."""
+    cfg = get_config()
+    last_purge = last_alarm = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
+    while not stop.is_set():
+        try:
+            flags = get_settings().feature_flags
+            if flags.nudges_deadlines_enabled and flags.nudges_ingestion_consumer_enabled and (
+                time.monotonic() - last_alarm >= _CONFIG_ALARM_SECONDS
+            ):
+                problem = deadline_llm.config_problem()
+                if problem:
+                    logger.critical("deadline extraction cannot run: %s", problem)
+                last_alarm = time.monotonic()
+            stats = await deadline_sender.run_once(sender, worker_id)
+            if stats.sent or stats.failed or stats.unknown or stats.retried or stats.expired:
+                logger.info(
+                    "deadline suggestions sent=%d retried=%d failed=%d unknown=%d expired=%d held=%d",
+                    stats.sent, stats.retried, stats.failed, stats.unknown, stats.expired, stats.held,
+                    extra={"worker_id": worker_id},
+                )
+            if flags.nudges_plumbing_enabled and time.monotonic() - last_purge >= _PURGE_SECONDS:
+                purged = await deadline_sender.purge()
+                if purged:
+                    logger.info("purged %d old deadline suggestions", purged)
+                last_purge = time.monotonic()
+        except Exception:
+            logger.error("deadline suggestions pass failed", exc_info=True)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
     stop = asyncio.Event()
@@ -70,8 +110,10 @@ async def main() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("nudges worker starting", extra={"worker_id": worker_id})
     try:
+        sender = MetaWhatsAppClient(MetaWhatsAppConfig())
         await asyncio.gather(
-            run_forever(MetaWhatsAppClient(MetaWhatsAppConfig()), stop, worker_id),
+            run_forever(sender, stop, worker_id),
+            run_deadlines_forever(sender, stop, worker_id),
             # Same process, same service, no new infrastructure - a
             # feature-flagged no-op (ingestion_consumer.run) until turned
             # on; see wi_data_access.config.FeatureFlags.nudges_ingestion_consumer_enabled.
