@@ -2,6 +2,7 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -26,14 +27,11 @@ from .api.invite import router as invite_router
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
-from .api.whatsapp_link import router as whatsapp_link_router
-from .api.workspace import _clone_demo_connection, _seed_demo_data_background
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
-from .host_mode import is_demo_host
 
 configure_logging("wi-web-service")
 logger = logging.getLogger("wi_web_service")
@@ -82,7 +80,6 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
-app.include_router(whatsapp_link_router)
 app.include_router(internal_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
@@ -105,10 +102,6 @@ async def health_check():
 async def landing_page(request: Request):
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    # demo.getwi.app only: a gif intro before the phone-entry form -
-    # beta.getwi.app goes straight to /login, unchanged.
-    if is_demo_host(request):
-        return HTMLResponse(app_ui.render_demo_intro_page())
     return RedirectResponse("/login")
 
 
@@ -200,12 +193,7 @@ async def google_consent_disclosure(
     having been shown what's being requested and why. See
     /api/connectors/google/connect for the redirect this leads to once the
     user continues.
-
-    Real-OAuth-only - the demo domain never links here (see app_ui.py's
-    connectorRow), and this guards the route itself too.
     """
-    if is_demo_host(request):
-        raise HTTPException(status_code=400, detail="Connecting a real Google account isn't available on this domain")
     return app_ui.render_google_consent_page(sources)
 
 
@@ -222,8 +210,6 @@ async def connect_google_from_workspace(
     GoogleOAuthManager.SCOPES - there is no write scope to opt into here.
     Reached only after /connect/google's disclosure, not linked to directly.
     """
-    if is_demo_host(request):
-        raise HTTPException(status_code=400, detail="Connecting a real Google account isn't available on this domain")
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
 
@@ -332,19 +318,6 @@ class OTPRequestBody(BaseModel):
     invite_code: Optional[str] = None
 
 
-# Demo host only (see host_mode.is_demo_host) - OTP and the Google
-# connection are both strictly host-gated, unlike Circle visibility
-# (circle/demo.py), which also checks config.AppConfig.demo_phone_allowlist
-# directly. A whitelisted beta.getwi.app number still goes through real
-# OTP and keeps whatever real Google connection it has - only which
-# account Circle Intelligence reads from is affected by the allowlist.
-# A fixed code the frontend auto-fills and auto-submits itself (app_ui.py's
-# sendCode/autoFillDemoCode) once /auth/otp/request's response says
-# demo_mode, so a demo.getwi.app visitor never has to wait on a real
-# WhatsApp send. Never checked/accepted for anyone else.
-DEMO_DUMMY_OTP_CODE = "000000"
-
-
 @app.post("/auth/otp/request")
 async def request_otp(body: OTPRequestBody, request: Request):
     """Always returns the same generic response regardless of whether this
@@ -358,12 +331,6 @@ async def request_otp(body: OTPRequestBody, request: Request):
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
 
-    demo_mode = is_demo_host(request)
-    if demo_mode:
-        # Nothing real to send - verify_otp_and_login below accepts
-        # DEMO_DUMMY_OTP_CODE unconditionally for this request instead.
-        return {"status": "sent", "demo_mode": True}
-
     try:
         await otp.generate_and_send_otp(body.phone_number)
     except otp.OTPRateLimited as error:
@@ -374,7 +341,7 @@ async def request_otp(body: OTPRequestBody, request: Request):
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
     # Real WhatsApp delivery now (see otp.py's module docstring) - no code
     # in the response anymore, that would defeat the entire point of OTP.
-    return {"status": "sent", "demo_mode": False}
+    return {"status": "sent"}
 
 
 class OTPVerifyBody(BaseModel):
@@ -384,16 +351,11 @@ class OTPVerifyBody(BaseModel):
 
 
 @app.post("/auth/otp/verify")
-async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response, background_tasks: BackgroundTasks):
-    demo_mode = is_demo_host(request)
-    if demo_mode:
-        if body.code.strip() != DEMO_DUMMY_OTP_CODE:
-            raise HTTPException(status_code=401, detail="Incorrect or expired code")
-    else:
-        try:
-            await otp.verify_otp(body.phone_number, body.code)
-        except otp.OTPInvalid as error:
-            raise HTTPException(status_code=401, detail=str(error)) from error
+async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
+    try:
+        await otp.verify_otp(body.phone_number, body.code)
+    except otp.OTPInvalid as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
 
     phone = normalize_phone_number(body.phone_number)
     async with db_manager.session() as session:
@@ -407,22 +369,6 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
         await session.flush()
         user_id = user.id
         name = user.name
-
-    if demo_mode:
-        # demo.getwi.app only (demo_mode here is is_demo_host, not Circle's
-        # broader eligibility check - see DEMO_DUMMY_OTP_CODE's comment
-        # above). Clones the demo Google connection onto this account
-        # right now, synchronously, before the session cookie is even
-        # issued - so the very first /api/circle/overview call the just-
-        # signed-in browser makes already resolves to the shared demo
-        # template graph (see circle/demo.py's resolve_circle_user_id)
-        # instead of this brand-new account's own empty one. Without this,
-        # a demo.getwi.app login looked exactly like a real signup: Circle
-        # Intelligence empty until a separate manual "Connect Google"
-        # click (see api/workspace.py's connect_demo_google).
-        newly_cloned = await _clone_demo_connection(user_id)
-        if newly_cloned:
-            background_tasks.add_task(_seed_demo_data_background, user_id)
 
     issue_session_cookie(response, user_id)
     return {"status": "signed_in", "name": name}
@@ -454,7 +400,7 @@ async def login_page(request: Request):
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return app_ui.render_login_page(is_demo=is_demo_host(request))
+    return app_ui.render_login_page()
 
 
 @app.get("/settings")
@@ -495,6 +441,41 @@ async def usage_page(request: Request):
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())
+
+
+@app.post("/internal/disconnect-demo-connections")
+async def disconnect_demo_connections():
+    """TEMPORARY, test-only, one-shot: disconnects every GoogleConnection
+    row with status=ACTIVE and is_demo=True. Safety cleanup for removing
+    demo.getwi.app's Google-account-cloning mechanism (2026-11-02,
+    api/workspace.py's now-deleted _clone_demo_connection) - any account
+    that cloned the demo connection in the past holds a literal copy of
+    the real demo-source account's own refresh token, and
+    wi_super_root/agent/pipeline.py no longer has a branch that keeps
+    such accounts away from the real agent's live Gmail/Calendar tools.
+    Leaving one of these ACTIVE would mean the real agent uses that
+    cloned token for live calls - exposing the real demo-source person's
+    real inbox to whoever holds the clone. Same disconnect shape as
+    auth/oauth.py's _disconnect_other_demo_connections, applied to every
+    matching row rather than one user's. Remove this endpoint once run.
+    """
+    from wi_data_access.models import GoogleConnection, GoogleConnectionStatus
+    from sqlalchemy import select
+
+    now = datetime.now(timezone.utc)
+    disconnected = []
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(GoogleConnection).where(
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+                GoogleConnection.is_demo.is_(True),
+            )
+        )
+        for connection in result.scalars().all():
+            connection.status = GoogleConnectionStatus.DISCONNECTED
+            connection.disconnected_at = now
+            disconnected.append(str(connection.id))
+    return {"status": "ok", "disconnected": disconnected}
 
 
 if __name__ == "__main__":

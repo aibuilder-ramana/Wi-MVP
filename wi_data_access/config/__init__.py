@@ -386,6 +386,37 @@ class FeatureFlags(BaseSettings):
         allowlist = [p.strip() for p in self.whatsapp_onboarding_phone_allowlist.split(",") if p.strip()]
         return not allowlist or phone_number in allowlist
 
+    # Lets a specific WhatsApp number get the demo Circle "people you
+    # might ask" carousel tacked onto its real agent answer (see
+    # wi_super_root/agent/pipeline.py's _answer_via_agent) - additive
+    # only, never a branch that routes the number away from the real
+    # agent (that would silently break Nudges and every other real tool
+    # for it - confirmed live as a real risk before this shipped,
+    # 2026-11-02, back when a GoogleConnection.is_demo branch still
+    # existed to route demo-cloned accounts away from the real agent;
+    # that branch is gone now too - every account always gets the real
+    # agent, this allowlist only adds the carousel on top). Same Railway
+    # env var (DEMO_PHONE_ALLOWLIST) as wi_web_service's own Circle
+    # Intelligence allowlist, kept as a separate config field here rather
+    # than a cross-package import (wi_web_service and wi_data_access are
+    # otherwise fully separate, see this class's own docstring) - both
+    # read the identical env var, so they can't drift apart in practice.
+    # Closed by default (empty = nobody), same reasoning as the other
+    # allowlists' own exceptions to this class's open-by-default norm.
+    demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
+
+    def is_demo_phone(self, phone_number: str | None) -> bool:
+        if not phone_number:
+            return False
+        # national_number (last 10 digits), not a raw digit match - the
+        # number arriving here almost always has a country code baked in
+        # (Meta/WhatsApp sends bare digits with one included), while an
+        # allowlist entry typed by hand often won't.
+        from ..utils.phone import national_number
+
+        allowlist = {national_number(p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
+        return national_number(phone_number) in allowlist
+
     # One switch per ingestion-event consumer (see wi_data_access.event_log) -
     # each a fully independent on/off, not an allowlist (these gate a
     # background worker loop, not per-user behavior). Off just pauses that

@@ -313,44 +313,19 @@ def render_google_consent_page(sources: str) -> str:
     return _app_page("Connect Google", body, extra_head=_LOGIN_STYLE)
 
 
-def render_demo_intro_page() -> str:
-    """demo.getwi.app-only landing step shown before /login's phone-entry
-    form - a single animated intro, then "Get started" hands off to /login.
-    beta.getwi.app skips straight to /login (see main.py's landing_page,
-    gated on host_mode.is_demo_host) and never renders this.
-    """
-    body = """
-<div class="login-wrap" style="text-align:center">
-  <img src="/static/demo-intro.gif" alt="Wi" style="width:100%;max-width:320px;border-radius:20px;margin:0 auto 28px;display:block">
-  <h1 style="text-align:center">Meet Wi</h1>
-  <p class="login-sub" style="text-align:center">Your AI assistant that already knows your world - try the live demo.</p>
-  <a class="btn-dark" style="text-decoration:none" href="/login">Get started &rarr;</a>
-</div>
-"""
-    return _app_page("Wi - Demo", body, extra_head=_LOGIN_STYLE)
-
-
-def render_login_page(is_demo: bool = False) -> str:
+def render_login_page() -> str:
     """One page, one URL - phoneStep/codeStep toggle via JS instead of a
     server round-trip per step, and both fetch() the real JSON endpoints
     (/auth/otp/request, /auth/otp/verify) directly rather than posting to
     a dedicated /login/* route, so the address bar never changes and a
     failed/retried step never re-navigates.
 
-    OTP (and the Google connection - see api/workspace.py's
-    connect_demo_google) is strictly host-gated, unlike Circle visibility
-    (circle/demo.py), which also checks config.AppConfig.demo_phone_allowlist
-    directly - a whitelisted beta.getwi.app number still goes through real
-    OTP here. Two flags carry this host check through, kept separate on
-    purpose (2026-11-02): is_demo (this param, from host_mode.is_demo_host,
-    read once at page load) decides whether /workspace is reached directly
-    or via a "Connect your WhatsApp" step first. requestDemoMode (JS, set
-    per /auth/otp/request call from its demo_mode field - the same
-    is_demo_host check, just re-read per request rather than assumed from
-    page load) decides the dummy-code auto-fill/auto-submit
-    (DEMO_DUMMY_OTP_CODE in main.py, autoFillDemoCode() here). Anyone else
-    gets real WhatsApp delivery (2026-10-26, see otp.py) - no auto-fill,
-    they read the code off their own phone and type it in.
+    Always real WhatsApp OTP delivery (2026-10-26, see otp.py) and always
+    straight to /workspace after verifying - no dummy code, no host-based
+    branching (2026-11-02: removed along with demo.getwi.app's special
+    behavior entirely - see circle/demo.py for where "demo" still means
+    something, as a phone allowlist check, independent of how someone
+    logged in).
     """
     body = f"""
 <div class="login-wrap">
@@ -406,29 +381,12 @@ def render_login_page(is_demo: bool = False) -> str:
       <a onclick="backToPhoneFromWaitlist()">Use a different number</a>
     </p>
   </div>
-
-  <div id="whatsappLinkStep" style="display:none">
-    <h1>Connect your WhatsApp</h1>
-    <p class="login-sub">Send Wi a quick WhatsApp message so it can recognize you there too.</p>
-    <p class="login-error" id="whatsappLinkError" style="display:none"></p>
-    <a class="btn-dark" id="whatsappLinkBtn" style="text-decoration:none;margin-bottom:14px" target="_blank" rel="noopener">Message Wi on WhatsApp &rarr;</a>
-    <p class="login-sub" id="whatsappLinkStatus" style="text-align:center">Waiting for your message&hellip;</p>
-    <p class="login-links" style="text-align:center">
-      <a onclick="skipWhatsappLink()">Skip for now</a>
-    </p>
-  </div>
 </div>
 """
-    script = f"const IS_DEMO = {'true' if is_demo else 'false'};\n" + r"""
+    script = r"""
 let currentPhone = '';
 let currentWaitlistPhone = '';
 let resendTimer = null;
-// Per-request, from /auth/otp/request's demo_mode field (host_mode.
-// is_demo_host, re-read per request rather than assumed from page load).
-// Drives the dummy-OTP auto-fill below - see render_login_page's own
-// docstring for why this and the page-load IS_DEMO constant are kept as
-// two separate flags despite currently agreeing on the same host check.
-let requestDemoMode = false;
 
 // [name, ISO 3166-1 alpha-2, E.164 calling code] - the flag is derived from
 // the ISO code (two regional-indicator codepoints) rather than stored as an
@@ -639,50 +597,27 @@ async function sendCode() {
       return;
     }
     currentPhone = phone;
-    requestDemoMode = !!data.demo_mode;
     document.getElementById('codePhoneDisplay').textContent = phone;
     document.getElementById('phoneStep').style.display = 'none';
     document.getElementById('codeStep').style.display = 'block';
     const boxes = document.querySelectorAll('.code-boxes input');
     boxes.forEach(b => b.value = '');
     showCodeSentMessage();
-    if (requestDemoMode) {
-      autoFillDemoCode();
-    } else {
-      boxes[0].focus();
-      startResendTimer();
-    }
+    boxes[0].focus();
+    startResendTimer();
   } finally {
     btn.disabled = false;
   }
 }
 
 function showCodeSentMessage() {
-  // Real WhatsApp delivery now (2026-10-26) - the backend never hands
-  // the code back to this page at all, so there's nothing left to
-  // auto-fill or auto-verify for most logins. demo_mode (see
-  // requestDemoMode/DEMO_DUMMY_OTP_CODE/autoFillDemoCode) is the one
-  // exception - that visitor's phone should never need a real send,
-  // whether they're on demo.getwi.app or just allowlisted for demo on beta.
+  // Real WhatsApp delivery (2026-10-26) - the backend never hands the
+  // code back to this page at all, so there's nothing left to auto-fill
+  // or auto-verify. Everyone reads the code off their own phone and
+  // types it in.
   const hint = document.getElementById('devCodeHint');
-  hint.textContent = requestDemoMode
-    ? 'Demo mode - signing you in automatically...'
-    : 'We sent a code to your WhatsApp - enter it below.';
+  hint.textContent = 'We sent a code to your WhatsApp - enter it below.';
   hint.style.display = 'block';
-}
-
-function autoFillDemoCode() {
-  // Visually fills each box like a real code arriving, then verifies -
-  // "automatic" should still look like something happened, not teleport
-  // straight to codeStep vanishing with no explanation.
-  const boxes = document.querySelectorAll('.code-boxes input');
-  const digits = '000000'.split('');
-  digits.forEach((digit, i) => {
-    setTimeout(() => {
-      boxes[i].value = digit;
-      if (i === digits.length - 1) verifyCode(digits.join(''));
-    }, 120 * (i + 1));
-  });
 }
 
 function startResendTimer() {
@@ -711,8 +646,7 @@ async function resendCode() {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({phone_number: currentPhone, invite_code: inviteCodeFromUrl()}),
   });
-  const data = await res.json().catch(() => ({}));
-  if (res.ok) { requestDemoMode = !!data.demo_mode; showCodeSentMessage(); startResendTimer(); }
+  if (res.ok) { showCodeSentMessage(); startResendTimer(); }
 }
 
 function backToPhone() {
@@ -736,56 +670,6 @@ async function verifyCode(code) {
     document.querySelector('.code-boxes input').focus();
     return;
   }
-  if (IS_DEMO) {
-    document.getElementById('codeStep').style.display = 'none';
-    document.getElementById('whatsappLinkStep').style.display = 'block';
-    startWhatsappLink();
-    return;
-  }
-  location.href = '/workspace';
-}
-
-let whatsappPollTimer = null;
-
-async function startWhatsappLink() {
-  setError('whatsappLinkError', '');
-  try {
-    const res = await fetch('/api/whatsapp-link/start', {method: 'POST', credentials: 'include'});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError('whatsappLinkError', data.detail || 'Could not set up WhatsApp linking - you can skip this for now.');
-      return;
-    }
-    document.getElementById('whatsappLinkBtn').href = data.wa_link;
-    clearInterval(whatsappPollTimer);
-    whatsappPollTimer = setInterval(() => pollWhatsappLink(data.code), 3000);
-  } catch (e) {
-    setError('whatsappLinkError', 'Could not set up WhatsApp linking - you can skip this for now.');
-  }
-}
-
-async function pollWhatsappLink(code) {
-  try {
-    const res = await fetch(`/api/whatsapp-link/status?code=${encodeURIComponent(code)}`, {credentials: 'include'});
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) return;
-    if (data.linked) {
-      clearInterval(whatsappPollTimer);
-      const status = document.getElementById('whatsappLinkStatus');
-      status.textContent = data.display_name ? `Connected as ${data.display_name}!` : 'Connected!';
-      status.style.color = '#5b8f13';
-      setTimeout(() => { location.href = '/workspace'; }, 1200);
-    } else if (data.expired) {
-      clearInterval(whatsappPollTimer);
-      document.getElementById('whatsappLinkStatus').textContent = 'That link expired - you can skip this for now.';
-    }
-  } catch (e) {
-    // transient - next poll tick retries
-  }
-}
-
-function skipWhatsappLink() {
-  clearInterval(whatsappPollTimer);
   location.href = '/workspace';
 }
 
@@ -922,7 +806,7 @@ const CONNECTOR_ICONS = {
   sms: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="20" height="14" rx="3" stroke="#0f2436" stroke-width="1.8"/><path d="M6 9h12M6 13h7" stroke="#0f2436" stroke-width="1.8" stroke-linecap="round"/></svg>',
 };
 
-function connectorRow(c, isDemoHost) {
+function connectorRow(c) {
   const icon = CONNECTOR_ICONS[c.key] || escapeHtml(c.name[0]);
   if (c._importing) {
     return `
@@ -949,14 +833,7 @@ function connectorRow(c, isDemoHost) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  // The domain alone decides which Google connect path a visitor gets -
-  // demo.getwi.app always clones the demo account instantly, every other
-  // domain (beta.getwi.app) always goes to real Google OAuth, regardless
-  // of the phone allowlist (that only affects Circle visibility, see
-  // circle/demo.py). No "pick one" page - see host_mode.is_demo_host.
-  const onclick = c.key === 'sms' ? 'connectSms()'
-    : (c.key === 'google' && isDemoHost) ? 'connectDemoGoogle()'
-    : `location.href='/connect/google'`;
+  const onclick = c.key === 'sms' ? 'connectSms()' : `location.href='/connect/google'`;
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -984,29 +861,10 @@ function comingSoonRow(name) {
 
 const MESSAGES_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 5.94 2 10.8c0 2.62 1.3 4.96 3.36 6.56L4 22l4.76-1.9c1.02.27 2.1.4 3.24.4 5.52 0 10-3.94 10-8.8S17.52 2 12 2z"/></svg>';
 
-function contactRow(label, phoneNumber, channelKey, active, disabled) {
+function contactRow(label, phoneNumber, channelKey, active) {
   // Messages (plain SMS, via /webhooks/sms + sms_sender.py) now has a real
   // delivery pipeline, same as WhatsApp - both render as an ordinary
   // clickable row.
-  //
-  // `disabled` grays the row out as "Coming soon" instead - used only on
-  // demo.getwi.app for the Messages channel (see render()'s call site):
-  // demo visitors share one demo Google account, so a working SMS/Messages
-  // channel there would let any visitor message as if they were that
-  // shared account. beta.getwi.app is unaffected, even for an allowlisted
-  // number - the phone allowlist only affects Circle visibility, never
-  // which Google account gets connected (see circle/demo.py).
-  if (disabled) {
-    const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
-    return `
-      <div class="row" style="opacity:.45">
-        <span class="row-icon row-icon-whatsapp">${icon}</span>
-        <span style="flex:1;min-width:0">
-          <span class="row-label">${escapeHtml(label)}</span>
-          <span class="row-sub">Coming soon</span>
-        </span>
-      </div>`;
-  }
   const trailing = active ? '<span class="pill ok">Active</span>' : '<span class="chevron">&rsaquo;</span>';
   const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
   return `
@@ -1035,14 +893,14 @@ function render(ws) {
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
       <div class="box rows">
-        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages', ws.is_demo_host)}
+        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages')}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
       </div>
     </div>
     <div class="section">
       <span class="section-title">Sources</span>
       <span class="section-hint">Tools your Wi agent can use</span>
-      ${ws.connectors.map(c => connectorRow(c, ws.is_demo_host)).join('')}
+      ${ws.connectors.map(c => connectorRow(c)).join('')}
       ${COMING_SOON_SOURCES.map(comingSoonRow).join('')}
     </div>
   `;
@@ -1103,18 +961,6 @@ async function disconnectConnector(key) {
   if (!confirm('This will stop Wi from accessing this account and permanently delete everything Wi has learned from it. This cannot be undone.')) return;
   const res = await fetch(`/api/connectors/${key}/disconnect`, {method: 'POST', credentials: 'include'});
   if (res.ok) render(await res.json()); else alert('Could not disconnect');
-}
-
-// Instant demo clone, no real Google OAuth - only ever called from the
-// demo domain (connectorRow only wires this onclick when isDemoHost is
-// true), and the endpoint itself double-checks the same thing server
-// side (see api/workspace.py's connect_demo_google).
-async function connectDemoGoogle() {
-  const res = await fetch('/api/connectors/google/connect-demo', {method: 'POST', credentials: 'include'});
-  if (res.status === 401) { location.href = '/login'; return; }
-  if (res.ok) { render(await res.json()); return; }
-  const data = await res.json().catch(() => ({}));
-  alert(data.detail || 'Could not set up the demo account');
 }
 
 // No real SMS integration exists behind this (see api/workspace.py's

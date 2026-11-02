@@ -20,37 +20,26 @@ class AppConfig(BaseSettings):
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
     max_users: int = Field(default=200, alias="MAX_USERS")
-    # The Google account new users can try instead of connecting their own
-    # (see /api/connectors/google/connect-demo) - whichever GoogleConnection
-    # row currently holds this email, ACTIVE, is the one cloned. Empty means
-    # the "use a demo account" option is unavailable, not silently broken.
-    demo_google_email: str = Field(default="", alias="DEMO_GOOGLE_EMAIL")
-    # Which domain gets the demo-only connector experience (see
-    # host_mode.is_demo_host) - every other domain (beta.getwi.app today)
-    # gets the real-only one. One service, one deploy; the domain alone
-    # decides, so there's no "pick one" page for a visitor to see.
-    demo_hostname: str = Field(default="demo.getwi.app", alias="DEMO_HOSTNAME")
     # Circle Intelligence (wi_web_service/circle/) has real Expertise* data
-    # for exactly one account today - every OTHER demo-flagged account
-    # (see GoogleConnection.is_demo) shares that one account's data as a
-    # read-only view instead of seeing its own empty network, so "connect
-    # via demo" gives the same Circle Intelligence experience irrespective
-    # of which phone number connected. This is a SHARED view, not a private
-    # per-demo-user copy like wi_producer's sample-episode seeding gives -
-    # deliberately simpler for now (see circle/demo.py). Empty disables the
-    # substitution entirely, so a demo user just sees their own empty graph.
+    # for exactly one account today - an allowlisted phone number (see
+    # demo_phone_allowlist below) shares that one account's data as a
+    # read-only view instead of seeing its own empty network. This is a
+    # SHARED view, not a private per-demo-user copy like wi_producer's
+    # sample-episode seeding gives - deliberately simpler for now (see
+    # circle/demo.py). Empty disables the substitution entirely.
     circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
     # Lets specific phone numbers see the shared demo Circle Intelligence
-    # graph (circle_demo_template_user_id above) on beta.getwi.app itself,
-    # without needing demo_hostname - see circle/demo.py's
+    # graph (circle_demo_template_user_id above) - see circle/demo.py's
     # resolve_circle_user_id, the only place this should be read from.
-    # Deliberately NOT a general "is this account demo-eligible" switch:
-    # OTP and the Google connection (api/workspace.py's connect_demo_google)
-    # stay strictly host-gated - an allowlisted number keeps real OTP and
-    # whatever real Google connection it has. Only Circle visibility
-    # follows this allowlist. Closed by default (empty = nobody) - unlike
-    # the open-by-default phone allowlists in wi_data_access/config (this
-    # is additive to demo_hostname, not a master on/off switch).
+    # OTP and the Google connection (2026-11-02: no longer host-gated
+    # either, demo.getwi.app's special behavior was removed entirely) are
+    # always real for everyone - this allowlist is the one remaining place
+    # "demo" means anything, and it's additive to the real pipeline, never
+    # a branch away from it (see wi_super_root/agent/pipeline.py's own
+    # copy of this same check for the WhatsApp side). Closed by default
+    # (empty = nobody) - unlike the open-by-default phone allowlists in
+    # wi_data_access/config, this is a narrow, deliberate allowlist, not a
+    # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
 
     def is_demo_phone(self, phone_number: str | None) -> bool:

@@ -6,10 +6,8 @@ import logging
 from datetime import datetime, timezone
 from typing import List
 
-import uuid
-
 import httpx
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -19,7 +17,6 @@ from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
 from ..config import get_settings
-from ..host_mode import is_demo_host
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
@@ -45,7 +42,6 @@ class WorkspaceResponse(BaseModel):
     wi_sms_number: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
-    is_demo_host: bool
 
 
 @router.get("/workspace", response_model=WorkspaceResponse)
@@ -100,166 +96,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
         wi_sms_number=None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
-        is_demo_host=is_demo_host(request),
     )
-
-
-async def _seed_demo_data_background(user_id: uuid.UUID) -> None:
-    """Runs after connect_demo_google's response has already been sent
-    (see its use of BackgroundTasks below) - seeding 6 sample items
-    through Graphiti's real add_episode (LLM extraction + embedding per
-    item) was measured taking 60-90+ seconds end to end, which is far
-    past what a synchronous button click should ever block on. A request
-    that slow is also at real risk of being killed by an intermediate
-    proxy (Cloudflare/Railway edge) before wi_web_service's own 120s
-    client timeout even fires - confirmed 2026-09 as the actual cause of
-    a real "demo account setup got stuck" report: the clone itself
-    succeeds immediately, only the sample-data seed was ever slow.
-    """
-    pipeline_url = get_data_access_settings().ingestion.pipeline_url
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{pipeline_url}/admin/seed-sample-data", json={"user_id": str(user_id)},
-            )
-        response.raise_for_status()
-    except httpx.HTTPError as error:
-        logger.error(
-            "demo Google connection created but seeding this user's graph failed: %s",
-            error, exc_info=True,
-        )
-
-
-async def _clone_demo_connection(user_id: uuid.UUID) -> bool:
-    """Clones the designated demo account's GoogleConnection onto user_id -
-    same google_subject_id/encrypted_refresh_token, new id/user_id
-    (satisfies the model's (user_id, google_subject_id) unique constraint,
-    since user_id differs). Each demo user gets a private copy, not a
-    shared connection - option A from the "can multiple users share one
-    Google account" discussion - so this looks and behaves exactly like a
-    real, isolated account from here on. No real sync is triggered.
-
-    Shared by connect_demo_google (the manual "Connect Google" button) and
-    main.py's /auth/otp/verify (automatic, right at login on demo.getwi.app
-    only - is_demo_host, not Circle's broader allowlist check) - one clone
-    implementation, two ways to trigger it.
-
-    Returns True iff a NEW clone was created (callers use this to decide
-    whether to kick off the one-time sample-data seed). Returns False, a
-    no-op, if: no demo account is configured, or this user already has a
-    REAL (non-demo) active Google connection - kept as a safety guard even
-    though both callers are host-gated, so real OAuth should already be
-    unreachable for them (see google_consent_disclosure's own is_demo_host
-    check) - belt and suspenders, never silently override a real
-    connection regardless of how it got there.
-    """
-    demo_email = get_settings().app.demo_google_email
-    if not demo_email:
-        return False
-
-    async with db_manager.session() as session:
-        existing_active = (await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.user_id == user_id,
-                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            )
-        )).scalars().first()
-        if existing_active is not None and not existing_active.is_demo:
-            return False
-
-        # Deliberately NOT filtered by status == ACTIVE - confirmed live
-        # (2026-10-23) this is a real demo account's refresh token, and
-        # that account's own token going stale (REAUTH_REQUIRED) took the
-        # whole demo signup flow down with it, even though nothing below
-        # ever actually calls Gmail/Calendar live with this cloned token
-        # for a demo user (cosmetic avatar/name copy, then synthetic
-        # seeded sample data only - see _seed_demo_data_background and
-        # wi_super_root/agent/pipeline.py's demo branch, which never
-        # reaches the real agent/tools at all). The clone itself is
-        # always created with status=ACTIVE below regardless of the
-        # source's own status, so a demo user is never actually affected
-        # by whether this shared source token could still refresh.
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.google_email == demo_email,
-            ).order_by(GoogleConnection.connected_at.desc())
-        )
-        source = result.scalars().first()
-        if source is None:
-            return False
-
-        result = await session.execute(
-            select(GoogleConnection).where(
-                GoogleConnection.user_id == user_id,
-                GoogleConnection.google_subject_id == source.google_subject_id,
-            )
-        )
-        clone = result.scalars().first()
-        already_cloned = clone is not None
-        if clone is None:
-            clone = GoogleConnection(
-                user_id=user_id,
-                provider=source.provider,
-                google_subject_id=source.google_subject_id,
-                google_email=source.google_email,
-                display_name=source.display_name,
-                encrypted_refresh_token=source.encrypted_refresh_token,
-                granted_scopes=source.granted_scopes,
-                status=GoogleConnectionStatus.ACTIVE,
-                is_demo=True,
-            )
-            session.add(clone)
-        else:
-            clone.status = GoogleConnectionStatus.ACTIVE
-            clone.disconnected_at = None
-            clone.is_demo = True
-
-        # Cosmetic only - avatar/name copied from the demo account's real
-        # owner, cached from that account's own original OAuth connect,
-        # rather than a fresh People API call for every new demo user.
-        source_owner = await session.get(User, source.user_id)
-        db_user = await session.get(User, user_id)
-        if source_owner is not None and source_owner.avatar_url:
-            db_user.avatar_url = source_owner.avatar_url
-        if source.display_name:
-            db_user.name = source.display_name
-        await session.flush()
-
-    return not already_cloned
-
-
-@router.post("/connectors/google/connect-demo", response_model=WorkspaceResponse)
-async def connect_demo_google(request: Request, background_tasks: BackgroundTasks, user: User = CurrentUser):
-    """Manual "Connect Google" button version of the demo clone (see
-    _clone_demo_connection for the shared implementation and
-    main.py's /auth/otp/verify for the automatic, at-login version) -
-    kept around for an explicit reconnect.
-
-    Demo host only, same as OTP (see main.py's DEMO_DUMMY_OTP_CODE
-    comment) - which Google account gets connected doesn't follow the
-    phone allowlist the way Circle visibility does (circle/demo.py), so a
-    whitelisted beta.getwi.app number keeps whatever real Google
-    connection it has untouched. Reachable only from the demo domain; this
-    guards the endpoint itself too, not just the UI.
-    """
-    if not is_demo_host(request):
-        raise HTTPException(status_code=400, detail="Demo connect isn't available on this domain")
-    if not get_data_access_settings().feature_flags.google_connectors_enabled:
-        raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
-    if not get_settings().app.demo_google_email:
-        raise HTTPException(status_code=400, detail="No demo account is configured")
-
-    newly_cloned = await _clone_demo_connection(user.id)
-    if newly_cloned:
-        # Only on first-ever clone for this user - re-picking demo after a
-        # disconnect shouldn't duplicate episodes in their already-seeded
-        # graph. Backgrounded (see _seed_demo_data_background) so this
-        # request returns immediately instead of blocking on it.
-        background_tasks.add_task(_seed_demo_data_background, user.id)
-
-    async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
-    return await get_workspace(request, db_user)
 
 
 class ContactChannelRequest(BaseModel):

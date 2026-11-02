@@ -286,8 +286,10 @@ async def _connected_users() -> List[Dict[str, Any]]:
             .join(User, User.id == GoogleConnection.user_id)
             # SQL's NULL NOT IN (...) evaluates to NULL, not true, so a
             # plain .not_in() here would silently drop every user with no
-            # User.email - which now includes every demo-account user (see
-            # connect_demo_google, which deliberately never sets it).
+            # User.email - which includes any account that cloned the old
+            # demo Google connection (the cloning mechanism itself was
+            # removed 2026-11-02, but historical rows with a NULL email
+            # from it can still exist).
             .where(or_(User.email.is_(None), User.email.not_in(_DASHBOARD_EXCLUDED_EMAILS)))
             .order_by(GoogleConnection.connected_at.desc())
         )

@@ -8,11 +8,13 @@ webhook.py (2026-10, when wi_super_root became agent-only, then revived
 the same day once the demo branch started producing real recommendations
 again) - card fields/avatar sources unchanged, proven correct there.
 
-Lives directly under agent/, not agent/tools/ - this only ever runs on
-the demo branch (meta_webhook.py's _send_recommendation_carousel/
-_send_social_match_carousel), which never touches the agent/LangGraph
-at all (see pipeline.py's early is_demo_user branch). Living inside
-tools/ would wrongly imply it's part of the agent's own toolkit.
+Lives directly under agent/, not agent/tools/ - this only ever runs from
+meta_webhook.py's _send_recommendation_carousel/_send_social_match_carousel,
+called after pipeline.py's real agent/LangGraph branch has already
+produced its own answer (see pipeline.py's module docstring: the
+carousel is additive, sourced from wi_demo's recommendation data, not
+part of what the agent itself decided to say). Living inside tools/
+would wrongly imply it's part of the agent's own toolkit.
 """
 import hashlib
 import uuid

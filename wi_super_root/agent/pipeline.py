@@ -1,21 +1,21 @@
 """The agent's answer/reply pipeline - channel-agnostic (meta_webhook.py
 calls _answer_via_agent, send_fn is its own send_text_message).
 
-Real users go through the LangGraph agent (ainvoke_agent) - its tools
-supersede the old hand-coded _answer_and_reply/asyncio.gather
+Every signed-in user goes through the LangGraph agent (ainvoke_agent) -
+its tools supersede the old hand-coded _answer_and_reply/asyncio.gather
 orchestration (recommend_people, the old Circle+Social tool, was
 removed entirely rather than kept pointed at synthetic data - see
-wi_super_root/agent/tools/__init__.py). Demo users are branched off
-BEFORE any of that (2026-10) - a demo message never enters the agent
-loop at all, and never reaches wi_answer_query either. This file calls
-exactly one package for a demo answer - wi_demo, which now also owns
-the former Circle/Social recommendation logic (wi_people_recommendation
-was deleted and folded in) - and does its own gather+merge, the same
-shape wi_demo/pipeline.py's own standalone _answer_and_reply uses for
-its own (non-wi_super_root) path. This is a deliberate early decision,
-not a tool the agent could choose or skip.
+wi_super_root/agent/tools/__init__.py). There is no separate demo
+answer pipeline anymore (2026-11-02: removed along with demo.getwi.app's
+cloned-Google-account mechanism, since that branch existed only to keep
+a cloned demo credential away from the real agent's live Gmail/Calendar
+tools - with no new account ever getting that cloned connection again,
+the branch had nothing left to protect). The one remaining demo-specific
+behavior is additive, not a branch: a phone number on
+FeatureFlags.demo_phone_allowlist gets wi_demo's Circle recommendation
+carousel tacked onto its real agent answer - see the real branch below.
 
-A user with no Google connection is NOT gated here anymore (2026-10-26)
+A user with no Google connection is NOT gated here (2026-10-26)
 - they still reach the real agent for anything that doesn't need Google
 at all (general knowledge, web search). Each Google-touching tool
 (get_recent_emails/search_emails/get_upcoming_events/confirm_send_email/
@@ -37,13 +37,8 @@ from typing import List, Optional
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.demo import is_demo_user
 from wi_answer_query import get_user_by_phone, not_linked_message
-from wi_demo.pipeline import (
-    compute_answer as compute_demo_answer,
-    compute_recommendation as compute_demo_recommendation,
-    merge_answer_and_recommendation,
-)
+from wi_demo.pipeline import compute_recommendation as compute_demo_recommendation
 
 from wi_nudges import service as nudges_service
 
@@ -174,11 +169,11 @@ async def _answer_via_agent(
     """send_carousel_fn/send_reply_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
     meta_webhook.py passes its own Meta-specific carousel senders;
-    without them (or on a non-demo message, where recommendations never
-    happen at all), this function behaves exactly as before. Only ever
-    called for the demo branch below, since only wi_demo currently
-    produces recommendation data with per-finalist/candidate detail to
-    build a carousel from.
+    without them, this function behaves exactly as before. wi_demo's
+    Circle recommendation is the only producer of carousel-worthy data
+    (per-finalist detail) - tacked onto the real agent answer, additively,
+    for a user whose phone is on FeatureFlags.demo_phone_allowlist (see
+    the real branch below).
     """
     start = time.monotonic()
     user_id = None
@@ -200,39 +195,39 @@ async def _answer_via_agent(
                 else:
                     status = "PRESIGNUP"
                     answer = await handle_presignup(from_number, body, profile_name)
-            elif await is_demo_user(user.id):
-                # Decided here, before the agent ever runs - not as a
-                # branch inside a tool (see rag_tool.py, untouched by
-                # this). A demo message never reaches ainvoke_agent, and
-                # never reaches wi_answer_query - compute_demo_answer and
-                # compute_demo_recommendation are wi_demo's own
-                # independent pipelines.
-                user_id = user.id
-                answer, recommendations = await asyncio.gather(
-                    compute_demo_answer(user.id, body),
-                    compute_demo_recommendation(user.id, body),
-                )
-                text_only = []
-                for rec in recommendations:
-                    # A carousel needs >=2 cards (Meta's own Carousel API
-                    # minimum) - a lone Circle finalist falls back to
-                    # plain text same as a "nothing to add" result would.
-                    # Social always reaches _TARGET_SOCIAL_CANDIDATES (3)
-                    # once it fires at all, so it's always carousel-worthy.
-                    if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
-                        carousel_sends.append(("circle", rec.finalists))
-                    elif send_reply_carousel_fn is not None and rec.kind == "social":
-                        carousel_sends.append(("social", rec.candidates))
-                    else:
-                        text_only.append(rec)
-                answer = merge_answer_and_recommendation(answer, text_only)
             else:
+                # Every signed-in account always goes through the real
+                # agent now (2026-11-02: removed the branch that routed
+                # GoogleConnection.is_demo accounts to wi_demo's synthetic
+                # pipeline instead - demo.getwi.app no longer clones a
+                # Google account, so that branch had no remaining accounts
+                # to protect; see api/workspace.py's removed
+                # _clone_demo_connection in wi_web_service for the
+                # cleanup). Nudges, Gmail, Calendar - everything real,
+                # unconditionally.
                 user_id = user.id
                 if flags.nudges_plumbing_enabled:
                     await touch_nudge_window(user.id)
                     await send_pending_nudge_disclosures(user.id, from_number, send_fn)
                 agent_reply = await ainvoke_agent(user.id, from_number, body, inbound_message_id=message_id)
                 answer = agent_reply.text
+
+                # Additive only - a whitelisted number's own real answer
+                # from the real agent is untouched; this just tacks the
+                # demo Circle "people you might ask" carousel onto it,
+                # sourced from the shared demo template graph (see
+                # circle/demo.py's resolve_circle_user_id on the
+                # wi_web_service side for the same allowlist check).
+                if flags.is_demo_phone(user.phone_number):
+                    for rec in await compute_demo_recommendation(user.id, body):
+                        if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
+                            carousel_sends.append(("circle", rec.finalists))
+                        elif send_reply_carousel_fn is not None and rec.kind == "social":
+                            carousel_sends.append(("social", rec.candidates))
+                        # No text-only fallback - a recommendation that
+                        # isn't carousel-worthy is just skipped rather
+                        # than blending demo-sourced text into a real
+                        # answer.
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"
