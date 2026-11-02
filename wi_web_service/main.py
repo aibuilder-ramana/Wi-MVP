@@ -2,7 +2,6 @@
 import logging
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -496,44 +495,6 @@ async def usage_page(request: Request):
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())
-
-
-@app.post("/internal/circle-demo-dormant-fix")
-async def circle_demo_dormant_fix():
-    """TEMPORARY, test-only: every one of the 4 non-"work" circles
-    (Family/Friends/Neighborhood/Community) had zero demo people past the
-    180-day dormant threshold (see circle/serialize.py's build_overview
-    and _person_summary) - only "work" did, via 3 people whose
-    relationship.type happens to be colleague/former_colleague. Confirmed
-    live via a Friends-circle graph screenshot, 2026-11-02: no node
-    rendered hollow/dashed because none of its 5 people actually
-    qualified, not a rendering bug. Pushes one representative person per
-    missing circle past 180 days and recomputes relationship_strength to
-    match (same formula circle/demo_seed.py used), so each circle has at
-    least one real dormant example. Remove this endpoint once run.
-    """
-    from wi_data_access.models import ExpertisePerson
-
-    now = datetime.now(timezone.utc)
-    # (person_id, new_days_ago)
-    targets = [
-        ("per_demo_0008", 200),  # Jonas Weber - family
-        ("per_demo_0002", 190),  # Marcus Chen - friends
-        ("per_demo_0006", 195),  # Ravi Deshmukh - hood
-        ("per_demo_0023", 210),  # Mei Lin - community
-    ]
-    updated = []
-    async with db_manager.session() as session:
-        for person_id, days_ago in targets:
-            person = await session.get(ExpertisePerson, person_id)
-            if person is None:
-                continue
-            relationship = dict(person.relationship or {})
-            relationship["last_interaction_at"] = (now - timedelta(days=days_ago)).isoformat()
-            relationship["relationship_strength"] = round(max(0.35, min(0.95, 0.9 - days_ago / 400)), 2)
-            person.relationship = relationship
-            updated.append(person_id)
-    return {"status": "ok", "updated": updated}
 
 
 if __name__ == "__main__":
