@@ -146,11 +146,13 @@ _NAME_UNRELIABLE_TYPES = {"Person", "Event"}
 
 
 def _name_unreliable_safe_resolve_with_similarity(
-    extracted_nodes: list[EntityNode], indexes: Any, state: Any
+    extracted_nodes: list[EntityNode], indexes: Any, state: Any, **kwargs: Any
 ) -> None:
+    # **kwargs forwarded as-is - same open-lower-bound risk as
+    # _corroboration_gated_resolve_with_llm above, see its comment.
     if len(extracted_nodes) == 1 and _NAME_UNRELIABLE_TYPES & set(extracted_nodes[0].labels):
         return
-    _original_resolve_with_similarity(extracted_nodes, indexes, state)
+    _original_resolve_with_similarity(extracted_nodes, indexes, state, **kwargs)
 
 
 def _person_corroboration_value(attributes: dict) -> Any:
@@ -271,9 +273,22 @@ async def _corroboration_gated_resolve_with_llm(
     episode: Any,
     previous_episodes: Any,
     entity_types: Any,
+    **kwargs: Any,
 ) -> None:
+    # **kwargs forwarded as-is, unvalidated - graphiti_core>=0.17.0 is an
+    # open lower bound (see wi_data_access/pyproject.toml), so a newer
+    # release picked up mid-build can add params to its own internal
+    # resolve_extracted_nodes -> _resolve_with_llm call that this wrapper
+    # has no reason to know about. Confirmed live (2026-11-02): a release
+    # added a `clients` kwarg, and this wrapper's previously-fixed
+    # positional-only signature turned every add_episode call into a
+    # TypeError, 500ing /admin/seed-sample-data end to end. Letting
+    # _original_resolve_with_llm (captured pre-patch, so it's always
+    # whatever's actually installed) see every kwarg the real call site
+    # sends it is what keeps this patch from re-breaking on the next
+    # graphiti_core bump.
     await _original_resolve_with_llm(
-        llm_client, extracted_nodes, indexes, state, episode, previous_episodes, entity_types
+        llm_client, extracted_nodes, indexes, state, episode, previous_episodes, entity_types, **kwargs
     )
 
     episode_content = ((episode.content if episode is not None else "") or "").lower()
