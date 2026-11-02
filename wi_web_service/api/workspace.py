@@ -19,7 +19,7 @@ from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
 from ..config import get_settings
-from ..host_mode import is_demo_host
+from ..host_mode import is_demo_eligible
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
@@ -45,7 +45,7 @@ class WorkspaceResponse(BaseModel):
     wi_sms_number: str | None = None
     connectors: List[ConnectorInfo]
     connected_count: int
-    is_demo_host: bool
+    is_demo_eligible: bool
 
 
 @router.get("/workspace", response_model=WorkspaceResponse)
@@ -100,7 +100,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
         wi_sms_number=None,
         connectors=connectors,
         connected_count=sum(1 for c in connectors if c.connected),
-        is_demo_host=is_demo_host(request),
+        is_demo_eligible=is_demo_eligible(request, user.phone_number),
     )
 
 
@@ -149,12 +149,15 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
     yet for the handful of seconds until the background task finishes -
     an acceptable, much better trade than blocking the click on it.
 
-    Only reachable from the demo domain - someone on beta.getwi.app has
+    Reachable from the demo domain, or from beta.getwi.app for a phone on
+    config.AppConfig.demo_phone_allowlist (see host_mode.is_demo_eligible -
+    there's no separate "demo.getwi.app feature" here, just this one
+    eligibility check). Someone on beta.getwi.app who isn't allowlisted has
     no "use demo account" button to click, but this guards the endpoint
     itself too, not just the UI.
     """
-    if not is_demo_host(request):
-        raise HTTPException(status_code=400, detail="Demo connect isn't available on this domain")
+    if not is_demo_eligible(request, user.phone_number):
+        raise HTTPException(status_code=400, detail="Demo connect isn't available for this account")
     if not get_data_access_settings().feature_flags.google_connectors_enabled:
         raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
     demo_email = get_settings().app.demo_google_email

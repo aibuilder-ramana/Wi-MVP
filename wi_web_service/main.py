@@ -32,7 +32,7 @@ from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
-from .host_mode import is_demo_host
+from .host_mode import is_demo_eligible, is_demo_host
 
 configure_logging("wi-web-service")
 logger = logging.getLogger("wi_web_service")
@@ -331,10 +331,12 @@ class OTPRequestBody(BaseModel):
     invite_code: Optional[str] = None
 
 
-# Demo host only (see host_mode.is_demo_host) - a fixed code the frontend
-# auto-fills and auto-submits itself (app_ui.py's render_login_page), so a
-# demo visitor never has to own a real phone or wait on a real WhatsApp
-# send. Never checked/accepted on any other host.
+# Demo-eligible only (see host_mode.is_demo_eligible: demo.getwi.app, OR a
+# beta.getwi.app phone on config.AppConfig.demo_phone_allowlist) - a fixed
+# code the frontend auto-fills and auto-submits itself (app_ui.py's
+# sendCode/autoFillDemoCode) once /auth/otp/request's response says
+# demo_mode, so a demo-eligible visitor never has to wait on a real
+# WhatsApp send. Never checked/accepted for anyone else.
 DEMO_DUMMY_OTP_CODE = "000000"
 
 
@@ -351,10 +353,11 @@ async def request_otp(body: OTPRequestBody, request: Request):
     except ValueError as error:
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
 
-    if is_demo_host(request):
+    demo_mode = is_demo_eligible(request, body.phone_number)
+    if demo_mode:
         # Nothing real to send - verify_otp_and_login below accepts
-        # DEMO_DUMMY_OTP_CODE unconditionally on this host instead.
-        return {"status": "sent"}
+        # DEMO_DUMMY_OTP_CODE unconditionally for this request instead.
+        return {"status": "sent", "demo_mode": True}
 
     try:
         await otp.generate_and_send_otp(body.phone_number)
@@ -366,7 +369,7 @@ async def request_otp(body: OTPRequestBody, request: Request):
         raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
     # Real WhatsApp delivery now (see otp.py's module docstring) - no code
     # in the response anymore, that would defeat the entire point of OTP.
-    return {"status": "sent"}
+    return {"status": "sent", "demo_mode": False}
 
 
 class OTPVerifyBody(BaseModel):
@@ -377,7 +380,7 @@ class OTPVerifyBody(BaseModel):
 
 @app.post("/auth/otp/verify")
 async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
-    if is_demo_host(request):
+    if is_demo_eligible(request, body.phone_number):
         if body.code.strip() != DEMO_DUMMY_OTP_CODE:
             raise HTTPException(status_code=401, detail="Incorrect or expired code")
     else:
