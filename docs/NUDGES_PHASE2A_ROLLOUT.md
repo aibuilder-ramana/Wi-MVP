@@ -27,6 +27,35 @@ page. Code: `wi_nudges/deadlines/`.
 5. Submit the Meta template `wi_deadline_suggestion_v1` (see the design page). Until approved,
    questions go out as plain text inside the 24-hour window and otherwise wait.
 
+## Railway steps
+
+Production's migrations have been applied by hand (dashboard Data -> Query), so this one is a plain
+SQL file: `docs/nudges-phase2a-migration-up.sql` (re-runnable, no BEGIN/COMMIT). Down:
+`docs/nudges-phase2a-migration-down.sql`.
+
+1. **Migrate (before or right after the deploy; the deploy is inert without it).** Railway -> `Postgres`
+   -> Data -> Query: paste and run the up file. Check:
+   `SELECT version_num FROM alembic_version;` -> `b7d3f1a9c2e4` (if it still says something else the file
+   did not move it; that is only bookkeeping, the tables are what matter), and
+   `SELECT count(*) FROM information_schema.tables WHERE table_name IN ('deadline_suggestions','deadline_intake_stats');` -> `2`.
+2. **Deploy** the two services that contain this code: `wi-nudges-worker` (detection, sending, sweeps) and
+   `wi-super-root` (the webhook that routes a typed yes/no/details, and status handling). `wi-ingestion`
+   does not change. With the flags off the new code does nothing.
+3. **Nothing is enabled yet.** To turn on the shadow week, set on **`wi-nudges-worker`**:
+
+   | Variable | Value |
+   | --- | --- |
+   | `FEATURE_NUDGES_PLUMBING_ENABLED` | `true` (the worker does not have it today) |
+   | `LLM_PROVIDER`, `LLM_MODEL`, `OPENAI_API_KEY` | copy from `wi-ingestion` (the worker has none today) |
+   | `FEATURE_NUDGES_DEADLINES_ENABLED` | `true` |
+   | `FEATURE_NUDGES_DEADLINES_PHONE_ALLOWLIST` | comma-separated numbers (empty = nobody) |
+   | `FEATURE_NUDGES_DEADLINES_SEND_ENABLED` | leave unset/`false` for the shadow week |
+
+   `FEATURE_NUDGES_INGESTION_CONSUMER_ENABLED` is already `true` on the worker. Redeploy the worker after
+   changing variables and watch its logs for `deadline consumer NOT started` (bad model config).
+4. **Go live**: set `FEATURE_NUDGES_DEADLINES_SEND_ENABLED=true` on the worker.
+5. **Roll back**: set `FEATURE_NUDGES_DEADLINES_ENABLED=false` (instant stop); the down SQL drops the tables.
+
 ## Flags (all default off; `nudges_*` live in `FeatureFlags`)
 
 | Flag | Meaning |
