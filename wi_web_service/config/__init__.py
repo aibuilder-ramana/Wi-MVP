@@ -55,8 +55,19 @@ class AppConfig(BaseSettings):
     def is_demo_phone(self, phone_number: str | None) -> bool:
         if not phone_number:
             return False
-        allowlist = {re.sub(r"\D", "", p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
-        return re.sub(r"\D", "", phone_number) in allowlist
+        # national_number (last 10 digits) rather than a raw digit match -
+        # the number arriving here has a country code (Meta/WhatsApp always
+        # sends full E.164, e.g. "918307952536"; the web login form
+        # prepends the selected dial code too - see app_ui.py's fullPhone),
+        # while an allowlist entry typed by hand often won't. Same lenient
+        # match wi_data_access.utils.phone.find_user_by_phone already uses
+        # for exactly this reason - confirmed live (2026-11-02): an entry
+        # of "8307952536" silently never matched "918307952536" with a
+        # plain full-digit comparison.
+        from wi_data_access.utils.phone import national_number
+
+        allowlist = {national_number(p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
+        return national_number(phone_number) in allowlist
 
 
 class MetaWhatsAppConfig(BaseSettings):
