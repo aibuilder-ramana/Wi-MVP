@@ -130,41 +130,41 @@ async def _seed_demo_data_background(user_id: uuid.UUID) -> None:
         )
 
 
-@router.post("/connectors/google/connect-demo", response_model=WorkspaceResponse)
-async def connect_demo_google(request: Request, background_tasks: BackgroundTasks, user: User = CurrentUser):
-    """Instead of a real Google OAuth grant, clones the designated demo
-    account's GoogleConnection onto this user - same google_subject_id/
-    encrypted_refresh_token, new id/user_id (satisfies the model's
-    (user_id, google_subject_id) unique constraint, since user_id
-    differs) - and seeds this user's OWN graph with the same synthetic
-    sample data /admin/seed-sample-data always writes, in the background
-    (see _seed_demo_data_background) so this endpoint itself returns as
-    soon as the connection is cloned, not after that seeding finishes.
-    Each demo user gets a private copy, not a shared graph - option A
-    from the "can multiple users share one Google account" discussion -
-    so this looks and behaves exactly like a real, isolated account from
-    here on. No real sync is triggered; that's the entire point of this
-    path. The workspace this response returns already reflects the new
-    connector as connected; the seeded sample data simply isn't queryable
-    yet for the handful of seconds until the background task finishes -
-    an acceptable, much better trade than blocking the click on it.
+async def _clone_demo_connection(user_id: uuid.UUID) -> bool:
+    """Clones the designated demo account's GoogleConnection onto user_id -
+    same google_subject_id/encrypted_refresh_token, new id/user_id
+    (satisfies the model's (user_id, google_subject_id) unique constraint,
+    since user_id differs). Each demo user gets a private copy, not a
+    shared connection - option A from the "can multiple users share one
+    Google account" discussion - so this looks and behaves exactly like a
+    real, isolated account from here on. No real sync is triggered.
 
-    Reachable from the demo domain, or from beta.getwi.app for a phone on
-    config.AppConfig.demo_phone_allowlist (see host_mode.is_demo_eligible -
-    there's no separate "demo.getwi.app feature" here, just this one
-    eligibility check). Someone on beta.getwi.app who isn't allowlisted has
-    no "use demo account" button to click, but this guards the endpoint
-    itself too, not just the UI.
+    Shared by connect_demo_google (the manual "Connect Google" button) and
+    main.py's /auth/otp/verify (automatic, right at login, for anyone
+    demo-eligible - see host_mode.is_demo_eligible) - one clone
+    implementation, two ways to trigger it.
+
+    Returns True iff a NEW clone was created (callers use this to decide
+    whether to kick off the one-time sample-data seed). Returns False, a
+    no-op, if: no demo account is configured, or this user already has a
+    REAL (non-demo) active Google connection - an allowlisted beta number
+    that has genuinely connected their own Google account is never
+    silently overridden just because they're demo-eligible too.
     """
-    if not is_demo_eligible(request, user.phone_number):
-        raise HTTPException(status_code=400, detail="Demo connect isn't available for this account")
-    if not get_data_access_settings().feature_flags.google_connectors_enabled:
-        raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
     demo_email = get_settings().app.demo_google_email
     if not demo_email:
-        raise HTTPException(status_code=400, detail="No demo account is configured")
+        return False
 
     async with db_manager.session() as session:
+        existing_active = (await session.execute(
+            select(GoogleConnection).where(
+                GoogleConnection.user_id == user_id,
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            )
+        )).scalars().first()
+        if existing_active is not None and not existing_active.is_demo:
+            return False
+
         # Deliberately NOT filtered by status == ACTIVE - confirmed live
         # (2026-10-23) this is a real demo account's refresh token, and
         # that account's own token going stale (REAUTH_REQUIRED) took the
@@ -184,11 +184,11 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
         )
         source = result.scalars().first()
         if source is None:
-            raise HTTPException(status_code=404, detail="No demo account is configured")
+            return False
 
         result = await session.execute(
             select(GoogleConnection).where(
-                GoogleConnection.user_id == user.id,
+                GoogleConnection.user_id == user_id,
                 GoogleConnection.google_subject_id == source.google_subject_id,
             )
         )
@@ -196,7 +196,7 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
         already_cloned = clone is not None
         if clone is None:
             clone = GoogleConnection(
-                user_id=user.id,
+                user_id=user_id,
                 provider=source.provider,
                 google_subject_id=source.google_subject_id,
                 google_email=source.google_email,
@@ -216,20 +216,50 @@ async def connect_demo_google(request: Request, background_tasks: BackgroundTask
         # owner, cached from that account's own original OAuth connect,
         # rather than a fresh People API call for every new demo user.
         source_owner = await session.get(User, source.user_id)
-        db_user = await session.get(User, user.id)
+        db_user = await session.get(User, user_id)
         if source_owner is not None and source_owner.avatar_url:
             db_user.avatar_url = source_owner.avatar_url
         if source.display_name:
             db_user.name = source.display_name
         await session.flush()
 
-    if not already_cloned:
+    return not already_cloned
+
+
+@router.post("/connectors/google/connect-demo", response_model=WorkspaceResponse)
+async def connect_demo_google(request: Request, background_tasks: BackgroundTasks, user: User = CurrentUser):
+    """Manual "Connect Google" button version of the demo clone (see
+    _clone_demo_connection for the shared implementation and
+    main.py's /auth/otp/verify for the automatic, at-login version) -
+    kept around for an explicit reconnect, and because it's the only path
+    an already-signed-in user who became demo-eligible after their last
+    login (freshly added to the allowlist) has to pick it up without
+    logging out and back in.
+
+    Reachable from the demo domain, or from beta.getwi.app for a phone on
+    config.AppConfig.demo_phone_allowlist (see host_mode.is_demo_eligible -
+    there's no separate "demo.getwi.app feature" here, just this one
+    eligibility check). Someone on beta.getwi.app who isn't allowlisted has
+    no "use demo account" button to click, but this guards the endpoint
+    itself too, not just the UI.
+    """
+    if not is_demo_eligible(request, user.phone_number):
+        raise HTTPException(status_code=400, detail="Demo connect isn't available for this account")
+    if not get_data_access_settings().feature_flags.google_connectors_enabled:
+        raise HTTPException(status_code=400, detail="Connecting a Google account is temporarily disabled.")
+    if not get_settings().app.demo_google_email:
+        raise HTTPException(status_code=400, detail="No demo account is configured")
+
+    newly_cloned = await _clone_demo_connection(user.id)
+    if newly_cloned:
         # Only on first-ever clone for this user - re-picking demo after a
         # disconnect shouldn't duplicate episodes in their already-seeded
         # graph. Backgrounded (see _seed_demo_data_background) so this
         # request returns immediately instead of blocking on it.
         background_tasks.add_task(_seed_demo_data_background, user.id)
 
+    async with db_manager.session() as session:
+        db_user = await session.get(User, user.id)
     return await get_workspace(request, db_user)
 
 

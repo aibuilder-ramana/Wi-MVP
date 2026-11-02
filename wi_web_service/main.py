@@ -27,6 +27,7 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.whatsapp_link import router as whatsapp_link_router
+from .api.workspace import _clone_demo_connection, _seed_demo_data_background
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
@@ -379,8 +380,9 @@ class OTPVerifyBody(BaseModel):
 
 
 @app.post("/auth/otp/verify")
-async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
-    if is_demo_eligible(request, body.phone_number):
+async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response, background_tasks: BackgroundTasks):
+    demo_mode = is_demo_eligible(request, body.phone_number)
+    if demo_mode:
         if body.code.strip() != DEMO_DUMMY_OTP_CODE:
             raise HTTPException(status_code=401, detail="Incorrect or expired code")
     else:
@@ -401,6 +403,24 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
         await session.flush()
         user_id = user.id
         name = user.name
+
+    if demo_mode:
+        # Clones the demo Google connection onto this account right now,
+        # synchronously, before the session cookie is even issued - so the
+        # very first /api/circle/overview call the just-signed-in browser
+        # makes already resolves to the shared demo template graph (see
+        # circle/demo.py's resolve_circle_user_id) instead of this
+        # brand-new account's own empty one. Without this, demo-eligible
+        # login looked exactly like a real signup: Circle Intelligence
+        # empty until a separate manual "Connect Google" click (see
+        # api/workspace.py's connect_demo_google, which still exists for
+        # an already-signed-in user who becomes demo-eligible later).
+        # No-op (see _clone_demo_connection) if this account already has
+        # its own real, non-demo Google connection - never silently
+        # overridden just because the account is demo-eligible too.
+        newly_cloned = await _clone_demo_connection(user_id)
+        if newly_cloned:
+            background_tasks.add_task(_seed_demo_data_background, user_id)
 
     issue_session_cookie(response, user_id)
     return {"status": "signed_in", "name": name}
