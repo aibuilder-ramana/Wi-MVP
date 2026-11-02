@@ -239,6 +239,63 @@ async def register_gmail_watch_by_phone(phone_number: str):
     return await push_gmail.register_watch(user_id)
 
 
+@app.post("/push/gmail/send-test-payment/{phone_number}")
+async def send_gmail_test_payment_email(phone_number: str):
+    """TEMPORARY, test-only: sends a self-to-self email with an explicit
+    payment amount, account reference, and a concrete due date (not a
+    relative phrase) - shaped to pass wi_nudges/deadlines/detect.py's
+    extraction rules, for the Nudges Phase 2.a live end-to-end test
+    (2026-11-02). Remove this route once that test is done.
+    """
+    import base64
+    import time
+    from datetime import datetime, timedelta, timezone
+    from email.mime.text import MIMEText
+
+    from wi_data_access.auth import GoogleOAuthManager
+    from wi_data_access.utils.phone import find_user_by_phone
+    from .sync.connections import connector_types_for_connection
+
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+        if user is None:
+            return {"status": "no_such_user"}
+        user_id = user.id
+
+    connections = await persistence.get_active_connections_for_user(user_id)
+    connection = next(
+        (c for c in connections if "gmail" in connector_types_for_connection(c)), None,
+    )
+    if connection is None:
+        return {"status": "no_gmail_connection"}
+
+    oauth_manager = GoogleOAuthManager()
+    token_data = await oauth_manager.refresh_access_token(
+        connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
+    )
+    if not token_data:
+        return {"status": "reauth_required"}
+
+    service = oauth_manager.build_service(connection, token_data["access_token"], "gmail", "v1")
+    stamp = int(time.time())
+    due_date = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%Y-%m-%d")
+    body_text = (
+        f"Your payment of $84.20 for account ending 4417 is due on {due_date}. "
+        f"Please pay by this date to avoid a late fee. (test {stamp})"
+    )
+    msg = MIMEText(body_text)
+    msg["to"] = connection.google_email
+    msg["from"] = connection.google_email
+    msg["subject"] = f"Payment due {due_date} - account ending 4417"
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
+    sent = service.users().messages().send(userId="me", body={"raw": raw}).execute()
+
+    return {
+        "status": "sent", "message_id": sent["id"], "to": connection.google_email,
+        "subject_stamp": stamp, "due_date": due_date,
+    }
+
+
 @app.post("/push/gmail/stop/{connection_id}")
 async def stop_gmail_watch(connection_id: str):
     """Called by wi_web_service's disconnect_google (best-effort, same
