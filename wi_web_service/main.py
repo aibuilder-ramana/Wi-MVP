@@ -548,6 +548,26 @@ async def circle_demo_diagnostic():
     }
 
 
+@app.post("/internal/circle-demo-enrich")
+async def circle_demo_enrich():
+    """TEMPORARY, test-only: runs circle.demo_seed.enrich against the
+    configured CIRCLE_DEMO_TEMPLATE_USER_ID - fixes the existing 18-person
+    demo roster's broken relationship/expertise_kind/claim data (every
+    person currently lands in "Unsorted" with no claim text, confirmed
+    live via a Circle Intelligence screenshot, 2026-11-02) and adds a
+    second wave of people/topics for breadth. Remove this endpoint (and
+    circle/demo_seed.py) once run against production and confirmed via
+    /internal/circle-demo-diagnostic.
+    """
+    from .circle.demo_seed import enrich
+
+    template_id_raw = get_settings().app.circle_demo_template_user_id
+    if not template_id_raw:
+        return {"status": "not_configured"}
+    result = await enrich(uuid.UUID(template_id_raw))
+    return {"status": "ok", "template_user_id": template_id_raw, **result}
+
+
 if __name__ == "__main__":
     import uvicorn
 
