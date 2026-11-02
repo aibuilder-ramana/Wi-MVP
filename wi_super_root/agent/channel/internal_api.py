@@ -18,12 +18,14 @@ import logging
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
 from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
+from wi_data_access.utils.phone import find_user_by_phone
 
+from ..checkpointer import get_checkpointer
 from ..graph import ainvoke_agent, get_agent_graph
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
@@ -112,3 +114,22 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
         return {"notified": True, "replayed": False}
 
     return {"notified": True, "replayed": True}
+
+
+@router.delete("/test-conversation/{phone_number}")
+async def delete_test_conversation(phone_number: str):
+    """TEMPORARY, test-only: wipes this phone number's LangGraph
+    conversation memory (thread_id=str(user_id), see graph.py's own
+    docstring) - the one piece of this account's state that
+    wi_web_service's DELETE /api/me doesn't reach, since LangGraph's
+    AsyncPostgresSaver manages its own schema with no FK relationship to
+    the users table at all. Call this BEFORE DELETE /api/me if the user
+    row is also being removed - this endpoint still needs to resolve
+    phone_number -> user_id via a live User row. Remove once run.
+    """
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+    if user is None:
+        raise HTTPException(status_code=404, detail="No user for that phone number")
+    await get_checkpointer().adelete_thread(str(user.id))
+    return {"status": "ok", "user_id": str(user.id)}
