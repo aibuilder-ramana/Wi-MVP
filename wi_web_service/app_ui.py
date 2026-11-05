@@ -819,21 +819,14 @@ function connectorRow(c) {
         <button class="btn" disabled style="opacity:.6;cursor:default">Connecting&hellip;</button>
       </div>`;
   }
-  // LinkedIn is connected from inside WhatsApp (pasting a profile link to
-  // career_context's prompt) - no website connect/disconnect action to
-  // wire up here, this row is status-only, same shape either way.
-  if (c.key === 'linkedin') {
-    return `
-      <div class="connector">
-        <span class="connector-tile">${icon}</span>
-        <span style="flex:1;min-width:0">
-          <span class="row-label">${escapeHtml(c.name)}</span>
-          <span class="row-sub">${c.connected ? 'Connected' : 'Paste your LinkedIn profile link to Wi on WhatsApp to connect'}</span>
-        </span>
-      </div>`;
-  }
   if (c.connected) {
-    const desc = `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
+    // LinkedIn has no account email to show (it's connected by pasting a
+    // profile link to career_context's prompt in WhatsApp, not an OAuth
+    // grant) - otherwise behaves exactly like Google Workspace's own
+    // connected row, same Disconnect button and endpoint shape.
+    const desc = c.key === 'linkedin'
+      ? 'Connected'
+      : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
       <div class="connector">
         <span class="connector-tile">${icon}</span>
@@ -844,6 +837,11 @@ function connectorRow(c) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
+  // LinkedIn's "Connect" has no website OAuth flow to send the user
+  // through - it opens a WhatsApp chat with Wi instead, prefilled so
+  // they know to paste their profile link there (career_context/
+  // connect_linkedin, see wi_super_root/agent/tools/linkedin_tool.py).
+  const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : "location.href='/connect/google'";
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -851,15 +849,24 @@ function connectorRow(c) {
         <span class="row-label">${escapeHtml(c.name)}</span>
         <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="location.href='/connect/google'">Connect</button>
+      <button class="btn" onclick="${onclick}">Connect</button>
     </div>`;
+}
+
+function connectLinkedin() {
+  if (!currentWs) return;
+  // Synchronous window.open (no await first) - same Safari-popup-blocking
+  // workaround setChannel's own comment explains for the WhatsApp tab.
+  const digits = currentWs.wi_whatsapp_number.replace(/\D/g, '');
+  const text = encodeURIComponent("Here's my LinkedIn profile: ");
+  window.open(`https://wa.me/${digits}?text=${text}`, '_blank');
 }
 
 // Google Workspace and LinkedIn (connectorRow above) are the only two real
 // entries today - everything else, SMS included (2026-11-06: moved out of
 // the real-connectors list, see workspace.py - it was already purely
 // cosmetic), renders as a disabled placeholder via comingSoonRow below.
-const COMING_SOON_SOURCES = ['SMS', 'Outlook', 'Linear', 'Notion', 'GitHub', 'Instagram', 'Import phone contacts'];
+const COMING_SOON_SOURCES = ['SMS', 'Notion', 'Instagram', 'Import phone contacts'];
 
 function comingSoonRow(name) {
   return `

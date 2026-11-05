@@ -208,3 +208,22 @@ async def disconnect_sms(request: Request, user: User = CurrentUser):
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
         await session.flush()
     return await get_workspace(request, db_user)
+
+
+@router.post("/connectors/linkedin/disconnect", response_model=WorkspaceResponse)
+async def disconnect_linkedin(request: Request, user: User = CurrentUser):
+    """Mirrors the shape of disconnect_google/disconnect_sms above (same
+    generic app_ui.py disconnectConnector(key) call, just a different
+    key) - there's no live connection to flip a status on here, so this
+    just deletes the stored lookup outright. get_stored_linkedin_context
+    (wi_super_root/agent/helpers/_linkedin.py) then correctly reports
+    nothing on file again, so the next career question re-prompts for a
+    LinkedIn link instead of reusing stale data.
+    """
+    async with db_manager.session() as session:
+        profile = await session.get(UserLinkedInProfile, user.id)
+        if profile is not None:
+            await session.delete(profile)
+        db_user = await session.get(User, user.id)
+        await session.flush()
+    return await get_workspace(request, db_user)
