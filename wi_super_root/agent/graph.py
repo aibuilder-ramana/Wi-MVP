@@ -40,6 +40,7 @@ from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
+from .helpers._google_connection import CONNECT_ARTIFACT_KIND
 from .helpers._pending_actions import describe_single_pending_action
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
@@ -106,7 +107,7 @@ def _text_of(content) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND}
 
 
 def reply_from_result(result: dict) -> AgentReply:

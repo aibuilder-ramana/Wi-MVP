@@ -4,7 +4,7 @@ email_tool.py - see that module's docstring for why these are two
 separate tools rather than one combined module.
 """
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -19,8 +19,8 @@ _KIND = "create_event"
 _OTHER_KINDS = ["send_email"]
 
 
-@tool
-async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> str:
+@tool(response_format="content_and_artifact")
+async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> Tuple[str, Optional[dict]]:
     """Get the user's upcoming calendar events directly from Google
     Calendar, live - use for "what's on my calendar" style questions about
     the near future.
@@ -39,7 +39,7 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
     for event in events:
         start = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
         lines.append(f"- {event.get('summary', '(no title)')} at {start}")
-    return "\n".join(lines) if lines else "No upcoming events found."
+    return ("\n".join(lines) if lines else "No upcoming events found."), None
 
 
 @tool
@@ -80,8 +80,8 @@ async def draft_create_event(
     )
 
 
-@tool
-async def confirm_create_event(config: RunnableConfig) -> str:
+@tool(response_format="content_and_artifact")
+async def confirm_create_event(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, create it, go ahead) to an event you just drafted with
     draft_create_event. Actually creates the real calendar event.
@@ -92,7 +92,7 @@ async def confirm_create_event(config: RunnableConfig) -> str:
             session, user_id, _KIND, _OTHER_KINDS, "calendar event", "email", "confirm", check_expiry=True,
         )
         if error:
-            return error
+            return error, None
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
@@ -112,7 +112,7 @@ async def confirm_create_event(config: RunnableConfig) -> str:
         action.status = PendingActionStatus.EXECUTED
         action.executed_result = {"event_id": created.get("id")}
         await session.commit()
-    return f"Created the event: {action.payload['summary']}."
+    return f"Created the event: {action.payload['summary']}.", None
 
 
 @tool

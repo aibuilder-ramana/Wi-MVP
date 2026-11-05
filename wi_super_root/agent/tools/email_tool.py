@@ -9,6 +9,7 @@ confirmation, not an in-memory handoff or a LangGraph interrupt).
 """
 import base64
 from email.mime.text import MIMEText
+from typing import Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -23,8 +24,8 @@ _KIND = "send_email"
 _OTHER_KINDS = ["create_event"]
 
 
-@tool
-async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> str:
+@tool(response_format="content_and_artifact")
+async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> Tuple[str, Optional[dict]]:
     """Lists whatever is literally sitting in the inbox right now, by
     subject/sender/date only, with no filter of any kind. Use ONLY for
     "what's in my inbox" / "list my latest emails" style requests with
@@ -48,11 +49,11 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> st
         ).execute()
         headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
         lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, Date: {headers.get('Date', '?')}")
-    return "\n".join(lines) if lines else "No recent emails found."
+    return ("\n".join(lines) if lines else "No recent emails found."), None
 
 
-@tool
-async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> str:
+@tool(response_format="content_and_artifact")
+async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> Tuple[str, Optional[dict]]:
     """Finds specific emails matching a sender, topic, or date, live from
     Gmail directly - no knowledge graph or pre-ingested data involved, so
     results are always current even for an account that's never been
@@ -89,7 +90,7 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
             f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
             f"Date: {headers.get('Date', '?')}" + (f"\n  {snippet}" if snippet else "")
         )
-    return "\n".join(lines) if lines else "No emails found matching that search."
+    return ("\n".join(lines) if lines else "No emails found matching that search."), None
 
 
 @tool
@@ -108,8 +109,8 @@ async def draft_send_email(to: str, subject: str, body: str, config: RunnableCon
     )
 
 
-@tool
-async def confirm_send_email(config: RunnableConfig) -> str:
+@tool(response_format="content_and_artifact")
+async def confirm_send_email(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, send it, go ahead) to an email you just drafted with
     draft_send_email. Actually sends the real email.
@@ -120,13 +121,13 @@ async def confirm_send_email(config: RunnableConfig) -> str:
             session, user_id, _KIND, _OTHER_KINDS, "email", "calendar event", "confirm", check_expiry=True,
         )
         if error:
-            return error
+            return error, None
 
         service, connection = await authed_service(user_id, "gmail", "v1")
         if service is None:
             return await not_connected_message(user_id, connection)
         if GMAIL_SEND_SCOPE not in connection.granted_scopes and GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
-            return "Can't send right now - connected, but without permission to send email. Reconnect to grant it."
+            return "Can't send right now - connected, but without permission to send email. Reconnect to grant it.", None
 
         mime = MIMEText(action.payload["body"])
         mime["To"] = action.payload["to"]
@@ -137,7 +138,7 @@ async def confirm_send_email(config: RunnableConfig) -> str:
         action.status = PendingActionStatus.EXECUTED
         action.executed_result = {"message_id": sent.get("id")}
         await session.commit()
-    return f"Sent the email to {action.payload['to']}."
+    return f"Sent the email to {action.payload['to']}.", None
 
 
 @tool
