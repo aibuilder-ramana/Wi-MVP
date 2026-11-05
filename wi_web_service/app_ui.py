@@ -861,6 +861,22 @@ function comingSoonRow(name) {
 
 const MESSAGES_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 5.94 2 10.8c0 2.62 1.3 4.96 3.36 6.56L4 22l4.76-1.9c1.02.27 2.1.4 3.24.4 5.52 0 10-3.94 10-8.8S17.52 2 12 2z"/></svg>';
 
+// Channels with no real integration yet - same "Coming soon" convention
+// as comingSoonRow below for Sources, just in Contact's plain-list shape
+// (no phone number/active-pill, since there's nothing live to show).
+const COMING_SOON_CONTACTS = ['iMessage', 'ChatGPT'];
+
+function comingSoonContactRow(label) {
+  return `
+    <div class="row">
+      <span class="row-icon">${escapeHtml(label[0])}</span>
+      <span style="flex:1;min-width:0">
+        <span class="row-label">${escapeHtml(label)}</span>
+        <span class="row-sub">Coming soon</span>
+      </span>
+    </div>`;
+}
+
 function contactRow(label, phoneNumber, channelKey, active) {
   // Messages (plain SMS, via /webhooks/sms + sms_sender.py) now has a real
   // delivery pipeline, same as WhatsApp - both render as an ordinary
@@ -895,6 +911,7 @@ function render(ws) {
       <div class="box rows">
         ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages')}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
+        ${COMING_SOON_CONTACTS.map(comingSoonContactRow).join('')}
       </div>
     </div>
     <div class="section">
@@ -1026,10 +1043,11 @@ _CIRCLE_STYLE = """
     justify-content: center; gap: 4px; padding: 10px; text-align: center; cursor: pointer;
     transition: transform .15s ease; font-family: inherit; overflow: hidden; }
   .ci-overview-bubble:hover { transform: translate(-50%,-50%) scale(1.04); }
-  .ci-bubble-faces { display: flex; padding-left: 6px; flex-shrink: 0; }
+  .ci-bubble-faces { display: flex; justify-content: center; flex-shrink: 0; overflow: hidden; }
   .ci-bubble-faces span { width: 24px; height: 24px; margin-left: -7px; border-radius: 50%; color: #fff;
     font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
-    border: 1.5px solid #fff; }
+    border: 1.5px solid #fff; flex-shrink: 0; }
+  .ci-bubble-faces span:first-child { margin-left: 0; }
   /* Clamped to 2 lines with an ellipsis, not left to wrap freely - the
      bubble's own fixed circular size (see overviewHtml's `size`) has no
      room to grow with it, and overflow:hidden above was silently
@@ -1296,11 +1314,22 @@ function overviewHtml(overview) {
     const isUnsorted = c.key === 'unsorted';
     const border = isUnsorted ? `border:2px dashed ${c.color}` : `border-color:${c.color}`;
     const topicsText = isUnsorted ? 'Wi sorts people as you talk' : (c.top_topics.length ? escapeHtml(c.top_topics.join(' · ')) : 'No strong topics yet');
+    // Both the label and the faces row sit off-center (the label near the
+    // top, faces below center), where a circle's available chord is
+    // narrower than its full diameter - a flat max-width keyed to size
+    // alone isn't enough on its own (found 2026-11-05 via a live
+    // screenshot: "Neighborhood" and the last avatar both ran past the
+    // circle's curve despite overflow:hidden, which only clips to the
+    // bounding square, not the circle). labelWidth is a conservative
+    // inscribed-chord estimate; overflow-wrap lets a long label wrap to a
+    // second line within it instead of spilling past it.
+    const labelWidth = Math.round(size * 0.62);
+    const facesWidth = Math.round(size * 0.55);
     bubbles += `
       <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
-        <span style="font-size:13px;font-weight:700;color:${c.color}">${escapeHtml(c.label)}</span>
+        <span style="font-size:13px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
-        <div class="ci-bubble-faces">${(c.sample_people || []).map(sp => {
+        <div class="ci-bubble-faces" style="max-width:${facesWidth}px">${(c.sample_people || []).slice(0, 3).map(sp => {
           // Dormant (no contact in 6+ months) renders hollow with a
           // dashed border - same visual language the person list/detail
           // already use for "dormant" (see app_ui.py's `hollow` var and
@@ -1320,7 +1349,6 @@ function overviewHtml(overview) {
   </div>`;
   return `
     <div class="ci-graph" id="ciOverviewGraph" style="height:560px">${svg}${bubbles}${center}</div>
-    <div style="margin-top:10px;font-size:12.5px;color:#6b7681">${overview.on_wi_count} of ${overview.total_people} people are on Wi &middot; drag a circle to move it</div>
   `;
 }
 
