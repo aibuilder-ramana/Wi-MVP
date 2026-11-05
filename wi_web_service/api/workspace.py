@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
 from wi_data_access.utils.database import db_manager
 
 from ..auth.session import CurrentUser
@@ -54,6 +54,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
             )
         )
         active_connection = result.scalars().first()
+        linkedin_profile = await session.get(UserLinkedInProfile, user.id)
 
     # Read straight off the already-fetched connection's own column (the
     # authoritative source - see wi_data_access/utils/demo.py) rather
@@ -78,12 +79,20 @@ async def get_workspace(request: Request, user: User = CurrentUser):
             google_email=active_connection.google_email if active_connection else None,
             is_demo=is_demo,
         ),
+        # Connected via WhatsApp (pasting a profile link to career_context's
+        # prompt - see wi_super_root/agent/tools/linkedin_tool.py), not any
+        # website flow, so unlike google/sms above there is no connect/
+        # disconnect action here - app_ui.py's connectorRow renders this
+        # key as status-only. SMS moved out of this real-connectors list
+        # (2026-11-06, per explicit direction) - it was already purely
+        # cosmetic (see connect_sms's docstring: no sync, no real messages,
+        # just a stored on/off flag) and is now just a "Coming soon" row
+        # like the rest, alongside Google Workspace and LinkedIn as the
+        # only two real entries.
         ConnectorInfo(
-            key="sms",
-            name="SMS",
-            # Purely cosmetic - see connect_sms's docstring. No sync, no
-            # real messages, just a stored on/off flag.
-            connected=bool((user.preferences or {}).get("sms_connected")),
+            key="linkedin",
+            name="LinkedIn",
+            connected=linkedin_profile is not None,
         ),
     ]
     return WorkspaceResponse(

@@ -819,10 +819,21 @@ function connectorRow(c) {
         <button class="btn" disabled style="opacity:.6;cursor:default">Connecting&hellip;</button>
       </div>`;
   }
+  // LinkedIn is connected from inside WhatsApp (pasting a profile link to
+  // career_context's prompt) - no website connect/disconnect action to
+  // wire up here, this row is status-only, same shape either way.
+  if (c.key === 'linkedin') {
+    return `
+      <div class="connector">
+        <span class="connector-tile">${icon}</span>
+        <span style="flex:1;min-width:0">
+          <span class="row-label">${escapeHtml(c.name)}</span>
+          <span class="row-sub">${c.connected ? 'Connected' : 'Paste your LinkedIn profile link to Wi on WhatsApp to connect'}</span>
+        </span>
+      </div>`;
+  }
   if (c.connected) {
-    const desc = c.key === 'sms'
-      ? 'Connected'
-      : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
+    const desc = `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
       <div class="connector">
         <span class="connector-tile">${icon}</span>
@@ -833,7 +844,6 @@ function connectorRow(c) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  const onclick = c.key === 'sms' ? 'connectSms()' : `location.href='/connect/google'`;
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -841,11 +851,15 @@ function connectorRow(c) {
         <span class="row-label">${escapeHtml(c.name)}</span>
         <span class="row-sub">Not connected</span>
       </span>
-      <button class="btn" onclick="${onclick}">Connect</button>
+      <button class="btn" onclick="location.href='/connect/google'">Connect</button>
     </div>`;
 }
 
-const COMING_SOON_SOURCES = ['Outlook', 'Linear', 'Notion', 'GitHub'];
+// Google Workspace and LinkedIn (connectorRow above) are the only two real
+// entries today - everything else, SMS included (2026-11-06: moved out of
+// the real-connectors list, see workspace.py - it was already purely
+// cosmetic), renders as a disabled placeholder via comingSoonRow below.
+const COMING_SOON_SOURCES = ['SMS', 'Outlook', 'Linear', 'Notion', 'GitHub', 'Instagram', 'Import phone contacts'];
 
 function comingSoonRow(name) {
   return `
@@ -909,7 +923,6 @@ function render(ws) {
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
       <div class="box rows">
-        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages')}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
         ${COMING_SOON_CONTACTS.map(comingSoonContactRow).join('')}
       </div>
@@ -1317,17 +1330,22 @@ function overviewHtml(overview) {
     // Both the label and the faces row sit off-center (the label near the
     // top, faces below center), where a circle's available chord is
     // narrower than its full diameter - a flat max-width keyed to size
-    // alone isn't enough on its own (found 2026-11-05 via a live
-    // screenshot: "Neighborhood" and the last avatar both ran past the
-    // circle's curve despite overflow:hidden, which only clips to the
-    // bounding square, not the circle). labelWidth is a conservative
-    // inscribed-chord estimate; overflow-wrap lets a long label wrap to a
-    // second line within it instead of spilling past it.
-    const labelWidth = Math.round(size * 0.62);
+    // alone wasn't enough on its own, even wrapped to 2 lines (found
+    // 2026-11-05/06 via live screenshots: "Neighborhood" and "Community"
+    // both still ran past the circle's curve, losing their first letter
+    // to overflow:hidden on the bounding square - their max-width box,
+    // centered against the bubble's full diameter, still reached past
+    // the square's edge at this narrow a vertical offset). Longer labels
+    // now also drop font-size, shrinking the box enough to actually fit
+    // within a conservative inscribed-chord estimate instead of just
+    // wrapping at an unchanged size.
+    const longLabel = c.label.length > 7;
+    const labelFontSize = longLabel ? 10 : 13;
+    const labelWidth = Math.round(size * (longLabel ? 0.46 : 0.62));
     const facesWidth = Math.round(size * 0.55);
     bubbles += `
       <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
-        <span style="font-size:13px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
+        <span style="font-size:${labelFontSize}px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
         <div class="ci-bubble-faces" style="max-width:${facesWidth}px">${(c.sample_people || []).slice(0, 3).map(sp => {
           // Dormant (no contact in 6+ months) renders hollow with a
