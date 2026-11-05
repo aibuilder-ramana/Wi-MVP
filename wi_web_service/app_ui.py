@@ -823,9 +823,14 @@ function connectorRow(c) {
     // LinkedIn shows the profile link it has on file instead of an
     // account email - otherwise behaves exactly like Google Workspace's
     // own connected row, same Disconnect button and endpoint shape.
+    // Strip tracking params (?utm_source=... etc, whatever the LinkedIn
+    // app's own "Share profile" link added) for display only - the href
+    // below keeps the full stored URL, this just trims what's SHOWN to
+    // the clean profile link.
+    const linkedinCleanUrl = c.linkedin_url ? c.linkedin_url.split('?')[0] : '';
     const desc = c.key === 'linkedin'
       ? (c.linkedin_url
-          ? `Connected &middot; <a href="${escapeHtml(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(c.linkedin_url)}</a>`
+          ? `Connected &middot; <a href="${escapeHtml(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(linkedinCleanUrl)}</a>`
           : 'Connected')
       : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
