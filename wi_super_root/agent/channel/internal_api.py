@@ -21,9 +21,10 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
+from sqlalchemy import text
 from wi_data_access.models import User
 from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.phone import find_user_by_phone
+from wi_data_access.utils.phone import find_user_by_phone, national_number
 
 from ..checkpointer import get_checkpointer
 from ..graph import ainvoke_agent, get_agent_graph
@@ -137,17 +138,38 @@ async def test_user_state(phone_number: str):
 @router.delete("/test-conversation/{phone_number}")
 async def delete_test_conversation(phone_number: str):
     """TEMPORARY, test-only: wipes this phone number's LangGraph
-    conversation memory (thread_id=str(user_id), see graph.py's own
-    docstring) - the one piece of this account's state that
-    wi_web_service's DELETE /api/me doesn't reach, since LangGraph's
-    AsyncPostgresSaver manages its own schema with no FK relationship to
-    the users table at all. Call this BEFORE DELETE /api/me if the user
-    row is also being removed - this endpoint still needs to resolve
-    phone_number -> user_id via a live User row. Remove once run.
+    conversation memory - BOTH threads a number can accumulate: the main
+    agent's (thread_id=str(user_id), see graph.py's own docstring) and
+    presignup's own (thread_id=from_number - the raw digits, see
+    onboarding/__init__.py's handle_presignup - a completely different
+    key space, so deleting only the user_id thread leaves this one
+    behind). Confirmed live (2026-11-05): a presignup thread left
+    standing across repeated test wipe/re-signup cycles accumulates
+    history, and the react_agent then sometimes answers "you're in" from
+    that memory without actually re-calling confirm_signup - no account
+    gets created and no real wi_welcome_v1 template gets sent, with
+    nothing to show for it in Postgres. This is the one piece of state
+    neither wi_web_service's DELETE /api/me nor the user_id-keyed
+    checkpoint delete reaches, since LangGraph's AsyncPostgresSaver
+    manages its own schema with no FK relationship to the users table at
+    all. Call this BEFORE DELETE /api/me if the user row is also being
+    removed - the user_id thread still needs a live User row to resolve.
+    Remove once run.
     """
     async with db_manager.session() as session:
         user = await find_user_by_phone(session, phone_number)
+        national = national_number(phone_number)
+        await session.execute(text(
+            "DELETE FROM checkpoint_writes WHERE thread_id LIKE :pat"
+        ), {"pat": f"%{national}"})
+        await session.execute(text(
+            "DELETE FROM checkpoint_blobs WHERE thread_id LIKE :pat"
+        ), {"pat": f"%{national}"})
+        await session.execute(text(
+            "DELETE FROM checkpoints WHERE thread_id LIKE :pat"
+        ), {"pat": f"%{national}"})
+        await session.commit()
     if user is None:
-        raise HTTPException(status_code=404, detail="No user for that phone number")
+        return {"status": "ok", "user_id": None, "presignup_thread_cleared": True}
     await get_checkpointer().adelete_thread(str(user.id))
-    return {"status": "ok", "user_id": str(user.id)}
+    return {"status": "ok", "user_id": str(user.id), "presignup_thread_cleared": True}
