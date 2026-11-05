@@ -11,11 +11,11 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
-from wi_linkedin import lookup_linkedin_profile
+from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
-from wi_data_access.utils.database import db_manager
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
+from wi_common.db.session import db_manager
 
 from ..auth.session import CurrentUser
 from ..config import get_settings
@@ -80,7 +80,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
         linkedin_profile = await session.get(UserLinkedInProfile, user.id)
 
     # Read straight off the already-fetched connection's own column (the
-    # authoritative source - see wi_data_access/utils/demo.py) rather
+    # authoritative source - see wi_common/utils/demo.py) rather
     # than re-deriving it from the domain - which account is flagged
     # is_demo and which domain a visitor connects from are two different
     # questions (e.g. a user who connected via demo.getwi.app a while
@@ -177,16 +177,16 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
     # Any sync still mid-run for this user needs to actually stop, though -
     # a disconnect used to leave it running blind, still writing episodes
     # for a connection that's no longer supposed to be active (see
-    # sync_jobs.cancel_requested / POST /sync/cancel, wi_producer/main.py).
+    # sync_jobs.cancel_requested / POST /sync/cancel, wi_connectors/main.py).
     # Best-effort like the old graph-delete call was: never fail the
-    # disconnect itself over an unreachable wi_producer.
+    # disconnect itself over an unreachable wi_connectors.
     pipeline_url = get_data_access_settings().ingestion.pipeline_url
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(f"{pipeline_url}/sync/cancel/{user.id}")
     except httpx.HTTPError:
         logger.error(
-            "google disconnected but could not reach wi_producer to cancel any running sync for user=%s",
+            "google disconnected but could not reach wi_connectors to cancel any running sync for user=%s",
             user.id, exc_info=True,
         )
 
@@ -195,14 +195,14 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
     # connection instead of leaving it to expire on its own over the
     # next 7 days. By connection_id, not user_id - this connection is
     # already DISCONNECTED by the time this runs, so a user_id-keyed
-    # "active connection" lookup on wi_producer's side would find
+    # "active connection" lookup on wi_connectors's side would find
     # nothing (see push_gmail.stop_watch's own docstring).
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(f"{pipeline_url}/push/gmail/stop/{connection.id}")
     except httpx.HTTPError:
         logger.error(
-            "google disconnected but could not reach wi_producer to stop its gmail watch for connection=%s",
+            "google disconnected but could not reach wi_connectors to stop its gmail watch for connection=%s",
             connection.id, exc_info=True,
         )
 

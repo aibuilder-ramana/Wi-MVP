@@ -2,10 +2,10 @@
 tool itself, just the OAuth/service-building boilerplate both need.
 
 Deliberately a new, lightweight module rather than reusing
-GmailConnector/CalendarConnector (wi_producer/connectors/) - those are
-built around ConnectorConfig/SyncWindow and a scheduled SyncJob lifecycle
-(wi_producer/sync/connections.py), the wrong shape for a one-off live
-call, and reusing them would add a wi_super_root -> wi_producer
+GmailConnector (wi_connectors/connectors/) - that is built around
+ConnectorConfig and the push-triggered SyncJob lifecycle
+(wi_connectors/sync/connections.py), the wrong shape for a one-off live
+call, and reusing them would add a wi_super_root -> wi_connectors
 dependency that doesn't exist today. This uses the same underlying
 primitive those connectors use underneath (GoogleOAuthManager.build_service)
 directly.
@@ -16,10 +16,10 @@ import uuid
 from typing import Optional, Tuple
 
 from sqlalchemy import select
-from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.whatsapp_signing import mint_token
+from wi_common.google import GoogleOAuthManager
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_common.db.session import db_manager
+from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..config import get_settings
@@ -68,7 +68,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     write, so "did this fail, and roughly when" is answerable straight
     off the connection row - no separate event table needed for a
     single-column signal. Transition-only (skips the write if already
-    REAUTH_REQUIRED), same reasoning as wi_producer/sync/connections.py's
+    REAUTH_REQUIRED), same reasoning as wi_connectors/sync/connections.py's
     own _mark_reauth_required_once: don't touch the row again on every
     single message hitting the same still-broken connection.
     """
@@ -108,7 +108,7 @@ def _mint_connect_token(user_id: uuid.UUID) -> str:
 
 
 async def build_connect_link(user_id: uuid.UUID) -> str:
-    """Mints a stateless, signed connect link (wi_data_access.utils.
+    """Mints a stateless, signed connect link (wi_common.utils.
     whatsapp_signing - no database write at all) and builds the real,
     clickable URL for it - the one place that knows the URL shape
     (wi_web_service's GET /connect/whatsapp/{token}). Used for the

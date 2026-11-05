@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
 
-from wi_data_access.config import FeatureFlags, get_settings
+from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent import inbound, pipeline
 from wi_super_root.agent.channel import meta_webhook as hook

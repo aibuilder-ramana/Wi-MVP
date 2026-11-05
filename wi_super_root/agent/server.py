@@ -2,11 +2,11 @@
 
 The LangGraph agent itself (see docs/LANGGRAPH_AGENT_PLAN.md) -
 wi_super_root contains only this agent; the personal-RAG pipeline it
-calls into lives in its own top-level package (wi_answer_query) and is
+calls into lives in its own top-level package (wi_rag.answer) and is
 reached as a tool (see tools/), not as sibling code inside this
-package. Demo accounts bypass the agent entirely (see agent/pipeline.py)
-straight to wi_demo, which also owns people-recommendation now - the
-real agent has no recommend_people tool.
+package. People recommendations (Circle/Social) for demo-allowlisted
+phones are tacked onto the agent's answer from agent/recommendations/ -
+the real agent has no recommend_people tool.
 
 Meta's direct Graph API webhook (meta_webhook.py) is the sole WhatsApp
 channel (2026-10, Twilio removed) - this file just hosts the FastAPI app
@@ -21,12 +21,14 @@ from fastapi.responses import JSONResponse
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 
-from wi_data_access.event_log import log_task_exception
-from wi_data_access.graphiti import get_graph_service
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.logging import configure_logging
+from wi_common.events.log import log_task_exception
+from wi_rag.graph import get_graph_service
+from wi_common.db.session import db_manager
+from wi_common.utils.logging import configure_logging
 
+from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
+from .channel.seed_api import router as seed_router
 from .channel.meta_webhook import router as meta_whatsapp_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
@@ -40,10 +42,10 @@ async def lifespan(app: FastAPI):
     await get_graph_service().initialize()
     await init_checkpointer()
     # Neither wi_personfinder nor wi_rag has a process of its own - their
-    # ingestion consumers (feature-flagged off by default, see
-    # FeatureFlags.personfinder_ingestion_consumer_enabled/
-    # rag_ingestion_consumer_enabled) piggyback on this already-running
-    # service instead of needing a new one each.
+    # ingestion consumers piggyback on this already-running service.
+    # wi_personfinder's is feature-flagged (off by default); wi_rag's is
+    # always on - it is the only thing that writes email into Graphiti,
+    # using the GraphService initialized just above.
     #
     # log_task_exception's done-callback (2026-11-01): without it, an
     # exception raised while one of these tasks runs is completely
@@ -78,6 +80,8 @@ app = FastAPI(
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
+app.include_router(graph_admin_router)
+app.include_router(seed_router)
 
 
 @app.get("/health")

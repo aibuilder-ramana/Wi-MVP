@@ -1,13 +1,13 @@
 """Direct Meta Graph API WhatsApp send credentials - the one real
 WhatsApp Business number, shared by every service that sends through it
-(wi_producer's proactive notifications, wi_demo's and wi_super_root's
+(wi_connectors's proactive notifications, wi_demo's and wi_super_root's
 reply sends). Each service still reads its own copy of these env vars
 (same env prefix everywhere, since it's genuinely the same number) -
 this class just stops that shape from being redefined three times.
 
 webhook_verify_token/app_secret/validate_signatures are only meaningful
 for a service that receives inbound webhooks (wi_demo, wi_super_root) -
-wi_producer never does, so it just leaves them at their defaults, same
+wi_connectors never does, so it just leaves them at their defaults, same
 as any other unused optional field.
 
 env_file is a plain relative ".env" (not computed from __file__, unlike

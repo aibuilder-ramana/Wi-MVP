@@ -10,7 +10,7 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_data_access.utils.phone import count_active_users, find_user_by_invite_code
+from wi_common.utils.phone import count_active_users, find_user_by_invite_code
 
 from ..config import get_settings
 
@@ -25,7 +25,7 @@ async def resolve_inviter(
     session: AsyncSession, phone_number: str, invite_code: Optional[str],
 ) -> Optional[uuid.UUID]:
     """phone_number must already be normalized E.164 (see
-    wi_data_access.utils.phone.normalize_phone_number) - callers run this
+    wi_common.utils.phone.normalize_phone_number) - callers run this
     before find_or_create_user_by_phone and pass the result straight
     through as invited_by_id. Returns None for an invite-less signup (no
     inviter to record); raises SignupNotAllowed if the cap is full, or if

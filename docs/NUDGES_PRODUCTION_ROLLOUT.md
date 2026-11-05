@@ -30,7 +30,7 @@ Read-only inspection of the Railway project (`wi-platform`):
 
 | Fact | Consequence |
 |---|---|
-| One environment only: `production`. Services: `wi-super-root`, `wi-web-service`, `wi-producer` (+2 crons), `llm-gateway`, `Postgres`, `minio`. | There is no staging. The test is in production, so exposure is controlled by flags, and the *webhook* change (below) is the part flags cannot protect. |
+| One environment only: `production`. Services: `wi-super-root`, `wi-web-service`, `wi-connectors` (+2 crons), `llm-gateway`, `Postgres`, `minio`. | There is no staging. The test is in production, so exposure is controlled by flags, and the *webhook* change (below) is the part flags cannot protect. |
 | Deployments carry no repo/commit metadata, so they were `railway up` uploads from a working tree, not GitHub auto-deploys. | `railway up` of an uncommitted tree is exactly how you already deploy. **Merging the PR deploys nothing**; someone must `railway up` afterwards. |
 | `wi-super-root` builds `wi_super_root/Dockerfile`, **no healthcheck**, restart policy `ON_FAILURE` (10 tries), 15 s overlap. | Railway can't tell a *logically* broken build from a good one — a build that starts and misbehaves still replaces the old one. Rollback must be manual and quick; the plan checks health by hand. |
 | Live `wi-super-root` deployment is `d1631b76-808d-4073-bfd3-57dc78147182` (2026-10-28 17:09). Last commit on `main` is 2026-10-27 00:18. | The live image is **newer than main**. Variable changes also create deployments, so it is probably the same code — but you must confirm (step 0.4) before trusting "rebuild from main" as a rollback. |
@@ -66,7 +66,7 @@ Run with: `echo "<sql>" | railway connect Postgres`.
 
 ## 2. Phase 0 — pre-flight (nothing in production changes)
 
-**0.1 Local tests.** `pytest wi_nudges wi_meta wi_super_root wi_personfinder wi_data_access` (database tests
+**0.1 Local tests.** `pytest wi_nudges wi_meta wi_super_root wi_personfinder wi_common` (database tests
 skip without `NUDGES_TEST_DATABASE_URL`; the suite refuses to run destructive tests against anything that
 doesn't look disposable).
 
@@ -85,7 +85,7 @@ read its output with care.) It compares SHA-256 hashes of the `.py` files runnin
 the three packages this build changes — text only, no files are copied out of production:
 ```bash
 cd "/Users/swapna/Wi-MVP(ramana)/Wi-MVP" && mkdir -p ~/nudges-rollout
-for pair in "app:wi_super_root" "wi_data_access:wi_data_access" "wi_meta:wi_meta"; do
+for pair in "app:wi_super_root" "wi_common:wi_common" "wi_meta:wi_meta"; do
   remote=${pair%%:*}; dir=${pair##*:}
   railway ssh --service wi-super-root -- sh -c "cd /$remote && find . -name '*.py' -not -path '*egg-info*' | sort | xargs sha256sum" \
     | tr -d '\r' > ~/nudges-rollout/live-$dir.sha
@@ -155,7 +155,7 @@ nothing is applied. Verify:
 echo "SELECT version_num FROM alembic_version; SELECT count(*) FROM information_schema.tables WHERE table_name LIKE 'nudge%' OR table_name='inbound_messages';" | railway connect Postgres
 ```
 Expect `c3e5a7b9d104` and `10`. (`UPDATE 0` means the baseline wasn't what step 0.3 said — stop.) Regenerate the SQL
-any time: `cd wi_producer && alembic upgrade a48f18e9a9bd:c3e5a7b9d104 --sql`. No user impact: the dark build never
+any time: `cd wi_common/db && alembic upgrade a48f18e9a9bd:c3e5a7b9d104 --sql`. No user impact: the dark build never
 reads these tables.
 
 ## 5. Phase 3 — create and start the worker (no user impact)
@@ -167,7 +167,7 @@ Dashboard → `wi-nudges-worker` → Variables (reference the web service's valu
 
 | Variable | Value |
 |---|---|
-| `RAILWAY_DOCKERFILE_PATH` | `wi_nudges/Dockerfile` |
+| `RAILWAY_DOCKERFILE_PATH` | `wi_consumers/wi_nudges/Dockerfile` |
 | `DATABASE_URL` | `${{wi-super-root.DATABASE_URL}}` |
 | `META_WHATSAPP_ACCESS_TOKEN` | `${{wi-super-root.META_WHATSAPP_ACCESS_TOKEN}}` |
 | `META_WHATSAPP_PHONE_NUMBER_ID` | `${{wi-super-root.META_WHATSAPP_PHONE_NUMBER_ID}}` |

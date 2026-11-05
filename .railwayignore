@@ -16,3 +16,6 @@
 **/*.egg-info/
 **/node_modules/
 docs/*.pdf
+
+# Real user data used for local RAG testing - never leaves this machine.
+**/real_user_data/

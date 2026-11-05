@@ -28,12 +28,12 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from wi_answer_query import get_user_by_phone
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import SocialMatchCandidate, User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.demo import is_demo_user
-from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_rag.answer import get_user_by_phone
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import SocialMatchCandidate, User
+from wi_common.db.session import db_manager
+from wi_common.utils.demo import is_demo_user
+from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
 
@@ -336,7 +336,7 @@ async def _handle_social_button_tap(from_number: str, button_id: str) -> None:
 
 
 # Matches wi_web_service's POST /api/whatsapp-link/start's stateless
-# signed token (wi_data_access.utils.whatsapp_signing.mint_token's
+# signed token (wi_common.security.whatsapp_signing.mint_token's
 # "{user_id}.{time_step}.{64-hex-char signature}" shape) -
 # demo.getwi.app's signup flow prefills it into the wa.me message text.
 _LINK_TOKEN_RE = re.compile(

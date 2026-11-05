@@ -27,9 +27,9 @@ from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import PendingActionStatus, PendingAgentAction
-from wi_data_access.utils.database import db_manager
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import PendingActionStatus, PendingAgentAction
+from wi_common.db.session import db_manager
 
 AMBIGUOUS = "AMBIGUOUS"
 

@@ -20,7 +20,7 @@ import logging
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
 
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 
 logger = logging.getLogger("wi_super_root.agent.checkpointer")
 
@@ -29,7 +29,7 @@ _checkpointer: AsyncPostgresSaver | None = None
 
 
 def _psycopg_dsn() -> str:
-    # wi_data_access's DATABASE_URL is an asyncpg DSN (postgresql+asyncpg://...) -
+    # wi_common's DATABASE_URL is an asyncpg DSN (postgresql+asyncpg://...) -
     # psycopg3 wants the plain postgresql:// scheme.
     return get_data_access_settings().database.url.replace("postgresql+asyncpg://", "postgresql://", 1)
 

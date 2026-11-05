@@ -12,7 +12,7 @@ from typing import List
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from wi_data_access.models import User
+from wi_common.db.models import User
 
 from ..auth.session import CurrentUser
 

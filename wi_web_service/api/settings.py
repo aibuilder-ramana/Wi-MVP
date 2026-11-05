@@ -9,9 +9,9 @@ import httpx
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import User
-from wi_data_access.utils.database import db_manager
+from ..config import get_settings
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
 
 from ..auth.session import CurrentUser, clear_session_cookie
 
@@ -68,13 +68,13 @@ async def delete_account(response: Response, user: User = CurrentUser):
         db_user = await session.get(User, user.id)
         await session.delete(db_user)
 
-    pipeline_url = get_data_access_settings().ingestion.pipeline_url
+    super_root_url = get_settings().admin.super_root_url
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.delete(f"{pipeline_url}/users/{user.id}/graph")
+            await client.delete(f"{super_root_url}/internal/users/{user.id}/graph")
     except httpx.HTTPError:
         logger.error(
-            "account deleted but could not reach wi_producer to delete graph data for user=%s",
+            "account deleted but could not reach wi_super_root to delete graph data for user=%s",
             user.id, exc_info=True,
         )
 

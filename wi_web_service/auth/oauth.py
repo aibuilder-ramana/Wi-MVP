@@ -11,12 +11,12 @@ from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 
-from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.encryption import TokenEncryption
-from wi_data_access.utils.phone import generate_unique_invite_code
+from wi_common.google import GoogleOAuthManager
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_common.db.session import db_manager
+from wi_common.security.encryption import TokenEncryption
+from wi_common.utils.phone import generate_unique_invite_code
 
 # Sources this service actually requests consent for today. Used to
 # include contacts/tasks/documents/spreadsheets/presentations too,
@@ -50,7 +50,7 @@ def build_authorization_url(sources: List[str], redirect_uri: str, state: str) -
     Raises ValueError (same as the unknown-source case below, already
     caught by main.py's caller and turned into a 400) when
     FEATURE_GOOGLE_CONNECTORS_ENABLED is off (see
-    wi_data_access.config.FeatureFlags) - the only on/off control that
+    wi_common.config.FeatureFlags) - the only on/off control that
     exists for the Google connect flow; AVAILABLE_SOURCES above is a
     hardcoded list, not itself config-driven.
     """

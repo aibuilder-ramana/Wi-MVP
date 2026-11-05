@@ -31,7 +31,7 @@ Required for a safe test run:
   match the expected test values before running anything, and refuse to
   run otherwise - a hard safety check, not just a README note.
 
-## 1. wi_data_access (GraphService + shared layer)
+## 1. wi_common (GraphService + shared layer)
 
 1. `add_episode` writes a real episode and triggers Graphiti extraction
    (entities/edges appear for known content shapes).
@@ -85,7 +85,7 @@ Required for a safe test run:
     manual test; worth a real regression test rather than assuming the
     mitigation works)*.
 
-## 2. wi_producer
+## 2. wi_connectors
 
 ### Connectors (mocked Google API responses - no live calls)
 19. Gmail `fetch_new_items_since_checkpoint`: valid `historyId` → only
@@ -203,7 +203,7 @@ Required for a safe test run:
     `detail` message, never an unhandled exception leaking a raw
     traceback to the caller.
 
-## 5. wi_answer_query (real-user RAG pipeline)
+## 5. wi_rag.answer (real-user RAG pipeline)
 
 59. A date-bearing personal question ("what's on my calendar next
     Tuesday") correctly extracts the date range and triggers the
@@ -219,7 +219,7 @@ Required for a safe test run:
 ## 6. wi_demo (independent demo pipeline)
 
 63. `compute_answer` substitutes the demo template user correctly and
-    never imports or calls anything from `wi_answer_query` (a static/lint
+    never imports or calls anything from `wi_rag.answer` (a static/lint
     check on the module's own import graph, not just a runtime test).
 64. `compute_recommendation` returns both Circle and Social results
     independently; a forced failure in one (e.g. mock Circle to raise)
@@ -267,7 +267,7 @@ Required for a safe test run:
 77. `/connect/google` on the demo host redirects to `connect_demo_google`
     instead of real OAuth; on the real host, the reverse.
 78. First-ever Google connect (`is_new=True`) auto-fires the backfill
-    call to `wi_producer`; a reconnect of an existing connection
+    call to `wi_connectors`; a reconnect of an existing connection
     (`is_new=False`) does **not** (the exact behavior clarified this
     session, worth locking in as a regression test).
 79. Connecting a real Google account disconnects any other active demo
@@ -276,7 +276,7 @@ Required for a safe test run:
     `issue_session_cookie` → `get_current_user`; expired/tampered token
     is rejected, not silently accepted.
 81. Account deletion removes the real Neo4j graph data for that user
-    (calls `wi_producer`'s `DELETE /users/{id}/graph`) in addition to
+    (calls `wi_connectors`'s `DELETE /users/{id}/graph`) in addition to
     whatever Postgres cleanup it does.
 82. Internal ops dashboard auth: signed-in admin phone number succeeds;
     correct shared token succeeds; neither configured → refused, not
@@ -300,7 +300,7 @@ Required for a safe test run:
 ## 9. True end-to-end (multiple real services, the expensive/slow tier)
 
 These need the full local stack running together (`wi_web_service`,
-`wi_producer`, `wi_super_root`/`wi_demo`, `llm_gateway`, test Postgres,
+`wi_connectors`, `wi_super_root`/`wi_demo`, `llm_gateway`, test Postgres,
 test Neo4j, test MinIO) - run these last, and run them least often.
 
 87. **New user, first connect, first query**: sign up → connect a real
@@ -513,7 +513,7 @@ Dockerfile `CMD`, a packaging-list gap) and never once required a
 behavioral mistake to cause. Cheap to write, cheap to run, high
 signal-to-noise.
 
-116. For every service with a Dockerfile (`wi_producer`,
+116. For every service with a Dockerfile (`wi_connectors`,
      `wi_super_root`, `wi_web_service`, `llm_gateway`), its `CMD` points
      at a module path that actually exists and actually matches that
      service's real app object - build the real image and start the
@@ -528,13 +528,13 @@ signal-to-noise.
      the real Docker image and import every module inside the
      container, don't just trust the local dev environment (which may
      have packages installed differently than a fresh container would)
-     - the exact shape of the `wi_producer.topics` packaging gap found
+     - the exact shape of the `wi_connectors.topics` packaging gap found
      earlier this session.
 
 ---
 
 **Next step**: review this list, cut/add/reprioritize, then we write the
-actual test files - recommend starting with section 1 (`wi_data_access`,
+actual test files - recommend starting with section 1 (`wi_common`,
 no external APIs needed, fastest feedback loop) before the expensive
 section 9/10 end-to-end and edge-case tiers, with section 11's infra
 checks as a cheap, high-value addition early on.

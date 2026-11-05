@@ -1,6 +1,6 @@
 """The one real implementation of the direct Meta Graph API WhatsApp
 integration - sending text, the native typing indicator, and interactive
-media carousels. Used to be copied near-identically into wi_producer,
+media carousels. Used to be copied near-identically into wi_connectors,
 wi_demo, and wi_super_root (each its own small sender module calling the
 same endpoints the same way); centralized here so there's exactly one
 place that knows the actual Graph API request shapes.

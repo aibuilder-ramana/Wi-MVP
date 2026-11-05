@@ -15,7 +15,7 @@ from typing import Literal, Optional
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 from wi_nudges import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 from wi_nudges.service import handle_command
 

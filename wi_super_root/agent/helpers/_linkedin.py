@@ -10,9 +10,9 @@ import logging
 import uuid
 from typing import Optional
 
-from wi_data_access.models import User, UserLinkedInProfile
-from wi_data_access.utils.database import db_manager
-from wi_linkedin import LinkedInProfile, lookup_linkedin_profile
+from wi_common.db.models import User, UserLinkedInProfile
+from wi_common.db.session import db_manager
+from wi_connectors.wi_linkedin import LinkedInProfile, lookup_linkedin_profile
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 logger = logging.getLogger("wi_super_root.agent.helpers._linkedin")

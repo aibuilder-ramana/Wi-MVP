@@ -12,8 +12,8 @@ from .search_tool import search_the_web
 #
 # ask_personal_knowledge_base removed 2026-10-25 - confirmed live that
 # every real production user's knowledge graph is empty right now
-# (auto_sync_enabled is off, so nothing has ever been backfilled for a
-# real account - see wi_data_access.config.IngestionConfig's docstring),
+# (at the time, automatic sync was switched off, so nothing had been
+# backfilled for a real account),
 # so this tool could only ever return the generic "I don't have any
 # information about that yet" fallback for a real user. It also
 # produced a confirmed-wrong answer (a stated total that didn't match

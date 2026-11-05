@@ -10,8 +10,8 @@ from typing import List, Optional
 from sqlalchemy import and_, or_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from wi_data_access.models import InboundMessage
-from wi_data_access.utils.database import db_manager
+from wi_common.db.models import InboundMessage
+from wi_common.db.session import db_manager
 
 logger = logging.getLogger("wi_super_root.agent.inbound")
 

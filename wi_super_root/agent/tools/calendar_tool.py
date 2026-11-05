@@ -8,8 +8,8 @@ from typing import List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from wi_data_access.models import PendingActionStatus
-from wi_data_access.utils.database import db_manager
+from wi_common.db.models import PendingActionStatus
+from wi_common.db.session import db_manager
 
 from ..config import get_settings
 from ..helpers._google_connection import authed_service, not_connected_message

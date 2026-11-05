@@ -1,5 +1,5 @@
 """/circle mockup's endpoints ("Circle Intelligence"): browse the real
-expertise_* tables (wi_data_access.models.expertise) - the network graph
+expertise_* tables (wi_common.db.models.expertise) - the network graph
 wi_super_root/expertise/ builds for the WhatsApp "people you might ask"
 addendum - directly, plus a natural-language "ask" search using the same
 resolve/retrieve/rerank technique that pipeline uses (see
@@ -15,14 +15,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from wi_data_access.models import (
+from wi_common.db.models import (
     ExpertiseClaim,
     ExpertisePerson,
     ExpertisePersonTopicScore,
     ExpertiseTopic,
     User,
 )
-from wi_data_access.utils.database import db_manager
+from wi_common.db.session import db_manager
 
 from ..auth.session import CurrentUser
 from ..circle import search as circle_search

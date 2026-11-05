@@ -1,7 +1,7 @@
 """Configuration local to wi-web-service itself.
 
 Google OAuth client config, the database, and encryption all live in
-wi_data_access - this only covers the service's own host/port/logging.
+wi_common - this only covers the service's own host/port/logging.
 """
 import re
 from functools import lru_cache
@@ -24,7 +24,7 @@ class AppConfig(BaseSettings):
     # for exactly one account today - an allowlisted phone number (see
     # demo_phone_allowlist below) shares that one account's data as a
     # read-only view instead of seeing its own empty network. This is a
-    # SHARED view, not a private per-demo-user copy like wi_producer's
+    # SHARED view, not a private per-demo-user copy like wi_connectors's
     # sample-episode seeding gives - deliberately simpler for now (see
     # circle/demo.py). Empty disables the substitution entirely.
     circle_demo_template_user_id: str = Field(default="", alias="CIRCLE_DEMO_TEMPLATE_USER_ID")
@@ -38,7 +38,7 @@ class AppConfig(BaseSettings):
     # a branch away from it (see wi_super_root/agent/pipeline.py's own
     # copy of this same check for the WhatsApp side). Closed by default
     # (empty = nobody) - unlike the open-by-default phone allowlists in
-    # wi_data_access/config, this is a narrow, deliberate allowlist, not a
+    # wi_common/config, this is a narrow, deliberate allowlist, not a
     # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
 
@@ -50,11 +50,11 @@ class AppConfig(BaseSettings):
         # sends full E.164, e.g. "918307952536"; the web login form
         # prepends the selected dial code too - see app_ui.py's fullPhone),
         # while an allowlist entry typed by hand often won't. Same lenient
-        # match wi_data_access.utils.phone.find_user_by_phone already uses
+        # match wi_common.utils.phone.find_user_by_phone already uses
         # for exactly this reason - confirmed live (2026-11-02): an entry
         # of "8307952536" silently never matched "918307952536" with a
         # plain full-digit comparison.
-        from wi_data_access.utils.phone import national_number
+        from wi_common.utils.phone import national_number
 
         allowlist = {national_number(p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
         return national_number(phone_number) in allowlist
@@ -129,7 +129,7 @@ class InternalDashboardConfig(BaseSettings):
     shared secret for non-browser callers (this codebase's own automated
     admin calls) that have no session cookie to present. Service URLs
     default to Railway's private-networking hostnames
-    (<service>.railway.internal), the same pattern wi_data_access.config's
+    (<service>.railway.internal), the same pattern wi_common.config's
     IngestionConfig.pipeline_url already uses - no public domain
     dependency, no extra latency/cost from routing through the edge.
     """
@@ -140,7 +140,7 @@ class InternalDashboardConfig(BaseSettings):
     # any deployment that hasn't set at least one of these.
     token: str = Field(default="")
     phone_number: str = Field(default="", alias="ADMIN_PHONE_NUMBER")
-    ingestion_url: str = Field(default="http://wi-producer.railway.internal:8000")
+    ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
     llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")
 

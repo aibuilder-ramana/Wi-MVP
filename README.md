@@ -11,16 +11,17 @@ that side of the project is preserved there).
 ## Layout
 
 ```
-wi_data_access/           Postgres models, Neo4j/Graphiti (GraphService), S3
-wi_producer/              Google Workspace connectors → knowledge graph
-wi_super_root/             The LangGraph WhatsApp agent - see docs/LANGGRAPH_AGENT_PLAN.md
-wi_answer_query/           Personal-RAG answer pipeline, called by wi_super_root as a tool
-wi_personfinder/            Real-network people matching, called by wi_super_root as a tool
-wi_nudges/                  Typed reminders (Nudges Phase 1): tool logic + the always-on WhatsApp delivery worker - see docs/NUDGES_RUNBOOK.md
-wi_demo/                   The simple, non-agent WhatsApp demo pipeline (answer + recommendation)
-wi_web_service/            Phone+OTP web login, Google OAuth, settings/workspace API
-llm_gateway/                Chat completions + embeddings + reranking, for all of the above
-docs/ARCHITECTURE.md       Design rationale, start here
+wi_connectors/            Every data source (wi_google: Gmail via Pub/Sub; wi_linkedin) → S3 + Kafka ingestion events
+wi_consumers/             Everything that reads those Kafka events:
+  wi_rag/                   writes each email into Graphiti (graph/ = GraphService + ontology); answer/ = RAG answer pipeline
+  wi_nudges/                typed reminders + deadline detection; its own always-on WhatsApp delivery worker - see docs/NUDGES_RUNBOOK.md
+  wi_personfinder/          real-network people matching, called by wi_super_root as a tool
+wi_super_root/            The LangGraph WhatsApp agent (also hosts the wi_rag and wi_personfinder consumers) - see docs/LANGGRAPH_AGENT_PLAN.md
+wi_web_service/           Phone+OTP web login, Google OAuth, settings/workspace API
+wi_common/                Shared by everyone: config/, db/ (session, models, migrations), events/ (Kafka + outbox), storage/ (S3), google/ (OAuth), security/, utils/
+llm_gateway/              Chat completions + embeddings + reranking, for all of the above
+redpanda/                 The Kafka broker image (Railway's redpanda service)
+docs/ARCHITECTURE.md      Design rationale, start here
 ```
 
 ## Server-side backend
@@ -36,7 +37,7 @@ rather than any service holding a provider key directly.
 ```bash
 cp .env.example .env        # fill in real values
 make infra                  # Postgres, Neo4j, Redis, MinIO
-make migrate                # Alembic, against wi_data_access's models
+make migrate                # Alembic (wi_common/db/migrations)
 make services                # all services
 ```
 

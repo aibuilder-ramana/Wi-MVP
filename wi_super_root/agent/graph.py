@@ -1,6 +1,6 @@
 """Graph assembly and the one public entry point - ainvoke_agent(). Plain
 async function, callable directly from a script with no FastAPI/webhook
-dependency (see wi_answer_query/wi_rag_testing/real_user_data/test_agent.py).
+dependency (see wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py).
 
 Conversation memory: the graph is compiled with the Postgres checkpointer
 (checkpointer.py), keyed by thread_id=str(user_id) - NOT the channel
@@ -29,7 +29,7 @@ import uuid
 from typing import List, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
 from .checkpointer import get_checkpointer
@@ -147,7 +147,7 @@ async def ainvoke_agent(
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
-    # wi_data_access.config).
+    # wi_common.config).
     include_nudges = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
     graph = get_agent_graph(include_nudges)
 

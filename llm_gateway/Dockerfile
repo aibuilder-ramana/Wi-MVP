@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # No sibling packages - llm_gateway is the lowest-level dependency in this
-# monorepo (wi_data_access depends on it, not the other way around).
+# monorepo (wi_common depends on it, not the other way around).
 COPY llm_gateway /app
 RUN pip install --no-cache-dir -e .
 

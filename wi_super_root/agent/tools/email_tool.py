@@ -13,8 +13,8 @@ from typing import Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from wi_data_access.models import PendingActionStatus
-from wi_data_access.utils.database import db_manager
+from wi_common.db.models import PendingActionStatus
+from wi_common.db.session import db_manager
 
 from ..config import get_settings
 from ..helpers._google_connection import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE, authed_service, not_connected_message

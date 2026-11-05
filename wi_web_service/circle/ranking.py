@@ -12,7 +12,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_data_access.models import (
+from wi_common.db.models import (
     ExpertiseClaim,
     ExpertisePerson,
     ExpertisePersonTopicScore,

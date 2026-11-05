@@ -58,7 +58,7 @@ Demo users branch off before the agent in [pipeline.py](../wi_super_root/agent/p
 
 ## 3. Package layout
 
-`wi_nudges/` (in-process dependency of `wi_super_root`, plus the worker entrypoint)
+`wi_consumers/wi_nudges/` (in-process dependency of `wi_super_root`, plus the worker entrypoint)
 
 | Module | Responsibility |
 |---|---|
@@ -75,8 +75,8 @@ Demo users branch off before the agent in [pipeline.py](../wi_super_root/agent/p
 | `worker.py` | Loop entrypoint: `python -m wi_nudges.worker` |
 
 Elsewhere, following repo convention:
-- Models: `wi_data_access/models/nudge.py`. Migrations: `wi_producer/migrations/versions/`. Run migrations **before** deploying the webhook or worker.
-- Flags: `wi_data_access/config/__init__.py`, mirroring `personfinder_enabled(_for)` with the `FEATURE_` env prefix.
+- Models: `wi_common/db/models/nudge.py`. Migrations: `wi_common/db/migrations/versions/`. Run migrations **before** deploying the webhook or worker.
+- Flags: `wi_common/config/__init__.py`, mirroring `personfinder_enabled(_for)` with the `FEATURE_` env prefix.
 - Adapter: `wi_super_root/agent/tools/nudges_tool.py`, registered in `ALL_TOOLS`.
 - Worker deploy shape (same image as `wi_super_root` with a different start command, or its own Dockerfile) is an M0 decision. Either way it is a separate Railway service with its own Meta and DB environment variables.
 

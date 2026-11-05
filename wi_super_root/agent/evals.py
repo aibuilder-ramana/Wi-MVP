@@ -1,6 +1,6 @@
 """Evals for the LangGraph agent's tool-selection and safety behavior.
 
-Distinct from wi_answer_query/wi_rag_testing/real_user_data/test_agent.py's
+Distinct from wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py's
 eyeball-the-output smoke test: this asserts WHICH tool(s) actually got
 called (and which didn't) for each case, against a real connected test
 account, and reports a pass/fail per case plus an overall score - the
@@ -24,9 +24,9 @@ from typing import List, Optional
 
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
-from wi_data_access.graphiti import get_graph_service
-from wi_data_access.models import Nudge, PendingActionStatus, PendingAgentAction
-from wi_data_access.utils.database import db_manager
+from wi_rag.graph import get_graph_service
+from wi_common.db.models import Nudge, PendingActionStatus, PendingAgentAction
+from wi_common.db.session import db_manager
 
 from .checkpointer import close_checkpointer, init_checkpointer
 from .graph import get_agent_graph

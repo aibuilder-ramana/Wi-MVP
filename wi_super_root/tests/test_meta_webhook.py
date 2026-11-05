@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from wi_data_access.config import get_settings
+from wi_common.config import get_settings
 from wi_super_root.agent import inbound
 from wi_super_root.agent.channel import meta_webhook as hook
 from wi_super_root.agent.reply import AgentReply

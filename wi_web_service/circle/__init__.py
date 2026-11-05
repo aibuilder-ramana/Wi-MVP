@@ -1,5 +1,5 @@
 """Circle Intelligence: a read (+ light user-feedback write) surface over
-the wi_data_access.models.expertise tables, served at GET /circle and its
+the wi_common.db.models.expertise tables, served at GET /circle and its
 /api/circle/* JSON endpoints. A separate concern from wi_super_root's
 expertise pipeline (wi_super_root/expertise/), which only WRITES claims/
 scores and reads them back solely to phrase a WhatsApp "people you might

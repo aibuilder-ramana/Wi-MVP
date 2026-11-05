@@ -16,26 +16,20 @@ RUN pip install --no-cache-dir -e /llm_gateway
 COPY wi_meta /wi_meta
 RUN pip install --no-cache-dir -e /wi_meta
 
-COPY wi_data_access /wi_data_access
-RUN pip install --no-cache-dir -e /wi_data_access
+COPY wi_common /wi_common
+RUN pip install --no-cache-dir -e /wi_common
 
-COPY wi_answer_query /wi_answer_query
-RUN pip install --no-cache-dir -e /wi_answer_query
-
-COPY wi_demo /wi_demo
-RUN pip install --no-cache-dir -e /wi_demo
-
-COPY wi_personfinder /wi_personfinder
+COPY wi_consumers/wi_personfinder /wi_personfinder
 RUN pip install --no-cache-dir -e /wi_personfinder
 
-COPY wi_nudges /wi_nudges
+COPY wi_consumers/wi_nudges /wi_nudges
 RUN pip install --no-cache-dir -e /wi_nudges
 
-COPY wi_rag /wi_rag
+COPY wi_consumers/wi_rag /wi_rag
 RUN pip install --no-cache-dir -e /wi_rag
 
-COPY wi_linkedin /wi_linkedin
-RUN pip install --no-cache-dir -e /wi_linkedin
+COPY wi_connectors /wi_connectors
+RUN pip install --no-cache-dir -e /wi_connectors
 
 COPY wi_super_root /app
 RUN pip install --no-cache-dir -e .

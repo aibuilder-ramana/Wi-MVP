@@ -1,4 +1,4 @@
-"""One shared async Redis connection, matching wi_data_access.utils.database's
+"""One shared async Redis connection, matching wi_common.db.session's
 db_manager singleton pattern - otp.py and rate_limit.py both need it.
 """
 from functools import lru_cache

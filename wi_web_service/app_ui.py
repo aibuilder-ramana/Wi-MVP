@@ -1181,7 +1181,7 @@ _CIRCLE_STYLE = """
 
 def render_circle_page() -> str:
     """Circle Intelligence - browses the real expertise_* network graph
-    (wi_data_access.models.expertise) via /api/circle/*. Only meaningful
+    (wi_common.db.models.expertise) via /api/circle/*. Only meaningful
     for the one account that data has been populated for; any other
     signed-in user correctly sees empty circles here, not fabricated ones.
     """

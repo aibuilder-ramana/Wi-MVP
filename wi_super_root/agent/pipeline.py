@@ -12,7 +12,7 @@ a cloned demo credential away from the real agent's live Gmail/Calendar
 tools - with no new account ever getting that cloned connection again,
 the branch had nothing left to protect). The one remaining demo-specific
 behavior is additive, not a branch: a phone number on
-FeatureFlags.demo_phone_allowlist gets wi_demo's Circle recommendation
+FeatureFlags.demo_phone_allowlist gets the Circle recommendation
 carousel tacked onto its real agent answer - see the real branch below.
 
 A user with no Google connection is NOT gated here (2026-10-26)
@@ -36,16 +36,16 @@ import uuid
 from typing import List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import QueryEvent
-from wi_data_access.utils.database import db_manager
-from wi_answer_query import get_user_by_phone, not_linked_message
-from wi_demo.pipeline import compute_recommendation as compute_demo_recommendation
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import QueryEvent
+from wi_common.db.session import db_manager
+from wi_rag.answer import get_user_by_phone, not_linked_message
 
 from wi_nudges import service as nudges_service
 
 from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
+from .recommendations import compute_recommendation as compute_demo_recommendation
 from .reply import AgentReply
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 
@@ -212,8 +212,8 @@ async def _answer_via_agent(
     """send_carousel_fn/send_reply_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
     meta_webhook.py passes its own Meta-specific carousel senders;
-    without them, this function behaves exactly as before. wi_demo's
-    Circle recommendation is the only producer of carousel-worthy data
+    without them, this function behaves exactly as before. The
+    Circle recommendation (agent/recommendations/) is the only producer of carousel-worthy data
     (per-finalist detail) - tacked onto the real agent answer, additively,
     for a user whose phone is on FeatureFlags.demo_phone_allowlist (see
     the real branch below).

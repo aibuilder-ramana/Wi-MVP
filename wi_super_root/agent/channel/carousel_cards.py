@@ -1,8 +1,8 @@
-"""Builds WhatsApp carousel cards from wi_demo's raw recommendation data
-(RecommendationResult.finalists/candidates - see wi_demo/recommendation.py)
+"""Builds WhatsApp carousel cards from the raw recommendation data
+(RecommendationResult.finalists/candidates - see agent/recommendations/result.py)
 - kept separate from meta_tool.py (the raw Meta API calls) and from
 pipeline.py (channel-agnostic orchestration), since this is the one
-place that actually knows both Meta's card shape AND wi_demo's finalist/
+place that actually knows both Meta's card shape AND the recommendations' finalist/
 candidate shape. Copied forward from the old wi_super_root/meta/
 webhook.py (2026-10, when wi_super_root became agent-only, then revived
 the same day once the demo branch started producing real recommendations
@@ -12,7 +12,7 @@ Lives directly under agent/, not agent/tools/ - this only ever runs from
 meta_webhook.py's _send_recommendation_carousel/_send_social_match_carousel,
 called after pipeline.py's real agent/LangGraph branch has already
 produced its own answer (see pipeline.py's module docstring: the
-carousel is additive, sourced from wi_demo's recommendation data, not
+carousel is additive, sourced from agent/recommendations/, not
 part of what the agent itself decided to say). Living inside tools/
 would wrongly imply it's part of the agent's own toolkit.
 """
@@ -33,7 +33,7 @@ _DEMO_CONTACT_NUMBER = "16509067224"
 def _realistic_avatar_url(seed: str) -> str:
     """A pravatar.cc avatar, deterministic per person id - Circle only
     (see _illustrated_avatar_url for Social). Circle's finalists are
-    themselves already fictional/synthetic names (see wi_demo/circle's
+    themselves already fictional/synthetic names (see agent/recommendations/circle's
     step04c_generate_synthetic_match.py), so a realistic-looking stock
     photo is fine here; nothing claims to be a real identified person.
     """

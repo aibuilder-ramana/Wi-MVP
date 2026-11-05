@@ -1,0 +1,95 @@
+"""wi_connectors - every data source Wi connects to, publishing to Kafka.
+
+    core/          shared by every connector: the connector interface and
+                   registry, the per-item pipeline (S3 + IngestionDocument
+                   + ingestion event), Postgres access, and core/kafka.py -
+                   the single way any connector publishes to or reads Kafka
+    wi_google/     Gmail via Pub/Sub push (see its __init__ for the flow)
+    wi_linkedin/   LinkedIn profile lookup (called in-process by
+                   wi_web_service and wi_super_root today)
+
+Nothing here touches Graphiti or RAG - wi_consumers (wi_rag, wi_nudges,
+wi_personfinder) read the ingestion-events topic and do their own thing.
+
+This process runs two background tasks: the outbox relay (Postgres
+IngestionEvent rows -> ingestion-events topic) and wi_google's push
+consumer. Schema changes are Alembic's job (migrations/), run as a deploy
+step - never created on boot.
+"""
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from wi_common.db.session import db_manager
+from wi_common.utils.logging import configure_logging
+
+from wi_connectors.api import router as core_router
+from wi_connectors.config import get_settings
+from wi_connectors.core.kafka import log_task_exception, run_outbox_relay
+from wi_connectors.wi_google import push_consumer as gmail_push_consumer
+from wi_connectors.wi_google.api import router as google_router
+
+configure_logging("wi-connectors")
+logger = logging.getLogger("wi_connectors")
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Each task gets log_task_exception's done-callback so a crash is logged
+    # immediately instead of silently swallowed until shutdown.
+    stop = asyncio.Event()
+    tasks = {
+        "wi_connectors_outbox_relay": asyncio.create_task(run_outbox_relay(stop=stop)),
+        "wi_connectors_gmail_push_consumer": asyncio.create_task(gmail_push_consumer.run(stop=stop)),
+    }
+    for name, task in tasks.items():
+        task.add_done_callback(log_task_exception(name))
+    yield
+    stop.set()
+    for task in tasks.values():
+        await task
+    await db_manager.close()
+
+
+app = FastAPI(
+    title="wi-connectors",
+    description="Every data source Wi connects to, publishing to Kafka",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(core_router)
+app.include_router(google_router)
+
+
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request: Request, exc: Exception):
+    logger.error(
+        "unhandled exception", exc_info=exc,
+        extra={"path": request.url.path, "method": request.method},
+    )
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "wi_connectors.main:app",
+        host=settings.app.host,
+        port=settings.app.port,
+        reload=settings.app.env == "development",
+    )

@@ -8,7 +8,7 @@ import asyncio
 
 from llm_gateway.clients import LLMClient, build_client
 
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 
 
 def _fast_client() -> LLMClient:

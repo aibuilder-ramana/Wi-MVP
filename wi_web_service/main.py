@@ -11,16 +11,16 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.logging import configure_logging
-from wi_data_access.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
-from wi_data_access.utils.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
+from wi_common.utils.logging import configure_logging
+from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
+from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
-from .api.internal import _notify_google_connected, _register_gmail_watch, _trigger_sync
+from .api.internal import _notify_google_connected, _register_gmail_watch
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.settings import router as settings_router
@@ -145,7 +145,7 @@ def _redirect_to_google_consent(
 @app.get("/connect/whatsapp/{token}", response_class=HTMLResponse)
 async def connect_from_whatsapp(token: str):
     """Verifies a stateless, signed connect token minted by wi_super_root's
-    onboarding flow (see wi_data_access.utils.whatsapp_signing) and sent
+    onboarding flow (see wi_common.security.whatsapp_signing) and sent
     to the user as a clickable link from WhatsApp - issues a real session
     cookie for that user_id with NO OTP step (Meta already proved phone
     ownership by delivering their WhatsApp message in the first place),
@@ -244,45 +244,16 @@ async def google_callback(
     except ValueError as error:
         return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
 
-    if is_new and settings.ingestion.auto_sync_enabled:
-        # Kick off the 90-day historical backfill the moment a brand-new
-        # Google account is connected - not on every reconnect, which would
-        # otherwise needlessly redo a full backfill each time. /sync/trigger
-        # accepts immediately and runs in the background (see wi_producer's
-        # own endpoint), so this doesn't hold up the redirect below.
-        #
-        # Gated behind auto_sync_enabled (default False, 2026-10-23) - see
-        # IngestionConfig's own docstring for why: nearly every real
-        # connection in production had silently flipped to
-        # REAUTH_REQUIRED, and this automatic trigger is a prime suspect.
-        # While disabled, connecting Google only establishes the
-        # connection itself - fetching data is on-demand only (manual
-        # POST /sync/trigger, or the internal ops dashboard's "Trigger
-        # sync" button), until the real cause is found and this is
-        # re-enabled.
-        try:
-            await _trigger_sync(str(connection.user_id), connector_types=sources)
-        except Exception:
-            logger.exception("failed to trigger initial backfill for user=%s", connection.user_id)
-
     # Lets a WhatsApp-first user come back to a normal WhatsApp reply
     # instead of a dead-end webpage - see api/internal.py's
     # _notify_google_connected docstring. Every successful connection
-    # (new or reconnect), not gated behind auto_sync_enabled like the
-    # backfill above - this is a notification, unrelated to that gate.
-    # Backgrounded so it never holds up this redirect.
+    # (new or reconnect). Backgrounded so it never holds up this redirect.
     background_tasks.add_task(_notify_google_connected, str(connection.user_id))
 
-    # Real-time Gmail push (2026-11-01): every successful connection that
-    # includes gmail, new or reconnect - watch() is idempotent, and a
-    # reconnect after REAUTH_REQUIRED means any prior watch is stale
-    # anyway. Not gated behind auto_sync_enabled (unrelated flag, see
-    # the backfill branch above) - registering a watch doesn't itself
-    # fetch anything. Backgrounded, best-effort: a failure here (e.g.
-    # wi_producer briefly unreachable) just means this connection relies
-    # on the next daily renewal sweep (scheduler.py's
-    # renew_gmail_watches) to pick it up instead of being push-enabled
-    # immediately - never worth failing the connect itself over.
+    # Gmail push is the only ingestion path: registering the watch is what
+    # starts it, and on a first connect it also queues the initial
+    # catch-up sync (last INGESTION_GMAIL_CATCHUP_DAYS). Every connect,
+    # new or reconnect - watch() is idempotent. Backgrounded, best-effort.
     if "gmail" in sources:
         background_tasks.add_task(_register_gmail_watch, str(connection.user_id))
 

@@ -16,11 +16,11 @@ RUN pip install --no-cache-dir -e /llm_gateway
 COPY wi_meta /wi_meta
 RUN pip install --no-cache-dir -e /wi_meta
 
-COPY wi_data_access /wi_data_access
-RUN pip install --no-cache-dir -e /wi_data_access
+COPY wi_common /wi_common
+RUN pip install --no-cache-dir -e /wi_common
 
-COPY wi_linkedin /wi_linkedin
-RUN pip install --no-cache-dir -e /wi_linkedin
+COPY wi_connectors /wi_connectors
+RUN pip install --no-cache-dir -e /wi_connectors
 
 COPY wi_web_service /app
 RUN pip install --no-cache-dir -e .

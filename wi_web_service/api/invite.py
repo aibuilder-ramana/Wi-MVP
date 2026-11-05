@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from wi_data_access.models import User
-from wi_data_access.utils.database import db_manager
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
 
 from ..auth.session import CurrentUser
 

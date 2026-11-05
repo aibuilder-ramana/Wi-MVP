@@ -6,7 +6,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 from wi_personfinder import FindPeopleRequest, FindPeopleResponse
 from wi_personfinder import find_people as run_personfinder
 

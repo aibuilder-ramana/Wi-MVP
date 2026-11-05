@@ -1,7 +1,7 @@
-"""Same structured JSON logging as wi_data_access.utils.logging, duplicated
+"""Same structured JSON logging as wi_common.utils.logging, duplicated
 rather than imported - llm_gateway is the lowest-level service (everything
 else depends on it, not the other way around), so it can't take a
-wi_data_access dependency without inverting that direction. Keep the two in
+wi_common dependency without inverting that direction. Keep the two in
 sync if the format ever changes.
 """
 import json

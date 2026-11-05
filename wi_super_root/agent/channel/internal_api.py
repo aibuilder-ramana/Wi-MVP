@@ -18,17 +18,16 @@ import logging
 import uuid
 from typing import Optional
 
-import httpx
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
 from sqlalchemy import text
-from wi_data_access.models import User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.phone import find_user_by_phone, national_number
+from wi_rag.graph import get_graph_service
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
+from wi_common.utils.phone import find_user_by_phone, national_number
 
 from ..checkpointer import get_checkpointer
-from ..config import get_settings
 from ..graph import ainvoke_agent, get_agent_graph
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
@@ -187,8 +186,7 @@ async def wipe_everything(phone_number: str):
     every retest cycle is exactly how the presignup-thread gap above went
     unnoticed for as long as it did. In order: both LangGraph threads
     (presignup's phone-keyed one and the main agent's user_id-keyed one),
-    then this user's Graphiti graph (wi_producer/wi-ingestion's own
-    store, no FK to Postgres either), then the User row itself - which
+    then this user's Graphiti graph (no FK to Postgres), then the User row itself - which
     cascades (DB-level ON DELETE CASCADE) to its GoogleConnection, every
     Nudges table, DeadlineSuggestion, everything else keyed off user_id.
     404 if the number never had an account - still clears any leftover
@@ -203,14 +201,12 @@ async def wipe_everything(phone_number: str):
     if user is None:
         return {"status": "ok", "user_id": None, "had_account": False, "presignup_thread_cleared": True}
     await get_checkpointer().adelete_thread(str(user.id))
-    ingestion_url = get_settings().app.ingestion_url
     graph_deleted = False
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        try:
-            resp = await client.delete(f"{ingestion_url}/users/{user.id}/graph")
-            graph_deleted = resp.status_code == 200
-        except httpx.HTTPError:
-            logger.error("wipe_everything: graph delete failed for %s", user.id, exc_info=True)
+    try:
+        await get_graph_service().delete_user(user.id)
+        graph_deleted = True
+    except Exception:
+        logger.error("wipe_everything: graph delete failed for %s", user.id, exc_info=True)
     async with db_manager.session() as session:
         await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
         await session.commit()
