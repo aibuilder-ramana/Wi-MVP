@@ -67,6 +67,15 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
     (linkedin.com/in/...), whether or not you asked for it. Looks it up
     and remembers it for future career-related questions. `linkedin_url`
     is the URL exactly as they sent it.
+
+    If this conversation has an earlier, still-unanswered career/
+    profession question from the user (the one that made you ask for
+    LinkedIn in the first place via career_context), answer it now using
+    the info returned below - don't just confirm the save and stop there.
+    Confirmed live (2026-11-05) that stopping at a bare confirmation
+    leaves the user's actual question hanging; they shouldn't have to
+    repeat themselves just because the info wasn't on file yet when they
+    first asked.
     """
     match = _LINKEDIN_URL_RE.search(linkedin_url)
     if not match:
@@ -77,7 +86,6 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
 
     if not profile.found:
         return "Got it, but I couldn't find anything for that link - want to try again, or just tell me about your background directly?"
-    parts = [f"Got it - I've saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."]
-    if profile.headline:
-        parts.append(f"Headline: {profile.headline}")
-    return " ".join(parts)
+    saved_note = f"Saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."
+    context = await get_stored_linkedin_context(user_id)
+    return f"{saved_note}\n\n{context}" if context else saved_note

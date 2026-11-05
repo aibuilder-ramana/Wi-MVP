@@ -32,8 +32,10 @@ needed regardless of which orchestration approach produces the answer.
 import asyncio
 import logging
 import time
+import uuid
 from typing import List, Optional
 
+from langchain_core.messages import HumanMessage, ToolMessage
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import QueryEvent
 from wi_data_access.utils.database import db_manager
@@ -42,7 +44,7 @@ from wi_demo.pipeline import compute_recommendation as compute_demo_recommendati
 
 from wi_nudges import service as nudges_service
 
-from .graph import ainvoke_agent
+from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
 from .reply import AgentReply
 
@@ -161,6 +163,37 @@ async def _record_agent_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
+async def _recommendation_query_text(user_id: uuid.UUID, body: str) -> str:
+    """What to actually classify for the Circle/Social carousel - usually
+    just `body` itself, except right after connect_linkedin just ran:
+    `body` there is the pasted LinkedIn URL, not a real question, so the
+    carousel would never find anything relevant to recommend against.
+    Falls back one human message further - the career question that made
+    the model ask for LinkedIn in the first place (career_context) - the
+    same "find the real question behind this turn" idea as
+    channel/internal_api.py's _last_human_message for Google's connect
+    flow, just applied to the recommendation classifier's input instead
+    of a full replay. Confirmed live (2026-11-05) as the reason a
+    connect_linkedin turn never produced a people recommendation even
+    when the underlying career question clearly should have.
+    """
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    saw_connect_linkedin = False
+    human_seen = 0
+    for message in reversed(messages):
+        if isinstance(message, ToolMessage) and message.name == "connect_linkedin":
+            saw_connect_linkedin = True
+        if isinstance(message, HumanMessage):
+            human_seen += 1
+            if not saw_connect_linkedin:
+                return body  # this turn's own message - no substitution needed
+            if human_seen == 2:
+                return message.content
+    return body
+
+
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
     send_carousel_fn=None, send_reply_carousel_fn=None, profile_name: Optional[str] = None,
@@ -219,7 +252,8 @@ async def _answer_via_agent(
                 # circle/demo.py's resolve_circle_user_id on the
                 # wi_web_service side for the same allowlist check).
                 if flags.is_demo_phone(user.phone_number):
-                    for rec in await compute_demo_recommendation(user.id, body):
+                    recommendation_query = await _recommendation_query_text(user.id, body)
+                    for rec in await compute_demo_recommendation(user.id, recommendation_query):
                         if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
                             carousel_sends.append(("circle", rec.finalists))
                         elif send_reply_carousel_fn is not None and rec.kind == "social":
