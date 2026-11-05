@@ -19,6 +19,9 @@ RUN pip install --no-cache-dir -e /wi_meta
 COPY wi_data_access /wi_data_access
 RUN pip install --no-cache-dir -e /wi_data_access
 
+COPY wi_linkedin /wi_linkedin
+RUN pip install --no-cache-dir -e /wi_linkedin
+
 COPY wi_web_service /app
 RUN pip install --no-cache-dir -e .
 

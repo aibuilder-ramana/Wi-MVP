@@ -820,12 +820,13 @@ function connectorRow(c) {
       </div>`;
   }
   if (c.connected) {
-    // LinkedIn has no account email to show (it's connected by pasting a
-    // profile link to career_context's prompt in WhatsApp, not an OAuth
-    // grant) - otherwise behaves exactly like Google Workspace's own
-    // connected row, same Disconnect button and endpoint shape.
+    // LinkedIn shows the profile link it has on file instead of an
+    // account email - otherwise behaves exactly like Google Workspace's
+    // own connected row, same Disconnect button and endpoint shape.
     const desc = c.key === 'linkedin'
-      ? 'Connected'
+      ? (c.linkedin_url
+          ? `Connected &middot; <a href="${escapeHtml(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(c.linkedin_url)}</a>`
+          : 'Connected')
       : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
       <div class="connector">
@@ -838,9 +839,9 @@ function connectorRow(c) {
       </div>`;
   }
   // LinkedIn's "Connect" has no website OAuth flow to send the user
-  // through - it opens a WhatsApp chat with Wi instead, prefilled so
-  // they know to paste their profile link there (career_context/
-  // connect_linkedin, see wi_super_root/agent/tools/linkedin_tool.py).
+  // through - it asks for the profile link right here instead, then
+  // posts it to the same lookup+persist path WhatsApp's connect_linkedin
+  // tool uses (see POST /api/connectors/linkedin/connect in workspace.py).
   const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : "location.href='/connect/google'";
   return `
     <div class="connector">
@@ -853,13 +854,21 @@ function connectorRow(c) {
     </div>`;
 }
 
-function connectLinkedin() {
-  if (!currentWs) return;
-  // Synchronous window.open (no await first) - same Safari-popup-blocking
-  // workaround setChannel's own comment explains for the WhatsApp tab.
-  const digits = currentWs.wi_whatsapp_number.replace(/\D/g, '');
-  const text = encodeURIComponent("Here's my LinkedIn profile: ");
-  window.open(`https://wa.me/${digits}?text=${text}`, '_blank');
+async function connectLinkedin() {
+  const url = prompt('Paste your LinkedIn profile link:');
+  if (!url) return;
+  const res = await fetch('/api/connectors/linkedin/connect', {
+    method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({linkedin_url: url}),
+  });
+  if (res.status === 401) { location.href = '/login'; return; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.detail || 'Could not connect that link - double check it and try again.');
+    return;
+  }
+  render(await res.json());
 }
 
 // Google Workspace and LinkedIn (connectorRow above) are the only two real

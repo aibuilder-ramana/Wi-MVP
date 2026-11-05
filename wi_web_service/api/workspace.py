@@ -3,13 +3,15 @@ connectors list (today: just Google - see AVAILABLE_SOURCES in auth/oauth.py
 for the only connector type that exists).
 """
 import logging
+import re
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
+from wi_linkedin import lookup_linkedin_profile
 
 from wi_data_access.config import get_settings as get_data_access_settings
 from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
@@ -23,13 +25,34 @@ logger = logging.getLogger("wi_web_service")
 
 REPLY_CHANNELS = ("messages", "whatsapp")
 
+# Same pattern as wi_super_root/agent/tools/linkedin_tool.py's
+# _LINKEDIN_URL_RE - duplicated rather than imported, since wi_web_service
+# and wi_super_root deliberately share no code of their own, only the
+# wi_linkedin lookup package and the users DB underneath both of them.
+_LINKEDIN_URL_RE = re.compile(
+    r"(?:https?://)?(?:[a-z]{2}\.)?(?:www\.)?(?:linkedin\.com/\S+|lnkd\.in/\S+)", re.IGNORECASE,
+)
+
+
+def _normalize_linkedin_url(raw: str) -> Optional[str]:
+    match = _LINKEDIN_URL_RE.search(raw)
+    if not match:
+        return None
+    matched = match.group(0)
+    return matched if matched.lower().startswith("http") else f"https://{matched}"
+
 
 class ConnectorInfo(BaseModel):
     key: str
     name: str
     connected: bool
     google_email: str | None = None
+    linkedin_url: str | None = None
     is_demo: bool = False
+
+
+class ConnectLinkedinRequest(BaseModel):
+    linkedin_url: str
 
 
 class WorkspaceResponse(BaseModel):
@@ -79,20 +102,21 @@ async def get_workspace(request: Request, user: User = CurrentUser):
             google_email=active_connection.google_email if active_connection else None,
             is_demo=is_demo,
         ),
-        # Connected via WhatsApp (pasting a profile link to career_context's
-        # prompt - see wi_super_root/agent/tools/linkedin_tool.py), not any
-        # website flow, so unlike google/sms above there is no connect/
-        # disconnect action here - app_ui.py's connectorRow renders this
-        # key as status-only. SMS moved out of this real-connectors list
-        # (2026-11-06, per explicit direction) - it was already purely
-        # cosmetic (see connect_sms's docstring: no sync, no real messages,
-        # just a stored on/off flag) and is now just a "Coming soon" row
-        # like the rest, alongside Google Workspace and LinkedIn as the
-        # only two real entries.
+        # Connectable from either side - pasting a profile link to
+        # career_context's prompt in WhatsApp (wi_super_root/agent/tools/
+        # linkedin_tool.py), or POST /api/connectors/linkedin/connect
+        # below, right here on the website. Same underlying row either
+        # way. SMS moved out of this real-connectors list (2026-11-06,
+        # per explicit direction) - it was already purely cosmetic (see
+        # connect_sms's docstring: no sync, no real messages, just a
+        # stored on/off flag) and is now just a "Coming soon" row like
+        # the rest, alongside Google Workspace and LinkedIn as the only
+        # two real entries.
         ConnectorInfo(
             key="linkedin",
             name="LinkedIn",
             connected=linkedin_profile is not None,
+            linkedin_url=linkedin_profile.linkedin_url if linkedin_profile else None,
         ),
     ]
     return WorkspaceResponse(
@@ -206,6 +230,41 @@ async def disconnect_sms(request: Request, user: User = CurrentUser):
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
+        await session.flush()
+    return await get_workspace(request, db_user)
+
+
+@router.post("/connectors/linkedin/connect", response_model=WorkspaceResponse)
+async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user: User = CurrentUser):
+    """Pasting a LinkedIn link directly on the website - same lookup+
+    persist work as WhatsApp's connect_linkedin tool (wi_super_root/
+    agent/tools/linkedin_tool.py's call to store_linkedin_profile),
+    duplicated here rather than imported for the same reason
+    disconnect_linkedin's own docstring gives: wi_web_service and
+    wi_super_root share no code of their own, only the wi_linkedin
+    lookup package and the users DB underneath both of them. Writes the
+    exact same user_linkedin_profiles row either path takes, so
+    get_stored_linkedin_context sees it as connected regardless of which
+    side it was connected from.
+    """
+    normalized = _normalize_linkedin_url(body.linkedin_url)
+    if normalized is None:
+        raise HTTPException(status_code=400, detail="That doesn't look like a LinkedIn profile link")
+    profile = await lookup_linkedin_profile(normalized)
+    if not profile.found:
+        raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
+    async with db_manager.session() as session:
+        existing = await session.get(UserLinkedInProfile, user.id)
+        if existing is None:
+            existing = UserLinkedInProfile(user_id=user.id)
+            session.add(existing)
+        existing.linkedin_url = profile.linkedin_url
+        existing.source = profile.source
+        existing.raw_snippet = profile.raw_snippet
+        existing.profile_data = profile.model_dump(
+            include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
+        )
+        db_user = await session.get(User, user.id)
         await session.flush()
     return await get_workspace(request, db_user)
 
