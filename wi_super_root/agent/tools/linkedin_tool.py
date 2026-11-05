@@ -68,14 +68,14 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
     and remembers it for future career-related questions. `linkedin_url`
     is the URL exactly as they sent it.
 
-    If this conversation has an earlier, still-unanswered career/
-    profession question from the user (the one that made you ask for
-    LinkedIn in the first place via career_context), answer it now using
-    the info returned below - don't just confirm the save and stop there.
-    Confirmed live (2026-11-05) that stopping at a bare confirmation
-    leaves the user's actual question hanging; they shouldn't have to
-    repeat themselves just because the info wasn't on file yet when they
-    first asked.
+    This plain confirmation is what's used ONLY if there's no earlier
+    career question to go back to - pipeline.py's own post-processing
+    (see _last_tool_message/replay logic in _answer_via_agent) replaces
+    this turn's reply with a real, replayed answer to that question
+    whenever one exists, the same way a Google connect does. Don't try
+    to answer it yourself here - that was tried first (2026-11-05) and
+    replaced with the replay approach instead, since relying on the
+    model to notice and continue unprompted was unreliable.
     """
     match = _LINKEDIN_URL_RE.search(linkedin_url)
     if not match:
@@ -86,6 +86,4 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
 
     if not profile.found:
         return "Got it, but I couldn't find anything for that link - want to try again, or just tell me about your background directly?"
-    saved_note = f"Saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."
-    context = await get_stored_linkedin_context(user_id)
-    return f"{saved_note}\n\n{context}" if context else saved_note
+    return f"Saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."
