@@ -10,10 +10,10 @@ infrastructure:
 
 - Service health: a live GET /health against each of the other 3 services
   over Railway's private network, right when the dashboard loads.
-- Ingestion: wi_data_access.models.SyncJob, already written by
-  wi_producer's SyncRunner on every sync attempt - status, duration,
+- Ingestion: wi_common.db.models.SyncJob, already written by
+  wi_connectors's SyncRunner on every sync attempt - status, duration,
   error_message, records_processed per resource type.
-- WhatsApp queries: wi_data_access.models.QueryEvent, written by
+- WhatsApp queries: wi_common.db.models.QueryEvent, written by
   wi_super_root's _answer_and_reply on every question - status, duration,
   error_message.
 
@@ -21,6 +21,7 @@ No new always-on cost: everything here is either a table already being
 written to for other reasons, or a request made only when a human opens
 this page.
 """
+import logging
 import statistics
 import time
 from datetime import datetime, timedelta, timezone
@@ -33,16 +34,18 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from ..auth.session import get_signed_in_user_or_none
-from wi_data_access.models import (
+from wi_common.db.models import (
     GoogleConnection,
     IngestionItemEvent,
     QueryEvent,
     SyncJob,
     User,
 )
-from wi_data_access.utils.database import db_manager
+from wi_common.db.session import db_manager
 
 from ..config import get_settings
+
+logger = logging.getLogger("wi_web_service.internal")
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
@@ -92,7 +95,7 @@ async def _service_health() -> List[Dict[str, Any]]:
     admin = get_settings().admin
     self_status = {"name": "wi-web-service", "healthy": True, "latency_ms": 0, "detail": None}
     others = [
-        await _check_service("wi-producer", admin.ingestion_url),
+        await _check_service("wi-connectors", admin.ingestion_url),
         await _check_service("wi-super-root", admin.super_root_url),
         await _check_service("llm-gateway", admin.llm_gateway_url),
     ]
@@ -250,7 +253,7 @@ async def _ontology_gaps(user_id: Optional[str] = None) -> Dict[str, Any]:
         params["user_id"] = user_id
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(f"{admin.ingestion_url}/graph/ontology-gaps", params=params)
+            response = await client.get(f"{admin.super_root_url}/internal/graph/ontology-gaps", params=params)
         response.raise_for_status()
         return response.json()
     except Exception as error:
@@ -262,7 +265,7 @@ async def _graph_stats(user_id: Optional[str] = None) -> Dict[str, Any]:
     params: Dict[str, Any] = {"user_id": user_id} if user_id else {}
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(f"{admin.ingestion_url}/graph/stats", params=params)
+            response = await client.get(f"{admin.super_root_url}/internal/graph/stats", params=params)
         response.raise_for_status()
         return response.json()
     except Exception as error:
@@ -326,28 +329,18 @@ async def _connected_users() -> List[Dict[str, Any]]:
     ]
 
 
-async def _trigger_sync(user_id: str, connector_types: Optional[List[str]] = None) -> Dict[str, Any]:
-    admin = get_settings().admin
-    body: Dict[str, Any] = {"user_id": user_id}
-    if connector_types is not None:
-        body["connector_types"] = connector_types
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(f"{admin.ingestion_url}/sync/trigger", json=body)
-    response.raise_for_status()
-    return response.json()
-
-
 async def _register_gmail_watch(user_id: str) -> None:
-    """Tells wi_producer to register a Gmail push-notification watch for
+    """Tells wi_connectors to register a Gmail push-notification watch for
     this user - called right after a successful Google connect
     (main.py's /auth/callback) so real-time push is live from the first
     connection, not something that has to be triggered by hand. Safe to
     call on every connect/reconnect, not just a brand-new one: watch()
     is idempotent, and a reconnect after REAUTH_REQUIRED means whatever
     watch existed before is stale anyway. Runs as a background task, so
-    a failure here (logged, not raised) just means this connection falls
-    back to the next daily renewal sweep (scheduler.py's
-    renew_gmail_watches) instead of being push-enabled immediately.
+    a failure here (logged, not raised) leaves the connection without a
+    watch until the user reconnects - there is no cron to retry it.
+    On a first connect, wi_connectors also queues the initial catch-up
+    sync (last INGESTION_GMAIL_CATCHUP_DAYS of mail).
     """
     admin = get_settings().admin
     try:
@@ -605,7 +598,7 @@ function stuckJobsBanner(stuckJobs) {
 }
 
 function graphStatsCard(stats) {
-  if (stats.error) return `<div class="card"><h2>Knowledge graph</h2><p class="empty">Could not reach wi-producer: ${esc(stats.error)}</p></div>`;
+  if (stats.error) return `<div class="card"><h2>Knowledge graph</h2><p class="empty">Could not reach wi-super-root: ${esc(stats.error)}</p></div>`;
   const dimWarning = !stats.embedding_dims_consistent ? `
     <p class="svc-detail" style="color:var(--bad)">⚠ Mixed embedding dimensions found (${stats.node_embedding_dims.concat(stats.edge_embedding_dims).join(', ')}) - search will be unreliable until re-ingested.</p>` : '';
   return `
@@ -779,7 +772,7 @@ function showUserDetailTab(tab) {
 }
 
 function renderOntologyGaps(gaps) {
-  if (gaps.error) return `<p class="empty">Could not reach wi-producer: ${esc(gaps.error)}</p>`;
+  if (gaps.error) return `<p class="empty">Could not reach wi-super-root: ${esc(gaps.error)}</p>`;
   const typeOptions = gaps.known_entity_types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
   const entityRows = gaps.untyped_entity_samples.length ? gaps.untyped_entity_samples.map(s => `
     <tr>
@@ -914,18 +907,6 @@ function userLabel(u) {
   return u.email || u.phone_number || u.user_id;
 }
 
-async function triggerSync(userId, btn) {
-  btn.disabled = true;
-  btn.textContent = 'Starting…';
-  try {
-    const res = await fetch(`/internal/dashboard/users/${userId}/trigger-sync?token=${encodeURIComponent(token)}`, { method: 'POST' });
-    if (res.ok) { btn.textContent = 'Started ✓'; }
-    else { btn.textContent = 'Failed'; btn.disabled = false; }
-  } catch (e) {
-    btn.textContent = 'Failed'; btn.disabled = false;
-  }
-}
-
 async function stopSync(userId, btn) {
   btn.disabled = true;
   btn.textContent = 'Stopping…';
@@ -954,7 +935,6 @@ async function loadUsers() {
         <td>${u.status === 'ACTIVE' ? '<span class="pill ok">Active</span>' : `<span class="pill">${esc(u.status || 'Disconnected')}</span>`}</td>
         <td>${u.syncing ? '<span class="pill ok">Syncing&hellip;</span>' : '<span class="pill">Idle</span>'}</td>
         <td>
-          <button onclick="event.stopPropagation(); triggerSync('${u.user_id}', this)" ${u.syncing ? 'disabled' : ''}>${u.syncing ? 'Syncing…' : 'Trigger sync'}</button>
           <button onclick="event.stopPropagation(); stopSync('${u.user_id}', this)" ${u.syncing ? '' : 'disabled'}>Stop sync</button>
         </td>
       </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No Google accounts.</p></td></tr>`;
@@ -1048,7 +1028,7 @@ async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Op
     await _require_admin(request, token)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.post(f"{admin.ingestion_url}/graph/reclassify", json=body.model_dump())
+        response = await client.post(f"{admin.super_root_url}/internal/graph/reclassify", json=body.model_dump())
     return response.json()
 
 
@@ -1057,7 +1037,7 @@ async def dashboard_suggest(request: Request, token: Optional[str] = Query(defau
     await _require_admin(request, token)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(f"{admin.ingestion_url}/graph/ontology-gaps/suggest")
+        response = await client.post(f"{admin.super_root_url}/internal/graph/ontology-gaps/suggest")
     return response.json()
 
 
@@ -1067,65 +1047,56 @@ async def dashboard_connected_users(request: Request, token: Optional[str] = Que
     return {"users": await _connected_users()}
 
 
-@router.post("/dashboard/users/{user_id}/trigger-sync")
-async def dashboard_trigger_sync(user_id: str, request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
-    try:
-        return await _trigger_sync(user_id)
-    except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
-
-
 @router.post("/dashboard/users/{user_id}/cancel-sync")
 async def dashboard_cancel_sync(user_id: str, request: Request, token: Optional[str] = Query(default=None)):
     await _require_admin(request, token)
     try:
         return await _cancel_sync(user_id)
     except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-connectors: {error}") from error
 
 
 class SeedSampleDataRequest(BaseModel):
     email: str
 
 
-async def _proxy_to_ingestion(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> Dict[str, Any]:
+async def _proxy_to_super_root(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> Dict[str, Any]:
     admin = get_settings().admin
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(f"{admin.ingestion_url}{path}", json=body.model_dump())
+            response = await client.post(f"{admin.super_root_url}/internal{path}", json=body.model_dump())
         response.raise_for_status()
         return response.json()
     except httpx.HTTPStatusError as error:
         raise HTTPException(status_code=error.response.status_code, detail=error.response.text) from error
     except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"Could not reach wi-producer: {error}") from error
+        raise HTTPException(status_code=502, detail=f"Could not reach wi-super-root: {error}") from error
 
 
 @router.post("/dashboard/seed-sample-data")
 async def dashboard_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
-    """Thin proxy to wi_producer's POST /admin/seed-sample-data - only
-    wi_web_service has a public domain, wi_producer doesn't (Railway
-    private networking only), same reason _trigger_sync exists.
+    """Thin proxy to wi_super_root's POST /internal/admin/seed-sample-data - only
+    wi_web_service is meant to be the public entry point (Railway private
+    networking for the rest).
     """
     await _require_admin(request, token)
-    return await _proxy_to_ingestion("/admin/seed-sample-data", body)
+    return await _proxy_to_super_root("/admin/seed-sample-data", body)
 
 
 @router.post("/dashboard/undo-seed-sample-data")
 async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
     await _require_admin(request, token)
-    return await _proxy_to_ingestion("/admin/undo-seed-sample-data", body)
+    return await _proxy_to_super_root("/admin/undo-seed-sample-data", body)
 
 
 @router.post("/dashboard/seed-real-google-data")
 async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
-    """Proxies to wi_producer's POST /admin/seed-real-google-data - writes
+    """Proxies to wi_super_root's POST /internal/admin/seed-real-google-data - writes
     real Gmail messages/Calendar events/Contacts into the user's actual
     connected Google account, not this app's own graph.
     """
     await _require_admin(request, token)
-    return await _proxy_to_ingestion("/admin/seed-real-google-data", body, timeout=60.0)
+    return await _proxy_to_super_root("/admin/seed-real-google-data", body, timeout=60.0)
 
 
 @router.get("/dashboard/users/{user_id}/items")

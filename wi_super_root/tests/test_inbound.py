@@ -1,6 +1,6 @@
 """inbound.py: status parsing, normalising both tap shapes, and the durable
 duplicate guard (the DB part needs NUDGES_TEST_DATABASE_URL, a disposable
-Postgres - see wi_nudges/tests/conftest.py)."""
+Postgres - see wi_consumers/wi_nudges/tests/conftest.py)."""
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -14,7 +14,7 @@ from wi_super_root.agent import inbound
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
-    from wi_data_access.utils.testing import assert_disposable_database
+    from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
 
@@ -77,8 +77,8 @@ def test_anything_else_is_not_a_tap(message):
 async def inbound_db():
     if not TEST_URL:
         pytest.skip("set NUDGES_TEST_DATABASE_URL to a disposable Postgres to run DB tests")
-    from wi_data_access.models import Base, InboundMessage
-    from wi_data_access.utils.database import db_manager
+    from wi_common.db.models import Base, InboundMessage
+    from wi_common.db.session import db_manager
 
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
     async with engine.begin() as conn:

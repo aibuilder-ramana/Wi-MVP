@@ -1,0 +1,29 @@
+[project]
+name = "wi-nudges"
+version = "0.1.0"
+description = "Typed reminders (Nudges Phase 1): lifecycle state machine, time/recurrence rules, WhatsApp delivery worker"
+requires-python = ">=3.11"
+dependencies = [
+    "wi-common",
+    "wi-meta",
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.4.0",
+    "sqlalchemy>=2.0.0",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "asyncpg>=0.29.0"]
+
+[tool.setuptools]
+packages = ["wi_nudges", "wi_nudges.deadlines"]
+
+[tool.setuptools.package-dir]
+wi_nudges = "."
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

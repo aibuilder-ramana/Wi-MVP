@@ -25,7 +25,7 @@ Add to `wi_super_root/pyproject.toml`:
 "langchain-openai>=0.2.14",
 "langchain-anthropic>=0.3.3",
 ```
-Nothing else new — email/calendar write uses `google-api-python-client`/`google-auth`, already transitive deps of `wi_data_access`. No dependency on `wi_producer` is added; the new email/calendar module talks to Google directly via `wi_data_access.auth.GoogleOAuthManager`, which `wi_super_root` can already import (`wi-data-access` is already a dependency).
+Nothing else new — email/calendar write uses `google-api-python-client`/`google-auth`, already transitive deps of `wi_common`. No dependency on `wi_connectors` is added; the new email/calendar module talks to Google directly via `wi_common.google.GoogleOAuthManager`, which `wi_super_root` can already import (`wi-common` is already a dependency).
 
 **Why a separate LLM stack for the orchestrator:** `llm_gateway.clients.LLMClient.complete()` is single-turn, text-only, no `tools`/`tool_choice` param, returns a bare `str` — teaching it tool-calling means reimplementing what `langchain-openai`/`langchain-anthropic` already do and what LangGraph's `create_react_agent` consumes via `.bind_tools()`. This is scoped narrowly: every tool's *internal* LLM calls (RAG's classify/extract/synthesize, Circle's steps, Social's classify) keep using `build_client()`/`LLMClient` exactly as today, untouched. Two LLM stacks coexist on purpose.
 
@@ -55,8 +55,8 @@ wi_super_root/
 
 New shared-layer additions (outside `wi_super_root`, following existing cross-cutting-table conventions):
 ```
-wi_data_access/models/agent_action.py        # PendingAgentAction, PendingActionStatus
-wi_producer/migrations/versions/<ts>_add_pending_agent_actions.py
+wi_common/db/models/agent_action.py        # PendingAgentAction, PendingActionStatus
+wi_common/db/migrations/versions/<ts>_add_pending_agent_actions.py
 ```
 
 ## Config and feature flag
@@ -78,7 +78,7 @@ class AgentConfig(BaseSettings):
 ```
 Wire as `agent: AgentConfig = AgentConfig()` on `Settings`. Separate config namespace from `LLMConfig` on purpose — the orchestrator can use a different provider/model than the pipelines it calls.
 
-The rollout flag goes in the **shared** `wi_data_access/config/__init__.py`'s `FeatureFlags` (read by both `wi_super_root` and `wi_web_service`, same place as `circle_recommendations_enabled`/`web_search_enabled`):
+The rollout flag goes in the **shared** `wi_common/config/__init__.py`'s `FeatureFlags` (read by both `wi_super_root` and `wi_web_service`, same place as `circle_recommendations_enabled`/`web_search_enabled`):
 ```python
 langgraph_agent_enabled: bool = Field(default=False)
 langgraph_agent_phone_allowlist: str = Field(default="")  # FEATURE_LANGGRAPH_AGENT_PHONE_ALLOWLIST, comma-separated
@@ -148,13 +148,13 @@ async def authed_service(user_id, service_name, version):
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes)
     return GoogleOAuthManager().build_service(connection, token_data["access_token"], service_name, version), connection
 ```
-This is a **new, lightweight helper**, not an extension of `GmailConnector`/`CalendarConnector` — those connectors are built around `ConnectorConfig`/`SyncWindow` and a scheduled `SyncJob` lifecycle (`wi_producer/sync/connections.py`), the wrong shape for a one-off live call, and reusing them would add a `wi_super_root -> wi_producer` dependency that doesn't exist today.
+This is a **new, lightweight helper**, not an extension of `GmailConnector`/`CalendarConnector` — those connectors are built around `ConnectorConfig`/`SyncWindow` and a scheduled `SyncJob` lifecycle (`wi_connectors/sync/connections.py`), the wrong shape for a one-off live call, and reusing them would add a `wi_super_root -> wi_connectors` dependency that doesn't exist today.
 
 **`email_tool.py`**: `@tool get_recent_emails(max_results=10)` (live read, `service.users().messages().list/get(...)`), `@tool draft_send_email(to, subject, body)`, `@tool confirm_send_email()`, `@tool cancel_send_email()`.
 
 **`calendar_tool.py`**: `@tool get_upcoming_events(max_results=10)` (live read, `service.events().list(...)`), `@tool draft_create_event(summary, start_iso, end_iso, attendees=None, location="")`, `@tool confirm_create_event()`, `@tool cancel_create_event()`.
 
-Each draft/confirm/cancel tool reuses the real `.send()`/`.events().insert()` calls (the raw-message construction for send is the same `email.mime.text.MIMEText` + base64 pattern already proven in `wi_producer/main.py`'s seed-data endpoint, calling the real `.send()` there instead of its deliberate `.insert()`), and checks `"https://www.googleapis.com/auth/gmail.modify" in connection.granted_scopes` before attempting a send.
+Each draft/confirm/cancel tool reuses the real `.send()`/`.events().insert()` calls (the raw-message construction for send is the same `email.mime.text.MIMEText` + base64 pattern already proven in `wi_connectors/main.py`'s seed-data endpoint, calling the real `.send()` there instead of its deliberate `.insert()`), and checks `"https://www.googleapis.com/auth/gmail.modify" in connection.granted_scopes` before attempting a send.
 
 **Confirmation mechanics (two-tool-call pattern per tool, Postgres-backed, not an in-memory handoff or LangGraph `interrupt`):** a LangGraph `interrupt` pauses the *same* in-process run waiting on the *same* thread to resume — wrong fit, since the confirming "yes" arrives as an independent webhook call, possibly after a process restart.
 1. `draft_send_email(...)`/`draft_create_event(...)` never call the real API. Each writes its own `PendingAgentAction` row (`kind="send_email"`/`"create_event"`, `status=PENDING`, `payload={...}`, `expires_at`), and returns a preview string for the LLM to relay ("Reply yes to send, or tell me what to change").
@@ -162,7 +162,7 @@ Each draft/confirm/cancel tool reuses the real `.send()`/`.events().insert()` ca
 
 **Why Postgres, not `meta/webhook.py`'s in-memory `_PENDING_GROUPS` pattern:** that pattern's own docstring justifies itself as a short-lived handoff that doesn't need to survive a restart. A drafted send-email/create-event is a user-facing promise ("I've drafted this, reply yes") that may be acted on much later — losing it silently on a routine deploy means a "yes" reply does nothing or errors. One small table, reusing patterns already used everywhere (`QueryEvent`, `ConnectorSyncState`).
 
-`wi_data_access/models/agent_action.py`:
+`wi_common/db/models/agent_action.py`:
 ```python
 class PendingActionStatus(str, enum.Enum):
     PENDING = "PENDING"; EXECUTED = "EXECUTED"; CANCELLED = "CANCELLED"; EXPIRED = "EXPIRED"
@@ -177,7 +177,7 @@ class PendingAgentAction(Base, UUIDMixin, TimestampMixin):
     executed_result: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     __table_args__ = (Index("ix_pending_agent_actions_user_id_status", "user_id", "status"),)
 ```
-Register in `wi_data_access/models/__init__.py`. Add an Alembic migration under `wi_producer/migrations/versions/` (same generator/convention as the existing `add_topic_aliases` migration).
+Register in `wi_common/db/models/__init__.py`. Add an Alembic migration under `wi_common/db/migrations/versions/` (same generator/convention as the existing `add_topic_aliases` migration).
 
 ## Meta handler — not a tool
 
@@ -192,8 +192,8 @@ Register in `wi_data_access/models/__init__.py`. Add an Alembic migration under 
   ```
   The agent path is wired to **Twilio only** for this plan's scope — `meta/webhook.py` keeps going to `_answer_and_reply` exclusively; routing Meta traffic through the agent (with its carousel/delivery-confirmation callbacks) is explicit later follow-up, once Phase 5 is proven on Twilio.
 - **`wi_super_root/config/__init__.py`**: add `AgentConfig` + `agent` field.
-- **`wi_data_access/config/__init__.py`**: add the two `FeatureFlags` fields + `agent_enabled_for()`.
-- **`wi_data_access/models/__init__.py`**: register `PendingAgentAction`/`PendingActionStatus`.
+- **`wi_common/config/__init__.py`**: add the two `FeatureFlags` fields + `agent_enabled_for()`.
+- **`wi_common/db/models/__init__.py`**: register `PendingAgentAction`/`PendingActionStatus`.
 - **`wi_super_root/pyproject.toml`**: add the 4 new dependencies + new packages (`wi_super_root.agent`, `.agent.tools`) to `[tool.setuptools].packages`.
 - **New**: `wi_super_root/agent_pipeline.py` — `_answer_via_agent`, same auth/`has_connected_google` gating and `_record_query_event`/`_send_chunked` reuse as `_answer_and_reply`, just calling `ainvoke_agent` instead of `asyncio.gather(answer_query, ...)`.
 
@@ -207,9 +207,9 @@ Register in `wi_data_access/models/__init__.py`. Add an Alembic migration under 
 
 ## Verification
 
-New script, same convention as tonight's `wi_answer_query/wi_rag_testing/real_user_data/test_queries.py`:
+New script, same convention as tonight's `wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_queries.py`:
 ```python
-# wi_answer_query/wi_rag_testing/real_user_data/test_agent.py
+# wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py
 QUESTIONS = [
     "What job applications have I gotten recently?",     # Phase 1: RAG
     "What's the weather in SF right now?",                 # Phase 2: search

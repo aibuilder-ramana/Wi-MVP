@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from wi_data_access.config import get_settings
+from wi_common.config import get_settings
 from wi_nudges import NudgeReply, NudgeStatus
 from wi_super_root.agent.tools import nudges_tool
 from wi_super_root.agent.tools.nudges_tool import NUDGE_ARTIFACT_KIND, manage_nudges

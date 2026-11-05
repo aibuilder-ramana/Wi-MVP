@@ -3,7 +3,7 @@
 Wi reads a just-ingested Gmail message, and if it states one explicit due date asks the user
 "want a reminder?". A yes creates a private one-time reminder the day before (9 AM), or that
 evening if the day-before slot has passed. Design and plan: the published "Wi Deadline Nudges"
-page. Code: `wi_nudges/deadlines/`.
+page. Code: `wi_consumers/wi_nudges/deadlines/`.
 
 ## Before turning anything on
 
@@ -20,7 +20,7 @@ page. Code: `wi_nudges/deadlines/`.
    CRITICAL line `deadline consumer NOT started: ...` is logged at start and
    `deadline extraction cannot run: ...` every 10 minutes, and reminder delivery in the same process is
    unaffected. Alert on those two log lines.
-4. This change also fixes the shared Kafka consumer loop (`wi_data_access/event_log.py`): a failed message
+4. This change also fixes the shared Kafka consumer loop (`wi_common/events/log.py`): a failed message
    used to be skipped on retry because the partition was never rewound; it now seeks back to the failed
    offset, so no later offset is processed or committed until it succeeds or reaches the DLQ. wi_personfinder
    and wi_rag use the same loop and are affected the same way (for the better).

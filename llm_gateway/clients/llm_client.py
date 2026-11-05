@@ -11,8 +11,8 @@ mix-up: a leftover LLM_GATEWAY_MODEL="claude-opus-5" value was assumed to
 mean Anthropic was active, when ANTHROPIC_API_KEY had never actually been
 set anywhere and every real call was silently going to OpenAI's
 gpt-4o-mini instead. Each service now resolves its own provider/model/key
-explicitly from its own config (see wi_data_access.config.LLMConfig,
-wi_answer_query.config.LLMConfig, wi_super_root.agent.config.AgentConfig) and passes them in - see build_client().
+explicitly from its own config (see wi_common.config.LLMConfig,
+wi_rag.answer.config.LLMConfig, wi_super_root.agent.config.AgentConfig) and passes them in - see build_client().
 
 `OfflineTemplateLLMClient` is a deterministic, no-network fallback for when
 a caller explicitly has no provider configured.
@@ -108,7 +108,7 @@ def _fold_response_format_into_system(system: str, response_format: dict | None)
     chat completions API supports it natively).
 
     Deliberately just "JSON only, no prose" - not a raw schema dump. See
-    wi_data_access/graphiti/llm_adapter.py's _example_instance() docstring:
+    wi_consumers/wi_rag/graph/llm_adapter.py's _example_instance() docstring:
     qwen3:32b, tested directly against this codebase's real extraction
     prompts, reproducibly echoed a raw JSON Schema back as its "answer"
     instead of data shaped by it. Callers that need a specific shape (not
@@ -240,7 +240,7 @@ def build_client(provider: str, model: str = "", api_key: str = "", base_url: st
 def split_system_and_prompt(messages) -> tuple[str, str]:
     """Collapse a messages list (anything with .role/.content per item -
     Pydantic's ChatMessage in ../main.py, Graphiti's own Message class in
-    wi_data_access.graphiti's adapters) into (system, prompt) - the shape
+    wi_rag.graph's adapters) into (system, prompt) - the shape
     every LLMClient.complete() here accepts (single-turn: one system
     string, one user string, no multi-turn history within the client
     itself).

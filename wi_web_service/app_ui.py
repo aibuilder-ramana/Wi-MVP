@@ -820,8 +820,18 @@ function connectorRow(c) {
       </div>`;
   }
   if (c.connected) {
-    const desc = c.key === 'sms'
-      ? 'Connected'
+    // LinkedIn shows the profile link it has on file instead of an
+    // account email - otherwise behaves exactly like Google Workspace's
+    // own connected row, same Disconnect button and endpoint shape.
+    // Strip tracking params (?utm_source=... etc, whatever the LinkedIn
+    // app's own "Share profile" link added) for display only - the href
+    // below keeps the full stored URL, this just trims what's SHOWN to
+    // the clean profile link.
+    const linkedinCleanUrl = c.linkedin_url ? c.linkedin_url.split('?')[0] : '';
+    const desc = c.key === 'linkedin'
+      ? (c.linkedin_url
+          ? `Connected &middot; <a href="${escapeHtml(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(linkedinCleanUrl)}</a>`
+          : 'Connected')
       : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
       <div class="connector">
@@ -833,7 +843,11 @@ function connectorRow(c) {
         <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
       </div>`;
   }
-  const onclick = c.key === 'sms' ? 'connectSms()' : `location.href='/connect/google'`;
+  // LinkedIn's "Connect" has no website OAuth flow to send the user
+  // through - it asks for the profile link right here instead, then
+  // posts it to the same lookup+persist path WhatsApp's connect_linkedin
+  // tool uses (see POST /api/connectors/linkedin/connect in workspace.py).
+  const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : "location.href='/connect/google'";
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -845,7 +859,28 @@ function connectorRow(c) {
     </div>`;
 }
 
-const COMING_SOON_SOURCES = ['Outlook', 'Linear', 'Notion', 'GitHub'];
+async function connectLinkedin() {
+  const url = prompt('Paste your LinkedIn profile link:');
+  if (!url) return;
+  const res = await fetch('/api/connectors/linkedin/connect', {
+    method: 'POST', credentials: 'include',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({linkedin_url: url}),
+  });
+  if (res.status === 401) { location.href = '/login'; return; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.detail || 'Could not connect that link - double check it and try again.');
+    return;
+  }
+  render(await res.json());
+}
+
+// Google Workspace and LinkedIn (connectorRow above) are the only two real
+// entries today - everything else, SMS included (2026-11-06: moved out of
+// the real-connectors list, see workspace.py - it was already purely
+// cosmetic), renders as a disabled placeholder via comingSoonRow below.
+const COMING_SOON_SOURCES = ['SMS', 'Notion', 'Instagram', 'Import phone contacts'];
 
 function comingSoonRow(name) {
   return `
@@ -860,6 +895,22 @@ function comingSoonRow(name) {
 }
 
 const MESSAGES_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2C6.48 2 2 5.94 2 10.8c0 2.62 1.3 4.96 3.36 6.56L4 22l4.76-1.9c1.02.27 2.1.4 3.24.4 5.52 0 10-3.94 10-8.8S17.52 2 12 2z"/></svg>';
+
+// Channels with no real integration yet - same "Coming soon" convention
+// as comingSoonRow below for Sources, just in Contact's plain-list shape
+// (no phone number/active-pill, since there's nothing live to show).
+const COMING_SOON_CONTACTS = ['iMessage', 'ChatGPT'];
+
+function comingSoonContactRow(label) {
+  return `
+    <div class="row">
+      <span class="row-icon">${escapeHtml(label[0])}</span>
+      <span style="flex:1;min-width:0">
+        <span class="row-label">${escapeHtml(label)}</span>
+        <span class="row-sub">Coming soon</span>
+      </span>
+    </div>`;
+}
 
 function contactRow(label, phoneNumber, channelKey, active) {
   // Messages (plain SMS, via /webhooks/sms + sms_sender.py) now has a real
@@ -893,8 +944,8 @@ function render(ws) {
       <span class="section-title">Contact</span>
       <span class="section-hint">Ways to reach Wi directly</span>
       <div class="box rows">
-        ${contactRow('Messages', ws.phone_number, 'messages', ws.reply_channel === 'messages')}
         ${contactRow('WhatsApp', ws.phone_number, 'whatsapp', ws.reply_channel === 'whatsapp')}
+        ${COMING_SOON_CONTACTS.map(comingSoonContactRow).join('')}
       </div>
     </div>
     <div class="section">
@@ -1026,10 +1077,11 @@ _CIRCLE_STYLE = """
     justify-content: center; gap: 4px; padding: 10px; text-align: center; cursor: pointer;
     transition: transform .15s ease; font-family: inherit; overflow: hidden; }
   .ci-overview-bubble:hover { transform: translate(-50%,-50%) scale(1.04); }
-  .ci-bubble-faces { display: flex; padding-left: 6px; flex-shrink: 0; }
+  .ci-bubble-faces { display: flex; justify-content: center; flex-shrink: 0; overflow: hidden; }
   .ci-bubble-faces span { width: 24px; height: 24px; margin-left: -7px; border-radius: 50%; color: #fff;
     font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
-    border: 1.5px solid #fff; }
+    border: 1.5px solid #fff; flex-shrink: 0; }
+  .ci-bubble-faces span:first-child { margin-left: 0; }
   /* Clamped to 2 lines with an ellipsis, not left to wrap freely - the
      bubble's own fixed circular size (see overviewHtml's `size`) has no
      room to grow with it, and overflow:hidden above was silently
@@ -1129,7 +1181,7 @@ _CIRCLE_STYLE = """
 
 def render_circle_page() -> str:
     """Circle Intelligence - browses the real expertise_* network graph
-    (wi_data_access.models.expertise) via /api/circle/*. Only meaningful
+    (wi_common.db.models.expertise) via /api/circle/*. Only meaningful
     for the one account that data has been populated for; any other
     signed-in user correctly sees empty circles here, not fabricated ones.
     """
@@ -1296,11 +1348,27 @@ function overviewHtml(overview) {
     const isUnsorted = c.key === 'unsorted';
     const border = isUnsorted ? `border:2px dashed ${c.color}` : `border-color:${c.color}`;
     const topicsText = isUnsorted ? 'Wi sorts people as you talk' : (c.top_topics.length ? escapeHtml(c.top_topics.join(' · ')) : 'No strong topics yet');
+    // Both the label and the faces row sit off-center (the label near the
+    // top, faces below center), where a circle's available chord is
+    // narrower than its full diameter - a flat max-width keyed to size
+    // alone wasn't enough on its own, even wrapped to 2 lines (found
+    // 2026-11-05/06 via live screenshots: "Neighborhood" and "Community"
+    // both still ran past the circle's curve, losing their first letter
+    // to overflow:hidden on the bounding square - their max-width box,
+    // centered against the bubble's full diameter, still reached past
+    // the square's edge at this narrow a vertical offset). Longer labels
+    // now also drop font-size, shrinking the box enough to actually fit
+    // within a conservative inscribed-chord estimate instead of just
+    // wrapping at an unchanged size.
+    const longLabel = c.label.length > 7;
+    const labelFontSize = longLabel ? 10 : 13;
+    const labelWidth = Math.round(size * (longLabel ? 0.46 : 0.62));
+    const facesWidth = Math.round(size * 0.55);
     bubbles += `
       <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
-        <span style="font-size:13px;font-weight:700;color:${c.color}">${escapeHtml(c.label)}</span>
+        <span style="font-size:${labelFontSize}px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
-        <div class="ci-bubble-faces">${(c.sample_people || []).map(sp => {
+        <div class="ci-bubble-faces" style="max-width:${facesWidth}px">${(c.sample_people || []).slice(0, 3).map(sp => {
           // Dormant (no contact in 6+ months) renders hollow with a
           // dashed border - same visual language the person list/detail
           // already use for "dormant" (see app_ui.py's `hollow` var and
@@ -1320,7 +1388,6 @@ function overviewHtml(overview) {
   </div>`;
   return `
     <div class="ci-graph" id="ciOverviewGraph" style="height:560px">${svg}${bubbles}${center}</div>
-    <div style="margin-top:10px;font-size:12.5px;color:#6b7681">${overview.on_wi_count} of ${overview.total_people} people are on Wi &middot; drag a circle to move it</div>
   `;
 }
 

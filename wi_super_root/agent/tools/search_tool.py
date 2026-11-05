@@ -6,7 +6,7 @@ function's body if the model-swap's grounding proves insufficient - not
 needed for this first version.
 """
 from langchain_core.tools import tool
-from wi_answer_query.helpers import answer_from_general_knowledge
+from wi_rag.answer.helpers import answer_from_general_knowledge
 
 
 @tool

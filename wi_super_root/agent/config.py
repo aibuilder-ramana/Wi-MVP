@@ -1,7 +1,7 @@
 """wi_super_root's own local settings - now scoped to just the agent and
 its webhook transport, since the RAG pipeline moved out to its own
-top-level package (wi_answer_query) and wi_super_root contains only the
-LangGraph agent. Postgres/Neo4j config still comes from wi_data_access.
+top-level package (wi_rag.answer) and wi_super_root contains only the
+LangGraph agent. Postgres/Neo4j config still comes from wi_common.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -21,12 +21,12 @@ _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 class AgentConfig(BaseSettings):
     """The LangGraph-based agent's own config - a fully separate LLM
-    config namespace from wi_answer_query's/wi_demo's own LLMConfig on
+    config namespace from wi_rag.answer's and agent/recommendations' own LLMConfig on
     purpose. Those packages' internal narrow LLM calls
     (classify, extract, synthesize) run their own backend; this is the
     central tool-calling orchestrator sitting on top of them, and is
     allowed to run a different provider/model without either affecting
-    the other. Gated behind wi_data_access.config.FeatureFlags.
+    the other. Gated behind wi_common.config.FeatureFlags.
     langgraph_agent_enabled.
     """
 
@@ -37,7 +37,7 @@ class AgentConfig(BaseSettings):
     # A second, cheaper/faster model for narrow single-purpose calls that
     # don't need the main tool-calling model's full capability - see
     # _confirmation_classifier.py. Same convention as
-    # wi_answer_query.config.LLMConfig.fast_model. Empty (default) means
+    # wi_rag.answer.config.LLMConfig.fast_model. Empty (default) means
     # "use `model`" - falls back automatically rather than requiring a
     # second model to be configured before this works at all.
     fast_model: str = Field(default="", alias="AGENT_LLM_FAST_MODEL")

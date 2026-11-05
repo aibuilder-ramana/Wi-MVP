@@ -41,7 +41,7 @@ control-plane path couldn't reliably meet this budget.
 ## `config/__init__.py`
 
 `wi_super_root`'s own local settings — Postgres/Neo4j config comes from
-`wi_data_access`, this covers what's specific to this service.
+`wi_common`, this covers what's specific to this service.
 
 - **`TwilioConfig.auth_token`** is used only to verify that an incoming
   webhook request genuinely came from Twilio (HMAC signature check) — this
@@ -99,7 +99,7 @@ defaulting to NOT_FOUND out of date confusion.
 ## `query/` — the query pipeline
 
 Runs as an ordered list of steps (`query/steps/__init__.py`'s `PIPELINE`),
-each a class implementing `wi_data_access.pipeline.Step` and reading/
+each a class implementing `wi_common.pipeline.Step` and reading/
 writing a shared `QueryContext` (`query/context.py`). One file per step,
 under `query/steps/`. To change, add, remove, or reorder a step: edit that
 one step's file, or edit the `PIPELINE` list — nothing else needs to
@@ -190,7 +190,7 @@ Builds the three context lists handed to synthesis:
   captures alone (Zep's own paper describes retrieved context as
   facts+entities together, not facts alone). Annotated with source episode
   names the same way, via `get_entity_episode_names` (an `EntityNode` has
-  no episode field of its own, unlike an edge — see `wi_data_access/graphiti`
+  no episode field of its own, unlike an edge — see `wi_consumers/wi_rag/graph`
   section below).
 - **Messages** — the full, un-trimmed episode content, not just what got
   extracted from it. Facts/entities are Graphiti's own lossy extraction
@@ -246,13 +246,13 @@ never fabricate personal facts.
 ## LLM/embeddings backend — retired the control-plane experiment
 
 **Current setup:** `llm_gateway.clients.get_default_client()` (used by
-every LLM call in both `wi_super_root` and `wi_producer`) now picks a
+every LLM call in both `wi_super_root` and `wi_connectors`) now picks a
 backend by priority: Anthropic, then any OpenAI-compatible endpoint, then
 an offline demo placeholder - no relay to a paired desktop anymore.
 `wi_super_root` (the synchronous WhatsApp query path) is configured with
 `ANTHROPIC_API_KEY` and `LLM_GATEWAY_MODEL=claude-haiku-4-5-20251001` -
 fast and predictable, which the webhook timeout budget above needs.
-`wi_producer` (no hard latency budget - it's a background cron sweep) is
+`wi_connectors` (no hard latency budget - it's a background cron sweep) is
 configured with `OPENAI_API_KEY`/`OPENAI_BASE_URL` pointed at a GPU rented
 on-demand (vast.ai), rather than a hosted API, for cost. A caller can also
 override api_key/model/base_url per-request instead of using either
@@ -271,7 +271,7 @@ for why. Two real, confirmed correctness issues surfaced when routing
 production traffic through the control-plane/qwen path instead of OpenAI:
 
 - **Schema-echo**: `GatewaySDKLLMClient._generate_response`
-  (`wi_data_access/graphiti/llm_adapter.py`) asks for structured JSON by
+  (`wi_consumers/wi_rag/graph/llm_adapter.py`) asks for structured JSON by
   showing the model a JSON Schema. qwen3:32b reproducibly echoed the
   schema definition itself back as its "answer" instead of data shaped by
   it. Fixed by showing a concrete filled-in example instead of a bare
@@ -319,13 +319,13 @@ root-caused or fixed, unlike the two structural bugs above.
 
 ---
 
-# wi_data_access/graphiti
+# wi_consumers/wi_rag/graph
 
 Temporal knowledge graph access, via real Graphiti + Neo4j.
 
 Every other service should depend on `GraphService` rather than importing
 `graphiti_core` directly — this is the RFC's GraphService boundary (personal
-data platform RFC, section 20), kept here since `wi_data_access` already owns
+data platform RFC, section 20), kept here since `wi_common` already owns
 the other storage backends (Postgres, encryption).
 
 ## `service.py` — `GraphService`
@@ -474,13 +474,13 @@ raw episode storage, it does not scrub derived summary content.
 
 ### Module-level `graph_service` singleton
 
-Matches `wi_data_access.utils.database`'s `db_manager` pattern.
+Matches `wi_common.db.session`'s `db_manager` pattern.
 
 ## How the graph actually gets built (inside `add_episode`)
 
 From our own code's side, building the graph is one call —
 `GraphService.add_episode()`, called once per document from
-`wi_producer/sync/ingest/steps/push_to_graph.py`. We write zero
+`wi_connectors/sync/ingest/steps/push_to_graph.py`. We write zero
 extraction logic ourselves. Everything else happens inside
 `graphiti-core`'s library:
 
@@ -570,13 +570,13 @@ serializing on one blocked thread.
 
 ---
 
-# wi_producer
+# wi_connectors
 
 ## `sync/ingest/` — the per-item ingestion pipeline
 
 `SyncRunner.process_and_ingest` (`sync/runner.py`) runs an ordered list of
 steps (`sync/ingest/steps/__init__.py`'s `INGEST_PIPELINE`), each a class
-implementing `wi_data_access.pipeline.Step` and reading/writing a shared
+implementing `wi_common.pipeline.Step` and reading/writing a shared
 `IngestionContext` (`sync/ingest/context.py`). One file per step, under
 `sync/ingest/steps/`. Step order: `ProcessRawItem` → `PersistSourceRow` →
 `UploadToColdStorage` → `RecordIngestionDocument` → `PushToGraph` →
@@ -631,7 +631,7 @@ tables. Used by both `sync/ingest/steps/` (per-item) and
 
 Normalizes a raw Gmail message into the text Graphiti extracts from. No
 entity/relation extraction happens here — that's entirely Graphiti's job
-(see `wi_data_access/graphiti` section above).
+(see `wi_consumers/wi_rag/graph` section above).
 
 **Content cleaning, not summarizing.** Body text over
 `SYNC_GMAIL_CONTENT_CLEAN_MIN_CHARS` (default 200) goes through one LLM

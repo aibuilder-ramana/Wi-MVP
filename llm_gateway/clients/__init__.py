@@ -1,5 +1,5 @@
 """Pluggable LLM backends for the gateway - this is the SDK surface other
-Wi services import directly (see wi_data_access.graphiti's Graphiti adapters),
+Wi services import directly (see wi_rag.graph's Graphiti adapters),
 not just what ../main.py's HTTP endpoints call internally.
 """
 from .embeddings import get_embeddings

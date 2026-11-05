@@ -13,8 +13,8 @@ from fastapi import Depends, HTTPException, Request, Response
 from jose import JWTError, jwt
 from sqlalchemy import select
 
-from wi_data_access.models import User
-from wi_data_access.utils.database import db_manager
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
 
 from ..config import get_settings
 

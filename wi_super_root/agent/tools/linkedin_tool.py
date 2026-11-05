@@ -67,6 +67,15 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
     (linkedin.com/in/...), whether or not you asked for it. Looks it up
     and remembers it for future career-related questions. `linkedin_url`
     is the URL exactly as they sent it.
+
+    This plain confirmation is what's used ONLY if there's no earlier
+    career question to go back to - pipeline.py's own post-processing
+    (see _last_tool_message/replay logic in _answer_via_agent) replaces
+    this turn's reply with a real, replayed answer to that question
+    whenever one exists, the same way a Google connect does. Don't try
+    to answer it yourself here - that was tried first (2026-11-05) and
+    replaced with the replay approach instead, since relying on the
+    model to notice and continue unprompted was unreliable.
     """
     match = _LINKEDIN_URL_RE.search(linkedin_url)
     if not match:
@@ -77,7 +86,4 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
 
     if not profile.found:
         return "Got it, but I couldn't find anything for that link - want to try again, or just tell me about your background directly?"
-    parts = [f"Got it - I've saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."]
-    if profile.headline:
-        parts.append(f"Headline: {profile.headline}")
-    return " ".join(parts)
+    return f"Saved your LinkedIn info{f' for {profile.name}' if profile.name else ''}."

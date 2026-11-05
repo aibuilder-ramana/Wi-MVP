@@ -48,7 +48,7 @@ build:
 # Run tests
 test:
 	docker-compose run --rm ingestion-pipeline pytest
-	docker-compose run --rm wi-data-access pytest
+	docker-compose run --rm wi-common pytest
 	docker-compose run --rm wi-web-service pytest
 	docker-compose run --rm wi-super-root pytest
 	docker-compose run --rm llm-gateway pytest
@@ -61,15 +61,15 @@ clean:
 # Reset database
 reset-db:
 	docker-compose exec postgres psql -U wi_user -d wi -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-	docker-compose exec ingestion-pipeline python -m alembic upgrade head
+	docker-compose exec ingestion-pipeline alembic -c /wi_common/db/alembic.ini upgrade head
 
 # Run migrations
 migrate:
-	docker-compose run --rm ingestion-pipeline alembic upgrade head
+	docker-compose run --rm ingestion-pipeline alembic -c /wi_common/db/alembic.ini upgrade head
 
 # Create new migration
 migration:
-	docker-compose run --rm ingestion-pipeline alembic revision --autogenerate -m "$(msg)"
+	docker-compose run --rm ingestion-pipeline alembic -c /wi_common/db/alembic.ini revision --autogenerate -m "$(msg)"
 
 # Run specific service in foreground
 run-%:

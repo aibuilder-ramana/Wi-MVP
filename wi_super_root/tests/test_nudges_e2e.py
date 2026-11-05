@@ -15,13 +15,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from wi_data_access.config import get_settings
+from wi_common.config import get_settings
 from wi_super_root.agent.graph import reply_from_result
 from wi_super_root.agent.tools.nudges_tool import manage_nudges
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
-    from wi_data_access.utils.testing import assert_disposable_database
+    from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
@@ -38,11 +38,11 @@ def tool_call(call_id="1", **args):
 
 @pytest_asyncio.fixture
 async def user():
-    from wi_data_access.models import (
+    from wi_common.db.models import (
         Base, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
         NudgeOperation, NudgePreference, NudgeRuntimeFlag, PendingAgentAction, User, GoogleConnection,
     )
-    from wi_data_access.utils.database import db_manager
+    from wi_common.db.session import db_manager
 
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
     tables = [User, GoogleConnection, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
@@ -80,7 +80,7 @@ async def run_agent(user_id, script, message_id, question="remind me"):
 
 
 async def nudge_count(db):
-    from wi_data_access.models import Nudge
+    from wi_common.db.models import Nudge
     async with db.session() as session:
         return (await session.execute(select(func.count()).select_from(Nudge))).scalar_one()
 
@@ -93,7 +93,7 @@ async def test_a_reminder_is_created_and_confirmed_with_the_exact_time(user):
     reply = await run_agent(user_id, script, "wamid.E2E1")
     assert len(reply.messages) == 1 and reply.messages[0].text.startswith("Reminder set - I'll remind you about \"call Mom\"")
     assert "I SET IT" not in reply.text
-    from wi_data_access.models import NudgeOccurrence
+    from wi_common.db.models import NudgeOccurrence
     async with db.session() as session:
         occurrence = (await session.execute(select(NudgeOccurrence))).scalar_one()
     expected = datetime.now(timezone.utc) + timedelta(hours=2)

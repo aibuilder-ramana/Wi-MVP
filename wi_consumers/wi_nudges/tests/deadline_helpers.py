@@ -1,0 +1,112 @@
+"""Builders for the deadline-suggestion tests: an ingested email, a canned
+model answer, and a fake model that records what it was asked."""
+import json
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import List, Optional
+
+from wi_common.db.models import DeadlineSuggestion, IngestionDocument
+
+from .helpers import NOW
+
+BODY = "Your payment of $84.20 is due by November 14, 2026. Pay online to avoid a late fee."
+EVIDENCE = "Your payment of $84.20 is due by November 14, 2026"
+SENDER = "Acme Electric <billing@acme-electric.com>"
+
+
+def email_text(subject="Your November bill is ready", sender=SENDER, body=BODY) -> str:
+    return f"Subject: {subject}\nFrom: {sender}\nTo: me@example.com\n\n{body}"
+
+
+def bill(amount="$84.20", account=None, due="November 14, 2026", sender=SENDER):
+    """(email content, matching model answer) for a bill - the email really
+    contains the amount, account and quote the answer cites, as grounding requires."""
+    sentence = f"Your payment of {amount} is due by {due}"
+    body = f"{sentence}." + (f" Card {account}." if account else "") + " Pay online to avoid a late fee."
+    return email_text(sender=sender, body=body), deadline_json(
+        amount=amount, account_ref=account, evidence=sentence, due_date=_iso(due),
+    )
+
+
+def _iso(due: str) -> str:
+    from datetime import datetime as _dt
+    return _dt.strptime(due, "%B %d, %Y").date().isoformat()
+
+
+def deadline_json(**over) -> str:
+    deadline = {
+        "kind": "payment", "amount": "$84.20", "account_ref": None,
+        "due_date": "2026-11-14", "evidence": EVIDENCE, "confidence": "high", "already_handled": False,
+    }
+    deadline.update(over)
+    return json.dumps({"deadline": deadline})
+
+
+NO_DEADLINE = json.dumps({"deadline": None})
+
+
+class FakeLlm:
+    """Async stand-in for the extractor model. Answers from a queue, then
+    `default`; an Exception in the queue is raised."""
+
+    def __init__(self, *answers, default: Optional[str] = None):
+        self.answers = list(answers)
+        self.default = default if default is not None else deadline_json()
+        self.calls: List[tuple] = []
+
+    async def __call__(self, system: str, user: str) -> str:
+        self.calls.append((system, user))
+        answer = self.answers.pop(0) if self.answers else self.default
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+async def add_email(
+    db, user_id, *, content: Optional[str] = None, sender: str = SENDER, labels=("INBOX",), thread_id: str = "thread-1",
+    received=None, source_id: Optional[uuid.UUID] = None, source_type: str = "GMAIL_MESSAGE",
+    doc_user_id: Optional[uuid.UUID] = None, doc_hash: Optional[str] = None,
+):
+    """Stores the IngestionDocument row and returns the event the consumer
+    would hand the handler (plus the content the consumer would have read
+    from S3, as `.content`)."""
+    source_id = source_id or uuid.uuid4()
+    content_hash = uuid.uuid4().hex
+    received = received or NOW - timedelta(hours=2)
+    async with db.session() as session:
+        session.add(IngestionDocument(
+            id=uuid.uuid4(), user_id=doc_user_id or user_id, source_type=source_type, source_id=source_id,
+            content_hash=doc_hash or content_hash, content_location=f"s3://emails/{source_id}",
+            doc_metadata={
+                "message_id": str(source_id), "thread_id": thread_id, "sender": sender, "labels": list(labels),
+                "internal_date": received.isoformat(),
+            },
+        ))
+    return SimpleNamespace(
+        id=1, user_id=user_id, source_type=source_type, source_id=source_id, content_hash=content_hash,
+        content_location=f"s3://emails/{source_id}", content=content if content is not None else email_text(sender=sender),
+    )
+
+
+async def rows(db, user_id=None) -> List[DeadlineSuggestion]:
+    from sqlalchemy import select
+
+    async with db.session() as session:
+        stmt = select(DeadlineSuggestion).order_by(DeadlineSuggestion.created_at, DeadlineSuggestion.id)
+        if user_id is not None:
+            stmt = stmt.where(DeadlineSuggestion.user_id == user_id)
+        return list((await session.execute(stmt)).scalars().all())
+
+
+async def only_row(db, user_id=None) -> DeadlineSuggestion:
+    found = await rows(db, user_id)
+    assert len(found) == 1, f"expected 1 suggestion row, got {len(found)}"
+    return found[0]
+
+
+async def update_row(db, suggestion_id, **fields) -> None:
+    async with db.session() as session:
+        row = await session.get(DeadlineSuggestion, suggestion_id)
+        for key, value in fields.items():
+            setattr(row, key, value)

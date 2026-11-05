@@ -1,0 +1,72 @@
+[project]
+name = "wi-connectors"
+version = "0.1.0"
+description = "Every data source Wi connects to (wi_google: Gmail via Pub/Sub push; wi_linkedin: profile lookup), publishing to Kafka through the shared core/ so any consumer can read it"
+requires-python = ">=3.11"
+dependencies = [
+    "wi-common",
+    "wi-meta",
+    "llm-gateway",
+    "sqlalchemy>=2.0.0",
+    "greenlet>=3.0.0",
+    "asyncpg>=0.29.0",
+    "psycopg2-binary>=2.9.0",
+    "alembic>=1.13.0",
+    "pydantic>=2.8.0",
+    "pydantic-settings>=2.4.0",
+    "python-dotenv>=1.0.0",
+    "redis>=5.0.0",
+    "cryptography>=42.0.0",
+    "httpx>=0.27.0",
+    "tenacity>=8.2.0",
+    "structlog>=24.1.0",
+    "pyyaml>=6.0.1",
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "google-api-python-client>=2.110.0",
+    "google-auth>=2.25.0",
+    "google-auth-oauthlib>=1.1.0",
+    "google-auth-httplib2>=0.1.1",
+    "python-multipart>=0.0.6",
+    "beautifulsoup4>=4.12.0",
+    # wi_linkedin
+    "langchain-core>=0.3.21",
+    "langchain-openai>=0.2.14",
+    "langchain-anthropic>=0.3.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.4.0",
+    "mypy>=1.9.0",
+    "pre-commit>=3.6.0",
+]
+
+[tool.setuptools]
+packages = [
+    "wi_connectors",
+    "wi_connectors.core",
+    "wi_connectors.wi_google",
+    "wi_connectors.wi_linkedin",
+]
+
+[tool.setuptools.package-dir]
+wi_connectors = "."
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

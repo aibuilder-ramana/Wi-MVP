@@ -2,7 +2,7 @@
 
 This is the service that answers when you text Wi on WhatsApp. It does not
 send emails, create calendar events, or take any other action on your
-behalf yet - it only reads what `wi_producer` has already put into the
+behalf yet - it only reads what `wi_connectors` has already put into the
 knowledge graph and answers your question from that. (The "agent" that can
 actually *do* things is a planned future piece, not this.)
 
@@ -24,7 +24,7 @@ Let's say you text Wi: **"what do I owe right now"**
    - Any specific named things in the question ("Amazon", "my landlord") -
      none here, since "what do I owe" doesn't name anyone specific.
    - Any date range implied ("last week", "since Monday") - none here.
-   - Which of the graph's 16 categories (see `wi_producer`'s README) are
+   - Which of the graph's 16 categories (see `wi_connectors`'s README) are
      probably relevant - for this question, almost certainly `Transaction`
      and maybe `Account` (bills/subscriptions), not `Event` or `Booking`.
      This is used to narrow the search later so it doesn't waste time
@@ -115,7 +115,7 @@ terms:
 
 All four are already wired together as one Graphiti "recipe"
 (`COMBINED_HYBRID_SEARCH_CROSS_ENCODER`, used in
-`wi_data_access/graphiti/service.py`'s `search()` method) - this isn't
+`wi_consumers/wi_rag/graph/service.py`'s `search()` method) - this isn't
 something built from scratch here, it's Zep/Graphiti's own recommended
 combination for exactly this kind of question-answering use case.
 
@@ -153,10 +153,10 @@ dashboard (`wi_web_service`'s `/internal/dashboard`).
 
 Environment variables (in `.env`):
 ```bash
-# Database (read-only from this service's perspective - wi_producer owns writes)
+# Database (read-only from this service's perspective - wi_connectors owns writes)
 DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/wi
 
-# Neo4j (same graph wi_producer writes to)
+# Neo4j (same graph wi_connectors writes to)
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=password

@@ -63,7 +63,7 @@ services:
       timeout: 20s
       retries: 3
 
-  # Kafka-API-compatible broker for wi_data_access/event_log.py's
+  # Kafka-API-compatible broker for wi_common/events/log.py's
   # producer/consumer system - pinned version (not :latest, unlike minio)
   # since a broker version bump can change wire-protocol behavior under
   # aiokafka. Single node, --mode dev-container tunes rpk's hardware
@@ -116,10 +116,9 @@ services:
     profiles:
       - services
 
-  # wi-data-access is a library, not a service: wi-web-service, ingestion-
-  # pipeline and wi-super-root all `pip install -e` it and import its
-  # models/DB session/GraphService in-process (see each Dockerfile). It has
-  # no main.py/Dockerfile of its own and nothing runs or calls it over HTTP.
+  # wi-common is a library, not a service: every app image `pip install -e`s
+  # it and imports its settings/models/DB session/Kafka helpers in-process
+  # (see each Dockerfile). Nothing runs or calls it over HTTP.
 
   wi-web-service:
     build:
@@ -135,7 +134,6 @@ services:
       - GOOGLE_REDIRECT_URI=http://localhost:8003/auth/callback
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - INGESTION_PIPELINE_URL=http://ingestion-pipeline:8000
-      - INGESTION_DEFAULT_FULL_SYNC_DAYS=30
     depends_on:
       postgres:
         condition: service_healthy
@@ -149,18 +147,17 @@ services:
   ingestion-pipeline:
     build:
       context: .
-      dockerfile: wi_producer/Dockerfile
+      dockerfile: wi_connectors/Dockerfile
     ports:
       - "8004:8000"
     environment:
       - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
-      - NEO4J_URI=bolt://neo4j:7687
-      - NEO4J_USER=neo4j
-      - NEO4J_PASSWORD=password
+      # Alembic (make migrate) runs from this container and uses the sync URL.
+      - DATABASE_URL_SYNC=postgresql+psycopg2://wi_user:wi_password@postgres:5432/wi
       - REDIS_URL=redis://redis:6379/0
-      # GraphService (imported from wi_data_access) calls llm_gateway's SDK
-      # in-process (see wi_data_access/graph/llm_adapter.py) - same direct
-      # provider keys llm_gateway itself would need, no HTTP hop to it.
+      # The Gmail noise filter and cleaning call llm_gateway's SDK
+      # in-process - same direct provider keys, no HTTP hop. No Neo4j:
+      # wi_connectors never touches the graph (wi_rag does).
       - OPENAI_MODEL=gpt-4o-mini
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
@@ -168,19 +165,17 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
-      - INGESTION_DEFAULT_FULL_SYNC_DAYS=30
+      - INGESTION_GMAIL_CATCHUP_DAYS=${INGESTION_GMAIL_CATCHUP_DAYS:-3}
       - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
       postgres:
-        condition: service_healthy
-      neo4j:
         condition: service_healthy
       redis:
         condition: service_healthy
       redpanda:
         condition: service_healthy
     volumes:
-      - ./wi_producer:/app
+      - ./wi_connectors:/app
     profiles:
       - services
 
@@ -196,8 +191,8 @@ services:
       - NEO4J_USER=neo4j
       - NEO4J_PASSWORD=password
       # GraphService.search() embeds the query and reranks results - both
-      # go through llm_gateway's SDK in-process now (see wi_data_access/
-      # graph/llm_adapter.py), so this process needs the same provider
+      # go through llm_gateway's SDK in-process now (see wi_consumers/
+      # wi_rag/graph/llm_adapter.py), so this process needs the same provider
       # key llm_gateway itself would, even though it does no LLM
       # "reasoning" of its own yet.
       - OPENAI_MODEL=gpt-4o-mini
@@ -214,9 +209,9 @@ services:
       - FEATURE_NUDGES_PHONE_ALLOWLIST=${FEATURE_NUDGES_PHONE_ALLOWLIST:-}
       # wi_personfinder's and wi_rag's ingestion-event-log consumers run as
       # background tasks inside this service (see agent/server.py's
-      # lifespan) - both off by default.
+      # lifespan). wi_personfinder's is off by default; wi_rag's (the
+      # Graphiti writer) always runs.
       - FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED=${FEATURE_PERSONFINDER_INGESTION_CONSUMER_ENABLED:-false}
-      - FEATURE_RAG_INGESTION_CONSUMER_ENABLED=${FEATURE_RAG_INGESTION_CONSUMER_ENABLED:-false}
       - TWILIO_AUTH_TOKEN=${TWILIO_AUTH_TOKEN}
       - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
@@ -237,7 +232,7 @@ services:
   wi-nudges-worker:
     build:
       context: .
-      dockerfile: wi_nudges/Dockerfile
+      dockerfile: wi_consumers/wi_nudges/Dockerfile
     environment:
       - DATABASE_URL=postgresql+asyncpg://wi_user:wi_password@postgres:5432/wi
       - META_WHATSAPP_ACCESS_TOKEN=${META_WHATSAPP_ACCESS_TOKEN:-}
@@ -254,7 +249,7 @@ services:
       redpanda:
         condition: service_healthy
     volumes:
-      - ./wi_nudges:/app
+      - ./wi_consumers/wi_nudges:/app
     profiles:
       - services
 

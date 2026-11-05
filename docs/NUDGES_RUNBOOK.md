@@ -1,6 +1,6 @@
 # Nudges Phase 1 — deploy and operations runbook
 
-Design: [NUDGES_PHASE1_DESIGN.md](NUDGES_PHASE1_DESIGN.md). Code: `wi_nudges/` (logic + worker),
+Design: [NUDGES_PHASE1_DESIGN.md](NUDGES_PHASE1_DESIGN.md). Code: `wi_consumers/wi_nudges/` (logic + worker),
 `wi_super_root/agent/tools/nudges_tool.py` (agent tool), `wi_super_root/agent/meta_webhook.py` (taps,
 statuses, durable dedupe).
 
@@ -43,7 +43,7 @@ window use free-form buttons and don't need templates.
    `DATABASE_URL_SYNC` (not `DATABASE_URL`), so set both when running it by hand - without it Alembic quietly
    falls back to the local default database:
    ```bash
-   cd wi_producer
+   cd wi_connectors
    DATABASE_URL_SYNC="postgresql+psycopg2://USER:PASSWORD@HOST:5432/DBNAME" alembic upgrade head
    ```
    On Railway the internal database host is not reachable from your laptop; apply the reviewed SQL instead
@@ -56,7 +56,7 @@ window use free-form buttons and don't need templates.
    record this one instead:
    `UPDATE alembic_version SET version_num='c3e5a7b9d104' WHERE version_num='1f6be6daa45d';`
 3. **Create the worker service** (Railway -> New service from the same repo):
-   - Dockerfile path `wi_nudges/Dockerfile`, build context = repo root (same convention as the other services).
+   - Dockerfile path `wi_consumers/wi_nudges/Dockerfile`, build context = repo root (same convention as the other services).
    - Start command `python -m wi_nudges.worker` (the image's default CMD).
    - Env: `DATABASE_URL` (same as the other services), `META_WHATSAPP_ACCESS_TOKEN`,
      `META_WHATSAPP_PHONE_NUMBER_ID`, `FEATURE_NUDGES_DELIVERY_ENABLED=true`,
@@ -131,7 +131,7 @@ NUDGES_TEST_DATABASE_URL=postgresql+asyncpg://user@host:5432/scratch_db \
 ```
 
 Counts depend on the command (as of this writing): `wi_nudges wi_meta wi_super_root` is 365 tests; adding
-`wi_personfinder` and `wi_data_access` makes it 393. Without `NUDGES_TEST_DATABASE_URL` the database tests skip
+`wi_personfinder` and `wi_common` makes it 393. Without `NUDGES_TEST_DATABASE_URL` the database tests skip
 (137 of the 365) and the pure-logic tests still run. The routing evals (`python3 -m wi_super_root.agent.evals`, cases `nudge_*` and
 `calendar_wording_still_drafts_an_event`) need a real model key and the eval account; run them after any prompt or
 tool-docstring change.

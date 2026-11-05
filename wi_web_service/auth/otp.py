@@ -8,7 +8,7 @@ compares - nothing stored, nothing to look up.
 
 Real delivery (2026-10-26) - the code is sent as a real WhatsApp message
 via the shared wi_meta client (same Meta Business number wi_super_root/
-wi_demo/wi_producer already send through), not handed back in the API
+wi_demo/wi_connectors already send through), not handed back in the API
 response anymore - doing that made the "OTP" purely cosmetic, since
 anyone calling the endpoint could read the code directly without ever
 touching the phone. generate_and_send_otp now returns None on success
@@ -31,7 +31,7 @@ import logging
 import secrets
 import time
 
-from wi_data_access.utils.phone import normalize_phone_number
+from wi_common.utils.phone import normalize_phone_number
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..config import get_settings

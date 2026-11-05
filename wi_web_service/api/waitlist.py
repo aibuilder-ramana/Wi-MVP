@@ -7,9 +7,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import select
 
-from wi_data_access.models import WaitlistEntry
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.phone import normalize_phone_number
+from wi_common.db.models import WaitlistEntry
+from wi_common.db.session import db_manager
+from wi_common.utils.phone import normalize_phone_number
 
 router = APIRouter(prefix="/waitlist", tags=["waitlist"])
 

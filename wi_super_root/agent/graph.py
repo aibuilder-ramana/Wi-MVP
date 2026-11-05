@@ -1,6 +1,6 @@
 """Graph assembly and the one public entry point - ainvoke_agent(). Plain
 async function, callable directly from a script with no FastAPI/webhook
-dependency (see wi_answer_query/wi_rag_testing/real_user_data/test_agent.py).
+dependency (see wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py).
 
 Conversation memory: the graph is compiled with the Postgres checkpointer
 (checkpointer.py), keyed by thread_id=str(user_id) - NOT the channel
@@ -29,7 +29,7 @@ import uuid
 from typing import List, Optional
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
 from .checkpointer import get_checkpointer
@@ -40,6 +40,7 @@ from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
+from .helpers._google_connection import CONNECT_ARTIFACT_KIND
 from .helpers._pending_actions import describe_single_pending_action
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
@@ -106,7 +107,7 @@ def _text_of(content) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND}
 
 
 def reply_from_result(result: dict) -> AgentReply:
@@ -146,7 +147,7 @@ async def ainvoke_agent(
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
-    # wi_data_access.config).
+    # wi_common.config).
     include_nudges = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
     graph = get_agent_graph(include_nudges)
 

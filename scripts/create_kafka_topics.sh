@@ -1,5 +1,5 @@
 #!/bin/sh
-# Explicit topic creation for wi_data_access/event_log.py's Kafka system -
+# Explicit topic creation for wi_common/events/log.py's Kafka system -
 # not relying on auto-create (default on for this broker) since partition
 # counts can't safely change later and per-topic retention needs differ.
 # Usage: ./create_kafka_topics.sh <bootstrap-servers>

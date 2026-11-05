@@ -12,7 +12,7 @@ a cloned demo credential away from the real agent's live Gmail/Calendar
 tools - with no new account ever getting that cloned connection again,
 the branch had nothing left to protect). The one remaining demo-specific
 behavior is additive, not a branch: a phone number on
-FeatureFlags.demo_phone_allowlist gets wi_demo's Circle recommendation
+FeatureFlags.demo_phone_allowlist gets the Circle recommendation
 carousel tacked onto its real agent answer - see the real branch below.
 
 A user with no Google connection is NOT gated here (2026-10-26)
@@ -32,19 +32,22 @@ needed regardless of which orchestration approach produces the answer.
 import asyncio
 import logging
 import time
+import uuid
 from typing import List, Optional
 
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.models import QueryEvent
-from wi_data_access.utils.database import db_manager
-from wi_answer_query import get_user_by_phone, not_linked_message
-from wi_demo.pipeline import compute_recommendation as compute_demo_recommendation
+from langchain_core.messages import HumanMessage, ToolMessage
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.models import QueryEvent
+from wi_common.db.session import db_manager
+from wi_rag.answer import get_user_by_phone, not_linked_message
 
 from wi_nudges import service as nudges_service
 
-from .graph import ainvoke_agent
+from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
+from .recommendations import compute_recommendation as compute_demo_recommendation
 from .reply import AgentReply
+from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 
 logger = logging.getLogger("wi_super_root")
 
@@ -161,6 +164,46 @@ async def _record_agent_event(
         logger.error("failed to record query_event", exc_info=True)
 
 
+async def _last_tool_message(user_id: uuid.UUID):
+    """The name/artifact of the last tool THIS turn called, or (None,
+    None) if this turn's reply was plain text with no tool call at all.
+    Walking back from the end of the checkpoint's message list, the
+    first ToolMessage found before any HumanMessage is this turn's own -
+    a turn is always [HumanMessage, ...tool/AI pairs..., final AIMessage],
+    never containing another HumanMessage partway through, so hitting one
+    first means no tool ran.
+    """
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return None, None
+        if isinstance(message, ToolMessage):
+            return message.name, getattr(message, "artifact", None)
+    return None, None
+
+
+async def _previous_human_message(user_id: uuid.UUID) -> Optional[str]:
+    """The human message BEFORE this turn's own - e.g. the career question
+    that made career_context ask for LinkedIn in the first place, one
+    turn before the one where connect_linkedin actually ran. Same "find
+    the real question behind this turn" idea as channel/internal_api.py's
+    _last_human_message for Google's connect flow, just read off the live
+    checkpoint instead of reasoning about which tool preceded which.
+    """
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    human_seen = 0
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            human_seen += 1
+            if human_seen == 2:
+                return message.content
+    return None
+
+
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
     send_carousel_fn=None, send_reply_carousel_fn=None, profile_name: Optional[str] = None,
@@ -169,8 +212,8 @@ async def _answer_via_agent(
     """send_carousel_fn/send_reply_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
     meta_webhook.py passes its own Meta-specific carousel senders;
-    without them, this function behaves exactly as before. wi_demo's
-    Circle recommendation is the only producer of carousel-worthy data
+    without them, this function behaves exactly as before. The
+    Circle recommendation (agent/recommendations/) is the only producer of carousel-worthy data
     (per-finalist detail) - tacked onto the real agent answer, additively,
     for a user whose phone is on FeatureFlags.demo_phone_allowlist (see
     the real branch below).
@@ -212,22 +255,58 @@ async def _answer_via_agent(
                 agent_reply = await ainvoke_agent(user.id, from_number, body, inbound_message_id=message_id)
                 answer = agent_reply.text
 
-                # Additive only - a whitelisted number's own real answer
-                # from the real agent is untouched; this just tacks the
-                # demo Circle "people you might ask" carousel onto it,
-                # sourced from the shared demo template graph (see
-                # circle/demo.py's resolve_circle_user_id on the
-                # wi_web_service side for the same allowlist check).
                 if flags.is_demo_phone(user.phone_number):
-                    for rec in await compute_demo_recommendation(user.id, body):
-                        if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
-                            carousel_sends.append(("circle", rec.finalists))
-                        elif send_reply_carousel_fn is not None and rec.kind == "social":
-                            carousel_sends.append(("social", rec.candidates))
-                        # No text-only fallback - a recommendation that
-                        # isn't carousel-worthy is just skipped rather
-                        # than blending demo-sourced text into a real
-                        # answer.
+                    last_tool_name, last_tool_artifact = await _last_tool_message(user.id)
+                    # career_context just sent the LinkedIn connect prompt
+                    # (nothing was on file) - there's nothing to recommend
+                    # against yet, so skip the carousel this turn entirely
+                    # (confirmed live 2026-11-05: showing one here, before
+                    # the user has connected anything, looked premature).
+                    skip_recommendation = (
+                        last_tool_name == "career_context"
+                        and isinstance(last_tool_artifact, dict)
+                        and last_tool_artifact.get("kind") == LINKEDIN_ARTIFACT_KIND
+                    )
+                    # NOT also checking artifact["text"] here (confirmed
+                    # live 2026-11-05 as the actual bug): text is EMPTY on
+                    # the common success path (the real template already
+                    # covered it - see send_linkedin_connect_prompt's own
+                    # "" convention) and non-empty only on the plain-text
+                    # fallback - both outcomes equally mean "nothing
+                    # connected yet, don't recommend," so gating on kind
+                    # alone is correct; requiring truthy text too made
+                    # this only ever fire on the rare fallback case.
+                    recommendation_query = body
+                    if last_tool_name == "connect_linkedin":
+                        previous_question = await _previous_human_message(user.id)
+                        if previous_question:
+                            # Mirrors the Google connect flow's own replay
+                            # (channel/internal_api.py's google_connected) -
+                            # just synchronous here, since LinkedIn connects
+                            # entirely in-band with no separate OAuth-
+                            # callback HTTP call to hang a replay off of.
+                            agent_reply = await ainvoke_agent(user.id, from_number, previous_question)
+                            answer = agent_reply.text
+                            recommendation_query = previous_question
+                        else:
+                            skip_recommendation = True  # nothing to replay against
+
+                    # Additive only - a whitelisted number's own real answer
+                    # from the real agent is untouched; this just tacks the
+                    # demo Circle "people you might ask" carousel onto it,
+                    # sourced from the shared demo template graph (see
+                    # circle/demo.py's resolve_circle_user_id on the
+                    # wi_web_service side for the same allowlist check).
+                    if not skip_recommendation:
+                        for rec in await compute_demo_recommendation(user.id, recommendation_query):
+                            if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
+                                carousel_sends.append(("circle", rec.finalists))
+                            elif send_reply_carousel_fn is not None and rec.kind == "social":
+                                carousel_sends.append(("social", rec.candidates))
+                            # No text-only fallback - a recommendation that
+                            # isn't carousel-worthy is just skipped rather
+                            # than blending demo-sourced text into a real
+                            # answer.
     except Exception as error:
         status = "FAILED"
         error_message = f"{type(error).__name__}: {error}"

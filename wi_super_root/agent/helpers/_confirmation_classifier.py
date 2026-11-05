@@ -7,7 +7,7 @@ Why this exists: a hardcoded list of example confirmation words in the
 main system prompt ("yes", "confirm", "go ahead", ...) is the same
 brittleness as hardcoded regex - "book it" tested live and didn't match
 it, and unrelated_kinds the model kept asking again instead of noticing
-intent. Same convention as wi_answer_query/helpers.py's classify_message:
+intent. Same convention as wi_consumers/wi_rag/answer/helpers.py's classify_message:
 one word out of a fixed label set, from a dedicated fast-tier call, not
 pattern matching against examples baked into a much longer prompt that's
 also juggling everything else the agent does.
@@ -16,7 +16,7 @@ import asyncio
 import logging
 
 from llm_gateway.clients import build_client
-from wi_data_access.config import get_settings as get_data_access_settings
+from wi_common.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
 

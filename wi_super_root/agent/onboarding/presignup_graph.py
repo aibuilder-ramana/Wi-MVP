@@ -28,9 +28,9 @@ from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import create_react_agent
 from sqlalchemy.exc import IntegrityError
 from typing_extensions import NotRequired, TypedDict
-from wi_data_access.config import get_settings as get_data_access_settings
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.phone import count_active_users, find_or_create_user_by_phone
+from wi_common.config import get_settings as get_data_access_settings
+from wi_common.db.session import db_manager
+from wi_common.utils.phone import count_active_users, find_or_create_user_by_phone
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..checkpointer import get_checkpointer

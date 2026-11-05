@@ -2,10 +2,10 @@
 tool itself, just the OAuth/service-building boilerplate both need.
 
 Deliberately a new, lightweight module rather than reusing
-GmailConnector/CalendarConnector (wi_producer/connectors/) - those are
-built around ConnectorConfig/SyncWindow and a scheduled SyncJob lifecycle
-(wi_producer/sync/connections.py), the wrong shape for a one-off live
-call, and reusing them would add a wi_super_root -> wi_producer
+GmailConnector (wi_connectors/connectors/) - that is built around
+ConnectorConfig and the push-triggered SyncJob lifecycle
+(wi_connectors/sync/connections.py), the wrong shape for a one-off live
+call, and reusing them would add a wi_super_root -> wi_connectors
 dependency that doesn't exist today. This uses the same underlying
 primitive those connectors use underneath (GoogleOAuthManager.build_service)
 directly.
@@ -16,10 +16,10 @@ import uuid
 from typing import Optional, Tuple
 
 from sqlalchemy import select
-from wi_data_access.auth import GoogleOAuthManager
-from wi_data_access.models import GoogleConnection, GoogleConnectionStatus, User
-from wi_data_access.utils.database import db_manager
-from wi_data_access.utils.whatsapp_signing import mint_token
+from wi_common.google import GoogleOAuthManager
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
+from wi_common.db.session import db_manager
+from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
 from ..config import get_settings
@@ -37,6 +37,14 @@ _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 _CONNECT_LINK_PURPOSE = "connect"
+
+# Marks a ToolMessage whose text should be used verbatim-or-not-at-all
+# (see graph.py's _VERBATIM_ARTIFACT_KINDS) - empty text means "already
+# sent directly via the real wi_connect_google_v1 template, say nothing
+# else." Without this, the model would narrate its own extra sentence on
+# top of that template every time (confirmed live 2026-11-05, reported
+# as an unwanted second message alongside the real connect button).
+CONNECT_ARTIFACT_KIND = "connect_prompt"
 
 
 async def _load_active_connection(user_id: uuid.UUID) -> Optional[GoogleConnection]:
@@ -60,7 +68,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     write, so "did this fail, and roughly when" is answerable straight
     off the connection row - no separate event table needed for a
     single-column signal. Transition-only (skips the write if already
-    REAUTH_REQUIRED), same reasoning as wi_producer/sync/connections.py's
+    REAUTH_REQUIRED), same reasoning as wi_connectors/sync/connections.py's
     own _mark_reauth_required_once: don't touch the row again on every
     single message hitting the same still-broken connection.
     """
@@ -100,7 +108,7 @@ def _mint_connect_token(user_id: uuid.UUID) -> str:
 
 
 async def build_connect_link(user_id: uuid.UUID) -> str:
-    """Mints a stateless, signed connect link (wi_data_access.utils.
+    """Mints a stateless, signed connect link (wi_common.utils.
     whatsapp_signing - no database write at all) and builds the real,
     clickable URL for it - the one place that knows the URL shape
     (wi_web_service's GET /connect/whatsapp/{token}). Used for the
@@ -142,7 +150,7 @@ async def send_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
     return None
 
 
-async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> str:
+async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> Tuple[str, dict]:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect prompt (same mechanism as
     WhatsApp-first onboarding's connect step), not a dead sentence.
@@ -152,11 +160,19 @@ async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleC
     (general knowledge, web search); this is what fires only when a tool
     that actually needs Google gets called and finds nothing to work
     with, so the prompt is specific to the question that triggered it.
+
+    Returns (content, artifact) - callers must be declared with
+    @tool(response_format="content_and_artifact") and relay this return
+    value directly. When the real template send succeeds, artifact's
+    text is empty: the template is already the whole reply, and without
+    this the model would still add its own sentence on top of it.
     """
     sent = await send_connect_prompt(user_id)
     if sent is not None:
-        return sent
+        return sent, {"kind": CONNECT_ARTIFACT_KIND, "text": ""}
     link = await build_connect_link(user_id)
     if connection is None:
-        return f"You haven't connected your Google account yet - connect here: {link}"
-    return f"Your Google connection needs to be refreshed - reconnect here: {link}"
+        text = f"You haven't connected your Google account yet - connect here: {link}"
+    else:
+        text = f"Your Google connection needs to be refreshed - reconnect here: {link}"
+    return text, {"kind": CONNECT_ARTIFACT_KIND, "text": text}
