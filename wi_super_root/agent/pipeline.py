@@ -266,8 +266,16 @@ async def _answer_via_agent(
                         last_tool_name == "career_context"
                         and isinstance(last_tool_artifact, dict)
                         and last_tool_artifact.get("kind") == LINKEDIN_ARTIFACT_KIND
-                        and bool(last_tool_artifact.get("text"))
                     )
+                    # NOT also checking artifact["text"] here (confirmed
+                    # live 2026-11-05 as the actual bug): text is EMPTY on
+                    # the common success path (the real template already
+                    # covered it - see send_linkedin_connect_prompt's own
+                    # "" convention) and non-empty only on the plain-text
+                    # fallback - both outcomes equally mean "nothing
+                    # connected yet, don't recommend," so gating on kind
+                    # alone is correct; requiring truthy text too made
+                    # this only ever fire on the rare fallback case.
                     recommendation_query = body
                     if last_tool_name == "connect_linkedin":
                         previous_question = await _previous_human_message(user.id)
