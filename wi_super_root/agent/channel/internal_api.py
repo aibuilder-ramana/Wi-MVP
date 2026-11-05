@@ -18,6 +18,7 @@ import logging
 import uuid
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
@@ -27,6 +28,7 @@ from wi_data_access.utils.database import db_manager
 from wi_data_access.utils.phone import find_user_by_phone, national_number
 
 from ..checkpointer import get_checkpointer
+from ..config import get_settings
 from ..graph import ainvoke_agent, get_agent_graph
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
@@ -135,41 +137,84 @@ async def test_user_state(phone_number: str):
     }
 
 
+async def _delete_presignup_thread(session, phone_number: str) -> None:
+    """Deletes the LangGraph thread presignup_graph keys by raw phone
+    digits (thread_id=from_number, see onboarding/__init__.py's
+    handle_presignup) - a different key space from the main agent's own
+    thread_id=str(user_id), so it needs its own direct delete rather than
+    get_checkpointer().adelete_thread(), which only takes one thread_id at
+    a time and can't be pointed at this one without already knowing the
+    exact digit string Meta sent. Confirmed live (2026-11-05): leaving
+    this standing across repeated test wipe/re-signup cycles accumulates
+    history, and the react_agent then sometimes answers "you're in" from
+    that memory without actually re-calling confirm_signup - no account
+    gets created and no real wi_welcome_v1 template gets sent, with
+    nothing to show for it in Postgres.
+    """
+    national = national_number(phone_number)
+    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
+
+
 @router.delete("/test-conversation/{phone_number}")
 async def delete_test_conversation(phone_number: str):
     """TEMPORARY, test-only: wipes this phone number's LangGraph
     conversation memory - BOTH threads a number can accumulate: the main
-    agent's (thread_id=str(user_id), see graph.py's own docstring) and
-    presignup's own (thread_id=from_number - the raw digits, see
-    onboarding/__init__.py's handle_presignup - a completely different
-    key space, so deleting only the user_id thread leaves this one
-    behind). Confirmed live (2026-11-05): a presignup thread left
-    standing across repeated test wipe/re-signup cycles accumulates
-    history, and the react_agent then sometimes answers "you're in" from
-    that memory without actually re-calling confirm_signup - no account
-    gets created and no real wi_welcome_v1 template gets sent, with
-    nothing to show for it in Postgres. This is the one piece of state
-    neither wi_web_service's DELETE /api/me nor the user_id-keyed
-    checkpoint delete reaches, since LangGraph's AsyncPostgresSaver
-    manages its own schema with no FK relationship to the users table at
-    all. Call this BEFORE DELETE /api/me if the user row is also being
-    removed - the user_id thread still needs a live User row to resolve.
-    Remove once run.
+    agent's (thread_id=str(user_id)) and presignup's own (see
+    _delete_presignup_thread). This is the one piece of state neither
+    wi_web_service's DELETE /api/me nor the user_id-keyed checkpoint
+    delete reaches, since LangGraph's AsyncPostgresSaver manages its own
+    schema with no FK relationship to the users table at all. Call this
+    BEFORE DELETE /api/me if the user row is also being removed - the
+    user_id thread still needs a live User row to resolve. Remove once
+    run (or keep - see wipe_everything below for the all-in-one version).
     """
     async with db_manager.session() as session:
         user = await find_user_by_phone(session, phone_number)
-        national = national_number(phone_number)
-        await session.execute(text(
-            "DELETE FROM checkpoint_writes WHERE thread_id LIKE :pat"
-        ), {"pat": f"%{national}"})
-        await session.execute(text(
-            "DELETE FROM checkpoint_blobs WHERE thread_id LIKE :pat"
-        ), {"pat": f"%{national}"})
-        await session.execute(text(
-            "DELETE FROM checkpoints WHERE thread_id LIKE :pat"
-        ), {"pat": f"%{national}"})
+        await _delete_presignup_thread(session, phone_number)
         await session.commit()
     if user is None:
         return {"status": "ok", "user_id": None, "presignup_thread_cleared": True}
     await get_checkpointer().adelete_thread(str(user.id))
     return {"status": "ok", "user_id": str(user.id), "presignup_thread_cleared": True}
+
+
+@router.delete("/wipe-everything/{phone_number}")
+async def wipe_everything(phone_number: str):
+    """TEMPORARY, test-only: one call to fully reset a test number back to
+    "never existed" - everything DELETE /api/me plus the two checkpoint
+    cleanup endpoints above do, combined, since doing all three by hand
+    every retest cycle is exactly how the presignup-thread gap above went
+    unnoticed for as long as it did. In order: both LangGraph threads
+    (presignup's phone-keyed one and the main agent's user_id-keyed one),
+    then this user's Graphiti graph (wi_producer/wi-ingestion's own
+    store, no FK to Postgres either), then the User row itself - which
+    cascades (DB-level ON DELETE CASCADE) to its GoogleConnection, every
+    Nudges table, DeadlineSuggestion, everything else keyed off user_id.
+    404 if the number never had an account - still clears any leftover
+    presignup thread in that case, since that's phone-keyed and can exist
+    with no User row at all. Remove once this number stops needing
+    repeat wipes.
+    """
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+        await _delete_presignup_thread(session, phone_number)
+        await session.commit()
+    if user is None:
+        return {"status": "ok", "user_id": None, "had_account": False, "presignup_thread_cleared": True}
+    await get_checkpointer().adelete_thread(str(user.id))
+    ingestion_url = get_settings().app.ingestion_url
+    graph_deleted = False
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        try:
+            resp = await client.delete(f"{ingestion_url}/users/{user.id}/graph")
+            graph_deleted = resp.status_code == 200
+        except httpx.HTTPError:
+            logger.error("wipe_everything: graph delete failed for %s", user.id, exc_info=True)
+    async with db_manager.session() as session:
+        await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await session.commit()
+    return {
+        "status": "ok", "user_id": str(user.id), "had_account": True,
+        "presignup_thread_cleared": True, "main_thread_cleared": True, "graph_deleted": graph_deleted,
+    }

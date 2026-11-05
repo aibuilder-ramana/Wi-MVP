@@ -67,6 +67,11 @@ class AppConfig(BaseSettings):
     # the wrong environment.
     public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
     web_service_url: str = Field(default="", alias="WEB_SERVICE_URL")
+    # Same private-network hostname wi_web_service's own AppConfig.ingestion_url
+    # points at - wi_producer is the package name wi-ingestion deploys (see
+    # that service's Railway internal alias). Used only by the test-only
+    # full-wipe endpoint (internal_api.py) to clear a user's Graphiti graph.
+    ingestion_url: str = Field(default="http://wi-producer.railway.internal:8000")
 
 
 class Settings(BaseSettings):
