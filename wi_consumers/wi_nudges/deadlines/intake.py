@@ -22,7 +22,7 @@ from wi_common.db.session import db_manager
 from .. import repository as repo
 from ..config import get_config
 from ..time_rules import to_local, valid_timezone
-from . import detect, fingerprint, store, texts
+from . import detect, eligibility, fingerprint, store, texts
 from .plan import plan_reminder
 
 logger = logging.getLogger("wi_nudges.deadlines.intake")
@@ -114,6 +114,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
             if fingerprint.sender_address(sender) in {e.lower() for e in own}:
                 return "from_self"
         received = _received_at(doc)
+        if not await eligibility.received_after_discovery_started(session, doc, received):
+            return "before_discovery"
         if (now - received).days >= cfg.deadline_max_email_age_days:
             return "too_old"
         if await store.get_by_source(session, event.user_id, event.source_id) is not None:
@@ -182,8 +184,10 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         return "stored" if row is not None else "duplicate_event"
 
 
-def make_handler(llm_complete: LlmComplete, model_name: str = "") -> Callable[[object, str], Awaitable[None]]:
-    """The ContentHandler the Kafka consumer loop calls."""
+def make_handler(
+    llm_complete: LlmComplete, model_name: str = "", clock: Optional[Callable[[], datetime]] = None,
+) -> Callable[[object, str], Awaitable[None]]:
+    """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
     async def handler(event, content: str) -> None:
-        await handle(event, content, llm_complete, model_name)
+        await handle(event, content, llm_complete, model_name, clock() if clock else None)
     return handler

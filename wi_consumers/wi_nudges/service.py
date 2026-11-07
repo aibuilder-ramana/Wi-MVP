@@ -114,9 +114,9 @@ async def handle_deadline_reply(
     the worker), so a bare "yes" would otherwise mean nothing to it.
 
     Returns None when this is not an answer to an open suggestion - nothing
-    is waiting, or something else is also waiting (an email draft) and the
-    agent's own arbitration should pick - so the caller sends the message to
-    the agent as usual."""
+    is waiting, or something else was asked more recently (an email draft) and
+    the agent's own arbitration should pick - so the caller sends the message
+    to the agent as usual. An OLDER unrelated pending question never blocks it."""
     answer = deadline_answers.classify_reply(text)
     if answer is None:
         return None
@@ -129,7 +129,13 @@ async def handle_deadline_reply(
                 return NudgeReply.model_validate(stored.result)
         live = await repo.live_pending(session, user_id, now)
     ours = [p for p in live if p.kind == deadline_texts.NUDGE_PENDING_KIND]
-    if not ours or len(ours) != len(live):
+    if not ours:
+        logger.info("deadline reply not routed user_id=%s reason=no_open_question", user_id)
+        return None
+    if live[0].kind != deadline_texts.NUDGE_PENDING_KIND:
+        # Something else (an email draft, a reminder question) was asked more recently:
+        # a bare "yes" most likely answers that, and the agent's own arbitration decides.
+        logger.info("deadline reply not routed user_id=%s reason=newer_pending_of_another_kind kind=%s", user_id, live[0].kind)
         return None
     pending_id = ours[0].id                      # newest first
     ctx = NudgeContext(user_id, from_number, wamid, now)

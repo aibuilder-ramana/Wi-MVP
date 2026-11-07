@@ -26,9 +26,10 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import List, Optional
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from wi_common.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
@@ -82,13 +83,34 @@ logger = logging.getLogger("wi_super_root.agent.graph")
 _graphs: dict = {}
 
 
+def with_current_date(system_prompt: str, now: Optional[datetime] = None) -> str:
+    """The prompt plus today's date. The model has no clock: asked about "Diwali"
+    in 2026 it answered with 2023's date. Kept out of build_system_prompt, whose
+    text is pinned byte-for-byte for numbers without reminders."""
+    now = now or datetime.now(timezone.utc)
+    return (
+        f"{system_prompt}\n\nToday's date is {now:%A, %B} {now.day}, {now.year} (UTC). Use it for anything "
+        "date-sensitive (holidays, deadlines, 'this year', 'next week'); never answer with a past year's dates "
+        "as if they were upcoming."
+    )
+
+
+def _prompt_with_date(include_nudges: bool):
+    base = build_system_prompt(include_nudges)
+
+    def prompt(state):
+        return [SystemMessage(content=with_current_date(base))] + list(state["messages"])
+
+    return prompt
+
+
 def build_agent_graph(include_nudges: bool = False):
     """include_nudges=False is the agent exactly as it was before reminders
     existed (same tools, same prompt). True adds manage_nudges and its
     prompt text - used only for numbers allowed to use reminders."""
     tools = ALL_TOOLS if include_nudges else BASE_TOOLS
     return create_react_agent(
-        build_chat_model(), tools, state_schema=AgentState, prompt=build_system_prompt(include_nudges),
+        build_chat_model(), tools, state_schema=AgentState, prompt=_prompt_with_date(include_nudges),
         checkpointer=get_checkpointer(),
     )
 

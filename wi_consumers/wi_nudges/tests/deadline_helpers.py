@@ -6,7 +6,11 @@ from datetime import timedelta
 from types import SimpleNamespace
 from typing import List, Optional
 
-from wi_common.db.models import DeadlineSuggestion, IngestionDocument
+from sqlalchemy import select
+
+from wi_common.db.models import (
+    ConnectorSyncState, DeadlineSuggestion, GoogleConnection, GoogleConnectionStatus, IngestionDocument,
+)
 
 from .helpers import NOW
 
@@ -67,6 +71,7 @@ async def add_email(
     db, user_id, *, content: Optional[str] = None, sender: str = SENDER, labels=("INBOX",), thread_id: str = "thread-1",
     received=None, source_id: Optional[uuid.UUID] = None, source_type: str = "GMAIL_MESSAGE",
     doc_user_id: Optional[uuid.UUID] = None, doc_hash: Optional[str] = None,
+    discovery_started_at=None, watch_registered: bool = True, connected_at=None,
 ):
     """Stores the IngestionDocument row and returns the event the consumer
     would hand the handler (plus the content the consumer would have read
@@ -75,12 +80,39 @@ async def add_email(
     content_hash = uuid.uuid4().hex
     received = received or NOW - timedelta(hours=2)
     async with db.session() as session:
+        connection = (await session.execute(select(GoogleConnection).where(
+            GoogleConnection.user_id == user_id,
+            GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+        ))).scalars().first()
+        if connection is None:
+            connection = GoogleConnection(
+                user_id=user_id, google_subject_id=f"subject-{user_id}", google_email="me@example.com",
+                encrypted_refresh_token="test", granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"],
+                status=GoogleConnectionStatus.ACTIVE, connected_at=connected_at or received - timedelta(days=1),
+            )
+            session.add(connection)
+            await session.flush()
+        stream = (await session.execute(select(ConnectorSyncState).where(
+            ConnectorSyncState.connection_id == connection.id,
+            ConnectorSyncState.connector_type == "gmail",
+            ConnectorSyncState.resource_key == "",
+        ))).scalar_one_or_none()
+        if watch_registered:
+            started = discovery_started_at or received - timedelta(minutes=1)
+            if stream is None:
+                session.add(ConnectorSyncState(
+                    connection_id=connection.id, connector_type="gmail", resource_key="",
+                    extra={"nudges_discovery_started_at": started.isoformat()},
+                ))
+            elif discovery_started_at is not None:
+                stream.extra = {**(stream.extra or {}), "nudges_discovery_started_at": started.isoformat()}
         session.add(IngestionDocument(
             id=uuid.uuid4(), user_id=doc_user_id or user_id, source_type=source_type, source_id=source_id,
             content_hash=doc_hash or content_hash, content_location=f"s3://emails/{source_id}",
             doc_metadata={
                 "message_id": str(source_id), "thread_id": thread_id, "sender": sender, "labels": list(labels),
-                "internal_date": received.isoformat(),
+                "internal_date": received.isoformat(), "recipients": "me@example.com",
+                "connection_id": str(connection.id),
             },
         ))
     return SimpleNamespace(

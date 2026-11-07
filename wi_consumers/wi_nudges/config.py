@@ -51,6 +51,14 @@ class NudgesConfig(BaseSettings):
     # it, so a typed yes and a button tap stop working together.
     deadline_suggestion_ttl_hours: float = Field(default=24.0, gt=0)
     deadline_daily_cap: int = Field(default=1, ge=1)
+    # A question is never sent while the user is mid-conversation: it waits until this long
+    # after their last message to Wi (an agent turn takes seconds; people answer in under a minute).
+    deadline_conversation_idle_seconds: int = Field(default=240, ge=0)
+    # A stored time zone the user has not confirmed (inferred from their Calendar) is trusted less:
+    # questions go out only in this narrower local window, so a zone that is a few hours off cannot
+    # produce a night-time message.
+    deadline_unconfirmed_tz_start_hour: int = Field(default=10, ge=0, le=23)
+    deadline_unconfirmed_tz_end_hour: int = Field(default=18, ge=1, le=24)
     # Local hours (start inclusive, end exclusive) in which a question may be sent.
     deadline_send_start_hour: int = Field(default=8, ge=0, le=23)
     deadline_send_end_hour: int = Field(default=21, ge=1, le=24)

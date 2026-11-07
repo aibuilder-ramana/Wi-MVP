@@ -11,6 +11,7 @@ from wi_nudges.config import NudgesConfig
 from wi_nudges.deadlines import detect, intake, llm
 
 from .deadline_helpers import add_email, rows
+from .helpers import NOW
 
 pytestmark = pytest.mark.asyncio
 CFG = NudgesConfig()
@@ -66,7 +67,7 @@ async def test_a_real_payment_email_under_the_default_local_settings_is_an_error
     monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", phone)
     event = await add_email(db, user_id)
     with pytest.raises(detect.ExtractionError) as failure:
-        await intake.handle(event, event.content, llm.complete, "", None)
+        await intake.handle(event, event.content, llm.complete, "", NOW)
     assert failure.value.kind == "config" and await rows(db) == []
 
 

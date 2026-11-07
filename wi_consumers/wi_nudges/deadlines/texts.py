@@ -31,29 +31,39 @@ def what(kind: Optional[str], due: date) -> str:
     return f"a payment due {_long_date(due)}" if kind == "payment" else f"a deadline on {_long_date(due)}"
 
 
-def when(plan: ReminderPlan) -> str:
-    """"on Thursday, November 13 at 9:00 AM" / "this evening at 6:00 PM"."""
+def when(plan: ReminderPlan, zone: Optional[str] = None) -> str:
+    """"on Thursday, November 13 at 9:00 AM" / "this evening at 6:00 PM". `zone`
+    (a friendly name such as "Pacific") is added only when the stored time zone is
+    not one the user confirmed, so a wrong guess is visible and fixable."""
+    suffix = f" {zone} time" if zone else ""
     if plan.style == "evening":
-        return f"this evening at {_time(plan.remind_local)}"
-    return f"on {_long_date(plan.remind_local.date())} at {_time(plan.remind_local)}"
+        return f"this evening at {_time(plan.remind_local)}{suffix}"
+    return f"on {_long_date(plan.remind_local.date())} at {_time(plan.remind_local)}{suffix}"
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan) -> str:
+ZONE_FIX_HINT = ' (say "change my time zone" if that is wrong)'
+
+
+def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> str:
+    hint = ZONE_FIX_HINT if zone else ""
     return (
-        f"An email says you have {what(kind, due)}. Want a reminder {when(plan)}? "
+        f"An email says you have {what(kind, due)}. Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."
     )
 
 
-def details(sender: Optional[str], received: Optional[datetime], evidence: Optional[str], plan: ReminderPlan) -> str:
+def details(
+    sender: Optional[str], received: Optional[datetime], evidence: Optional[str], plan: ReminderPlan,
+    zone: Optional[str] = None,
+) -> str:
     source = f"{presentation.truncate(sender, 60)} email" if sender else "email"
     arrived = f" received {received:%b} {received.day}" if received else ""
     quote = f" It says: \"{presentation.truncate(presentation.clean_title(evidence), 300)}\"" if evidence else ""
-    return f"This came from an {source}{arrived}.{quote} Want a reminder {when(plan)}? Reply YES or NO."
+    return f"This came from an {source}{arrived}.{quote} Want a reminder {when(plan, zone)}? Reply YES or NO."
 
 
-def accepted(plan: ReminderPlan) -> str:
-    return f"Done. I'll remind you {when(plan)}."
+def accepted(plan: ReminderPlan, zone: Optional[str] = None) -> str:
+    return f"Done. I'll remind you {when(plan, zone)}."
 
 
 DECLINED = "Okay, no reminder."
@@ -61,8 +71,8 @@ TOO_LATE = "That one is too close to its deadline for me to set a reminder."
 EXPIRED = "That question has expired - if you still want a reminder, just ask me."
 
 
-def template_params(kind: Optional[str], due: date, plan: ReminderPlan) -> list:
-    return [what(kind, due), when(plan)]
+def template_params(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> list:
+    return [what(kind, due), when(plan, zone)]
 
 
 def title_base(kind: Optional[str], sender: Optional[str]) -> str:
