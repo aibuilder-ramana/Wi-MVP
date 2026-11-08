@@ -233,29 +233,112 @@ def reads_as_obligation(text: str) -> bool:
     return has_deadline_cue(text) or has_money(text) or has_obligation_word(text)
 
 
+# ---- which way round does this email write numeric dates? -----------------------
+# The convention follows whoever WROTE the email, not whoever reads it: an Indian user's US vendor
+# writes month/day. So the sender's own signals come first, the reader's location second, and the
+# reader's location alone is never enough.
+_DMY_TLDS = frozenset(
+    "in uk au nz de fr es it nl be ie za br ar eu ch at se no dk fi pl pt sg my id ae sa pk bd lk".split())
+_MDY_TLDS = frozenset({"us"})
+_DMY_SYMBOLS = re.compile(r"[₹£€]|\b(?:rs|inr|gbp|eur|aud|chf|nzd)\b|\bA\$|\bNZ\$", re.I)
+_DOLLAR = re.compile(r"(?<![A-Za-z])\$|\b(?:usd|cad)\b|\bUS\$|\bCA\$|\bC\$", re.I)
+_US_ZONES = frozenset(
+    "New_York Chicago Denver Los_Angeles Phoenix Anchorage Detroit Boise Indiana Kentucky North_Dakota Honolulu Juneau Adak".split())
+_DMY_PHONE = tuple(sorted((
+    "91", "44", "61", "64", "27", "33", "34", "39", "49", "31", "32", "41", "43", "46", "47", "45", "358", "48", "351",
+    "353", "55", "54", "57", "56", "51", "65", "60", "62", "66", "84", "971", "966", "92", "880", "94", "977"), key=len, reverse=True))
+CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+
+
+def sender_convention(sender_header: str, text: str) -> Optional[str]:
+    """"dmy" | "mdy" | None from the sender's domain and the currency the email uses. Signals that
+    disagree, or a bare "$" (US, Canada and Australia all use it), give None."""
+    from email.utils import parseaddr
+    address = parseaddr(sender_header or "")[1].lower()
+    tld = address.rsplit(".", 1)[1] if "@" in address and "." in address.rsplit("@", 1)[1] else ""
+    votes = set()
+    if tld in _DMY_TLDS:
+        votes.add("dmy")
+    elif tld in _MDY_TLDS:
+        votes.add("mdy")
+    symbols = bool(_DMY_SYMBOLS.search(text or ""))
+    if symbols and not _DOLLAR.search(text or ""):
+        votes.add("dmy")
+    elif symbols:
+        votes.add("mixed")                      # both kinds of currency: no information
+    return votes.pop() if len(votes) == 1 and "mixed" not in votes else None
+
+
+def user_convention(tz_name: Optional[str], tz_source: Optional[str], phone: Optional[str]) -> Optional[str]:
+    """"dmy" | "mdy" | None from where the user is. A time zone only counts when the user confirmed it
+    (a zone guessed from their Calendar does not); the phone's country code always counts. Where the
+    two disagree, or the place writes both ways (Canada), None."""
+    votes = []
+    if tz_name and tz_source in CONFIRMED_ZONE_SOURCES:
+        area, _, city = tz_name.partition("/")
+        if area == "America" and city.split("/")[0] in _US_ZONES:
+            votes.append("mdy")
+        elif area in ("Europe", "Asia", "Africa", "Australia") or tz_name in ("Pacific/Auckland", "America/Sao_Paulo", "America/Argentina/Buenos_Aires",
+                                                                             "America/Bogota", "America/Lima", "America/Santiago"):
+            votes.append("dmy")
+    digits = "".join(c for c in (phone or "") if c.isdigit())
+    if digits.startswith("1") and len(digits) == 11:
+        votes.append("mdy")
+    else:
+        for code in _DMY_PHONE:
+            if digits.startswith(code):
+                votes.append("dmy")
+                break
+    return votes[0] if votes and len(set(votes)) == 1 else None
+
+
+def pick_convention(sender: Optional[str], user: Optional[str]) -> Optional[str]:
+    """The sender's convention when it is known and the reader's does not contradict it; the two when
+    they agree. The reader's alone is not enough (their vendor may be abroad)."""
+    if sender and (user is None or user == sender):
+        return sender
+    return None
+
+
+def _token_reading(evidence: str, convention: str, reference: date) -> Optional[date]:
+    match = _NUMERIC.search(evidence or "")
+    if not match:
+        return None
+    a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
+    month, day = (b, a) if convention == "dmy" else (a, b)
+    return _make(year, month, day) if year else _infer_year(month, day, reference)
+
+
 def resolves_ambiguity(
-    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120,
+    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: Optional[str] = None,
 ) -> "Optional[tuple]":
-    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) relates
-    to `due`. None = `due` is not one of its readings (or it is not an obligation sentence).
-      ("pinned", None)   exactly one reading fits: the weekday written beside it, the same day written
-                         plainly elsewhere in the email, or only one reading being an upcoming date
-      ("choose", other)  both readings are upcoming and nothing separates them: the user is asked
-                         which one. `other` is the reading that is not `due`."""
+    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
+    None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
+    (how, date, alternative):
+      ("pinned", d, None)   exactly one reading fits: the weekday written beside it, the same day written
+                            plainly elsewhere in the email, or only one reading being an upcoming date
+      ("locale", d, None)   both readings are upcoming; the sender's convention (corroborated by the reader's
+                            place when known) picks one. The question says how the date was written.
+      ("choose", d1, d2)    both upcoming and nothing separates them: the user is asked which (d1 < d2)
+    The model's own pick (`due`) only has to be one of the readings; it never decides between them."""
     readings = ambiguous_readings(evidence, reference)
     if due not in readings or not reads_as_obligation(evidence):
         return None
     weekday = weekday_in(evidence)
     if weekday is not None:
-        fits = due.weekday() == weekday and all(other.weekday() != weekday for other in readings if other != due)
-        return ("pinned", None) if fits else None
-    if due in find_dates(content, reference).dates:
-        return ("pinned", None)
-    plausible = {r for r in readings if reference - timedelta(days=1) <= r <= reference + timedelta(days=horizon_days)}
-    if plausible == {due}:
-        return ("pinned", None)
-    if due in plausible and len(plausible) == 2:
-        return ("choose", next(r for r in plausible if r != due))
+        fits = [r for r in readings if r.weekday() == weekday]
+        return ("pinned", fits[0], None) if len(fits) == 1 else None
+    plain = sorted(readings & find_dates(content, reference).dates)
+    if len(plain) == 1:
+        return ("pinned", plain[0], None)
+    plausible = sorted(r for r in readings if reference - timedelta(days=1) <= r <= reference + timedelta(days=horizon_days))
+    if len(plausible) == 1:
+        return ("pinned", plausible[0], None)
+    if len(plausible) == 2:
+        chosen = _token_reading(evidence, convention, reference) if convention else None
+        if chosen in plausible:
+            return ("locale", chosen, None)
+        return ("choose", plausible[0], plausible[1])
     return None
 
 

@@ -23,7 +23,7 @@ from .. import repository as repo
 from ..config import get_config
 from ..time_rules import to_local, valid_timezone
 from ..commitments import store as commit_store
-from . import detect, eligibility, fingerprint, gates, store, texts
+from . import dates, detect, eligibility, fingerprint, gates, store, texts
 from .plan import plan_for
 
 logger = logging.getLogger("wi_nudges.deadlines.intake")
@@ -139,6 +139,10 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if tz_name is None:
             return "no_timezone"
         today = to_local(now, tz_name).date()
+        # Where the user is, for reading a numeric date: only a time zone they confirmed counts.
+        user_convention = dates.user_convention(
+            tz_name if tz_name == prefs.timezone else None, prefs.timezone_source, user.phone_number,
+        )
 
         thread_id = meta.get("thread_id") or None
         domain = fingerprint.sender_domain(sender)
@@ -155,7 +159,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
     raw = await detect.extract(content, received, today, tz_name, llm_complete, cfg)
     if raw is None:
         return "no_deadline"
-    result = detect.validate(raw, content, received, cfg, tz_name)
+    result = detect.validate(raw, content, received, cfg, tz_name, sender, user_convention)
     if isinstance(result, str):
         return f"{'review' if result in detect.REVIEW_REASONS else 'rejected'}:{result}"
     if result.already_handled:

@@ -150,8 +150,8 @@ def test_a_weekday_pins_an_ambiguous_numeric_date():
     content = email_text(body=sentence + ".")
     result = validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-11-03"), content)
     assert result.due_date == date(2026, 11, 3)
-    wrong = validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-03-11"), content)
-    assert wrong in ("ambiguous_date", "out_of_range", "date_not_in_quote")
+    # the weekday decides, not the model's pick: naming the other reading still lands on Nov 3
+    assert validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-03-11"), content).due_date == date(2026, 11, 3)
 
 
 def test_the_same_day_written_plainly_elsewhere_pins_an_ambiguous_date():

@@ -249,6 +249,7 @@ def _parse_due(raw_value: Optional[str]) -> "date | None | str":
 
 def validate(
     raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: Optional[str] = None,
+    sender: str = "", user_convention: Optional[str] = None,
 ) -> "Extraction | str":
     """An Extraction, or the reason it was rejected. `content` is the email as the gates
     left it (quoted history already removed). "Today" is the day the email arrived in the
@@ -274,14 +275,19 @@ def validate(
         due = stated
         found = dates.find_dates(evidence, reference)
         if not dates.quote_supports(evidence, due, reference):
-            how = dates.resolves_ambiguity(evidence, content, due, reference, cfg.deadline_max_horizon_days)
+            how = dates.resolves_ambiguity(
+                evidence, content, due, reference, cfg.deadline_max_horizon_days,
+                dates.pick_convention(dates.sender_convention(sender, content), user_convention),
+            )
             if how is None:
                 return "ambiguous_date" if found.ambiguous else "date_not_in_quote"
-            if how[0] == "choose":
-                # Both readings are upcoming: the earlier one is the date on record, the other is kept
-                # so the user is asked which it is (never silently guessed).
-                due, alternate = min(due, how[1]), max(due, how[1])
-                assumption, alt_date = dates.numeric_date_text(evidence), alternate
+            kind_of_fix, due = how[0], how[1]
+            if kind_of_fix == "choose":
+                # Both readings are upcoming and nothing separates them: the earlier is on record, the
+                # later is kept so the user is asked which it is (never silently guessed).
+                alt_date = how[2]
+            if kind_of_fix in ("choose", "locale"):
+                assumption = dates.numeric_date_text(evidence)
         if due == reference:
             event = "due_today"            # the email says a date, and that date is the day it arrived
         elif due < reference:

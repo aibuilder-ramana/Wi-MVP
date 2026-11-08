@@ -31,6 +31,7 @@ from wi_consumers.wi_nudges.deadlines import dates, detect, gates, plan  # noqa:
 CFG = NudgesConfig()
 TZ = {"US": "America/Los_Angeles", "IN": "Asia/Kolkata", "GB": "Europe/London", "EU": "Europe/Berlin",
       "CA": "America/Toronto", "AU": "Australia/Sydney", "UNKNOWN": "UTC"}
+USER_CONVENTION = {"US": "mdy", "IN": "dmy", "GB": "dmy", "EU": "dmy", "AU": "dmy", "CA": None, "UNKNOWN": None}
 EVENT = {"due_today": "due_today", "overdue": "overdue", "final_notice": "overdue", "payment_failed": "payment_failed",
          "autopay_failed": "payment_failed"}
 FIRST_SEEN_AFTER = timedelta(hours=1)
@@ -82,7 +83,8 @@ def run_pipeline(row, answer):
     raw = answer(content, sent, tz)
     if raw is None:
         return "model_null"
-    result = detect.validate(raw, content, sent, CFG, tz)
+    sender_header = f"{row['from_name']} <{row['from_email']}>"
+    result = detect.validate(raw, content, sent, CFG, tz, sender_header, USER_CONVENTION.get(row["locale"]))
     if isinstance(result, str):
         return ("review:" if result in detect.REVIEW_REASONS else "validate:") + result
     if result.already_handled:

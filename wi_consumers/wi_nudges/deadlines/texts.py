@@ -77,10 +77,13 @@ def details_choose(sender: Optional[str], received: Optional[datetime], evidence
 CHOOSE_AGAIN = "Which date is it? Reply 1 for the earlier one, 2 for the later one, or NO to skip."
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> str:
+def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, written: Optional[str] = None) -> str:
+    """`written` is a numeric date that was read by the sender's convention ("12/11/2026"): said aloud so a
+    wrong reading is easy to spot."""
     hint = ZONE_FIX_HINT if zone else ""
+    note = f" (The email writes the date as {written}.)" if written else ""
     return (
-        f"An email says you have {what(kind, due)}. Want a reminder {when(plan, zone)}{hint}? "
+        f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."
     )
 

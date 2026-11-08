@@ -216,3 +216,123 @@ async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monke
     fake = FakeSender()
     await dl.run_once(fake, "w1", NOW)
     assert fake.calls == [] and (await only_row(db)).status == "PENDING"
+
+
+# ---------------- which way round does the email write its dates? ----------------
+
+@pytest.mark.parametrize("sender,text,expected", [
+    ("Cloudline <billing@cloudline.in>", "Pay ₹500", "dmy"),
+    ("Acme <billing@acme.com>", "Pay ₹500", "dmy"),
+    ("Acme <billing@acme.com>", "Pay £40", "dmy"),
+    ("Acme <billing@acme.co.uk>", "Pay 40", "dmy"),
+    ("Acme <billing@acme.com.au>", "Pay A$40", "dmy"),
+    ("Acme <billing@acme.us>", "Pay $40", "mdy"),
+    ("Acme <billing@acme.com>", "Pay $40", None),                  # a bare $ is US, Canada and Australia alike
+    ("Acme <billing@acme.com>", "Pay 40", None),
+    ("Acme <billing@acme.com>", "Pay ₹500 or $6", None),           # mixed currencies say nothing
+    ("Acme <billing@acme.in>", "Pay $6", "dmy"),                   # a bare $ says nothing, so the domain stands
+    ("", "", None),
+])
+def test_the_senders_convention(sender, text, expected):
+    assert dates.sender_convention(sender, text) == expected
+
+
+@pytest.mark.parametrize("tz,source,phone,expected", [
+    ("Asia/Kolkata", "asked", "+919876543210", "dmy"),
+    ("Asia/Kolkata", "explicit", None, "dmy"),
+    ("Asia/Kolkata", "calendar", None, None),                      # a zone guessed from the Calendar does not count
+    ("Asia/Kolkata", "calendar", "+919876543210", "dmy"),          # the phone's country code still does
+    ("America/New_York", "stored", None, "mdy"),
+    ("America/Los_Angeles", "stored", "+14155550100", "mdy"),
+    ("America/Toronto", "stored", None, None),                     # Canada writes both ways
+    ("America/Toronto", "stored", "+14165550100", "mdy"),          # ... but a US-style +1 number is weak evidence only: it does count
+    ("Europe/London", "stored", "+14155550100", None),             # zone and phone disagree
+    (None, None, None, None),
+])
+def test_the_users_convention(tz, source, phone, expected):
+    assert dates.user_convention(tz, source, phone) == expected
+
+
+@pytest.mark.parametrize("sender,user,expected", [
+    ("dmy", "dmy", "dmy"), ("dmy", None, "dmy"), ("mdy", "mdy", "mdy"),
+    ("dmy", "mdy", None),              # the signals disagree: ask
+    (None, "dmy", None),               # the reader's place alone is never enough
+    (None, None, None),
+])
+def test_the_user_alone_never_decides(sender, user, expected):
+    assert dates.pick_convention(sender, user) == expected
+
+
+def _validate_numeric(sender, user_convention, body="Your payment of {amt} is due by 12/11/2026", amount="₹500", model_pick="2026-12-11"):
+    sentence = body.format(amt=amount)
+    return detect.validate(
+        detect.parse_answer(answer("upcoming", sentence, amount=amount, due_date=model_pick)),
+        email_text(sender=sender, body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc), CFG,
+        "Asia/Kolkata", sender, user_convention,
+    )
+
+
+def test_an_indian_sender_reads_day_first_whatever_the_model_picked():
+    for pick in ("2026-11-12", "2026-12-11"):
+        result = _validate_numeric("Cloudline <billing@cloudline.in>", "dmy", model_pick=pick)
+        assert (result.due_date, result.alt_date, result.date_assumption) == (date(2026, 11, 12), None, "12/11/2026")
+
+
+def test_a_us_sender_reads_month_first():
+    result = _validate_numeric("Acme <billing@acme.us>", "mdy", amount="$500")
+    assert (result.due_date, result.alt_date) == (date(2026, 12, 11), None)
+
+
+def test_when_the_sender_and_the_reader_disagree_the_user_is_asked():
+    result = _validate_numeric("Cloudline <billing@cloudline.in>", "mdy")           # Indian vendor, US reader
+    assert (result.due_date, result.alt_date) == (date(2026, 11, 12), date(2026, 12, 11))
+
+
+def test_the_readers_place_alone_still_asks():
+    result = _validate_numeric("Acme <billing@acme.com>", "dmy", amount="$500")
+    assert (result.due_date, result.alt_date) == (date(2026, 11, 12), date(2026, 12, 11))
+
+
+def test_a_weekday_still_beats_any_convention():
+    sentence = "Your payment of ₹500 is due Fri 12/11/2026"                       # Dec 11 is a Friday, Nov 12 a Thursday
+    result = detect.validate(
+        detect.parse_answer(answer("upcoming", sentence, amount="₹500", due_date="2026-11-12")),
+        email_text(body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc), CFG, "Asia/Kolkata",
+        "Cloudline <billing@cloudline.in>", "dmy",
+    )
+    assert result.due_date == date(2026, 12, 11)
+
+
+async def _ask(db, make_user, live, sender, body, phone, tz, now=NOW):
+    user_id, phone = await make_user(phone=phone, tz=tz)
+    live(phone)
+    sentence = body
+    event = await add_email(db, user_id, content=email_text(sender=sender, body=sentence + "."), sender=sender)
+    llm = FakeLlm(default=answer("upcoming", sentence, amount="₹500" if "₹" in sentence else "$500", due_date="2026-11-12"))
+    assert await run(event, llm) == "stored"
+    fake = FakeSender()
+    await dl.run_once(fake, "w1", now)
+    return await only_row(db), fake
+
+
+async def test_an_indian_user_with_an_indian_vendor_gets_a_normal_question_that_says_how_the_date_was_read(db, make_user, live):
+    row, fake = await _ask(db, make_user, live, "Cloudline <billing@cloudline.in>",
+                           "Your payment of ₹500 is due by 12/11/2026", "+919876543210", "Asia/Kolkata",
+                           now=NOW + timedelta(hours=6, minutes=30))                   # 10:00 AM in India: inside the send hours
+    assert (row.due_date, row.due_expression) == (date(2026, 11, 12), None)
+    text = fake.calls[0][2]
+    assert "Thursday, November 12" in text and "The email writes the date as 12/11/2026" in text and "Reply 1" not in text
+
+
+async def test_a_us_user_with_a_us_vendor_reads_the_same_text_as_december_11(db, make_user, live):
+    row, fake = await _ask(db, make_user, live, "Acme <billing@acme.us>",
+                           "Your payment of $500 is due by 12/11/2026", None, "America/Los_Angeles")
+    assert (row.due_date, row.due_expression) == (date(2026, 12, 11), None)
+    assert "Friday, December 11" in fake.calls[0][2]
+
+
+async def test_a_us_user_with_an_indian_vendor_is_asked(db, make_user, live):
+    row, fake = await _ask(db, make_user, live, "Cloudline <billing@cloudline.in>",
+                           "Your payment of ₹500 is due by 12/11/2026", None, "America/Los_Angeles")
+    assert (row.due_date, row.due_expression) == (date(2026, 11, 12), "2026-12-11")
+    assert "Reply 1 for Thu Nov 12, 2 for Fri Dec 11" in fake.calls[0][2]
