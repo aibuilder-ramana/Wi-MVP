@@ -29,6 +29,7 @@ from wi_common.utils.phone import find_user_by_phone, national_number
 
 from ..checkpointer import get_checkpointer
 from ..graph import ainvoke_agent, get_agent_graph
+from ..helpers._google_connection import CONNECT_ARTIFACT_KIND
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
 
@@ -43,41 +44,51 @@ class GoogleConnectedRequest(BaseModel):
     user_id: str
 
 
-async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
-    """The question to replay - whatever this account's thread's most
-    recent human message was, but ONLY if the connect-prompt it triggered
-    was the IMPLICIT kind (a real question a tool couldn't answer without
-    Google - see not_connected_message's docstring) rather than the
-    EXPLICIT kind (the user just said "connect my google" out of the
-    blue - connector_tool.py's connect_account). Both produce the exact
-    same reply text (send_connect_prompt), so they can't be told apart by
-    content - only by which tool actually ran, via the preceding
-    ToolMessage's own name. Replaying "connect my google" after they just
-    finished connecting would be pointless and confusing (confirmed live,
-    2026-11-01) - there's no real question underneath an explicit connect
-    request to answer.
+def question_awaiting_connection(messages) -> Optional[str]:
+    """The question to replay, or None. Pure, so it can be tested without a graph.
 
-    Correct by construction in the common IMPLICIT case: that human
-    message is exactly what triggered the connect reply they're coming
-    back from, since nothing else could have been sent in between (they
-    hadn't reconnected yet). Imperfect if they sent other stray messages
-    after that before actually clicking the link (e.g. an impatient
-    "ok?") - replaying THAT instead is a known, accepted limitation, not
-    worth tracking precisely which bot reply was a connect prompt just to
-    cover.
+    A question is replayed ONLY if the turn it started ended in the IMPLICIT connect
+    prompt: some Google-needing tool ran, found no usable connection, and returned a
+    not_connected_message (a ToolMessage whose artifact is of kind CONNECT_ARTIFACT_KIND
+    and whose tool is not connect_account). Anything else means there is nothing
+    waiting for the connection:
+
+    - the question was already answered (the user asked about Papikondalu, got an
+      answer, and connected Gmail later from the website - 2026-11-08: the answered
+      question was run again and answered a second time);
+    - the user just asked to connect (connect_account, the EXPLICIT kind - replaying
+      "connect my google" after they finished connecting is pointless);
+    - no tool was involved at all.
+
+    Only the most recent human message is considered. If the user sent other messages
+    after the connect prompt, the latest one is the one examined, and if that one was
+    answered normally nothing is replayed - better to skip a replay than to answer
+    something twice.
     """
+    turn_tools = []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            for tool_message in turn_tools:
+                artifact = getattr(tool_message, "artifact", None)
+                if (
+                    tool_message.name != "connect_account"
+                    and isinstance(artifact, dict)
+                    and artifact.get("kind") == CONNECT_ARTIFACT_KIND
+                ):
+                    return message.content
+            return None
+        if isinstance(message, ToolMessage):
+            turn_tools.append(message)
+    return None
+
+
+async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
+    """The question to replay after Google connects - see question_awaiting_connection
+    for when there is one."""
     graph = get_agent_graph()
     snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
     messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
-    last_tool_name = None
-    for message in reversed(messages):
-        if isinstance(message, ToolMessage) and last_tool_name is None:
-            last_tool_name = message.name
-        if isinstance(message, HumanMessage):
-            if last_tool_name == "connect_account":
-                return None
-            return message.content
-    return None
+    return question_awaiting_connection(messages)
 
 
 @router.post("/google-connected")
