@@ -280,7 +280,7 @@ def _flags(**kw):
 
 
 def test_the_deadlines_flag_needs_the_plumbing_the_flag_and_a_listed_number():
-    on = dict(nudges_plumbing_enabled=True, nudges_deadlines_enabled=True, nudges_deadlines_phone_allowlist="+1 (415) 555-0123, 16509247693")
+    on = dict(nudges_plumbing_enabled=True, nudges_deadlines_enabled=True, nudges_allowlist="+1 (415) 555-0123, 16509247693")
     assert _flags(**on).nudges_deadlines_enabled_for("14155550123")
     assert _flags(**on).nudges_deadlines_enabled_for("+16509247693")
     assert not _flags(**{**on, "nudges_plumbing_enabled": False}).nudges_deadlines_enabled_for("14155550123")
@@ -290,12 +290,12 @@ def test_the_deadlines_flag_needs_the_plumbing_the_flag_and_a_listed_number():
 
 def test_an_empty_allowlist_or_a_missing_number_never_matches_anyone():
     base = dict(nudges_plumbing_enabled=True, nudges_deadlines_enabled=True)
-    assert not _flags(**base, nudges_deadlines_phone_allowlist="").nudges_deadlines_enabled_for("14155550123")
-    assert not _flags(**base, nudges_deadlines_phone_allowlist="14155550123").nudges_deadlines_enabled_for("")
-    assert not _flags(**base, nudges_deadlines_phone_allowlist=" , ").nudges_deadlines_enabled_for("")
+    assert not _flags(**base, nudges_allowlist="").nudges_deadlines_enabled_for("14155550123")
+    assert not _flags(**base, nudges_allowlist="14155550123").nudges_deadlines_enabled_for("")
+    assert not _flags(**base, nudges_allowlist=" , ").nudges_deadlines_enabled_for("")
 
 
 def test_everything_defaults_off():
     flags = _flags()
-    assert (flags.nudges_deadlines_enabled, flags.nudges_deadlines_send_enabled, flags.nudges_deadlines_phone_allowlist) == (False, False, "")
+    assert (flags.nudges_deadlines_enabled, flags.nudges_deadlines_send_enabled, flags.nudges_allowlist) == (False, False, "")
     assert not flags.nudges_deadlines_enabled_for("14155550123")

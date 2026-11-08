@@ -25,7 +25,7 @@ def live(monkeypatch):
     def turn_on(*phones, send=True):
         flags = get_settings().feature_flags
         monkeypatch.setattr(flags, "nudges_commitments_enabled", True)
-        monkeypatch.setattr(flags, "nudges_commitments_phone_allowlist", ",".join(phones))
+        monkeypatch.setattr(flags, "nudges_allowlist", ",".join(phones))
         monkeypatch.setattr(flags, "nudges_commitments_send_enabled", send)
     return turn_on
 
@@ -105,7 +105,7 @@ async def test_inbox_mail_never_reaches_commitments_and_sent_mail_never_reaches_
     live(phone)
     flags = get_settings().feature_flags
     monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-    monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", phone)
+    monkeypatch.setattr(flags, "nudges_allowlist", phone)
     inbox = await add_sent(db, user_id, labels=("INBOX",))
     fake = llm()
     assert await run(inbox, fake) == "not_sent_mail" and fake.calls == []

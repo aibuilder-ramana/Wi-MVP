@@ -29,7 +29,7 @@ def deadlines_on(monkeypatch):
     def turn_on(phone, send=False):
         flags = get_settings().feature_flags
         monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-        monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", phone)
+        monkeypatch.setattr(flags, "nudges_allowlist", phone)
         monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", send)
     return turn_on
 
@@ -141,7 +141,7 @@ async def test_an_empty_allowlist_means_nobody_not_everybody(db, make_user, monk
     user_id, _ = await make_user()
     flags = get_settings().feature_flags
     monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-    monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", "")
+    monkeypatch.setattr(flags, "nudges_allowlist", "")
     assert await run(await add_email(db, user_id), FakeLlm()) == "flag_off"
 
 

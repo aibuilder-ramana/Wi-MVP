@@ -47,7 +47,7 @@ def flags(monkeypatch):
     f = get_settings().feature_flags
     monkeypatch.setattr(f, "nudges_plumbing_enabled", False)
     monkeypatch.setattr(f, "nudges_enabled", False)
-    monkeypatch.setattr(f, "nudges_phone_allowlist", "")
+    monkeypatch.setattr(f, "nudges_allowlist", "")
     return f
 
 
@@ -63,13 +63,14 @@ def test_everything_is_off_by_default():
     (False, False, "", "14155550100", False),
     (True, False, "", "14155550100", False),                 # plumbing alone creates nothing
     (False, True, "", "14155550100", False),                 # creation without plumbing can't work
-    (True, True, "", "14155550100", True),                   # empty allowlist = every number
+    (True, True, "", "14155550100", False),                  # empty allowlist = nobody
+    (True, True, "+91 83079 52536", "918307952536", True),   # the list may omit the country code the webhook sends
     (True, True, "14155550100", "14155550100", True),
     (True, True, "+1 (415) 555-0100", "14155550100", True),  # typed with punctuation
     (True, True, "14155550100", "19998887777", False),
 ])
 def test_creation_needs_the_plumbing_the_flag_and_the_allowlist(plumbing, enabled, allowlist, phone, expected):
-    f = FeatureFlags(nudges_plumbing_enabled=plumbing, nudges_enabled=enabled, nudges_phone_allowlist=allowlist)
+    f = FeatureFlags(nudges_plumbing_enabled=plumbing, nudges_enabled=enabled, nudges_allowlist=allowlist)
     assert f.nudges_enabled_for(phone) is expected
 
 
@@ -124,13 +125,13 @@ def chosen(monkeypatch):
 
 
 async def test_a_number_that_is_not_allowed_is_served_by_the_unchanged_agent(flags, chosen):
-    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_phone_allowlist = True, True, "19998887777"
+    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = True, True, "19998887777"
     reply = await graph_module.ainvoke_agent(uuid.uuid4(), "14155550100", "hi", "wamid.1")
     assert chosen == [False] and reply.text == "answer"
 
 
 async def test_an_allowlisted_number_is_served_by_the_agent_with_the_reminder_tool(flags, chosen):
-    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_phone_allowlist = True, True, "14155550100"
+    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = True, True, "14155550100"
     await graph_module.ainvoke_agent(uuid.uuid4(), "14155550100", "hi", "wamid.1")
     assert chosen == [True]
 

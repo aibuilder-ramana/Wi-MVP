@@ -22,7 +22,7 @@ def enabled(monkeypatch):
     flags = get_settings().feature_flags
     monkeypatch.setattr(flags, "nudges_plumbing_enabled", True)
     monkeypatch.setattr(flags, "nudges_enabled", True)
-    monkeypatch.setattr(flags, "nudges_phone_allowlist", "")
+    monkeypatch.setattr(flags, "nudges_allowlist", "14155550100")      # the number CONFIG calls from
 
 
 def test_the_tool_returns_directly_with_an_artifact():
@@ -61,7 +61,7 @@ async def test_a_number_not_enabled_gets_an_unavailable_reply_and_nothing_runs(m
     flags = get_settings().feature_flags
     monkeypatch.setattr(flags, "nudges_plumbing_enabled", True)
     monkeypatch.setattr(flags, "nudges_enabled", True)
-    monkeypatch.setattr(flags, "nudges_phone_allowlist", "19998887777")
+    monkeypatch.setattr(flags, "nudges_allowlist", "19998887777")
 
     async def must_not_run(*args, **kwargs):
         pytest.fail("handle_command must not run for a non-allowlisted number")
@@ -88,7 +88,7 @@ async def test_a_failure_never_reads_as_reminder_set(enabled, monkeypatch):
 
 
 async def test_the_allowlist_accepts_a_number_typed_with_a_plus(monkeypatch, enabled):
-    monkeypatch.setattr(get_settings().feature_flags, "nudges_phone_allowlist", "+1 (415) 555-0100")
+    monkeypatch.setattr(get_settings().feature_flags, "nudges_allowlist", "+1 (415) 555-0100")
 
     async def fake_handle(ctx, command, llm_complete=None):
         return NudgeReply(status=NudgeStatus.COMPLETED, text="ok")

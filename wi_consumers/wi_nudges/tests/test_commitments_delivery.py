@@ -33,11 +33,11 @@ def live(monkeypatch):
     def turn_on(*phones, send=True, deadlines=False):
         flags = get_settings().feature_flags
         monkeypatch.setattr(flags, "nudges_commitments_enabled", True)
-        monkeypatch.setattr(flags, "nudges_commitments_phone_allowlist", ",".join(phones))
+        monkeypatch.setattr(flags, "nudges_allowlist", ",".join(phones))
         monkeypatch.setattr(flags, "nudges_commitments_send_enabled", send)
         if deadlines:
             monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-            monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", ",".join(phones))
+            monkeypatch.setattr(flags, "nudges_allowlist", ",".join(phones))
             monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", True)
     return turn_on
 

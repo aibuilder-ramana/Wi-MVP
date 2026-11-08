@@ -26,7 +26,7 @@ def live(monkeypatch):
     def turn_on(*phones):
         flags = get_settings().feature_flags
         monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-        monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", ",".join(phones))
+        monkeypatch.setattr(flags, "nudges_allowlist", ",".join(phones))
         monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", True)
     return turn_on
 

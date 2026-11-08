@@ -63,8 +63,8 @@ Same procedure as 2.a (migrations are applied by hand in the dashboard Query box
    typed answers). With the commitment flags off the new code does nothing visible; the shared changes above
    take effect for deadlines on deploy.
 3. **Shadow week.** On `wi-nudges-worker` set `FEATURE_NUDGES_COMMITMENTS_ENABLED=true` and
-   `FEATURE_NUDGES_COMMITMENTS_PHONE_ALLOWLIST` (comma-separated numbers; **empty = nobody**; never use `${{ }}`
-   references in it). Leave `FEATURE_NUDGES_COMMITMENTS_SEND_ENABLED` unset.
+   `FEATURE_NUDGES_ALLOWLIST` (comma-separated numbers, shared with reminders and deadlines; **empty = nobody**;
+   never use `${{ }}` references in it). Leave `FEATURE_NUDGES_COMMITMENTS_SEND_ENABLED` unset.
 4. **Go live** on the allowlist: `FEATURE_NUDGES_COMMITMENTS_SEND_ENABLED=true`.
 5. **Roll back:** `FEATURE_NUDGES_COMMITMENTS_ENABLED=false` (instant stop; reminders already created keep firing).
 
@@ -73,7 +73,7 @@ Same procedure as 2.a (migrations are applied by hand in the dashboard Query box
 | Flag | Meaning |
 | --- | --- |
 | `nudges_commitments_enabled` | scan sent mail and store suggestions; with the allowlist below |
-| `nudges_commitments_phone_allowlist` | who is scanned. **Empty means nobody.** |
+| `nudges_allowlist` | the one list of numbers that get any Nudges feature (shared). **Empty means nobody.** |
 | `nudges_commitments_send_enabled` | off = shadow mode: detect and store, never message |
 
 Config (`NUDGES_*`): `COMMITMENT_DAILY_CAP` (1, per type), `COMMITMENT_MAX_AGE_DAYS` (3),

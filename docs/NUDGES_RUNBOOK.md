@@ -23,7 +23,7 @@ Until both are **approved**, leave `NUDGES_TEMPLATES_APPROVED=false`: a reminder
 window is then flagged not-delivered (and disclosed to the user) instead of attempted. Reminders inside the
 window use free-form buttons and don't need templates.
 
-**Verify against real Meta traffic** (use a test number, `FEATURE_NUDGES_PHONE_ALLOWLIST` set to it):
+**Verify against real Meta traffic** (use a test number, `FEATURE_NUDGES_ALLOWLIST` set to it):
 1. Tap a *template* button: confirm the webhook delivers `type: "button"` with `button.payload` equal to the
    `nudge:<action>:<occurrence-id>` string we sent. (Meta's docs and third-party docs disagree on this; if
    `payload` is missing and only `text` arrives, `inbound.normalize_tap` must change.)
@@ -65,7 +65,7 @@ window use free-form buttons and don't need templates.
    - It must be an always-on service, not a Cron job: Railway Cron's minimum interval is 5 minutes with drift.
 4. **Turn the plumbing on** (`FEATURE_NUDGES_PLUMBING_ENABLED=true`) and watch normal traffic: messages now
    appear in `inbound_messages`, statuses are handled. Nobody can create a reminder yet.
-5. **Enable creation for yourself**: set `FEATURE_NUDGES_PHONE_ALLOWLIST=<your number>` and
+5. **Enable creation for yourself**: set `FEATURE_NUDGES_ALLOWLIST=<your number>` and
    `FEATURE_NUDGES_ENABLED=true` in one command. Then try, on WhatsApp:
    - "remind me in 2 minutes to test this" -> first use asks for your time zone (unless Calendar supplies one) and
      for permission to message you, then confirms the exact time.
@@ -81,7 +81,8 @@ the original prompts and tool list to keep that true.
 | Switch | Effect | Where |
 |---|---|---|
 | `FEATURE_NUDGES_PLUMBING_ENABLED` | **Master switch** for everything shared that Nudges adds: durable inbound-message dedupe, delivery-status handling, 24h-window tracking and failed-delivery disclosure, nudge button taps, and reminder questions in the email/calendar "yes" arbitration. Off = none of it runs and the new tables are never touched. | `wi-super-root` env |
-| `FEATURE_NUDGES_ENABLED` + `FEATURE_NUDGES_PHONE_ALLOWLIST` | Who may **create** reminders. Only an allowlisted number is given the `manage_nudges` tool and its prompt; everyone else talks to the unchanged agent. Needs the plumbing on. **An empty allowlist means every agent-enabled number - set the allowlist first.** Does not stop delivery of existing reminders or button taps. | `wi-super-root` env |
+| `FEATURE_NUDGES_ALLOWLIST` | The **one** list of numbers (comma-separated) that get Nudges: reminders, deadline suggestions, promise suggestions. **Empty means nobody.** Set it on `wi-super-root` and `wi-nudges-worker`. | both services' env |
+| `FEATURE_NUDGES_ENABLED` | Lets listed numbers **create** reminders. Only a listed number is given the `manage_nudges` tool and its prompt; everyone else talks to the unchanged agent. Needs the plumbing on. Does not stop delivery of existing reminders or button taps. | `wi-super-root` env |
 | `FEATURE_NUDGES_DELIVERY_ENABLED=false` | Worker claims and sends nothing; nothing is dropped. | worker env (needs a redeploy) |
 | `nudge_runtime_flags` row `delivery_paused = true` | Same pause, takes effect on the next poll (seconds) with no redeploy. | SQL below |
 
