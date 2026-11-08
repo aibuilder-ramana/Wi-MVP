@@ -39,7 +39,7 @@ async def db():
     from wi_common.db.models import (
         Base, ConnectorSyncState, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
         NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
-        PendingAgentAction, User,
+        PendingAgentAction, SuggestionPreference, User,
     )
     from wi_common.db.session import db_manager
 
@@ -47,7 +47,7 @@ async def db():
     tables = [
         User, GoogleConnection, ConnectorSyncState, IngestionDocument, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
         NudgeOperation, NudgeDeliveryAttempt, NudgeAuditEvent, NudgeListSnapshot, NudgePreference, NudgeRuntimeFlag,
-        NudgeStatusEvent, DeadlineSuggestion, DeadlineIntakeStat,
+        NudgeStatusEvent, DeadlineSuggestion, SuggestionPreference, DeadlineIntakeStat,
     ]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in tables]))
@@ -81,6 +81,9 @@ def _reset_config(monkeypatch):
     monkeypatch.setattr(flags, "nudges_deadlines_enabled", False)
     monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", "")
     monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", False)
+    monkeypatch.setattr(flags, "nudges_commitments_enabled", False)
+    monkeypatch.setattr(flags, "nudges_commitments_phone_allowlist", "")
+    monkeypatch.setattr(flags, "nudges_commitments_send_enabled", False)
 
 
 @pytest_asyncio.fixture

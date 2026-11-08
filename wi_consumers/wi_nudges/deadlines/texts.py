@@ -68,6 +68,7 @@ def accepted(plan: ReminderPlan, zone: Optional[str] = None) -> str:
 
 DECLINED = "Okay, no reminder."
 TOO_LATE = "That one is too close to its deadline for me to set a reminder."
+REPLACED = "That question is out of date - I've seen a newer email about it, so I dropped it."
 EXPIRED = "That question has expired - if you still want a reminder, just ask me."
 
 

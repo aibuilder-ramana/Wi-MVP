@@ -16,6 +16,7 @@ from .. import presentation, repository as repo
 from ..common import reply, set_focus
 from ..config import get_config
 from ..schemas import NudgeContext, NudgeReply, NudgeStatus
+from ..commitments import store as commit_store, texts as commit_texts
 from . import store, texts
 from .plan import ReminderPlan, plan_reminder, zone_label
 
@@ -29,9 +30,28 @@ _DETAILS = re.compile(
     r"|more info|tell me more|who(?:'s| is) (?:it|this) from|show me)\W*$", re.I)
 
 
+_STOP = re.compile(
+    r"^\W*(?:don'?t suggest (?:this )?again|do not suggest again|stop (?:suggesting|asking)(?: me)?(?: (?:about )?"
+    r"(?:promises|deadlines|these|this))?|no more suggestions|don'?t suggest(?: (?:these|this))?)\W*$", re.I)
+# Said at any time, not only while a question is open.
+_TOGGLE_OFF = re.compile(r"^\W*stop (?:suggesting|asking(?: me)? about) (promises|deadlines)\W*$", re.I)
+_TOGGLE_ON = re.compile(r"^\W*suggest (promises|deadlines) again\W*$", re.I)
+
+
+def classify_toggle(text: str) -> Optional[tuple]:
+    """("off"|"on", "commitment"|"deadline") for "stop suggesting promises" / "suggest deadlines again"."""
+    for pattern, state in ((_TOGGLE_OFF, "off"), (_TOGGLE_ON, "on")):
+        match = pattern.match(text or "")
+        if match:
+            return state, ("commitment" if match.group(1).lower() == "promises" else "deadline")
+    return None
+
+
 def classify_reply(text: str) -> Optional[str]:
-    """"y" | "n" | "d" for a bare typed answer to a suggestion, else None -
+    """"y" | "n" | "d" | "s" for a bare typed answer to a suggestion, else None -
     anything longer is a new request and goes to the agent."""
+    if _STOP.match(text or ""):
+        return "s"
     if _YES.match(text or ""):
         return "y"
     if _NO.match(text or ""):
@@ -73,6 +93,11 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
     if row is None or row.user_id != ctx.user_id:
         return reply(S.NOT_FOUND, "That question is no longer valid - just ask me again.")
 
+    if answer == "s":
+        return await _stop_suggesting(session, ctx, pending, row)
+    if row.status == SS.SUPPRESSED.value and row.suppressed_reason in ("replaced", "followed_up"):
+        return reply(S.NOT_FOUND, texts.REPLACED)
+
     if row.status == SS.ACCEPTED.value:
         when = _when_text(row, ctx.now)
         if answer == "y":
@@ -108,27 +133,61 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
 
     if answer == "d":
         # Stays open: the user still has to say yes or no.
+        if row.category == "commitment":
+            body = commit_texts.details(
+                received=row.email_received_at, tz=row.tz, counterparty=row.counterparty_display, subject=row.subject,
+                evidence=row.evidence, due_expression=row.due_expression, due=row.due_date, plan=plan, zone=zone,
+            )
+        else:
+            body = texts.details(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, plan, zone)
         return reply(
-            S.NEEDS_CONFIRMATION,
-            texts.details(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, plan, zone),
+            S.NEEDS_CONFIRMATION, body,
             presentation.confirm_buttons(str(pending.id), "Yes, remind me", "No thanks"), pending_id=pending.id,
         )
     if answer != "y":
         return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder, NO to skip it, or DETAILS.", None, pending_id=pending.id)
 
     assert row.due_date is not None and row.tz is not None        # _plan_from_row returned a plan only for these
-    nudge = await repo.create_nudge(
-        session, ctx.user_id, texts.reminder_title(row.kind, row.sender_display or row.sender_domain, row.amount_text, row.due_date), "todo", row.tz,
-        None, None, privacy_mode="private", source="deadline_email",
-    )
+    if row.category == "commitment":
+        # Specific by default (the person and the date); private when the text looks like money or
+        # health. None = the user's own reminder-privacy setting applies, as for any reminder they typed.
+        title = commit_texts.reminder_title(row.action, row.due_date)
+        privacy, source = ("private" if row.sensitive else None), "commitment_email"
+    else:
+        title = texts.reminder_title(row.kind, row.sender_display or row.sender_domain, row.amount_text, row.due_date)
+        privacy, source = "private", "deadline_email"
+    nudge = await repo.create_nudge(session, ctx.user_id, title, "todo", row.tz, None, None, privacy_mode=privacy, source=source)
     occurrence = await repo.create_occurrence(session, nudge, plan.remind_local, plan.remind_at)
     assert occurrence is not None
     repo.audit(
         session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state,
-        {"source": "deadline_email", "suggestion_id": str(row.id)},
+        {"source": source, "suggestion_id": str(row.id)},
     )
     set_focus(session, ctx, occurrence)
     row.status, row.answered_at, row.nudge_id, row.remind_at = SS.ACCEPTED.value, ctx.now, nudge.id, plan.remind_at
     row.version += 1
     _close_pending(pending, PendingActionStatus.EXECUTED)
     return reply(S.COMPLETED, texts.accepted(plan, zone), None, nudge.id, [occurrence.id])
+
+
+async def _stop_suggesting(session: AsyncSession, ctx: NudgeContext, pending, row) -> NudgeReply:
+    """"Don't suggest again": this category stays off until the user turns it back on. The open question
+    (if this one still is) is closed as declined."""
+    await commit_store.set_suppressed(session, ctx.user_id, row.category, True, ctx.now)
+    if row.status == SS.OPEN.value:
+        _settle_delivery(row)
+        row.status, row.answered_at = SS.DECLINED.value, ctx.now
+        row.version += 1
+        _close_pending(pending, PendingActionStatus.CANCELLED)
+    repo.audit(session, ctx.user_id, "suggestions_stopped", "user", detail={"category": row.category})
+    return reply(S.COMPLETED, commit_texts.SUPPRESSED_REPLY if row.category == "commitment" else commit_texts.SUPPRESSED_DEADLINES_REPLY)
+
+
+async def toggle_category(session: AsyncSession, ctx: NudgeContext, state: str, category: str) -> NudgeReply:
+    """"stop suggesting promises" / "suggest promises again", at any time."""
+    off = state == "off"
+    await commit_store.set_suppressed(session, ctx.user_id, category, off, ctx.now)
+    repo.audit(session, ctx.user_id, "suggestions_stopped" if off else "suggestions_resumed", "user", detail={"category": category})
+    if category == "commitment":
+        return reply(S.COMPLETED, commit_texts.SUPPRESSED_REPLY if off else commit_texts.RESTORED_REPLY)
+    return reply(S.COMPLETED, commit_texts.SUPPRESSED_DEADLINES_REPLY if off else commit_texts.RESTORED_DEADLINES_REPLY)

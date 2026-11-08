@@ -375,6 +375,24 @@ class FeatureFlags(BaseSettings):
         allowlist = {national_number(p) for p in self.nudges_deadlines_phone_allowlist.split(",") if p.strip()}
         return normalized_target in allowlist
 
+    # Nudges Phase 2.b (promises the user made in SENT email) - the same rules as
+    # the deadline switches above: an EMPTY allowlist means nobody, and send off
+    # is shadow mode (detect and store, never message).
+    nudges_commitments_enabled: bool = Field(default=False)
+    nudges_commitments_phone_allowlist: str = Field(default="")
+    nudges_commitments_send_enabled: bool = Field(default=False)
+
+    def nudges_commitments_enabled_for(self, phone_number: str) -> bool:
+        if not (self.nudges_plumbing_enabled and self.nudges_commitments_enabled):
+            return False
+        if not phone_number:
+            return False
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.nudges_commitments_phone_allowlist.split(",") if p.strip()}
+        return normalized_target in allowlist
+
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
     # exception to this class's own "all default True" convention above,

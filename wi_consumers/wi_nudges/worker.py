@@ -74,7 +74,7 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
     while not stop.is_set():
         try:
             flags = get_settings().feature_flags
-            if flags.nudges_deadlines_enabled and flags.nudges_ingestion_consumer_enabled and (
+            if (flags.nudges_deadlines_enabled or flags.nudges_commitments_enabled) and flags.nudges_ingestion_consumer_enabled and (
                 time.monotonic() - last_alarm >= _CONFIG_ALARM_SECONDS
             ):
                 problem = deadline_llm.config_problem()

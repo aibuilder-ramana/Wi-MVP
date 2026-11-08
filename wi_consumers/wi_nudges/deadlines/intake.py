@@ -22,6 +22,7 @@ from wi_common.db.session import db_manager
 from .. import repository as repo
 from ..config import get_config
 from ..time_rules import to_local, valid_timezone
+from ..commitments import store as commit_store
 from . import detect, eligibility, fingerprint, store, texts
 from .plan import plan_reminder
 
@@ -48,7 +49,7 @@ def _sender_display(sender_header: str) -> Optional[str]:
 
 
 # Outcomes that say nothing about deadlines (most of all mail is simply not ours to read).
-_UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in")
+_UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "suppressed_category")
 
 
 async def handle(
@@ -91,6 +92,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         prefs = await repo.get_preferences(session, event.user_id)
         if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
             return "not_opted_in"
+        if await commit_store.is_suppressed(session, event.user_id, "deadline"):
+            return "suppressed_category"          # the user said "stop suggesting deadlines"
 
         doc = (await session.execute(
             select(IngestionDocument).where(

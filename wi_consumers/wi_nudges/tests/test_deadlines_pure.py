@@ -101,6 +101,11 @@ def test_due_tomorrow_and_already_past_six_gets_thirty_minutes_from_now():
     assert plan.style == "evening" and plan.remind_local == datetime(2026, 11, 3, 19, 40)
 
 
+def test_the_evening_slot_never_rolls_past_midnight():
+    # 11:35 PM + 30 minutes is 00:05 TOMORROW - a clock time that "is before 8:30 PM" but is not this evening.
+    assert plan_reminder(date(2026, 11, 4), local_to_utc(PT, 2026, 11, 3, 23, 35), PT, CFG) is None
+
+
 def test_the_evening_reminder_is_never_later_than_eight_thirty():
     assert plan_reminder(date(2026, 11, 4), local_to_utc(PT, 2026, 11, 3, 20, 0), PT, CFG).remind_local == datetime(2026, 11, 3, 20, 30)
     assert plan_reminder(date(2026, 11, 4), local_to_utc(PT, 2026, 11, 3, 20, 1), PT, CFG) is None

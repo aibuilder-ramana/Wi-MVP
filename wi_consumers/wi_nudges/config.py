@@ -79,6 +79,14 @@ class NudgesConfig(BaseSettings):
     deadline_templates_approved: bool = Field(default=False)
     template_deadline_suggestion: str = Field(default="wi_deadline_suggestion_v1")
 
+    # --- Phase 2.b: commitments from sent email (see wi_consumers/wi_nudges/commitments/)
+    commitment_daily_cap: int = Field(default=1, ge=1)             # per type, per local day
+    commitment_max_age_days: int = Field(default=3, ge=1)          # a promise ages faster than a bill
+    commitment_horizon_days: int = Field(default=45, ge=1)
+    commitment_templates_approved: bool = Field(default=False)
+    template_commitment_suggestion: str = Field(default="wi_commitment_suggestion_v1")
+    template_commitment_generic: str = Field(default="wi_commitment_generic_v1")
+
 
 @lru_cache
 def get_config() -> NudgesConfig:

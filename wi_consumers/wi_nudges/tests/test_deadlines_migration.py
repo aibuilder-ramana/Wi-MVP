@@ -11,23 +11,26 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import inspect, text
 
-from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion
+from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, SuggestionPreference
 
 pytestmark = pytest.mark.asyncio
-MIGRATION = glob.glob(os.path.join(
-    os.path.dirname(__file__), "..", "..", "..", "wi_common", "db", "migrations", "versions", "*_add_deadline_suggestions.py"))
+_VERSIONS = os.path.join(os.path.dirname(__file__), "..", "..", "..", "wi_common", "db", "migrations", "versions")
+MIGRATION = glob.glob(os.path.join(_VERSIONS, "*_add_deadline_suggestions.py"))
+COMMITMENTS = glob.glob(os.path.join(_VERSIONS, "*_add_commitment_suggestions.py"))
+PHASE_B_COLUMNS = {"category", "counterparty_display", "counterparty_address", "due_expression", "subject", "date_assumption", "sensitive"}
 
 
-def load():
-    assert len(MIGRATION) == 1
-    spec = importlib.util.spec_from_file_location("deadline_migration", MIGRATION[0])
+def load(found=None):
+    found = MIGRATION if found is None else found
+    assert len(found) == 1
+    spec = importlib.util.spec_from_file_location("deadline_migration", found[0])
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-async def run_migration(db, direction):
-    migration = load()
+async def run_migration(db, direction, found=None):
+    migration = load(found)
 
     def go(sync_conn):
         with Operations.context(MigrationContext.configure(sync_conn)):
@@ -54,8 +57,9 @@ async def reflect(db):
 
 async def test_the_migration_builds_the_table_the_model_describes_and_downgrades(db):
     async with db._engine.begin() as conn:
-        await conn.execute(text("DROP TABLE IF EXISTS deadline_suggestions, deadline_intake_stats"))
+        await conn.execute(text("DROP TABLE IF EXISTS suggestion_preferences, deadline_suggestions, deadline_intake_stats CASCADE"))
     await run_migration(db, "upgrade")
+    await run_migration(db, "upgrade", COMMITMENTS)           # 2.a's table, then 2.b's additive change on top
     found = await reflect(db)
     table = DeadlineSuggestion.__table__
 
@@ -83,6 +87,16 @@ async def test_the_migration_builds_the_table_the_model_describes_and_downgrades
         pk = await conn.run_sync(lambda c: inspect(c).get_pk_constraint("deadline_intake_stats")["constrained_columns"])
     assert set(reflected) == {c.name for c in stats.columns} and pk == ["day", "outcome"]
 
+    async with db._engine.connect() as conn:
+        prefs = await conn.run_sync(lambda c: {col["name"]: col for col in inspect(c).get_columns("suggestion_preferences")})
+    assert set(prefs) == {c.name for c in SuggestionPreference.__table__.columns}
+
+    await run_migration(db, "downgrade", COMMITMENTS)
+    after_b = await reflect(db)
+    assert set(after_b["columns"]) == {c.name for c in table.columns} - PHASE_B_COLUMNS      # exactly 2.a's table again
+    async with db._engine.connect() as conn:
+        assert (await conn.execute(text("SELECT to_regclass('suggestion_preferences')"))).scalar() is None
+
     await run_migration(db, "downgrade")
     async with db._engine.connect() as conn:
         left = (await conn.execute(text(
@@ -90,6 +104,28 @@ async def test_the_migration_builds_the_table_the_model_describes_and_downgrades
     assert left == (None, None)
 
 
+async def test_existing_rows_become_deadlines_when_the_commitment_columns_arrive(db, make_user):
+    user_id, _ = await make_user()
+    drop = "DROP TABLE IF EXISTS suggestion_preferences, deadline_suggestions, deadline_intake_stats CASCADE"
+    try:
+        async with db._engine.begin() as conn:
+            await conn.execute(text(drop))
+        await run_migration(db, "upgrade")
+        async with db._engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO deadline_suggestions (id, user_id, source_type, source_id, status, delivery_state, attempt_count, version, created_at, updated_at) "
+                "VALUES (gen_random_uuid(), :u, 'GMAIL_MESSAGE', gen_random_uuid(), 'PENDING', 'NOT_SENT', 0, 1, now(), now())"), {"u": user_id})
+        await run_migration(db, "upgrade", COMMITMENTS)
+        async with db._engine.connect() as conn:
+            row = (await conn.execute(text("SELECT category, sensitive FROM deadline_suggestions"))).one()
+        assert row == ("deadline", False)
+    finally:
+        async with db._engine.begin() as conn:
+            await conn.execute(text(drop))
+
+
 async def test_the_migration_is_chained_after_the_current_head():
     migration = load()
     assert migration.down_revision == "c9a4e7f21d38" and migration.revision == "b7d3f1a9c2e4"
+    after = load(COMMITMENTS)
+    assert after.down_revision == "b7d3f1a9c2e4" and after.revision == "d4e8a1c6b2f9"

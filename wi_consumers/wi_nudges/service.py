@@ -102,7 +102,7 @@ async def handle_tap(
 def is_deadline_reply_candidate(text: str) -> bool:
     """A bare yes / no / details - cheap enough to test before any lookup, so
     ordinary messages never cost a database round trip."""
-    return deadline_answers.classify_reply(text) is not None
+    return deadline_answers.classify_reply(text) is not None or deadline_answers.classify_toggle(text) is not None
 
 
 async def handle_deadline_reply(
@@ -117,6 +117,15 @@ async def handle_deadline_reply(
     is waiting, or something else was asked more recently (an email draft) and
     the agent's own arbitration should pick - so the caller sends the message
     to the agent as usual. An OLDER unrelated pending question never blocks it."""
+    toggle = deadline_answers.classify_toggle(text)
+    if toggle is not None:
+        # "stop suggesting promises" / "suggest promises again": a setting, valid with or without an open question.
+        now = now or datetime.now(timezone.utc)
+        ctx = NudgeContext(user_id, from_number, wamid, now)
+        return await _idempotent(
+            ctx, "suggestion_toggle", hashlib.sha1(f"toggle:{toggle}".encode()).hexdigest()[:24],
+            lambda session: deadline_answers.toggle_category(session, ctx, *toggle),
+        )
     answer = deadline_answers.classify_reply(text)
     if answer is None:
         return None
