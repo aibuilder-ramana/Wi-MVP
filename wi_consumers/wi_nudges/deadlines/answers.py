@@ -18,7 +18,7 @@ from ..config import get_config
 from ..schemas import NudgeContext, NudgeReply, NudgeStatus
 from ..commitments import store as commit_store, texts as commit_texts
 from . import store, texts
-from .plan import ReminderPlan, plan_reminder, zone_label
+from .plan import ReminderPlan, plan_for, zone_label
 
 S = NudgeStatus
 SS = SuggestionStatus
@@ -64,7 +64,7 @@ def classify_reply(text: str) -> Optional[str]:
 def _plan_from_row(row, now: datetime) -> Optional[ReminderPlan]:
     if row.due_date is None or not row.tz:
         return None
-    return plan_reminder(row.due_date, now, row.tz, get_config())
+    return plan_for(row.kind, row.due_date, now, row.tz, get_config())
 
 
 def _when_text(row, now: datetime) -> str:

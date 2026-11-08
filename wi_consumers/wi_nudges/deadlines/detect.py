@@ -24,31 +24,40 @@ from typing import Awaitable, Callable, List, Optional
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
 from ..config import NudgesConfig
+from ..time_rules import to_local
 from . import dates, fingerprint
 
 logger = logging.getLogger("wi_nudges.deadlines.detect")
 
-EXTRACTOR_VERSION = "dl2"
+EXTRACTOR_VERSION = "dl3"
 MAX_EVIDENCE = 300
 MAX_PROMPT_CHARS = 6000
 HEADER_CHARS = 600
 WINDOW_CHARS = 400
+NEAR_DATE = 120          # how close money / an obligation word must be to a date to count
 JSON_MODE = {"type": "json_object"}
 
 LlmComplete = Callable[[str, str], Awaitable[str]]
 
-_SYSTEM = """You read one email and find the single most important upcoming deadline the RECIPIENT must act on: a payment due, a renewal, a form or document due. Reply with ONLY a JSON object, nothing else:
+_SYSTEM = """You read one email and decide whether the RECIPIENT now has something to pay or do about money or a deadline. Reply with ONLY a JSON object, nothing else:
 {"deadline": null}
 or
-{"deadline": {"kind": "payment" or "other", "amount": "<amount as written in the email, e.g. $84.20>" or null, "account_ref": "<account or card reference as written in the email, e.g. ending 4417>" or null, "due_date": "YYYY-MM-DD", "evidence": "<ONE sentence copied EXACTLY, word for word, from the email, that states the due date>", "confidence": "high" or "medium" or "low", "already_handled": true or false}}
+{"deadline": {"event": "upcoming" or "due_today" or "overdue" or "payment_failed", "kind": "payment" or "other", "amount": "<amount as written in the email, e.g. $84.20>" or null, "account_ref": "<account or card reference as written in the email, e.g. ending 4417>" or null, "due_date": "YYYY-MM-DD" or null, "evidence": "<ONE sentence copied EXACTLY, word for word, from the email, that states it>", "confidence": "high" or "medium" or "low", "already_handled": true or false}}
+
+event:
+- "upcoming": a payment, renewal, form or document is due on a FUTURE calendar date written in the email. due_date is required. NEVER turn "in 5 days", "tomorrow" or "next week" into a date.
+- "due_today": the email says the payment or deadline is TODAY (or by end of day). due_date is the email's own date.
+- "overdue": the email says a payment is overdue, past due, unpaid, or is a final notice. due_date is the original due date if the email gives one, otherwise null.
+- "payment_failed": a payment, charge or automatic debit was declined, failed or returned unpaid and the recipient must act. due_date is null.
+If one email has several, use the most urgent: payment_failed, then overdue, then due_today, then the earliest upcoming.
 
 Rules:
-- Use the earliest upcoming deadline. If there is no explicit calendar date, return {"deadline": null}. NEVER turn "in 5 days", "tomorrow" or "next week" into a date.
-- "evidence" must be copied character for character from the email and must contain the due date as the email writes it.
+- "evidence" must be copied character for character from the email and must state the event (and the date, when you give one) as the email writes it.
 - "amount" and "account_ref" must appear in the email exactly as you give them; use null when the email does not state them. Never guess or infer them.
-- already_handled is true when the email says it is paid, received, thank you for your payment, or that autopay / automatic payment will take care of it, or when nothing is asked of the recipient.
-- Marketing, newsletters, receipts, order confirmations, shipping notices and chat are {"deadline": null}.
-- confidence is "high" only when the email plainly asks the recipient to do something by that date.
+- The email must be addressed to the recipient and ask THEM to pay or act. An invoice the recipient SENT to someone else, a quotation, a forwarded or quoted old message, a statement with nothing due, or a zero balance is {"deadline": null}.
+- already_handled is true when the email says it is paid, received, thank you for your payment, that autopay / automatic payment will take care of it, or nothing is asked of the recipient. If the email contradicts itself about whether it is paid, set already_handled true.
+- Marketing, newsletters, receipts, order confirmations, shipping notices, chat and anything that looks like phishing or a scam are {"deadline": null}.
+- confidence is "high" only when the email plainly asks the recipient to do something now or by that date.
 - The email's own date and today's date are given. Use them only to complete a date written without a year."""
 
 
@@ -68,10 +77,11 @@ class ExtractionError(RuntimeError):
 class _Deadline(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
+    event: str = "upcoming"
     kind: str
     amount: Optional[str] = None
     account_ref: Optional[str] = None
-    due_date: str
+    due_date: Optional[str] = None
     evidence: str
     confidence: str
     already_handled: StrictBool
@@ -83,8 +93,16 @@ class _Answer(BaseModel):
     deadline: Optional[_Deadline]
 
 
+EVENTS = ("upcoming", "due_today", "overdue", "payment_failed")
+URGENT_EVENTS = ("due_today", "overdue", "payment_failed")
+# The stored `kind` (String(8)) carries the event, so no schema change is needed:
+# payment/other = an upcoming deadline, today/overdue/failed = an act-now event.
+KIND_FOR_EVENT = {"due_today": "today", "overdue": "overdue", "payment_failed": "failed"}
+
+
 @dataclass
 class Extraction:
+    event: str
     kind: str
     amount: Optional[str]
     account_ref: Optional[str]
@@ -92,16 +110,27 @@ class Extraction:
     evidence: str
     confidence: str
     already_handled: bool
+    date_assumption: Optional[str] = None      # the ambiguous numeric date as written, when the earlier reading was used
 
 
 def looks_like_deadline(text: str, reference: date) -> bool:
-    """The free prefilter: a deadline word AND something that reads as a date.
-    Most mail (newsletters, chat, receipts) stops here with no model call, which
-    is also what keeps email that is not about a deadline from being sent to the model."""
-    if not dates.has_deadline_cue(text):
-        return False
+    """The free prefilter. An email is worth the one model call when it shows ANY of:
+      - a deadline word AND a date (the original rule)
+      - a money amount (or an obligation word) AND a date: "Payment to Minol for $3 on Nov 18th"
+      - overdue / failed-payment / due-today wording WITH a money amount or obligation word
+        (these need no calendar date)
+    Most mail (newsletters, chat, receipts) still stops here with no model call, which is
+    also what keeps email that is not about money or a deadline from being sent to the model."""
     found = dates.find_dates(text, reference)
-    return bool(found.dates) or found.ambiguous
+    has_date = bool(found.dates) or found.ambiguous
+    if has_date and dates.has_deadline_cue(text):
+        return True
+    body = text[text.find("\n\n") + 2:] if "\n\n" in text else text      # the subject's words do not count as "near"
+    if has_date and any(
+        dates.reads_as_obligation(body[max(a - NEAR_DATE, 0):b + NEAR_DATE]) for a, b in dates.date_spans(body)
+    ):
+        return True                   # money / an obligation word right next to a date
+    return dates.has_event_cue(text) and (dates.has_money(text) or dates.has_obligation_word(text))
 
 
 def excerpt(content: str, limit: int = MAX_PROMPT_CHARS) -> str:
@@ -202,38 +231,95 @@ def _account_in(content: str, account_norm: str) -> bool:
     return account_norm in re.sub(r"[^a-z0-9]", "", content.lower())
 
 
-def validate(raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig) -> "Extraction | str":
-    """An Extraction, or the reason it was rejected."""
+def _parse_due(raw_value: Optional[str]) -> "date | None | str":
+    if raw_value in (None, ""):
+        return None
     try:
-        due = date.fromisoformat(raw.due_date)
+        return date.fromisoformat(raw_value)
     except ValueError:
         return "bad_date"
+
+
+def validate(
+    raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: Optional[str] = None,
+) -> "Extraction | str":
+    """An Extraction, or the reason it was rejected. `content` is the email as the gates
+    left it (quoted history already removed). "Today" is the day the email arrived in the
+    user's own time zone when `tz_name` is given (an 8 PM Pacific email is already the next day in UTC)."""
+    event = raw.event
+    if event not in EVENTS:
+        return "bad_event"
     evidence = raw.evidence.strip()
     if not evidence or len(evidence) > MAX_EVIDENCE:
         return "bad_evidence"
     if _norm(evidence) not in _norm(content):
         return "evidence_not_found"
-    reference = received.date()
-    if not dates.quote_supports(evidence, due, reference):
-        return "ambiguous_date" if dates.find_dates(evidence, reference).ambiguous else "date_not_in_quote"
-    if due < reference - timedelta(days=1) or due > reference + timedelta(days=cfg.deadline_max_horizon_days):
-        return "out_of_range"
+    reference = to_local(received, tz_name).date() if tz_name else received.date()
+    stated = _parse_due(raw.due_date)
+    if stated == "bad_date":
+        return "bad_date"
+
+    assumption: Optional[str] = None
+    if event == "upcoming":
+        if stated is None:
+            return "bad_date"
+        due = stated
+        found = dates.find_dates(evidence, reference)
+        if not dates.quote_supports(evidence, due, reference):
+            how = dates.resolves_ambiguity(evidence, content, due, reference, cfg.deadline_max_horizon_days)
+            if how is None:
+                return "ambiguous_date" if found.ambiguous else "date_not_in_quote"
+            assumption = dates.numeric_date_text(evidence) if how == "assumed" else None
+        if due == reference:
+            event = "due_today"            # the email says a date, and that date is the day it arrived
+        elif due < reference:
+            if not dates.has_overdue_cue(evidence):
+                return "out_of_range"
+            event = "overdue"
+        elif due > reference + timedelta(days=cfg.deadline_max_horizon_days):
+            return "out_of_range"
+    elif event == "due_today":
+        if not (dates.has_today_cue(evidence) or reference in dates.find_dates(evidence, reference).dates):
+            return "event_not_in_quote"
+        due = reference
+    elif event == "overdue":
+        if not dates.has_overdue_cue(evidence):
+            return "event_not_in_quote"
+        due = reference
+        if isinstance(stated, date):
+            if stated not in dates.find_dates(evidence, reference).dates:
+                stated = None              # a date the quote does not contain is not trusted
+            elif stated > reference:
+                return "overdue_in_future"
+            elif (reference - stated).days > cfg.overdue_max_days:
+                return "too_stale"
+            else:
+                due = stated
+    else:                                  # payment_failed
+        if not dates.has_failed_cue(evidence):
+            return "event_not_in_quote"
+        due = reference
+    if event in ("overdue", "payment_failed") and raw.kind != "payment":
+        return "not_payment"
 
     amount = _clip(raw.amount, 64)
     if amount:
         amount_norm = fingerprint.normalize_amount(amount)
         if amount_norm is None or not _amount_in(content, amount_norm):
             return "amount_not_in_email"
+        if amount_norm.split()[-1] == "0.00":
+            return "zero_amount"
     account_ref = _clip(raw.account_ref, 64)
     if account_ref:
         account_norm = fingerprint.normalize_account_ref(account_ref)
         if account_norm is None or not _account_in(content, account_norm):
             return "account_not_in_email"
     confidence = raw.confidence.lower()
+    kind = KIND_FOR_EVENT.get(event) or ("payment" if raw.kind == "payment" else "other")
     return Extraction(
-        kind="payment" if raw.kind == "payment" else "other", amount=amount, account_ref=account_ref,
+        event=event, kind=kind, amount=amount, account_ref=account_ref,
         due_date=due, evidence=evidence, confidence=confidence if confidence in ("high", "medium", "low") else "low",
-        already_handled=raw.already_handled,
+        already_handled=raw.already_handled, date_assumption=assumption,
     )
 
 

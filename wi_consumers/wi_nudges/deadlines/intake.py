@@ -23,8 +23,8 @@ from .. import repository as repo
 from ..config import get_config
 from ..time_rules import to_local, valid_timezone
 from ..commitments import store as commit_store
-from . import detect, eligibility, fingerprint, store, texts
-from .plan import plan_reminder
+from . import detect, eligibility, fingerprint, gates, store, texts
+from .plan import plan_for
 
 logger = logging.getLogger("wi_nudges.deadlines.intake")
 
@@ -124,8 +124,13 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if await store.get_by_source(session, event.user_id, event.source_id) is not None:
             return "duplicate_event"
 
+        # Read only the email's own words, never its quoted or forwarded history.
+        content = gates.top_level(content)
         if not detect.looks_like_deadline(content, received.date()):
             return "no_keywords"
+        blocked = gates.before_model(content, labels, received.date(), cfg.deadline_max_email_age_days)
+        if blocked:
+            return blocked
         tz_name = prefs.timezone if prefs.timezone and valid_timezone(prefs.timezone) else None
         tz_name = tz_name or await repo.calendar_timezone(session, event.user_id)
         if tz_name is None:
@@ -147,18 +152,26 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
     raw = await detect.extract(content, received, today, tz_name, llm_complete, cfg)
     if raw is None:
         return "no_deadline"
-    result = detect.validate(raw, content, received, cfg)
+    result = detect.validate(raw, content, received, cfg, tz_name)
     if isinstance(result, str):
         return f"rejected:{result}"
     if result.already_handled:
         return "already_handled"
+    settled = gates.settled(content, result.event)
+    if settled:
+        return settled
+    age = now - received
+    if result.event == "due_today" and to_local(received, tz_name).date() != today:
+        return "stale_due_today"              # it said "today" on a day that is not today any more
+    if result.event in detect.URGENT_EVENTS and age.days >= cfg.urgent_max_email_age_days:
+        return "urgent_too_old"
 
     amount_norm = fingerprint.normalize_amount(result.amount)
     account_ref = fingerprint.normalize_account_ref(result.account_ref)
     found = {
         **identity, "kind": result.kind, "action": texts.title_base(result.kind, identity["sender_display"]),
         "amount_text": result.amount, "amount_norm": amount_norm, "account_ref": account_ref,
-        "due_date": result.due_date, "evidence": result.evidence, "confidence": result.confidence,
+        "due_date": result.due_date, "evidence": result.evidence, "date_assumption": result.date_assumption, "confidence": result.confidence,
         "deadline_key": fingerprint.deadline_key(domain, result.due_date, amount_norm, account_ref),
     }
 
@@ -166,15 +179,22 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
     async with db_manager.session() as session:
         if await store.get_by_source(session, event.user_id, event.source_id) is not None:
             return "duplicate_event"
-        if await store.find_same_deadline(
-            session, event.user_id, domain, result.due_date, amount_norm, account_ref, thread_id,
-        ):
+        if result.event in detect.URGENT_EVENTS:
+            repeat = await store.find_same_event(
+                session, event.user_id, domain, result.kind, amount_norm,
+                account_ref, thread_id, now, cfg.urgent_dedupe_days,
+            )
+        else:
+            repeat = await store.find_same_deadline(
+                session, event.user_id, domain, result.due_date, amount_norm, account_ref, thread_id,
+            )
+        if repeat:
             await store.insert(session, status=S.SUPPRESSED.value, suppressed_reason="same_deadline", **found)
             return "same_deadline"
         if result.confidence != "high":
             await store.insert(session, status=S.SUPPRESSED.value, suppressed_reason="low_confidence", **found)
             return "low_confidence"
-        plan = plan_reminder(result.due_date, now, tz_name, cfg)
+        plan = plan_for(result.kind, result.due_date, now, tz_name, cfg)
         if plan is None:
             await store.insert(
                 session, status=S.EXPIRED.value, last_error_code="no_time_left", answered_at=now, **found,

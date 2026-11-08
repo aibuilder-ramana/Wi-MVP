@@ -7,6 +7,9 @@ time left simply closes.
   due tomorrow, 9 AM has passed this evening (6 PM, or 30 minutes from now if
                                 later), no later than 8:30 PM
   due today / past / no evening nothing - the suggestion is not made
+
+Act-now events (due today, overdue, failed payment) have their own rule, plan_urgent:
+this evening if there is one left, else (overdue / failed only) 9 AM tomorrow.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -44,6 +47,32 @@ def plan_reminder(due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesCo
         if evening.date() == today and evening.time() <= EVENING_LATEST:     # past midnight is not 'this evening'
             return ReminderPlan(localize(evening, tz), evening, "evening")
     return None
+
+
+URGENT_KINDS = ("today", "overdue", "failed")
+
+
+def plan_urgent(kind: str, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> Optional[ReminderPlan]:
+    """When to remind about something that needs doing NOW. A payment due today only makes
+    sense this evening (a 9 AM tomorrow reminder is a day late); an overdue or failed payment
+    can wait for the next morning."""
+    tz = ZoneInfo(tz_name)
+    now_local = to_local(now_utc, tz_name)
+    evening = datetime.combine(now_local.date(), time(cfg.deadline_evening_hour))
+    evening = max(evening, now_local.replace(second=0, microsecond=0) + timedelta(minutes=cfg.deadline_evening_lead_minutes))
+    if evening.date() == now_local.date() and evening.time() <= EVENING_LATEST:
+        return ReminderPlan(localize(evening, tz), evening, "evening")
+    if kind == "today":
+        return None
+    morning, _ = apply_quiet_hours(datetime.combine(now_local.date() + timedelta(days=1), time(cfg.deadline_remind_hour)))
+    return ReminderPlan(localize(morning, tz), morning, "morning")
+
+
+def plan_for(kind: Optional[str], due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> Optional[ReminderPlan]:
+    """The one entry point: an act-now kind uses plan_urgent, anything else the day-before rule."""
+    if kind in URGENT_KINDS:
+        return plan_urgent(kind, now_utc, tz_name, cfg)
+    return plan_reminder(due_date, now_utc, tz_name, cfg)
 
 
 # Where a stored time zone came from. The user said it ("explicit"), answered the question

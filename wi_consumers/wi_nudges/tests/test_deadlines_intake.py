@@ -61,7 +61,7 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
         "payment", "Payment to Acme Electric", "$84.20", "USD 84.20", None)
     assert row.due_date == date(2026, 11, 14) and row.evidence == EVIDENCE and row.tz == "America/Los_Angeles"
     assert row.remind_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc)        # 9:00 AM Pacific
-    assert (row.extractor_version, row.model_name, row.confidence) == ("dl2", "test-model", "high")
+    assert (row.extractor_version, row.model_name, row.confidence) == ("dl3", "test-model", "high")
     assert row.deadline_key and len(row.deadline_key) == 40
     assert (row.pending_action_id, row.nudge_id, row.wamid, row.attempt_count) == (None, None, None, 0)
     assert len(llm.calls) == 1 and "Email date: 2026-10-29" in llm.calls[0][1]
@@ -418,9 +418,19 @@ async def test_a_deadline_with_no_time_left_is_recorded_but_never_asked(db, make
     assert (row.status, row.delivery_state, row.last_error_code) == ("EXPIRED", "NOT_SENT", "no_time_left")
 
 
-async def test_a_deadline_due_today_gets_no_suggestion(db, make_user, deadlines_on):
+async def test_a_deadline_due_today_is_asked_about_for_this_evening(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     now = datetime(2026, 11, 14, 17, 0, tzinfo=timezone.utc)                   # the 14th, 9 AM Pacific
+    event = await add_email(db, user_id, received=now - timedelta(hours=1))
+    assert await run(event, FakeLlm(), now=now) == "stored"
+    row = await only_row(db)
+    assert (row.status, row.kind) == ("PENDING", "today")
+    assert row.remind_at == datetime(2026, 11, 15, 2, 0, tzinfo=timezone.utc)   # 6:00 PM Pacific the same day
+
+
+async def test_a_deadline_due_today_with_no_evening_left_gets_no_suggestion(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    now = datetime(2026, 11, 15, 5, 0, tzinfo=timezone.utc)                    # the 14th, 9 PM Pacific
     event = await add_email(db, user_id, received=now - timedelta(hours=1))
     assert await run(event, FakeLlm(), now=now) == "no_time_left"
     assert (await only_row(db)).status == "EXPIRED"

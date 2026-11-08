@@ -37,7 +37,7 @@ from ..config import get_config
 from ..time_rules import localize, to_local
 from ..commitments import store as commit_store, texts as commit_texts
 from . import eligibility, store, texts
-from .plan import plan_reminder, zone_is_confirmed, zone_label
+from .plan import plan_for, zone_is_confirmed, zone_label
 
 logger = logging.getLogger("wi_nudges.deadlines.sender")
 
@@ -171,7 +171,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             return None
 
         due, tz_name = row.due_date, row.tz or prefs.timezone
-        plan = plan_reminder(due, now, tz_name, cfg) if due and tz_name else None
+        plan = plan_for(row.kind, due, now, tz_name, cfg) if due and tz_name else None
         if plan is None or due is None or tz_name is None:
             row.status, row.last_error_code, row.answered_at = S.EXPIRED.value, "no_time_left", now
             row.version += 1
@@ -219,7 +219,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             params = commit_texts.template_params(**parts)
             templates_ok = cfg.commitment_templates_approved
         else:
-            question = texts.question(row.kind, due, plan, zone)
+            question = texts.question(row.kind, due, plan, zone, row.date_assumption)
             params = texts.template_params(row.kind, due, plan, zone)
             templates_ok = cfg.deadline_templates_approved
         if delivery.session_window_open(prefs, now, window_rejected):

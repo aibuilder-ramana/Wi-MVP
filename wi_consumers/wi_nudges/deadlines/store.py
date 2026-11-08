@@ -80,6 +80,36 @@ async def find_same_deadline(
     return None
 
 
+async def find_same_event(
+    session: AsyncSession, user_id: uuid.UUID, domain: Optional[str], kind: str, amount_norm: Optional[str],
+    account_ref: Optional[str], thread_id: Optional[str], now: datetime, window_days: int,
+) -> Optional[DeadlineSuggestion]:
+    """An act-now event (overdue / failed / due today) the user was already asked about, or
+    already has a reminder for. Repeats of the same notice must not become new questions:
+    the same sender and kind within `window_days` with a matching amount or account (or the
+    same Gmail thread), or ANY still-pending reminder the user accepted for that same bill."""
+    if domain is None:
+        return None
+    rows = (await session.execute(
+        select(DeadlineSuggestion).where(
+            DeadlineSuggestion.user_id == user_id, DeadlineSuggestion.sender_domain == domain,
+            DeadlineSuggestion.category == "deadline", DeadlineSuggestion.status.in_(_COUNTS),
+            DeadlineSuggestion.created_at >= now - timedelta(days=window_days),
+        ).order_by(DeadlineSuggestion.created_at)
+    )).scalars().all()
+    for row in rows:
+        relations = (fingerprint._amounts(amount_norm, row.amount_norm), fingerprint._accounts(account_ref, row.account_ref))
+        if "conflict" in relations:
+            continue
+        tied = "match" in relations or (bool(thread_id) and thread_id == row.gmail_thread_id)
+        if not tied and not (amount_norm is None and account_ref is None and row.amount_norm is None and row.account_ref is None):
+            continue
+        accepted_live = row.status == S.ACCEPTED.value and row.remind_at is not None and row.remind_at > now
+        if row.kind == kind or accepted_live:
+            return row
+    return None
+
+
 async def lock_user(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Serialises claims for one user across workers, so "one open question
     at a time" and the daily cap hold even with two workers running."""
@@ -114,7 +144,11 @@ async def sendable_candidates(session: AsyncSession, now: datetime, limit: int =
         select(DeadlineSuggestion).where(
             DeadlineSuggestion.status == S.PENDING.value, DeadlineSuggestion.delivery_state == D.NOT_SENT.value,
             or_(DeadlineSuggestion.lease_until.is_(None), DeadlineSuggestion.lease_until < now),
-        ).order_by(DeadlineSuggestion.due_date.asc().nulls_last(), DeadlineSuggestion.created_at).limit(limit)
+        ).order_by(
+            # act-now events (failed / overdue / due today) go before upcoming deadlines
+            (DeadlineSuggestion.kind.in_(("failed", "overdue", "today"))).desc(),
+            DeadlineSuggestion.due_date.asc().nulls_last(), DeadlineSuggestion.created_at,
+        ).limit(limit)
     )).scalars().all())
 
 

@@ -26,8 +26,13 @@ def short_date(day: date) -> str:
     return f"{day:%a} {day:%b} {day.day}"
 
 
+URGENT = {"today": "a payment due today", "overdue": "an overdue payment", "failed": "a payment that did not go through"}
+
+
 def what(kind: Optional[str], due: date) -> str:
-    """"a payment due Friday, November 14" / "a deadline on Friday, November 14"."""
+    """"a payment due Friday, November 14" / "a deadline on Friday, November 14" / "an overdue payment"."""
+    if kind in URGENT:
+        return URGENT[kind]
     return f"a payment due {_long_date(due)}" if kind == "payment" else f"a deadline on {_long_date(due)}"
 
 
@@ -44,10 +49,11 @@ def when(plan: ReminderPlan, zone: Optional[str] = None) -> str:
 ZONE_FIX_HINT = ' (say "change my time zone" if that is wrong)'
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> str:
+def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, assumed: Optional[str] = None) -> str:
     hint = ZONE_FIX_HINT if zone else ""
+    note = f" (The email writes the date as {assumed}; I used the earlier reading.)" if assumed else ""
     return (
-        f"An email says you have {what(kind, due)}. Want a reminder {when(plan, zone)}{hint}? "
+        f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."
     )
 
@@ -80,7 +86,7 @@ def title_base(kind: Optional[str], sender: Optional[str]) -> str:
     """"Payment to Acme Electric" / "Deadline from Lincoln School" - built
     from the sender, never from model-written text."""
     name = presentation.truncate(presentation.clean_title(sender or ""), 60)
-    if kind == "payment":
+    if kind in ("payment", *URGENT):
         return f"Payment to {name}" if name else "Payment"
     return f"Deadline from {name}" if name else "Deadline"
 
@@ -91,6 +97,12 @@ def reminder_title(kind: Optional[str], sender: Optional[str], amount_text: Opti
     base = title_base(kind, sender)
     if amount_text:
         base = f"{base} ({amount_text})"
+    if kind == "today":
+        return f"{base}, due today ({short_date(due)})"
+    if kind == "overdue":
+        return f"{base}, overdue - pay it now"
+    if kind == "failed":
+        return f"{base} did not go through - check it ({short_date(due)})"
     return f"{base}, due {short_date(due)}"
 
 

@@ -43,6 +43,37 @@ _CUE_EN = (
 _CUE_HI = r"(?:अंतिम\s*(?:तिथि|तारीख)|देय|बकाया|भुगतान|तक|पहले)"
 _CUE = re.compile(_CUE_EN + "|" + _CUE_HI, re.I)
 
+# A money amount ("$3", "₹1,200", "Rs. 500", "EUR 20", "20 USD") - on its own a strong sign that
+# an email asks for or reports a payment, which is what lets "Payment to Minol for $3 on Nov 18th"
+# (no deadline word at all) reach the model.
+_MONEY = re.compile(
+    r"(?:[$€£₹]|\b(?:rs|inr|usd|eur|gbp|cad|aud|chf)\b\.?)\s?\d[\d,]*(?:\.\d+)?"
+    r"|\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|inr|cad|aud|chf)\b", re.I)
+# Words that make a dated sentence an obligation even without a deadline word.
+_OBLIGATION = re.compile(
+    r"\b(?:pay(?:ment|ments|able)?|bills?|invoices?|fees?|rent|premium|taxes|tax|renew\w*|subscription|"
+    r"submit|register|registration|filing|instal+ments?|emi|charge[sd]?|debit(?:ed)?|balance|"
+    r"settle|remit\w*|due|deadline)\b", re.I)
+
+# The events beyond "upcoming deadline". Each is a sentence-level statement, checked in the quote.
+_CUE_OVERDUE = re.compile(
+    r"\b(?:overdue|over\s+due|past\s+due|final\s+(?:notice|reminder|demand)|delinquent|delinquency|unpaid|"
+    r"outstanding|was\s+due|were\s+due|missed\s+(?:your\s+)?payment|late\s+(?:fee|payment|charge)|"
+    r"not\s+(?:been\s+)?(?:received|paid)|failed\s+to\s+pay|collections?|unsettled|unpaid\s+balance|"
+    r"(?:have|has)\s+not\s+(?:received|recorded)|not\s+recorded\s+a\s+payment|"
+    r"despite\s+(?:our\s+|previous\s+|several\s+|multiple\s+)*reminders?|service\s+(?:restriction|interruption|suspension)s?|"
+    r"settle\s+the\s+balance)\b", re.I)
+_CUE_FAILED = re.compile(
+    r"\b(?:declined|(?:payment|charge|debit|transaction)\s+(?:has\s+|was\s+|were\s+)?(?:failed|unsuccessful|rejected|returned)|"
+    r"unable\s+to\s+(?:process|charge|collect|complete)|could\s+not\s+(?:be\s+)?(?:process|charge|complete|collect)ed?|"
+    r"(?:did\s+not|didn.t|has\s+not|hasn.t)\s+go\s+through|returned\s+unpaid|(?:was|were)\s+not\s+(?:successful|processed)|"
+    r"(?:could|can|did|does|do|was|were|is|are)\s*(?:not|n.t)\s+(?:be\s+)?(?:collect|process|charg|complet|authori[sz]|succe)\w*|"
+    r"unsuccessful|insufficient\s+funds|failure|failed)\b", re.I)
+_CUE_TODAY = re.compile(
+    r"\b(?:due\s+today|today\s+is\s+the|falls?\s+due\s+today|(?:by|before)\s+(?:the\s+)?end\s+of\s+(?:the\s+)?(?:day|today)|"
+    r"by\s+(?:today|tonight|midnight)|due\s+by\s+today|today\b.*\b(?:due|deadline|last\s+day)|"
+    r"(?:due|deadline|last\s+day)\b.*\btoday|tonight|eod)\b", re.I)
+
 
 @dataclass
 class Found:
@@ -125,11 +156,101 @@ def has_deadline_cue(text: str) -> bool:
     return bool(_CUE.search(text or ""))
 
 
+def has_money(text: str) -> bool:
+    return bool(_MONEY.search(text or ""))
+
+
+def has_obligation_word(text: str) -> bool:
+    return bool(_OBLIGATION.search(text or ""))
+
+
+def has_overdue_cue(text: str) -> bool:
+    return bool(_CUE_OVERDUE.search(text or ""))
+
+
+def has_failed_cue(text: str) -> bool:
+    return bool(_CUE_FAILED.search(text or ""))
+
+
+def has_today_cue(text: str) -> bool:
+    return bool(_CUE_TODAY.search(text or ""))
+
+
+def has_event_cue(text: str) -> bool:
+    """Overdue, failed-payment or due-today wording: needs no calendar date."""
+    return has_overdue_cue(text) or has_failed_cue(text) or has_today_cue(text)
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY_RE = re.compile(
+    r"\b(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b", re.I)
+
+
+def ambiguous_readings(text: str, reference: date) -> Set[date]:
+    """Both calendar readings of every day/month-ambiguous numeric date in `text`
+    (03/07/2026 -> March 7 and July 3). Empty when none is ambiguous."""
+    readings: Set[date] = set()
+    for match in _NUMERIC.finditer(text or ""):
+        a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
+        if a <= 12 and b <= 12 and a != b:
+            for month, day in ((a, b), (b, a)):
+                candidate = _make(year, month, day) if year else _infer_year(month, day, reference)
+                if candidate is not None:
+                    readings.add(candidate)
+    return readings
+
+
+def weekday_in(text: str) -> Optional[int]:
+    """The weekday (Mon=0) the text names, or None."""
+    match = _WEEKDAY_RE.search(text or "")
+    if not match:
+        return None
+    prefix = match.group(1).lower()[:3]
+    for index, name in enumerate(_WEEKDAYS):
+        if name.startswith(prefix):
+            return index
+    return None
+
+
+def reads_as_obligation(text: str) -> bool:
+    return has_deadline_cue(text) or has_money(text) or has_obligation_word(text)
+
+
+def resolves_ambiguity(evidence: str, content: str, due: date, reference: date, horizon_days: int = 120) -> Optional[str]:
+    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) can be tied
+    to `due` without guessing a locale. None = it cannot. Otherwise:
+      "pinned"   exactly one reading fits: the weekday written beside it, the same day written plainly
+                 elsewhere in the email, or only one reading being a plausible upcoming date at all
+      "assumed"  both readings are plausible upcoming dates and `due` is the EARLIER one - a reminder
+                 for the earlier day is never late, and the question tells the user the date was ambiguous"""
+    readings = ambiguous_readings(evidence, reference)
+    if due not in readings or not reads_as_obligation(evidence):
+        return None
+    weekday = weekday_in(evidence)
+    if weekday is not None:
+        fits = due.weekday() == weekday and all(other.weekday() != weekday for other in readings if other != due)
+        return "pinned" if fits else None
+    if due in find_dates(content, reference).dates:
+        return "pinned"
+    plausible = {r for r in readings if reference - timedelta(days=1) <= r <= reference + timedelta(days=horizon_days)}
+    if plausible == {due}:
+        return "pinned"
+    if due in plausible and due == min(plausible):
+        return "assumed"
+    return None
+
+
+def numeric_date_text(evidence: str) -> Optional[str]:
+    """The ambiguous numeric date as written ("03/11/2026"), for telling the user what was assumed."""
+    match = _NUMERIC.search(evidence or "")
+    return match.group(0) if match else None
+
+
 def quote_supports(evidence: str, due: date, reference: date) -> bool:
     """True when `evidence` reads as a deadline statement and, deterministically,
     contains `due`. False when the only match would be an ambiguous
     numeric date."""
-    if not has_deadline_cue(evidence):
+    if not (has_deadline_cue(evidence) or has_money(evidence) or has_obligation_word(evidence)):
         return False
     found = find_dates(evidence, reference)
     return due in found.dates
