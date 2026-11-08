@@ -255,6 +255,18 @@ async def test_cancel_n_after_a_list_cancels_that_numbered_item(db, make_user):
     assert (await get_occurrence_row(db, b)).state == "CANCELLED"
 
 
+async def test_with_one_reminder_listed_a_bare_cancel_means_that_one_not_a_hidden_old_one(db, make_user):
+    user_id, phone = await make_user()
+    _, old = await make_nudge(db, user_id, "old fired one", due=at(hours=-30), fired=True)
+    _, shown = await make_nudge(db, user_id, "the listed one", due=at(hours=5))
+    listing = await run(user_id, phone, "list")
+    assert "old fired one" not in listing.text and 'Reply "done", "cancel" or "move to 5pm".' in listing.text
+    ask = await run(user_id, phone, "cancel", "cancel")
+    await tap(user_id, phone, ask.buttons[0].id)
+    assert (await get_occurrence_row(db, shown)).state == "CANCELLED"
+    assert (await get_occurrence_row(db, old)).state == "OPEN"
+
+
 async def test_a_stale_numbered_list_relists_instead_of_acting(db, make_user):
     user_id, phone = await make_user()
     await make_nudge(db, user_id, "first", due=at(hours=1))

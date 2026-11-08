@@ -310,7 +310,12 @@ async def list_nudges(session: AsyncSession, ctx: NudgeContext, command: NudgeCo
     if command.target_text and command.target_text.strip():
         matched = rank_matches(command.target_text, rows)
         rows = [(o, n) for _s, o, n in matched] if matched else rows
-    return await list_reply(session, ctx, rows)
+    result = await list_reply(session, ctx, rows)
+    if len(rows) == 1:
+        # The list told the user to just say "done" / "cancel" / "move to 5pm", so those must mean
+        # this reminder - not an older fired one that is hidden from the list.
+        set_focus(session, ctx, rows[0][0])
+    return result
 
 
 # ------------------------------------------------------------ close actions

@@ -182,6 +182,7 @@ def list_text(items: List[dict], total: int) -> str:
     text = header + "\n\n" + "\n".join(blocks)
     if total > len(items):
         text += f"\n...and {total - len(items)} more."
-    # Examples use numbers that exist - "cancel 2" with one reminder reads as nonsense.
-    cancel_n = 2 if len(items) >= 2 else 1
-    return text + f"\n\nReply \"done 1\", \"cancel {cancel_n}\" or \"move 1 to 5pm\"."
+    if total == 1:
+        # With one reminder a number is noise - the commands act on the one shown (see list_nudges).
+        return text + "\n\nReply \"done\", \"cancel\" or \"move to 5pm\"."
+    return text + "\n\nReply \"done 1\", \"cancel 2\" or \"move 1 to 5pm\"."
