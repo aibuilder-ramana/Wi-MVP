@@ -56,13 +56,20 @@ _OBLIGATION = re.compile(
     r"settle|remit\w*|due|deadline)\b", re.I)
 
 # The events beyond "upcoming deadline". Each is a sentence-level statement, checked in the quote.
-_CUE_OVERDUE = re.compile(
-    r"\b(?:overdue|over\s+due|past\s+due|final\s+(?:notice|reminder|demand)|delinquent|delinquency|unpaid|"
-    r"outstanding|was\s+due|were\s+due|missed\s+(?:your\s+)?payment|late\s+(?:fee|payment|charge)|"
-    r"not\s+(?:been\s+)?(?:received|paid)|failed\s+to\s+pay|collections?|unsettled|unpaid\s+balance|"
+_CUE_OVERDUE_STRONG = re.compile(
+    r"\b(?:overdue|over\s+due|past\s+due|final\s+(?:notice|reminder|demand)|delinquent|delinquency|"
+    r"missed\s+(?:your\s+)?payment|late\s+(?:fee|payment|charge)|failed\s+to\s+pay|collections?|unsettled|"
     r"(?:have|has)\s+not\s+(?:received|recorded)|not\s+recorded\s+a\s+payment|"
     r"despite\s+(?:our\s+|previous\s+|several\s+|multiple\s+)*reminders?|service\s+(?:restriction|interruption|suspension)s?|"
-    r"settle\s+the\s+balance)\b", re.I)
+    r"settle\s+the\s+balance|unpaid\s+balance|"
+    r"(?:after|past)\s+(?:its|the|their)\s+due\s+date|days?\s+(?:late|overdue|past)|still\s+(?:outstanding|unpaid)|"
+    r"remains?\s+(?:unpaid|outstanding)|is\s+now\s+(?:late|due))\b", re.I)
+# Weaker: true of a perfectly ordinary open balance, so on its own it is not "overdue".
+_CUE_OVERDUE_WEAK = re.compile(r"\b(?:unpaid|outstanding|was\s+due|were\s+due|not\s+(?:been\s+)?(?:received|paid))\b", re.I)
+_CUE_ACTION = re.compile(
+    r"\b(?:pay(?:ment)?\s+(?:now|immediately|today)|make\s+(?:a\s+)?payment|payment\s+is\s+(?:required|needed|requested)|"
+    r"as\s+soon\s+as\s+possible|immediately|avoid\s+(?:a\s+)?(?:late|penalt|suspension|disconnection|interruption|service|collections?)\w*|"
+    r"to\s+prevent\s+\w+|update\s+your\s+(?:card|payment|billing)|select\s+another\s+payment|settle)\b", re.I)
 _CUE_FAILED = re.compile(
     r"\b(?:declined|(?:payment|charge|debit|transaction)\s+(?:has\s+|was\s+|were\s+)?(?:failed|unsuccessful|rejected|returned)|"
     r"unable\s+to\s+(?:process|charge|collect|complete)|could\s+not\s+(?:be\s+)?(?:process|charge|complete|collect)ed?|"
@@ -165,7 +172,17 @@ def has_obligation_word(text: str) -> bool:
 
 
 def has_overdue_cue(text: str) -> bool:
-    return bool(_CUE_OVERDUE.search(text or ""))
+    return bool(_CUE_OVERDUE_STRONG.search(text or "") or _CUE_OVERDUE_WEAK.search(text or ""))
+
+
+def has_strong_overdue_cue(text: str) -> bool:
+    return bool(_CUE_OVERDUE_STRONG.search(text or ""))
+
+
+def has_action_cue(text: str) -> bool:
+    """The email asks for something now or names a consequence: what separates a payment
+    chased from a balance merely shown."""
+    return bool(_CUE_ACTION.search(text or ""))
 
 
 def has_failed_cue(text: str) -> bool:
@@ -216,27 +233,29 @@ def reads_as_obligation(text: str) -> bool:
     return has_deadline_cue(text) or has_money(text) or has_obligation_word(text)
 
 
-def resolves_ambiguity(evidence: str, content: str, due: date, reference: date, horizon_days: int = 120) -> Optional[str]:
-    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) can be tied
-    to `due` without guessing a locale. None = it cannot. Otherwise:
-      "pinned"   exactly one reading fits: the weekday written beside it, the same day written plainly
-                 elsewhere in the email, or only one reading being a plausible upcoming date at all
-      "assumed"  both readings are plausible upcoming dates and `due` is the EARLIER one - a reminder
-                 for the earlier day is never late, and the question tells the user the date was ambiguous"""
+def resolves_ambiguity(
+    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120,
+) -> "Optional[tuple]":
+    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) relates
+    to `due`. None = `due` is not one of its readings (or it is not an obligation sentence).
+      ("pinned", None)   exactly one reading fits: the weekday written beside it, the same day written
+                         plainly elsewhere in the email, or only one reading being an upcoming date
+      ("choose", other)  both readings are upcoming and nothing separates them: the user is asked
+                         which one. `other` is the reading that is not `due`."""
     readings = ambiguous_readings(evidence, reference)
     if due not in readings or not reads_as_obligation(evidence):
         return None
     weekday = weekday_in(evidence)
     if weekday is not None:
         fits = due.weekday() == weekday and all(other.weekday() != weekday for other in readings if other != due)
-        return "pinned" if fits else None
+        return ("pinned", None) if fits else None
     if due in find_dates(content, reference).dates:
-        return "pinned"
+        return ("pinned", None)
     plausible = {r for r in readings if reference - timedelta(days=1) <= r <= reference + timedelta(days=horizon_days)}
     if plausible == {due}:
-        return "pinned"
-    if due in plausible and due == min(plausible):
-        return "assumed"
+        return ("pinned", None)
+    if due in plausible and len(plausible) == 2:
+        return ("choose", next(r for r in plausible if r != due))
     return None
 
 

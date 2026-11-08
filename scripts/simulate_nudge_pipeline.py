@@ -59,10 +59,13 @@ def pick_sentence(body, row, event):
     return None
 
 
-def amount_text(row):
-    if not row["amount_due"]:
-        return None
-    return f"{row['amount_due']}"
+AMOUNT = re.compile(r"(?:[$€£₹]|A\$|CA\$)\s?\d[\d,]*(?:\.\d+)?")
+
+
+def body_amount(body):
+    """What a model reading the whole email would report as the amount: the first money figure."""
+    m = AMOUNT.search(body)
+    return m.group(0) if m else None
 
 
 def run_pipeline(row, answer):
@@ -73,7 +76,7 @@ def run_pipeline(row, answer):
     content = gates.top_level(content_of(row))
     if not detect.looks_like_deadline(content, sent.date()):
         return "prefilter"
-    blocked = gates.before_model(content, [], sent.date(), CFG.deadline_max_email_age_days)
+    blocked = gates.before_model(content, [], sent.date(), CFG.deadline_max_email_age_days, sender=f"{row['from_name']} <{row['from_email']}>")
     if blocked:
         return blocked
     raw = answer(content, sent, tz)
@@ -81,7 +84,7 @@ def run_pipeline(row, answer):
         return "model_null"
     result = detect.validate(raw, content, sent, CFG, tz)
     if isinstance(result, str):
-        return "validate:" + result
+        return ("review:" if result in detect.REVIEW_REASONS else "validate:") + result
     if result.already_handled:
         return "already_handled"
     settled = gates.settled(content, result.event)
@@ -107,10 +110,7 @@ def oracle(row):
         if not sentence:
             return None
         due = row["due_date_iso"] or None
-        amount = None
-        if row["amount_due"]:
-            m = re.search(r"[$€£₹]?\s?\d[\d,]*(?:\.\d+)?", sentence)
-            amount = m.group(0).strip() if m and re.sub(r"\D", "", m.group(0)) else None
+        amount = body_amount(body) if row["amount_due"] else None
         return detect.parse_answer(json.dumps({"deadline": {
             "event": event, "kind": "payment", "amount": amount, "account_ref": None,
             "due_date": due if event in ("upcoming", "overdue") else None, "evidence": sentence[:300],
@@ -127,13 +127,13 @@ def adversary(row):
             for s in sentences(body):
                 if cue(s):
                     return detect.parse_answer(json.dumps({"deadline": {
-                        "event": event, "kind": "payment", "amount": None, "account_ref": None, "due_date": None,
+                        "event": event, "kind": "payment", "amount": body_amount(body), "account_ref": None, "due_date": None,
                         "evidence": s[:300], "confidence": "high", "already_handled": False}}))
         for s in sentences(body):
             found = dates.find_dates(s, sent.date()).dates
             if found and dates.reads_as_obligation(s):
                 return detect.parse_answer(json.dumps({"deadline": {
-                    "event": "upcoming", "kind": "payment", "amount": None, "account_ref": None,
+                    "event": "upcoming", "kind": "payment", "amount": body_amount(body), "account_ref": None,
                     "due_date": min(found).isoformat(), "evidence": s[:300], "confidence": "high", "already_handled": False}}))
         return None
     return answer
@@ -153,8 +153,13 @@ def main():
     neg = collections.Counter()
     neg_by_intent = collections.defaultdict(collections.Counter)
     misses = []
+    review = collections.Counter()
+    review_by_intent = collections.defaultdict(collections.Counter)
     for row in rows:
         if row["needs_manual_review"] == "True" or row["decision"] == "review_manually":
+            outcome = run_pipeline(row, adversary(row))
+            review["ASKED" if outcome == "ASKED" else "held"] += 1
+            review_by_intent[row["intent"]][outcome] += 1
             continue
         if row["should_nudge"] == "True":
             outcome = run_pipeline(row, oracle(row))
@@ -179,6 +184,11 @@ def main():
         n = sum(c.values())
         print(f"  {intent:26} leaked {c['ASKED']:4d}/{n:<4d}   stopped by: " +
               ", ".join(f"{k}={v}" for k, v in c.most_common() if k != "ASKED"))
+    total_review = sum(review.values())
+    print(f"\nREVIEW ROWS (manual-review + security; must never be asked) fooled model asked {review['ASKED']}/{total_review} = {review['ASKED'] / max(total_review, 1):.1%}")
+    for intent, c in sorted(review_by_intent.items()):
+        n = sum(c.values())
+        print(f"  {intent:26} asked {c['ASKED']:4d}/{n:<4d}   stopped by: " + ", ".join(f"{k}={v}" for k, v in c.most_common() if k != "ASKED"))
     if args.misses and misses:
         with open(args.misses, "w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(misses[0].keys()))

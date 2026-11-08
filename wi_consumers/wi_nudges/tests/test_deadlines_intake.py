@@ -370,7 +370,7 @@ async def test_an_ambiguous_numeric_date_is_dropped(db, make_user, deadlines_on)
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id, content=email_text(body="Payment is due 03/04/2026 at the latest."))
     answer = deadline_json(due_date="2026-04-03", evidence="Payment is due 03/04/2026 at the latest")
-    assert await run(event, FakeLlm(answer)) == "rejected:ambiguous_date"
+    assert await run(event, FakeLlm(answer)) == "review:ambiguous_date"
 
 
 async def test_a_quote_may_differ_from_the_email_in_case_and_spacing(db, make_user, deadlines_on):

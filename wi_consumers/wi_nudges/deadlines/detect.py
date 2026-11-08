@@ -93,6 +93,8 @@ class _Answer(BaseModel):
     deadline: Optional[_Deadline]
 
 
+# Reasons that mean "set aside for review" (never asked) rather than "rejected as wrong".
+REVIEW_REASONS = ("ambiguous_date", "no_due_evidence")
 EVENTS = ("upcoming", "due_today", "overdue", "payment_failed")
 URGENT_EVENTS = ("due_today", "overdue", "payment_failed")
 # The stored `kind` (String(8)) carries the event, so no schema change is needed:
@@ -110,7 +112,8 @@ class Extraction:
     evidence: str
     confidence: str
     already_handled: bool
-    date_assumption: Optional[str] = None      # the ambiguous numeric date as written, when the earlier reading was used
+    date_assumption: Optional[str] = None      # the ambiguous numeric date as written, when the user must choose
+    alt_date: Optional[date] = None            # the later reading; `due_date` is the earlier one
 
 
 def looks_like_deadline(text: str, reference: date) -> bool:
@@ -231,6 +234,10 @@ def _account_in(content: str, account_norm: str) -> bool:
     return account_norm in re.sub(r"[^a-z0-9]", "", content.lower())
 
 
+def _dated_in(evidence: str, reference: date) -> bool:
+    return bool(dates.find_dates(evidence, reference).dates)
+
+
 def _parse_due(raw_value: Optional[str]) -> "date | None | str":
     if raw_value in (None, ""):
         return None
@@ -260,6 +267,7 @@ def validate(
         return "bad_date"
 
     assumption: Optional[str] = None
+    alt_date: Optional[date] = None
     if event == "upcoming":
         if stated is None:
             return "bad_date"
@@ -269,7 +277,11 @@ def validate(
             how = dates.resolves_ambiguity(evidence, content, due, reference, cfg.deadline_max_horizon_days)
             if how is None:
                 return "ambiguous_date" if found.ambiguous else "date_not_in_quote"
-            assumption = dates.numeric_date_text(evidence) if how == "assumed" else None
+            if how[0] == "choose":
+                # Both readings are upcoming: the earlier one is the date on record, the other is kept
+                # so the user is asked which it is (never silently guessed).
+                due, alternate = min(due, how[1]), max(due, how[1])
+                assumption, alt_date = dates.numeric_date_text(evidence), alternate
         if due == reference:
             event = "due_today"            # the email says a date, and that date is the day it arrived
         elif due < reference:
@@ -287,8 +299,9 @@ def validate(
             return "event_not_in_quote"
         due = reference
         if isinstance(stated, date):
-            if stated not in dates.find_dates(evidence, reference).dates:
-                stated = None              # a date the quote does not contain is not trusted
+            # The date must be in the quote, or written plainly elsewhere in the email ("Due date: ...").
+            if stated not in dates.find_dates(evidence, reference).dates and stated not in dates.find_dates(content, reference).dates:
+                stated = None              # a date the email does not contain is not trusted
             elif stated > reference:
                 return "overdue_in_future"
             elif (reference - stated).days > cfg.overdue_max_days:
@@ -301,6 +314,14 @@ def validate(
         due = reference
     if event in ("overdue", "payment_failed") and raw.kind != "payment":
         return "not_payment"
+    if event in ("overdue", "payment_failed") and due == reference:
+        # An act-now event with no date of its own needs evidence that action is wanted NOW:
+        # a stated amount, and either strong overdue wording in the quote (not just "outstanding") or
+        # a request / consequence anywhere in the email. A balance merely shown is not an alarm.
+        if not _clip(raw.amount, 64):
+            return "no_due_evidence"
+        if event == "overdue" and not (dates.has_strong_overdue_cue(evidence) or dates.has_action_cue(content)):
+            return "no_due_evidence"
 
     amount = _clip(raw.amount, 64)
     if amount:
@@ -319,7 +340,7 @@ def validate(
     return Extraction(
         event=event, kind=kind, amount=amount, account_ref=account_ref,
         due_date=due, evidence=evidence, confidence=confidence if confidence in ("high", "medium", "low") else "low",
-        already_handled=raw.already_handled, date_assumption=assumption,
+        already_handled=raw.already_handled, date_assumption=assumption, alt_date=alt_date,
     )
 
 

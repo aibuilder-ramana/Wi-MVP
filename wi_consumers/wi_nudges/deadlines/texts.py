@@ -49,11 +49,38 @@ def when(plan: ReminderPlan, zone: Optional[str] = None) -> str:
 ZONE_FIX_HINT = ' (say "change my time zone" if that is wrong)'
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, assumed: Optional[str] = None) -> str:
-    hint = ZONE_FIX_HINT if zone else ""
-    note = f" (The email writes the date as {assumed}; I used the earlier reading.)" if assumed else ""
+def parse_alt(raw: Optional[str]) -> Optional[date]:
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def choose_question(kind: Optional[str], written: Optional[str], first: date, second: date) -> str:
+    """An email whose date is ambiguous ("12/11/2026"): ask which, never guess."""
+    thing = "payment" if kind == "payment" else "deadline"
     return (
-        f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
+        f"An email says you have a {thing} due {written or 'on a date written as numbers'}, which could be "
+        f"{_long_date(first)} or {_long_date(second)}. Which one? Reply 1 for {short_date(first)}, "
+        f"2 for {short_date(second)}, or NO to skip."
+    )
+
+
+def details_choose(sender: Optional[str], received: Optional[datetime], evidence: Optional[str], first: date, second: date) -> str:
+    source = f"{presentation.truncate(sender, 60)} email" if sender else "email"
+    arrived = f" received {received:%b} {received.day}" if received else ""
+    quote = f" It says: \"{presentation.truncate(presentation.clean_title(evidence), 300)}\"" if evidence else ""
+    return (f"This came from an {source}{arrived}.{quote} The date is written as numbers, so it could be "
+            f"{_long_date(first)} or {_long_date(second)}. Reply 1 for {short_date(first)}, 2 for {short_date(second)}, or NO to skip.")
+
+
+CHOOSE_AGAIN = "Which date is it? Reply 1 for the earlier one, 2 for the later one, or NO to skip."
+
+
+def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> str:
+    hint = ZONE_FIX_HINT if zone else ""
+    return (
+        f"An email says you have {what(kind, due)}. Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."
     )
 

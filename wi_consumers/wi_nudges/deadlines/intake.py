@@ -128,7 +128,10 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         content = gates.top_level(content)
         if not detect.looks_like_deadline(content, received.date()):
             return "no_keywords"
-        blocked = gates.before_model(content, labels, received.date(), cfg.deadline_max_email_age_days)
+        blocked = gates.before_model(
+            content, labels, received.date(), cfg.deadline_max_email_age_days,
+            sender=sender, reply_to=str(meta.get("reply_to") or ""), auth=str(meta.get("authentication_results") or ""),
+        )
         if blocked:
             return blocked
         tz_name = prefs.timezone if prefs.timezone and valid_timezone(prefs.timezone) else None
@@ -154,7 +157,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         return "no_deadline"
     result = detect.validate(raw, content, received, cfg, tz_name)
     if isinstance(result, str):
-        return f"rejected:{result}"
+        return f"{'review' if result in detect.REVIEW_REASONS else 'rejected'}:{result}"
     if result.already_handled:
         return "already_handled"
     settled = gates.settled(content, result.event)
@@ -171,7 +174,10 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
     found = {
         **identity, "kind": result.kind, "action": texts.title_base(result.kind, identity["sender_display"]),
         "amount_text": result.amount, "amount_norm": amount_norm, "account_ref": account_ref,
-        "due_date": result.due_date, "evidence": result.evidence, "date_assumption": result.date_assumption, "confidence": result.confidence,
+        "due_date": result.due_date, "evidence": result.evidence, "date_assumption": result.date_assumption,
+        # An ambiguous numeric date the user must settle: the LATER reading, as an ISO date
+        # (due_date holds the earlier). due_expression is otherwise only used by commitments.
+        "due_expression": result.alt_date.isoformat() if result.alt_date else None, "confidence": result.confidence,
         "deadline_key": fingerprint.deadline_key(domain, result.due_date, amount_norm, account_ref),
     }
 

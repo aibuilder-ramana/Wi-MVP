@@ -166,14 +166,16 @@ def test_when_only_one_reading_is_an_upcoming_date_it_is_that_one():
     assert (result.due_date, result.date_assumption) == (date(2026, 11, 3), None)
 
 
-def test_when_both_readings_are_upcoming_only_the_earlier_is_accepted_and_flagged():
+def test_when_both_readings_are_upcoming_the_user_is_asked_which():
     sentence = "Your payment of $50.00 is due by 12/11/2026"           # Nov 12 or Dec 11, both ahead
     content = email_text(body=sentence + ".")
     result = validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-11-12"), content)
-    assert (result.due_date, result.date_assumption) == (date(2026, 11, 12), "12/11/2026")
-    assert validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-12-11"), content) == "ambiguous_date"
-    plan = plan_for("payment", result.due_date, datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc), "America/Los_Angeles", CFG)
-    assert "writes the date as 12/11/2026" in texts.question("payment", result.due_date, plan, None, result.date_assumption)
+    assert (result.due_date, result.alt_date, result.date_assumption) == (date(2026, 11, 12), date(2026, 12, 11), "12/11/2026")
+    # whichever reading the model picked, the earlier is on record and the other is the alternative
+    other = validated(answer("upcoming", sentence, amount="$50.00", due_date="2026-12-11"), content)
+    assert (other.due_date, other.alt_date) == (date(2026, 11, 12), date(2026, 12, 11))
+    question = texts.choose_question("payment", result.date_assumption, result.due_date, result.alt_date)
+    assert "12/11/2026" in question and "Reply 1 for Thu Nov 12, 2 for Fri Dec 11" in question and "$" not in question
 
 
 def test_the_weekday_check_does_not_trip_on_words_like_month():
