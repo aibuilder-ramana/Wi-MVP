@@ -67,6 +67,18 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
     assert len(llm.calls) == 1 and "Email date: 2026-10-29" in llm.calls[0][1]
 
 
+async def test_payment_dues_wording_reaches_the_model_and_is_stored(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    evidence = "Payment dues for $1 on Nov 16th 2026"
+    event = await add_email(db, user_id, content=email_text(body=evidence + "."))
+    answer = deadline_json(amount="$1", due_date="2026-11-16", evidence=evidence)
+
+    assert await run(event, FakeLlm(answer)) == "stored"
+    row = await only_row(db)
+    assert row.due_date == date(2026, 11, 16)
+    assert row.amount_norm == "USD 1.00"
+
+
 async def test_the_model_is_given_the_email_text_but_nothing_is_stored_from_it(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id)

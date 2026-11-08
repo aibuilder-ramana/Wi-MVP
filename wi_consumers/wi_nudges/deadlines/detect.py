@@ -96,7 +96,8 @@ class Extraction:
 
 def looks_like_deadline(text: str, reference: date) -> bool:
     """The free prefilter: a deadline word AND something that reads as a date.
-    Most mail (newsletters, chat, receipts) stops here with no model call."""
+    Most mail (newsletters, chat, receipts) stops here with no model call, which
+    is also what keeps email that is not about a deadline from being sent to the model."""
     if not dates.has_deadline_cue(text):
         return False
     found = dates.find_dates(text, reference)
