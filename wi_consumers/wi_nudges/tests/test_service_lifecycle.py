@@ -30,16 +30,16 @@ async def tap(user_id, phone, payload, msg=None):
 
 # --------------------------------------------------------------------- list
 
-async def test_list_numbers_open_first_then_upcoming(db, make_user):
+async def test_list_shows_upcoming_reminders_and_hides_past_ones_not_marked_done(db, make_user):
     user_id, phone = await make_user()
     await make_nudge(db, user_id, "later thing", due=at(hours=48))
     await make_nudge(db, user_id, "soon thing", due=at(hours=2))
     await make_nudge(db, user_id, "open thing", due=at(hours=-3), fired=True)
     reply = await run(user_id, phone, "list")
     lines = [l for l in reply.text.splitlines() if l[:2] in ("1.", "2.", "3.")]
-    assert lines == ["1. open thing", "2. soon thing", "3. later thing"]
-    assert reply.text.startswith("You have 3 reminders:")
-    assert "not marked done yet" in reply.text and "Today at 5:00 PM" in reply.text
+    assert lines == ["1. soon thing", "2. later thing"]
+    assert reply.text.startswith("You have 2 reminders:")
+    assert "open thing" not in reply.text and "not marked done yet" not in reply.text
 
 
 async def test_empty_list_says_so(db, make_user):
