@@ -29,7 +29,7 @@ from . import dates, fingerprint
 
 logger = logging.getLogger("wi_nudges.deadlines.detect")
 
-EXTRACTOR_VERSION = "dl3"
+EXTRACTOR_VERSION = "dl4"
 MAX_EVIDENCE = 300
 MAX_PROMPT_CHARS = 6000
 HEADER_CHARS = 600
@@ -45,7 +45,7 @@ or
 {"deadline": {"event": "upcoming" or "due_today" or "overdue" or "payment_failed", "kind": "payment" or "other", "amount": "<amount as written in the email, e.g. $84.20>" or null, "account_ref": "<account or card reference as written in the email, e.g. ending 4417>" or null, "due_date": "YYYY-MM-DD" or null, "evidence": "<ONE sentence copied EXACTLY, word for word, from the email, that states it>", "confidence": "high" or "medium" or "low", "already_handled": true or false}}
 
 event:
-- "upcoming": a payment, renewal, form or document is due on a FUTURE calendar date written in the email. due_date is required. NEVER turn "in 5 days", "tomorrow" or "next week" into a date.
+- "upcoming": a payment, renewal, form or document is due on a FUTURE day named in the email: a calendar date, or a named weekday or "tomorrow" ("next week monday", "by Friday", "tomorrow"). due_date is required: the date that day falls on, counting from the email's own date. NEVER turn "in 5 days", "next week" or "end of the month" (no day named) into a date.
 - "due_today": the email says the payment or deadline is TODAY (or by end of day). due_date is the email's own date.
 - "overdue": the email says a payment is overdue, past due, unpaid, or is a final notice. due_date is the original due date if the email gives one, otherwise null.
 - "payment_failed": a payment, charge or automatic debit was declined, failed or returned unpaid and the recipient must act. due_date is null.
@@ -118,12 +118,13 @@ class Extraction:
 
 def looks_like_deadline(text: str, reference: date) -> bool:
     """The free prefilter. An email is worth the one model call when it shows ANY of:
-      - a deadline word AND a date (the original rule)
-      - a money amount (or an obligation word) AND a date: "Payment to Minol for $3 on Nov 18th"
-      - overdue / failed-payment / due-today wording WITH a money amount or obligation word
-        (these need no calendar date)
-    Most mail (newsletters, chat, receipts) still stops here with no model call, which is
-    also what keeps email that is not about money or a deadline from being sent to the model."""
+      - a deadline word AND a calendar date (the original rule)
+      - a money amount (or an obligation word) right next to a calendar date: "Payment to Minol for $3 on Nov 18th"
+      - a deadline word or money right next to a day named relative to the email ("due date is next week
+        monday", "pay by Friday", "tomorrow"): stricter than for a calendar date, since weekdays are everywhere
+      - overdue / failed-payment / due-today wording WITH a money amount or obligation word (no date needed)
+    Most mail (newsletters, chat, receipts) still stops here with no model call, which is also what keeps
+    email that is not about money or a deadline from being sent to the model."""
     found = dates.find_dates(text, reference)
     has_date = bool(found.dates) or found.ambiguous
     if has_date and dates.has_deadline_cue(text):
@@ -132,11 +133,16 @@ def looks_like_deadline(text: str, reference: date) -> bool:
     if has_date and any(
         dates.reads_as_obligation(body[max(a - NEAR_DATE, 0):b + NEAR_DATE]) for a, b in dates.date_spans(body)
     ):
-        return True                   # money / an obligation word right next to a date
+        return True                   # money / an obligation word right next to a calendar date
+    if any(
+        dates.has_deadline_cue(window) or dates.has_money(window)
+        for window in (body[max(a - NEAR_DATE, 0):b + NEAR_DATE] for a, b, _day in dates.relative_matches(body, reference))
+    ):
+        return True                   # a deadline word or money right next to "next monday" / "by Friday" / "tomorrow"
     return dates.has_event_cue(text) and (dates.has_money(text) or dates.has_obligation_word(text))
 
 
-def excerpt(content: str, limit: int = MAX_PROMPT_CHARS) -> str:
+def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: Optional[date] = None) -> str:
     """What the model is shown. A short email goes whole. A long one gets its
     header plus windows around the dates (those near a deadline word first),
     so a deadline deep in the body is never cut off while the prefilter, which
@@ -148,7 +154,7 @@ def excerpt(content: str, limit: int = MAX_PROMPT_CHARS) -> str:
     body_start = split + 2 if split > 0 else len(header)
     body = content[body_start:]
     cues = dates.cue_positions(body)
-    spans = dates.date_spans(body)
+    spans = dates.date_spans(body, reference)
     if not spans:
         return header + "\n\n" + body[:limit - len(header) - 2]
     ranked = sorted(spans, key=lambda s: (not any(abs(c - s[0]) <= 200 for c in cues), s[0]))
@@ -170,7 +176,7 @@ def excerpt(content: str, limit: int = MAX_PROMPT_CHARS) -> str:
 def build_user_prompt(content: str, received: datetime, today: date, tz_name: str) -> str:
     return (
         f"Email date: {received.date().isoformat()}. Today: {today.isoformat()} ({tz_name}).\n\n"
-        f"{excerpt(content)}"
+        f"{excerpt(content, reference=received.date())}"
     )
 
 
@@ -270,10 +276,14 @@ def validate(
     assumption: Optional[str] = None
     alt_date: Optional[date] = None
     if event == "upcoming":
-        if stated is None:
-            return "bad_date"
-        due = stated
         found = dates.find_dates(evidence, reference)
+        named = dates.relative_dates(evidence, reference)
+        if len(named) == 1 and not found.dates and not found.ambiguous:
+            due = next(iter(named))         # "next week monday": the code resolves it, whatever the model computed
+        elif stated is None:
+            return "bad_date"
+        else:
+            due = stated
         if not dates.quote_supports(evidence, due, reference):
             how = dates.resolves_ambiguity(
                 evidence, content, due, reference, cfg.deadline_max_horizon_days,

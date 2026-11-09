@@ -61,7 +61,7 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
         "payment", "Payment to Acme Electric", "$84.20", "USD 84.20", None)
     assert row.due_date == date(2026, 11, 14) and row.evidence == EVIDENCE and row.tz == "America/Los_Angeles"
     assert row.remind_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc)        # 9:00 AM Pacific
-    assert (row.extractor_version, row.model_name, row.confidence) == ("dl3", "test-model", "high")
+    assert (row.extractor_version, row.model_name, row.confidence) == ("dl4", "test-model", "high")
     assert row.deadline_key and len(row.deadline_key) == 40
     assert (row.pending_action_id, row.nudge_id, row.wamid, row.attempt_count) == (None, None, None, 0)
     assert len(llm.calls) == 1 and "Email date: 2026-10-29" in llm.calls[0][1]

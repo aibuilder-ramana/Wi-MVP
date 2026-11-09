@@ -21,6 +21,18 @@ from .helpers import NOW
 
 pytestmark = pytest.mark.asyncio
 
+
+@pytest.fixture
+def send_window(monkeypatch):
+    """The configurable send window, switched on (the default is all day: a question goes out as soon as the email is read)."""
+    from wi_nudges.config import get_config
+
+    cfg = get_config()
+    monkeypatch.setattr(cfg, "deadline_send_start_hour", 8)
+    monkeypatch.setattr(cfg, "deadline_send_end_hour", 21)
+    monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_start_hour", 10)
+    monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_end_hour", 18)
+
 QUESTION = (
     "On Thu, Oct 29 you emailed Sarah Chen: “I'll send the proposal by Monday.” That looks due Monday, November 2. "
     "Want a reminder on Sunday, November 1 at 9:00 AM? Reply YES, NO or DETAILS."
@@ -111,7 +123,7 @@ async def test_a_sensitive_promise_is_generic_on_the_lock_screen(db, make_user, 
     assert "Sarah" not in text and "invoice" not in text and "$" not in text
 
 
-async def test_a_guessed_time_zone_is_named_and_gets_the_narrower_hours(db, make_user, live):
+async def test_a_guessed_time_zone_is_named_and_gets_the_narrower_hours(db, make_user, live, send_window):
     user_id, phone = await make_user()
     live(phone)
     async with db.session() as session:

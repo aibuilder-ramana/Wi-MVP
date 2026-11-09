@@ -113,10 +113,58 @@ def _year(raw: Optional[str]) -> Optional[int]:
     return 2000 + value if value < 100 else value
 
 
-def find_dates(text: str, reference: date) -> Found:
-    """Every date written in `text`. `reference` (the email's own date)
-    only fills in a missing year."""
+# ---- dates named relative to the email: "next week monday", "by Friday", "tomorrow" ----------
+# Only a day that is NAMED counts ("in 5 days", "next week", "end of the month" name no day and are
+# not read). Resolved by code from the email's own date, so the model's arithmetic is never trusted.
+_WEEKDAY_NUM = {"monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1, "wednesday": 2, "wed": 2,
+                "thursday": 3, "thu": 3, "thur": 3, "thurs": 3, "friday": 4, "fri": 4,
+                "saturday": 5, "sat": 5, "sunday": 6, "sun": 6}
+_WD = r"(?P<wd>monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)"
+_REL_WEEKDAY = re.compile(
+    rf"\b(?:(?P<next>next)\s+(?:week\s+(?:on\s+)?)?|(?P<this>this|coming|upcoming)\s+|(?P<prep>by|on|before|until|till|due|for)\s+(?:the\s+)?){_WD}\b"
+    rf"|\b{_WD.replace('wd', 'wd2')}\s+next\s+week\b", re.I)
+_REL_DAY = re.compile(r"\b(?P<after>day\s+after\s+tomorrow)\b|\b(?P<tomorrow>tomorrow|tmrw)\b", re.I)
+# A weekday written beside a real date ("Friday, November 14") is just decoration for that date.
+_BESIDE_DATE = re.compile(r"^[,.\s]*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)", re.I)
+
+
+def _next_iso_week(reference: date, weekday: int) -> date:
+    monday_next = reference - timedelta(days=reference.weekday()) + timedelta(days=7)
+    return monday_next + timedelta(days=weekday)
+
+
+def relative_matches(text: str, reference: date) -> list:
+    """[(start, end, date)] for every day named relative to `reference` (the email's own date):
+    "next week monday" / "next monday" / "monday next week" = that weekday in the NEXT Monday-to-Sunday
+    week; "this friday" / "by friday" / "on friday" / "due friday" = the next such day, today included;
+    "tomorrow"; "the day after tomorrow"."""
+    found = []
+    text = text or ""
+    for match in _REL_WEEKDAY.finditer(text):
+        name = (match.group("wd") or match.group("wd2") or "").lower()
+        weekday = _WEEKDAY_NUM.get(name)
+        if weekday is None or _BESIDE_DATE.match(text[match.end():match.end() + 14]):
+            continue
+        if match.group("wd2") or match.group("next"):
+            day = _next_iso_week(reference, weekday)
+        else:
+            day = reference + timedelta(days=(weekday - reference.weekday()) % 7)
+        found.append((match.start(), match.end(), day))
+    for match in _REL_DAY.finditer(text):
+        found.append((match.start(), match.end(), reference + timedelta(days=2 if match.group("after") else 1)))
+    return sorted(found)
+
+
+def relative_dates(text: str, reference: date) -> Set[date]:
+    return {day for _a, _b, day in relative_matches(text, reference)}
+
+
+def find_dates(text: str, reference: date, relative: bool = False) -> Found:
+    """Every date written in `text`. `reference` (the email's own date) fills in a missing year
+    and, with `relative=True`, anchors days named relative to it ("next week monday")."""
     found = Found()
+    if relative:
+        found.dates |= relative_dates(text, reference)
     text = text or ""
 
     def add(year: Optional[int], month: int, day: int) -> None:
@@ -142,7 +190,7 @@ def find_dates(text: str, reference: date) -> Found:
     return found
 
 
-def date_spans(text: str) -> list:
+def date_spans(text: str, reference: Optional[date] = None) -> list:
     """(start, end) of every date-looking stretch of `text`, in order -
     used to pick the parts of a long email worth showing the model."""
     spans = []
@@ -152,6 +200,8 @@ def date_spans(text: str) -> list:
                 spans.append(match.span())
     for pattern in (_ISO, _NUMERIC):
         spans.extend(match.span() for match in pattern.finditer(text or ""))
+    if reference is not None:
+        spans.extend((a, b) for a, b, _day in relative_matches(text, reference))
     return sorted(spans)
 
 
@@ -354,5 +404,5 @@ def quote_supports(evidence: str, due: date, reference: date) -> bool:
     numeric date."""
     if not (has_deadline_cue(evidence) or has_money(evidence) or has_obligation_word(evidence)):
         return False
-    found = find_dates(evidence, reference)
+    found = find_dates(evidence, reference, relative=True)
     return due in found.dates
