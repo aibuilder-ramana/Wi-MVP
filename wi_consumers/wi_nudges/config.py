@@ -14,6 +14,10 @@ class NudgesConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NUDGES_", env_file=".env", extra="ignore")
 
     poll_interval_seconds: float = Field(default=20.0, gt=0)
+    # Reminders are on for every allowlisted user unless they said "stop
+    # messaging me" (opted_out_at). False restores explicit opt-in: nothing
+    # proactive until they create a reminder or say "turn reminders on".
+    default_opt_in: bool = Field(default=True)
     claim_batch_size: int = Field(default=25, ge=1)
     # Sends in flight at once within a batch. Meta allows far more per
     # second per number; sequential sends made 100 reminders due together

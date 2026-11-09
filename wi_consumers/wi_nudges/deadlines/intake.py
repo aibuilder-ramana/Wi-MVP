@@ -21,7 +21,7 @@ from wi_common.db.session import db_manager
 
 from .. import repository as repo
 from ..config import get_config
-from ..time_rules import to_local, valid_timezone
+from ..time_rules import to_local
 from ..commitments import store as commit_store
 from . import dates, detect, eligibility, fingerprint, gates, store, texts
 from .plan import plan_for
@@ -90,7 +90,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if user is None or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number or ""):
             return "flag_off"
         prefs = await repo.get_preferences(session, event.user_id)
-        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+        if not repo.reminders_on(prefs):
             return "not_opted_in"
         if await commit_store.is_suppressed(session, event.user_id, "deadline"):
             return "suppressed_category"          # the user said "stop suggesting deadlines"
@@ -134,14 +134,14 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         )
         if blocked:
             return blocked
-        tz_name = prefs.timezone if prefs.timezone and valid_timezone(prefs.timezone) else None
-        tz_name = tz_name or await repo.calendar_timezone(session, event.user_id)
+        tz_name = await repo.effective_timezone(session, event.user_id, prefs, user.phone_number)
         if tz_name is None:
             return "no_timezone"
         today = to_local(now, tz_name).date()
         # Where the user is, for reading a numeric date: only a time zone they confirmed counts.
         user_convention = dates.user_convention(
-            tz_name if tz_name == prefs.timezone else None, prefs.timezone_source, user.phone_number,
+            tz_name if prefs is not None and tz_name == prefs.timezone else None,
+            prefs.timezone_source if prefs is not None else None, user.phone_number,
         )
 
         thread_id = meta.get("thread_id") or None

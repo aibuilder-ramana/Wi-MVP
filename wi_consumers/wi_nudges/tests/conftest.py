@@ -86,6 +86,14 @@ def _reset_config(monkeypatch):
     monkeypatch.setattr(flags, "nudges_commitments_send_enabled", False)
 
 
+@pytest.fixture
+def explicit_opt_in():
+    """NUDGES_DEFAULT_OPT_IN=false: nothing proactive until the user opts in."""
+    from wi_nudges.config import get_config
+
+    get_config().default_opt_in = False      # _reset_config restores the default after the test
+
+
 @pytest_asyncio.fixture
 async def make_user(db):
     from wi_common.db.models import NudgePreference, User

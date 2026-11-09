@@ -308,7 +308,15 @@ async def test_global_opt_out_blocks_every_proactive_send(db, make_user):
     assert sender.calls == [] and row.state == "OPEN" and row.not_delivered is False     # stays visible, silently
 
 
-async def test_no_send_without_opt_in(db, make_user):
+async def test_sends_by_default_without_an_explicit_opt_in(db, make_user):
+    user_id, _ = await make_user(opted_in=False)
+    await make_nudge(db, user_id, due=DUE)
+    sender = FakeSender()
+    await delivery.run_once(sender, "w1", NOW)
+    assert len(sender.calls) == 1
+
+
+async def test_no_send_without_opt_in(db, make_user, explicit_opt_in):
     user_id, _ = await make_user(opted_in=False)
     await make_nudge(db, user_id, due=DUE)
     sender = FakeSender()

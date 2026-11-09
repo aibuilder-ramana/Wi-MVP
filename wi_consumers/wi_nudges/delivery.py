@@ -222,8 +222,8 @@ async def _prepare(
     if occurrence.claimed_by != worker_id or occurrence.state not in FIREABLE:
         return None
 
-    prefs = await repo.get_preferences(session, occurrence.user_id)
-    if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+    prefs = await repo.get_or_create_preferences(session, occurrence.user_id)
+    if not repo.reminders_on(prefs):
         # Global opt-out blocks every proactive send; the reminder stays
         # open and visible in the list.
         await mark_fired(session, occurrence, nudge, now, count_fire=False)
