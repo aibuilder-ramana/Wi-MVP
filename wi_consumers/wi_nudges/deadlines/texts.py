@@ -81,7 +81,10 @@ def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[
     """`written` is a numeric date that was read by the sender's convention ("12/11/2026"): said aloud so a
     wrong reading is easy to spot."""
     hint = ZONE_FIX_HINT if zone else ""
-    note = f" (The email writes the date as {written}.)" if written else ""
+    if written and written.startswith("~"):
+        note = f" (The email says \u201c{written[1:]}\u201d, so I used {_long_date(due)}.)"       # a vague period, resolved to its earliest day
+    else:
+        note = f" (The email writes the date as {written}.)" if written else ""
     return (
         f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."

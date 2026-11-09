@@ -133,11 +133,46 @@ def _next_iso_week(reference: date, weekday: int) -> date:
     return monday_next + timedelta(days=weekday)
 
 
+_NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                 "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fourteen": 14, "fifteen": 15,
+                 "twenty": 20, "thirty": 30}
+_IN_N = re.compile(
+    r"\b(?:in|within)\s+(?P<n>\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fourteen|fifteen|twenty|thirty)"
+    r"\s+(?P<unit>business\s+days?|working\s+days?|days?|weeks?)\b"
+    r"|\b(?P<n2>\d{1,3})\s+(?P<unit2>days?|weeks?)\s+from\s+(?:now|today)\b", re.I)
+_NEXT_WEEK = re.compile(r"\bnext\s+week\b", re.I)
+_THIS_WEEK = re.compile(r"\bend\s+of\s+(?:this\s+|the\s+)?week\b|\bby\s+(?:the\s+)?end\s+of\s+the\s+week\b|\beow\b|\b(?:by|due|before|within)\s+this\s+week\b", re.I)
+_END_NEXT_MONTH = re.compile(r"\bend\s+of\s+next\s+month\b", re.I)
+_END_MONTH = re.compile(r"\bend\s+of\s+(?:this\s+|the\s+)?month\b|\bmonth[-\s]?end\b|\beom\b|\b(?:by|due|before|within)\s+this\s+month\b", re.I)
+_NEXT_MONTH = re.compile(r"(?<!end of )\bnext\s+month\b", re.I)
+
+
+def _add_business_days(start: date, days: int) -> date:
+    day = start
+    while days > 0:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            days -= 1
+    return day
+
+
+def _month_end(day: date) -> date:
+    first_next = (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+    return first_next - timedelta(days=1)
+
+
 def relative_matches(text: str, reference: date) -> list:
-    """[(start, end, date)] for every day named relative to `reference` (the email's own date):
-    "next week monday" / "next monday" / "monday next week" = that weekday in the NEXT Monday-to-Sunday
-    week; "this friday" / "by friday" / "on friday" / "due friday" = the next such day, today included;
-    "tomorrow"; "the day after tomorrow"."""
+    """[(start, end, date, assumed)] for every day or period named relative to `reference` (the email's own
+    date). `assumed` is None when the phrase pins a day exactly, else the phrase the date was ASSUMED from.
+
+    Exact:   "next week monday" / "next monday" / "monday next week" = that weekday of the NEXT Monday-to-Sunday
+             week; "this friday" / "by friday" / "on friday" / "due friday" = the next such day, today included;
+             "tomorrow"; "the day after tomorrow"; "in 5 days" / "within 2 weeks" / "3 days from now"
+             (business days skip weekends).
+    Assumed: a vague period resolves to its EARLIEST sensible day, so a reminder is never late:
+             "next week" = its Monday; "this week" / "end of the week" = this Friday (today if that has passed);
+             "end of the month" / "this month" = the last day of the month; "next month" = its 1st;
+             "end of next month" = its last day."""
     found = []
     text = text or ""
     for match in _REL_WEEKDAY.finditer(text):
@@ -149,14 +184,47 @@ def relative_matches(text: str, reference: date) -> list:
             day = _next_iso_week(reference, weekday)
         else:
             day = reference + timedelta(days=(weekday - reference.weekday()) % 7)
-        found.append((match.start(), match.end(), day))
+        found.append((match.start(), match.end(), day, None))
     for match in _REL_DAY.finditer(text):
-        found.append((match.start(), match.end(), reference + timedelta(days=2 if match.group("after") else 1)))
+        found.append((match.start(), match.end(), reference + timedelta(days=2 if match.group("after") else 1), None))
+    for match in _IN_N.finditer(text):
+        raw = match.group("n") or match.group("n2")
+        count = int(raw) if raw.isdigit() else _NUMBER_WORDS.get(raw.lower())
+        unit = (match.group("unit") or match.group("unit2")).lower()
+        if not count or count > 90:
+            continue
+        if unit.startswith(("business", "working")):
+            day = _add_business_days(reference, count)
+        else:
+            day = reference + timedelta(days=count * (7 if unit.startswith("week") else 1))
+        found.append((match.start(), match.end(), day, None))
+
+    def taken(a: int, b: int) -> bool:
+        return any(not (b <= x or a >= y) for x, y, _d, _s in found)
+
+    def add_assumed(pattern, day: date) -> None:
+        for match in pattern.finditer(text):
+            if not taken(match.start(), match.end()):
+                phrase = " ".join(match.group(0).split()).lower()
+                found.append((match.start(), match.end(), day, re.sub(r"^(?:(?:by|due|before|within)\s+)?(?:the\s+)?", "", phrase)))
+
+    friday = reference - timedelta(days=reference.weekday()) + timedelta(days=4)
+    add_assumed(_END_NEXT_MONTH, _month_end(_month_end(reference) + timedelta(days=1)))
+    add_assumed(_END_MONTH, _month_end(reference))
+    add_assumed(_NEXT_MONTH, _month_end(reference) + timedelta(days=1))
+    add_assumed(_NEXT_WEEK, _next_iso_week(reference, 0))
+    add_assumed(_THIS_WEEK, max(friday, reference))
     return sorted(found)
 
 
+def assumed_phrase(text: str, reference: date) -> Optional[str]:
+    """The vague phrase ("next week") when the ONLY day `text` names is one assumed from it; else None."""
+    matches = relative_matches(text, reference)
+    return matches[0][3] if len(matches) == 1 else None
+
+
 def relative_dates(text: str, reference: date) -> Set[date]:
-    return {day for _a, _b, day in relative_matches(text, reference)}
+    return {m[2] for m in relative_matches(text, reference)}
 
 
 def find_dates(text: str, reference: date, relative: bool = False) -> Found:
@@ -201,7 +269,7 @@ def date_spans(text: str, reference: Optional[date] = None) -> list:
     for pattern in (_ISO, _NUMERIC):
         spans.extend(match.span() for match in pattern.finditer(text or ""))
     if reference is not None:
-        spans.extend((a, b) for a, b, _day in relative_matches(text, reference))
+        spans.extend((m[0], m[1]) for m in relative_matches(text, reference))
     return sorted(spans)
 
 

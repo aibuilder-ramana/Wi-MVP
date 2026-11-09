@@ -45,7 +45,7 @@ or
 {"deadline": {"event": "upcoming" or "due_today" or "overdue" or "payment_failed", "kind": "payment" or "other", "amount": "<amount as written in the email, e.g. $84.20>" or null, "account_ref": "<account or card reference as written in the email, e.g. ending 4417>" or null, "due_date": "YYYY-MM-DD" or null, "evidence": "<ONE sentence copied EXACTLY, word for word, from the email, that states it>", "confidence": "high" or "medium" or "low", "already_handled": true or false}}
 
 event:
-- "upcoming": a payment, renewal, form or document is due on a FUTURE day named in the email: a calendar date, or a named weekday or "tomorrow" ("next week monday", "by Friday", "tomorrow"). due_date is required: the date that day falls on, counting from the email's own date. NEVER turn "in 5 days", "next week" or "end of the month" (no day named) into a date.
+- "upcoming": a payment, renewal, form or document is due on a FUTURE day named in the email: a calendar date, or a named weekday or "tomorrow" ("next week monday", "by Friday", "tomorrow"). due_date is required: the date that day falls on, counting from the email's own date. A period counts too ("in 5 days", "within 2 weeks", "next week", "end of the month"): give your best date; the code checks it against the quote and decides the exact day.
 - "due_today": the email says the payment or deadline is TODAY (or by end of day). due_date is the email's own date.
 - "overdue": the email says a payment is overdue, past due, unpaid, or is a final notice. due_date is the original due date if the email gives one, otherwise null.
 - "payment_failed": a payment, charge or automatic debit was declined, failed or returned unpaid and the recipient must act. due_date is null.
@@ -136,7 +136,7 @@ def looks_like_deadline(text: str, reference: date) -> bool:
         return True                   # money / an obligation word right next to a calendar date
     if any(
         dates.has_deadline_cue(window) or dates.has_money(window)
-        for window in (body[max(a - NEAR_DATE, 0):b + NEAR_DATE] for a, b, _day in dates.relative_matches(body, reference))
+        for window in (body[max(a - NEAR_DATE, 0):b + NEAR_DATE] for a, b, _day, _assumed in dates.relative_matches(body, reference))
     ):
         return True                   # a deadline word or money right next to "next monday" / "by Friday" / "tomorrow"
     return dates.has_event_cue(text) and (dates.has_money(text) or dates.has_obligation_word(text))
@@ -280,6 +280,9 @@ def validate(
         named = dates.relative_dates(evidence, reference)
         if len(named) == 1 and not found.dates and not found.ambiguous:
             due = next(iter(named))         # "next week monday": the code resolves it, whatever the model computed
+            vague = dates.assumed_phrase(evidence, reference)
+            if vague:
+                assumption = "~" + vague    # "~" marks a phrase the date was assumed from (see texts.question)
         elif stated is None:
             return "bad_date"
         else:
