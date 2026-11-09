@@ -30,16 +30,16 @@ async def tap(user_id, phone, payload, msg=None):
 
 # --------------------------------------------------------------------- list
 
-async def test_list_numbers_open_first_then_upcoming(db, make_user):
+async def test_list_shows_upcoming_reminders_and_hides_past_ones_not_marked_done(db, make_user):
     user_id, phone = await make_user()
     await make_nudge(db, user_id, "later thing", due=at(hours=48))
     await make_nudge(db, user_id, "soon thing", due=at(hours=2))
     await make_nudge(db, user_id, "open thing", due=at(hours=-3), fired=True)
     reply = await run(user_id, phone, "list")
     lines = [l for l in reply.text.splitlines() if l[:2] in ("1.", "2.", "3.")]
-    assert lines == ["1. open thing", "2. soon thing", "3. later thing"]
-    assert reply.text.startswith("You have 3 reminders:")
-    assert "not marked done yet" in reply.text and "Today at 5:00 PM" in reply.text
+    assert lines == ["1. soon thing", "2. later thing"]
+    assert reply.text.startswith("You have 2 reminders:")
+    assert "open thing" not in reply.text and "not marked done yet" not in reply.text
 
 
 async def test_empty_list_says_so(db, make_user):
@@ -253,6 +253,18 @@ async def test_cancel_n_after_a_list_cancels_that_numbered_item(db, make_user):
     await tap(user_id, phone, ask.buttons[0].id)
     assert (await get_occurrence_row(db, a)).state == "SCHEDULED"
     assert (await get_occurrence_row(db, b)).state == "CANCELLED"
+
+
+async def test_with_one_reminder_listed_a_bare_cancel_means_that_one_not_a_hidden_old_one(db, make_user):
+    user_id, phone = await make_user()
+    _, old = await make_nudge(db, user_id, "old fired one", due=at(hours=-30), fired=True)
+    _, shown = await make_nudge(db, user_id, "the listed one", due=at(hours=5))
+    listing = await run(user_id, phone, "list")
+    assert "old fired one" not in listing.text and 'Reply "done", "cancel" or "move to 5pm".' in listing.text
+    ask = await run(user_id, phone, "cancel", "cancel")
+    await tap(user_id, phone, ask.buttons[0].id)
+    assert (await get_occurrence_row(db, shown)).state == "CANCELLED"
+    assert (await get_occurrence_row(db, old)).state == "OPEN"
 
 
 async def test_a_stale_numbered_list_relists_instead_of_acting(db, make_user):

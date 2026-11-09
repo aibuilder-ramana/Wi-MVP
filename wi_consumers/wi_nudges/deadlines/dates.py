@@ -26,11 +26,60 @@ _ISO = re.compile(r"\b(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})\b")
 _NUMERIC = re.compile(r"(?<![\d/])(?P<a>\d{1,2})/(?P<b>\d{1,2})(?:/(?P<year>\d{4}|\d{2}))?(?![\d/])")
 
 # Words that make a quote a statement of a deadline rather than any date
-# that happens to be in the email.
-_CUE = re.compile(
-    r"\b(?:due|deadline|pay(?:ment)?\s+by|pay\s+before|payable|expires?|expiring|expiration|renew(?:s|al)?"
-    r"|by|before|until|no\s+later\s+than|on\s+or\s+before|last\s+day|past\s+due|overdue|cutoff|cut-off"
-    r"|closes?|ends?|must\s+be)\b", re.I)
+# that happens to be in the email. Two independent checks use it (the free
+# prefilter, and the quote the model returns), so a sentence has to read like a
+# deadline AND carry an explicit date before it counts.
+#
+# English is matched on word boundaries and covers inflections ("dues", "owed").
+# Hindi is matched without \b because Python treats Devanagari vowel signs as
+# non-word characters, which breaks boundaries inside a word. Add the other
+# languages your users write here; this is a deliberate list, not a guess.
+_CUE_EN = (
+    r"\b(?:dues?|deadlines?|pay(?:ment)?s?\s+by|pay\s+before|payable|owed|owing|outstanding"
+    r"|expires?|expired|expiring|expiration|renew(?:s|ed|al|als)?"
+    r"|by|before|until|no\s+later\s+than|on\s+or\s+before|last\s+(?:day|date)|past\s+due|overdue"
+    r"|cutoff|cut-off|closes?|closing|ends?|must\s+be)\b"
+)
+_CUE_HI = r"(?:अंतिम\s*(?:तिथि|तारीख)|देय|बकाया|भुगतान|तक|पहले)"
+_CUE = re.compile(_CUE_EN + "|" + _CUE_HI, re.I)
+
+# A money amount ("$3", "₹1,200", "Rs. 500", "EUR 20", "20 USD") - on its own a strong sign that
+# an email asks for or reports a payment, which is what lets "Payment to Minol for $3 on Nov 18th"
+# (no deadline word at all) reach the model.
+_MONEY = re.compile(
+    r"(?:[$€£₹]|\b(?:rs|inr|usd|eur|gbp|cad|aud|chf)\b\.?)\s?\d[\d,]*(?:\.\d+)?"
+    r"|\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|inr|cad|aud|chf)\b", re.I)
+# Words that make a dated sentence an obligation even without a deadline word.
+_OBLIGATION = re.compile(
+    r"\b(?:pay(?:ment|ments|able)?|bills?|invoices?|fees?|rent|premium|taxes|tax|renew\w*|subscription|"
+    r"submit|register|registration|filing|instal+ments?|emi|charge[sd]?|debit(?:ed)?|balance|"
+    r"settle|remit\w*|due|deadline)\b", re.I)
+
+# The events beyond "upcoming deadline". Each is a sentence-level statement, checked in the quote.
+_CUE_OVERDUE_STRONG = re.compile(
+    r"\b(?:overdue|over\s+due|past\s+due|final\s+(?:notice|reminder|demand)|delinquent|delinquency|"
+    r"missed\s+(?:your\s+)?payment|late\s+(?:fee|payment|charge)|failed\s+to\s+pay|collections?|unsettled|"
+    r"(?:have|has)\s+not\s+(?:received|recorded)|not\s+recorded\s+a\s+payment|"
+    r"despite\s+(?:our\s+|previous\s+|several\s+|multiple\s+)*reminders?|service\s+(?:restriction|interruption|suspension)s?|"
+    r"settle\s+the\s+balance|unpaid\s+balance|"
+    r"(?:after|past)\s+(?:its|the|their)\s+due\s+date|days?\s+(?:late|overdue|past)|still\s+(?:outstanding|unpaid)|"
+    r"remains?\s+(?:unpaid|outstanding)|is\s+now\s+(?:late|due))\b", re.I)
+# Weaker: true of a perfectly ordinary open balance, so on its own it is not "overdue".
+_CUE_OVERDUE_WEAK = re.compile(r"\b(?:unpaid|outstanding|was\s+due|were\s+due|not\s+(?:been\s+)?(?:received|paid))\b", re.I)
+_CUE_ACTION = re.compile(
+    r"\b(?:pay(?:ment)?\s+(?:now|immediately|today)|make\s+(?:a\s+)?payment|payment\s+is\s+(?:required|needed|requested)|"
+    r"as\s+soon\s+as\s+possible|immediately|avoid\s+(?:a\s+)?(?:late|penalt|suspension|disconnection|interruption|service|collections?)\w*|"
+    r"to\s+prevent\s+\w+|update\s+your\s+(?:card|payment|billing)|select\s+another\s+payment|settle)\b", re.I)
+_CUE_FAILED = re.compile(
+    r"\b(?:declined|(?:payment|charge|debit|transaction)\s+(?:has\s+|was\s+|were\s+)?(?:failed|unsuccessful|rejected|returned)|"
+    r"unable\s+to\s+(?:process|charge|collect|complete)|could\s+not\s+(?:be\s+)?(?:process|charge|complete|collect)ed?|"
+    r"(?:did\s+not|didn.t|has\s+not|hasn.t)\s+go\s+through|returned\s+unpaid|(?:was|were)\s+not\s+(?:successful|processed)|"
+    r"(?:could|can|did|does|do|was|were|is|are)\s*(?:not|n.t)\s+(?:be\s+)?(?:collect|process|charg|complet|authori[sz]|succe)\w*|"
+    r"unsuccessful|insufficient\s+funds|failure|failed)\b", re.I)
+_CUE_TODAY = re.compile(
+    r"\b(?:due\s+today|today\s+is\s+the|falls?\s+due\s+today|(?:by|before)\s+(?:the\s+)?end\s+of\s+(?:the\s+)?(?:day|today)|"
+    r"by\s+(?:today|tonight|midnight)|due\s+by\s+today|today\b.*\b(?:due|deadline|last\s+day)|"
+    r"(?:due|deadline|last\s+day)\b.*\btoday|tonight|eod)\b", re.I)
 
 
 @dataclass
@@ -114,11 +163,196 @@ def has_deadline_cue(text: str) -> bool:
     return bool(_CUE.search(text or ""))
 
 
+def has_money(text: str) -> bool:
+    return bool(_MONEY.search(text or ""))
+
+
+def has_obligation_word(text: str) -> bool:
+    return bool(_OBLIGATION.search(text or ""))
+
+
+def has_overdue_cue(text: str) -> bool:
+    return bool(_CUE_OVERDUE_STRONG.search(text or "") or _CUE_OVERDUE_WEAK.search(text or ""))
+
+
+def has_strong_overdue_cue(text: str) -> bool:
+    return bool(_CUE_OVERDUE_STRONG.search(text or ""))
+
+
+def has_action_cue(text: str) -> bool:
+    """The email asks for something now or names a consequence: what separates a payment
+    chased from a balance merely shown."""
+    return bool(_CUE_ACTION.search(text or ""))
+
+
+def has_failed_cue(text: str) -> bool:
+    return bool(_CUE_FAILED.search(text or ""))
+
+
+def has_today_cue(text: str) -> bool:
+    return bool(_CUE_TODAY.search(text or ""))
+
+
+def has_event_cue(text: str) -> bool:
+    """Overdue, failed-payment or due-today wording: needs no calendar date."""
+    return has_overdue_cue(text) or has_failed_cue(text) or has_today_cue(text)
+
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY_RE = re.compile(
+    r"\b(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b", re.I)
+
+
+def ambiguous_readings(text: str, reference: date) -> Set[date]:
+    """Both calendar readings of every day/month-ambiguous numeric date in `text`
+    (03/07/2026 -> March 7 and July 3). Empty when none is ambiguous."""
+    readings: Set[date] = set()
+    for match in _NUMERIC.finditer(text or ""):
+        a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
+        if a <= 12 and b <= 12 and a != b:
+            for month, day in ((a, b), (b, a)):
+                candidate = _make(year, month, day) if year else _infer_year(month, day, reference)
+                if candidate is not None:
+                    readings.add(candidate)
+    return readings
+
+
+def weekday_in(text: str) -> Optional[int]:
+    """The weekday (Mon=0) the text names, or None."""
+    match = _WEEKDAY_RE.search(text or "")
+    if not match:
+        return None
+    prefix = match.group(1).lower()[:3]
+    for index, name in enumerate(_WEEKDAYS):
+        if name.startswith(prefix):
+            return index
+    return None
+
+
+def reads_as_obligation(text: str) -> bool:
+    return has_deadline_cue(text) or has_money(text) or has_obligation_word(text)
+
+
+# ---- which way round does this email write numeric dates? -----------------------
+# The convention follows whoever WROTE the email, not whoever reads it: an Indian user's US vendor
+# writes month/day. So the sender's own signals come first, the reader's location second, and the
+# reader's location alone is never enough.
+_DMY_TLDS = frozenset(
+    "in uk au nz de fr es it nl be ie za br ar eu ch at se no dk fi pl pt sg my id ae sa pk bd lk".split())
+_MDY_TLDS = frozenset({"us"})
+_DMY_SYMBOLS = re.compile(r"[₹£€]|\b(?:rs|inr|gbp|eur|aud|chf|nzd)\b|\bA\$|\bNZ\$", re.I)
+_DOLLAR = re.compile(r"(?<![A-Za-z])\$|\b(?:usd|cad)\b|\bUS\$|\bCA\$|\bC\$", re.I)
+_US_ZONES = frozenset(
+    "New_York Chicago Denver Los_Angeles Phoenix Anchorage Detroit Boise Indiana Kentucky North_Dakota Honolulu Juneau Adak".split())
+_DMY_PHONE = tuple(sorted((
+    "91", "44", "61", "64", "27", "33", "34", "39", "49", "31", "32", "41", "43", "46", "47", "45", "358", "48", "351",
+    "353", "55", "54", "57", "56", "51", "65", "60", "62", "66", "84", "971", "966", "92", "880", "94", "977"), key=len, reverse=True))
+CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+
+
+def sender_convention(sender_header: str, text: str) -> Optional[str]:
+    """"dmy" | "mdy" | None from the sender's domain and the currency the email uses. Signals that
+    disagree, or a bare "$" (US, Canada and Australia all use it), give None."""
+    from email.utils import parseaddr
+    address = parseaddr(sender_header or "")[1].lower()
+    tld = address.rsplit(".", 1)[1] if "@" in address and "." in address.rsplit("@", 1)[1] else ""
+    votes = set()
+    if tld in _DMY_TLDS:
+        votes.add("dmy")
+    elif tld in _MDY_TLDS:
+        votes.add("mdy")
+    symbols = bool(_DMY_SYMBOLS.search(text or ""))
+    if symbols and not _DOLLAR.search(text or ""):
+        votes.add("dmy")
+    elif symbols:
+        votes.add("mixed")                      # both kinds of currency: no information
+    return votes.pop() if len(votes) == 1 and "mixed" not in votes else None
+
+
+def user_convention(tz_name: Optional[str], tz_source: Optional[str], phone: Optional[str]) -> Optional[str]:
+    """"dmy" | "mdy" | None from where the user is. A time zone only counts when the user confirmed it
+    (a zone guessed from their Calendar does not); the phone's country code always counts. Where the
+    two disagree, or the place writes both ways (Canada), None."""
+    votes = []
+    if tz_name and tz_source in CONFIRMED_ZONE_SOURCES:
+        area, _, city = tz_name.partition("/")
+        if area == "America" and city.split("/")[0] in _US_ZONES:
+            votes.append("mdy")
+        elif area in ("Europe", "Asia", "Africa", "Australia") or tz_name in ("Pacific/Auckland", "America/Sao_Paulo", "America/Argentina/Buenos_Aires",
+                                                                             "America/Bogota", "America/Lima", "America/Santiago"):
+            votes.append("dmy")
+    digits = "".join(c for c in (phone or "") if c.isdigit())
+    if digits.startswith("1") and len(digits) == 11:
+        votes.append("mdy")
+    else:
+        for code in _DMY_PHONE:
+            if digits.startswith(code):
+                votes.append("dmy")
+                break
+    return votes[0] if votes and len(set(votes)) == 1 else None
+
+
+def pick_convention(sender: Optional[str], user: Optional[str]) -> Optional[str]:
+    """The sender's convention when it is known and the reader's does not contradict it; the two when
+    they agree. The reader's alone is not enough (their vendor may be abroad)."""
+    if sender and (user is None or user == sender):
+        return sender
+    return None
+
+
+def _token_reading(evidence: str, convention: str, reference: date) -> Optional[date]:
+    match = _NUMERIC.search(evidence or "")
+    if not match:
+        return None
+    a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
+    month, day = (b, a) if convention == "dmy" else (a, b)
+    return _make(year, month, day) if year else _infer_year(month, day, reference)
+
+
+def resolves_ambiguity(
+    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: Optional[str] = None,
+) -> "Optional[tuple]":
+    """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
+    None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
+    (how, date, alternative):
+      ("pinned", d, None)   exactly one reading fits: the weekday written beside it, the same day written
+                            plainly elsewhere in the email, or only one reading being an upcoming date
+      ("locale", d, None)   both readings are upcoming; the sender's convention (corroborated by the reader's
+                            place when known) picks one. The question says how the date was written.
+      ("choose", d1, d2)    both upcoming and nothing separates them: the user is asked which (d1 < d2)
+    The model's own pick (`due`) only has to be one of the readings; it never decides between them."""
+    readings = ambiguous_readings(evidence, reference)
+    if due not in readings or not reads_as_obligation(evidence):
+        return None
+    weekday = weekday_in(evidence)
+    if weekday is not None:
+        fits = [r for r in readings if r.weekday() == weekday]
+        return ("pinned", fits[0], None) if len(fits) == 1 else None
+    plain = sorted(readings & find_dates(content, reference).dates)
+    if len(plain) == 1:
+        return ("pinned", plain[0], None)
+    plausible = sorted(r for r in readings if reference - timedelta(days=1) <= r <= reference + timedelta(days=horizon_days))
+    if len(plausible) == 1:
+        return ("pinned", plausible[0], None)
+    if len(plausible) == 2:
+        chosen = _token_reading(evidence, convention, reference) if convention else None
+        if chosen in plausible:
+            return ("locale", chosen, None)
+        return ("choose", plausible[0], plausible[1])
+    return None
+
+
+def numeric_date_text(evidence: str) -> Optional[str]:
+    """The ambiguous numeric date as written ("03/11/2026"), for telling the user what was assumed."""
+    match = _NUMERIC.search(evidence or "")
+    return match.group(0) if match else None
+
+
 def quote_supports(evidence: str, due: date, reference: date) -> bool:
     """True when `evidence` reads as a deadline statement and, deterministically,
     contains `due`. False when the only match would be an ambiguous
     numeric date."""
-    if not has_deadline_cue(evidence):
+    if not (has_deadline_cue(evidence) or has_money(evidence) or has_obligation_word(evidence)):
         return False
     found = find_dates(evidence, reference)
     return due in found.dates

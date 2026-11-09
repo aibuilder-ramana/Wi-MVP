@@ -61,10 +61,22 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
         "payment", "Payment to Acme Electric", "$84.20", "USD 84.20", None)
     assert row.due_date == date(2026, 11, 14) and row.evidence == EVIDENCE and row.tz == "America/Los_Angeles"
     assert row.remind_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc)        # 9:00 AM Pacific
-    assert (row.extractor_version, row.model_name, row.confidence) == ("dl2", "test-model", "high")
+    assert (row.extractor_version, row.model_name, row.confidence) == ("dl3", "test-model", "high")
     assert row.deadline_key and len(row.deadline_key) == 40
     assert (row.pending_action_id, row.nudge_id, row.wamid, row.attempt_count) == (None, None, None, 0)
     assert len(llm.calls) == 1 and "Email date: 2026-10-29" in llm.calls[0][1]
+
+
+async def test_payment_dues_wording_reaches_the_model_and_is_stored(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    evidence = "Payment dues for $1 on Nov 16th 2026"
+    event = await add_email(db, user_id, content=email_text(body=evidence + "."))
+    answer = deadline_json(amount="$1", due_date="2026-11-16", evidence=evidence)
+
+    assert await run(event, FakeLlm(answer)) == "stored"
+    row = await only_row(db)
+    assert row.due_date == date(2026, 11, 16)
+    assert row.amount_norm == "USD 1.00"
 
 
 async def test_the_model_is_given_the_email_text_but_nothing_is_stored_from_it(db, make_user, deadlines_on):
@@ -358,7 +370,7 @@ async def test_an_ambiguous_numeric_date_is_dropped(db, make_user, deadlines_on)
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id, content=email_text(body="Payment is due 03/04/2026 at the latest."))
     answer = deadline_json(due_date="2026-04-03", evidence="Payment is due 03/04/2026 at the latest")
-    assert await run(event, FakeLlm(answer)) == "rejected:ambiguous_date"
+    assert await run(event, FakeLlm(answer)) == "review:ambiguous_date"
 
 
 async def test_a_quote_may_differ_from_the_email_in_case_and_spacing(db, make_user, deadlines_on):
@@ -406,9 +418,19 @@ async def test_a_deadline_with_no_time_left_is_recorded_but_never_asked(db, make
     assert (row.status, row.delivery_state, row.last_error_code) == ("EXPIRED", "NOT_SENT", "no_time_left")
 
 
-async def test_a_deadline_due_today_gets_no_suggestion(db, make_user, deadlines_on):
+async def test_a_deadline_due_today_is_asked_about_for_this_evening(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     now = datetime(2026, 11, 14, 17, 0, tzinfo=timezone.utc)                   # the 14th, 9 AM Pacific
+    event = await add_email(db, user_id, received=now - timedelta(hours=1))
+    assert await run(event, FakeLlm(), now=now) == "stored"
+    row = await only_row(db)
+    assert (row.status, row.kind) == ("PENDING", "today")
+    assert row.remind_at == datetime(2026, 11, 15, 2, 0, tzinfo=timezone.utc)   # 6:00 PM Pacific the same day
+
+
+async def test_a_deadline_due_today_with_no_evening_left_gets_no_suggestion(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    now = datetime(2026, 11, 15, 5, 0, tzinfo=timezone.utc)                    # the 14th, 9 PM Pacific
     event = await add_email(db, user_id, received=now - timedelta(hours=1))
     assert await run(event, FakeLlm(), now=now) == "no_time_left"
     assert (await only_row(db)).status == "EXPIRED"

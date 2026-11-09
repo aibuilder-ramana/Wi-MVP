@@ -18,7 +18,7 @@ from ..config import get_config
 from ..schemas import NudgeContext, NudgeReply, NudgeStatus
 from ..commitments import store as commit_store, texts as commit_texts
 from . import store, texts
-from .plan import ReminderPlan, plan_reminder, zone_label
+from .plan import ReminderPlan, plan_for, zone_label
 
 S = NudgeStatus
 SS = SuggestionStatus
@@ -29,6 +29,9 @@ _DETAILS = re.compile(
     r"^\W*(?:details?|more details?|why|what(?:'s| is)? (?:this|it|that)(?: about)?|what is this about"
     r"|more info|tell me more|who(?:'s| is) (?:it|this) from|show me)\W*$", re.I)
 
+
+_CHOICE_1 = re.compile(r"^\W*(?:1|one|1st|first|option 1|the first(?: one)?|earlier|the earlier(?: one)?)\W*$", re.I)
+_CHOICE_2 = re.compile(r"^\W*(?:2|two|2nd|second|option 2|the second(?: one)?|later|the later(?: one)?)\W*$", re.I)
 
 _STOP = re.compile(
     r"^\W*(?:don'?t suggest (?:this )?again|do not suggest again|stop (?:suggesting|asking)(?: me)?(?: (?:about )?"
@@ -52,6 +55,10 @@ def classify_reply(text: str) -> Optional[str]:
     anything longer is a new request and goes to the agent."""
     if _STOP.match(text or ""):
         return "s"
+    if _CHOICE_1.match(text or ""):
+        return "1"
+    if _CHOICE_2.match(text or ""):
+        return "2"
     if _YES.match(text or ""):
         return "y"
     if _NO.match(text or ""):
@@ -64,7 +71,7 @@ def classify_reply(text: str) -> Optional[str]:
 def _plan_from_row(row, now: datetime) -> Optional[ReminderPlan]:
     if row.due_date is None or not row.tz:
         return None
-    return plan_reminder(row.due_date, now, row.tz, get_config())
+    return plan_for(row.kind, row.due_date, now, row.tz, get_config())
 
 
 def _when_text(row, now: datetime) -> str:
@@ -122,6 +129,20 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
         _close_pending(pending, PendingActionStatus.CANCELLED)
         repo.audit(session, ctx.user_id, "suggestion_declined", "user", detail={"suggestion_id": str(row.id)})
         return reply(S.COMPLETED, texts.DECLINED)
+
+    # An email whose numeric date could be read two ways was asked as "1 or 2" (see texts.choose_question).
+    alt = texts.parse_alt(row.due_expression) if row.category != "commitment" else None
+    if alt is not None and row.due_date is not None:
+        first, second = min(row.due_date, alt), max(row.due_date, alt)
+        if answer in ("1", "2"):
+            row.due_date = first if answer == "1" else second
+            row.due_expression = None                    # settled
+            answer = "y"
+        elif answer == "d":
+            body = texts.details_choose(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, first, second)
+            return reply(S.NEEDS_CLARIFICATION, body, None, pending_id=pending.id)
+        elif answer == "y":
+            return reply(S.NEEDS_CLARIFICATION, texts.CHOOSE_AGAIN, None, pending_id=pending.id)
 
     plan = _plan_from_row(row, ctx.now)
     if plan is None:

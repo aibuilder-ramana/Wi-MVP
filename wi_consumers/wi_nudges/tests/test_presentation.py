@@ -118,7 +118,12 @@ def test_list_text_numbers_items_and_counts_overflow():
     assert "no open reminders" in p.list_text([], 0)
 
 
-def test_list_text_examples_only_use_numbers_that_exist():
+def test_a_single_reminder_list_asks_for_no_number():
     text = p.list_text([{"title": "payment", "line": "Today at 7:06 PM"}], total=1)
     assert text == ("You have 1 reminder:\n\n1. payment\n   Today at 7:06 PM\n\n"
-                    'Reply "done 1", "cancel 1" or "move 1 to 5pm".')
+                    'Reply "done", "cancel" or "move to 5pm".')
+
+
+def test_a_longer_list_keeps_numbered_examples_that_exist():
+    items = [{"title": f"item {i}", "line": "tomorrow"} for i in (1, 2)]
+    assert 'Reply "done 1", "cancel 2" or "move 1 to 5pm".' in p.list_text(items, total=2)

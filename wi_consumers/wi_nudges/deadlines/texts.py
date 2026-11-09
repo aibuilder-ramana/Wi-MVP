@@ -26,8 +26,13 @@ def short_date(day: date) -> str:
     return f"{day:%a} {day:%b} {day.day}"
 
 
+URGENT = {"today": "a payment due today", "overdue": "an overdue payment", "failed": "a payment that did not go through"}
+
+
 def what(kind: Optional[str], due: date) -> str:
-    """"a payment due Friday, November 14" / "a deadline on Friday, November 14"."""
+    """"a payment due Friday, November 14" / "a deadline on Friday, November 14" / "an overdue payment"."""
+    if kind in URGENT:
+        return URGENT[kind]
     return f"a payment due {_long_date(due)}" if kind == "payment" else f"a deadline on {_long_date(due)}"
 
 
@@ -44,10 +49,41 @@ def when(plan: ReminderPlan, zone: Optional[str] = None) -> str:
 ZONE_FIX_HINT = ' (say "change my time zone" if that is wrong)'
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None) -> str:
-    hint = ZONE_FIX_HINT if zone else ""
+def parse_alt(raw: Optional[str]) -> Optional[date]:
+    try:
+        return date.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def choose_question(kind: Optional[str], written: Optional[str], first: date, second: date) -> str:
+    """An email whose date is ambiguous ("12/11/2026"): ask which, never guess."""
+    thing = "payment" if kind == "payment" else "deadline"
     return (
-        f"An email says you have {what(kind, due)}. Want a reminder {when(plan, zone)}{hint}? "
+        f"An email says you have a {thing} due {written or 'on a date written as numbers'}, which could be "
+        f"{_long_date(first)} or {_long_date(second)}. Which one? Reply 1 for {short_date(first)}, "
+        f"2 for {short_date(second)}, or NO to skip."
+    )
+
+
+def details_choose(sender: Optional[str], received: Optional[datetime], evidence: Optional[str], first: date, second: date) -> str:
+    source = f"{presentation.truncate(sender, 60)} email" if sender else "email"
+    arrived = f" received {received:%b} {received.day}" if received else ""
+    quote = f" It says: \"{presentation.truncate(presentation.clean_title(evidence), 300)}\"" if evidence else ""
+    return (f"This came from an {source}{arrived}.{quote} The date is written as numbers, so it could be "
+            f"{_long_date(first)} or {_long_date(second)}. Reply 1 for {short_date(first)}, 2 for {short_date(second)}, or NO to skip.")
+
+
+CHOOSE_AGAIN = "Which date is it? Reply 1 for the earlier one, 2 for the later one, or NO to skip."
+
+
+def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, written: Optional[str] = None) -> str:
+    """`written` is a numeric date that was read by the sender's convention ("12/11/2026"): said aloud so a
+    wrong reading is easy to spot."""
+    hint = ZONE_FIX_HINT if zone else ""
+    note = f" (The email writes the date as {written}.)" if written else ""
+    return (
+        f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
         "Reply YES or NO, or DETAILS to see what it is about."
     )
 
@@ -80,7 +116,7 @@ def title_base(kind: Optional[str], sender: Optional[str]) -> str:
     """"Payment to Acme Electric" / "Deadline from Lincoln School" - built
     from the sender, never from model-written text."""
     name = presentation.truncate(presentation.clean_title(sender or ""), 60)
-    if kind == "payment":
+    if kind in ("payment", *URGENT):
         return f"Payment to {name}" if name else "Payment"
     return f"Deadline from {name}" if name else "Deadline"
 
@@ -91,6 +127,12 @@ def reminder_title(kind: Optional[str], sender: Optional[str], amount_text: Opti
     base = title_base(kind, sender)
     if amount_text:
         base = f"{base} ({amount_text})"
+    if kind == "today":
+        return f"{base}, due today ({short_date(due)})"
+    if kind == "overdue":
+        return f"{base}, overdue - pay it now"
+    if kind == "failed":
+        return f"{base} did not go through - check it ({short_date(due)})"
     return f"{base}, due {short_date(due)}"
 
 

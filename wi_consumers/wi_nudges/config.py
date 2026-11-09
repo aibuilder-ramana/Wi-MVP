@@ -68,6 +68,11 @@ class NudgesConfig(BaseSettings):
     deadline_min_lead_minutes: int = Field(default=15, ge=0)
     deadline_max_email_age_days: int = Field(default=7, ge=1)
     deadline_max_horizon_days: int = Field(default=120, ge=1)
+    # Act-now events (due today, overdue, failed payment): how old the email may be, and how far
+    # past its stated due date an overdue notice may still be worth a nudge.
+    urgent_max_email_age_days: int = Field(default=3, ge=1)
+    overdue_max_days: int = Field(default=365, ge=1)
+    urgent_dedupe_days: int = Field(default=14, ge=1)
     # A model call that outlives this raises, so the consumer's own retry /
     # dead-letter path applies instead of stalling the partition.
     deadline_extractor_timeout_seconds: float = Field(default=20.0, gt=0)

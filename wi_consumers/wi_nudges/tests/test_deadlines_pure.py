@@ -62,6 +62,12 @@ def test_a_quote_supports_a_date_only_when_it_states_a_deadline_containing_it(ev
     assert dates.quote_supports(evidence, due, REF) is ok
 
 
+def test_payment_dues_is_grounded_as_a_deadline_statement():
+    assert dates.quote_supports(
+        "Payment dues for $1 on November 14, 2026", date(2026, 11, 14), REF,
+    )
+
+
 # ------------------------------------------------------------------- plan
 
 def utc(y, m, d, h=0, mi=0):
@@ -227,6 +233,34 @@ def test_the_prefilter_needs_both_a_deadline_word_and_a_date():
     assert not detect.looks_like_deadline("Weekly newsletter: top stories of November 14, 2026", REF)
     assert not detect.looks_like_deadline("Your payment is due soon, please pay", REF)
     assert not detect.looks_like_deadline("", REF)
+
+
+@pytest.mark.parametrize("text", [
+    "Payment dues for $1 on November 14, 2026",              # the inflection that was missed in production
+    "Amount owed: $40, please settle by Nov 14, 2026",
+    "Outstanding balance of $12 as of November 14, 2026",
+    "Your plan renewed on November 14, 2026 and expires Dec 1, 2026",
+    "Last date to apply: 14 November 2026",
+    "भुगतान की अंतिम तिथि 14 November 2026",                    # Hindi cue (the date parser reads English month names only)
+    "बकाया राशि 14 November 2026 तक जमा करें",                  # Hindi: pay outstanding amount by
+])
+def test_the_prefilter_reads_inflections_and_hindi_deadline_words(text):
+    assert detect.looks_like_deadline(text, REF), text
+
+
+@pytest.mark.parametrize("text", [
+    "Top stories of November 14, 2026. Read more online.",
+    "Your order shipped November 14, 2026",
+    "Statement date November 14, 2026",
+    "Happy birthday! The party was on November 14, 2026",
+])
+def test_dates_in_ordinary_mail_still_stop_at_the_free_prefilter(text):
+    assert not detect.looks_like_deadline(text, REF), text
+
+
+def test_the_inflection_fix_does_not_match_inside_other_words():
+    assert not dates.has_deadline_cue("A reproduced the produce list dated Nov 14, 2026")
+    assert not dates.has_deadline_cue("Fall residue, Nov 14 2026")
 
 
 def test_an_ambiguous_date_still_reaches_the_model_so_it_can_be_counted_and_rejected():

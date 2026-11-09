@@ -303,10 +303,19 @@ async def list_nudges(session: AsyncSession, ctx: NudgeContext, command: NudgeCo
                          None, target.nudge.id, [target.occurrence.id])
         return target if isinstance(target, NudgeReply) else reply(S.NEEDS_CLARIFICATION, "Which reminder do you mean?")
     rows = await repo.live_occurrences(session, ctx.user_id)
+    # A reminder that already fired and was never marked done is in the past: listing it as
+    # "Was due Fri ... not marked done yet" just clutters the list (2026-11-08). It stays
+    # open underneath, so it can still be closed ("done", or the Done button on the nudge).
+    rows = [(o, n) for o, n in rows if o.state != OccurrenceState.OPEN.value]
     if command.target_text and command.target_text.strip():
         matched = rank_matches(command.target_text, rows)
         rows = [(o, n) for _s, o, n in matched] if matched else rows
-    return await list_reply(session, ctx, rows)
+    result = await list_reply(session, ctx, rows)
+    if len(rows) == 1:
+        # The list told the user to just say "done" / "cancel" / "move to 5pm", so those must mean
+        # this reminder - not an older fired one that is hidden from the list.
+        set_focus(session, ctx, rows[0][0])
+    return result
 
 
 # ------------------------------------------------------------ close actions

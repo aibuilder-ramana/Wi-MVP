@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("wi_connectors.core.persistence")
@@ -435,11 +435,14 @@ async def get_connection_by_google_email(google_email: str) -> Optional[GoogleCo
     oldest active connection deterministically and logs when more than
     one genuinely exists, rather than silently guessing.
     """
+    normalized_email = (google_email or "").strip().casefold()
+    if not normalized_email:
+        return None
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection)
             .where(
-                GoogleConnection.google_email == google_email,
+                func.lower(GoogleConnection.google_email) == normalized_email,
                 GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             )
             .order_by(GoogleConnection.connected_at.asc())
@@ -448,7 +451,7 @@ async def get_connection_by_google_email(google_email: str) -> Optional[GoogleCo
         if len(matches) > 1:
             logger.warning(
                 "multiple active connections share google_email=%s (%s) - using the oldest",
-                google_email, [str(c.id) for c in matches],
+                normalized_email, [str(c.id) for c in matches],
             )
         return matches[0] if matches else None
 

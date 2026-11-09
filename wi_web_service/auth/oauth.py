@@ -182,6 +182,9 @@ async def _upsert_connection(
     encrypted_refresh_token: str,
     granted_scopes: List[str],
 ) -> Tuple[GoogleConnection, bool]:
+    # Gmail addresses are case-insensitive.  Persist one canonical form so a
+    # Pub/Sub emailAddress can always map back to the connection.
+    google_email = google_email.strip().casefold()
     result = await session.execute(
         select(GoogleConnection).where(
             GoogleConnection.user_id == user_id,
@@ -209,6 +212,9 @@ async def _upsert_connection(
         granted_scopes = sorted(set(granted_scopes))
         connection.encrypted_refresh_token = encrypted_refresh_token
 
+    # Refresh this even on reconnect: Google remains authoritative for the
+    # address attached to the stable subject id.
+    connection.google_email = google_email
     connection.display_name = display_name
     connection.granted_scopes = granted_scopes
     connection.status = GoogleConnectionStatus.ACTIVE
