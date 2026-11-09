@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import (
     ConnectorSyncState, DeadlineSuggestion, GoogleConnection, GoogleConnectionStatus, IngestionDocument,
+    PendingActionStatus, PendingAgentAction,
 )
 
 from .helpers import NOW
@@ -142,3 +143,8 @@ async def update_row(db, suggestion_id, **fields) -> None:
         row = await session.get(DeadlineSuggestion, suggestion_id)
         for key, value in fields.items():
             setattr(row, key, value)
+        if fields.get("status") in ("DECLINED", "ACCEPTED", "EXPIRED", "SUPPRESSED") and row.pending_action_id is not None:
+            # A real answer closes the pending action with the suggestion; a live one would hold every later question.
+            pending = await session.get(PendingAgentAction, row.pending_action_id)
+            if pending is not None and pending.status == PendingActionStatus.PENDING:
+                pending.status = PendingActionStatus.CANCELLED

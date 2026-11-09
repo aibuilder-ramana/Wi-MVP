@@ -24,6 +24,7 @@ from wi_common.db.models import Nudge, NudgeState, OccurrenceState, PendingActio
 from . import parser_fallback, payloads, presentation, repository as repo, time_rules
 from .common import Target, list_reply, rank_matches, reply, resolve_target, set_focus
 from .config import get_config
+from .commitments import texts as commitment_texts
 from .deadlines import answers as deadline_answers, store as deadline_store, texts as deadline_texts
 from .recurrence import describe
 from .lifecycle import (
@@ -286,6 +287,12 @@ async def list_nudges(session: AsyncSession, ctx: NudgeContext, command: NudgeCo
         if isinstance(target, Target):
             title = presentation.truncate(presentation.clean_title(target.nudge.title), presentation.MAX_TITLE_IN_REPLY)
             created = presentation.format_when(target.nudge.created_at, target.nudge.tz, ctx.now)
+            if target.nudge.source == "commitment_email":
+                found = await deadline_store.get_by_nudge(session, target.nudge.id)
+                if found is not None:
+                    return reply(S.COMPLETED, commitment_texts.why(
+                        title, found.counterparty_display, found.email_received_at, found.tz, found.evidence, created),
+                        None, target.nudge.id, [target.occurrence.id])
             if target.nudge.source == "deadline_email":
                 found = await deadline_store.get_by_nudge(session, target.nudge.id)
                 if found is not None:

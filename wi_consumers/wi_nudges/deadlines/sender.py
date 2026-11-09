@@ -35,6 +35,7 @@ from wi_meta import Rejected, SendResult, Sent, Unknown
 from .. import delivery, payloads, repository as repo
 from ..config import get_config
 from ..time_rules import localize, to_local
+from ..commitments import store as commit_store, texts as commit_texts
 from . import eligibility, store, texts
 from .plan import plan_reminder, zone_is_confirmed, zone_label
 
@@ -42,6 +43,19 @@ logger = logging.getLogger("wi_nudges.deadlines.sender")
 
 S = SuggestionStatus
 D = SuggestionDelivery
+COMMITMENT = "commitment"
+
+
+def _enabled_for(category: str, phone: str) -> bool:
+    flags = get_settings().feature_flags
+    if category == COMMITMENT:
+        return flags.nudges_commitments_enabled_for(phone) and flags.nudges_commitments_send_enabled
+    return flags.nudges_deadlines_enabled_for(phone) and flags.nudges_deadlines_send_enabled
+
+
+def _daily_cap(category: str) -> int:
+    cfg = get_config()
+    return cfg.commitment_daily_cap if category == COMMITMENT else cfg.deadline_daily_cap
 
 
 class Sender(Protocol):
@@ -121,11 +135,27 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
 
         user = await session.get(User, user_id)
         prefs = await repo.get_preferences(session, user_id)
-        if user is None or not user.phone_number or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number):
+        if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
             _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
             return None
         if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
             _hold(stats, row, "not_opted_in")
+            return None
+        if not await commit_store.has_active_connection(session, user_id):
+            # Gmail needs re-authorising (a disconnected account was already withdrawn by the sweep):
+            # freeze - nothing is asked about mail we can no longer vouch for, and nothing is lost.
+            _hold(stats, row, "source_needs_reauth")
+            return None
+        if await commit_store.is_suppressed(session, user_id, row.category):
+            row.status, row.suppressed_reason, row.answered_at = S.SUPPRESSED.value, "category_off", now
+            row.version += 1
+            return None
+        if row.category == COMMITMENT and row.email_received_at is not None and (
+            now - row.email_received_at >= timedelta(days=cfg.commitment_max_age_days)
+        ):
+            row.status, row.last_error_code, row.answered_at = S.EXPIRED.value, "stale", now
+            row.version += 1
+            stats.expired += 1
             return None
         if not await eligibility.source_received_after_discovery_started(
             session, row.user_id, row.source_id, row.email_received_at,
@@ -157,7 +187,9 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         if not (start_hour <= local.hour < end_hour):
             _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} tz_confirmed={confirmed} allowed={start_hour}-{end_hour}")
             return None
-        if await store.has_open(session, user_id, now):
+        if await store.has_open(session, user_id, now) or await repo.live_pending(session, user_id, now):
+            # One open question per user, across types and across everything else Wi may be waiting on
+            # (an email draft, a reminder confirmation): a bare "yes" must mean exactly one thing.
             _hold(stats, row, "another_question_open")
             return None
         idle = cfg.deadline_conversation_idle_seconds
@@ -166,8 +198,9 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             _hold(stats, row, "conversation_active", f"seconds_since_their_message={(now - prefs.last_inbound_at).total_seconds():.0f}")
             return None
         day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
-        if await store.asked_since(session, user_id, day_start) >= cfg.deadline_daily_cap:
-            _hold(stats, row, "daily_limit", f"cap={cfg.deadline_daily_cap}")
+        cap = _daily_cap(row.category)
+        if await store.asked_since(session, user_id, day_start, row.category) >= cap:
+            _hold(stats, row, "daily_limit", f"category={row.category} cap={cap}")
             return None
 
         window_rejected = (
@@ -175,10 +208,23 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             and (prefs.last_inbound_at is None or (row.last_attempt_at is not None and prefs.last_inbound_at <= row.last_attempt_at))
         )
         zone = zone_label(prefs, tz_name)
-        question = texts.question(row.kind, due, plan, zone)
+        commitment = row.category == COMMITMENT
+        disclose = commitment and await commit_store.needs_disclosure(session, user_id, COMMITMENT)
+        if commitment:
+            parts = dict(
+                sent=commit_texts.sent_day(row.email_received_at, tz_name), counterparty=row.counterparty_display,
+                subject=row.subject, evidence=row.evidence, due=due, plan=plan, zone=zone, sensitive=row.sensitive,
+            )
+            question = commit_texts.question(phrase=row.date_assumption, disclose=disclose, **parts)
+            params = commit_texts.template_params(**parts)
+            templates_ok = cfg.commitment_templates_approved
+        else:
+            question = texts.question(row.kind, due, plan, zone)
+            params = texts.template_params(row.kind, due, plan, zone)
+            templates_ok = cfg.deadline_templates_approved
         if delivery.session_window_open(prefs, now, window_rejected):
             channel = "session"
-        elif cfg.deadline_templates_approved:
+        elif templates_ok:
             channel = "template"
         else:
             last = f"{prefs.last_inbound_at:%Y-%m-%d %H:%MZ}" if prefs.last_inbound_at else "never"
@@ -199,8 +245,8 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         row.version += 1
         plan_out = {
             "id": row.id, "channel": channel, "to": "".join(c for c in user.phone_number if c.isdigit()),
-            "body": question, "pending_id": str(pending.id),
-            "params": texts.template_params(row.kind, due, plan, zone),
+            "body": question, "pending_id": str(pending.id), "params": params, "category": row.category,
+            "sensitive": row.sensitive, "disclose": disclose,
         }
     return plan_out
 
@@ -210,8 +256,14 @@ def _send(sender: Sender, plan: dict) -> SendResult:
     try:
         if plan["channel"] == "session":
             return sender.send_text_checked(plan["to"], plan["body"])
-        buttons = [payloads.encode("cf", plan["pending_id"], arg) for arg in ("y", "n", "d")]
-        return sender.send_template(plan["to"], cfg.template_deadline_suggestion, cfg.template_language, plan["params"], buttons)
+        if plan["category"] == COMMITMENT:
+            # Quick replies: Yes, remind me / No thanks / Don't suggest again.
+            buttons = [payloads.encode("cf", plan["pending_id"], arg) for arg in ("y", "n", "s")]
+            name = cfg.template_commitment_generic if plan["sensitive"] else cfg.template_commitment_suggestion
+        else:
+            buttons = [payloads.encode("cf", plan["pending_id"], arg) for arg in ("y", "n", "d")]
+            name = cfg.template_deadline_suggestion
+        return sender.send_template(plan["to"], name, cfg.template_language, plan["params"], buttons)
     except ValueError as error:           # our own pre-send validation: never reached Meta
         return Rejected(None, "invalid_message", str(error)[:200], False)
     except Exception as error:  # noqa: BLE001 - we cannot tell whether it went out
@@ -292,6 +344,13 @@ async def deliver_one(sender: Sender, candidate: DeadlineSuggestion, worker_id: 
         return
     result = await asyncio.to_thread(_send, sender, plan)
     await _record_with_retry(plan["id"], result, clock, stats)
+    if plan["disclose"] and isinstance(result, (Sent, Unknown)):
+        # The one-time "I noticed this in an email you sent" line went out (or may have): never repeat it.
+        try:
+            async with db_manager.session() as session:
+                await commit_store.mark_disclosed(session, candidate.user_id, COMMITMENT, clock())
+        except Exception:
+            logger.warning("could not record the commitment disclosure", exc_info=True)
 
 
 # ------------------------------------------------------------------ sweeps
@@ -327,6 +386,7 @@ async def expire(now: datetime) -> int:
             row.last_error_code = row.last_error_code or ("no_reply" if row.expires_at else "deadline_passed")
             row.version += 1
             expired += 1
+        await commit_store.withdraw_disconnected(session, now)
     return expired
 
 
@@ -387,7 +447,8 @@ async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = Non
     # send switches: turning those off must not strand a question in flight.
     await reap(clock())
     stats.expired += await expire(clock())
-    if not (flags.nudges_deadlines_enabled and flags.nudges_deadlines_send_enabled):
+    if not ((flags.nudges_deadlines_enabled and flags.nudges_deadlines_send_enabled)
+            or (flags.nudges_commitments_enabled and flags.nudges_commitments_send_enabled)):
         return stats
     async with db_manager.session() as session:
         if not await delivery.delivery_enabled(session):

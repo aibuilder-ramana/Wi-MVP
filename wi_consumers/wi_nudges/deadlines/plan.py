@@ -41,7 +41,7 @@ def plan_reminder(due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesCo
     if due_date == today + timedelta(days=1):
         evening = datetime.combine(today, time(cfg.deadline_evening_hour))
         evening = max(evening, now_local.replace(second=0, microsecond=0) + timedelta(minutes=cfg.deadline_evening_lead_minutes))
-        if evening.time() <= EVENING_LATEST:
+        if evening.date() == today and evening.time() <= EVENING_LATEST:     # past midnight is not 'this evening'
             return ReminderPlan(localize(evening, tz), evening, "evening")
     return None
 

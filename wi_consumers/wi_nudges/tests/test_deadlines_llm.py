@@ -64,7 +64,7 @@ async def test_a_real_payment_email_under_the_default_local_settings_is_an_error
     flags = get_settings().feature_flags
     user_id, phone = await make_user()
     monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-    monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", phone)
+    monkeypatch.setattr(flags, "nudges_allowlist", phone)
     event = await add_email(db, user_id)
     with pytest.raises(detect.ExtractionError) as failure:
         await intake.handle(event, event.content, llm.complete, "", NOW)

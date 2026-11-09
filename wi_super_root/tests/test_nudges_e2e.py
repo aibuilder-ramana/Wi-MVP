@@ -55,8 +55,8 @@ async def user():
     db_manager._session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
 
     flags = get_settings().feature_flags
-    saved = (flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_phone_allowlist)
-    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_phone_allowlist = True, True, ""
+    saved = (flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist)
+    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = True, True, "14155550123"
 
     user_id = uuid.uuid4()
     async with db_manager.session() as session:
@@ -65,7 +65,7 @@ async def user():
         session.add(NudgePreference(user_id=user_id, timezone="America/Los_Angeles", timezone_source="stored",
                                     opted_in_at=datetime.now(timezone.utc), privacy_mode="detailed"))
     yield db_manager, user_id
-    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_phone_allowlist = saved
+    flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = saved
     db_manager._engine, db_manager._session_factory = previous
     await engine.dispose()
 

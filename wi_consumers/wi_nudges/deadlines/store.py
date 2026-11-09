@@ -95,25 +95,26 @@ async def has_open(session: AsyncSession, user_id: uuid.UUID, now: datetime) -> 
     )).first() is not None
 
 
-async def asked_since(session: AsyncSession, user_id: uuid.UUID, since: datetime) -> int:
-    """Questions put in front of the user since `since` (a claim counts, so
-    a question whose outcome is unknown still uses up the day's allowance)."""
+async def asked_since(session: AsyncSession, user_id: uuid.UUID, since: datetime, category: str = "deadline") -> int:
+    """Questions of one type put in front of the user since `since` (a claim counts, so a
+    question whose outcome is unknown still uses up the day's allowance). Each type has its own cap."""
     return (await session.execute(
         select(func.count()).select_from(DeadlineSuggestion).where(
             DeadlineSuggestion.user_id == user_id, DeadlineSuggestion.last_attempt_at >= since,
+            DeadlineSuggestion.category == category,
             DeadlineSuggestion.delivery_state.in_([D.SENDING.value, D.SENT.value, D.UNKNOWN.value]),
         )
     )).scalar_one()
 
 
 async def sendable_candidates(session: AsyncSession, now: datetime, limit: int = 50) -> List[DeadlineSuggestion]:
-    """PENDING rows nobody is working on, oldest first, whose retry backoff
+    """PENDING rows nobody is working on, soonest due first, whose retry backoff
     (if any) has elapsed. Per-user rules are applied when one is claimed."""
     return list((await session.execute(
         select(DeadlineSuggestion).where(
             DeadlineSuggestion.status == S.PENDING.value, DeadlineSuggestion.delivery_state == D.NOT_SENT.value,
             or_(DeadlineSuggestion.lease_until.is_(None), DeadlineSuggestion.lease_until < now),
-        ).order_by(DeadlineSuggestion.created_at).limit(limit)
+        ).order_by(DeadlineSuggestion.due_date.asc().nulls_last(), DeadlineSuggestion.created_at).limit(limit)
     )).scalars().all())
 
 
@@ -175,7 +176,7 @@ async def purge(session: AsyncSession, today: date, now: datetime, retention_day
     ))).rowcount or 0
     scrubbed = (await _run(session, update(DeadlineSuggestion).where(
         still_needed, DeadlineSuggestion.due_date < cutoff, DeadlineSuggestion.evidence.is_not(None),
-    ).values(evidence=None, amount_text=None, amount_norm=None, account_ref=None, action=None))).rowcount or 0
+    ).values(evidence=None, amount_text=None, amount_norm=None, account_ref=None, action=None, due_expression=None, subject=None))).rowcount or 0
     return removed + scrubbed
 
 

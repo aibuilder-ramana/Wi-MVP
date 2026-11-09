@@ -22,6 +22,7 @@ from wi_common.config import get_settings
 from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_common.db.models import SourceType
 
+from .commitments import intake as commitment_intake
 from .deadlines import intake, llm
 
 logger = logging.getLogger("wi_nudges.ingestion_consumer")
@@ -31,11 +32,26 @@ CONSUMER_NAME = "wi_nudges"
 SOURCE_TYPES = [SourceType.GMAIL_MESSAGE.value]
 
 
+def build_handler(llm_complete, model_name: str = "", clock=None):
+    """One handler per message: mail the user received goes to the deadline reader (it ignores SENT mail);
+    mail they sent goes to the commitment reader (it ignores everything else). Each is idempotent per
+    message, so a retry that re-runs the first after the second failed costs nothing - a stored message is a
+    duplicate_event and makes no model call."""
+    deadline_handler = intake.make_handler(llm_complete, model_name, clock)
+    commitment_handler = commitment_intake.make_handler(llm_complete, model_name, clock)
+
+    async def handler(event, content: str) -> None:
+        await deadline_handler(event, content)
+        await commitment_handler(event, content)
+
+    return handler
+
+
 async def run(stop: Optional[asyncio.Event] = None, llm_complete=None) -> None:
     flags = get_settings().feature_flags
     if not flags.nudges_ingestion_consumer_enabled:
         return
-    if flags.nudges_deadlines_enabled and llm_complete is None:
+    if (flags.nudges_deadlines_enabled or flags.nudges_commitments_enabled) and llm_complete is None:
         problem = llm.config_problem()
         if problem:
             # Not started, so events stay unconsumed (and are picked up once it is fixed)
@@ -43,7 +59,7 @@ async def run(stop: Optional[asyncio.Event] = None, llm_complete=None) -> None:
             # process keeps running. worker.run_deadlines_forever repeats this alarm.
             logger.critical("deadline consumer NOT started: %s", problem)
             return
-    handler = intake.make_handler(llm_complete or llm.complete, llm.model_name())
+    handler = build_handler(llm_complete or llm.complete, llm.model_name())
     await run_kafka_consumer_loop(
         INGESTION_EVENTS_TOPIC, CONSUMER_NAME, with_content(handler), source_types=SOURCE_TYPES, stop=stop,
     )

@@ -26,7 +26,7 @@ def live(monkeypatch):
     def turn_on(*phones):
         flags = get_settings().feature_flags
         monkeypatch.setattr(flags, "nudges_deadlines_enabled", True)
-        monkeypatch.setattr(flags, "nudges_deadlines_phone_allowlist", ",".join(phones))
+        monkeypatch.setattr(flags, "nudges_allowlist", ",".join(phones))
         monkeypatch.setattr(flags, "nudges_deadlines_send_enabled", True)
     return turn_on
 
@@ -409,15 +409,15 @@ async def test_an_answer_to_a_question_that_is_not_open_reveals_nothing(db, make
 async def test_an_older_unrelated_question_does_not_swallow_a_yes_to_the_deadline_question(db, make_user, live):
     user_id, phone = await make_user()
     live(phone)
-    async with db.session() as session:                                  # an email draft asked BEFORE the deadline question
-        session.add(PendingAgentAction(
-            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
-            expires_at=NOW + timedelta(hours=2),
-        ))
     event = await add_email(db, user_id)
     await intake.handle(event, event.content, FakeLlm(), "m", NOW)
     await dl.run_once(FakeSender(), "w1", NOW + timedelta(seconds=5))
     assert (await only_row(db)).status == "OPEN"
+    async with db.session() as session:                                  # an email draft asked BEFORE the deadline question
+        session.add(PendingAgentAction(                                  # (a question is no longer sent while one is waiting, so it is backdated)
+            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
+            expires_at=NOW + timedelta(hours=2), created_at=NOW - timedelta(hours=1),
+        ))
     reply = await typed(user_id, phone, "yes", now=NOW + timedelta(minutes=1))
     assert reply is not None and reply.text.startswith("Done.") and len(await nudges(db, user_id)) == 1
 

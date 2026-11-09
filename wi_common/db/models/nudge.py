@@ -323,6 +323,20 @@ class DeadlineSuggestion(Base, UUIDMixin, TimestampMixin):
     evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     deadline_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
+    # Nudges Phase 2.b: the same queue also holds promises the user made in SENT mail.
+    # category: deadline | commitment. For a commitment, the counterparty is who the
+    # promise was made TO (sender_* keeps meaning "who sent the mail I received"), and
+    # due_expression is the user's own words the date was resolved from.
+    category: Mapped[str] = mapped_column(String(12), default="deadline", server_default="deadline", nullable=False)
+    counterparty_display: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    counterparty_address: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
+    due_expression: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    subject: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    # The approximate phrase that was read as a fixed day ("this week" -> Friday); the question says so.
+    date_assumption: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Show the generic (lock-screen safe) wording: set for money or health text.
+    sensitive: Mapped[bool] = mapped_column(default=False, server_default="false", nullable=False)
+
     # lifecycle
     status: Mapped[str] = mapped_column(String(12), default=SuggestionStatus.PENDING.value, nullable=False)
     suppressed_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
@@ -354,7 +368,19 @@ class DeadlineSuggestion(Base, UUIDMixin, TimestampMixin):
         Index("ix_deadline_suggestions_nudge", "nudge_id"),
         Index("ix_deadline_suggestions_status_created", "status", "created_at"),
         Index("ix_deadline_suggestions_user_sender_due", "user_id", "sender_domain", "due_date"),
+        Index("ix_deadline_suggestions_user_cat_thread", "user_id", "category", "gmail_thread_id"),
     )
+
+
+class SuggestionPreference(Base):
+    """Per-user, per-category suggestion settings (Phase 2.b): the user's
+    "don't suggest again" and the one-time note that Wi reads sent mail."""
+    __tablename__ = "suggestion_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    category: Mapped[str] = mapped_column(String(12), primary_key=True)
+    disclosed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    suppressed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DeadlineIntakeStat(Base):

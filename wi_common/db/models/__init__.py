@@ -45,6 +45,7 @@ from .linkedin_profile import UserLinkedInProfile
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
+    SuggestionPreference,
     Nudge,
     NudgeAuditEvent,
     NudgeDeliveryAttempt,
@@ -76,5 +77,5 @@ __all__ = [
     "InboundMessage", "UserLinkedInProfile",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
-    "OccurrenceState", "DeadlineSuggestion", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",
+    "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",
 ]

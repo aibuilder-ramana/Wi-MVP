@@ -313,11 +313,11 @@ class FeatureFlags(BaseSettings):
     #       failed-delivery disclosure, nudge button-tap routing, and the
     #       email/calendar "yes" arbitration including reminder questions.
     #       Off = the webhook and pipeline run the pre-Nudges code paths.
-    #   nudges_enabled + nudges_phone_allowlist - who may CREATE and manage
+    #   nudges_enabled + nudges_allowlist - who may CREATE and manage
     #       reminders. Only an allowlisted number is given the manage_nudges
     #       tool and its prompt text at all (see graph.get_agent_graph), so
     #       everyone else talks to the unchanged agent. Needs plumbing on.
-    #       An empty allowlist (with both on) means every agent-enabled number.
+    #       An empty allowlist means nobody.
     #   nudges_delivery_enabled  - pauses outbound reminder sends (the worker
     #       also honors a DB override row, see NudgeRuntimeFlag). Nothing is
     #       dropped.
@@ -327,9 +327,21 @@ class FeatureFlags(BaseSettings):
     # strand existing reminders. Turning the plumbing off does (it is the
     # full "dark" switch).
     nudges_plumbing_enabled: bool = Field(default=False)
+    # THE allowlist: comma-separated phone numbers that get every Nudges feature
+    # (reminders, deadline suggestions, promise suggestions) - each still needs its own
+    # switch below to be on. Empty means nobody. Env: FEATURE_NUDGES_ALLOWLIST.
+    nudges_allowlist: str = Field(default="")
     nudges_enabled: bool = Field(default=False)
-    nudges_phone_allowlist: str = Field(default="")
     nudges_delivery_enabled: bool = Field(default=True)
+
+    def _on_nudges_allowlist(self, phone_number: str) -> bool:
+        """national_number (last 10 digits), not a raw digit match: an inbound number carries its
+        country code (Meta sends "918307952536") while a hand-typed list entry often does not.
+        An empty list, or an empty number, matches nobody."""
+        from ..utils.phone import national_number
+
+        target = national_number(phone_number or "")
+        return bool(target) and target in {national_number(p) for p in self.nudges_allowlist.split(",") if p.strip()}
 
     def nudges_enabled_for(self, phone_number: str) -> bool:
         if not (self.nudges_plumbing_enabled and self.nudges_enabled):
@@ -344,9 +356,7 @@ class FeatureFlags(BaseSettings):
         # in this codebase for the identical bug.
         from ..utils.phone import national_number
 
-        normalized_target = national_number(phone_number)
-        allowlist = {national_number(p) for p in self.nudges_phone_allowlist.split(",") if p.strip()}
-        return not allowlist or normalized_target in allowlist
+        return self._on_nudges_allowlist(phone_number)
 
     # Nudges Phase 2.a (deadline reminders found in email) - independent of
     # the switches above, and stricter because it is the one part of Nudges
@@ -359,7 +369,6 @@ class FeatureFlags(BaseSettings):
     #   nudges_deadlines_send_enabled - off = shadow mode: deadlines are
     #       detected and stored but no question is ever sent.
     nudges_deadlines_enabled: bool = Field(default=False)
-    nudges_deadlines_phone_allowlist: str = Field(default="")
     nudges_deadlines_send_enabled: bool = Field(default=False)
 
     def nudges_deadlines_enabled_for(self, phone_number: str) -> bool:
@@ -371,9 +380,22 @@ class FeatureFlags(BaseSettings):
         # as nudges_enabled_for just above.
         from ..utils.phone import national_number
 
-        normalized_target = national_number(phone_number)
-        allowlist = {national_number(p) for p in self.nudges_deadlines_phone_allowlist.split(",") if p.strip()}
-        return normalized_target in allowlist
+        return self._on_nudges_allowlist(phone_number)
+
+    # Nudges Phase 2.b (promises the user made in SENT email) - the same rules as
+    # the deadline switches above: an EMPTY allowlist means nobody, and send off
+    # is shadow mode (detect and store, never message).
+    nudges_commitments_enabled: bool = Field(default=False)
+    nudges_commitments_send_enabled: bool = Field(default=False)
+
+    def nudges_commitments_enabled_for(self, phone_number: str) -> bool:
+        if not (self.nudges_plumbing_enabled and self.nudges_commitments_enabled):
+            return False
+        if not phone_number:
+            return False
+        from ..utils.phone import national_number
+
+        return self._on_nudges_allowlist(phone_number)
 
     # Gates the new LangGraph-based agent path (wi_super_root/agent/,
     # dispatched from main.py's whatsapp_webhook/sms_webhook) - the one
