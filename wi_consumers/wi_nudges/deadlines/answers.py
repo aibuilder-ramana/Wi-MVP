@@ -17,7 +17,7 @@ from ..common import reply, set_focus
 from ..config import get_config
 from ..schemas import NudgeContext, NudgeReply, NudgeStatus
 from . import store, texts
-from .plan import ReminderPlan, plan_reminder
+from .plan import ReminderPlan, plan_reminder, zone_label
 
 S = NudgeStatus
 SS = SuggestionStatus
@@ -104,12 +104,13 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
         row.version += 1
         _close_pending(pending, PendingActionStatus.EXPIRED)
         return reply(S.CONFLICT, texts.TOO_LATE)
+    zone = zone_label(await repo.get_preferences(session, ctx.user_id), row.tz or "")
 
     if answer == "d":
         # Stays open: the user still has to say yes or no.
         return reply(
             S.NEEDS_CONFIRMATION,
-            texts.details(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, plan),
+            texts.details(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, plan, zone),
             presentation.confirm_buttons(str(pending.id), "Yes, remind me", "No thanks"), pending_id=pending.id,
         )
     if answer != "y":
@@ -130,4 +131,4 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
     row.status, row.answered_at, row.nudge_id, row.remind_at = SS.ACCEPTED.value, ctx.now, nudge.id, plan.remind_at
     row.version += 1
     _close_pending(pending, PendingActionStatus.EXECUTED)
-    return reply(S.COMPLETED, texts.accepted(plan), None, nudge.id, [occurrence.id])
+    return reply(S.COMPLETED, texts.accepted(plan, zone), None, nudge.id, [occurrence.id])

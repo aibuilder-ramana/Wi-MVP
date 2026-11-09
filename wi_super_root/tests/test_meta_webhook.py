@@ -233,7 +233,6 @@ def tap_env(monkeypatch):
 
     monkeypatch.setattr(hook, "record_assistant_message", record)
     monkeypatch.setattr(hook, "get_user_by_phone", get_user)
-    monkeypatch.setattr(hook, "is_demo_user", is_demo)
     monkeypatch.setattr(hook, "touch_nudge_window", touch)
     monkeypatch.setattr(hook, "send_pending_nudge_disclosures", disclosures)
     monkeypatch.setattr(hook.nudges_service, "handle_tap", handle_tap)
@@ -255,10 +254,13 @@ async def test_the_tap_outcome_is_written_into_the_agents_thread(tap_env):
     assert tap_env.recorded == [(tap_env.user.id, "14155550100", "Done - call Mom.")]
 
 
-async def test_a_demo_users_tap_never_reaches_nudges(tap_env):
+async def test_a_demo_account_taps_reach_nudges_like_anyone_else(tap_env):
+    """Signed-in demo accounts use the real reminder and agent paths (pipeline.py); a stale
+    guard here once dropped their taps and typed answers, so a question Wi had sent them
+    could never be answered."""
     tap_env.demo = True
     await hook._handle_nudge_tap("14155550100", NUDGE_PAYLOAD, "wamid.t")
-    assert tap_env.handled == [] and tap_env.sent == [] and tap_env.recorded == []
+    assert tap_env.handled == [(tap_env.user.id, NUDGE_PAYLOAD, "wamid.t")] and len(tap_env.sent) == 1
 
 
 async def test_a_tap_from_an_unknown_number_is_ignored(tap_env, monkeypatch):
@@ -391,9 +393,13 @@ async def test_a_status_that_keeps_failing_is_logged_and_swallowed(monkeypatch, 
     assert any("failed to apply delivery status" in r.getMessage() for r in caplog.records)
 
 
-async def test_a_demo_or_unknown_tap_is_not_retried_or_reported_as_a_failure(tap_env, monkeypatch, instant_retries):
+async def test_an_unknown_tap_is_not_retried_or_reported_as_a_failure(tap_env, monkeypatch, instant_retries):
     told = []
-    tap_env.demo = True
+
+    async def nobody(phone):
+        return None
+
+    monkeypatch.setattr(hook, "get_user_by_phone", nobody)
     monkeypatch.setattr(hook, "send_text_message", lambda to, body: told.append(body))
     await hook._handle_nudge_tap("14155550100", NUDGE_PAYLOAD, "wamid.t")
     assert tap_env.handled == [] and told == [] and instant_retries == []
@@ -454,7 +460,6 @@ def reply_env(monkeypatch):
         env.asked_agent.append((from_number, body, kwargs))
 
     monkeypatch.setattr(hook, "get_user_by_phone", get_user)
-    monkeypatch.setattr(hook, "is_demo_user", is_demo)
     monkeypatch.setattr(hook.nudges_service, "handle_deadline_reply", handle_reply)
     monkeypatch.setattr(hook, "touch_nudge_window", touch)
     monkeypatch.setattr(hook, "send_pending_nudge_disclosures", disclosures)
@@ -484,10 +489,14 @@ async def test_when_nothing_is_waiting_the_message_goes_to_the_agent_unchanged(r
     assert reply_env.sent == [] and reply_env.recorded == []
 
 
-async def test_a_demo_user_is_never_routed_to_deadline_suggestions(reply_env):
+async def test_a_demo_account_s_yes_is_answered_not_handed_to_the_agent(reply_env):
+    """The incident: a demo-flagged account said "yes" to a deadline question, the route
+    skipped it, the agent read it as an answer to its Diwali question, and nothing was confirmed."""
     reply_env.demo = True
+    reply_env.reply = SimpleNamespace(text="Done. I'll remind you on Monday at 9 AM.", buttons=[])
     await hook._handle_possible_deadline_reply("14155550100", "yes", None, "wamid.in.3")
-    assert reply_env.handled == [] and len(reply_env.asked_agent) == 1
+    assert len(reply_env.handled) == 1 and reply_env.asked_agent == []
+    assert reply_env.sent and reply_env.sent[0].messages[0].text.startswith("Done.")
 
 
 async def test_an_unknown_number_falls_through_to_the_agent(reply_env, monkeypatch):

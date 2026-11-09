@@ -401,3 +401,53 @@ async def test_an_answer_to_a_question_that_is_not_open_reveals_nothing(db, make
         assert reply.status == NudgeStatus.NOT_FOUND and "expired" in reply.text
         assert "Acme" not in reply.text and "84.20" not in reply.text
     assert await nudges(db, user_id) == [] and (await only_row(db)).status == status
+
+
+
+# --------------------------------------------- which waiting question a bare yes answers
+
+async def test_an_older_unrelated_question_does_not_swallow_a_yes_to_the_deadline_question(db, make_user, live):
+    user_id, phone = await make_user()
+    live(phone)
+    async with db.session() as session:                                  # an email draft asked BEFORE the deadline question
+        session.add(PendingAgentAction(
+            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
+            expires_at=NOW + timedelta(hours=2),
+        ))
+    event = await add_email(db, user_id)
+    await intake.handle(event, event.content, FakeLlm(), "m", NOW)
+    await dl.run_once(FakeSender(), "w1", NOW + timedelta(seconds=5))
+    assert (await only_row(db)).status == "OPEN"
+    reply = await typed(user_id, phone, "yes", now=NOW + timedelta(minutes=1))
+    assert reply is not None and reply.text.startswith("Done.") and len(await nudges(db, user_id)) == 1
+
+
+async def test_a_question_asked_after_the_deadline_one_gets_the_yes(db, make_user, live, caplog):
+    import logging
+    user_id, phone, _, pending = await asked(db, make_user, live)
+    async with db.session() as session:
+        session.add(PendingAgentAction(
+            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
+            expires_at=NOW + timedelta(hours=2),
+        ))
+    with caplog.at_level(logging.INFO, logger="wi_nudges.service"):
+        assert await typed(user_id, phone, "yes") is None
+    assert any("reason=newer_pending_of_another_kind" in r.getMessage() for r in caplog.records)
+    assert await nudges(db, user_id) == [] and (await only_row(db)).status == "OPEN"
+
+
+async def test_nothing_waiting_is_logged_as_the_reason_a_yes_went_to_the_agent(db, make_user, live, caplog):
+    import logging
+    user_id, phone = await make_user()
+    with caplog.at_level(logging.INFO, logger="wi_nudges.service"):
+        assert await typed(user_id, phone, "yes") is None
+    assert any("reason=no_open_question" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_guessed_zone_is_named_in_details_and_in_the_confirmation(db, make_user, live):
+    user_id, phone, _, pending = await asked(db, make_user, live)
+    async with db.session() as session:
+        from wi_common.db.models import NudgePreference
+        (await session.get(NudgePreference, user_id)).timezone_source = "calendar"
+    assert "9:00 AM Pacific time" in (await typed(user_id, phone, "details")).text
+    assert (await typed(user_id, phone, "yes", wamid="wamid.in.2")).text == "Done. I'll remind you on Friday, November 13 at 9:00 AM Pacific time."

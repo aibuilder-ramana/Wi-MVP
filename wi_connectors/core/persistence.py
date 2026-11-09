@@ -27,7 +27,7 @@ SQLAlchemy query. Five groups, in order below:
 """
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, update
@@ -369,6 +369,13 @@ async def save_watch_channel(
         row.channel_expiration_at = expiration_at
         row.channel_id = channel_id
         row.channel_resource_id = channel_resource_id
+        # Preserve the first moment this Gmail stream became live. Initial
+        # mailbox syncs intentionally backfill older mail for search, but
+        # Nudges must not present that backfill as newly-arrived deadlines.
+        # Daily watch renewals must never move this boundary.
+        extra = dict(row.extra or {})
+        extra.setdefault("nudges_discovery_started_at", datetime.now(timezone.utc).isoformat())
+        row.extra = extra
 
 
 async def mark_sync_attempt_failed(

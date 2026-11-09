@@ -51,7 +51,7 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires_privately(db, make_
 
     monkeypatch.setattr(event_log, "get_cold_storage", lambda: Storage())
     llm = FakeLlm()
-    process = event_log.with_content(intake.make_handler(llm, "test-model"))
+    process = event_log.with_content(intake.make_handler(llm, "test-model", clock=lambda: NOW))
     # The consumer round-trips the body through JSON, as Kafka does.
     await process(json.loads(json.dumps(kafka_body(event))))
     assert len(llm.calls) == 1 and (await only_row(db)).status == "PENDING"

@@ -87,6 +87,49 @@ async def test_a_calendar_event_is_not_for_deadlines(db, make_user, deadlines_on
     assert await run(event, llm) == "not_gmail" and llm.calls == [] and await rows(db) == []
 
 
+async def test_mail_received_before_discovery_started_is_backfill_not_a_suggestion(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    received = NOW - timedelta(hours=2)
+    event = await add_email(db, user_id, received=received, discovery_started_at=NOW - timedelta(hours=1))
+    llm = FakeLlm()
+    assert await run(event, llm) == "before_discovery"
+    assert llm.calls == [] and await rows(db) == []
+
+
+async def test_a_connection_that_predates_the_boundary_counts_mail_received_after_it_was_connected(db, make_user, deadlines_on):
+    """Every connection that existed at rollout has no recorded boundary: without a fallback
+    the feature would silently never fire for them."""
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    event = await add_email(db, user_id, watch_registered=False)           # connected a day before the mail arrived
+    assert await run(event, FakeLlm()) == "stored"
+
+
+async def test_a_connection_that_predates_the_boundary_still_rejects_the_initial_backfill(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    received = NOW - timedelta(days=2)
+    event = await add_email(db, user_id, watch_registered=False, received=received, connected_at=NOW - timedelta(hours=1))
+    llm = FakeLlm()
+    assert await run(event, llm) == "before_discovery"                       # arrived before the account was connected
+    assert llm.calls == [] and await rows(db) == []
+
+
+async def test_an_ambiguous_source_connection_is_never_treated_as_live(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    event = await add_email(db, user_id)
+    async with db.session() as session:
+        from wi_common.db.models import GoogleConnection, IngestionDocument
+        from sqlalchemy import select
+        doc = (await session.execute(select(IngestionDocument).where(IngestionDocument.source_id == event.source_id))).scalar_one()
+        doc.doc_metadata = {k: v for k, v in doc.doc_metadata.items() if k != "connection_id"}
+        doc.doc_metadata = {**doc.doc_metadata, "recipients": "someone-else@example.com"}
+        first = (await session.execute(select(GoogleConnection).where(GoogleConnection.user_id == user_id))).scalars().first()
+        session.add(GoogleConnection(
+            user_id=user_id, google_subject_id="other", google_email="second@example.com", encrypted_refresh_token="x",
+            granted_scopes=[], status=first.status, connected_at=first.connected_at,
+        ))
+    assert await run(event, FakeLlm()) == "before_discovery"
+
+
 async def test_nothing_happens_while_the_deadlines_flag_is_off(db, make_user, monkeypatch):
     user_id, _ = await make_user()
     event = await add_email(db, user_id)
@@ -702,5 +745,5 @@ async def test_the_consumer_reads_gmail_only(db):
 async def test_the_kafka_handler_runs_the_same_intake(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id)
-    await intake.make_handler(FakeLlm(), "m")(event, event.content)
+    await intake.make_handler(FakeLlm(), "m", clock=lambda: NOW)(event, event.content)
     assert (await only_row(db)).status == "PENDING"

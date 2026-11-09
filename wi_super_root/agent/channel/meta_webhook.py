@@ -32,7 +32,6 @@ from wi_rag.answer import get_user_by_phone
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import SocialMatchCandidate, User
 from wi_common.db.session import db_manager
-from wi_common.utils.demo import is_demo_user
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
@@ -204,7 +203,7 @@ async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> 
     the inbound message is recorded FAILED and a redelivery is processed."""
     async def resolve():
         user = await get_user_by_phone(from_number)
-        if user is None or await is_demo_user(user.id):
+        if user is None:
             return None, None
         return user, await nudges_service.handle_tap(user.id, from_number, payload, message_id)
 
@@ -392,7 +391,7 @@ async def _handle_possible_deadline_reply(
     any other message would be."""
     async def resolve():
         user = await get_user_by_phone(from_number)
-        if user is None or await is_demo_user(user.id):
+        if user is None:
             return None, None
         return user, await nudges_service.handle_deadline_reply(user.id, from_number, body, message_id)
 

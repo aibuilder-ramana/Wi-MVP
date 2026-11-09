@@ -37,7 +37,7 @@ def pytest_collection_modifyitems(config, items):
 @pytest_asyncio.fixture
 async def db():
     from wi_common.db.models import (
-        Base, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
+        Base, ConnectorSyncState, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
         NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
         PendingAgentAction, User,
     )
@@ -45,7 +45,7 @@ async def db():
 
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
     tables = [
-        User, GoogleConnection, IngestionDocument, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
+        User, GoogleConnection, ConnectorSyncState, IngestionDocument, PendingAgentAction, InboundMessage, Nudge, NudgeOccurrence,
         NudgeOperation, NudgeDeliveryAttempt, NudgeAuditEvent, NudgeListSnapshot, NudgePreference, NudgeRuntimeFlag,
         NudgeStatusEvent, DeadlineSuggestion, DeadlineIntakeStat,
     ]
@@ -72,6 +72,7 @@ def _reset_config(monkeypatch):
     cfg = get_config()
     for name, field in NudgesConfig.model_fields.items():
         monkeypatch.setattr(cfg, name, field.get_default(call_default_factory=True))
+    monkeypatch.setattr(cfg, "deadline_conversation_idle_seconds", 0)    # tests opt in to the cooldown
     flags = get_settings().feature_flags
     monkeypatch.setattr(flags, "nudges_plumbing_enabled", True)
     monkeypatch.setattr(flags, "nudges_enabled", True)

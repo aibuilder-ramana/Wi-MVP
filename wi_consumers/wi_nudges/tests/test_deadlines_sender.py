@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings
-from wi_common.db.models import NudgePreference, NudgeRuntimeFlag, PendingAgentAction
+from wi_common.db.models import ConnectorSyncState, NudgePreference, NudgeRuntimeFlag, PendingAgentAction
 from wi_meta import Rejected, Sent, Unknown
 from wi_nudges import delivery, payloads
 from wi_nudges.config import get_config
@@ -66,6 +66,23 @@ async def test_in_shadow_mode_nothing_is_sent(db, make_user, live):
     sender = FakeSender()
     await run(sender)
     assert sender.calls == [] and (await only_row(db)).status == "PENDING" and await pending_actions(db) == []
+
+
+async def test_a_queued_backfill_suggestion_is_suppressed_before_send(db, make_user, live):
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    async with db.session() as session:
+        stream = (await session.execute(select(ConnectorSyncState))).scalar_one()
+        stream.extra = {**(stream.extra or {}), "nudges_discovery_started_at": NOW.isoformat()}
+
+    sender = FakeSender()
+    await run(sender)
+
+    row = await only_row(db)
+    assert sender.calls == []
+    assert (row.status, row.suppressed_reason) == ("SUPPRESSED", "before_discovery")
+    assert await pending_actions(db) == []
 
 
 async def test_a_pending_suggestion_is_asked_once_as_plain_text(db, make_user, live):
@@ -914,3 +931,122 @@ async def test_the_same_hold_is_logged_once_not_every_twenty_seconds(db, make_us
 async def test_a_hold_log_never_contains_email_content(db, make_user, live, caplog):
     _, lines = await held_reasons(db, make_user, live, caplog, user_kw=dict(window_open=False))
     assert lines and not any(word in lines[0] for word in ("Acme", "84.20", "payment"))
+
+
+# ---------------------------------------- never cut into a conversation (the Diwali incident)
+
+async def test_a_message_that_opens_the_window_does_not_trigger_a_question_mid_conversation(db, make_user, live, monkeypatch):
+    """The incident: a suggestion waited for days because the window was closed. The user's
+    own message ("tell me about Diwali") opened it, and the worker sent the question 20 seconds
+    later, in the middle of their conversation."""
+    monkeypatch.setattr(get_config(), "deadline_conversation_idle_seconds", 240)
+    user_id, phone = await make_user(window_open=False)
+    live(phone)
+    await pending_row(db, user_id)
+    sender = FakeSender()
+    await run(sender, NOW - timedelta(hours=30))                       # waits, window closed
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).last_inbound_at = NOW   # they message Wi
+    stats = await run(sender, NOW + timedelta(seconds=20))             # the worker's next pass
+    assert sender.calls == [] and stats.held_reasons == {"conversation_active": 1}
+    await run(sender, NOW + timedelta(seconds=200))
+    assert sender.calls == []                                           # still mid-conversation
+    await run(sender, NOW + timedelta(seconds=300))                     # a quiet gap
+    assert len(sender.calls) == 1 and (await only_row(db)).status == "OPEN"
+
+
+async def test_every_new_message_pushes_the_question_back_again(db, make_user, live, monkeypatch):
+    monkeypatch.setattr(get_config(), "deadline_conversation_idle_seconds", 240)
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    sender = FakeSender()
+    for minute in range(1, 6):                                          # a message every minute
+        async with db.session() as session:
+            (await session.get(NudgePreference, user_id)).last_inbound_at = NOW + timedelta(minutes=minute)
+        await run(sender, NOW + timedelta(minutes=minute, seconds=30))
+    assert sender.calls == []
+    await run(sender, NOW + timedelta(minutes=5, seconds=300))
+    assert len(sender.calls) == 1
+
+
+async def test_the_default_conversation_gap_is_a_few_minutes():
+    from wi_nudges.config import NudgesConfig
+    assert 120 <= NudgesConfig().deadline_conversation_idle_seconds <= 600
+
+
+# ---------------------------------------- a time zone the user never confirmed is trusted less
+
+async def _with_zone_source(db, user_id, source):
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).timezone_source = source
+
+
+PDT_8_30_AM = datetime(2026, 10, 29, 15, 30, tzinfo=timezone.utc)
+PDT_NOON = datetime(2026, 10, 29, 19, 0, tzinfo=timezone.utc)
+
+
+async def _open_window_at(db, user_id, when):
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).last_inbound_at = when - timedelta(minutes=10)
+
+
+@pytest.mark.parametrize("source", ["calendar", None])
+async def test_a_guessed_zone_gets_the_narrower_send_hours(db, make_user, live, source):
+    """Sent at 11:31 PM Eastern because the stored zone was Pacific (a Calendar guess)."""
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    await _with_zone_source(db, user_id, source)
+    await _open_window_at(db, user_id, PDT_8_30_AM)
+    sender = FakeSender()
+    stats = await run(sender, PDT_8_30_AM)                              # fine for a confirmed zone, too early for a guess
+    assert sender.calls == [] and stats.held_reasons == {"outside_send_hours": 1}
+    await _open_window_at(db, user_id, PDT_NOON)
+    await run(sender, PDT_NOON)
+    assert len(sender.calls) == 1
+
+
+async def test_a_confirmed_zone_keeps_the_full_send_hours_and_no_zone_label(db, make_user, live):
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    await _open_window_at(db, user_id, PDT_8_30_AM)
+    sender = FakeSender()
+    await run(sender, PDT_8_30_AM)
+    assert len(sender.calls) == 1 and "Pacific" not in sender.calls[0][2] and "time zone" not in sender.calls[0][2]
+
+
+@pytest.mark.parametrize("source", ["explicit", "asked", "stored"])
+async def test_every_user_stated_zone_counts_as_confirmed(db, make_user, live, source):
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    await _with_zone_source(db, user_id, source)
+    await _open_window_at(db, user_id, PDT_8_30_AM)
+    sender = FakeSender()
+    await run(sender, PDT_8_30_AM)
+    assert len(sender.calls) == 1 and "Pacific" not in sender.calls[0][2]
+
+
+async def test_a_guessed_zone_is_named_in_the_question_so_a_wrong_guess_is_visible(db, make_user, live):
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    await _with_zone_source(db, user_id, "calendar")
+    sender = FakeSender()
+    await run(sender, NOW)
+    body = sender.calls[0][2]
+    assert "at 9:00 AM Pacific time (say \"change my time zone\" if that is wrong)?" in body
+    assert "Acme" not in body and "84.20" not in body
+
+
+async def test_a_guessed_zone_is_also_named_in_the_template_variable(db, make_user, live, monkeypatch):
+    monkeypatch.setattr(get_config(), "deadline_templates_approved", True)
+    user_id, phone = await make_user(window_open=False)
+    live(phone)
+    await pending_row(db, user_id)
+    await _with_zone_source(db, user_id, "calendar")
+    sender = FakeSender()
+    await run(sender, NOW)
+    assert sender.calls[0][3] == ["a payment due Saturday, November 14", "on Friday, November 13 at 9:00 AM Pacific time"]

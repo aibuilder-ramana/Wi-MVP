@@ -35,8 +35,8 @@ from wi_meta import Rejected, SendResult, Sent, Unknown
 from .. import delivery, payloads, repository as repo
 from ..config import get_config
 from ..time_rules import localize, to_local
-from . import store, texts
-from .plan import plan_reminder
+from . import eligibility, store, texts
+from .plan import plan_reminder, zone_is_confirmed, zone_label
 
 logger = logging.getLogger("wi_nudges.deadlines.sender")
 
@@ -127,6 +127,18 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
             _hold(stats, row, "not_opted_in")
             return None
+        if not await eligibility.source_received_after_discovery_started(
+            session, row.user_id, row.source_id, row.email_received_at,
+        ):
+            row.status = S.SUPPRESSED.value
+            row.suppressed_reason = "before_discovery"
+            row.answered_at = now
+            row.version += 1
+            logger.info(
+                "deadline suggestion suppressed id=%s user_id=%s reason=before_discovery",
+                row.id, row.user_id,
+            )
+            return None
 
         due, tz_name = row.due_date, row.tz or prefs.timezone
         plan = plan_reminder(due, now, tz_name, cfg) if due and tz_name else None
@@ -137,11 +149,21 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             return None
 
         local = to_local(now, tz_name)
-        if not (cfg.deadline_send_start_hour <= local.hour < cfg.deadline_send_end_hour):
-            _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} allowed={cfg.deadline_send_start_hour}-{cfg.deadline_send_end_hour}")
+        confirmed = zone_is_confirmed(prefs, tz_name)
+        start_hour, end_hour = (
+            (cfg.deadline_send_start_hour, cfg.deadline_send_end_hour) if confirmed
+            else (cfg.deadline_unconfirmed_tz_start_hour, cfg.deadline_unconfirmed_tz_end_hour)
+        )
+        if not (start_hour <= local.hour < end_hour):
+            _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} tz_confirmed={confirmed} allowed={start_hour}-{end_hour}")
             return None
         if await store.has_open(session, user_id, now):
             _hold(stats, row, "another_question_open")
+            return None
+        idle = cfg.deadline_conversation_idle_seconds
+        if idle and prefs.last_inbound_at is not None and 0 <= (now - prefs.last_inbound_at).total_seconds() < idle:
+            # They are in the middle of a conversation with Wi: wait for a gap, never cut in.
+            _hold(stats, row, "conversation_active", f"seconds_since_their_message={(now - prefs.last_inbound_at).total_seconds():.0f}")
             return None
         day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
         if await store.asked_since(session, user_id, day_start) >= cfg.deadline_daily_cap:
@@ -152,7 +174,8 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             row.last_error_code in delivery.WINDOW_CLOSED_CODES
             and (prefs.last_inbound_at is None or (row.last_attempt_at is not None and prefs.last_inbound_at <= row.last_attempt_at))
         )
-        question = texts.question(row.kind, due, plan)
+        zone = zone_label(prefs, tz_name)
+        question = texts.question(row.kind, due, plan, zone)
         if delivery.session_window_open(prefs, now, window_rejected):
             channel = "session"
         elif cfg.deadline_templates_approved:
@@ -177,7 +200,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         plan_out = {
             "id": row.id, "channel": channel, "to": "".join(c for c in user.phone_number if c.isdigit()),
             "body": question, "pending_id": str(pending.id),
-            "params": texts.template_params(row.kind, due, plan),
+            "params": texts.template_params(row.kind, due, plan, zone),
         }
     return plan_out
 
