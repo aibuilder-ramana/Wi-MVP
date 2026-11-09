@@ -26,7 +26,7 @@ from ..config import get_config
 from ..deadlines import eligibility, store as dl_store
 from ..deadlines.intake import _received_at
 from ..deadlines.plan import plan_reminder
-from ..time_rules import localize, to_local, valid_timezone
+from ..time_rules import localize, to_local
 from . import detect, people, store, texts
 
 logger = logging.getLogger("wi_nudges.commitments.intake")
@@ -80,7 +80,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if user is None or not get_settings().feature_flags.nudges_commitments_enabled_for(user.phone_number or ""):
             return "flag_off"
         prefs = await repo.get_preferences(session, event.user_id)
-        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+        if not repo.reminders_on(prefs):
             return "not_opted_in"
         if await store.is_suppressed(session, event.user_id, store.CATEGORY):
             return "suppressed_category"
@@ -131,8 +131,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         authored = people.authored_text(body)
         if not detect.looks_like_commitment(authored):
             return "no_commitment_cue"
-        tz_name = prefs.timezone if prefs.timezone and valid_timezone(prefs.timezone) else None
-        tz_name = tz_name or await repo.calendar_timezone(session, event.user_id)
+        tz_name = await repo.effective_timezone(session, event.user_id, prefs, user.phone_number)
         if tz_name is None:
             return "no_timezone"
         sent_day = to_local(received, tz_name).date()

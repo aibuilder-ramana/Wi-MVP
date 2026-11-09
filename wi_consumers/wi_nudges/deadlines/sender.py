@@ -134,11 +134,11 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
                 return None
 
         user = await session.get(User, user_id)
-        prefs = await repo.get_preferences(session, user_id)
+        prefs = await repo.get_or_create_preferences(session, user_id)
         if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
             _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
             return None
-        if prefs is None or prefs.opted_in_at is None or prefs.opted_out_at is not None:
+        if not repo.reminders_on(prefs):
             _hold(stats, row, "not_opted_in")
             return None
         if not await commit_store.has_active_connection(session, user_id):

@@ -23,7 +23,8 @@ from wi_common.db.models import (
 )
 
 from .state_machine import FIREABLE, LIVE
-from .time_rules import valid_timezone
+from .config import get_config
+from .time_rules import phone_timezone, valid_timezone
 
 NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
 OTHER_PENDING_KINDS = ("send_email", "create_event")
@@ -33,6 +34,28 @@ OTHER_PENDING_KINDS = ("send_email", "create_event")
 
 async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Optional[NudgePreference]:
     return await session.get(NudgePreference, user_id)
+
+
+def reminders_on(prefs: Optional[NudgePreference]) -> bool:
+    """May Wi message this user proactively? "Stop messaging me" always
+    wins. Otherwise on by default (NUDGES_DEFAULT_OPT_IN), or - with the
+    default off - only after an explicit opt-in."""
+    if prefs is not None and prefs.opted_out_at is not None:
+        return False
+    if get_config().default_opt_in:
+        return True
+    return prefs is not None and prefs.opted_in_at is not None
+
+
+async def effective_timezone(
+    session: AsyncSession, user_id: uuid.UUID, prefs: Optional[NudgePreference], phone: Optional[str],
+) -> Optional[str]:
+    """The zone to read and schedule in: the user's own, else their
+    Calendar's, else the one zone their phone's country uses (None for
+    countries spanning several, e.g. +1 - those still have to be asked)."""
+    if prefs is not None and prefs.timezone and valid_timezone(prefs.timezone):
+        return prefs.timezone
+    return await calendar_timezone(session, user_id) or phone_timezone(phone)
 
 
 async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -> NudgePreference:

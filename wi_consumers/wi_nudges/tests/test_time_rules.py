@@ -321,3 +321,17 @@ def test_half_understood_phrases_are_not_guessed(text):
 ])
 def test_harmless_filler_words_are_ignored(text, expected):
     assert at(text).due_local == expected
+
+
+@pytest.mark.parametrize("phone,zone", [
+    ("+918307952536", "Asia/Kolkata"),
+    ("+44 7700 900123", "Europe/London"),
+    ("+971501234567", "Asia/Dubai"),
+    ("+14155550100", None),          # +1 spans many zones: ask
+    ("+79161234567", None),          # +7 likewise
+    ("918307952536", None),          # not E.164: no guess
+    (None, None),
+])
+def test_phone_timezone_only_for_single_zone_countries(phone, zone):
+    from wi_nudges.time_rules import phone_timezone
+    assert phone_timezone(phone) == zone

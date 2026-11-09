@@ -176,15 +176,38 @@ async def test_the_nudges_plumbing_switch_must_also_be_on(db, make_user, deadlin
     assert await run(await add_email(db, user_id), FakeLlm()) == "flag_off"
 
 
-async def test_a_user_with_no_reminder_preferences_has_not_opted_in(db, make_user, deadlines_on):
+async def test_a_user_with_no_reminder_preferences_has_not_opted_in(db, make_user, deadlines_on, explicit_opt_in):
     user_id, _ = await setup(db, make_user, deadlines_on, tz=None, opted_in=False, window_open=False)
     llm = FakeLlm()
     assert await run(await add_email(db, user_id), llm) == "not_opted_in" and llm.calls == [] and await rows(db) == []
 
 
-async def test_a_user_who_never_opted_in_is_skipped_even_with_a_timezone(db, make_user, deadlines_on):
+async def test_a_user_who_never_opted_in_is_skipped_even_with_a_timezone(db, make_user, deadlines_on, explicit_opt_in):
     user_id, _ = await setup(db, make_user, deadlines_on, opted_in=False)
     assert await run(await add_email(db, user_id), FakeLlm()) == "not_opted_in"
+
+
+async def test_reminders_are_on_by_default_without_an_opt_in(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on, opted_in=False)
+    assert await run(await add_email(db, user_id), FakeLlm()) == "stored"
+
+
+async def test_a_user_with_no_preferences_row_is_on_by_default_and_zoned_by_phone(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on, phone="+918307952536", tz=None, opted_in=False, window_open=False)
+    assert await run(await add_email(db, user_id), FakeLlm()) == "stored"
+    assert (await only_row(db)).tz == "Asia/Kolkata"
+
+
+async def test_a_phone_in_a_multi_zone_country_still_needs_a_timezone(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on, tz=None, opted_in=False)      # +1 number
+    llm = FakeLlm()
+    assert await run(await add_email(db, user_id), llm) == "no_timezone" and llm.calls == []
+
+
+async def test_a_stored_timezone_beats_the_phone(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on, phone="+918307952536", tz="Europe/London")
+    assert await run(await add_email(db, user_id), FakeLlm()) == "stored"
+    assert (await only_row(db)).tz == "Europe/London"
 
 
 async def test_a_user_who_turned_reminders_off_is_skipped(db, make_user, deadlines_on):
@@ -737,7 +760,7 @@ async def test_every_outcome_is_counted_so_the_funnel_can_be_measured(db, make_u
     assert await funnel(db) == {"no_keywords": 1, "no_deadline": 1, "stored": 1, "same_deadline": 1, "from_self": 1}
 
 
-async def test_mail_that_is_not_for_deadlines_is_not_counted_at_all(db, make_user, deadlines_on):
+async def test_mail_that_is_not_for_deadlines_is_not_counted_at_all(db, make_user, deadlines_on, explicit_opt_in):
     user_id, _ = await setup(db, make_user, deadlines_on, opted_in=False)
     other, _ = await make_user()
     await run(await add_email(db, user_id), FakeLlm())                                  # not opted in

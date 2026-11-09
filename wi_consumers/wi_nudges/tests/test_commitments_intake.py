@@ -85,7 +85,7 @@ async def test_nothing_happens_unless_the_flag_is_on_and_the_phone_is_listed(db,
     assert fake.calls == [] and await rows(db) == [] and await stats(db) == {}   # and nothing is even counted
 
 
-async def test_not_opted_in_or_opted_out_users_are_skipped(db, make_user, live):
+async def test_not_opted_in_or_opted_out_users_are_skipped(db, make_user, live, explicit_opt_in):
     user_id, phone = await make_user(opted_in=False)
     live(phone)
     event = await add_sent(db, user_id)
