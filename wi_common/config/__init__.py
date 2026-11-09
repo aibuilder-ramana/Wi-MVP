@@ -215,12 +215,23 @@ class IngestionConfig(BaseSettings):
     (history.list 404/410, e.g. the watch lapsed for about a week). The
     connector then fetches this many days of mail and resumes from the
     mailbox's current historyId.
+
+    gmail_content_ttl_hours (env INGESTION_GMAIL_CONTENT_TTL_HOURS): how
+    long an ingested email's content survives anywhere, 24 by default.
     """
 
     model_config = SettingsConfigDict(env_prefix="INGESTION_", env_file=_ENV_FILE, extra="ignore")
 
     pipeline_url: str = Field(default="http://localhost:8004")
     gmail_catchup_days: int = Field(default=3, ge=1)
+    # Email content is a short-lived buffer, not an archive: long enough for
+    # every consumer (wi_rag, wi_nudges, wi_personfinder) to read it, then
+    # purged everywhere it was copied - cleaned text in cold storage, the
+    # sender/recipients/subject on the IngestionDocument row (by
+    # wi_connectors.core.retention) and the episode text in the graph (by
+    # wi_rag.retention). Extracted facts and ids are kept.
+    gmail_content_ttl_hours: int = Field(default=24, ge=1)
+    retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
 
 
 class AppConfig(BaseSettings):

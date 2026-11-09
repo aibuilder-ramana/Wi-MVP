@@ -1,21 +1,13 @@
-"""Cold storage for content that doesn't need to live in Postgres.
+"""Cold storage: the short-lived buffer between a connector and its consumers.
 
-Holds two things: IngestionDocument's normalized text (the input handed
-to Graphiti's add_episode), and, since a connector provides one, the
-original raw source payload (e.g. Gmail's full API message response)
-before any cleaning/quote-stripping touches it - previously discarded
-entirely after parsing, which meant no assertion could ever point back to
-an exact original message the way the design doc's evidence-immutability
-principle calls for, only the derived/cleaned text. Postgres keeps only
-operational data - checkpoints, tokens, hashes, timestamps - never
-content itself; see persistence.py for the one write path and
-sync/runner.py for why content is never re-read at query time (search
-reads Neo4j directly, never Postgres or S3 - this is purely a write-once,
-rarely-read archive for re-processing/audit, not something any live query
-path depends on).
+Holds an IngestionDocument's cleaned text, which every consumer reads via
+wi_common.events.log.with_content. For Gmail it is deleted once
+INGESTION_GMAIL_CONTENT_TTL_HOURS have passed (wi_connectors.core.retention);
+nothing reads it after that. The original raw provider payload is no longer
+stored at all - raw-messages/ only still exists for objects written before
+that change, and the same retention sweep deletes those.
 """
 import asyncio
-import json
 from functools import lru_cache
 
 import boto3
@@ -75,32 +67,25 @@ class ColdStorage:
         )
         return key
 
-    async def put_raw_message(self, document_id, raw_payload: dict) -> str:
-        """Uploads a connector's original, unmodified raw payload (e.g.
-        Gmail's full API message response) - returns the key to store
-        alongside content_location, not instead of it. Best-effort by
-        design: a connector that provides no raw payload, or a payload
-        that isn't JSON-serializable, simply means this durability layer
-        isn't populated for that item, never a reason to fail ingestion
-        itself.
-        """
-        await self._ensure_bucket()
-        key = self._raw_key(document_id)
-        body = json.dumps(raw_payload, default=str).encode("utf-8")
-        await asyncio.to_thread(
-            self._client.put_object,
-            Bucket=self._bucket,
-            Key=key,
-            Body=body,
-            ContentType="application/json; charset=utf-8",
-        )
-        return key
-
     async def get_text(self, key: str) -> str:
         await self._ensure_bucket()
         response = await asyncio.to_thread(self._client.get_object, Bucket=self._bucket, Key=key)
         body = await asyncio.to_thread(response["Body"].read)
         return body.decode("utf-8")
+
+
+    async def delete_document_objects(self, document_id, content_location: str) -> None:
+        """Deletes a document's text and any legacy raw copy. Deleting a key
+        that is already gone is not an error, so a re-run is harmless."""
+        keys = {content_location, self._raw_key(document_id)} - {""}
+        response = await asyncio.to_thread(
+            self._client.delete_objects,
+            Bucket=self._bucket,
+            Delete={"Objects": [{"Key": key} for key in sorted(keys)], "Quiet": True},
+        )
+        errors = response.get("Errors") or []
+        if errors:
+            raise RuntimeError(f"cold storage delete failed for {document_id}: {errors}")
 
 
 @lru_cache

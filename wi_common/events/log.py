@@ -34,6 +34,7 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from botocore.exceptions import ClientError
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,7 +92,19 @@ def with_content(handler: ContentHandler) -> ProcessFn:
     """
     async def process_fn(payload: dict) -> None:
         event = _ConsumedEvent(payload)
-        content = await get_cold_storage().get_text(event.content_location)
+        try:
+            content = await get_cold_storage().get_text(event.content_location)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
+                raise
+            # Content is kept only INGESTION_GMAIL_CONTENT_TTL_HOURS; a consumer
+            # that fell further behind than that skips the email instead of
+            # retrying a read that can never succeed.
+            logger.warning(
+                "content already purged, skipping event_id=%s source_type=%s",
+                payload.get("id"), payload.get("source_type"),
+            )
+            return
         await handler(event, content)
 
     return process_fn

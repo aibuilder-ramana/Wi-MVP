@@ -29,6 +29,7 @@ from wi_common.utils.logging import configure_logging
 
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
+from wi_connectors.core import retention
 from wi_connectors.core.kafka import log_task_exception, run_outbox_relay
 from wi_connectors.wi_google import push_consumer as gmail_push_consumer
 from wi_connectors.wi_google.api import router as google_router
@@ -47,6 +48,7 @@ async def lifespan(app: FastAPI):
     tasks = {
         "wi_connectors_outbox_relay": asyncio.create_task(run_outbox_relay(stop=stop)),
         "wi_connectors_gmail_push_consumer": asyncio.create_task(gmail_push_consumer.run(stop=stop)),
+        "wi_connectors_gmail_retention": asyncio.create_task(retention.run(stop=stop)),
     }
     for name, task in tasks.items():
         task.add_done_callback(log_task_exception(name))
