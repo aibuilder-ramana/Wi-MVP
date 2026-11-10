@@ -10,3 +10,6 @@ SQL, the Railway console). One line each. See POLICIES.md §1.
 | 2026-11-10 | Engineer (via Claude Code) | Test-number deletion requested by owner | Deleted all data for +91…2536 again |
 | 2026-11-10 | Engineer (via Claude Code) | Debug a missing nudge | Read the intake outcome for one test event |
 | 2026-11-10 | Engineer (via Claude Code) | Retention planning | Counted Gmail documents by age (counts only) |
+| 2026-11-10 | Engineer (via Claude Code) | Deploy "no stored email content" (migration c5f2a7e9d1b3), phase A | Added `ingestion_events.content` / `event_metadata`, made `content_location` nullable (additive) |
+| 2026-11-10 | Engineer (via Claude Code), approved by owner | Same migration, phase B | Dropped `content_location` from 3 tables; stripped 572 Gmail `doc_metadata` rows to ids; set alembic to `c5f2a7e9d1b3` |
+| 2026-11-10 | Engineer (via Claude Code), approved by owner | Retention | Set Kafka `ingestion-events` retention to 24h (`retention.ms=86400000`, `segment.ms=3600000`) |
