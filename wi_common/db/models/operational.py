@@ -9,10 +9,11 @@ how long it took, and why it failed, for the internal monitoring
 dashboard in wi_web_service.
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UUIDMixin, TimestampMixin
@@ -134,3 +135,16 @@ class ExpertRecommendation(Base, TimestampMixin):
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LLMDailySpend(Base):
+    """Estimated LLM/embedding spend per UTC day, across every service.
+    Written and read by llm_gateway/budget.py (raw SQL, so the gateway
+    doesn't depend on these models), which refuses new calls once today's
+    total reaches LLM_DAILY_BUDGET_USD."""
+    __tablename__ = "llm_daily_spend"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=0)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

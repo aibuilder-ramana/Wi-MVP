@@ -27,6 +27,7 @@ from .operational import (
     QueryEvent,
     IngestionItemEvent,
     ExpertRecommendation,
+    LLMDailySpend,
 )
 from .waitlist import WaitlistEntry
 from .topic_alias import TopicAlias
@@ -69,7 +70,7 @@ __all__ = [
     "User", "GoogleConnection", "ConnectorSyncState",
     "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
     "SyncJob", "QueryEvent", "IngestionItemEvent",
-    "ExpertRecommendation", "WaitlistEntry",
+    "ExpertRecommendation", "LLMDailySpend", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",

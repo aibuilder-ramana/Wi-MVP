@@ -13,3 +13,5 @@ SQL, the Railway console). One line each. See POLICIES.md §1.
 | 2026-11-10 | Engineer (via Claude Code) | Deploy "no stored email content" (migration c5f2a7e9d1b3), phase A | Added `ingestion_events.content` / `event_metadata`, made `content_location` nullable (additive) |
 | 2026-11-10 | Engineer (via Claude Code), approved by owner | Same migration, phase B | Dropped `content_location` from 3 tables; stripped 572 Gmail `doc_metadata` rows to ids; set alembic to `c5f2a7e9d1b3` |
 | 2026-11-10 | Engineer (via Claude Code), approved by owner | Retention | Set Kafka `ingestion-events` retention to 24h (`retention.ms=86400000`, `segment.ms=3600000`) |
+| 2026-11-10 | Engineer (via Claude Code), approved by owner | Deploy Wi Expert | Ran migration `e7a3b9c2f4d6`: created `expert_recommendations`, dropped `social_match_candidates` (43 expired mock Wi Social matches) |
+| 2026-11-10 | Engineer (via Claude Code), approved by owner | Post-deploy health check | Read today's counts only: nudges intake outcomes, suggestion statuses, nudge occurrence states, expert rows, alembic version |

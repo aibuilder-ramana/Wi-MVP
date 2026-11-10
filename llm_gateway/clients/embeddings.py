@@ -3,10 +3,13 @@ api_key, deterministic feature-hashing fallback otherwise. Takes api_key/
 model as explicit arguments - see llm_client.build_client for why nothing
 here reads an environment variable itself.
 """
+import asyncio
 import hashlib
 import math
 import re
 from typing import List, Optional, Tuple
+
+from .. import budget
 
 DEFAULT_DIM = 384
 
@@ -40,7 +43,11 @@ async def get_embeddings(
 async def _openai_embeddings(texts: List[str], model: str, api_key: str) -> List[List[float]]:
     from openai import AsyncOpenAI
 
+    await asyncio.to_thread(budget.ensure_within_budget)
     client = AsyncOpenAI(api_key=api_key)
     response = await client.embeddings.create(model=model, input=texts)
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        await asyncio.to_thread(budget.record_usage, model, usage.prompt_tokens, 0)
     by_index = sorted(response.data, key=lambda item: item.index)
     return [item.embedding for item in by_index]
