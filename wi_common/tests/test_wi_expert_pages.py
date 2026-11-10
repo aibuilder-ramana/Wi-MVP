@@ -109,3 +109,21 @@ def test_paying_twice_keeps_the_first_payment_time(rows, client):
     first = row.paid_at
     client.post("/expert/tok123/pay")
     assert row.paid_at == first
+
+
+def test_every_expert_has_an_image_file_and_the_page_and_whatsapp_card_use_the_same_one(rows, client):
+    from pathlib import Path
+
+    from wi_common.experts import EXPERTS, avatar_url
+    from wi_super_root.agent.channel.carousel_cards import build_expert_cards
+
+    static = Path(pages.__file__).parent / "static" / "experts"
+    for expert in EXPERTS:
+        image = static / f"{expert.id}.png"
+        assert image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", expert.id
+
+        _row(rows, token=f"t-{expert.id}", expert_id=expert.id)
+        page = client.get(f"/expert/t-{expert.id}").text
+        assert f'src="/static/experts/{expert.id}.png"' in page
+        card = build_expert_cards([{"token": "x", "expert_id": expert.id, "reason": ""}], "https://beta.getwi.app")[0]
+        assert card["image_url"] == "https://beta.getwi.app" + avatar_url(expert)
