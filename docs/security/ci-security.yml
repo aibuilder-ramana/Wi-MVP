@@ -1,0 +1,53 @@
+# Security checks on every push and PR (CASA / OWASP ASVS V14):
+# known-vulnerable dependencies, insecure code patterns, committed secrets.
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"   # weekly, so new CVEs in unchanged deps are caught
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [wi_common, wi_connectors, wi_super_root, wi_web_service, llm_gateway, wi_consumers/wi_nudges, wi_consumers/wi_rag, wi_meta]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pip-audit
+        run: |
+          pip install pip-audit
+          pip-audit --progress-spinner off ./${{ matrix.package }}
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: bandit (medium+ severity and confidence)
+        run: |
+          pip install bandit
+          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta \
+            -x '*/tests/*,*/wi_rag_testing/*' -ll -ii
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

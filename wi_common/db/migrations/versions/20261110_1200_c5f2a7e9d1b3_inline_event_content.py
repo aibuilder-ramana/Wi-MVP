@@ -37,7 +37,7 @@ def upgrade() -> None:
     op.drop_column('ingestion_events', 'content_location')
     op.drop_column('ingestion_documents', 'content_location')
     op.drop_column('deadline_suggestions', 'content_location')
-    op.execute(f"""
+    op.execute(f"""  # nosec B608 - built only from the constant _KEPT_KEYS above
         UPDATE ingestion_documents
         SET doc_metadata = COALESCE((
             SELECT jsonb_object_agg(key, value) FROM jsonb_each(doc_metadata)

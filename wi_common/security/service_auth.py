@@ -1,0 +1,110 @@
+"""Authentication for everything that is not a user's browser session.
+
+- Internal/admin routes (service to service, ops tooling): the shared
+  INTERNAL_SERVICE_TOKEN in the X-Service-Token header. Callers attach it
+  with service_headers(). Missing token config refuses every call outside
+  APP_ENV=development - fail closed, never silently open.
+- Gmail Pub/Sub push: Google's signed OIDC token (verify_pubsub_push).
+
+Also the browser-facing hardening every public app installs:
+install_http_hardening(app) adds the CORS allowlist and security headers.
+"""
+import hmac
+import logging
+from typing import Dict, Optional
+
+from fastapi import Header, HTTPException, Request
+
+from wi_common.config import get_settings
+
+logger = logging.getLogger("wi_common.security.service_auth")
+
+SERVICE_TOKEN_HEADER = "X-Service-Token"
+
+
+def _is_development() -> bool:
+    return get_settings().app.env == "development"
+
+
+def service_token_ok(presented: Optional[str]) -> bool:
+    expected = get_settings().security.internal_service_token
+    if not expected:
+        return _is_development()
+    return bool(presented) and hmac.compare_digest(presented.encode(), expected.encode())
+
+
+async def require_service_token(x_service_token: Optional[str] = Header(default=None)) -> None:
+    """FastAPI dependency for internal/admin routes."""
+    if not service_token_ok(x_service_token):
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+def service_headers() -> Dict[str, str]:
+    token = get_settings().security.internal_service_token
+    return {SERVICE_TOKEN_HEADER: token} if token else {}
+
+
+def verify_pubsub_push(authorization: Optional[str]) -> bool:
+    """True if the push carries a valid Google-signed OIDC token for our
+    subscription: signature, expiry, audience and the signing service
+    account are all checked. Unconfigured means refused, except in
+    development."""
+    security = get_settings().security
+    if not security.gmail_pubsub_audience or not security.gmail_pubsub_service_account:
+        if _is_development():
+            return True
+        logger.error("gmail pubsub push refused: GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT not set")
+        return False
+    if not authorization or not authorization.startswith("Bearer "):
+        return False
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token
+
+    try:
+        claims = id_token.verify_oauth2_token(
+            authorization.removeprefix("Bearer ").strip(), google_requests.Request(),
+            audience=security.gmail_pubsub_audience,
+        )
+    except Exception:
+        logger.warning("gmail pubsub push refused: invalid OIDC token")
+        return False
+    return (
+        claims.get("email") == security.gmail_pubsub_service_account
+        and bool(claims.get("email_verified"))
+    )
+
+
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+
+
+def install_http_hardening(app, *, csp: Optional[str] = None, browser_facing: bool = False) -> None:
+    """Security headers on every response; for a browser-facing app also
+    a CORS allowlist (CORS_ALLOWED_ORIGINS) - never "*" with credentials."""
+    headers = dict(SECURITY_HEADERS)
+    if csp:
+        headers["Content-Security-Policy"] = csp
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for name, value in headers.items():
+            response.headers.setdefault(name, value)
+        return response
+
+    if browser_facing:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=get_settings().security.cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "DELETE"],
+            allow_headers=["Content-Type", "Authorization"],
+        )

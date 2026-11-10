@@ -102,7 +102,9 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
 
 
 async def main() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # Shared JSON logging, with emails and phone numbers masked (wi_common.utils.pii).
+    from wi_common.utils.logging import configure_logging
+    configure_logging("wi-nudges-worker", level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

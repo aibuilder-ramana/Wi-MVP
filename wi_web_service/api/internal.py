@@ -44,6 +44,7 @@ from wi_common.db.models import (
 from wi_common.db.session import db_manager
 
 from ..config import get_settings
+from wi_common.security.service_auth import service_headers
 
 logger = logging.getLogger("wi_web_service.internal")
 
@@ -70,7 +71,7 @@ async def _require_admin(request: Request, token: Optional[str]) -> None:
 async def _check_service(name: str, url: str) -> Dict[str, Any]:
     start = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, headers=service_headers()) as client:
             response = await client.get(f"{url}/health")
         latency_ms = int((time.monotonic() - start) * 1000)
         return {
@@ -252,7 +253,7 @@ async def _ontology_gaps(user_id: Optional[str] = None) -> Dict[str, Any]:
     if user_id:
         params["user_id"] = user_id
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=10.0, headers=service_headers()) as client:
             response = await client.get(f"{admin.super_root_url}/internal/graph/ontology-gaps", params=params)
         response.raise_for_status()
         return response.json()
@@ -264,7 +265,7 @@ async def _graph_stats(user_id: Optional[str] = None) -> Dict[str, Any]:
     admin = get_settings().admin
     params: Dict[str, Any] = {"user_id": user_id} if user_id else {}
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=10.0, headers=service_headers()) as client:
             response = await client.get(f"{admin.super_root_url}/internal/graph/stats", params=params)
         response.raise_for_status()
         return response.json()
@@ -344,7 +345,7 @@ async def _register_gmail_watch(user_id: str) -> None:
     """
     admin = get_settings().admin
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, headers=service_headers()) as client:
             response = await client.post(f"{admin.ingestion_url}/push/gmail/watch/{user_id}")
         response.raise_for_status()
     except httpx.HTTPError:
@@ -356,7 +357,7 @@ async def _cancel_sync(user_id: str, connector_types: Optional[List[str]] = None
     body: Dict[str, Any] = {}
     if connector_types is not None:
         body["connector_types"] = connector_types
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with httpx.AsyncClient(timeout=10.0, headers=service_headers()) as client:
         response = await client.post(f"{admin.ingestion_url}/sync/cancel/{user_id}", json=body)
     response.raise_for_status()
     return response.json()
@@ -376,7 +377,7 @@ async def _notify_google_connected(user_id: str) -> None:
     """
     admin = get_settings().admin
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, headers=service_headers()) as client:
             response = await client.post(f"{admin.super_root_url}/internal/google-connected", json={"user_id": user_id})
         response.raise_for_status()
     except httpx.HTTPError:
@@ -1027,7 +1028,7 @@ class ReclassifyBody(BaseModel):
 async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Optional[str] = Query(default=None)):
     await _require_admin(request, token)
     admin = get_settings().admin
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=15.0, headers=service_headers()) as client:
         response = await client.post(f"{admin.super_root_url}/internal/graph/reclassify", json=body.model_dump())
     return response.json()
 
@@ -1036,7 +1037,7 @@ async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Op
 async def dashboard_suggest(request: Request, token: Optional[str] = Query(default=None)):
     await _require_admin(request, token)
     admin = get_settings().admin
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0, headers=service_headers()) as client:
         response = await client.post(f"{admin.super_root_url}/internal/graph/ontology-gaps/suggest")
     return response.json()
 
@@ -1063,7 +1064,7 @@ class SeedSampleDataRequest(BaseModel):
 async def _proxy_to_super_root(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> Dict[str, Any]:
     admin = get_settings().admin
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, headers=service_headers()) as client:
             response = await client.post(f"{admin.super_root_url}/internal{path}", json=body.model_dump())
         response.raise_for_status()
         return response.json()

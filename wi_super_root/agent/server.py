@@ -23,6 +23,7 @@ from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
 
 from wi_common.events.log import log_task_exception
+from wi_common.security.service_auth import install_http_hardening
 from wi_rag.graph import get_graph_service
 from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
@@ -81,6 +82,10 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan,
 )
+
+# Public only for the Meta webhook (signature-checked); everything under
+# /internal needs the service token. No browser calls this: no CORS.
+install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)

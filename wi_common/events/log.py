@@ -272,6 +272,18 @@ async def run_outbox_relay_loop(
                 pass
 
 
+async def _dead_letter_undecodable(producer, dlq_topic, consumer_name, tp, message, exc) -> None:
+    record = {
+        "error": f"undecodable: {exc!r}", "consumer": consumer_name,
+        "topic": getattr(tp, "topic", None), "partition": tp.partition, "offset": message.offset,
+    }
+    logger.critical("consumer=%s dead-lettering undecodable message %s", consumer_name, record)
+    try:
+        await producer.send_and_wait(dlq_topic, value=json.dumps(record).encode("utf-8"), key=message.key)
+    except Exception:
+        logger.exception("consumer=%s could not dead-letter undecodable message", consumer_name)
+
+
 async def run_kafka_consumer_loop(
     topic: str,
     consumer_name: str,
@@ -336,7 +348,18 @@ async def run_kafka_consumer_loop(
 
                 for tp, messages in batches.items():
                     for message in messages:
-                        payload = json.loads(message.value)
+                        try:
+                            payload = json.loads(message.value)
+                            if not isinstance(payload, dict):
+                                raise ValueError("payload is not a JSON object")
+                        except ValueError as exc:
+                            # A message that can never be processed: dead-letter
+                            # where it was (never its bytes - they may hold
+                            # email content) and move on, instead of crashing
+                            # this consumer on every restart.
+                            await _dead_letter_undecodable(producer, dlq_topic, consumer_name, tp, message, exc)
+                            await consumer.commit({tp: message.offset + 1})
+                            continue
                         safe = _without_content(payload)
                         msg_key = (tp.partition, message.offset)
 

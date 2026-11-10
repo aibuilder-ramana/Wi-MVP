@@ -8,13 +8,12 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
-from .clients.llm_client import split_system_and_prompt
+from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
 from .config import get_settings
 from .logging_config import configure_logging
 
@@ -35,13 +34,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Private-network only (no public domain) and never called from a browser:
+# no CORS.
 
 
 @app.exception_handler(Exception)
@@ -90,6 +84,7 @@ def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
         cfg = get_settings().llm
         return build_client(cfg.provider, request.model or cfg.model, cfg.api_key, cfg.base_url)
     provider = request.provider or ("openai" if request.base_url else "anthropic")
+    # build_client refuses a base_url outside LLM_ALLOWED_BASE_URLS (ZDR).
     return build_client(provider, request.model or "", request.api_key, request.base_url or "")
 
 
@@ -111,7 +106,10 @@ async def chat_completions(request: ChatCompletionRequest):
         raise HTTPException(status_code=400, detail="messages must not be empty")
 
     system, prompt = split_system_and_prompt(request.messages)
-    client = _resolve_client(request)
+    try:
+        client = _resolve_client(request)
+    except DisallowedLLMEndpoint as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
     if request.stream:
         return StreamingResponse(

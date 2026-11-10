@@ -5,14 +5,13 @@ here - it's fixed once set at login.
 import logging
 from typing import Any, Dict, Optional
 
-import httpx
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from ..config import get_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 
+from . import account_deletion
 from ..auth.session import CurrentUser, clear_session_cookie
 
 logger = logging.getLogger("wi_web_service")
@@ -64,19 +63,14 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
 
 @router.delete("")
 async def delete_account(response: Response, user: User = CurrentUser):
-    async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
-        await session.delete(db_user)
-
-    super_root_url = get_settings().admin.super_root_url
+    """Deletes everything: revokes Google access and stops the Gmail watch,
+    then the conversation history, the graph and every database row (see
+    account_deletion.py). A failure returns 503 so the user can retry."""
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.delete(f"{super_root_url}/internal/users/{user.id}/graph")
-    except httpx.HTTPError:
-        logger.error(
-            "account deleted but could not reach wi_super_root to delete graph data for user=%s",
-            user.id, exc_info=True,
-        )
+        await account_deletion.delete_account(user.id)
+    except account_deletion.AccountDeletionFailed:
+        logger.error("account deletion failed for user=%s", user.id, exc_info=True)
+        raise HTTPException(status_code=503, detail="Could not delete your account right now. Please try again.")
 
     clear_session_cookie(response)
     return {"status": "deleted"}

@@ -415,3 +415,23 @@ async def test_messages_of_other_source_types_still_commit_forward_without_proce
 
     await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, source_types=["GMAIL_MESSAGE"], stop=stop), 5)
     assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+
+
+async def test_an_undecodable_message_is_dead_lettered_without_its_bytes_and_the_next_one_still_runs(monkeypatch):
+    stop = asyncio.Event()
+    tp = _FakeTopicPartition(0)
+    bad = _FakeMessage({}, offset=0)
+    bad.value = b"From: someone@example.com not json"
+    log = {tp: [bad, _FakeMessage({"id": 2, "source_type": "GMAIL_MESSAGE"}, offset=1)]}
+    consumer = _PositionConsumer(log, stop)
+    producer = AsyncMock()
+    _wire(monkeypatch, consumer, producer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+    dead = json.loads(producer.send_and_wait.await_args_list[0].kwargs["value"])
+    assert dead["offset"] == 0 and "someone@example.com" not in json.dumps(dead)

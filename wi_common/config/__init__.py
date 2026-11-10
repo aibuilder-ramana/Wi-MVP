@@ -52,15 +52,25 @@ class KafkaConfig(BaseSettings):
 class EncryptionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
+    # ENCRYPTION_KEY: one key, or several comma-separated for rotation.
+    # The FIRST key encrypts; every key decrypts (MultiFernet). To rotate:
+    # put the new key first, deploy, run scripts/rotate_encryption_key.py,
+    # then drop the old key. Store it in the platform's secret store,
+    # never in git.
     key: str = Field(default="your-32-byte-encryption-key-here")
     algorithm: str = Field(default="Fernet")
 
     @field_validator("key")
     @classmethod
     def validate_key(cls, v: str) -> str:
-        if len(v) not in (32, 44):
-            raise ValueError("Encryption key must be 32 bytes or 44 chars base64")
+        for part in v.split(","):
+            if len(part.strip()) not in (32, 44):
+                raise ValueError("Each encryption key must be 32 bytes or 44 chars base64")
         return v
+
+    @property
+    def keys(self) -> list:
+        return [part.strip() for part in self.key.split(",") if part.strip()]
 
 
 class GoogleConfig(BaseSettings):
@@ -220,6 +230,37 @@ class IngestionConfig(BaseSettings):
     # (wi_rag.retention). Extracted facts and ids stay.
     gmail_content_ttl_hours: int = Field(default=24, ge=1)
     retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
+
+
+class SecurityConfig(BaseSettings):
+    """Service-to-service auth and the public-facing hardening (CASA / OWASP ASVS).
+
+    internal_service_token (env INTERNAL_SERVICE_TOKEN): the shared secret
+    every internal/admin route requires in the X-Service-Token header
+    (wi_common.security.service_auth). Empty means those routes refuse
+    every caller - except with APP_ENV=development, for local runs.
+
+    cors_allowed_origins (env CORS_ALLOWED_ORIGINS): comma-separated
+    browser origins allowed to make credentialed requests.
+
+    gmail_pubsub_audience / gmail_pubsub_service_account (env
+    GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT): what the Google
+    OIDC token on every Pub/Sub push must carry - the push subscription's
+    configured audience and the service account it signs as.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
+
+    internal_service_token: str = Field(default="", alias="INTERNAL_SERVICE_TOKEN")
+    cors_allowed_origins: str = Field(
+        default="https://beta.getwi.app,https://demo.getwi.app,https://getwi.app", alias="CORS_ALLOWED_ORIGINS",
+    )
+    gmail_pubsub_audience: str = Field(default="", alias="GMAIL_PUBSUB_AUDIENCE")
+    gmail_pubsub_service_account: str = Field(default="", alias="GMAIL_PUBSUB_SERVICE_ACCOUNT")
+
+    @property
+    def cors_origins(self) -> list:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
 class AppConfig(BaseSettings):
@@ -505,6 +546,7 @@ class Settings(BaseSettings):
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
+    security: SecurityConfig = SecurityConfig()
     feature_flags: FeatureFlags = FeatureFlags()
 
 
