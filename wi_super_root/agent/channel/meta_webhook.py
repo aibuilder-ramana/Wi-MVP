@@ -3,14 +3,14 @@ agent, outbound send via meta_tool.py.
 
 Trimmed down (2026-10, when wi_super_root became agent-only) from the
 old meta/webhook.py, then partially revived the same day once the demo
-branch started producing real Circle/Social recommendations again: the
+branch started producing real Circle recommendations again: the
 native typing indicator (every inbound message) and the recommendation
 carousel (demo only - the real agent has no recommend_people tool, see
 tools/__init__.py). Briefs list and group-chat lifecycle handling are
 still not revived - the former has no agent-side equivalent, the latter
 was explicitly dropped as separate, bigger scope when the carousel came
-back (see this session's plan: Social's "Yes" button just acknowledges
-in text now, no group gets created).
+back. Wi Expert cards (2026-11-11, replacing Wi Social) use URL buttons
+that open the expert's page, so they need no tap handling here.
 
 Meta is the sole WhatsApp channel (2026-10, Twilio removed) - see
 config.py's MetaWhatsAppConfig docstring.
@@ -22,7 +22,7 @@ import logging
 import re
 import sys
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
@@ -30,8 +30,9 @@ from fastapi.responses import PlainTextResponse
 
 from wi_rag.answer import get_user_by_phone
 from wi_common.config import get_settings as get_data_access_settings
-from wi_common.db.models import SocialMatchCandidate, User
+from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.experts import get_expert
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
@@ -42,12 +43,11 @@ from ..graph import record_assistant_message
 from ..onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
 from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
 from ..reply import AgentReply, OutboundMessage
-from .carousel_cards import build_circle_cards, build_social_cards
+from .carousel_cards import build_circle_cards, build_expert_cards, expert_page_url
 from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
     send_reply_buttons_message,
-    send_reply_carousel_message,
     send_text_message,
 )
 
@@ -65,11 +65,6 @@ def _plumbing_on() -> bool:
     dedupe, status handling, window tracking and nudge taps. Off, this
     webhook behaves exactly as it did before Nudges existed."""
     return get_data_access_settings().feature_flags.nudges_plumbing_enabled
-
-# How long a sent-but-untapped Social carousel card stays resolvable -
-# generous relative to how long someone would plausibly take to read a
-# WhatsApp message and tap a button, not a meaningful security boundary.
-_SOCIAL_MATCH_TTL = timedelta(hours=24)
 
 # FALLBACK ONLY (2026-10-29): duplicate-delivery protection is now durable
 # (inbound.claim_inbound -> the inbound_messages table, survives restarts
@@ -280,58 +275,25 @@ async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[s
     )
 
 
-async def _send_social_match_carousel(from_number: str, candidates: List[Dict[str, Any]], question: str) -> None:
-    """send_reply_carousel_fn for _answer_via_agent - Social's raw
-    candidates into one swipeable Yes/No card each (see
-    carousel_cards.build_social_cards). Persists each match to Postgres
-    (SocialMatchCandidate) so a later button tap can be resolved back to
-    its candidate regardless of which replica/process handles that
-    later webhook call.
-    """
-    cards, matches = build_social_cards(candidates)
-    if matches:
-        expires_at = datetime.now(timezone.utc) + _SOCIAL_MATCH_TTL
-        async with db_manager.session() as session:
-            for match_id, candidate in matches.items():
-                session.add(SocialMatchCandidate(
-                    match_id=match_id, from_number=from_number,
-                    candidate=candidate, expires_at=expires_at,
-                ))
-    await asyncio.to_thread(
-        send_reply_carousel_message,
-        from_number,
-        "New people Wi can introduce you to - your name and number stay private unless you accept:",
-        cards,
-    )
-    logger.info(
-        "social match carousel sent",
-        extra={"from_number": from_number, "candidate_count": len(cards)},
-    )
-
-
-async def _handle_social_button_tap(from_number: str, button_id: str) -> None:
-    """Resolves a social_yes:<match_id> / social_no:<match_id> tap.
-    "Yes" only ever acknowledges in text now - the old flow's automatic
-    group-chat creation on accept was explicitly dropped as separate,
-    bigger scope (there's no real second person behind a Social
-    candidate to actually introduce anyone to).
-    """
-    action, _, match_id = button_id.partition(":")
-    async with db_manager.session() as session:
-        match = await session.get(SocialMatchCandidate, match_id)
-        if match is None or match.expires_at < datetime.now(timezone.utc):
-            logger.warning(
-                "social response with no matching pending match",
-                extra={"from_number": from_number, "match_id": match_id},
-            )
-            return
-        candidate = match.candidate
-        await session.delete(match)
-
-    if action == "social_yes":
-        send_text_message(from_number, f"Great, I'll make the introduction to {candidate['name']}!")
-    else:
-        send_text_message(from_number, "No problem - I won't make the introduction.")
+async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], question: str) -> None:
+    """send_expert_carousel_fn for _answer_via_agent - Wi Expert's picks
+    (already saved, see recommendations/expert.py) as one card each, whose
+    button opens the expert's page. A carousel needs at least two cards, so
+    a single expert goes out as a text message with the link instead."""
+    base_url = get_settings().app.web_service_url
+    built = build_expert_cards(cards, base_url)
+    if len(built) >= 2:
+        await asyncio.to_thread(
+            send_carousel_message, from_number, "Experts who can help - see how they'd answer:", built,
+        )
+    elif built:
+        expert = get_expert(cards[0]["expert_id"])
+        send_text_message(
+            from_number,
+            f"{expert.name} ({expert.title}) can help with this. "
+            f"See how they'd answer: {expert_page_url(base_url, cards[0]['token'])}",
+        )
+    logger.info("expert carousel sent", extra={"from_number": from_number, "expert_count": len(built)})
 
 
 # Matches wi_web_service's POST /api/whatsapp-link/start's stateless
@@ -400,7 +362,7 @@ async def _handle_possible_deadline_reply(
         await _answer_via_agent(
             from_number, body, send_text_message,
             send_carousel_fn=_send_recommendation_carousel,
-            send_reply_carousel_fn=_send_social_match_carousel,
+            send_expert_carousel_fn=_send_expert_carousel,
             profile_name=display_name,
             message_id=message_id, send_buttons_fn=send_reply_buttons_message,
         )
@@ -428,7 +390,7 @@ async def _handle_possible_link_code(
     await _answer_via_agent(
         from_number, body, send_text_message,
         send_carousel_fn=_send_recommendation_carousel,
-        send_reply_carousel_fn=_send_social_match_carousel,
+        send_expert_carousel_fn=_send_expert_carousel,
         profile_name=display_name,
         message_id=message_id, send_buttons_fn=send_reply_buttons_message,
     )
@@ -478,9 +440,7 @@ async def _handle_message(message: dict, contacts: List[Dict[str, Any]], backgro
         # (interactive.button_reply.id) and a template quick-reply tap
         # (button.payload). Routed by payload prefix, before the model.
         tap = inbound.normalize_tap(message)
-        if tap is not None and (tap.payload.startswith("social_yes:") or tap.payload.startswith("social_no:")):
-            _schedule(background_tasks, plumbing, message_id, _handle_social_button_tap, from_number, tap.payload)
-        elif tap is not None and plumbing and nudge_payloads.is_nudge_payload(tap.payload):
+        if tap is not None and plumbing and nudge_payloads.is_nudge_payload(tap.payload):
             _schedule(background_tasks, plumbing, message_id, _handle_nudge_tap, from_number, tap.payload, message_id)
         elif tap is not None and tap.payload.startswith("welcome_action:"):
             # A wi_welcome_v1 quick-reply tap ("Set a reminder" etc.) -
@@ -496,7 +456,7 @@ async def _handle_message(message: dict, contacts: List[Dict[str, Any]], backgro
             _schedule(
                 background_tasks, plumbing, message_id, _answer_via_agent, from_number, query, send_text_message,
                 send_carousel_fn=_send_recommendation_carousel,
-                send_reply_carousel_fn=_send_social_match_carousel,
+                send_expert_carousel_fn=_send_expert_carousel,
                 profile_name=_profile_name_for(from_number, contacts),
                 message_id=message_id, send_buttons_fn=send_reply_buttons_message,
             )
@@ -541,7 +501,7 @@ async def _handle_message(message: dict, contacts: List[Dict[str, Any]], backgro
     _schedule(
         background_tasks, plumbing, message_id, _answer_via_agent, from_number, body, send_text_message,
         send_carousel_fn=_send_recommendation_carousel,
-        send_reply_carousel_fn=_send_social_match_carousel,
+        send_expert_carousel_fn=_send_expert_carousel,
         profile_name=_profile_name_for(from_number, contacts),
         message_id=message_id, send_buttons_fn=send_reply_buttons_message,
     )

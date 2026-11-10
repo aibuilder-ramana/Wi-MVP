@@ -312,12 +312,12 @@ class FeatureFlags(BaseSettings):
     # Each of these short-circuits its own pipeline to "nothing to add"
     # immediately when off, rather than running any of the real
     # LLM/retrieval work behind it - see answer_pipeline.py's
-    # _safe_recommendation_addendum/_safe_social_addendum/_send_chunked,
+    # _safe_circle_result/_safe_expert_result/_send_chunked,
     # query/helpers.py's answer_from_general_knowledge, and
     # meta/webhook.py's _wait_for_delivery for exactly where
     # each is checked.
     circle_recommendations_enabled: bool = Field(default=True)
-    social_recommendations_enabled: bool = Field(default=True)
+    expert_recommendations_enabled: bool = Field(default=True)
     web_search_enabled: bool = Field(default=True)
     chunked_delivery_enabled: bool = Field(default=True)
     delivery_confirmation_enabled: bool = Field(default=True)

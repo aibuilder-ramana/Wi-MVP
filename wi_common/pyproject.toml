@@ -40,7 +40,7 @@ packages = [
     "wi_common.events",
     "wi_common.google",
     "wi_common.security",
-    "wi_common.storage",
+    "wi_common.experts",
     "wi_common.utils",
 ]
 

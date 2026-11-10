@@ -221,15 +221,16 @@ Required for a safe test run:
 63. `compute_answer` substitutes the demo template user correctly and
     never imports or calls anything from `wi_rag.answer` (a static/lint
     check on the module's own import graph, not just a runtime test).
-64. `compute_recommendation` returns both Circle and Social results
+64. `compute_recommendation` returns both Circle and Wi Expert results
     independently; a forced failure in one (e.g. mock Circle to raise)
     doesn't prevent the other from returning.
 65. Circle's full step chain (classify_relevance → resolve_topics →
     retrieve_candidates → rerank → fetch_evidence → build_context_pack →
     write_recommendation) produces a `RecommendationResult` with
     `kind in {"circle_people", "circle_external", ""}`.
-66. Social pipeline produces `candidates` with `kind == "social"` and
-    respects the "never show nobody" guarantee.
+66. Wi Expert produces `candidates` with `kind == "expert"`, picks only
+    experts from the pool (at most 3), saves one `expert_recommendations`
+    row per pick, and returns nothing for small talk.
 
 ## 7. wi_super_root (agent + WhatsApp)
 
@@ -246,9 +247,11 @@ Required for a safe test run:
     for every inbound message, demo or real.
 71. Circle recommendation with ≥2 finalists sends a carousel; with 0-1
     finalists, falls back to plain text instead.
-72. Social recommendation sends a reply-carousel; a `button_reply` tap
-    (`social_yes:`/`social_no:`) is handled and acknowledged in text,
-    never revives the old group-chat flow.
+72. Wi Expert with ≥2 experts sends a URL-button carousel ("See their
+    answer" → `/expert/{token}`); with 1, a text message with the link.
+    The page shows why the expert was picked, the digital twin answer,
+    and the mock "Talk to them · $X" payment that unlocks the WhatsApp
+    chat. An expired or unknown token shows "This link has expired".
 73. An agent tool call raises mid-conversation (e.g. the Gmail API is
     down) → the user gets a graceful "something went wrong" reply, not
     a crash with no reply at all sent back.
@@ -317,7 +320,7 @@ test Neo4j, test MinIO) - run these last, and run them least often.
     a full resync.
 89. **Demo number, full round trip**: WhatsApp message in on a
     demo-flagged number → confirm the agent is never invoked → confirm
-    a Circle or Social carousel (or plain-text fallback) comes back.
+    a Circle or Wi Expert carousel (or plain-text fallback) comes back.
 90. **Real number, full round trip**: WhatsApp message in on a real
     number → agent runs → correct tool selected → graph queried →
     correct, grounded answer sent back, with a typing indicator having

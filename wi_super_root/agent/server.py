@@ -4,7 +4,7 @@ The LangGraph agent itself (see docs/LANGGRAPH_AGENT_PLAN.md) -
 wi_super_root contains only this agent; the personal-RAG pipeline it
 calls into lives in its own top-level package (wi_rag.answer) and is
 reached as a tool (see tools/), not as sibling code inside this
-package. People recommendations (Circle/Social) for demo-allowlisted
+package. People recommendations (Circle and Wi Expert) for demo-allowlisted
 phones are tacked onto the agent's answer from agent/recommendations/ -
 the real agent has no recommend_people tool.
 

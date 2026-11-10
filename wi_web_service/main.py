@@ -27,6 +27,7 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
+from .expert import router as expert_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.rate_limit import check_and_increment
@@ -51,7 +52,8 @@ app = FastAPI(
 
 # CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
 # credentials; security headers and a CSP on every response. The pages use
-# inline scripts/styles, Google Fonts, Google profile photos and ipwho.is.
+# inline scripts/styles, Google Fonts, Google profile photos, ipwho.is and
+# DiceBear (Wi Expert's illustrated avatars).
 install_http_hardening(
     app,
     browser_facing=True,
@@ -60,7 +62,7 @@ install_http_hardening(
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
-        "img-src 'self' data: https://*.googleusercontent.com; "
+        "img-src 'self' data: https://*.googleusercontent.com https://api.dicebear.com; "
         "connect-src 'self' https://ipwho.is; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     ),
@@ -69,7 +71,7 @@ install_http_hardening(
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
 # The per-phone OTP limits in auth/otp.py still apply on top of this.
-_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/")
+_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/")
 PUBLIC_REQUESTS_PER_MINUTE = 30
 
 
@@ -111,6 +113,7 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
+app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 STATE_COOKIE = "oauth_state"

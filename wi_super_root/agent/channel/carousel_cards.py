@@ -9,19 +9,19 @@ the same day once the demo branch started producing real recommendations
 again) - card fields/avatar sources unchanged, proven correct there.
 
 Lives directly under agent/, not agent/tools/ - this only ever runs from
-meta_webhook.py's _send_recommendation_carousel/_send_social_match_carousel,
+meta_webhook.py's _send_recommendation_carousel/_send_expert_carousel,
 called after pipeline.py's real agent/LangGraph branch has already
 produced its own answer (see pipeline.py's module docstring: the
 carousel is additive, sourced from agent/recommendations/, not
 part of what the agent itself decided to say). Living inside tools/
 would wrongly imply it's part of the agent's own toolkit.
 """
-import hashlib
-import uuid
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 from urllib.parse import quote
 
-from ..helpers.meta_tool import CarouselCard, CarouselReplyCard
+from wi_common.experts import avatar_url, get_expert
+
+from ..helpers.meta_tool import CarouselCard
 
 # Every synthetic Circle finalist shares this one stand-in number when a
 # carousel's "Message" button opens a wa.me chat - there's no real phone
@@ -32,34 +32,12 @@ _DEMO_CONTACT_NUMBER = "16509067224"
 
 def _realistic_avatar_url(seed: str) -> str:
     """A pravatar.cc avatar, deterministic per person id - Circle only
-    (see _illustrated_avatar_url for Social). Circle's finalists are
+    (Wi Expert uses illustrated avatars, see wi_common.experts). Circle's finalists are
     themselves already fictional/synthetic names (see agent/recommendations/circle's
     step04c_generate_synthetic_match.py), so a realistic-looking stock
     photo is fine here; nothing claims to be a real identified person.
     """
     return f"https://i.pravatar.cc/512?u={quote(seed)}"
-
-
-_MALE_AVATAR_SEEDS = ["candidate1", "candidate2", "candidate3", "candidate5", "candidate7", "candidate9", "candidate12", "candidate15"]
-_FEMALE_AVATAR_SEEDS = ["candidate4", "candidate8", "candidate11", "alpha", "beta", "gamma", "theta"]
-
-
-def _illustrated_avatar_url(seed: str, gender: str = "") -> str:
-    """A DiceBear "notionists" avatar - Social only. Candidates here are
-    mock/LLM-generated, not real people, so an illustration never risks
-    looking like a claimed real photo. Picks deterministically from
-    _MALE_AVATAR_SEEDS/_FEMALE_AVATAR_SEEDS (never the real seed/name)
-    based on a hash of the opaque match_id, so the same candidate always
-    gets the same avatar while still varying across different candidates
-    within the correct gender's pool.
-    """
-    pool = _MALE_AVATAR_SEEDS if gender.strip().lower() == "man" else _FEMALE_AVATAR_SEEDS
-    index = int(hashlib.sha256(seed.encode()).hexdigest(), 16) % len(pool)
-    avatar_seed = pool[index]
-    return (
-        f"https://api.dicebear.com/9.x/notionists/png?seed={quote(avatar_seed)}&size=512"
-        f"&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
-    )
 
 
 def build_circle_cards(finalists: List[Dict[str, Any]], question: str) -> List[CarouselCard]:
@@ -92,54 +70,42 @@ def build_circle_cards(finalists: List[Dict[str, Any]], question: str) -> List[C
     return cards
 
 
-def _social_card_text(candidate: Dict[str, Any], max_length: int = 160) -> str:
-    # No name here, on purpose - the carousel's own intro text promises
-    # "your name and number stay private unless you accept," and that
-    # promise has to hold for the candidate's identity too, not just the
-    # asking user's. _handle_social_button_tap's "Yes" acknowledgment is
-    # the one place the name is ever revealed, and only after accepting.
-    # Found live (2026-11-02): the card itself was showing the full name
-    # up front, directly contradicting the intro text right above it.
-    bio = candidate.get("bio", "")
-    tags = candidate.get("tags") or []
-    tags_line = f"Interests: {', '.join(tags)}" if tags else ""
-    body_text = (
-        f"*{candidate['age']}* - {candidate['location_label']}\n\n"
-        f"{bio}\n\n"
-        f"{tags_line}"
+def _expert_card_text(expert, reason: str, max_length: int = 160) -> str:
+    """Name, title, rating and price, then why they fit. Meta's hard limit
+    on card body text is 160 characters, so the reason is cut to fit."""
+    head = (
+        f"*{expert.name}* - {expert.title}\n"
+        f"\u2b50 {expert.rating} \u00b7 ${expert.price_usd} / {expert.price_unit}"
     )
-    if len(body_text) <= max_length:
-        return body_text
-    overflow = len(body_text) - max_length + 3  # +3 for the "..." marker
-    bio = bio[: max(0, len(bio) - overflow)].rstrip() + "..."
-    return (
-        f"*{candidate['age']}* - {candidate['location_label']}\n\n"
-        f"{bio}"
-    )
+    if not reason:
+        return head[:max_length]
+    room = max_length - len(head) - 2
+    if room < 12:
+        return head[:max_length]
+    if len(reason) > room:
+        reason = reason[: room - 3].rstrip() + "..."
+    return f"{head}\n\n{reason}"
 
 
-def build_social_cards(
-    candidates: List[Dict[str, Any]],
-) -> Tuple[List[CarouselReplyCard], Dict[str, Dict[str, Any]]]:
-    """Turns Social's raw candidate dicts into one swipeable card each,
-    with its own Yes/No quick-reply buttons. Returns (cards,
-    match_id -> candidate) - the caller (meta_webhook.py) needs the
-    second value to remember what a later "social_yes:<match_id>" /
-    "social_no:<match_id>" button tap was actually about, since the
-    button payload only carries the opaque match_id, not the candidate
-    itself.
-    """
-    cards: List[CarouselReplyCard] = []
-    matches: Dict[str, Dict[str, Any]] = {}
-    for candidate in candidates:
-        match_id = uuid.uuid4().hex[:8]
-        matches[match_id] = candidate
-        cards.append({
-            "image_url": _illustrated_avatar_url(match_id, candidate.get("gender", "")),
-            "body_text": _social_card_text(candidate),
-            "buttons": [
-                {"id": f"social_yes:{match_id}", "title": "Yes"},
-                {"id": f"social_no:{match_id}", "title": "No"},
-            ],
+def expert_page_url(base_url: str, token: str) -> str:
+    return f"{base_url.rstrip('/')}/expert/{token}"
+
+
+def build_expert_cards(cards: List[Dict[str, Any]], base_url: str) -> List[CarouselCard]:
+    """Wi Expert's cards ({"token", "expert_id", "reason"}, see
+    recommendations/expert.py) into one swipeable card each. The button
+    opens the expert's page on wi-web-service, which shows why they were
+    recommended, their digital twin's answer and the paid "talk to them"
+    step. Unknown expert ids are skipped."""
+    built: List[CarouselCard] = []
+    for card in cards:
+        expert = get_expert(card["expert_id"])
+        if expert is None:
+            continue
+        built.append({
+            "image_url": avatar_url(expert),
+            "body_text": _expert_card_text(expert, card.get("reason", "")),
+            "button_text": "See their answer",
+            "button_url": expert_page_url(base_url, card["token"]),
         })
-    return cards, matches
+    return built
