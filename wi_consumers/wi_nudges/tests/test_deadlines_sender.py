@@ -18,9 +18,21 @@ from .deadline_helpers import FakeLlm, add_email, bill, deadline_json, email_tex
 from .helpers import NOW
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+def send_window(monkeypatch):
+    """The configurable send window, switched on (the default is all day: a question goes out as soon as the email is read)."""
+    from wi_nudges.config import get_config
+
+    cfg = get_config()
+    monkeypatch.setattr(cfg, "deadline_send_start_hour", 8)
+    monkeypatch.setattr(cfg, "deadline_send_end_hour", 21)
+    monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_start_hour", 10)
+    monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_end_hour", 18)
 QUESTION = (
-    "An email says you have a payment due Saturday, November 14. Want a reminder on Friday, November 13 at 9:00 AM? "
-    "Reply YES or NO, or DETAILS to see what it is about."
+    "An email from Acme Electric says you have a payment of $84.20 due Saturday, November 14. Want a reminder on Friday, November 13 at 9:00 AM? "
+    "Reply YES or NO."
 )
 
 
@@ -100,15 +112,15 @@ async def test_a_pending_suggestion_is_asked_once_as_plain_text(db, make_user, l
     assert row.sent_at == NOW and row.last_attempt_at == NOW and row.expires_at == NOW + timedelta(hours=24)
 
 
-async def test_the_question_never_contains_the_payee_the_amount_or_the_account(db, make_user, live):
+async def test_the_question_names_the_sender_and_amount_but_never_the_account(db, make_user, live):
     user_id, phone = await make_user()
     live(phone)
     await pending_row(db, user_id)
     sender = FakeSender()
     await run(sender)
     body = sender.calls[0][2]
-    for secret in ("Acme", "acme", "84.20", "$", "electric", "Electric"):
-        assert secret not in body
+    assert "Acme Electric" in body and "$84.20" in body
+    assert "ending" not in body and "It says" not in body
 
 
 async def test_the_pending_action_exists_with_the_same_expiry_as_the_suggestion(db, make_user, live):
@@ -310,7 +322,7 @@ async def test_questions_for_different_users_do_not_block_each_other(db, make_us
 
 
 @pytest.mark.parametrize("hour_utc,sends", [(14, False), (15, True), (23, True), (3, True), (4, False)])
-async def test_a_question_is_only_asked_between_eight_and_nine_local(db, make_user, live, hour_utc, sends):
+async def test_a_question_is_only_asked_between_eight_and_nine_local(db, make_user, live, hour_utc, sends, send_window):
     user_id, phone = await make_user()
     live(phone)
     await pending_row(db, user_id)
@@ -321,6 +333,19 @@ async def test_a_question_is_only_asked_between_eight_and_nine_local(db, make_us
     sender = FakeSender()
     await run(sender, when)
     assert bool(sender.calls) is sends
+
+
+@pytest.mark.parametrize("hour_utc", [14, 15, 23, 3, 4, 10])
+async def test_by_default_a_question_goes_out_at_any_hour(db, make_user, live, hour_utc):
+    user_id, phone = await make_user()
+    live(phone)
+    await pending_row(db, user_id)
+    when = datetime(2026, 10, 29 if hour_utc >= 12 else 30, hour_utc, 0, tzinfo=timezone.utc)
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).last_inbound_at = when
+    sender = FakeSender()
+    await run(sender, when)
+    assert sender.calls, f"nothing was sent at {hour_utc}:00 UTC"
 
 
 # -------------------------------------------------------- recomputed at send time
@@ -895,7 +920,7 @@ async def held_reasons(db, make_user, live, caplog, *, user_kw=None, now=NOW, se
     return stats, [r.getMessage() for r in caplog.records if "held" in r.getMessage()]
 
 
-async def test_a_suggestion_held_for_the_send_hours_says_so_with_the_local_time(db, make_user, live, caplog):
+async def test_a_suggestion_held_for_the_send_hours_says_so_with_the_local_time(db, make_user, live, caplog, send_window):
     stats, lines = await held_reasons(db, make_user, live, caplog, now=datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc))
     assert stats.held_reasons == {"outside_send_hours": 1}
     assert "reason=outside_send_hours" in lines[0] and "local_time=05:00" in lines[0] and "tz=America/Los_Angeles" in lines[0]
@@ -992,7 +1017,7 @@ async def _open_window_at(db, user_id, when):
 
 
 @pytest.mark.parametrize("source", ["calendar", None])
-async def test_a_guessed_zone_gets_the_narrower_send_hours(db, make_user, live, source):
+async def test_a_guessed_zone_gets_the_narrower_send_hours(db, make_user, live, source, send_window):
     """Sent at 11:31 PM Eastern because the stored zone was Pacific (a Calendar guess)."""
     user_id, phone = await make_user()
     live(phone)
@@ -1038,7 +1063,7 @@ async def test_a_guessed_zone_is_named_in_the_question_so_a_wrong_guess_is_visib
     await run(sender, NOW)
     body = sender.calls[0][2]
     assert "at 9:00 AM Pacific time (say \"change my time zone\" if that is wrong)?" in body
-    assert "Acme" not in body and "84.20" not in body
+    assert "Acme Electric" in body
 
 
 async def test_a_guessed_zone_is_also_named_in_the_template_variable(db, make_user, live, monkeypatch):

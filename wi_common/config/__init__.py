@@ -328,7 +328,8 @@ class FeatureFlags(BaseSettings):
     nudges_plumbing_enabled: bool = Field(default=False)
     # THE allowlist: comma-separated phone numbers that get every Nudges feature
     # (reminders, deadline suggestions, promise suggestions) - each still needs its own
-    # switch below to be on. Empty means nobody. Env: FEATURE_NUDGES_ALLOWLIST.
+    # switch below to be on. Empty means nobody; a single "*" means everyone (a deliberate, explicit
+    # choice - it is never the default). Env: FEATURE_NUDGES_ALLOWLIST.
     nudges_allowlist: str = Field(default="")
     nudges_enabled: bool = Field(default=False)
     nudges_delivery_enabled: bool = Field(default=True)
@@ -340,7 +341,10 @@ class FeatureFlags(BaseSettings):
         from ..utils.phone import national_number
 
         target = national_number(phone_number or "")
-        return bool(target) and target in {national_number(p) for p in self.nudges_allowlist.split(",") if p.strip()}
+        entries = [p.strip() for p in self.nudges_allowlist.split(",") if p.strip()]
+        if "*" in entries:
+            return bool(target)             # "*" = everyone with a phone number: the list is the only thing it replaces
+        return bool(target) and target in {national_number(p) for p in entries}
 
     def nudges_enabled_for(self, phone_number: str) -> bool:
         if not (self.nudges_plumbing_enabled and self.nudges_enabled):

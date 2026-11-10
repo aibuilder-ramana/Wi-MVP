@@ -166,7 +166,7 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
             presentation.confirm_buttons(str(pending.id), "Yes, remind me", "No thanks"), pending_id=pending.id,
         )
     if answer != "y":
-        return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder, NO to skip it, or DETAILS.", None, pending_id=pending.id)
+        return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder or NO to skip it.", None, pending_id=pending.id)
 
     assert row.due_date is not None and row.tz is not None        # _plan_from_row returned a plan only for these
     if row.category == "commitment":

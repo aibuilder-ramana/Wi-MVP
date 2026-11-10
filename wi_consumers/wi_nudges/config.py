@@ -58,14 +58,14 @@ class NudgesConfig(BaseSettings):
     # A question is never sent while the user is mid-conversation: it waits until this long
     # after their last message to Wi (an agent turn takes seconds; people answer in under a minute).
     deadline_conversation_idle_seconds: int = Field(default=240, ge=0)
-    # A stored time zone the user has not confirmed (inferred from their Calendar) is trusted less:
-    # questions go out only in this narrower local window, so a zone that is a few hours off cannot
-    # produce a night-time message.
-    deadline_unconfirmed_tz_start_hour: int = Field(default=10, ge=0, le=23)
-    deadline_unconfirmed_tz_end_hour: int = Field(default=18, ge=1, le=24)
+    # Questions go out as soon as the email is processed, at any hour (the defaults below are the whole
+    # day). Set these (NUDGES_DEADLINE_SEND_START_HOUR / _END_HOUR, and the _UNCONFIRMED_TZ_ pair for a time
+    # zone guessed from the user's Calendar) to bring a send window back.
+    deadline_unconfirmed_tz_start_hour: int = Field(default=0, ge=0, le=23)
+    deadline_unconfirmed_tz_end_hour: int = Field(default=24, ge=1, le=24)
     # Local hours (start inclusive, end exclusive) in which a question may be sent.
-    deadline_send_start_hour: int = Field(default=8, ge=0, le=23)
-    deadline_send_end_hour: int = Field(default=21, ge=1, le=24)
+    deadline_send_start_hour: int = Field(default=0, ge=0, le=23)
+    deadline_send_end_hour: int = Field(default=24, ge=1, le=24)
     deadline_remind_hour: int = Field(default=9, ge=0, le=23)
     deadline_evening_hour: int = Field(default=18, ge=0, le=23)
     deadline_evening_lead_minutes: int = Field(default=30, ge=0)

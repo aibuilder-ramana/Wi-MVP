@@ -223,10 +223,10 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             if alt is not None:
                 # Ambiguous numeric date: asked as "1 or 2" in a plain session message only (a
                 # template has no wording for it), so a closed 24h window holds it.
-                question = texts.choose_question(row.kind, row.date_assumption, min(due, alt), max(due, alt))
+                question = texts.choose_question(row.kind, row.date_assumption, min(due, alt), max(due, alt), row.sender_display, row.amount_text)
                 params, templates_ok = [], False
             else:
-                question = texts.question(row.kind, due, plan, zone, row.date_assumption)
+                question = texts.question(row.kind, due, plan, zone, row.date_assumption, row.sender_display, row.amount_text)
                 params = texts.template_params(row.kind, due, plan, zone)
                 templates_ok = cfg.deadline_templates_approved
         if delivery.session_window_open(prefs, now, window_rejected):
