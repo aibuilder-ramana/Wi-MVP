@@ -33,6 +33,7 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.experts import get_expert
+from wi_meta import Sent
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
@@ -43,10 +44,12 @@ from ..graph import record_assistant_message
 from ..onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
 from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
 from ..reply import AgentReply, OutboundMessage
+from . import expert_template
 from .carousel_cards import build_circle_cards, build_expert_cards, expert_page_url
 from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
+    send_carousel_template,
     send_reply_buttons_message,
     send_text_message,
 )
@@ -282,6 +285,19 @@ async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], q
     a single expert goes out as a text message with the link instead."""
     base_url = get_settings().app.web_service_url
     built = build_expert_cards(cards, base_url)
+    template_name = expert_template.TEMPLATE_NAMES.get(len(built))
+    if template_name:
+        # The approved wi_expert_N_v1 template first; until Meta approves it
+        # (or if a send is rejected), the same cards as a session carousel.
+        result = await asyncio.to_thread(
+            send_carousel_template, from_number, template_name, expert_template.LANGUAGE,
+            expert_template.template_cards(cards, base_url),
+        )
+        if isinstance(result, Sent):
+            logger.info("expert template sent", extra={"from_number": from_number, "template": template_name})
+            return
+        logger.warning("expert template send failed, using session carousel",
+                       extra={"from_number": from_number, "template": template_name, "result": repr(result)})
     if len(built) >= 2:
         await asyncio.to_thread(
             send_carousel_message, from_number, "Experts who can help - see how they'd answer:", built,
