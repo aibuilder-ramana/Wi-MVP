@@ -525,8 +525,12 @@ class FeatureFlags(BaseSettings):
     # off - no replay, no reprocessing, no gap-filling logic needed.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
-    # No rag_ingestion_consumer_enabled: wi_rag's consumer is the only
-    # writer of email into the graph, so it always runs.
+    # wi_rag's consumer is the only writer of email into the graph (and the
+    # most LLM-expensive step: Graphiti extraction). On by default; off
+    # pauses graph building only - the 24h graph retention sweep keeps
+    # running. Kafka keeps events 24h, so anything older than that when it
+    # is turned back on is not graphed.
+    rag_ingestion_consumer_enabled: bool = Field(default=True)
 
 
 class Settings(BaseSettings):
