@@ -1,4 +1,4 @@
-"""The one output shape every recommendation source (circle/, social.py,
+"""The one output shape every recommendation source (circle/, expert.py,
 anything added later) returns - a predefined, fixed contract so the
 retrieval/ranking logic inside either source can be rewritten freely
 without ever needing to change how agent/pipeline.py consumes the result.
@@ -18,6 +18,6 @@ from typing import Any, Dict, List
 @dataclass
 class RecommendationResult:
     addendum: str = ""
-    kind: str = ""  # "circle_people" | "circle_external" | "social" | ""
+    kind: str = ""  # "circle_people" | "circle_external" | "expert" | ""
     finalists: List[Dict[str, Any]] = field(default_factory=list)  # raw Circle ctx.finalists, only when kind=="circle_people"
-    candidates: List[Dict[str, Any]] = field(default_factory=list)  # raw Social candidate dicts, only when kind=="social"
+    candidates: List[Dict[str, Any]] = field(default_factory=list)  # Wi Expert cards ({"token", "expert_id", "reason"}), only when kind=="expert"

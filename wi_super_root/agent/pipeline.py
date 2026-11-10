@@ -206,17 +206,16 @@ async def _previous_human_message(user_id: uuid.UUID) -> Optional[str]:
 
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
-    send_carousel_fn=None, send_reply_carousel_fn=None, profile_name: Optional[str] = None,
+    send_carousel_fn=None, send_expert_carousel_fn=None, profile_name: Optional[str] = None,
     message_id: Optional[str] = None, send_buttons_fn=None,
 ) -> None:
-    """send_carousel_fn/send_reply_carousel_fn are optional, injected the
+    """send_carousel_fn/send_expert_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
     meta_webhook.py passes its own Meta-specific carousel senders;
     without them, this function behaves exactly as before. The
-    Circle recommendation (agent/recommendations/) is the only producer of carousel-worthy data
-    (per-finalist detail) - tacked onto the real agent answer, additively,
-    for a user whose phone is on FeatureFlags.demo_phone_allowlist (see
-    the real branch below).
+    recommendations (agent/recommendations/: Circle and Wi Expert) are
+    tacked onto the real agent answer, additively, for a user whose phone
+    is on FeatureFlags.demo_phone_allowlist (see the real branch below).
     """
     start = time.monotonic()
     user_id = None
@@ -301,8 +300,8 @@ async def _answer_via_agent(
                         for rec in await compute_demo_recommendation(user.id, recommendation_query):
                             if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
                                 carousel_sends.append(("circle", rec.finalists))
-                            elif send_reply_carousel_fn is not None and rec.kind == "social":
-                                carousel_sends.append(("social", rec.candidates))
+                            elif send_expert_carousel_fn is not None and rec.kind == "expert":
+                                carousel_sends.append(("expert", rec.candidates))
                             # No text-only fallback - a recommendation that
                             # isn't carousel-worthy is just skipped rather
                             # than blending demo-sourced text into a real
@@ -323,6 +322,6 @@ async def _answer_via_agent(
             if kind == "circle":
                 await send_carousel_fn(from_number, raw_data, body)
             else:
-                await send_reply_carousel_fn(from_number, raw_data, body)
+                await send_expert_carousel_fn(from_number, raw_data, body)
         except Exception:
             logger.error("carousel send failed", exc_info=True, extra={"from_number": from_number, "kind": kind})

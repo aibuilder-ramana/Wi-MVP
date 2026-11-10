@@ -174,7 +174,7 @@ class FakeTasks:
 @pytest.fixture
 def dark_webhook(flags, monkeypatch):
     seen = SimpleNamespace(claimed=[], finished=[], failed=[], typing_on_main_thread=[], answers=[], nudge_taps=[],
-                           social_taps=[], statuses=[])
+                           statuses=[])
 
     async def claim(*a, **k):
         seen.claimed.append(a)
@@ -194,9 +194,6 @@ def dark_webhook(flags, monkeypatch):
     async def nudge_tap(*a):
         seen.nudge_taps.append(a)
 
-    async def social_tap(*a):
-        seen.social_taps.append(a)
-
     async def status(event):
         seen.statuses.append(event)
 
@@ -207,7 +204,6 @@ def dark_webhook(flags, monkeypatch):
                         lambda mid: seen.typing_on_main_thread.append(threading.current_thread() is threading.main_thread()))
     monkeypatch.setattr(hook, "_answer_via_agent", answer)
     monkeypatch.setattr(hook, "_handle_nudge_tap", nudge_tap)
-    monkeypatch.setattr(hook, "_handle_social_button_tap", social_tap)
     monkeypatch.setattr(hook, "_handle_status", status)
     monkeypatch.setattr(hook, "_recent_message_ids", type(hook._recent_message_ids)())
     monkeypatch.setattr(hook, "_recent_message_ids_set", set())
@@ -254,12 +250,6 @@ async def test_off_a_nudge_button_tap_is_ignored_like_any_unknown_tap(dark_webho
     await handle({"id": "wamid.tap2", "from": "14155550100", "type": "interactive",
                   "interactive": {"type": "button_reply", "button_reply": {"id": f"nudge:snz:{uuid.uuid4()}", "title": "Snooze"}}})
     assert dark_webhook.nudge_taps == [] and dark_webhook.answers == []
-
-
-async def test_off_the_social_carousel_tap_still_works(dark_webhook):
-    await handle({"id": "wamid.s", "from": "14155550100", "type": "interactive",
-                  "interactive": {"type": "button_reply", "button_reply": {"id": "social_yes:abc", "title": "Yes"}}})
-    assert dark_webhook.social_taps == [("14155550100", "social_yes:abc")]
 
 
 def test_off_delivery_status_events_are_ignored_as_before(dark_webhook, monkeypatch):

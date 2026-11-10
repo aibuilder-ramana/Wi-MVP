@@ -37,14 +37,14 @@ def upgrade() -> None:
     op.drop_column('ingestion_events', 'content_location')
     op.drop_column('ingestion_documents', 'content_location')
     op.drop_column('deadline_suggestions', 'content_location')
-    op.execute(f"""  # nosec B608 - built only from the constant _KEPT_KEYS above
-        UPDATE ingestion_documents
-        SET doc_metadata = COALESCE((
-            SELECT jsonb_object_agg(key, value) FROM jsonb_each(doc_metadata)
-            WHERE key = ANY({_KEPT_KEYS})
-        ), '{{}}'::jsonb)
-        WHERE source_type = 'GMAIL_MESSAGE'
-    """)
+    # Built only from the constant _KEPT_KEYS above, never from input.
+    strip_sql = (
+        "UPDATE ingestion_documents SET doc_metadata = COALESCE(("
+        " SELECT jsonb_object_agg(key, value) FROM jsonb_each(doc_metadata)"
+        " WHERE key = ANY(" + _KEPT_KEYS + ")"  # nosec B608
+        "), '{}'::jsonb) WHERE source_type = 'GMAIL_MESSAGE'"
+    )
+    op.execute(strip_sql)
 
 
 def downgrade() -> None:
