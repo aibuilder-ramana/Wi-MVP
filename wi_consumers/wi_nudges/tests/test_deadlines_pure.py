@@ -274,7 +274,7 @@ def test_the_question_names_only_the_kind_and_the_dates():
     text = texts.question("payment", date(2026, 11, 14), plan)
     assert text == (
         "An email says you have a payment due Saturday, November 14. Want a reminder on Friday, November 13 at 9:00 AM? "
-        "Reply YES or NO, or DETAILS to see what it is about."
+        "Reply YES or NO."
     )
     assert texts.question("other", date(2026, 11, 14), plan).startswith("An email says you have a deadline on Saturday, November 14.")
 

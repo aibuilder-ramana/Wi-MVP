@@ -1,9 +1,10 @@
 """Every word the user sees for a deadline suggestion.
 
-Privacy: the question, the template variables and the confirmation name
-only the KIND of thing and the dates - never the sender, amount or account,
-which could be read on a locked phone. Those appear only in the Details
-reply, which the user asks for.
+Privacy: the question the user answers (a plain WhatsApp message) names the
+sender and the amount so they can say yes or no without opening anything -
+the user asked for this. The template variables (not yet approved) still carry
+only the KIND of thing and the dates. The account reference and the quoted
+sentence appear only in the Details reply, which the user asks for.
 """
 from datetime import date, datetime
 from typing import Optional
@@ -36,6 +37,22 @@ def what(kind: Optional[str], due: date) -> str:
     return f"a payment due {_long_date(due)}" if kind == "payment" else f"a deadline on {_long_date(due)}"
 
 
+def _with_amount(text: str, amount: Optional[str]) -> str:
+    """"a payment due X" -> "a payment of $84.20 due X"; "an overdue payment" -> "an overdue payment of $84.20"."""
+    if not amount:
+        return text
+    if text.startswith("a payment "):
+        return f"a payment of {amount} " + text[len("a payment "):]
+    if text.endswith(" payment"):
+        return f"{text} of {amount}"
+    return f"{text} ({amount})"
+
+
+def _from(sender: Optional[str]) -> str:
+    name = presentation.truncate(presentation.clean_title(sender), 40) if sender else ""
+    return f" from {name}" if name else ""
+
+
 def when(plan: ReminderPlan, zone: Optional[str] = None) -> str:
     """"on Thursday, November 13 at 9:00 AM" / "this evening at 6:00 PM". `zone`
     (a friendly name such as "Pacific") is added only when the stored time zone is
@@ -56,11 +73,14 @@ def parse_alt(raw: Optional[str]) -> Optional[date]:
         return None
 
 
-def choose_question(kind: Optional[str], written: Optional[str], first: date, second: date) -> str:
+def choose_question(
+    kind: Optional[str], written: Optional[str], first: date, second: date,
+    sender: Optional[str] = None, amount: Optional[str] = None,
+) -> str:
     """An email whose date is ambiguous ("12/11/2026"): ask which, never guess."""
     thing = "payment" if kind == "payment" else "deadline"
     return (
-        f"An email says you have a {thing} due {written or 'on a date written as numbers'}, which could be "
+        f"An email{_from(sender)} says you have {_with_amount('a ' + thing, amount) if amount and thing == 'payment' else 'a ' + thing} due {written or 'on a date written as numbers'}, which could be "
         f"{_long_date(first)} or {_long_date(second)}. Which one? Reply 1 for {short_date(first)}, "
         f"2 for {short_date(second)}, or NO to skip."
     )
@@ -77,7 +97,10 @@ def details_choose(sender: Optional[str], received: Optional[datetime], evidence
 CHOOSE_AGAIN = "Which date is it? Reply 1 for the earlier one, 2 for the later one, or NO to skip."
 
 
-def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, written: Optional[str] = None) -> str:
+def question(
+    kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str] = None, written: Optional[str] = None,
+    sender: Optional[str] = None, amount: Optional[str] = None,
+) -> str:
     """`written` is a numeric date that was read by the sender's convention ("12/11/2026"): said aloud so a
     wrong reading is easy to spot."""
     hint = ZONE_FIX_HINT if zone else ""
@@ -86,8 +109,8 @@ def question(kind: Optional[str], due: date, plan: ReminderPlan, zone: Optional[
     else:
         note = f" (The email writes the date as {written}.)" if written else ""
     return (
-        f"An email says you have {what(kind, due)}.{note} Want a reminder {when(plan, zone)}{hint}? "
-        "Reply YES or NO, or DETAILS to see what it is about."
+        f"An email{_from(sender)} says you have {_with_amount(what(kind, due), amount)}.{note} Want a reminder {when(plan, zone)}{hint}? "
+        "Reply YES or NO."
     )
 
 

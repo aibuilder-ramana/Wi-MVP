@@ -31,8 +31,8 @@ def send_window(monkeypatch):
     monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_start_hour", 10)
     monkeypatch.setattr(cfg, "deadline_unconfirmed_tz_end_hour", 18)
 QUESTION = (
-    "An email says you have a payment due Saturday, November 14. Want a reminder on Friday, November 13 at 9:00 AM? "
-    "Reply YES or NO, or DETAILS to see what it is about."
+    "An email from Acme Electric says you have a payment of $84.20 due Saturday, November 14. Want a reminder on Friday, November 13 at 9:00 AM? "
+    "Reply YES or NO."
 )
 
 
@@ -112,15 +112,15 @@ async def test_a_pending_suggestion_is_asked_once_as_plain_text(db, make_user, l
     assert row.sent_at == NOW and row.last_attempt_at == NOW and row.expires_at == NOW + timedelta(hours=24)
 
 
-async def test_the_question_never_contains_the_payee_the_amount_or_the_account(db, make_user, live):
+async def test_the_question_names_the_sender_and_amount_but_never_the_account(db, make_user, live):
     user_id, phone = await make_user()
     live(phone)
     await pending_row(db, user_id)
     sender = FakeSender()
     await run(sender)
     body = sender.calls[0][2]
-    for secret in ("Acme", "acme", "84.20", "$", "electric", "Electric"):
-        assert secret not in body
+    assert "Acme Electric" in body and "$84.20" in body
+    assert "ending" not in body and "It says" not in body
 
 
 async def test_the_pending_action_exists_with_the_same_expiry_as_the_suggestion(db, make_user, live):
@@ -1063,7 +1063,7 @@ async def test_a_guessed_zone_is_named_in_the_question_so_a_wrong_guess_is_visib
     await run(sender, NOW)
     body = sender.calls[0][2]
     assert "at 9:00 AM Pacific time (say \"change my time zone\" if that is wrong)?" in body
-    assert "Acme" not in body and "84.20" not in body
+    assert "Acme Electric" in body
 
 
 async def test_a_guessed_zone_is_also_named_in_the_template_variable(db, make_user, live, monkeypatch):
