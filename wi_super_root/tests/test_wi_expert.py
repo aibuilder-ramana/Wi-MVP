@@ -147,9 +147,19 @@ async def test_a_rejected_template_falls_back_to_the_session_carousel(sent):
     assert len(sent.carousels) == 1 and len(sent.carousels[0][2]) == 2 and sent.texts == []
 
 
-async def test_a_single_expert_goes_out_as_a_text_with_the_link(sent):
+async def test_a_single_expert_goes_out_as_one_image_card(sent, monkeypatch):
+    out = []
+    monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: out.append(a) or "wamid.c")
     await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
-    assert sent.carousels == []
+    assert sent.carousels == [] and sent.templates == [] and sent.texts == []
+    to, image, body, button, url = out[0]
+    assert image == "https://beta.getwi.app/static/experts/mei-lin.png"
+    assert "Mei Lin" in body and button == "See their answer" and url == "https://beta.getwi.app/expert/a"
+
+
+async def test_a_single_expert_falls_back_to_text_if_the_card_fails(sent, monkeypatch):
+    monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: None)
+    await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
     assert sent.texts == [("14155550100", "Mei Lin (CPA, personal and small business tax) can help with this. "
                                           "See how they'd answer: https://beta.getwi.app/expert/a")]
 

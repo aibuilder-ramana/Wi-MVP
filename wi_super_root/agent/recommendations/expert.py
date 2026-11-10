@@ -28,6 +28,7 @@ from .result import RecommendationResult
 
 logger = logging.getLogger("wi_super_root.recommendations.expert")
 
+MIN_EXPERTS = 2
 MAX_EXPERTS = 3
 LINK_TTL = timedelta(hours=24)
 _MAX_REASON_CHARS = 140
@@ -77,7 +78,7 @@ Experts:
 
 First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal. Greetings, small talk, thanks, vague messages and questions about the user's own emails, calendar or contacts get no experts: {{"experts": []}}.
 
-Otherwise return the experts who genuinely fit, most relevant first, at most {MAX_EXPERTS}. Return fewer rather than adding a weak fit. For each, "reason" is one sentence (under 120 characters) telling the user why this expert fits their question, written to the user ("Has helped 80+ founders raise a seed round like yours"). Don't use the expert's name in the reason.
+Otherwise return {MIN_EXPERTS} or {MAX_EXPERTS} experts, most relevant first: the best fit, then the next closest ones whose expertise is related to the need (for an insurance question, a financial planner is a reasonable second). For each, "reason" is one sentence (under 120 characters) telling the user why this expert fits their question, written to the user ("Has helped 80+ founders raise a seed round like yours"). Don't use the expert's name in the reason.
 
 Reply with JSON only."""
 
