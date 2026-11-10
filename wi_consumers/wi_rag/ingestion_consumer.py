@@ -12,8 +12,8 @@ embeddings), and records the resulting episode on the IngestionDocument
 
 Runs as a background task inside wi_super_root's process (see
 wi_super_root/agent/server.py's lifespan), which already initializes the
-GraphService. Always on - there is no feature flag, since nothing else
-writes email to the graph.
+GraphService. On by default; FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false
+pauses it (nothing else writes email to the graph).
 
 Idempotent: Kafka delivers at least once, so before calling Graphiti this
 checks the IngestionDocument. If it already has an episode for this exact
@@ -21,6 +21,8 @@ content_hash, or a newer version of the content has replaced it (a later
 event will carry that one), the event is skipped. Events for one user are
 processed in order (the topic is keyed by user_id), so the same document
 is never graphed twice concurrently.
+
+Gated by FEATURE_RAG_INGESTION_CONSUMER_ENABLED (default on).
 """
 import asyncio
 import logging
@@ -32,6 +34,7 @@ from sqlalchemy import select
 
 from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_rag.graph import get_graph_service
+from wi_common.config import get_settings
 from wi_common.db.models import IngestionDocument, SourceType
 from wi_common.db.session import db_manager
 
@@ -142,6 +145,9 @@ async def _record_topics(event, document: IngestionDocument, connector_type: str
 
 
 async def run(stop: Optional[asyncio.Event] = None) -> None:
+    if not get_settings().feature_flags.rag_ingestion_consumer_enabled:
+        logger.info("wi_rag: ingestion consumer disabled (FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false)")
+        return
     await run_kafka_consumer_loop(
         INGESTION_EVENTS_TOPIC, CONSUMER_NAME, with_content(_handle), source_types=SOURCE_TYPES, stop=stop,
     )
