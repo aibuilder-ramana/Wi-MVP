@@ -41,13 +41,13 @@ async def test_ingestion_document_metadata_identifies_its_google_connection(monk
         id=document_id,
         source_type="GMAIL_MESSAGE",
         source_id=uuid.uuid4(),
-        content_location="s3://x",
         content_hash="hash",
     ))
     monkeypatch.setattr(steps.db_manager, "session", lambda: _SessionCM())
     monkeypatch.setattr(steps.persistence, "upsert_ingestion_document", upsert)
     monkeypatch.setattr(steps.persistence, "update_earliest_reference_time", AsyncMock())
-    monkeypatch.setattr(steps, "emit_ingestion_event", AsyncMock())
+    emit = AsyncMock()
+    monkeypatch.setattr(steps, "emit_ingestion_event", emit)
 
     ctx = SimpleNamespace(
         processed={"metadata": {"sender": "example.test"}},
@@ -57,16 +57,18 @@ async def test_ingestion_document_metadata_identifies_its_google_connection(monk
         source_row_id=uuid.uuid4(),
         doc_id=uuid.uuid4(),
         content_hash="hash",
-        content_location="s3://x",
+        content="From: a@example.test\n\nPay by Friday",
         reference_time=None,
         document_id=None,
     )
     await steps.RecordIngestionDocument().run(ctx)
 
-    metadata = upsert.await_args.args[-1]
-    assert metadata == {
+    # The row keeps ids only; sender and title travel in the event.
+    assert upsert.await_args.args[-1] == {"connection_id": str(connection_id)}
+    assert emit.await_args.kwargs["metadata"] == {
         "sender": "example.test",
         "title": None,
         "connection_id": str(connection_id),
     }
+    assert emit.await_args.kwargs["content"] == "From: a@example.test\n\nPay by Friday"
     assert ctx.document_id == document_id

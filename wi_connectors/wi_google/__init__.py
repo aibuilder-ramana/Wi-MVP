@@ -11,8 +11,9 @@ How Gmail gets in, end to end:
                     or the INGESTION_GMAIL_CATCHUP_DAYS catch-up
     processor.py    raw Gmail message -> clean text + metadata
 
-Each fetched email then goes through core/steps.py (S3 + IngestionDocument +
-ingestion event), shared with every other connector.
+Each fetched email then goes through core/steps.py (ids-only
+IngestionDocument + an ingestion event carrying the text; nothing is
+stored), shared with every other connector.
 """
 # Kafka topic the Pub/Sub webhook queues notifications on, and the consumer
 # group that reads it. The group id deliberately keeps the old package name:

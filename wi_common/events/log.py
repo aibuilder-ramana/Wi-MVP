@@ -21,11 +21,18 @@ IngestionEventFailure (-> the ingestion-events-dlq topic) are both now
 dead code, kept only through the cutover window (see run_consumer_loop's
 own docstring) - not used by any producer or consumer any more.
 
+Email content travels INSIDE the event (payload "content" and "metadata"),
+never through any store: the outbox row holds it only until the relay
+has published it, then the relay sets those columns to NULL. Kafka is the
+only place it waits for consumers, for at most the topic's retention.
+
 Topics (created explicitly, not auto-create - see scripts/create_kafka_topics.sh):
-  ingestion-events: 3 partitions, keyed by user_id, 90-day retention.
+  ingestion-events: 3 partitions, keyed by user_id, 24-hour retention -
+    the consumers' whole window to read an email before it is gone.
   gmail-push-notifications: 1 partition - wi_connectors's Pub/Sub webhook
     durability fix (main.py), unrelated to IngestionEvent/the relay loop.
-  ingestion-events-dlq: 1 partition, unbounded retention.
+  ingestion-events-dlq: 1 partition, unbounded retention. Holds event ids
+    and the error only, never content (see _without_content).
 """
 import asyncio
 import json
@@ -34,13 +41,12 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings
 from wi_common.db.models import IngestionEvent, IngestionEventCursor, IngestionEventFailure
-from wi_common.storage import get_cold_storage
 from wi_common.db.session import db_manager
 
 logger = logging.getLogger("wi_common.events.log")
@@ -56,13 +62,12 @@ _RELAY_CURSOR_NAME = "__kafka_relay__"
 # run_kafka_consumer_loop's process_fn takes the raw decoded JSON payload
 # (a dict) - deliberately not IngestionEvent-shaped, since not every topic
 # carries that shape (gmail-push-notifications' payload is just
-# {user_id, history_id, received_at}, no content_location/source_type at
-# all). with_content below is what layers the IngestionEvent-specific
-# shape (and its S3 read) on top, for the topics that actually need it.
+# {user_id, history_id, received_at}, no content/source_type at all).
+# with_content below layers the IngestionEvent-specific shape on top,
+# for the topics that actually need it.
 ProcessFn = Callable[[dict], Awaitable[None]]
 # What the three ingestion_consumer.py packages actually implement: given
-# a reconstructed event and its content (already read from cold storage -
-# no consumer touches content_location or get_cold_storage() itself), do
+# a reconstructed event and its content (taken from the Kafka message), do
 # whatever that package does with it. Kept attribute-style (event.id, not
 # event["id"]) to match their existing, unchanged _handle signatures.
 ContentHandler = Callable[[Any, str], Awaitable[None]]
@@ -79,20 +84,32 @@ class _ConsumedEvent:
         self.user_id = UUID(payload["user_id"])
         self.source_type = payload["source_type"]
         self.source_id = UUID(payload["source_id"])
-        self.content_location = payload["content_location"]
         self.content_hash = payload["content_hash"]
+        # The item's metadata (sender, recipients, subject, labels, ...),
+        # carried only in the event; the IngestionDocument keeps just ids.
+        self.metadata = payload.get("metadata") or {}
+
+
+def _without_content(payload: dict) -> dict:
+    """The payload safe to log or dead-letter: everything except the
+    email's text and metadata."""
+    return {key: value for key, value in payload.items() if key not in ("content", "metadata")}
 
 
 def with_content(handler: ContentHandler) -> ProcessFn:
     """Wraps a consumer's handler(event, content) into the process_fn
     shape run_kafka_consumer_loop expects - every ingestion-events
     consumer passes its handler through this, so the IngestionEvent
-    reconstruction and the S3 read both happen in exactly one place.
+    reconstruction happens in exactly one place.
     """
     async def process_fn(payload: dict) -> None:
         event = _ConsumedEvent(payload)
-        content = await get_cold_storage().get_text(event.content_location)
-        await handler(event, content)
+        if payload.get("content") is None:
+            # Only events published before content moved into the message
+            # lack it; their content was in S3, which no longer exists.
+            logger.warning("event has no content, skipping event_id=%s", payload.get("id"))
+            return
+        await handler(event, payload["content"])
 
     return process_fn
 
@@ -115,15 +132,18 @@ def log_task_exception(name: str) -> Callable[[asyncio.Task], None]:
 
 
 def _event_to_json(event: IngestionEvent) -> bytes:
-    return json.dumps({
+    payload = {
         "id": event.id,
         "user_id": str(event.user_id),
         "source_type": event.source_type,
         "source_id": str(event.source_id),
-        "content_location": event.content_location,
         "content_hash": event.content_hash,
         "created_at": event.created_at.isoformat(),
-    }).encode("utf-8")
+    }
+    if event.content is not None:
+        payload["content"] = event.content
+        payload["metadata"] = event.event_metadata or {}
+    return json.dumps(payload).encode("utf-8")
 
 
 _producer: Optional[AIOKafkaProducer] = None
@@ -170,15 +190,16 @@ async def emit_event(
     user_id: UUID,
     source_type: str,
     source_id: UUID,
-    content_location: str,
     content_hash: str,
+    content: Optional[str] = None,
+    metadata: Optional[dict] = None,
 ) -> None:
     """Idempotent: ON CONFLICT DO NOTHING on (source_type, source_id,
     content_hash) - a retry of the same already-committed content never
     produces a second event. Call this in the same session/transaction as
     the write it's describing, not a separate one - either both commit or
-    neither does. Unchanged from before Kafka existed - see this module's
-    own docstring for why.
+    neither does. content/metadata ride along only until the relay has
+    published this row (see run_outbox_relay_loop).
     """
     stmt = (
         pg_insert(IngestionEvent)
@@ -186,8 +207,9 @@ async def emit_event(
             user_id=user_id,
             source_type=source_type,
             source_id=source_id,
-            content_location=content_location,
             content_hash=content_hash,
+            content=content,
+            event_metadata=metadata,
         )
         .on_conflict_do_nothing(index_elements=["source_type", "source_id", "content_hash"])
     )
@@ -232,6 +254,13 @@ async def run_outbox_relay_loop(
                     INGESTION_EVENTS_TOPIC, value=_event_to_json(event), key=str(event.user_id).encode("utf-8"),
                 )
                 cursor_row.last_processed_event_id = event.id
+                if event.content is not None or event.event_metadata is not None:
+                    # Published and acked: Kafka now holds the only copy.
+                    await session.execute(
+                        update(IngestionEvent).where(IngestionEvent.id == event.id)
+                        .values(content=None, event_metadata=None)
+                        .execution_options(synchronize_session=False)
+                    )
                 await session.flush()
 
         if stop is None:
@@ -259,7 +288,7 @@ async def run_kafka_consumer_loop(
 
     If source_types is given, a non-matching message is committed forward
     immediately, before with_content/process_fn ever runs - never fetch
-    S3 content for an event type this consumer doesn't care about (mirrors
+    content for an event type this consumer doesn't care about (mirrors
     the old Postgres poller's query-level filter).
 
     Per-message retry: below max_attempts, back off, REWIND the partition
@@ -308,6 +337,7 @@ async def run_kafka_consumer_loop(
                 for tp, messages in batches.items():
                     for message in messages:
                         payload = json.loads(message.value)
+                        safe = _without_content(payload)
                         msg_key = (tp.partition, message.offset)
 
                         if source_type_set is not None and payload.get("source_type") not in source_type_set:
@@ -324,7 +354,7 @@ async def run_kafka_consumer_loop(
                             if attempts < max_attempts:
                                 logger.warning(
                                     "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
-                                    consumer_name, payload, attempts, max_attempts, exc,
+                                    consumer_name, safe, attempts, max_attempts, exc,
                                 )
                                 await asyncio.sleep(min(2 ** attempts, 30))
                                 consumer.seek(tp, message.offset)
@@ -332,20 +362,20 @@ async def run_kafka_consumer_loop(
                             try:
                                 await producer.send_and_wait(
                                     dlq_topic,
-                                    value=json.dumps({"error": repr(exc), "event": payload}).encode("utf-8"),
+                                    value=json.dumps({"error": repr(exc), "event": safe}).encode("utf-8"),
                                     key=message.key,
                                 )
                             except Exception:
                                 logger.exception(
                                     "consumer=%s payload=%s failed to DLQ after %d attempts - "
                                     "not committing, will retry",
-                                    consumer_name, payload, attempts,
+                                    consumer_name, safe, attempts,
                                 )
                                 consumer.seek(tp, message.offset)
                                 break
                             logger.critical(
                                 "consumer=%s dead-lettering payload=%s after %d attempts: %r",
-                                consumer_name, payload, attempts, exc,
+                                consumer_name, safe, attempts, exc,
                             )
                             attempt_counts.pop(msg_key, None)
                             await consumer.commit({tp: message.offset + 1})

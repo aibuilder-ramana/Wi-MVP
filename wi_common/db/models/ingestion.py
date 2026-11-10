@@ -11,14 +11,11 @@ from .base import Base, TimestampMixin
 class IngestionDocument(Base, TimestampMixin):
     """Normalized, dedupable content extracted from a source item.
 
-    This is what actually feeds the knowledge graph: the text at
-    `content_location` (in cold storage - see wi_common.storage) is
-    handed to GraphService.add_episode() as-is (no separate chunking/
-    embedding table - Graphiti does its own extraction and embedding in
-    Neo4j). Postgres never holds the content itself, only content_hash
-    (cheap dedup without a storage round-trip) and the pointer to it -
-    search never reads this row or its content, only Neo4j, so this is a
-    write-once, rarely-read archive purely for re-processing.
+    The row is an identity and dedup record, not a copy of the item: for
+    Gmail it holds only ids (message/thread/connection), the receive time
+    and content_hash. The email text and its sender/recipients/subject
+    travel only inside the ingestion event on Kafka (see IngestionEvent),
+    so nothing here can be read back as email content.
     `graphiti_episode_uuid` links back to the episode Graphiti created from
     it, for traceability without duplicating graph storage in Postgres.
     """
@@ -32,7 +29,6 @@ class IngestionDocument(Base, TimestampMixin):
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
-    content_location: Mapped[str] = mapped_column(String(512), nullable=False)
     doc_metadata: Mapped[dict] = mapped_column(default=dict, nullable=False)
     version: Mapped[int] = mapped_column(default=1, nullable=False)
     graphiti_episode_uuid: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)

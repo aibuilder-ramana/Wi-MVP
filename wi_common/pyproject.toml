@@ -1,7 +1,7 @@
 [project]
 name = "wi-common"
 version = "0.1.0"
-description = "Shared by every Wi service: settings, Postgres (session, models, migrations), Kafka + outbox, S3, Google OAuth, encryption, small utils. No Graphiti - that lives in wi_rag.graph."
+description = "Shared by every Wi service: settings, Postgres (session, models, migrations), Kafka + outbox, Google OAuth, encryption, small utils. No Graphiti - that lives in wi_rag.graph."
 requires-python = ">=3.11"
 dependencies = [
     "llm-gateway",
@@ -13,7 +13,6 @@ dependencies = [
     "alembic>=1.13.0",
     "httpx>=0.27.0",
     "redis>=5.0.0",
-    "boto3>=1.34.0",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
     "python-dotenv>=1.0.0",

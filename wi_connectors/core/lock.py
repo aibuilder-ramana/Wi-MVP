@@ -1,7 +1,7 @@
 """Prevents two syncs for the same (user, connector_type) from running at
 once - e.g. two push notifications for the same mailbox arriving
 together. Without this, both can pass the "not yet recorded" check for
-the same email before either finishes, doing the work (S3 upload,
+the same email before either finishes, doing the work (LLM cleaning,
 cleaning LLM call, ingestion event) twice.
 
 Uses a Postgres advisory lock scoped to the connection that acquires it,

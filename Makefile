@@ -9,7 +9,7 @@ help:
 	@echo "  make build       - Build all images"
 	@echo "  make test        - Run tests"
 	@echo "  make clean       - Clean up volumes and containers"
-	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis, MinIO)"
+	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis)"
 	@echo "  make services    - Start all application services"
 	@echo "  make dev         - Start in development mode with hot reload"
 
@@ -19,7 +19,7 @@ up:
 
 # Start only infrastructure
 infra:
-	docker-compose up -d postgres neo4j redis minio
+	docker-compose up -d postgres neo4j redis
 
 # Start all application services
 services:

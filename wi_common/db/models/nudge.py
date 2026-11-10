@@ -305,7 +305,6 @@ class DeadlineSuggestion(Base, UUIDMixin, TimestampMixin):
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     gmail_thread_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    content_location: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     email_received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     sender_domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     sender_display: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)

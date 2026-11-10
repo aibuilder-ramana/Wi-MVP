@@ -105,7 +105,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if doc.user_id != event.user_id or doc.content_hash != event.content_hash:
             return "document_mismatch"
 
-        meta = doc.doc_metadata or {}
+        # The row keeps ids only; sender, labels etc. come with the event.
+        meta = {**(doc.doc_metadata or {}), **getattr(event, "metadata", {})}
         sender = meta.get("sender") or ""
         labels = meta.get("labels") or []
         if "SENT" in labels:
@@ -148,7 +149,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         domain = fingerprint.sender_domain(sender)
         identity = {
             "user_id": event.user_id, "source_type": event.source_type, "source_id": event.source_id,
-            "gmail_thread_id": thread_id, "content_hash": event.content_hash, "content_location": event.content_location,
+            "gmail_thread_id": thread_id, "content_hash": event.content_hash,
             "email_received_at": received, "sender_domain": domain, "sender_display": _sender_display(sender),
             "extractor_version": detect.EXTRACTOR_VERSION, "model_name": model_name or None, "tz": tz_name,
         }

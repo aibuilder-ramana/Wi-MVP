@@ -46,25 +46,8 @@ services:
       timeout: 3s
       retries: 5
 
-  minio:
-    image: quay.io/minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
-
   # Kafka-API-compatible broker for wi_common/events/log.py's
-  # producer/consumer system - pinned version (not :latest, unlike minio)
+  # producer/consumer system - pinned version (not :latest)
   # since a broker version bump can change wire-protocol behavior under
   # aiokafka. Single node, --mode dev-container tunes rpk's hardware
   # checks (XFS/swap/clocksource) for a container instead of bare metal.
@@ -166,6 +149,7 @@ services:
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - INGESTION_GMAIL_CATCHUP_DAYS=${INGESTION_GMAIL_CATCHUP_DAYS:-3}
+      - INGESTION_GMAIL_CONTENT_TTL_HOURS=${INGESTION_GMAIL_CONTENT_TTL_HOURS:-24}
       - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
     depends_on:
       postgres:
@@ -257,5 +241,4 @@ volumes:
   postgres_data:
   neo4j_data:
   redis_data:
-  minio_data:
   redpanda_data:

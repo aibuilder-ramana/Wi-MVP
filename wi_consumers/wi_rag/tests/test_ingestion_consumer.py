@@ -13,7 +13,7 @@ from wi_rag import ingestion_consumer as consumer
 def _event(content_hash="h1", source_type="GMAIL_MESSAGE"):
     return SimpleNamespace(
         id=1, user_id=uuid.uuid4(), source_type=source_type,
-        source_id=uuid.uuid4(), content_location="s3://x", content_hash=content_hash,
+        source_id=uuid.uuid4(), content_hash=content_hash,
     )
 
 

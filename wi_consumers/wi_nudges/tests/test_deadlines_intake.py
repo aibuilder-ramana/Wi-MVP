@@ -54,7 +54,7 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
     row = await only_row(db)
     assert (row.status, row.delivery_state, row.suppressed_reason) == ("PENDING", "NOT_SENT", None)
     assert (row.user_id, row.source_type, row.source_id) == (user_id, "GMAIL_MESSAGE", event.source_id)
-    assert (row.gmail_thread_id, row.content_hash, row.content_location) == ("thread-1", event.content_hash, event.content_location)
+    assert (row.gmail_thread_id, row.content_hash) == ("thread-1", event.content_hash)
     assert row.email_received_at == NOW - timedelta(hours=2)
     assert (row.sender_domain, row.sender_display) == ("acme-electric.com", "Acme Electric")
     assert (row.kind, row.action, row.amount_text, row.amount_norm, row.account_ref) == (
@@ -242,6 +242,17 @@ async def test_a_document_whose_content_hash_differs_from_the_event_is_skipped(d
     assert await run(event, llm) == "document_mismatch" and llm.calls == []
 
 
+async def test_sender_and_labels_come_from_the_event_when_the_row_keeps_only_ids(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    event = await add_email(db, user_id, labels=("SENT",))
+    async with db.session() as session:          # what wi_connectors now stores: ids only
+        doc = (await session.execute(select(IngestionDocument).where(IngestionDocument.source_id == event.source_id))).scalar_one()
+        event.metadata = {k: v for k, v in doc.doc_metadata.items() if k in ("sender", "labels", "recipients")}
+        doc.doc_metadata = {k: v for k, v in doc.doc_metadata.items() if k not in event.metadata}
+    llm = FakeLlm()
+    assert await run(event, llm) == "from_self" and llm.calls == []
+
+
 async def test_mail_the_user_sent_is_skipped_by_the_sent_label(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     llm = FakeLlm()
@@ -313,7 +324,7 @@ async def test_the_calendars_timezone_is_used_when_none_is_stored(db, make_user,
     async with db.session() as session:
         session.add(IngestionDocument(
             id=uuid.uuid4(), user_id=user_id, source_type="CALENDAR_EVENT", source_id=uuid.uuid4(), content_hash="c",
-            content_location="s3://c", doc_metadata={"timezone": "Europe/London"},
+            doc_metadata={"timezone": "Europe/London"},
         ))
     assert await run(await add_email(db, user_id), FakeLlm()) == "stored"
     assert (await only_row(db)).tz == "Europe/London"

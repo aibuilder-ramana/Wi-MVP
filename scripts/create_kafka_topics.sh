@@ -8,8 +8,12 @@
 set -e
 BROKERS="${1:?usage: create_kafka_topics.sh <bootstrap-servers>}"
 
+# ingestion-events carries the email text itself, so it is kept 24 hours
+# only (segment.ms makes old segments roll, so deletion happens on time).
+# Existing broker: rpk topic alter-config ingestion-events \
+#   --set retention.ms=86400000 --set segment.ms=3600000
 rpk topic create ingestion-events -p 3 -r 1 \
-  --config retention.ms=7776000000 \
+  --config retention.ms=86400000 --config segment.ms=3600000 \
   -X brokers="$BROKERS"
 
 rpk topic create gmail-push-notifications -p 1 -r 1 \

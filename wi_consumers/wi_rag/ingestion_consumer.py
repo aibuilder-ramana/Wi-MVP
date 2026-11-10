@@ -3,9 +3,9 @@ user's Graphiti knowledge graph, and gets its topics recorded (topics.py,
 the topic_links table the structured "how many emails about X" answers
 read).
 
-wi_connectors stops at "cleaned text is in S3, an IngestionDocument row is
+wi_connectors stops at "an IngestionDocument row (ids only) is
 recorded, an ingestion event is emitted". This consumer picks that event
-up (the S3 read is done for it by event_log.with_content), sends the text
+up (the text comes inside the Kafka event, via event_log.with_content), sends the text
 to Graphiti (GraphService.add_episode - LLM entity/edge extraction plus
 embeddings), and records the resulting episode on the IngestionDocument
 (graphiti_episode_uuid).
@@ -106,7 +106,7 @@ async def _handle(event, content: str) -> None:
 
     result = await get_graph_service().add_episode(
         user_id=event.user_id,
-        name=(document.doc_metadata or {}).get("title") or "Untitled",
+        name=getattr(event, "metadata", {}).get("title") or (document.doc_metadata or {}).get("title") or "Untitled",
         episode_body=content,
         source_description=f"{connector_type} via Wi ingestion",
         reference_time=_reference_time(document),
