@@ -50,6 +50,7 @@ from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
     send_carousel_template,
+    send_cta_url_card,
     send_reply_buttons_message,
     send_text_message,
 )
@@ -281,8 +282,9 @@ async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[s
 async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], question: str) -> None:
     """send_expert_carousel_fn for _answer_via_agent - Wi Expert's picks
     (already saved, see recommendations/expert.py) as one card each, whose
-    button opens the expert's page. A carousel needs at least two cards, so
-    a single expert goes out as a text message with the link instead."""
+    button opens the expert's page: the approved template when there are 2
+    or 3, else the session carousel; a single expert goes out as one image
+    card (a carousel needs two)."""
     base_url = get_settings().app.web_service_url
     built = build_expert_cards(cards, base_url)
     template_name = expert_template.TEMPLATE_NAMES.get(len(built))
@@ -303,12 +305,19 @@ async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], q
             send_carousel_message, from_number, "Experts who can help - see how they'd answer:", built,
         )
     elif built:
-        expert = get_expert(cards[0]["expert_id"])
-        send_text_message(
-            from_number,
-            f"{expert.name} ({expert.title}) can help with this. "
-            f"See how they'd answer: {expert_page_url(base_url, cards[0]['token'])}",
+        # One expert: the same card as a single image card (a carousel needs
+        # two). Plain text with the link only if that send fails.
+        card = built[0]
+        wamid = await asyncio.to_thread(
+            send_cta_url_card, from_number, card["image_url"], card["body_text"], card["button_text"], card["button_url"],
         )
+        if wamid is None:
+            expert = get_expert(cards[0]["expert_id"])
+            send_text_message(
+                from_number,
+                f"{expert.name} ({expert.title}) can help with this. "
+                f"See how they'd answer: {expert_page_url(base_url, cards[0]['token'])}",
+            )
     logger.info("expert carousel sent", extra={"from_number": from_number, "expert_count": len(built)})
 
 

@@ -233,6 +233,25 @@ class MetaWhatsAppClient:
             "template": {"name": name, "language": {"code": language}, "components": components},
         })
 
+    def send_cta_url_card(
+        self, to_number: str, image_url: str, body_text: str, button_text: str, url: str,
+    ) -> Optional[str]:
+        """One card: an image header, body text and a single URL button (an
+        interactive cta_url message). For when there is one item to show,
+        since a carousel needs at least two. Session only (24h window).
+        Returns the wamid, or None if the send failed."""
+        return self._post_for_wamid({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "interactive",
+            "interactive": {
+                "type": "cta_url",
+                "header": {"type": "image", "image": {"link": image_url}},
+                "body": {"text": body_text},
+                "action": {"name": "cta_url", "parameters": {"display_text": button_text, "url": url}},
+            },
+        })
+
     def send_otp_template(self, to_number: str, name: str, language: str, code: str) -> SendResult:
         """An AUTHENTICATION-category template with a COPY_CODE button -
         Meta requires exactly one such button on every authentication

@@ -26,6 +26,7 @@ __all__ = [
     "mark_read_with_typing_indicator",
     "send_carousel_message",
     "send_carousel_template",
+    "send_cta_url_card",
     "send_reply_buttons_message",
     "send_reply_carousel_message",
     "send_text_message",
@@ -48,6 +49,10 @@ def send_carousel_template(to_number: str, name: str, language: str, cards: list
     """An approved carousel template (see wi_meta's send_carousel_template).
     Returns the SendResult so the caller can fall back when it isn't Sent."""
     return _client.send_carousel_template(to_number, name, language, cards)
+
+
+def send_cta_url_card(to_number: str, image_url: str, body_text: str, button_text: str, url: str) -> str | None:
+    return _client.send_cta_url_card(to_number, image_url, body_text, button_text, url)
 
 
 def send_reply_carousel_message(
