@@ -411,11 +411,12 @@ def user_convention(tz_name: Optional[str], tz_source: Optional[str], phone: Opt
 
 
 def pick_convention(sender: Optional[str], user: Optional[str]) -> Optional[str]:
-    """The sender's convention when it is known and the reader's does not contradict it; the two when
-    they agree. The reader's alone is not enough (their vendor may be abroad)."""
-    if sender and (user is None or user == sender):
-        return sender
-    return None
+    """The sender's convention when the reader's does not contradict it. When the sender gives no
+    signal (a person writing from gmail.com with "$"), where the reader lives decides. When the two
+    contradict (an Indian vendor writing to a US reader), None: the user is asked."""
+    if sender:
+        return sender if user in (None, sender) else None
+    return user
 
 
 def _token_reading(evidence: str, convention: str, reference: date) -> Optional[date]:

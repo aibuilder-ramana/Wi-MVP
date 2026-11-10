@@ -144,7 +144,10 @@ SENTENCE = "Your payment of $50.00 is due by 12/11/2026"          # Nov 12 or De
 
 
 async def ambiguous_question(db, make_user, live):
-    user_id, phone = await make_user()
+    user_id, phone = await make_user("+99955512345")        # a place whose date style Wi does not know
+    from wi_common.db.models import NudgePreference
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).timezone_source = "calendar"      # a guessed zone: no evidence
     live(phone)
     event = await add_email(db, user_id, content=email_text(body=SENTENCE + "."))
     llm = FakeLlm(default=answer("upcoming", SENTENCE, amount="$50.00", due_date="2026-11-12"))
@@ -203,8 +206,11 @@ async def test_choice_replies(text, expected):
 
 async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monkeypatch):
     from wi_nudges.config import get_config
-    user_id, phone = await make_user()
+    user_id, phone = await make_user("+99955512345")
     live(phone)
+    from wi_common.db.models import NudgePreference as _Pref
+    async with db.session() as session:
+        (await session.get(_Pref, user_id)).timezone_source = "calendar"
     monkeypatch.setattr(get_config(), "deadline_templates_approved", True)
     event = await add_email(db, user_id, content=email_text(body=SENTENCE + "."))
     await run(event, FakeLlm(default=answer("upcoming", SENTENCE, amount="$50.00", due_date="2026-11-12")))
@@ -212,7 +218,8 @@ async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monke
     from wi_common.db.models import NudgePreference
     from sqlalchemy import update
     async with db.session() as session:
-        await session.execute(update(NudgePreference).where(NudgePreference.user_id == user_id).values(last_inbound_at=NOW - timedelta(days=3)))
+        await session.execute(update(NudgePreference).where(NudgePreference.user_id == user_id).values(
+            last_inbound_at=NOW - timedelta(days=3), timezone_source="calendar"))
     fake = FakeSender()
     await dl.run_once(fake, "w1", NOW)
     assert fake.calls == [] and (await only_row(db)).status == "PENDING"
@@ -256,10 +263,11 @@ def test_the_users_convention(tz, source, phone, expected):
 @pytest.mark.parametrize("sender,user,expected", [
     ("dmy", "dmy", "dmy"), ("dmy", None, "dmy"), ("mdy", "mdy", "mdy"),
     ("dmy", "mdy", None),              # the signals disagree: ask
-    (None, "dmy", None),               # the reader's place alone is never enough
+    (None, "dmy", "dmy"),              # no signal from the sender: where the reader lives decides
+    (None, "mdy", "mdy"),
     (None, None, None),
 ])
-def test_the_user_alone_never_decides(sender, user, expected):
+def test_the_users_place_decides_only_when_the_sender_is_silent(sender, user, expected):
     assert dates.pick_convention(sender, user) == expected
 
 
@@ -288,8 +296,15 @@ def test_when_the_sender_and_the_reader_disagree_the_user_is_asked():
     assert (result.due_date, result.alt_date) == (date(2026, 11, 12), date(2026, 12, 11))
 
 
-def test_the_readers_place_alone_still_asks():
+def test_the_readers_place_decides_when_the_sender_gives_no_signal():
+    result = _validate_numeric("Ramana <ramana@gmail.com>", "mdy", amount="$50.00")
+    assert (result.due_date, result.alt_date) == (date(2026, 12, 11), None)
     result = _validate_numeric("Acme <billing@acme.com>", "dmy", amount="$500")
+    assert (result.due_date, result.alt_date) == (date(2026, 11, 12), None)
+
+
+def test_with_no_signal_at_all_the_user_is_still_asked():
+    result = _validate_numeric("Ramana <ramana@gmail.com>", None, amount="$50.00")
     assert (result.due_date, result.alt_date) == (date(2026, 11, 12), date(2026, 12, 11))
 
 
