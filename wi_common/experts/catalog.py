@@ -7,7 +7,6 @@ expert's own knowledge and writing. Callers only rely on its signature.
 """
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.parse import quote
 
 
 @dataclass(frozen=True)
@@ -247,10 +246,14 @@ def twin_answer(expert: Expert, question: str) -> str:
     return expert.answer
 
 
-def avatar_url(expert: Expert) -> str:
-    """An illustrated avatar, never a photo: these are fictional people, so
-    nothing should look like a real person's picture."""
-    return (
-        f"https://api.dicebear.com/9.x/notionists/png?seed={quote(expert.id)}&size=512"
-        f"&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf"
-    )
+AVATAR_PATH = "/static/experts/{id}.png"
+
+
+def avatar_url(expert: Expert, base_url: str = "") -> str:
+    """The expert's picture, served by wi-web-service from
+    wi_web_service/static/experts/{id}.png. The website and the WhatsApp
+    cards both use this one file, so they always show the same image: the
+    website passes no base_url (a same-site path), the WhatsApp side passes
+    WEB_SERVICE_URL. Illustrations, never photos: these are fictional people.
+    """
+    return base_url.rstrip("/") + AVATAR_PATH.format(id=expert.id)

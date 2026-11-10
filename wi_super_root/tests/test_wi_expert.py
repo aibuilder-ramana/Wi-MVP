@@ -104,7 +104,7 @@ def test_cards_fit_whatsapps_limits_and_link_to_the_expert_page():
         assert expert.name in card["body_text"]
         assert len(card["button_text"]) <= 20
         assert card["button_url"].startswith("https://beta.getwi.app/expert/tok")
-        assert card["image_url"].startswith("https://api.dicebear.com/")
+        assert card["image_url"] == f"https://beta.getwi.app/static/experts/{expert.id}.png"
 
 
 @pytest.fixture

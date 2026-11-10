@@ -103,7 +103,7 @@ def build_expert_cards(cards: List[Dict[str, Any]], base_url: str) -> List[Carou
         if expert is None:
             continue
         built.append({
-            "image_url": avatar_url(expert),
+            "image_url": avatar_url(expert, base_url),
             "body_text": _expert_card_text(expert, card.get("reason", "")),
             "button_text": "See their answer",
             "button_url": expert_page_url(base_url, card["token"]),

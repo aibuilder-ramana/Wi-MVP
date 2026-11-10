@@ -52,8 +52,7 @@ app = FastAPI(
 
 # CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
 # credentials; security headers and a CSP on every response. The pages use
-# inline scripts/styles, Google Fonts, Google profile photos, ipwho.is and
-# DiceBear (Wi Expert's illustrated avatars).
+# inline scripts/styles, Google Fonts, Google profile photos and ipwho.is.
 install_http_hardening(
     app,
     browser_facing=True,
@@ -62,7 +61,7 @@ install_http_hardening(
         "script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
-        "img-src 'self' data: https://*.googleusercontent.com https://api.dicebear.com; "
+        "img-src 'self' data: https://*.googleusercontent.com; "
         "connect-src 'self' https://ipwho.is; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     ),
