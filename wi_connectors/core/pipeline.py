@@ -20,7 +20,8 @@ from .runner import SyncRunner
 
 class IngestionPipeline:
     """Orchestrates: load connections -> authenticate connectors -> sync ->
-    S3 + IngestionDocument + ingestion event (wi_rag does the graph write)."""
+    IngestionDocument (ids only) + ingestion event carrying the content
+    (wi_rag does the graph write)."""
 
     def __init__(self):
         self.connectors: Dict[str, BaseConnector] = {}

@@ -1,8 +1,8 @@
 """wi_connectors - every data source Wi connects to, publishing to Kafka.
 
     core/          shared by every connector: the connector interface and
-                   registry, the per-item pipeline (S3 + IngestionDocument
-                   + ingestion event), Postgres access, and core/kafka.py -
+                   registry, the per-item pipeline (ids-only IngestionDocument
+                   + ingestion event carrying the content), Postgres access, and core/kafka.py -
                    the single way any connector publishes to or reads Kafka
     wi_google/     Gmail via Pub/Sub push (see its __init__ for the flow)
     wi_linkedin/   LinkedIn profile lookup (called in-process by

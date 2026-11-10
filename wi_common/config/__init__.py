@@ -217,19 +217,19 @@ class IngestionConfig(BaseSettings):
     mailbox's current historyId.
 
     gmail_content_ttl_hours (env INGESTION_GMAIL_CONTENT_TTL_HOURS): how
-    long an ingested email's content survives anywhere, 24 by default.
+    long an email's text may still exist anywhere we hold it, 24 by
+    default. New email text is never stored - it lives only in the
+    ingestion-events Kafka topic, whose retention must match this.
     """
 
     model_config = SettingsConfigDict(env_prefix="INGESTION_", env_file=_ENV_FILE, extra="ignore")
 
     pipeline_url: str = Field(default="http://localhost:8004")
     gmail_catchup_days: int = Field(default=3, ge=1)
-    # Email content is a short-lived buffer, not an archive: long enough for
-    # every consumer (wi_rag, wi_nudges, wi_personfinder) to read it, then
-    # purged everywhere it was copied - cleaned text in cold storage, the
-    # sender/recipients/subject on the IngestionDocument row (by
-    # wi_connectors.core.retention) and the episode text in the graph (by
-    # wi_rag.retention). Extracted facts and ids are kept.
+    # Email text reaches consumers only inside the Kafka event (24h topic
+    # retention). After this many hours the graph's episode text is blanked
+    # (wi_rag.retention) and any content stored before that change is
+    # deleted (wi_connectors.core.retention). Extracted facts and ids stay.
     gmail_content_ttl_hours: int = Field(default=24, ge=1)
     retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
 

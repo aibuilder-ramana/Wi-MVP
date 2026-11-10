@@ -74,3 +74,22 @@ async def test_a_consumer_skips_an_email_whose_content_was_already_purged(monkey
                "content_hash": "h", "created_at": "2026-11-10T00:00:00+00:00"}
     await log.with_content(handler)(payload)
     assert handled == []
+
+
+def test_only_ids_are_kept_on_the_document_row():
+    from wi_connectors.core.steps import stored_metadata
+    assert stored_metadata({
+        "connector_type": "gmail", "message_id": "m1", "thread_id": "t1", "connection_id": "c1",
+        "internal_date": "2026-11-09T10:00:00+00:00", "sender": "a@b.c", "recipients": "me@x.y",
+        "title": "Email: Bill", "labels": ["INBOX"],
+    }) == {
+        "connector_type": "gmail", "message_id": "m1", "thread_id": "t1", "connection_id": "c1",
+        "internal_date": "2026-11-09T10:00:00+00:00",
+    }
+
+
+def test_oversized_content_is_cut_to_fit_one_kafka_message():
+    from wi_connectors.core.steps import MAX_EVENT_CONTENT_BYTES, event_content
+    assert event_content("short") == "short"
+    cut = event_content("é" * MAX_EVENT_CONTENT_BYTES)
+    assert len(cut.encode("utf-8")) <= MAX_EVENT_CONTENT_BYTES

@@ -242,6 +242,18 @@ async def test_a_document_whose_content_hash_differs_from_the_event_is_skipped(d
     assert await run(event, llm) == "document_mismatch" and llm.calls == []
 
 
+async def test_sender_and_labels_come_from_the_event_when_the_row_keeps_only_ids(db, make_user, deadlines_on):
+    user_id, _ = await setup(db, make_user, deadlines_on)
+    event = await add_email(db, user_id, labels=("SENT",))
+    async with db.session() as session:          # what wi_connectors now stores: ids only
+        doc = (await session.execute(select(IngestionDocument).where(IngestionDocument.source_id == event.source_id))).scalar_one()
+        event.metadata = {k: v for k, v in doc.doc_metadata.items() if k in ("sender", "labels", "recipients")}
+        doc.doc_metadata = {k: v for k, v in doc.doc_metadata.items() if k not in event.metadata}
+        doc.content_location = None
+    llm = FakeLlm()
+    assert await run(event, llm) == "from_self" and llm.calls == []
+
+
 async def test_mail_the_user_sent_is_skipped_by_the_sent_label(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
     llm = FakeLlm()

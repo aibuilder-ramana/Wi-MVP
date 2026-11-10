@@ -1,22 +1,21 @@
-"""Gmail content retention: email is a short-lived buffer, never an archive.
+"""Cleanup of Gmail content stored before content moved into the event.
 
-Every ingested email's content is kept only long enough for the consumers
-(wi_rag, wi_nudges, wi_personfinder) to read it -
-INGESTION_GMAIL_CONTENT_TTL_HOURS, 24 by default, counted from when it was
-ingested. This sweep then, for each expired Gmail IngestionDocument:
+New emails are never stored: the cleaned text and the sender/recipients/
+subject travel only inside the ingestion event on Kafka (see
+wi_connectors.core.steps), and the IngestionDocument row keeps ids only.
 
-1. deletes its cleaned text (and any legacy raw copy) from cold storage;
-2. strips its doc_metadata down to ids, dropping sender, recipients,
-   subject and labels, and stamps content_purged_at.
+Documents recorded before that change still have their text in cold
+storage and their sender/subject in doc_metadata. Once they are older than
+INGESTION_GMAIL_CONTENT_TTL_HOURS (so no consumer can still be reading
+them), this sweep:
+
+1. deletes the text (and any legacy raw copy) from cold storage;
+2. strips doc_metadata to ids, and clears content_location.
 
 The row itself stays: its source_id is what stops the same message being
-fetched and ingested again (persistence.get_recorded_gmail_message_ids),
-and graphiti_episode_uuid / content_hash keep the consumers idempotent.
-The graph's copy of the text is purged by wi_rag.retention, which owns
-the graph - this package never touches it.
-
-A consumer that falls more than the TTL behind finds the content gone and
-skips that email; that is the intended trade.
+fetched and ingested again (persistence.get_recorded_gmail_message_ids).
+The graph's copy of the text is purged by wi_rag.retention.
+When no stored content is left, every pass is a single empty query.
 """
 import asyncio
 import logging
@@ -29,23 +28,22 @@ from wi_common.config import get_settings
 from wi_common.db.models import IngestionDocument, SourceType
 from wi_common.db.session import db_manager
 from wi_common.storage import get_cold_storage
+from wi_connectors.core.steps import stored_metadata
 
 logger = logging.getLogger("wi_connectors.core.retention")
 
-# The only doc_metadata keys a purged Gmail document keeps: opaque ids and
-# the receive time, none of them content.
-KEPT_METADATA_KEYS = ("connector_type", "connection_id", "message_id", "thread_id", "internal_date")
 BATCH_SIZE = 200
 
 
 def purged_metadata(metadata: Optional[dict], now: datetime) -> dict:
-    kept = {key: value for key, value in (metadata or {}).items() if key in KEPT_METADATA_KEYS}
+    kept = stored_metadata(metadata or {})
     kept["content_purged_at"] = now.isoformat()
     return kept
 
 
 async def purge_expired_gmail_content(now: Optional[datetime] = None) -> int:
-    """One pass over every expired, not yet purged Gmail document. Returns
+    """One pass over every expired Gmail document that still has stored
+    content. Returns
     how many were purged. A document whose storage delete fails is left as
     it is and retried on the next pass."""
     now = now or datetime.now(timezone.utc)
@@ -59,7 +57,8 @@ async def purge_expired_gmail_content(now: Optional[datetime] = None) -> int:
                 .where(
                     IngestionDocument.source_type == SourceType.GMAIL_MESSAGE,
                     IngestionDocument.created_at < cutoff,
-                    IngestionDocument.doc_metadata["content_purged_at"].as_string().is_(None),
+                    IngestionDocument.content_location.is_not(None),
+                    IngestionDocument.content_location != "",
                 )
                 .order_by(IngestionDocument.created_at)
                 .limit(BATCH_SIZE)
@@ -75,6 +74,7 @@ async def purge_expired_gmail_content(now: Optional[datetime] = None) -> int:
                     logger.exception("gmail retention: could not delete content for document=%s", document.id)
                     continue
                 document.doc_metadata = purged_metadata(document.doc_metadata, now)
+                document.content_location = None
                 done += 1
         purged += done
         if done == 0:

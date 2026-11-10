@@ -10,11 +10,9 @@ SQLAlchemy query. Five groups, in order below:
    message id (gmail_source_id below - no DB round trip needed to compute
    it), and its metadata (sender/recipients/labels/thread_id/...) is
    already written into
-   IngestionDocument.doc_metadata by each connector's processor. Postgres
-   never held raw email/event bodies either way - the one piece of
-   content this pipeline archives, the normalized text consumers read,
-   lives in cold storage (wi_common.storage), with Postgres holding
-   just its content_hash (for dedup) and content_location (the S3 key).
+   IngestionDocument.doc_metadata (ids only - see steps.STORED_METADATA_KEYS).
+   No email content is stored anywhere: the cleaned text and its
+   sender/recipients/subject go to consumers inside the ingestion event.
 2. Ingestion documents - one row per recorded item; its ingestion event
    is written in the same transaction.
 3. Sync jobs - one durable, queryable row per sync attempt.
@@ -130,12 +128,12 @@ async def upsert_ingestion_document(
     source_id: uuid.UUID,
     doc_id: uuid.UUID,
     content_hash: str,
-    content_location: str,
+    content_location: Optional[str],
     doc_metadata: Optional[Dict[str, Any]] = None,
 ) -> IngestionDocument:
-    """Record a content_hash/content_location that's already durable in
-    cold storage by the time this is called - a fast, Postgres-only write
-    that never uploads anything and never waits on a slow external call.
+    """Record an item's identity and content_hash - a fast, Postgres-only
+    write. content_location is None for every new document (content is
+    never stored; it travels in the ingestion event).
 
     Clears graphiti_episode_uuid when content actually changed (a new
     version needs a new episode) or when creating a fresh row (starts

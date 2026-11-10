@@ -101,7 +101,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if connection is None or connection.user_id != event.user_id or connection.status != GoogleConnectionStatus.ACTIVE:
             return "source_mismatch"
 
-        meta = doc.doc_metadata or {}
+        # The row keeps ids only; labels etc. come with the event.
+        meta = {**(doc.doc_metadata or {}), **getattr(event, "metadata", {})}
         headers, body = people.split_message(content)
         own = [c.google_email for c in connections if c.google_email]
         labels = meta.get("labels") or []

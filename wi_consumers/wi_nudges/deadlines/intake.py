@@ -105,7 +105,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if doc.user_id != event.user_id or doc.content_hash != event.content_hash:
             return "document_mismatch"
 
-        meta = doc.doc_metadata or {}
+        # The row keeps ids only; sender, labels etc. come with the event.
+        meta = {**(doc.doc_metadata or {}), **getattr(event, "metadata", {})}
         sender = meta.get("sender") or ""
         labels = meta.get("labels") or []
         if "SENT" in labels:
