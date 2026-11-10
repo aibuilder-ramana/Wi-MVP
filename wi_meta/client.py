@@ -198,6 +198,41 @@ class MetaWhatsAppClient:
             "template": {"name": name, "language": {"code": language}, "components": components},
         })
 
+    def send_carousel_template(
+        self, to_number: str, name: str, language: str, cards: List[dict], body_params: Optional[List[str]] = None,
+    ) -> SendResult:
+        """An approved media-card carousel template (MARKETING). Each card
+        is {"image_url", "body_params", "url_param"}: the header image, the
+        card body's {{1}}.. values, and the suffix for the card's single URL
+        button. Meta requires exactly as many cards as the template was
+        created with."""
+        components: list = []
+        if body_params:
+            components.append({"type": "body", "parameters": [{"type": "text", "text": t} for t in body_params]})
+        components.append({
+            "type": "carousel",
+            "cards": [
+                {
+                    "card_index": index,
+                    "components": [
+                        {"type": "header", "parameters": [{"type": "image", "image": {"link": card["image_url"]}}]},
+                        {"type": "body", "parameters": [{"type": "text", "text": t} for t in card["body_params"]]},
+                        {
+                            "type": "button", "sub_type": "url", "index": "0",
+                            "parameters": [{"type": "text", "text": card["url_param"]}],
+                        },
+                    ],
+                }
+                for index, card in enumerate(cards)
+            ],
+        })
+        return self._post_checked({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "template",
+            "template": {"name": name, "language": {"code": language}, "components": components},
+        })
+
     def send_otp_template(self, to_number: str, name: str, language: str, code: str) -> SendResult:
         """An AUTHENTICATION-category template with a COPY_CODE button -
         Meta requires exactly one such button on every authentication
