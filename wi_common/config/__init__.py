@@ -1,4 +1,4 @@
-"""Configuration for the storage backends wi-common owns: Postgres, Neo4j, S3, encryption."""
+"""Configuration for the storage backends wi-common owns: Postgres, Neo4j, encryption."""
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -40,20 +40,9 @@ class Neo4jConfig(BaseSettings):
     connection_timeout: int = Field(default=30, ge=5)
 
 
-class S3Config(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="S3_", env_file=_ENV_FILE, extra="ignore")
-
-    endpoint_url: str = Field(default="http://localhost:9000")
-    access_key: str = Field(default="minioadmin")
-    secret_key: str = Field(default="minioadmin")
-    bucket: str = Field(default="wi-data")
-    region: str = Field(default="us-east-1")
-
-
 class KafkaConfig(BaseSettings):
     """Connection to the self-hosted Redpanda broker (wi_common/
-    event_log.py's producer/consumer system) - same shape as S3Config
-    above, pointing at the equivalent self-hosted Railway service.
+    event_log.py's producer/consumer system).
     """
     model_config = SettingsConfigDict(env_prefix="KAFKA_", env_file=_ENV_FILE, extra="ignore")
 
@@ -228,8 +217,7 @@ class IngestionConfig(BaseSettings):
     gmail_catchup_days: int = Field(default=3, ge=1)
     # Email text reaches consumers only inside the Kafka event (24h topic
     # retention). After this many hours the graph's episode text is blanked
-    # (wi_rag.retention) and any content stored before that change is
-    # deleted (wi_connectors.core.retention). Extracted facts and ids stay.
+    # (wi_rag.retention). Extracted facts and ids stay.
     gmail_content_ttl_hours: int = Field(default=24, ge=1)
     retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
 
@@ -507,7 +495,6 @@ class Settings(BaseSettings):
     database: DatabaseConfig = DatabaseConfig()
     neo4j: Neo4jConfig = Neo4jConfig()
     graphiti: GraphitiConfig = GraphitiConfig()
-    s3: S3Config = S3Config()
     kafka: KafkaConfig = KafkaConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()

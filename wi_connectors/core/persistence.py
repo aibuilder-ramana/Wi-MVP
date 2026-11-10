@@ -109,7 +109,7 @@ async def get_ingestion_document(
     """Read-only lookup by (source_type, source_id) - no writes, so it's
     safe to call without holding any external call behind it (see
     wi_connectors/sync/runner.py, which uses this to decide whether an item
-    needs any more work before doing the slow S3/Neo4j calls).
+    needs any more work before doing the slow LLM calls).
     """
     source_type = _SOURCE_TYPE_BY_CONNECTOR[connector_type]
     result = await session.execute(
@@ -128,12 +128,10 @@ async def upsert_ingestion_document(
     source_id: uuid.UUID,
     doc_id: uuid.UUID,
     content_hash: str,
-    content_location: Optional[str],
     doc_metadata: Optional[Dict[str, Any]] = None,
 ) -> IngestionDocument:
     """Record an item's identity and content_hash - a fast, Postgres-only
-    write. content_location is None for every new document (content is
-    never stored; it travels in the ingestion event).
+    write. Content is never stored; it travels in the ingestion event.
 
     Clears graphiti_episode_uuid when content actually changed (a new
     version needs a new episode) or when creating a fresh row (starts
@@ -150,13 +148,11 @@ async def upsert_ingestion_document(
             source_type=source_type,
             source_id=source_id,
             content_hash=content_hash,
-            content_location=content_location,
             doc_metadata=doc_metadata or {},
         )
         session.add(document)
     else:
         document.content_hash = content_hash
-        document.content_location = content_location
         document.doc_metadata = doc_metadata or {}
         document.version += 1
         document.graphiti_episode_uuid = None

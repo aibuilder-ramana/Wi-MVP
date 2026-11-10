@@ -6,7 +6,7 @@ Gmail or Calendar data.  This module deliberately does not touch Graphiti or
 the synthetic/demo Expertise tables.
 
 2026-10-31: gmail_messages/gmail_threads/calendar_events were dropped (their
-content moved to IngestionDocument + cold storage - see wi_connectors/
+content now travels only inside the ingestion event - see wi_connectors/
 persistence.py's module docstring) and this module's direct SQL join against
 them went with them. retrieve_candidate_signals below now returns no
 candidates - a known, accepted regression, not a bug - until this is rebuilt

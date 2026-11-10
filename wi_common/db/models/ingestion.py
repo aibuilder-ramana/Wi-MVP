@@ -29,9 +29,6 @@ class IngestionDocument(Base, TimestampMixin):
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
-    # Legacy only: new Gmail documents have no stored content (the text
-    # travels inside the Kafka event), so this is NULL for them.
-    content_location: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     doc_metadata: Mapped[dict] = mapped_column(default=dict, nullable=False)
     version: Mapped[int] = mapped_column(default=1, nullable=False)
     graphiti_episode_uuid: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)

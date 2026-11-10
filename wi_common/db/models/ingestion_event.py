@@ -1,8 +1,8 @@
 """The producer/consumer event log between wi_connectors and its consumers
 (wi_nudges, wi_personfinder, wi_rag, and whatever reads this later).
 
-wi_connectors is a pure producer: fetch from Gmail/Calendar, write the
-content to cold storage (wi_common.storage), write one row here.
+wi_connectors is a pure producer: fetch from Gmail, write one row here
+carrying the content until the relay has put it on Kafka.
 Everything downstream - indexing, candidate signals, nudge triggers - is
 a consumer, reading this table instead of Gmail/Calendar/IngestionDocument
 directly, each advancing its own cursor independently so one consumer
@@ -38,8 +38,7 @@ class IngestionEvent(Base):
     cleaned email text and its sender/recipients/subject/labels). They exist
     only until the outbox relay has published the row to Kafka, which then
     sets both to NULL - consumers read them from the Kafka message, so no
-    email content stays in Postgres. content_location is only set for
-    legacy rows whose content was in cold storage.
+    email content stays in Postgres.
     """
 
     __tablename__ = "ingestion_events"
@@ -53,7 +52,6 @@ class IngestionEvent(Base):
     # new source type never needs an enum-type migration.
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    content_location: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     event_metadata: Mapped[Optional[dict]] = mapped_column(nullable=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)

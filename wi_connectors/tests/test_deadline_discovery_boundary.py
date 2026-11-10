@@ -41,7 +41,6 @@ async def test_ingestion_document_metadata_identifies_its_google_connection(monk
         id=document_id,
         source_type="GMAIL_MESSAGE",
         source_id=uuid.uuid4(),
-        content_location="s3://x",
         content_hash="hash",
     ))
     monkeypatch.setattr(steps.db_manager, "session", lambda: _SessionCM())
@@ -66,7 +65,6 @@ async def test_ingestion_document_metadata_identifies_its_google_connection(monk
 
     # The row keeps ids only; sender and title travel in the event.
     assert upsert.await_args.args[-1] == {"connection_id": str(connection_id)}
-    assert upsert.await_args.args[-2] is None              # no content_location: nothing stored
     assert emit.await_args.kwargs["metadata"] == {
         "sender": "example.test",
         "title": None,

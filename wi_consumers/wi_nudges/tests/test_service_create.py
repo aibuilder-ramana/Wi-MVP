@@ -108,7 +108,7 @@ async def test_calendar_timezone_is_used_and_disclosed(db, make_user):
         for index in range(3):
             session.add(IngestionDocument(
                 user_id=user_id, source_type=SourceType.CALENDAR_EVENT, source_id=uuid.uuid4(),
-                content_hash=f"h{index}", content_location=f"l{index}",
+                content_hash=f"h{index}",
                 doc_metadata={"timezone": "America/New_York"}))
     reply = await create(user_id, phone, when="tomorrow at 3pm")
     assert reply.status == S.COMPLETED

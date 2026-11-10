@@ -65,7 +65,7 @@ def _fake_event(event_id: int, user_id="11111111-1111-1111-1111-111111111111", c
     return SimpleNamespace(
         id=event_id, user_id=user_id, source_type="GMAIL_MESSAGE",
         source_id="22222222-2222-2222-2222-222222222222",
-        content_location=None if content is not None else f"s3://bucket/{event_id}", content_hash="hash",
+        content_hash="hash",
         content=content, event_metadata=metadata,
         created_at=SimpleNamespace(isoformat=lambda: "2026-11-01T00:00:00+00:00"),
     )
@@ -141,11 +141,7 @@ async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(m
     assert clear.compile().params["content"] is None
 
 
-async def test_with_content_hands_over_the_inline_content_without_touching_storage(monkeypatch):
-    def _no_storage():
-        raise AssertionError("cold storage must not be read")
-
-    monkeypatch.setattr(event_log, "get_cold_storage", _no_storage)
+async def test_with_content_hands_over_the_content_from_the_message(monkeypatch):
     seen = []
 
     async def handler(event, content):
@@ -153,10 +149,24 @@ async def test_with_content_hands_over_the_inline_content_without_touching_stora
 
     await event_log.with_content(handler)({
         "id": 1, "user_id": "11111111-1111-1111-1111-111111111111", "source_type": "GMAIL_MESSAGE",
-        "source_id": "22222222-2222-2222-2222-222222222222", "content_location": None, "content_hash": "h",
+        "source_id": "22222222-2222-2222-2222-222222222222", "content_hash": "h",
         "created_at": "2026-11-10T00:00:00+00:00", "content": "Pay by Friday", "metadata": {"labels": ["INBOX"]},
     })
     assert seen == [("Pay by Friday", {"labels": ["INBOX"]})]
+
+
+async def test_an_old_event_without_content_is_skipped():
+    seen = []
+
+    async def handler(event, content):
+        seen.append(content)
+
+    await event_log.with_content(handler)({
+        "id": 1, "user_id": "11111111-1111-1111-1111-111111111111", "source_type": "GMAIL_MESSAGE",
+        "source_id": "22222222-2222-2222-2222-222222222222", "content_location": "ingestion-documents/x.txt",
+        "content_hash": "h", "created_at": "2026-11-01T00:00:00+00:00",
+    })
+    assert seen == []
 
 
 def test_logged_and_dead_lettered_payloads_never_include_the_email():

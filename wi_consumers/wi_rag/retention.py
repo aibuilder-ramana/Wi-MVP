@@ -1,10 +1,11 @@
-"""The graph half of Gmail content retention (the other half, cold storage
-and the IngestionDocument row, is wi_connectors.core.retention).
+"""Gmail content retention in the graph.
 
-Every Gmail episode keeps the email's text and subject only for
-INGESTION_GMAIL_CONTENT_TTL_HOURS after it was graphed; this sweep then
-blanks them (GraphService.purge_gmail_episode_content). The facts and
-entities Graphiti extracted stay - they are what answers are built from.
+Email text is never stored by wi_connectors (it travels only inside the
+Kafka event), but Graphiti keeps each episode's text in Neo4j. This
+sweep blanks the text and subject of every Gmail episode older than
+INGESTION_GMAIL_CONTENT_TTL_HOURS (GraphService.purge_gmail_episode_content).
+The facts and entities Graphiti extracted stay - they are what answers are
+built from.
 
 Runs inside wi_super_root's process next to the ingestion consumer, which
 already holds the GraphService.

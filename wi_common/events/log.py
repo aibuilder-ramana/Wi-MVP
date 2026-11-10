@@ -22,7 +22,7 @@ dead code, kept only through the cutover window (see run_consumer_loop's
 own docstring) - not used by any producer or consumer any more.
 
 Email content travels INSIDE the event (payload "content" and "metadata"),
-never through cold storage: the outbox row holds it only until the relay
+never through any store: the outbox row holds it only until the relay
 has published it, then the relay sets those columns to NULL. Kafka is the
 only place it waits for consumers, for at most the topic's retention.
 
@@ -41,14 +41,12 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from botocore.exceptions import ClientError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings
 from wi_common.db.models import IngestionEvent, IngestionEventCursor, IngestionEventFailure
-from wi_common.storage import get_cold_storage
 from wi_common.db.session import db_manager
 
 logger = logging.getLogger("wi_common.events.log")
@@ -64,13 +62,12 @@ _RELAY_CURSOR_NAME = "__kafka_relay__"
 # run_kafka_consumer_loop's process_fn takes the raw decoded JSON payload
 # (a dict) - deliberately not IngestionEvent-shaped, since not every topic
 # carries that shape (gmail-push-notifications' payload is just
-# {user_id, history_id, received_at}, no content_location/source_type at
-# all). with_content below is what layers the IngestionEvent-specific
-# shape (and its S3 read) on top, for the topics that actually need it.
+# {user_id, history_id, received_at}, no content/source_type at all).
+# with_content below layers the IngestionEvent-specific shape on top,
+# for the topics that actually need it.
 ProcessFn = Callable[[dict], Awaitable[None]]
 # What the three ingestion_consumer.py packages actually implement: given
-# a reconstructed event and its content (already read from cold storage -
-# no consumer touches content_location or get_cold_storage() itself), do
+# a reconstructed event and its content (taken from the Kafka message), do
 # whatever that package does with it. Kept attribute-style (event.id, not
 # event["id"]) to match their existing, unchanged _handle signatures.
 ContentHandler = Callable[[Any, str], Awaitable[None]]
@@ -87,7 +84,6 @@ class _ConsumedEvent:
         self.user_id = UUID(payload["user_id"])
         self.source_type = payload["source_type"]
         self.source_id = UUID(payload["source_id"])
-        self.content_location = payload.get("content_location")
         self.content_hash = payload["content_hash"]
         # The item's metadata (sender, recipients, subject, labels, ...),
         # carried only in the event; the IngestionDocument keeps just ids.
@@ -104,31 +100,16 @@ def with_content(handler: ContentHandler) -> ProcessFn:
     """Wraps a consumer's handler(event, content) into the process_fn
     shape run_kafka_consumer_loop expects - every ingestion-events
     consumer passes its handler through this, so the IngestionEvent
-    reconstruction and the S3 read both happen in exactly one place.
+    reconstruction happens in exactly one place.
     """
     async def process_fn(payload: dict) -> None:
         event = _ConsumedEvent(payload)
-        if payload.get("content") is not None:
-            await handler(event, payload["content"])
-            return
-        if not event.content_location:
+        if payload.get("content") is None:
+            # Only events published before content moved into the message
+            # lack it; their content was in S3, which no longer exists.
             logger.warning("event has no content, skipping event_id=%s", payload.get("id"))
             return
-        # Legacy event from before content moved into the message.
-        try:
-            content = await get_cold_storage().get_text(event.content_location)
-        except ClientError as error:
-            if error.response.get("Error", {}).get("Code") not in ("NoSuchKey", "404"):
-                raise
-            # Content is kept only INGESTION_GMAIL_CONTENT_TTL_HOURS; a consumer
-            # that fell further behind than that skips the email instead of
-            # retrying a read that can never succeed.
-            logger.warning(
-                "content already purged, skipping event_id=%s source_type=%s",
-                payload.get("id"), payload.get("source_type"),
-            )
-            return
-        await handler(event, content)
+        await handler(event, payload["content"])
 
     return process_fn
 
@@ -156,7 +137,6 @@ def _event_to_json(event: IngestionEvent) -> bytes:
         "user_id": str(event.user_id),
         "source_type": event.source_type,
         "source_id": str(event.source_id),
-        "content_location": event.content_location,
         "content_hash": event.content_hash,
         "created_at": event.created_at.isoformat(),
     }
@@ -213,7 +193,6 @@ async def emit_event(
     content_hash: str,
     content: Optional[str] = None,
     metadata: Optional[dict] = None,
-    content_location: Optional[str] = None,
 ) -> None:
     """Idempotent: ON CONFLICT DO NOTHING on (source_type, source_id,
     content_hash) - a retry of the same already-committed content never
@@ -228,7 +207,6 @@ async def emit_event(
             user_id=user_id,
             source_type=source_type,
             source_id=source_id,
-            content_location=content_location,
             content_hash=content_hash,
             content=content,
             event_metadata=metadata,
@@ -310,7 +288,7 @@ async def run_kafka_consumer_loop(
 
     If source_types is given, a non-matching message is committed forward
     immediately, before with_content/process_fn ever runs - never fetch
-    S3 content for an event type this consumer doesn't care about (mirrors
+    content for an event type this consumer doesn't care about (mirrors
     the old Postgres poller's query-level filter).
 
     Per-message retry: below max_attempts, back off, REWIND the partition

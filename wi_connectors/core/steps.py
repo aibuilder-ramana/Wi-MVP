@@ -120,7 +120,7 @@ class RecordIngestionDocument(Step[IngestionContext]):
         async with db_manager.session() as session:
             document = await persistence.upsert_ingestion_document(
                 session, ctx.user_id, ctx.connector_type, ctx.source_row_id, ctx.doc_id,
-                ctx.content_hash, None, stored_metadata(metadata),
+                ctx.content_hash, stored_metadata(metadata),
             )
             ctx.document_id = document.id
             # This step only runs for genuinely new-or-changed content -

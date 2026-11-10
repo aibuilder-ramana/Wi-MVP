@@ -1,6 +1,6 @@
 """Configuration local to the ingestion pipeline.
 
-Google OAuth client config, Postgres, S3, Kafka and encryption all live
+Google OAuth client config, Postgres, Kafka and encryption all live
 in wi_common, shared with the other services.
 This only covers the service's own host/port/logging plus connector tuning.
 """

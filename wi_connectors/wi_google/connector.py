@@ -125,7 +125,7 @@ class GmailConnector(BaseConnector):
         # string) rather than fetched-then-discarded - Gmail already
         # indexes these tabs server-side, so this costs zero extra API
         # calls and, more importantly, skips the expensive part entirely:
-        # the S3 upload + ~20s LLM extraction per message that would
+        # the ~20s LLM extraction per message that would
         # otherwise run on marketing/social content nobody's going to ask
         # Wi about. "social" and "promotions" excluded by default
         # (SYNC_EXCLUDE_GMAIL_CATEGORIES, see config); "updates" and
@@ -349,7 +349,7 @@ class GmailConnector(BaseConnector):
             if is_noise:
                 logger.debug("gmail message %s classified as noise", msg_id)
                 # Tagged, not dropped - process_and_ingest skips the
-                # S3/LLM cost but still records it (status=SKIPPED), since
+                # LLM cost but still records it (status=SKIPPED), since
                 # a wrong call here should be visible and correctable,
                 # not silent permanent data loss.
                 parsed['skip_reason'] = 'noise'

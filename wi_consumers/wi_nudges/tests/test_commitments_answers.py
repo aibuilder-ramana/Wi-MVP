@@ -208,7 +208,7 @@ async def test_why_did_you_remind_me_names_the_email_and_the_quote(db, make_user
 def kafka_body(event) -> dict:
     return {
         "id": event.id, "user_id": str(event.user_id), "source_type": event.source_type, "source_id": str(event.source_id),
-        "content_location": event.content_location, "content_hash": event.content_hash, "created_at": NOW.isoformat(),
+        "content_hash": event.content_hash, "content": event.content, "metadata": {}, "created_at": NOW.isoformat(),
     }
 
 
@@ -219,12 +219,6 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires(db, make_user, live
     live(phone)
     event = await add_sent(db, user_id)
 
-    class Storage:
-        async def get_text(self, location):
-            assert location == event.content_location
-            return event.content
-
-    monkeypatch.setattr(event_log, "get_cold_storage", lambda: Storage())
     llm = FakeLlm(default=commitment_json())
     process = event_log.with_content(ingestion_consumer.build_handler(llm, "test-model", clock=lambda: NOW))
     await process(json.loads(json.dumps(kafka_body(event))))

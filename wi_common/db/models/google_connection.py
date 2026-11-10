@@ -62,7 +62,7 @@ class GoogleConnection(Base, TimestampMixin):
     # can answer "how far back does this user's data go" in O(1) without
     # a live MIN() scan over per-item source rows - there are no such rows
     # any more (gmail_messages/calendar_events were dropped once their
-    # content moved to IngestionDocument + cold storage).
+    # content now travels only inside the ingestion event).
     earliest_gmail_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     earliest_calendar_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
