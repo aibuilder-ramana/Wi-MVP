@@ -35,6 +35,8 @@ import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 
+from .. import budget
+
 
 class LLMClient(ABC):
     @abstractmethod
@@ -145,6 +147,7 @@ class AnthropicLLMClient(LLMClient):
         kwargs = {}
         if temperature is not None:
             kwargs["temperature"] = temperature
+        budget.ensure_within_budget()
         response = self._client.messages.create(
             model=self._model,
             max_tokens=max_tokens,
@@ -152,6 +155,9 @@ class AnthropicLLMClient(LLMClient):
             messages=[{"role": "user", "content": user_prompt}],
             **kwargs,
         )
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            budget.record_usage(self._model, usage.input_tokens, usage.output_tokens)
         return "".join(block.text for block in response.content if block.type == "text")
 
 
@@ -197,6 +203,7 @@ class OpenAIChatLLMClient(LLMClient):
             kwargs["response_format"] = response_format
         if temperature is not None:
             kwargs["temperature"] = temperature
+        budget.ensure_within_budget()
         response = self._client.chat.completions.create(
             model=self._model,
             max_tokens=max_tokens,
@@ -207,6 +214,9 @@ class OpenAIChatLLMClient(LLMClient):
             ],
             **kwargs,
         )
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            budget.record_usage(getattr(response, "model", "") or self._model, usage.prompt_tokens, usage.completion_tokens)
         return response.choices[0].message.content or ""
 
 
