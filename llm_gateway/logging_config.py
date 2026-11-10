@@ -38,7 +38,7 @@ class JsonFormatter(logging.Formatter):
 
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
-_PHONE = re.compile(r"(?<![\w/])\+\d[\d \-]{6,16}(\d{4})\b")
+_PHONE = re.compile(r"(?:(?<![\w/])\+|%2[Bb])\d[\d \-]{6,16}(\d{4})\b")
 
 
 def _mask(payload: dict) -> dict:

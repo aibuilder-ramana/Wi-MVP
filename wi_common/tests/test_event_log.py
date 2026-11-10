@@ -137,7 +137,9 @@ async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(m
     assert sent[0]["content"] == "Pay by Friday"
     assert sent[0]["metadata"] == {"sender": "a@b.c", "title": "Email: Bill"}
     clear = sessions[0].statements[-1]
-    assert clear.is_update and set(clear.compile().params) >= {"content", "event_metadata"}
+    from sqlalchemy.dialects import postgresql
+    sql = str(clear.compile(dialect=postgresql.dialect()))
+    assert clear.is_update and "event_metadata=NULL" in sql   # SQL NULL, not the JSON literal null
     assert clear.compile().params["content"] is None
 
 

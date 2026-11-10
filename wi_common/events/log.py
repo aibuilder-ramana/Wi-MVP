@@ -41,7 +41,7 @@ from typing import Any, Awaitable, Callable, Optional, Sequence
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from sqlalchemy import func, select, update
+from sqlalchemy import func, null, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -258,7 +258,9 @@ async def run_outbox_relay_loop(
                     # Published and acked: Kafka now holds the only copy.
                     await session.execute(
                         update(IngestionEvent).where(IngestionEvent.id == event.id)
-                        .values(content=None, event_metadata=None)
+                        # null(), not None: None on a JSONB column writes the
+                        # JSON literal null instead of clearing it.
+                        .values(content=None, event_metadata=null())
                         .execution_options(synchronize_session=False)
                     )
                 await session.flush()

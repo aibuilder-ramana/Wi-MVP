@@ -114,3 +114,8 @@ def test_encryption_keys_rotate_without_breaking_old_tokens(monkeypatch):
     rotated = TokenEncryption().rotate(stored)
     monkeypatch.setattr(get_settings().encryption, "key", new)
     assert TokenEncryption().decrypt(rotated) == {"refresh_token": "r"}
+
+
+def test_phone_numbers_in_request_paths_are_masked():
+    from wi_common.utils.pii import mask_text
+    assert mask_text('"DELETE /internal/users/by-phone/%2B919999900001 HTTP/1.1"') == '"DELETE /internal/users/by-phone/+********0001 HTTP/1.1"'

@@ -67,3 +67,10 @@ def configure_logging(service: str, level: int = logging.INFO) -> None:
     # after configure_logging() if a specific one needs more detail.
     for noisy in ("httpx", "httpcore", "neo4j.notifications"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    # uvicorn installs its own handlers (plain text, unmasked access lines
+    # that include request paths). Route them through this formatter too.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        server_logger = logging.getLogger(name)
+        server_logger.handlers.clear()
+        server_logger.propagate = True

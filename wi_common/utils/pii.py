@@ -9,7 +9,8 @@ import re
 from typing import Any
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
-_PHONE = re.compile(r"(?<![\w/])\+\d[\d \-]{6,16}(\d{4})\b")
+# "+91..." and its URL-encoded form "%2B91..." (phone numbers in request paths).
+_PHONE = re.compile(r"(?:(?<![\w/])\+|%2[Bb])\d[\d \-]{6,16}(\d{4})\b")
 _WA_ID = re.compile(r"\b(whatsapp:)?\+?\d{7,11}(\d{4})\b(?![\-:])")
 PII_KEYS = frozenset({
     "phone", "phone_number", "from_number", "to_number", "wa_id", "email", "google_email",
