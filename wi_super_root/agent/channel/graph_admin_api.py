@@ -11,7 +11,8 @@ import asyncio
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from wi_common.security.service_auth import require_service_token
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_rag.graph import get_graph_service
@@ -21,7 +22,7 @@ from llm_gateway.clients import build_client
 
 from pydantic import BaseModel
 
-router = APIRouter(prefix="/internal")
+router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
 
 class ReclassifyRequest(BaseModel):

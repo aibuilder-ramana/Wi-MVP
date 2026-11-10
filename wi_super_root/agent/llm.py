@@ -14,4 +14,6 @@ def build_chat_model():
     cfg = get_settings().agent
     if cfg.provider == "anthropic":
         return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key)
-    return ChatOpenAI(model=cfg.model, api_key=cfg.openai_api_key)
+    # ZDR: never stored at OpenAI, plain chat completions (not the Responses
+    # API, which keeps conversation state server-side).
+    return ChatOpenAI(model=cfg.model, api_key=cfg.openai_api_key, store=False, use_responses_api=False)

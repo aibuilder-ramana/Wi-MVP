@@ -43,7 +43,7 @@ def command_key(command: NudgeCommand) -> str:
         command.action, norm(command.title), command.kind, norm(command.when_text),
         norm(command.target_text), command.scope,
     ])
-    return hashlib.sha1(material.encode()).hexdigest()[:24]
+    return hashlib.sha1(material.encode(), usedforsecurity=False).hexdigest()[:24]
 
 
 def nudges_enabled_for(phone_number: str) -> bool:
@@ -94,7 +94,7 @@ async def handle_tap(
         return reply(NudgeStatus.NOT_FOUND, "That button is no longer valid.")
     ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(timezone.utc))
     return await _idempotent(
-        ctx, "tap", hashlib.sha1(raw_payload.encode()).hexdigest()[:24],
+        ctx, "tap", hashlib.sha1(raw_payload.encode(), usedforsecurity=False).hexdigest()[:24],
         lambda session: taps.handle(session, ctx, decoded, llm_complete),
     )
 
@@ -123,14 +123,14 @@ async def handle_deadline_reply(
         now = now or datetime.now(timezone.utc)
         ctx = NudgeContext(user_id, from_number, wamid, now)
         return await _idempotent(
-            ctx, "suggestion_toggle", hashlib.sha1(f"toggle:{toggle}".encode()).hexdigest()[:24],
+            ctx, "suggestion_toggle", hashlib.sha1(f"toggle:{toggle}".encode(), usedforsecurity=False).hexdigest()[:24],
             lambda session: deadline_answers.toggle_category(session, ctx, *toggle),
         )
     answer = deadline_answers.classify_reply(text)
     if answer is None:
         return None
     now = now or datetime.now(timezone.utc)
-    key = hashlib.sha1(f"deadline_reply:{answer}".encode()).hexdigest()[:24]
+    key = hashlib.sha1(f"deadline_reply:{answer}".encode(), usedforsecurity=False).hexdigest()[:24]
     async with db_manager.session() as session:
         if wamid is not None:                    # a redelivered message replays its first answer
             stored = await repo.get_operation(session, user_id, wamid, "deadline_reply", key)

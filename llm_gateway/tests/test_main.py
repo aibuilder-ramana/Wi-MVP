@@ -25,7 +25,8 @@ def test_resolve_client_defaults_to_anthropic_when_api_key_given_with_no_base_ur
     assert client._client.api_key == "sk-ant-byok"
 
 
-def test_resolve_client_defaults_to_openai_when_base_url_given():
+def test_resolve_client_defaults_to_openai_when_base_url_given(monkeypatch):
+    monkeypatch.setenv("LLM_ALLOWED_BASE_URLS", "http://203.0.113.10:8000/v1")
     client = _resolve_client(_request(
         api_key="vast-instance-key",
         base_url="http://203.0.113.10:8000/v1",
@@ -39,3 +40,30 @@ def test_resolve_client_defaults_to_openai_when_base_url_given():
 def test_resolve_client_respects_explicit_provider_override():
     client = _resolve_client(_request(api_key="sk-ant-byok", provider="anthropic"))
     assert isinstance(client, AnthropicLLMClient)
+
+
+def test_an_unapproved_base_url_is_refused_so_user_data_never_leaves_approved_endpoints(monkeypatch):
+    import pytest
+    from llm_gateway.clients.llm_client import DisallowedLLMEndpoint
+
+    monkeypatch.setenv("LLM_ALLOWED_BASE_URLS", "")
+    with pytest.raises(DisallowedLLMEndpoint):
+        _resolve_client(_request(api_key="k", base_url="https://evil.example.com/v1"))
+
+
+def test_openai_requests_are_never_stored(monkeypatch):
+    from llm_gateway.clients.llm_client import OpenAIChatLLMClient as Client
+
+    client = Client(model="gpt-4o-mini", api_key="k")
+    sent = {}
+
+    class _Completions:
+        def create(self, **kwargs):
+            sent.update(kwargs)
+            from types import SimpleNamespace
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))])
+
+    from types import SimpleNamespace
+    client._client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
+    client.complete("system", "prompt")
+    assert sent["store"] is False

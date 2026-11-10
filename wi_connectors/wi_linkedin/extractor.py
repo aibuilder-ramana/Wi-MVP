@@ -70,7 +70,10 @@ def _build_model():
     cfg = get_data_access_settings().llm
     if cfg.provider == "anthropic":
         return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key, temperature=0.0)
-    return ChatOpenAI(model=cfg.model, api_key=cfg.openai_api_key, temperature=0.0)
+    # ZDR: never stored at OpenAI (see llm_gateway's OPENAI_ZDR_KWARGS).
+    return ChatOpenAI(
+        model=cfg.model, api_key=cfg.openai_api_key, temperature=0.0, store=False, use_responses_api=False,
+    )
 
 
 async def extract_fields(broad_text: str) -> dict:

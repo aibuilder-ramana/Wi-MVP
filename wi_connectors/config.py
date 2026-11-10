@@ -16,7 +16,7 @@ class AppConfig(BaseSettings):
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     log_format: str = Field(default="json", alias="LOG_FORMAT")
-    host: str = Field(default="0.0.0.0", alias="HOST")
+    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8004, alias="PORT")
 
     # Full Pub/Sub topic resource name ("projects/<project>/topics/<topic>")

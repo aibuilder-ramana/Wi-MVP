@@ -21,7 +21,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
+from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import JSONResponse
 
 from wi_common.db.session import db_manager
@@ -64,13 +64,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No browser ever calls this service: no CORS at all, just the headers.
+install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 
 app.include_router(core_router)
 app.include_router(google_router)

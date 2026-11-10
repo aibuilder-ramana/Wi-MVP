@@ -6,9 +6,10 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from wi_common.db.session import db_manager
+from wi_common.security.service_auth import require_service_token, verify_pubsub_push
 from wi_common.utils.phone import find_user_by_phone
 
 from wi_connectors.core import persistence
@@ -34,13 +35,12 @@ async def gmail_pubsub_webhook(request: Request):
     Kafka publish: if it fails this returns 500 and does NOT ack, so
     Pub/Sub redelivers later instead of the notification being lost.
 
-    No OIDC token verification yet - this endpoint trusts any POST shaped
-    like a Pub/Sub envelope. A spoofed call can only trigger a real sync
-    for the email it names (the sync re-derives truth from Gmail's own
-    API), but could be used to hammer one user's sync. TODO: verify
-    Pub/Sub's push OIDC token (oidcToken.serviceAccountEmail on the
-    subscription) or require a shared-secret query param.
+    Every push must carry Google's signed OIDC token for our subscription
+    (audience + service account, see verify_pubsub_push); anything else is
+    refused with 401 before the body is even read.
     """
+    if not verify_pubsub_push(request.headers.get("authorization")):
+        raise HTTPException(status_code=401, detail="unauthorized")
     body = await request.json()
     message = body.get("message", {})
     data_b64 = message.get("data", "")
@@ -85,7 +85,7 @@ async def gmail_pubsub_webhook(request: Request):
     return {"status": "accepted"}
 
 
-@router.post("/push/gmail/watch/{user_id}")
+@router.post("/push/gmail/watch/{user_id}", dependencies=[Depends(require_service_token)])
 async def register_gmail_watch(user_id: str):
     """Registers (or re-registers) a user's Gmail watch - called by
     wi_web_service right after Google connects. On a first connect this
@@ -93,7 +93,7 @@ async def register_gmail_watch(user_id: str):
     return await watch.register_watch(uuid.UUID(user_id))
 
 
-@router.post("/push/gmail/watch-by-phone/{phone_number}")
+@router.post("/push/gmail/watch-by-phone/{phone_number}", dependencies=[Depends(require_service_token)])
 async def register_gmail_watch_by_phone(phone_number: str):
     """Same, keyed by WhatsApp phone number - for manual testing/ops."""
     async with db_manager.session() as session:
@@ -104,7 +104,7 @@ async def register_gmail_watch_by_phone(phone_number: str):
     return await watch.register_watch(user_id)
 
 
-@router.post("/push/gmail/stop/{connection_id}")
+@router.post("/push/gmail/stop/{connection_id}", dependencies=[Depends(require_service_token)])
 async def stop_gmail_watch(connection_id: str):
     """Called by wi_web_service's disconnect_google (best-effort) so a
     disconnected connection's Gmail watch stops instead of running until

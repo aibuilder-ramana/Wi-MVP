@@ -9,12 +9,19 @@ JSON lines make every log line filterable by service/level/logger in
 Railway's own log search, and every log call can now attach structured
 context (user_id, phone_number, connector, ...) via `extra={...}` instead
 of interpolating it into the message string.
+
+Every line is passed through wi_common.utils.pii before it is written:
+email addresses and phone numbers are masked, in the message, in extra
+fields and in tracebacks. Retention of the log stream itself is set on
+the hosting platform (see docs/security/DATA_RETENTION.md).
 """
 import json
 import logging
 import sys
 import traceback
 from datetime import datetime, timezone
+
+from wi_common.utils.pii import mask_fields
 
 _RESERVED = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__.keys()) | {
     "message", "asctime",
@@ -39,7 +46,8 @@ class JsonFormatter(logging.Formatter):
             payload.update(extra)
         if record.exc_info:
             payload["exception"] = "".join(traceback.format_exception(*record.exc_info))
-        return json.dumps(payload, default=str)
+        # No email addresses or phone numbers in logs (wi_common.utils.pii).
+        return json.dumps(mask_fields(payload), default=str)
 
 
 def configure_logging(service: str, level: int = logging.INFO) -> None:
@@ -59,3 +67,10 @@ def configure_logging(service: str, level: int = logging.INFO) -> None:
     # after configure_logging() if a specific one needs more detail.
     for noisy in ("httpx", "httpcore", "neo4j.notifications"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    # uvicorn installs its own handlers (plain text, unmasked access lines
+    # that include request paths). Route them through this formatter too.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        server_logger = logging.getLogger(name)
+        server_logger.handlers.clear()
+        server_logger.propagate = True

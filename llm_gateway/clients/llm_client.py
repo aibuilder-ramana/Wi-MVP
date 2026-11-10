@@ -200,6 +200,7 @@ class OpenAIChatLLMClient(LLMClient):
         response = self._client.chat.completions.create(
             model=self._model,
             max_tokens=max_tokens,
+            **OPENAI_ZDR_KWARGS,
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user_prompt},
@@ -225,11 +226,40 @@ _openai_concurrency_semaphore = (
 )
 
 
+# --- Zero data retention (ZDR) policy -------------------------------------
+# Every LLM call in Wi goes through build_client (the gateway's HTTP API and
+# every in-process caller), so this is the one place the policy is enforced:
+#   - OpenAI requests are sent with store=False: nothing is kept for
+#     OpenAI's stored-completions/evals features. Organization-level ZDR
+#     itself is an agreement with OpenAI, enabled on the account.
+#   - Email content may only go to an approved endpoint: the provider's own
+#     API, or a base_url listed in LLM_ALLOWED_BASE_URLS (comma-separated).
+#     A caller-supplied base_url to anywhere else is refused.
+OPENAI_ZDR_KWARGS = {"store": False}
+
+
+def _allowed_base_urls() -> set:
+    raw = os.environ.get("LLM_ALLOWED_BASE_URLS", "")
+    return {url.strip().rstrip("/") for url in raw.split(",") if url.strip()}
+
+
+class DisallowedLLMEndpoint(ValueError):
+    pass
+
+
+def check_base_url(base_url: str) -> None:
+    if base_url and base_url.rstrip("/") not in _allowed_base_urls():
+        raise DisallowedLLMEndpoint(
+            "LLM base_url is not in LLM_ALLOWED_BASE_URLS - user data may only go to approved endpoints"
+        )
+
+
 def build_client(provider: str, model: str = "", api_key: str = "", base_url: str = "") -> LLMClient:
     """Pure factory - the caller resolves provider/model/api_key from its
-    own config and passes them explicitly; nothing here reads an
-    environment variable or picks a default on its own.
+    own config and passes them explicitly. Enforces the ZDR endpoint
+    allowlist above (check_base_url).
     """
+    check_base_url(base_url)
     if provider == "anthropic":
         return AnthropicLLMClient(model=model, api_key=api_key)
     if provider == "openai":

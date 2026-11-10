@@ -137,7 +137,9 @@ async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(m
     assert sent[0]["content"] == "Pay by Friday"
     assert sent[0]["metadata"] == {"sender": "a@b.c", "title": "Email: Bill"}
     clear = sessions[0].statements[-1]
-    assert clear.is_update and set(clear.compile().params) >= {"content", "event_metadata"}
+    from sqlalchemy.dialects import postgresql
+    sql = str(clear.compile(dialect=postgresql.dialect()))
+    assert clear.is_update and "event_metadata=NULL" in sql   # SQL NULL, not the JSON literal null
     assert clear.compile().params["content"] is None
 
 
@@ -415,3 +417,23 @@ async def test_messages_of_other_source_types_still_commit_forward_without_proce
 
     await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, source_types=["GMAIL_MESSAGE"], stop=stop), 5)
     assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+
+
+async def test_an_undecodable_message_is_dead_lettered_without_its_bytes_and_the_next_one_still_runs(monkeypatch):
+    stop = asyncio.Event()
+    tp = _FakeTopicPartition(0)
+    bad = _FakeMessage({}, offset=0)
+    bad.value = b"From: someone@example.com not json"
+    log = {tp: [bad, _FakeMessage({"id": 2, "source_type": "GMAIL_MESSAGE"}, offset=1)]}
+    consumer = _PositionConsumer(log, stop)
+    producer = AsyncMock()
+    _wire(monkeypatch, consumer, producer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+    dead = json.loads(producer.send_and_wait.await_args_list[0].kwargs["value"])
+    assert dead["offset"] == 0 and "someone@example.com" not in json.dumps(dead)

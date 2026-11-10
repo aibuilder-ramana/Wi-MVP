@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
+from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -29,6 +29,7 @@ from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
+from .auth.rate_limit import check_and_increment
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
 
@@ -48,13 +49,43 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+# CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
+# credentials; security headers and a CSP on every response. The pages use
+# inline scripts/styles, Google Fonts, Google profile photos and ipwho.is.
+install_http_hardening(
+    app,
+    browser_facing=True,
+    csp=(
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: https://*.googleusercontent.com; "
+        "connect-src 'self' https://ipwho.is; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    ),
 )
+
+# Per-IP limit on every endpoint reachable without signing in (login, OTP,
+# waitlist, the OAuth callback): blunts credential stuffing and form spam.
+# The per-phone OTP limits in auth/otp.py still apply on top of this.
+_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/")
+PUBLIC_REQUESTS_PER_MINUTE = 30
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+@app.middleware("http")
+async def _limit_public_endpoints(request: Request, call_next):
+    if request.url.path.startswith(_PUBLIC_PREFIXES):
+        key = f"ip:{_client_ip(request)}"
+        if not await check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait a minute."})
+    return await call_next(request)
+
 
 @app.exception_handler(Exception)
 async def log_unhandled_exception(request: Request, exc: Exception):

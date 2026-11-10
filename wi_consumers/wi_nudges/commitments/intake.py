@@ -66,7 +66,7 @@ async def _count(now: datetime, outcome: str) -> None:
 
 
 def _thread_key(thread_id: Optional[str], due) -> str:
-    return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode()).hexdigest()[:40]
+    return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode(), usedforsecurity=False).hexdigest()[:40]
 
 
 async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:

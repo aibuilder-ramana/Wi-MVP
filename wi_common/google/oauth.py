@@ -291,3 +291,35 @@ class GoogleOAuthManager:
             if service in self.SCOPES:
                 scopes.update(self.SCOPES[service])
         return list(scopes)
+
+
+GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+
+
+async def revoke_google_access(encrypted_refresh_token: str) -> bool:
+    """Revokes the user's grant at Google (the refresh token and every
+    access token minted from it), so a disconnected or deleted account
+    leaves Wi with no way back into the mailbox. True if Google confirmed
+    the revocation or the token was already invalid."""
+    import httpx
+
+    if not encrypted_refresh_token:
+        return True
+    try:
+        refresh_token = TokenEncryption().decrypt(encrypted_refresh_token)["refresh_token"]
+    except Exception:
+        logger.exception("could not decrypt refresh token for revocation")
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                GOOGLE_REVOKE_URL, data={"token": refresh_token},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+    except httpx.HTTPError:
+        logger.exception("google token revocation request failed")
+        return False
+    # 400 invalid_token: already revoked or expired - nothing left to revoke.
+    return response.status_code == 200 or (
+        response.status_code == 400 and "invalid_token" in response.text
+    )

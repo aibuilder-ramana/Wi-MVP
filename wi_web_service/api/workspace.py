@@ -7,16 +7,15 @@ import re
 from datetime import datetime, timezone
 from typing import List, Optional
 
-import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
 from wi_common.db.session import db_manager
 
+from .account_deletion import end_google_connection
 from ..auth.session import CurrentUser
 from ..config import get_settings
 
@@ -169,42 +168,11 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
         db_user.name = None
         await session.flush()
 
-    # Graph data is deliberately NOT deleted on disconnect (was: DELETE
-    # /users/{id}/graph) - a disconnect is not "forget this user," it's
-    # "stop pulling new data for now." Reconnecting later resumes against
-    # the same, already-built knowledge graph instead of starting over.
-    #
-    # Any sync still mid-run for this user needs to actually stop, though -
-    # a disconnect used to leave it running blind, still writing episodes
-    # for a connection that's no longer supposed to be active (see
-    # sync_jobs.cancel_requested / POST /sync/cancel, wi_connectors/main.py).
-    # Best-effort like the old graph-delete call was: never fail the
-    # disconnect itself over an unreachable wi_connectors.
-    pipeline_url = get_data_access_settings().ingestion.pipeline_url
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(f"{pipeline_url}/sync/cancel/{user.id}")
-    except httpx.HTTPError:
-        logger.error(
-            "google disconnected but could not reach wi_connectors to cancel any running sync for user=%s",
-            user.id, exc_info=True,
-        )
-
-    # Best-effort, same reasoning as the sync-cancel call above: tells
-    # Google to actually stop pushing Gmail notifications for this
-    # connection instead of leaving it to expire on its own over the
-    # next 7 days. By connection_id, not user_id - this connection is
-    # already DISCONNECTED by the time this runs, so a user_id-keyed
-    # "active connection" lookup on wi_connectors's side would find
-    # nothing (see push_gmail.stop_watch's own docstring).
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(f"{pipeline_url}/push/gmail/stop/{connection.id}")
-    except httpx.HTTPError:
-        logger.error(
-            "google disconnected but could not reach wi_connectors to stop its gmail watch for connection=%s",
-            connection.id, exc_info=True,
-        )
+    # Graph data is deliberately NOT deleted on disconnect - a disconnect is
+    # "stop pulling new data", not "forget me" (that is DELETE /api/me).
+    # Stops any running sync and the Gmail watch, then revokes the grant at
+    # Google and forgets the refresh token (account_deletion.py).
+    await end_google_connection(connection.id, user.id)
 
     return await get_workspace(request, db_user)
 
