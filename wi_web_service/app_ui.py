@@ -169,7 +169,7 @@ def _sidebar(active: str) -> str:
   <a{invite_class} href="/invite">Invite people</a>
   <a{usage_class} href="/usage">Usage &amp; credits</a>
   <a{settings_class} href="/settings">Settings</a>
-  <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
+  <a href="#" onclick="logOut()">Log out</a>
   <div class="sidebar-footer" id="sidebarFooter"></div>
 </nav>
 """
@@ -194,15 +194,19 @@ def _drawer(active: str) -> str:
     {invite_link}
     {usage_link}
     {settings_link}
-    <a href="#" onclick="fetch('/auth/logout',{{method:'POST'}}).then(()=>location.href='/login')">Log out</a>
+    <a href="#" onclick="logOut()">Log out</a>
   </div>
-  <div style="flex:1" onclick="document.getElementById('drawer').classList.remove('open')"></div>
+  <div style="flex:1" onclick="closeDrawer()"></div>
 </div>
 """
 
 
 _DRAWER_SCRIPT = """
 function toggleDrawer(){document.getElementById('drawer').classList.toggle('open');}
+function closeDrawer(){document.getElementById('drawer').classList.remove('open');}
+function logOut(){fetch('/auth/logout',{method:'POST'}).then(()=>{location.href='/login';});}
+function connectGoogle(){location.href='/connect/google';}
+function hideSuggestionsSoon(){setTimeout(()=>hideSuggestions(),150);}
 function renderSidebarFooter(name, phone, avatarUrl) {
   const el = document.getElementById('sidebarFooter');
   if (!el) return;
@@ -847,7 +851,7 @@ function connectorRow(c) {
   // through - it asks for the profile link right here instead, then
   // posts it to the same lookup+persist path WhatsApp's connect_linkedin
   // tool uses (see POST /api/connectors/linkedin/connect in workspace.py).
-  const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : "location.href='/connect/google'";
+  const onclick = c.key === 'linkedin' ? 'connectLinkedin()' : 'connectGoogle()';
   return `
     <div class="connector">
       <span class="connector-tile">${icon}</span>
@@ -1287,7 +1291,7 @@ function renderRoot() {
           ${state.scope ? `<span class="ci-scope-pill" style="${scopePillStyle()}">${escapeHtml(state.scope.label)}<button onclick="clearScope()">&times;</button></span>` : ''}
           <input id="ciSearchInput" type="text" placeholder="Search people, or ask: who knows about daycare?"
             oninput="onSearchInput(this.value)" onkeydown="onSearchKey(event)"
-            onfocus="onSearchFocus()" onblur="setTimeout(()=>hideSuggestions(),150)">
+            onfocus="onSearchFocus()" onblur="hideSuggestionsSoon()">
           <span style="font-size:12.5px;color:#9aa3a9">${state.overview ? state.overview.total_people + ' people' : ''}</span>
         </div>
         <div id="ciSug"></div>
@@ -1365,7 +1369,7 @@ function overviewHtml(overview) {
     const labelWidth = Math.round(size * (longLabel ? 0.46 : 0.62));
     const facesWidth = Math.round(size * 0.55);
     bubbles += `
-      <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" onclick='setScope({type:"circle",value:"${c.key}",label:"${escapeHtml(c.label)}"})'>
+      <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" data-label="${escapeHtml(c.label)}" onclick="setScopeFromBubble(this)">
         <span style="font-size:${labelFontSize}px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
         <div class="ci-bubble-faces" style="max-width:${facesWidth}px">${(c.sample_people || []).slice(0, 3).map(sp => {
@@ -1734,6 +1738,7 @@ async function loadPeople() {
   renderBody();
 }
 
+function setScopeFromBubble(el) { setScope({type: 'circle', value: el.dataset.key, label: el.dataset.label}); }
 function setScope(scope) {
   state.scope = scope; state.ask = null; state.selected = null; state.topicBest = null;
   document.getElementById('ciSearchInput').value = '';
@@ -1774,14 +1779,16 @@ function onSearchFocus() {
 }
 function hideSuggestions() { const el = document.getElementById('ciSug'); if (el) el.innerHTML = ''; }
 
+let suggestionItems = [];
 function renderSuggestions(groups) {
   const el = document.getElementById('ciSug');
   if (!el) return;
+  suggestionItems = [];
   if (!groups.length) { el.innerHTML = `<div class="ci-sug"><div class="ci-sug-title" style="color:#6b7681">No matches. Try a name, a topic or a group.</div></div>`; return; }
   const body = groups.map(g => `
     <div class="ci-sug-title">${escapeHtml(g.title)}</div>
     ${g.items.map(it => `
-      <button class="ci-sug-item" onmousedown="event.preventDefault();pickSuggestion(${JSON.stringify(it).replace(/"/g, '&quot;')})">
+      <button class="ci-sug-item" onmousedown="event.preventDefault();pickSuggestionAt(${suggestionItems.push(it) - 1})">
         <span class="ci-sug-icon">${escapeHtml((it.label || '?').charAt(0))}</span>
         <span style="flex:1;min-width:0"><span class="ci-sug-label">${escapeHtml(it.label)}</span><span class="ci-sug-sub">${escapeHtml(it.sub || '')}</span></span>
       </button>`).join('')}
@@ -1789,6 +1796,7 @@ function renderSuggestions(groups) {
   el.innerHTML = `<div class="ci-sug">${body}</div>`;
 }
 
+function pickSuggestionAt(index) { const item = suggestionItems[index]; if (item) pickSuggestion(item); }
 function pickSuggestion(item) {
   if (item.type === 'person') { openPerson(item.value); hideSuggestions(); document.getElementById('ciSearchInput').value = ''; return; }
   if (item.type === 'topic') { setScope({type: 'topic', value: item.value, label: item.label}); return; }
