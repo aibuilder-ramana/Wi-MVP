@@ -27,6 +27,12 @@ class AppConfig(BaseSettings):
     # watch() with an empty topicName.
     gmail_pubsub_topic: str = Field(default="", alias="GMAIL_PUBSUB_TOPIC")
 
+    # Public HTTPS address of this service's /webhooks/google-calendar, which
+    # Calendar's events.watch() posts change notifications to (Calendar has
+    # no Pub/Sub). Empty = Calendar push is off: no channel is registered,
+    # and Gmail is unaffected.
+    calendar_webhook_url: str = Field(default="", alias="CALENDAR_WEBHOOK_URL")
+
 
 class SyncTuningConfig(BaseSettings):
     """Every hardcoded number/limit in the actual sync/fetch path

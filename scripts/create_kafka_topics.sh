@@ -20,6 +20,10 @@ rpk topic create ingestion-events -p 3 -r 1 \
 rpk topic create gmail-push-notifications -p 1 -r 1 \
   -X brokers="$BROKERS"
 
+# Calendar change notifications: ids only, no content.
+rpk topic create calendar-push-notifications -p 1 -r 1 \
+  -X brokers="$BROKERS"
+
 rpk topic create ingestion-events-dlq -p 1 -r 1 \
   --config retention.ms=-1 \
   -X brokers="$BROKERS"

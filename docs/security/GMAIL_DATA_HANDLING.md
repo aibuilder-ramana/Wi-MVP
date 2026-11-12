@@ -9,7 +9,7 @@ the CASA questionnaire and to write the privacy policy.
 |---|---|
 | `gmail.readonly` | Read new mail so the assistant can answer questions about it and suggest reminders (deadlines, bills, promises). |
 | `gmail.send` | Send an email only when the user asks for it in WhatsApp and confirms the draft. |
-| `calendar` | Show upcoming events, and create an event only after the user confirms it. |
+| `calendar` | Show upcoming events, and create an event only after the user confirms it. Changed events are also passed to Wi's features the same way as new mail (see below). |
 | `openid`, `email`, `profile` | Identify the Google account that was connected. |
 
 ## Data flow
@@ -28,7 +28,26 @@ Gmail ──push (Pub/Sub, OIDC-verified)──▶ wi-ingestion
               └─▶ wi_personfinder
 ```
 
-**Email content is not stored.** There is no object storage, no raw copy and
+Calendar changes take the same path to the same topic, as `CALENDAR_EVENT`
+events:
+
+```
+Google Calendar ──webhook (channel id + secret token)──▶ wi-ingestion
+        /webhooks/google-calendar: an unknown channel is ignored, a wrong
+        token gets 401. Google's notification has no content; wi-ingestion
+        then fetches only what changed (events.list with a syncToken) and
+        writes it out as plain text (no LLM call):
+          • Postgres ingestion_documents: ids only (event id, connection
+            id, content hash).
+        ──▶ Kafka topic ingestion-events (same 1-hour retention)
+```
+
+The first sync after connecting passes on only events changed in the last
+`INGESTION_GMAIL_CATCHUP_DAYS` (3) days. The channel lasts 7 days and is
+renewed after each Gmail or Calendar sync. Disconnect and account deletion
+stop it at Google before the grant is revoked.
+
+**Email and event content is not stored.** There is no object storage, no raw copy and
 no text in Postgres. Specifically:
 
 - **Kafka:** the message text exists only in the Kafka topic, so the
@@ -60,15 +79,17 @@ extraction and answering. Controls:
 
 | Data | Kept |
 |---|---|
-| Email text and metadata in Kafka | 1 hour (deleted within 2 hours) |
+| Email and calendar event text and metadata in Kafka | 1 hour (deleted within 2 hours) |
 | Email text in the graph | 24 hours, then blanked |
 | Facts extracted from email | Until the user deletes their account |
-| Message ids, used to avoid fetching a message twice | Until the user disconnects and deletes their account |
+| Message and event ids, used to avoid sending the same thing twice | Until the user disconnects and deletes their account |
+| Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
 
 ## Disconnect and deletion
 
-- **Disconnect** (website): stops the sync and the Gmail watch, revokes the
+- **Disconnect** (website): stops the sync, the Gmail watch and the Calendar
+  channel, revokes the
   grant at Google (`oauth2.googleapis.com/revoke`), and forgets the refresh
   token. The knowledge graph is kept, so reconnecting resumes.
 - **Delete account** (website, `DELETE /api/me`):

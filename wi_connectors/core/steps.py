@@ -25,10 +25,10 @@ from .context import IngestionContext
 
 logger = logging.getLogger("wi_connectors.core.steps")
 
-# The only metadata kept on the IngestionDocument row: opaque ids and the
-# receive time. Everything else (sender, recipients, subject, labels, ...)
+# The only metadata kept on the IngestionDocument row: opaque ids (Gmail
+# message/thread, Calendar event) and the receive time. Everything else (sender, recipients, subject, labels, ...)
 # is content and travels only inside the ingestion event.
-STORED_METADATA_KEYS = ("connector_type", "connection_id", "message_id", "thread_id", "internal_date")
+STORED_METADATA_KEYS = ("connector_type", "connection_id", "message_id", "thread_id", "internal_date", "event_id")
 
 # Kafka's default message limit is 1 MB; cleaned email text is almost
 # always a few KB. Anything larger is cut so one huge email can never

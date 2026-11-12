@@ -94,10 +94,28 @@ async def get_recorded_gmail_message_ids(
     return {by_source_id[row[0]] for row in result.all()}
 
 
+def calendar_source_id(connection_id: uuid.UUID, google_event_id: str) -> uuid.UUID:
+    return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"calendar:{connection_id}:{google_event_id}")
+
+
+async def resolve_calendar_source(
+    connection_id: uuid.UUID, raw_event: Dict[str, Any],
+) -> tuple[uuid.UUID, datetime]:
+    """The calendar connector's persist_fn: one IngestionDocument per event
+    (an edit is a new version of it), timed by Google's `updated`."""
+    updated = raw_event.get("updated")
+    try:
+        reference_time = datetime.fromisoformat(updated.replace("Z", "+00:00")) if updated else None
+    except ValueError:
+        reference_time = None
+    return calendar_source_id(connection_id, raw_event["id"]), reference_time or datetime.now(timezone.utc)
+
+
 # --- 2. Ingestion documents --------------------------------------------------
 
 _SOURCE_TYPE_BY_CONNECTOR = {
     "gmail": SourceType.GMAIL_MESSAGE,
+    "calendar": SourceType.CALENDAR_EVENT,
 }
 
 
@@ -349,11 +367,13 @@ async def save_watch_channel(
     expiration_at: Optional[datetime] = None,
     channel_id: Optional[str] = None,
     channel_resource_id: Optional[str] = None,
+    channel_token: Optional[str] = None,
 ) -> None:
     """Record a push-notification subscription's own state (Gmail
-    users.watch()'s expiration), separate from save_sync_state's checkpoint fields so
-    registering/renewing a watch never has to touch (or risk clobbering)
-    sync_token.
+    users.watch()'s expiration; a Calendar channel's id, resourceId and the
+    secret token Google sends back with each notification), separate from
+    save_sync_state's checkpoint fields so registering/renewing a watch
+    never has to touch (or risk clobbering) sync_token.
     """
     async with db_manager.session() as session:
         row = await _get_sync_state_row(session, connection_id, connector_type)
@@ -369,7 +389,52 @@ async def save_watch_channel(
         # Daily watch renewals must never move this boundary.
         extra = dict(row.extra or {})
         extra.setdefault("nudges_discovery_started_at", datetime.now(timezone.utc).isoformat())
+        if channel_token is not None:
+            extra["channel_token"] = channel_token
+        else:
+            extra.pop("channel_token", None)
         row.extra = extra
+
+
+async def get_watch_channel(connection_id: uuid.UUID, connector_type: str) -> Optional[Dict[str, Any]]:
+    """The connection's current push channel ({channel_id, resource_id,
+    expiration_at}), or None if there is none."""
+    async with db_manager.session() as session:
+        row = await _get_sync_state_row(session, connection_id, connector_type)
+        if row is None or not row.channel_id:
+            return None
+        return {
+            "channel_id": row.channel_id,
+            "resource_id": row.channel_resource_id,
+            "expiration_at": row.channel_expiration_at,
+        }
+
+
+async def find_active_channel(channel_id: str, connector_type: str) -> Optional[Dict[str, Any]]:
+    """Maps a push notification's channel id to its connection and user -
+    only for a connection that is still ACTIVE. Includes the channel's
+    secret token for the webhook to check."""
+    if not channel_id:
+        return None
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(ConnectorSyncState, GoogleConnection)
+            .join(GoogleConnection, GoogleConnection.id == ConnectorSyncState.connection_id)
+            .where(
+                ConnectorSyncState.channel_id == channel_id,
+                ConnectorSyncState.connector_type == connector_type,
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            )
+        )
+        row = result.first()
+        if row is None:
+            return None
+        state, connection = row
+        return {
+            "connection_id": connection.id,
+            "user_id": connection.user_id,
+            "token": (state.extra or {}).get("channel_token") or "",
+        }
 
 
 async def mark_sync_attempt_failed(
