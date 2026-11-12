@@ -30,7 +30,7 @@ confirm each one before the assessment.
 ## 2. Secrets
 
 - Secrets live only in Railway's service variables, never in git.
-- CI runs gitleaks on every push (workflow: docs/security/ci-security.yml, to be installed as .github/workflows/security.yml).
+- CI runs gitleaks on every push (workflow: .github/workflows/security.yml).
 - **Token encryption key:** rotate `ENCRYPTION_KEY` yearly or after
   suspected exposure. Rotation runs with no downtime:
   1. Set `ENCRYPTION_KEY="<new>,<old>"` and deploy.
@@ -43,7 +43,7 @@ confirm each one before the assessment.
 
 - Every change goes through a pull request on GitHub and is reviewed before
   merge.
-- **CI checks** (`docs/security/ci-security.yml`, installed as `.github/workflows/security.yml`):
+- **CI checks** (`.github/workflows/security.yml`):
   - `pip-audit` for known-vulnerable dependencies, per package.
   - `bandit` static analysis, medium and above.
   - `gitleaks` for committed secrets.
