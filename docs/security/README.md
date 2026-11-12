@@ -66,10 +66,11 @@ database access.
 
 - Service token set on all four services; every `/internal/*`, `/sync/*`
   and `/push/gmail/*` route returns 401 without it (verified from outside).
-- `APP_ENV=production` on wi-super-root and wi-nudges-worker.
-- wi-ingestion stays `APP_ENV=development` until Pub/Sub OIDC (step 2) is
-  configured: production mode refuses Gmail pushes without it. Its internal
-  routes are already protected by the token.
+- `APP_ENV=production` on wi-super-root, wi-nudges-worker and wi-ingestion.
+- Pub/Sub OIDC on: subscription `gmail-events-prod` signs every push as
+  `gmail-push@wi-connector-508319.iam.gserviceaccount.com` with the webhook
+  URL as audience; wi-ingestion checks both. Unsigned or forged pushes get
+  401 (verified); a real signed test push was accepted.
 
 ## Owner actions (not code)
 
