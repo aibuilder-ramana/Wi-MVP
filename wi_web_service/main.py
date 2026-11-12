@@ -23,6 +23,7 @@ from .api.circle import router as circle_router
 from .api.internal import _notify_google_connected, _register_gmail_watch
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
+from .api.ops import router as ops_router
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
@@ -112,6 +113,7 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
+app.include_router(ops_router)
 app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

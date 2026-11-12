@@ -80,8 +80,12 @@ extraction and answering. Controls:
 
   If any step fails, the user sees an error and can retry. The account is
   never left half-deleted.
-- **Deletion request by message or email:** an operator calls
-  `DELETE /internal/users/by-phone/{phone}`, which needs the service token.
+- **Deletion request by message or email:** an operator runs
+  `make delete-account PHONE=<number>` (scripts/delete_account.sh). It calls
+  `DELETE /internal/ops/accounts/by-phone/{phone}` on wi-web-service with the
+  service token, which does exactly what the user's own Delete account does
+  (watch stopped, Google revoked, everything deleted) and reports whether
+  anything is left.
 
 ## Protection
 
