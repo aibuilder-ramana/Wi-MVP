@@ -1,5 +1,5 @@
-"""Signed session cookie: a JWT (python-jose - already a declared dependency,
-unused until now) rather than a hand-rolled signing scheme. Stateless by
+"""Signed session cookie: a JWT (PyJWT; python-jose was dropped 2026-11-12
+for an unfixed vulnerability) rather than a hand-rolled signing scheme. Stateless by
 design (no server-side session table) - the trade-off is that a session
 can't be revoked early (e.g. before its 30-day expiry) without adding one;
 acceptable for this account-settings surface, worth revisiting if that
@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, Response
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 from sqlalchemy import select
 
 from wi_common.db.models import User
@@ -55,7 +56,7 @@ def _decode_user_id(token: str) -> uuid.UUID:
     settings = get_settings().session
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[JWT_ALGORITHM])
-    except JWTError as error:
+    except PyJWTError as error:
         raise HTTPException(status_code=401, detail="Invalid or expired session") from error
     subject = payload.get("sub")
     if not subject:
@@ -84,9 +85,9 @@ async def get_signed_in_user_or_none(request: Request) -> Optional[User]:
 
 async def get_current_user(request: Request) -> User:
     """FastAPI dependency - every /api/* route in settings.py/workspace.py
-    takes this. Verifies the JWT's signature and expiry (jose.jwt.decode
+    takes this. Verifies the JWT's signature and expiry (jwt.decode
     checks `exp` itself, so an expired-but-otherwise-valid token still
-    raises JWTError above), then loads the real User row - a session for a
+    raises PyJWTError above), then loads the real User row - a session for a
     since-deleted user fails here too, not just a forged/expired token.
     """
     token = request.cookies.get(SESSION_COOKIE)
