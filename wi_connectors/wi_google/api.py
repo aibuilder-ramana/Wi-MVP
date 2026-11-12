@@ -1,6 +1,8 @@
-"""wi_google's HTTP routes: the Pub/Sub webhook Google calls, and the
-watch register/stop calls wi_web_service makes on connect/disconnect."""
+"""wi_google's HTTP routes: the Gmail Pub/Sub webhook and the Calendar
+webhook Google calls, and the watch register/stop calls wi_web_service
+makes on connect/disconnect (each covers Gmail and Calendar)."""
 import base64
+import hmac
 import json
 import logging
 import uuid
@@ -15,8 +17,8 @@ from wi_common.utils.phone import find_user_by_phone
 from wi_connectors.core import persistence
 from wi_connectors.core.kafka import publish
 
-from . import GMAIL_PUSH_TOPIC
-from . import watch
+from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC
+from . import calendar_watch, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.api")
 
@@ -85,12 +87,60 @@ async def gmail_pubsub_webhook(request: Request):
     return {"status": "accepted"}
 
 
+@router.post("/webhooks/google-calendar")
+async def google_calendar_webhook(request: Request):
+    """Calendar's events.watch() notifications. There is no body: the
+    headers say which channel changed. A channel we don't know (an old one
+    after renewal, or a disconnected connection) is acked and ignored; a
+    known channel with the wrong token is refused with 401. The "sync"
+    message Google sends when a channel is created is ignored too
+    (register_watch queues the first sync itself).
+
+    Like the Gmail webhook, this only queues the work and answers fast;
+    if the Kafka publish fails it returns 500 so Google retries."""
+    channel_id = request.headers.get("x-goog-channel-id", "")
+    channel = await persistence.find_active_channel(channel_id, "calendar")
+    if channel is None:
+        return {"status": "ignored"}
+    presented = request.headers.get("x-goog-channel-token", "")
+    if not channel["token"] or not hmac.compare_digest(presented.encode(), channel["token"].encode()):
+        logger.warning("calendar notification refused: bad token channel=%s", channel_id)
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if request.headers.get("x-goog-resource-state") == "sync":
+        return {"status": "ignored"}
+
+    user_id = channel["user_id"]
+    try:
+        await publish(
+            CALENDAR_PUSH_TOPIC,
+            key=str(user_id),
+            payload={"user_id": str(user_id), "received_at": datetime.now(timezone.utc).isoformat()},
+        )
+    except Exception:
+        logger.exception("failed to queue calendar notification for user=%s", user_id)
+        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+    logger.info("calendar notification queued user=%s", user_id)
+    return {"status": "accepted"}
+
+
+async def _register_calendar(user_id: uuid.UUID) -> dict:
+    """Calendar's channel next to Gmail's watch. Its failure never fails
+    the Gmail registration: the next Gmail sync retries it."""
+    try:
+        return await calendar_watch.register_watch(user_id)
+    except Exception:
+        logger.exception("calendar channel registration failed user=%s", user_id)
+        return {"status": "error"}
+
+
 @router.post("/push/gmail/watch/{user_id}", dependencies=[Depends(require_service_token)])
 async def register_gmail_watch(user_id: str):
-    """Registers (or re-registers) a user's Gmail watch - called by
-    wi_web_service right after Google connects. On a first connect this
-    also queues the initial catch-up sync (see watch.register_watch)."""
-    return await watch.register_watch(uuid.UUID(user_id))
+    """Registers (or re-registers) a user's Gmail watch and Calendar
+    channel - called by wi_web_service right after Google connects. On a
+    first connect each also queues its initial catch-up sync."""
+    result = await watch.register_watch(uuid.UUID(user_id))
+    result["calendar"] = await _register_calendar(uuid.UUID(user_id))
+    return result
 
 
 @router.post("/push/gmail/watch-by-phone/{phone_number}", dependencies=[Depends(require_service_token)])
@@ -101,12 +151,21 @@ async def register_gmail_watch_by_phone(phone_number: str):
         if user is None:
             return {"status": "no_such_user"}
         user_id = user.id
-    return await watch.register_watch(user_id)
+    result = await watch.register_watch(user_id)
+    result["calendar"] = await _register_calendar(user_id)
+    return result
 
 
 @router.post("/push/gmail/stop/{connection_id}", dependencies=[Depends(require_service_token)])
 async def stop_gmail_watch(connection_id: str):
-    """Called by wi_web_service's disconnect_google (best-effort) so a
-    disconnected connection's Gmail watch stops instead of running until
-    its own 7-day expiry."""
-    return await watch.stop_watch(uuid.UUID(connection_id))
+    """Called by wi_web_service on disconnect and account deletion
+    (best-effort), before the grant is revoked: stops the Calendar channel
+    and the Gmail watch instead of leaving them to expire."""
+    try:
+        calendar = await calendar_watch.stop_watch(uuid.UUID(connection_id))
+    except Exception:
+        logger.exception("calendar channel stop failed connection=%s", connection_id)
+        calendar = {"status": "error"}
+    result = await watch.stop_watch(uuid.UUID(connection_id))
+    result["calendar"] = calendar
+    return result
