@@ -93,7 +93,10 @@ extraction and answering. Controls:
   (MultiFernet, `scripts/rotate_encryption_key.py`) and is held in Railway's
   secret variables.
 - **Transport:** TLS on every public endpoint, with HSTS.
-- **Internal traffic:** Railway's private network, plus the service token.
+- **Internal traffic:** Railway's private network (encrypted WireGuard
+  tunnels), plus the service token.
+- **At rest:** Railway encrypts all stored data with AES-256, including the
+  queue's disk while an email waits there.
 - **Pub/Sub:** every push must carry a Google-signed OIDC token for our
   audience and service account.
 

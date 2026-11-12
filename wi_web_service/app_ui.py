@@ -727,7 +727,7 @@ function render(me) {
       <div class="box" style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px">
         <span style="flex:1;min-width:0">
           <span class="row-label">Improve Wi for everyone</span>
-          <span class="row-sub" style="display:block;margin-top:4px">Your data may be used in training to improve Wi for everyone. We take steps to protect your privacy.</span>
+          <span class="row-sub" style="display:block;margin-top:4px">Lets Wi use your conversations with Wi to improve it. Data from your Google account (Gmail, Calendar) is never used for this, whatever you choose.</span>
         </span>
         <label class="switch">
           <input type="checkbox" id="improveToggle" ${improveWithData(me) ? 'checked' : ''} onchange="toggleImprove()">
