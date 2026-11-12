@@ -64,7 +64,8 @@ confirm each one before the assessment.
   within 30 days, using the authenticated deletion endpoint.
 - **Logs:** they contain no email content, and emails and phone numbers are
   masked.
-- **Owner action:** set Railway log retention to 30 days or less.
+- **Log retention:** fixed by Railway plan (Hobby 7 days, Pro 30 days), so
+  never more than 30 days. Nothing to configure.
 
 ## 5. Incident response
 
@@ -98,5 +99,9 @@ mailbox).
 | Google | OAuth, Gmail, Calendar, Pub/Sub | The user's own Google data |
 | Twilio | Login one-time codes | Phone number |
 
-**Owner action:** confirm Railway volumes (Postgres, Neo4j, Redpanda) are
-encrypted at rest, and record the answer here.
+**Encryption (confirmed 2026-11-12, Railway docs, "Encryption at rest and in
+transit"):** everything Railway stores is encrypted at rest with AES-256:
+volumes (Postgres, Neo4j, Redpanda), volume backups and environment
+variables, with Railway-managed keys. Traffic between services uses
+Railway's private network, which runs over encrypted WireGuard tunnels.
+Railway is SOC 2 Type II.

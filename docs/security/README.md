@@ -76,8 +76,6 @@ database access.
 
 - Get OpenAI ZDR enabled and the DPA signed.
 - Turn on MFA on Railway, GitHub and Google Cloud.
-- Set Railway log retention.
-- Confirm the Railway volumes are encrypted.
 - Create the security@getwi.app mailbox.
 - Add the Limited Use and retention wording from GMAIL_DATA_HANDLING.md to
   the public privacy policy.
