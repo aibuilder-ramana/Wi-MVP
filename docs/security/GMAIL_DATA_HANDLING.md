@@ -22,7 +22,7 @@ Gmail ──push (Pub/Sub, OIDC-verified)──▶ wi-ingestion
             sender, no subject.
           • Postgres outbox row: text + metadata, for seconds only,
             until it is published. Then both columns are set to NULL.
-        ──▶ Kafka topic ingestion-events (private network, 24-hour retention)
+        ──▶ Kafka topic ingestion-events (private network, 1-hour retention)
               ├─▶ wi_rag:   extracts facts into the user's knowledge graph
               ├─▶ wi_nudges: suggests a reminder if the mail has a deadline
               └─▶ wi_personfinder
@@ -31,8 +31,9 @@ Gmail ──push (Pub/Sub, OIDC-verified)──▶ wi-ingestion
 **Email content is not stored.** There is no object storage, no raw copy and
 no text in Postgres. Specifically:
 
-- **Kafka:** the message text exists only in the Kafka topic, for 24 hours,
-  so the consumers can read it. Then it is deleted.
+- **Kafka:** the message text exists only in the Kafka topic, so the
+  consumers can read it. It is kept 1 hour and deleted in 10-minute blocks,
+  so every email is gone within 2 hours of arrival.
 - **Knowledge graph:** Graphiti keeps the text of each episode for 24 hours
   as context while it extracts facts. A sweep then blanks the episode text
   and subject (`wi_rag/retention.py`). Only the extracted facts remain, for
@@ -59,7 +60,7 @@ extraction and answering. Controls:
 
 | Data | Kept |
 |---|---|
-| Email text and metadata in Kafka | 24 hours |
+| Email text and metadata in Kafka | 1 hour (deleted within 2 hours) |
 | Email text in the graph | 24 hours, then blanked |
 | Facts extracted from email | Until the user deletes their account |
 | Message ids, used to avoid fetching a message twice | Until the user disconnects and deletes their account |

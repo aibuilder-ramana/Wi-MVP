@@ -37,7 +37,8 @@ Do these in this order.
 
    Until both variables are set, Gmail pushes are refused.
 3. **Kafka retention.** Run
-   `rpk topic alter-config ingestion-events --set retention.ms=86400000 --set segment.ms=3600000`.
+   `rpk topic alter-config ingestion-events --set retention.ms=3600000 --set segment.ms=600000`
+   (1 hour; every email is gone within 2 hours).
 4. **Migrate.** Run `alembic upgrade head`, which applies `c5f2a7e9d1b3`.
 5. **Deploy** all four services, plus llm-gateway, from main.
 6. **Verify.**
