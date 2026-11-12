@@ -27,8 +27,10 @@ has published it, then the relay sets those columns to NULL. Kafka is the
 only place it waits for consumers, for at most the topic's retention.
 
 Topics (created explicitly, not auto-create - see scripts/create_kafka_topics.sh):
-  ingestion-events: 3 partitions, keyed by user_id, 24-hour retention -
-    the consumers' whole window to read an email before it is gone.
+  ingestion-events: 3 partitions, keyed by user_id, 1-hour retention
+    (10-minute segments, so every email is gone within 2 hours) - the
+    consumers' whole window to read an email before it is gone. A consumer
+    down for longer than that misses those emails.
   gmail-push-notifications: 1 partition - wi_connectors's Pub/Sub webhook
     durability fix (main.py), unrelated to IngestionEvent/the relay loop.
   ingestion-events-dlq: 1 partition, unbounded retention. Holds event ids

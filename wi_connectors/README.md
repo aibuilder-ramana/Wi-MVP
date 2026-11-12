@@ -58,7 +58,7 @@ wi_connectors/
    skip if already recorded -> write the `IngestionDocument` (ids only)
    **and** its ingestion event (carrying the text and sender/subject) in
    one transaction. No email content is stored: the outbox clears it once
-   it is on Kafka, and the topic keeps it 24 hours.
+   it is on Kafka, and the topic keeps it 1 hour (gone within 2 hours).
 5. **Hand-off.** The outbox relay moves events to the `ingestion-events`
    Kafka topic, where wi_rag, wi_nudges and wi_personfinder pick them up.
 6. **Bookkeeping.** One `SyncJob` per sync, one event row per email. The

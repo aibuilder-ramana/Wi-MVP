@@ -225,8 +225,8 @@ class IngestionConfig(BaseSettings):
 
     pipeline_url: str = Field(default="http://localhost:8004")
     gmail_catchup_days: int = Field(default=3, ge=1)
-    # Email text reaches consumers only inside the Kafka event (24h topic
-    # retention). After this many hours the graph's episode text is blanked
+    # Email text reaches consumers only inside the Kafka event (1h topic
+    # retention, gone within 2 hours). After this many hours the graph's episode text is blanked
     # (wi_rag.retention). Extracted facts and ids stay.
     gmail_content_ttl_hours: int = Field(default=24, ge=1)
     retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
@@ -528,8 +528,8 @@ class FeatureFlags(BaseSettings):
     # wi_rag's consumer is the only writer of email into the graph (and the
     # most LLM-expensive step: Graphiti extraction). On by default; off
     # pauses graph building only - the 24h graph retention sweep keeps
-    # running. Kafka keeps events 24h, so anything older than that when it
-    # is turned back on is not graphed.
+    # running. Kafka keeps events 1 hour, so anything older than that when
+    # it is turned back on is not graphed.
     rag_ingestion_consumer_enabled: bool = Field(default=True)
 
 

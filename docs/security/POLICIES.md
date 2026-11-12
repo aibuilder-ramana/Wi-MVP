@@ -56,7 +56,8 @@ confirm each one before the assessment.
 
 - See `GMAIL_DATA_HANDLING.md`. In short:
   - Email content is never stored.
-  - It is in Kafka and the graph for at most 24 hours.
+  - It is in Kafka for at most 2 hours, and in the graph (when graph
+    building is on) for at most 24 hours.
   - Facts are kept until account deletion.
 - **Deletion:** users delete their account from the website settings
   (immediate and complete). A request by WhatsApp or email is completed
