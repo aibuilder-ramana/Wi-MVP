@@ -24,6 +24,7 @@ from .api.internal import _notify_google_connected, _register_gmail_watch
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.ops import router as ops_router
+from .csp import StrictCSPMiddleware
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
@@ -52,21 +53,11 @@ app = FastAPI(
 )
 
 # CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
-# credentials; security headers and a CSP on every response. The pages use
-# inline scripts/styles, Google Fonts, Google profile photos and ipwho.is.
-install_http_hardening(
-    app,
-    browser_facing=True,
-    csp=(
-        "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com; "
-        "img-src 'self' data: https://*.googleusercontent.com; "
-        "connect-src 'self' https://ipwho.is; "
-        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-    ),
-)
+# credentials, and security headers on every response. The CSP itself comes
+# from StrictCSPMiddleware (csp.py): scripts only with a per-response nonce,
+# no 'unsafe-inline'.
+install_http_hardening(app, browser_facing=True)
+app.add_middleware(StrictCSPMiddleware)
 
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
