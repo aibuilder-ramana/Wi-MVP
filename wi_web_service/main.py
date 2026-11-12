@@ -17,6 +17,7 @@ from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
@@ -41,6 +42,7 @@ logger = logging.getLogger("wi_web_service")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-web-service")
     yield
 
 

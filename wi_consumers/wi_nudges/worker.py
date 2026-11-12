@@ -17,6 +17,7 @@ import time
 
 from wi_common.config import get_settings
 from wi_common.db.session import db_manager
+from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
 from . import delivery
@@ -111,6 +112,7 @@ async def main() -> None:
         loop.add_signal_handler(sig, stop.set)
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("nudges worker starting", extra={"worker_id": worker_id})
+    await ensure_code_matches_database("wi-nudges-worker")
     try:
         sender = MetaWhatsAppClient(MetaWhatsAppConfig())
         await asyncio.gather(

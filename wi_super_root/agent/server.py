@@ -27,6 +27,7 @@ from wi_common.security.service_auth import install_http_hardening
 from wi_rag.graph import get_graph_service
 from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
@@ -41,6 +42,7 @@ logger = logging.getLogger("wi_super_root")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-super-root")
     await get_graph_service().initialize()
     await init_checkpointer()
     # Neither wi_personfinder nor wi_rag has a process of its own - their

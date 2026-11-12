@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 
 from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
@@ -41,6 +42,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-ingestion")
     # Each task gets log_task_exception's done-callback so a crash is logged
     # immediately instead of silently swallowed until shutdown.
     stop = asyncio.Event()

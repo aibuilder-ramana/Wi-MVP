@@ -10,8 +10,8 @@ confirm each one before the assessment.
   `ACCESS.md` (owner keeps it up to date). Today: Railway project
   `wi-platform`, the GitHub repo `aibuilder-ramana/Wi-MVP`, and the Google
   Cloud project that holds the OAuth client and Pub/Sub.
-- **MFA (Owner action):** MFA is required on Railway, GitHub and Google
-  Cloud for every account with access.
+- **MFA:** required on Railway, GitHub and Google Cloud (the Google
+  account) for every account with access. Confirmed on 2026-11-12.
 - **Least privilege:**
   - Services talk over Railway's private network.
   - Internal and admin HTTP routes need `INTERNAL_SERVICE_TOKEN`.
@@ -43,6 +43,12 @@ confirm each one before the assessment.
 
 - Every change goes through a pull request on GitHub and is reviewed before
   merge.
+- **Deploys:** only `make deploy` (scripts/deploy.sh), which refuses unless
+  the checkout is a clean `main` identical to `origin/main`. Every service
+  also checks at startup that its code knows the database's current
+  migration (wi_common/db/schema_guard.py) and refuses to start otherwise,
+  so an out-of-date build cannot replace a working one: Railway's health
+  check never passes and the previous deployment keeps serving.
 - **CI checks** (`.github/workflows/security.yml`):
   - `pip-audit` for known-vulnerable dependencies, per package.
   - `bandit` static analysis, medium and above.
@@ -86,8 +92,8 @@ confirm each one before the assessment.
 5. **Recover and review:** fix the root cause, add a test or check, and write
    a short post-incident review within 7 days.
 
-**Contacts:** owner, plus security@getwi.app (**Owner action:** create the
-mailbox).
+**Contacts:** the owner's support email published in the privacy policy
+(a dedicated security@ mailbox is optional).
 
 ## 6. Vendors (sub-processors)
 

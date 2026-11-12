@@ -1,4 +1,4 @@
-.PHONY: help up down logs build test clean delete-account
+.PHONY: help up down logs build test clean delete-account deploy
 
 # Default target
 help:
@@ -13,6 +13,7 @@ help:
 	@echo "  make services    - Start all application services"
 	@echo "  make dev         - Start in development mode with hot reload"
 	@echo "  make delete-account PHONE=<number> - Delete everything for a phone number in production"
+	@echo "  make deploy [SERVICES=\"wi-web-service ...\"] - Deploy to production from an up-to-date main only"
 
 # Start all services
 up:
@@ -96,3 +97,7 @@ redis-cli:
 delete-account:
 	@test -n "$(PHONE)" || (echo "usage: make delete-account PHONE=<number>"; exit 1)
 	@scripts/delete_account.sh "$(PHONE)"
+
+# Deploy to production, only from a clean, up-to-date main (scripts/deploy.sh)
+deploy:
+	@scripts/deploy.sh $(SERVICES)
