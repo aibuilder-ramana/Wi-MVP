@@ -18,16 +18,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [wi_common, wi_connectors, wi_super_root, wi_web_service, llm_gateway, wi_consumers/wi_nudges, wi_consumers/wi_rag, wi_meta]
+        package: [wi_common, wi_connectors, wi_super_root, wi_web_service, llm_gateway, wi_consumers/wi_nudges, wi_consumers/wi_rag, wi_consumers/wi_personfinder, wi_meta]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: pip-audit
+      - name: pip-audit (third-party dependencies)
+        # Our own packages (wi-common, llm-gateway, ...) are not on PyPI and
+        # are audited through their own entries in this matrix, so they are
+        # left out here. Auditing them by name would resolve to unrelated
+        # public packages that happen to share the name.
         run: |
           pip install pip-audit
-          pip-audit --progress-spinner off ./${{ matrix.package }}
+          python - "${{ matrix.package }}/pyproject.toml" > requirements-audit.txt <<'PY'
+          import re, sys, tomllib
+          INTERNAL = {"wi-common", "wi-meta", "wi-connectors", "wi-nudges", "wi-rag",
+                      "wi-personfinder", "wi-super-root", "wi-web-service", "llm-gateway"}
+          deps = tomllib.load(open(sys.argv[1], "rb"))["project"].get("dependencies", [])
+          for dep in deps:
+              name = re.split(r"[<>=!~\[; ]", dep, maxsplit=1)[0].strip().lower().replace("_", "-")
+              if name not in INTERNAL:
+                  print(dep)
+          PY
+          cat requirements-audit.txt
+          pip-audit --progress-spinner off -r requirements-audit.txt
 
   static-analysis:
     runs-on: ubuntu-latest
@@ -44,6 +59,9 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks lists the PR's commits
     steps:
       - uses: actions/checkout@v4
         with:
