@@ -51,6 +51,26 @@ Do these in this order.
    - Remove the `S3_*` variables.
    - Run OWASP ZAP against beta.getwi.app.
 
+## Deleting a user's data
+
+`make delete-account PHONE=<number>` (country code optional). Same steps
+as the user's own Delete account: Gmail watch stopped, Google access
+revoked, WhatsApp history, knowledge graph, nudges and every other row
+deleted. It prints how many accounts were deleted and whether anything is
+left (`"complete": true`). Needs the Railway CLI, logged in; the service
+token is read from Railway and never printed. No ACCESS_LOG entry is
+needed: this is the application's own authenticated path, not direct
+database access.
+
+## Production status (2026-11-12)
+
+- Service token set on all four services; every `/internal/*`, `/sync/*`
+  and `/push/gmail/*` route returns 401 without it (verified from outside).
+- `APP_ENV=production` on wi-super-root and wi-nudges-worker.
+- wi-ingestion stays `APP_ENV=development` until Pub/Sub OIDC (step 2) is
+  configured: production mode refuses Gmail pushes without it. Its internal
+  routes are already protected by the token.
+
 ## Owner actions (not code)
 
 - Get OpenAI ZDR enabled and the DPA signed.

@@ -1,4 +1,4 @@
-.PHONY: help up down logs build test clean
+.PHONY: help up down logs build test clean delete-account
 
 # Default target
 help:
@@ -12,6 +12,7 @@ help:
 	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis)"
 	@echo "  make services    - Start all application services"
 	@echo "  make dev         - Start in development mode with hot reload"
+	@echo "  make delete-account PHONE=<number> - Delete everything for a phone number in production"
 
 # Start all services
 up:
@@ -90,3 +91,8 @@ cypher:
 # Redis CLI
 redis-cli:
 	docker-compose exec redis redis-cli
+
+# Delete everything for a phone number in production (scripts/delete_account.sh)
+delete-account:
+	@test -n "$(PHONE)" || (echo "usage: make delete-account PHONE=<number>"; exit 1)
+	@scripts/delete_account.sh "$(PHONE)"
