@@ -37,7 +37,7 @@ class CheckDataCompleteness(Step[QueryContext]):
             # rather than a live MIN() scan over per-item source rows -
             # there are no such rows any more (gmail_messages/
             # calendar_events were dropped once their content moved to
-            # IngestionDocument + cold storage).
+            # IngestionDocument + the ingestion event).
             earliest_gmail = (await session.execute(
                 select(func.min(GoogleConnection.earliest_gmail_at))
                 .where(GoogleConnection.user_id == ctx.user_id)

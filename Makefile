@@ -1,4 +1,4 @@
-.PHONY: help up down logs build test clean
+.PHONY: help up down logs build test clean delete-account deploy
 
 # Default target
 help:
@@ -9,9 +9,11 @@ help:
 	@echo "  make build       - Build all images"
 	@echo "  make test        - Run tests"
 	@echo "  make clean       - Clean up volumes and containers"
-	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis, MinIO)"
+	@echo "  make infra       - Start only infrastructure (PostgreSQL, Neo4j, Redis)"
 	@echo "  make services    - Start all application services"
 	@echo "  make dev         - Start in development mode with hot reload"
+	@echo "  make delete-account PHONE=<number> - Delete everything for a phone number in production"
+	@echo "  make deploy [SERVICES=\"wi-web-service ...\"] - Deploy to production from an up-to-date main only"
 
 # Start all services
 up:
@@ -19,7 +21,7 @@ up:
 
 # Start only infrastructure
 infra:
-	docker-compose up -d postgres neo4j redis minio
+	docker-compose up -d postgres neo4j redis
 
 # Start all application services
 services:
@@ -90,3 +92,12 @@ cypher:
 # Redis CLI
 redis-cli:
 	docker-compose exec redis redis-cli
+
+# Delete everything for a phone number in production (scripts/delete_account.sh)
+delete-account:
+	@test -n "$(PHONE)" || (echo "usage: make delete-account PHONE=<number>"; exit 1)
+	@scripts/delete_account.sh "$(PHONE)"
+
+# Deploy to production, only from a clean, up-to-date main (scripts/deploy.sh)
+deploy:
+	@scripts/deploy.sh $(SERVICES)

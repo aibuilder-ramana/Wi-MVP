@@ -21,7 +21,7 @@ wi_connectors/
     connector.py       BaseConnector interface + ConnectorRegistry
     pipeline.py        run one connector's sync for a user (under lock)
     runner.py          the sync loop: items -> steps, SyncJob bookkeeping, checkpoint
-    steps.py           per item: clean -> already recorded? -> S3 -> document + event
+    steps.py           per item: clean -> already recorded? -> document (ids) + event (with text)
     google_connections.py  GoogleConnection -> authenticated connectors; REAUTH handling
     persistence.py     every Postgres read/write
     lock.py, retry.py, notifications.py, context.py
@@ -55,9 +55,10 @@ wi_connectors/
    A per-mailbox lock stops two syncs running at once.
 4. **Each email** (`core/steps.py`, several in parallel):
    noise filter (LLM SKIP/KEEP) -> clean text (LLM, never changes a fact) ->
-   skip if already recorded -> upload text + raw payload to S3 ->
-   write the `IngestionDocument` **and** its ingestion event in one
-   transaction.
+   skip if already recorded -> write the `IngestionDocument` (ids only)
+   **and** its ingestion event (carrying the text and sender/subject) in
+   one transaction. No email content is stored: the outbox clears it once
+   it is on Kafka, and the topic keeps it 1 hour (gone within 2 hours).
 5. **Hand-off.** The outbox relay moves events to the `ingestion-events`
    Kafka topic, where wi_rag, wi_nudges and wi_personfinder pick them up.
 6. **Bookkeeping.** One `SyncJob` per sync, one event row per email. The

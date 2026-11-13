@@ -34,7 +34,7 @@ def kafka_body(event) -> dict:
     """Exactly what the outbox relay publishes (wi_common.events.log._event_to_json)."""
     return {
         "id": event.id, "user_id": str(event.user_id), "source_type": event.source_type, "source_id": str(event.source_id),
-        "content_location": event.content_location, "content_hash": event.content_hash,
+        "content_hash": event.content_hash, "content": event.content, "metadata": {},
         "created_at": NOW.isoformat(),
     }
 
@@ -44,12 +44,6 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires_privately(db, make_
     live(phone)
     event = await add_email(db, user_id)
 
-    class Storage:
-        async def get_text(self, location):
-            assert location == event.content_location          # the body comes from S3, by location
-            return event.content
-
-    monkeypatch.setattr(event_log, "get_cold_storage", lambda: Storage())
     llm = FakeLlm()
     process = event_log.with_content(intake.make_handler(llm, "test-model", clock=lambda: NOW))
     # The consumer round-trips the body through JSON, as Kafka does.

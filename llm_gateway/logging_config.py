@@ -5,6 +5,7 @@ wi_common dependency without inverting that direction. Keep the two in
 sync if the format ever changes.
 """
 import json
+import re
 import logging
 import sys
 import traceback
@@ -33,7 +34,23 @@ class JsonFormatter(logging.Formatter):
             payload.update(extra)
         if record.exc_info:
             payload["exception"] = "".join(traceback.format_exception(*record.exc_info))
-        return json.dumps(payload, default=str)
+        return json.dumps(_mask(payload), default=str)
+
+
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
+_PHONE = re.compile(r"(?:(?<![\w/])\+|%2[Bb])\d[\d \-]{6,16}(\d{4})\b")
+
+
+def _mask(payload: dict) -> dict:
+    """Same masking as wi_common.utils.pii (this package can't import it):
+    no email addresses or phone numbers in logs, never prompt text."""
+    out = {}
+    for key, value in payload.items():
+        if isinstance(value, str):
+            value = _EMAIL.sub(lambda m: f"***@{m.group(1)}", value)
+            value = _PHONE.sub(lambda m: f"+********{m.group(1)}", value)
+        out[key] = value
+    return out
 
 
 def configure_logging(service: str, level: int = logging.INFO) -> None:

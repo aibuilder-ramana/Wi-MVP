@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
+from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -17,18 +17,23 @@ from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
 from .api.internal import _notify_google_connected, _register_gmail_watch
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
+from .api.ops import router as ops_router
+from .csp import StrictCSPMiddleware
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
+from .expert import router as expert_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
+from .auth.rate_limit import check_and_increment
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
 
@@ -38,6 +43,7 @@ logger = logging.getLogger("wi_web_service")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-web-service")
     yield
 
 
@@ -48,13 +54,33 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
+# credentials, and security headers on every response. The CSP itself comes
+# from StrictCSPMiddleware (csp.py): scripts only with a per-response nonce,
+# no 'unsafe-inline'.
+install_http_hardening(app, browser_facing=True)
+app.add_middleware(StrictCSPMiddleware)
+
+# Per-IP limit on every endpoint reachable without signing in (login, OTP,
+# waitlist, the OAuth callback): blunts credential stuffing and form spam.
+# The per-phone OTP limits in auth/otp.py still apply on top of this.
+_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/")
+PUBLIC_REQUESTS_PER_MINUTE = 30
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+@app.middleware("http")
+async def _limit_public_endpoints(request: Request, call_next):
+    if request.url.path.startswith(_PUBLIC_PREFIXES):
+        key = f"ip:{_client_ip(request)}"
+        if not await check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait a minute."})
+    return await call_next(request)
+
 
 @app.exception_handler(Exception)
 async def log_unhandled_exception(request: Request, exc: Exception):
@@ -80,6 +106,8 @@ app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(internal_router)
+app.include_router(ops_router)
+app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 STATE_COOKIE = "oauth_state"

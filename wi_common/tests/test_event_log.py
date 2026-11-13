@@ -32,11 +32,13 @@ class _FakeSession:
     def __init__(self, cursor_row, events):
         self._cursor_row = cursor_row
         self._events = events
+        self.statements = []
 
     async def get(self, _model, _pk):
         return self._cursor_row
 
-    async def execute(self, _stmt):
+    async def execute(self, stmt):
+        self.statements.append(stmt)
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: self._events))
 
     def add(self, _obj):
@@ -46,21 +48,25 @@ class _FakeSession:
         pass
 
 
-def _fake_session_cm(cursor_row, events):
+def _fake_session_cm(cursor_row, events, sessions=None):
     class _CM:
         async def __aenter__(self):
-            return _FakeSession(cursor_row, events)
+            session = _FakeSession(cursor_row, events)
+            if sessions is not None:
+                sessions.append(session)
+            return session
 
         async def __aexit__(self, *_exc):
             return False
     return _CM()
 
 
-def _fake_event(event_id: int, user_id="11111111-1111-1111-1111-111111111111"):
+def _fake_event(event_id: int, user_id="11111111-1111-1111-1111-111111111111", content=None, metadata=None):
     return SimpleNamespace(
         id=event_id, user_id=user_id, source_type="GMAIL_MESSAGE",
         source_id="22222222-2222-2222-2222-222222222222",
-        content_location=f"s3://bucket/{event_id}", content_hash="hash",
+        content_hash="hash",
+        content=content, event_metadata=metadata,
         created_at=SimpleNamespace(isoformat=lambda: "2026-11-01T00:00:00+00:00"),
     )
 
@@ -108,6 +114,66 @@ async def test_relay_loop_does_not_advance_past_a_failed_send(monkeypatch):
     # event 1 (the successful send) advanced the cursor; event 2 (the
     # failed send) must not have - it will be re-sent next pass.
     assert cursor_row.last_processed_event_id == 1
+
+
+async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(monkeypatch):
+    cursor_row = _FakeCursorRow(last_processed_event_id=0)
+    events = [_fake_event(1, content="Pay by Friday", metadata={"sender": "a@b.c", "title": "Email: Bill"})]
+    stop = asyncio.Event()
+    sent = []
+
+    async def _send_and_wait(_topic, value, key):
+        sent.append(json.loads(value))
+        stop.set()
+
+    producer = AsyncMock()
+    producer.send_and_wait.side_effect = _send_and_wait
+    sessions = []
+    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer))
+    monkeypatch.setattr(event_log.db_manager, "session", lambda: _fake_session_cm(cursor_row, events, sessions))
+
+    await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
+
+    assert sent[0]["content"] == "Pay by Friday"
+    assert sent[0]["metadata"] == {"sender": "a@b.c", "title": "Email: Bill"}
+    clear = sessions[0].statements[-1]
+    from sqlalchemy.dialects import postgresql
+    sql = str(clear.compile(dialect=postgresql.dialect()))
+    assert clear.is_update and "event_metadata=NULL" in sql   # SQL NULL, not the JSON literal null
+    assert clear.compile().params["content"] is None
+
+
+async def test_with_content_hands_over_the_content_from_the_message(monkeypatch):
+    seen = []
+
+    async def handler(event, content):
+        seen.append((content, event.metadata))
+
+    await event_log.with_content(handler)({
+        "id": 1, "user_id": "11111111-1111-1111-1111-111111111111", "source_type": "GMAIL_MESSAGE",
+        "source_id": "22222222-2222-2222-2222-222222222222", "content_hash": "h",
+        "created_at": "2026-11-10T00:00:00+00:00", "content": "Pay by Friday", "metadata": {"labels": ["INBOX"]},
+    })
+    assert seen == [("Pay by Friday", {"labels": ["INBOX"]})]
+
+
+async def test_an_old_event_without_content_is_skipped():
+    seen = []
+
+    async def handler(event, content):
+        seen.append(content)
+
+    await event_log.with_content(handler)({
+        "id": 1, "user_id": "11111111-1111-1111-1111-111111111111", "source_type": "GMAIL_MESSAGE",
+        "source_id": "22222222-2222-2222-2222-222222222222", "content_location": "ingestion-documents/x.txt",
+        "content_hash": "h", "created_at": "2026-11-01T00:00:00+00:00",
+    })
+    assert seen == []
+
+
+def test_logged_and_dead_lettered_payloads_never_include_the_email():
+    payload = {"id": 1, "content_hash": "h", "content": "secret body", "metadata": {"sender": "a@b.c"}}
+    assert event_log._without_content(payload) == {"id": 1, "content_hash": "h"}
 
 
 class _FakeMessage:
@@ -351,3 +417,23 @@ async def test_messages_of_other_source_types_still_commit_forward_without_proce
 
     await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, source_types=["GMAIL_MESSAGE"], stop=stop), 5)
     assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+
+
+async def test_an_undecodable_message_is_dead_lettered_without_its_bytes_and_the_next_one_still_runs(monkeypatch):
+    stop = asyncio.Event()
+    tp = _FakeTopicPartition(0)
+    bad = _FakeMessage({}, offset=0)
+    bad.value = b"From: someone@example.com not json"
+    log = {tp: [bad, _FakeMessage({"id": 2, "source_type": "GMAIL_MESSAGE"}, offset=1)]}
+    consumer = _PositionConsumer(log, stop)
+    producer = AsyncMock()
+    _wire(monkeypatch, consumer, producer)
+    seen = []
+
+    async def process(payload):
+        seen.append(payload["id"])
+
+    await asyncio.wait_for(event_log.run_kafka_consumer_loop("t", "c", process, stop=stop), 5)
+    assert seen == [2] and consumer.commits == [(0, 1), (0, 2)]
+    dead = json.loads(producer.send_and_wait.await_args_list[0].kwargs["value"])
+    assert dead["offset"] == 0 and "someone@example.com" not in json.dumps(dead)

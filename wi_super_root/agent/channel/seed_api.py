@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from wi_common.security.service_auth import require_service_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,7 +33,7 @@ from wi_common.db.session import db_manager
 from pydantic import BaseModel
 from typing import Optional
 
-router = APIRouter(prefix="/internal")
+router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
 
 class SeedSampleDataRequest(BaseModel):

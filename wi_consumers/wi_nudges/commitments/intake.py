@@ -66,7 +66,7 @@ async def _count(now: datetime, outcome: str) -> None:
 
 
 def _thread_key(thread_id: Optional[str], due) -> str:
-    return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode()).hexdigest()[:40]
+    return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode(), usedforsecurity=False).hexdigest()[:40]
 
 
 async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
@@ -101,7 +101,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if connection is None or connection.user_id != event.user_id or connection.status != GoogleConnectionStatus.ACTIVE:
             return "source_mismatch"
 
-        meta = doc.doc_metadata or {}
+        # The row keeps ids only; labels etc. come with the event.
+        meta = {**(doc.doc_metadata or {}), **getattr(event, "metadata", {})}
         headers, body = people.split_message(content)
         own = [c.google_email for c in connections if c.google_email]
         labels = meta.get("labels") or []
@@ -149,7 +150,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
     subject = (headers.get("subject") or "").strip()[:300] or None
     found = {
         "user_id": event.user_id, "source_type": event.source_type, "source_id": event.source_id,
-        "gmail_thread_id": thread_id, "content_hash": event.content_hash, "content_location": event.content_location,
+        "gmail_thread_id": thread_id, "content_hash": event.content_hash,
         "email_received_at": received, "extractor_version": detect.EXTRACTOR_VERSION, "model_name": model_name or None,
         "tz": tz_name, "category": store.CATEGORY, "kind": "promise",
         "action": texts.title_base(counterparty, subject), "counterparty_display": (counterparty or None) and counterparty[:320],

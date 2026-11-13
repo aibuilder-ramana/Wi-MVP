@@ -9,10 +9,11 @@ how long it took, and why it failed, for the internal monitoring
 dashboard in wi_web_service.
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UUIDMixin, TimestampMixin
@@ -111,26 +112,39 @@ class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
     )
 
 
-class SocialMatchCandidate(Base, TimestampMixin):
-    """Short-lived handoff between meta_webhook.py sending a demo Social
-    carousel (_send_social_match_carousel) and the Yes/No button tap that
-    follows it (_handle_social_button_tap) - see carousel_cards.
-    build_social_cards. Persisted here (2026-10-26) rather than kept in a
-    plain in-memory dict: an in-memory dict is only correct for a single
-    Railway replica and is silently wiped on every redeploy mid-flow -
-    same class of risk PendingAgentAction's own docstring describes for
-    drafted write actions, just for a demo-only feature instead of a
-    real one.
+class ExpertRecommendation(Base, TimestampMixin):
+    """One Wi Expert card sent on WhatsApp (demo). The card's "See their
+    answer" link is /expert/{token} on wi-web-service, which reads this row
+    to show the expert, why they were recommended and their digital twin's
+    answer to the question, and records the mock payment that unlocks
+    talking to them.
 
-    No user_id FK - only from_number is known at carousel-send time, and
-    it's only needed to reply to the right chat on the later button tap,
-    not to attribute the row to an account. match_id (an 8-hex-char
-    string, see build_social_cards) is the primary key directly, not a
-    generated UUID - it's already what the button's own id carries.
+    token is the primary key and the only thing in the link: 22 random
+    url-safe characters, so the page needs no sign-in (it is opened from
+    WhatsApp) and cannot be guessed. Rows expire after 24 hours and are
+    removed with the user (FK cascade).
     """
-    __tablename__ = "social_match_candidates"
+    __tablename__ = "expert_recommendations"
 
-    match_id: Mapped[str] = mapped_column(String(16), primary_key=True)
-    from_number: Mapped[str] = mapped_column(String(20), nullable=False)
-    candidate: Mapped[dict] = mapped_column(nullable=False)
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expert_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LLMDailySpend(Base):
+    """Estimated LLM/embedding spend per UTC day, across every service.
+    Written and read by llm_gateway/budget.py (raw SQL, so the gateway
+    doesn't depend on these models), which refuses new calls once today's
+    total reaches LLM_DAILY_BUDGET_USD."""
+    __tablename__ = "llm_daily_spend"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=0)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

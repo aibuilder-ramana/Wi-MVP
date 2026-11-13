@@ -1,4 +1,4 @@
-"""Settings for Circle/Social recommendations (moved from wi_demo/config.py
+"""Settings for Circle and Wi Expert recommendations (moved from wi_demo/config.py
 with the code that reads them). Same env vars as before, so no deploy
 config changes: LLM_PROVIDER / LLM_MODEL / LLM_FAST_MODEL / LLM_BASE_URL /
 OPENAI_API_KEY / ANTHROPIC_API_KEY, QUERY_LLM_TEMPERATURE, and
@@ -25,7 +25,7 @@ _ENV_FILE = _find_env_file()
 
 
 class LLMConfig(BaseSettings):
-    """For circle/llm.py's and social.py's own fast-model calls."""
+    """For circle/llm.py's and expert.py's own fast-model calls."""
 
     model_config = SettingsConfigDict(env_file=_ENV_FILE, extra="ignore")
 

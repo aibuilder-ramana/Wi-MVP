@@ -38,7 +38,7 @@ class FakeTasks:
 def wired(monkeypatch):
     """Replaces every outward-facing function with a recorder."""
     calls = SimpleNamespace(
-        claimed=[], finished=[], failed=[], typing=[], nudge_taps=[], social_taps=[], answers=[], link_codes=[], statuses=[],
+        claimed=[], finished=[], failed=[], typing=[], nudge_taps=[], answers=[], link_codes=[], statuses=[],
         deadline_replies=[],
     )
     state = SimpleNamespace(duplicate=False, claim_error=False)
@@ -54,9 +54,6 @@ def wired(monkeypatch):
 
     async def nudge_tap(from_number, payload, message_id):
         calls.nudge_taps.append((from_number, payload, message_id))
-
-    async def social_tap(from_number, payload):
-        calls.social_taps.append((from_number, payload))
 
     async def answer(from_number, body, send_fn, **kwargs):
         calls.answers.append((from_number, body, kwargs))
@@ -78,7 +75,6 @@ def wired(monkeypatch):
     monkeypatch.setattr(inbound, "fail_inbound", fail)
     monkeypatch.setattr(hook, "mark_read_with_typing_indicator", lambda message_id: calls.typing.append(message_id))
     monkeypatch.setattr(hook, "_handle_nudge_tap", nudge_tap)
-    monkeypatch.setattr(hook, "_handle_social_button_tap", social_tap)
     monkeypatch.setattr(hook, "_answer_via_agent", answer)
     monkeypatch.setattr(hook, "_handle_possible_link_code", link_code)
     monkeypatch.setattr(hook, "_handle_status", status)
@@ -141,16 +137,18 @@ async def test_a_session_reply_button_tap_goes_to_nudges_too(wired):
     {"type": "interactive", "interactive": {"type": "button_reply", "button_reply": {"id": "social_yes:abc", "title": "Yes"}}},
     {"type": "button", "button": {"payload": "social_yes:abc", "text": "Yes"}},
 ])
-async def test_social_taps_still_route_to_the_social_handler(wired, message):
+async def test_a_tap_on_an_old_wi_social_card_is_ignored(wired, message):
+    """Wi Social is gone (replaced by Wi Expert, whose cards use URL
+    buttons). A Yes/No tap on a card sent before that is just finished."""
     calls, _ = wired
     await handle({"id": "wamid.s", "from": "14155550100", **message})
-    assert calls.social_taps == [("14155550100", "social_yes:abc")] and calls.nudge_taps == []
+    assert calls.nudge_taps == calls.answers == [] and calls.finished == ["wamid.s"]
 
 
 async def test_an_unknown_payload_is_ignored_and_finished(wired):
     calls, _ = wired
     await handle({"id": "wamid.u", "from": "14155550100", "type": "button", "button": {"payload": "who-knows", "text": "?"}})
-    assert calls.nudge_taps == calls.social_taps == calls.answers == [] and calls.finished == ["wamid.u"]
+    assert calls.nudge_taps == calls.answers == [] and calls.finished == ["wamid.u"]
 
 
 @pytest.mark.parametrize("message", [

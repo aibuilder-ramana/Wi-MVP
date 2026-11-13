@@ -3,9 +3,10 @@ connector's own routes live in its package (e.g. wi_google/api.py)."""
 import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from wi_common.security.service_auth import require_service_token
 from wi_connectors.core import persistence
 
 router = APIRouter()
@@ -20,7 +21,7 @@ async def health_check():
     return {"status": "healthy", "service": "wi-connectors"}
 
 
-@router.post("/sync/cancel/{user_id}")
+@router.post("/sync/cancel/{user_id}", dependencies=[Depends(require_service_token)])
 async def cancel_sync(user_id: str, request: Optional[CancelSyncRequest] = None):
     """Asks whichever sync(s) are RUNNING for this user (optionally only
     some connector types) to stop. Sets cancel_requested on the sync_jobs
@@ -35,7 +36,7 @@ async def cancel_sync(user_id: str, request: Optional[CancelSyncRequest] = None)
     }
 
 
-@router.get("/sync/status/{user_id}")
+@router.get("/sync/status/{user_id}", dependencies=[Depends(require_service_token)])
 async def get_sync_status(user_id: str):
     """The most recent sync job per connector for this user (ops dashboard)."""
     jobs = await persistence.get_latest_sync_jobs(uuid.UUID(user_id))

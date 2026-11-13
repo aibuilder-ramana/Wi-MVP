@@ -4,7 +4,7 @@ The LangGraph agent itself (see docs/LANGGRAPH_AGENT_PLAN.md) -
 wi_super_root contains only this agent; the personal-RAG pipeline it
 calls into lives in its own top-level package (wi_rag.answer) and is
 reached as a tool (see tools/), not as sibling code inside this
-package. People recommendations (Circle/Social) for demo-allowlisted
+package. People recommendations (Circle and Wi Expert) for demo-allowlisted
 phones are tacked onto the agent's answer from agent/recommendations/ -
 the real agent has no recommend_people tool.
 
@@ -20,11 +20,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
+from wi_rag import retention as rag_retention
 
 from wi_common.events.log import log_task_exception
+from wi_common.security.service_auth import install_http_hardening
 from wi_rag.graph import get_graph_service
 from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
@@ -39,6 +42,7 @@ logger = logging.getLogger("wi_super_root")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-super-root")
     await get_graph_service().initialize()
     await init_checkpointer()
     # Neither wi_personfinder nor wi_rag has a process of its own - their
@@ -61,11 +65,14 @@ async def lifespan(app: FastAPI):
     personfinder_consumer_task.add_done_callback(log_task_exception("wi_personfinder_ingestion_consumer"))
     rag_consumer_task = asyncio.create_task(rag_ingestion_consumer.run(stop_rag_consumer))
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
+    rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
+    rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
     await personfinder_consumer_task
     await rag_consumer_task
+    await rag_retention_task
     await close_checkpointer()
     await get_graph_service().close()
     await db_manager.close()
@@ -77,6 +84,10 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan,
 )
+
+# Public only for the Meta webhook (signature-checked); everything under
+# /internal needs the service token. No browser calls this: no CORS.
+install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)

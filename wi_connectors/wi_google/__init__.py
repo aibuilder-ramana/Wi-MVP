@@ -1,4 +1,4 @@
-"""wi_google - the Google connector (Gmail today).
+"""wi_google - the Google connectors: Gmail and Calendar.
 
 How Gmail gets in, end to end:
 
@@ -11,8 +11,18 @@ How Gmail gets in, end to end:
                     or the INGESTION_GMAIL_CATCHUP_DAYS catch-up
     processor.py    raw Gmail message -> clean text + metadata
 
-Each fetched email then goes through core/steps.py (S3 + IngestionDocument +
-ingestion event), shared with every other connector.
+Calendar has no Pub/Sub, so it is a direct webhook instead:
+
+    calendar_watch.py   events.watch() on the primary calendar, with a
+                        secret token; renewed after every Gmail/Calendar sync
+    api.py              POST /webhooks/google-calendar - checks the channel
+                        and token, queues on Kafka, acks
+    calendar_push_consumer.py  one incremental sync by syncToken
+    calendar_connector.py / calendar_processor.py  event -> plain text
+
+Each fetched email or event then goes through core/steps.py (ids-only
+IngestionDocument + an ingestion event carrying the text; nothing is
+stored), shared with every other connector.
 """
 # Kafka topic the Pub/Sub webhook queues notifications on, and the consumer
 # group that reads it. The group id deliberately keeps the old package name:
@@ -21,5 +31,8 @@ ingestion event), shared with every other connector.
 GMAIL_PUSH_TOPIC = "gmail-push-notifications"
 GMAIL_PUSH_CONSUMER_GROUP = "wi_producer_gmail_push"
 
+CALENDAR_PUSH_TOPIC = "calendar-push-notifications"
+CALENDAR_PUSH_CONSUMER_GROUP = "wi_connectors_calendar_push"
+
 # Imported for its ConnectorRegistry.register(...) side effect.
-from . import connector  # noqa: E402,F401
+from . import connector, calendar_connector  # noqa: E402,F401

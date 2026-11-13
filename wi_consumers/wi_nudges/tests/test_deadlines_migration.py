@@ -17,6 +17,8 @@ pytestmark = pytest.mark.asyncio
 _VERSIONS = os.path.join(os.path.dirname(__file__), "..", "..", "..", "wi_common", "db", "migrations", "versions")
 MIGRATION = glob.glob(os.path.join(_VERSIONS, "*_add_deadline_suggestions.py"))
 COMMITMENTS = glob.glob(os.path.join(_VERSIONS, "*_add_commitment_suggestions.py"))
+# Added by those two migrations, dropped later (c5f2a7e9d1b3: no stored email content).
+DROPPED_LATER = {"content_location"}
 PHASE_B_COLUMNS = {"category", "counterparty_display", "counterparty_address", "due_expression", "subject", "date_assumption", "sensitive"}
 
 
@@ -63,7 +65,7 @@ async def test_the_migration_builds_the_table_the_model_describes_and_downgrades
     found = await reflect(db)
     table = DeadlineSuggestion.__table__
 
-    assert set(found["columns"]) == {c.name for c in table.columns}
+    assert set(found["columns"]) - DROPPED_LATER == {c.name for c in table.columns}
     for column in table.columns:
         reflected = found["columns"][column.name]
         assert reflected["nullable"] == column.nullable, column.name
@@ -93,7 +95,7 @@ async def test_the_migration_builds_the_table_the_model_describes_and_downgrades
 
     await run_migration(db, "downgrade", COMMITMENTS)
     after_b = await reflect(db)
-    assert set(after_b["columns"]) == {c.name for c in table.columns} - PHASE_B_COLUMNS      # exactly 2.a's table again
+    assert set(after_b["columns"]) - DROPPED_LATER == {c.name for c in table.columns} - PHASE_B_COLUMNS      # exactly 2.a's table again
     async with db._engine.connect() as conn:
         assert (await conn.execute(text("SELECT to_regclass('suggestion_preferences')"))).scalar() is None
 

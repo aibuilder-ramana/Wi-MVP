@@ -1,6 +1,6 @@
 """Consumes wi_connectors's ingestion event log (see
 wi_common.events.log) - the plumbing (polling, cursor, retry/
-dead-letter, reading content from cold storage) is entirely shared with
+dead-letter, reading content from the Kafka message) is entirely shared with
 wi_nudges's and wi_rag's own consumer modules; this file only owns what's
 specific to wi_personfinder: which source types it cares about, and what
 it actually does with each one.

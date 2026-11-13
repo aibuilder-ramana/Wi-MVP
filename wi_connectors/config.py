@@ -1,6 +1,6 @@
 """Configuration local to the ingestion pipeline.
 
-Google OAuth client config, Postgres, S3, Kafka and encryption all live
+Google OAuth client config, Postgres, Kafka and encryption all live
 in wi_common, shared with the other services.
 This only covers the service's own host/port/logging plus connector tuning.
 """
@@ -16,7 +16,7 @@ class AppConfig(BaseSettings):
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     log_format: str = Field(default="json", alias="LOG_FORMAT")
-    host: str = Field(default="0.0.0.0", alias="HOST")
+    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8004, alias="PORT")
 
     # Full Pub/Sub topic resource name ("projects/<project>/topics/<topic>")
@@ -26,6 +26,12 @@ class AppConfig(BaseSettings):
     # set fails loudly (register_watch raises) rather than silently calling
     # watch() with an empty topicName.
     gmail_pubsub_topic: str = Field(default="", alias="GMAIL_PUBSUB_TOPIC")
+
+    # Public HTTPS address of this service's /webhooks/google-calendar, which
+    # Calendar's events.watch() posts change notifications to (Calendar has
+    # no Pub/Sub). Empty = Calendar push is off: no channel is registered,
+    # and Gmail is unaffected.
+    calendar_webhook_url: str = Field(default="", alias="CALENDAR_WEBHOOK_URL")
 
 
 class SyncTuningConfig(BaseSettings):

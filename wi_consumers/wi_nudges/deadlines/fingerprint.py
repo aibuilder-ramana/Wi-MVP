@@ -79,7 +79,7 @@ def normalize_account_ref(raw: Optional[str]) -> Optional[str]:
 
 def deadline_key(domain: Optional[str], due: date, amount_norm: Optional[str], account_ref: Optional[str]) -> str:
     material = f"{domain or ''}|{due.isoformat()}|{amount_norm or ''}|{account_ref or ''}"
-    return hashlib.sha1(material.encode()).hexdigest()[:40]
+    return hashlib.sha1(material.encode(), usedforsecurity=False).hexdigest()[:40]
 
 
 def _amounts(a: Optional[str], b: Optional[str]) -> str:

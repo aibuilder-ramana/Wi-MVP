@@ -9,6 +9,9 @@ this consumer does the real work, decoupled from that HTTP request:
    guarantees neither ordering nor exactly-once) just find nothing new.
 2. Renew the user's Gmail watch if it's close to expiring - there is no
    cron, so this is what keeps notifications coming (watch.py).
+3. The same for the Calendar channel (calendar_watch.py): mail arrives far
+   more often than calendar changes, so this keeps a quiet calendar's
+   channel alive, and creates one for users who don't have one yet.
 """
 import asyncio
 import logging
@@ -19,7 +22,7 @@ from wi_connectors.core.kafka import consume
 from wi_connectors.core.pipeline import IngestionPipeline
 
 from . import GMAIL_PUSH_CONSUMER_GROUP, GMAIL_PUSH_TOPIC
-from . import watch
+from . import calendar_watch, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.push_consumer")
 
@@ -41,6 +44,11 @@ async def run_gmail_push_sync(user_id: uuid.UUID) -> None:
             await watch.renew_watch_if_expiring(user_id, gmail_connector.config.connection_id)
         except Exception:
             logger.exception("gmail watch renewal after push sync failed user=%s", user_id)
+
+    try:
+        await calendar_watch.renew_if_expiring(user_id)
+    except Exception:
+        logger.exception("calendar channel renewal after gmail sync failed user=%s", user_id)
 
 
 async def _handle(payload: dict) -> None:

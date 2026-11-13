@@ -10,11 +10,9 @@ SQLAlchemy query. Five groups, in order below:
    message id (gmail_source_id below - no DB round trip needed to compute
    it), and its metadata (sender/recipients/labels/thread_id/...) is
    already written into
-   IngestionDocument.doc_metadata by each connector's processor. Postgres
-   never held raw email/event bodies either way - the one piece of
-   content this pipeline archives, the normalized text consumers read,
-   lives in cold storage (wi_common.storage), with Postgres holding
-   just its content_hash (for dedup) and content_location (the S3 key).
+   IngestionDocument.doc_metadata (ids only - see steps.STORED_METADATA_KEYS).
+   No email content is stored anywhere: the cleaned text and its
+   sender/recipients/subject go to consumers inside the ingestion event.
 2. Ingestion documents - one row per recorded item; its ingestion event
    is written in the same transaction.
 3. Sync jobs - one durable, queryable row per sync attempt.
@@ -96,10 +94,28 @@ async def get_recorded_gmail_message_ids(
     return {by_source_id[row[0]] for row in result.all()}
 
 
+def calendar_source_id(connection_id: uuid.UUID, google_event_id: str) -> uuid.UUID:
+    return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"calendar:{connection_id}:{google_event_id}")
+
+
+async def resolve_calendar_source(
+    connection_id: uuid.UUID, raw_event: Dict[str, Any],
+) -> tuple[uuid.UUID, datetime]:
+    """The calendar connector's persist_fn: one IngestionDocument per event
+    (an edit is a new version of it), timed by Google's `updated`."""
+    updated = raw_event.get("updated")
+    try:
+        reference_time = datetime.fromisoformat(updated.replace("Z", "+00:00")) if updated else None
+    except ValueError:
+        reference_time = None
+    return calendar_source_id(connection_id, raw_event["id"]), reference_time or datetime.now(timezone.utc)
+
+
 # --- 2. Ingestion documents --------------------------------------------------
 
 _SOURCE_TYPE_BY_CONNECTOR = {
     "gmail": SourceType.GMAIL_MESSAGE,
+    "calendar": SourceType.CALENDAR_EVENT,
 }
 
 
@@ -111,7 +127,7 @@ async def get_ingestion_document(
     """Read-only lookup by (source_type, source_id) - no writes, so it's
     safe to call without holding any external call behind it (see
     wi_connectors/sync/runner.py, which uses this to decide whether an item
-    needs any more work before doing the slow S3/Neo4j calls).
+    needs any more work before doing the slow LLM calls).
     """
     source_type = _SOURCE_TYPE_BY_CONNECTOR[connector_type]
     result = await session.execute(
@@ -130,12 +146,10 @@ async def upsert_ingestion_document(
     source_id: uuid.UUID,
     doc_id: uuid.UUID,
     content_hash: str,
-    content_location: str,
     doc_metadata: Optional[Dict[str, Any]] = None,
 ) -> IngestionDocument:
-    """Record a content_hash/content_location that's already durable in
-    cold storage by the time this is called - a fast, Postgres-only write
-    that never uploads anything and never waits on a slow external call.
+    """Record an item's identity and content_hash - a fast, Postgres-only
+    write. Content is never stored; it travels in the ingestion event.
 
     Clears graphiti_episode_uuid when content actually changed (a new
     version needs a new episode) or when creating a fresh row (starts
@@ -152,13 +166,11 @@ async def upsert_ingestion_document(
             source_type=source_type,
             source_id=source_id,
             content_hash=content_hash,
-            content_location=content_location,
             doc_metadata=doc_metadata or {},
         )
         session.add(document)
     else:
         document.content_hash = content_hash
-        document.content_location = content_location
         document.doc_metadata = doc_metadata or {}
         document.version += 1
         document.graphiti_episode_uuid = None
@@ -355,11 +367,13 @@ async def save_watch_channel(
     expiration_at: Optional[datetime] = None,
     channel_id: Optional[str] = None,
     channel_resource_id: Optional[str] = None,
+    channel_token: Optional[str] = None,
 ) -> None:
     """Record a push-notification subscription's own state (Gmail
-    users.watch()'s expiration), separate from save_sync_state's checkpoint fields so
-    registering/renewing a watch never has to touch (or risk clobbering)
-    sync_token.
+    users.watch()'s expiration; a Calendar channel's id, resourceId and the
+    secret token Google sends back with each notification), separate from
+    save_sync_state's checkpoint fields so registering/renewing a watch
+    never has to touch (or risk clobbering) sync_token.
     """
     async with db_manager.session() as session:
         row = await _get_sync_state_row(session, connection_id, connector_type)
@@ -375,7 +389,52 @@ async def save_watch_channel(
         # Daily watch renewals must never move this boundary.
         extra = dict(row.extra or {})
         extra.setdefault("nudges_discovery_started_at", datetime.now(timezone.utc).isoformat())
+        if channel_token is not None:
+            extra["channel_token"] = channel_token
+        else:
+            extra.pop("channel_token", None)
         row.extra = extra
+
+
+async def get_watch_channel(connection_id: uuid.UUID, connector_type: str) -> Optional[Dict[str, Any]]:
+    """The connection's current push channel ({channel_id, resource_id,
+    expiration_at}), or None if there is none."""
+    async with db_manager.session() as session:
+        row = await _get_sync_state_row(session, connection_id, connector_type)
+        if row is None or not row.channel_id:
+            return None
+        return {
+            "channel_id": row.channel_id,
+            "resource_id": row.channel_resource_id,
+            "expiration_at": row.channel_expiration_at,
+        }
+
+
+async def find_active_channel(channel_id: str, connector_type: str) -> Optional[Dict[str, Any]]:
+    """Maps a push notification's channel id to its connection and user -
+    only for a connection that is still ACTIVE. Includes the channel's
+    secret token for the webhook to check."""
+    if not channel_id:
+        return None
+    async with db_manager.session() as session:
+        result = await session.execute(
+            select(ConnectorSyncState, GoogleConnection)
+            .join(GoogleConnection, GoogleConnection.id == ConnectorSyncState.connection_id)
+            .where(
+                ConnectorSyncState.channel_id == channel_id,
+                ConnectorSyncState.connector_type == connector_type,
+                GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
+            )
+        )
+        row = result.first()
+        if row is None:
+            return None
+        state, connection = row
+        return {
+            "connection_id": connection.id,
+            "user_id": connection.user_id,
+            "token": (state.extra or {}).get("channel_token") or "",
+        }
 
 
 async def mark_sync_attempt_failed(

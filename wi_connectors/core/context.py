@@ -21,7 +21,6 @@ class IngestionContext:
     source_row_id: Any = None
     doc_id: Optional[uuid.UUID] = None
     document_id: Optional[uuid.UUID] = None
-    content_location: Optional[str] = None
     reference_time: Optional[datetime] = None
     is_new: bool = False
     result: Optional[Dict[str, Any]] = None

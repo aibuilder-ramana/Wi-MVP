@@ -21,7 +21,7 @@ _MULTI_TOPIC_BONUS = 0.05
 _MULTI_TOPIC_BONUS_CAP = 0.15
 
 # The WhatsApp carousel caps display at 3 people now that Circle and
-# Social carousels can both show up for the same question (see
+# Wi Expert carousels can both show up for the same question (see
 # answer_pipeline.py's 3-way gather) - keeping each one shorter leaves
 # room for both without the reply feeling overloaded. Capping here too
 # instead of just truncating at display time, since this count also

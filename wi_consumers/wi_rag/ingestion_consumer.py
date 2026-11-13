@@ -3,17 +3,17 @@ user's Graphiti knowledge graph, and gets its topics recorded (topics.py,
 the topic_links table the structured "how many emails about X" answers
 read).
 
-wi_connectors stops at "cleaned text is in S3, an IngestionDocument row is
+wi_connectors stops at "an IngestionDocument row (ids only) is
 recorded, an ingestion event is emitted". This consumer picks that event
-up (the S3 read is done for it by event_log.with_content), sends the text
+up (the text comes inside the Kafka event, via event_log.with_content), sends the text
 to Graphiti (GraphService.add_episode - LLM entity/edge extraction plus
 embeddings), and records the resulting episode on the IngestionDocument
 (graphiti_episode_uuid).
 
 Runs as a background task inside wi_super_root's process (see
 wi_super_root/agent/server.py's lifespan), which already initializes the
-GraphService. Always on - there is no feature flag, since nothing else
-writes email to the graph.
+GraphService. On by default; FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false
+pauses it (nothing else writes email to the graph).
 
 Idempotent: Kafka delivers at least once, so before calling Graphiti this
 checks the IngestionDocument. If it already has an episode for this exact
@@ -21,6 +21,8 @@ content_hash, or a newer version of the content has replaced it (a later
 event will carry that one), the event is skipped. Events for one user are
 processed in order (the topic is keyed by user_id), so the same document
 is never graphed twice concurrently.
+
+Gated by FEATURE_RAG_INGESTION_CONSUMER_ENABLED (default on).
 """
 import asyncio
 import logging
@@ -32,6 +34,7 @@ from sqlalchemy import select
 
 from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_rag.graph import get_graph_service
+from wi_common.config import get_settings
 from wi_common.db.models import IngestionDocument, SourceType
 from wi_common.db.session import db_manager
 
@@ -106,7 +109,7 @@ async def _handle(event, content: str) -> None:
 
     result = await get_graph_service().add_episode(
         user_id=event.user_id,
-        name=(document.doc_metadata or {}).get("title") or "Untitled",
+        name=getattr(event, "metadata", {}).get("title") or (document.doc_metadata or {}).get("title") or "Untitled",
         episode_body=content,
         source_description=f"{connector_type} via Wi ingestion",
         reference_time=_reference_time(document),
@@ -142,6 +145,9 @@ async def _record_topics(event, document: IngestionDocument, connector_type: str
 
 
 async def run(stop: Optional[asyncio.Event] = None) -> None:
+    if not get_settings().feature_flags.rag_ingestion_consumer_enabled:
+        logger.info("wi_rag: ingestion consumer disabled (FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false)")
+        return
     await run_kafka_consumer_loop(
         INGESTION_EVENTS_TOPIC, CONSUMER_NAME, with_content(_handle), source_types=SOURCE_TYPES, stop=stop,
     )

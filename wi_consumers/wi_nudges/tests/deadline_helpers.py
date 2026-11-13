@@ -109,7 +109,7 @@ async def add_email(
                 stream.extra = {**(stream.extra or {}), "nudges_discovery_started_at": started.isoformat()}
         session.add(IngestionDocument(
             id=uuid.uuid4(), user_id=doc_user_id or user_id, source_type=source_type, source_id=source_id,
-            content_hash=doc_hash or content_hash, content_location=f"s3://emails/{source_id}",
+            content_hash=doc_hash or content_hash,
             doc_metadata={
                 "message_id": str(source_id), "thread_id": thread_id, "sender": sender, "labels": list(labels),
                 "internal_date": received.isoformat(), "recipients": "me@example.com",
@@ -118,7 +118,7 @@ async def add_email(
         ))
     return SimpleNamespace(
         id=1, user_id=user_id, source_type=source_type, source_id=source_id, content_hash=content_hash,
-        content_location=f"s3://emails/{source_id}", content=content if content is not None else email_text(sender=sender),
+        content=content if content is not None else email_text(sender=sender),
     )
 
 

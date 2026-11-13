@@ -8,23 +8,24 @@ browser unless they manually switch back to WhatsApp and re-ask whatever
 they originally asked. Confirmed live as a real, repeated point of
 confusion.
 
-Internal-only (no auth) - reachable only via Railway's private network
-(wi-web-service calls wi-super-root.railway.internal, see wi_web_service/
-config's super_root_url), never exposed publicly. Same trust model as
-every other cross-service call in this codebase (wi_web_service's own
-internal/ingestion calls).
+Every route here requires the shared service token (X-Service-Token,
+wi_common.security.service_auth) - this service has a public domain for
+the Meta webhook, so private networking alone is not the boundary.
+
+Also the account-deletion endpoint (DELETE /internal/users/{user_id}).
 """
 import logging
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
 from sqlalchemy import text
 from wi_rag.graph import get_graph_service
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, national_number
 
 from ..checkpointer import get_checkpointer
@@ -35,7 +36,7 @@ from ..pipeline import send_agent_reply
 
 logger = logging.getLogger("wi_super_root.agent.channel.internal_api")
 
-router = APIRouter(prefix="/internal")
+router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
 CONNECTED_MESSAGE = "You're connected! ✅"
 
@@ -129,24 +130,6 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     return {"notified": True, "replayed": True}
 
 
-@router.get("/test-user-state/{phone_number}")
-async def test_user_state(phone_number: str):
-    """TEMPORARY, read-only, test-only: reports whether a User row exists
-    for a phone number and, if so, its id/name/phone_number as stored -
-    debugging why a number keeps re-triggering presignup's confirm_signup
-    (see presignup_graph.py) instead of being recognized as already
-    signed up on its second+ message. Remove once resolved.
-    """
-    async with db_manager.session() as session:
-        user = await find_user_by_phone(session, phone_number)
-    if user is None:
-        return {"status": "no_user"}
-    return {
-        "status": "ok", "user_id": str(user.id), "name": user.name,
-        "stored_phone_number": user.phone_number,
-    }
-
-
 async def _delete_presignup_thread(session, phone_number: str) -> None:
     """Deletes the LangGraph thread presignup_graph keys by raw phone
     digits (thread_id=from_number, see onboarding/__init__.py's
@@ -166,62 +149,51 @@ async def _delete_presignup_thread(session, phone_number: str) -> None:
         await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
 
 
-@router.delete("/test-conversation/{phone_number}")
-async def delete_test_conversation(phone_number: str):
-    """TEMPORARY, test-only: wipes this phone number's LangGraph
-    conversation memory - BOTH threads a number can accumulate: the main
-    agent's (thread_id=str(user_id)) and presignup's own (see
-    _delete_presignup_thread). This is the one piece of state neither
-    wi_web_service's DELETE /api/me nor the user_id-keyed checkpoint
-    delete reaches, since LangGraph's AsyncPostgresSaver manages its own
-    schema with no FK relationship to the users table at all. Call this
-    BEFORE DELETE /api/me if the user row is also being removed - the
-    user_id thread still needs a live User row to resolve. Remove once
-    run (or keep - see wipe_everything below for the all-in-one version).
+async def delete_account_everywhere(user: Optional[User], phone_number: Optional[str]) -> dict:
+    """Removes every trace of an account, in an order where a failure
+    leaves something retryable: both LangGraph threads (the phone-keyed
+    presignup one and the user_id one - neither has an FK to users), the
+    user's graph (Neo4j, no FK either), then the User row, which cascades
+    to every Postgres table keyed off user_id (Google connections, nudges,
+    suggestions, documents, events...). Graph failure raises, so the
+    caller retries instead of leaving an orphaned graph behind.
+
+    Google token revocation and stopping the Gmail watch happen before
+    this, in wi_web_service (which owns the OAuth client) - see
+    wi_web_service/api/account_deletion.py.
     """
+    phone = phone_number or (user.phone_number if user is not None else None)
     async with db_manager.session() as session:
-        user = await find_user_by_phone(session, phone_number)
-        await _delete_presignup_thread(session, phone_number)
+        if phone:
+            await _delete_presignup_thread(session, phone)
         await session.commit()
     if user is None:
-        return {"status": "ok", "user_id": None, "presignup_thread_cleared": True}
+        return {"status": "ok", "had_account": False}
     await get_checkpointer().adelete_thread(str(user.id))
-    return {"status": "ok", "user_id": str(user.id), "presignup_thread_cleared": True}
-
-
-@router.delete("/wipe-everything/{phone_number}")
-async def wipe_everything(phone_number: str):
-    """TEMPORARY, test-only: one call to fully reset a test number back to
-    "never existed" - everything DELETE /api/me plus the two checkpoint
-    cleanup endpoints above do, combined, since doing all three by hand
-    every retest cycle is exactly how the presignup-thread gap above went
-    unnoticed for as long as it did. In order: both LangGraph threads
-    (presignup's phone-keyed one and the main agent's user_id-keyed one),
-    then this user's Graphiti graph (no FK to Postgres), then the User row itself - which
-    cascades (DB-level ON DELETE CASCADE) to its GoogleConnection, every
-    Nudges table, DeadlineSuggestion, everything else keyed off user_id.
-    404 if the number never had an account - still clears any leftover
-    presignup thread in that case, since that's phone-keyed and can exist
-    with no User row at all. Remove once this number stops needing
-    repeat wipes.
-    """
-    async with db_manager.session() as session:
-        user = await find_user_by_phone(session, phone_number)
-        await _delete_presignup_thread(session, phone_number)
-        await session.commit()
-    if user is None:
-        return {"status": "ok", "user_id": None, "had_account": False, "presignup_thread_cleared": True}
-    await get_checkpointer().adelete_thread(str(user.id))
-    graph_deleted = False
-    try:
-        await get_graph_service().delete_user(user.id)
-        graph_deleted = True
-    except Exception:
-        logger.error("wipe_everything: graph delete failed for %s", user.id, exc_info=True)
+    await get_graph_service().delete_user(user.id)
     async with db_manager.session() as session:
         await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
         await session.commit()
-    return {
-        "status": "ok", "user_id": str(user.id), "had_account": True,
-        "presignup_thread_cleared": True, "main_thread_cleared": True, "graph_deleted": graph_deleted,
-    }
+    logger.info("account deleted everywhere user_id=%s", user.id)
+    return {"status": "ok", "had_account": True}
+
+
+@router.delete("/users/{user_id}")
+async def delete_account(user_id: str) -> dict:
+    """Full account deletion - wi_web_service's DELETE /api/me calls this."""
+    try:
+        uid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid user_id")
+    async with db_manager.session() as session:
+        user = await session.get(User, uid)
+    return await delete_account_everywhere(user, None)
+
+
+@router.delete("/users/by-phone/{phone_number}")
+async def delete_account_by_phone(phone_number: str) -> dict:
+    """Ops: the same full deletion, by phone number (a deletion request
+    that arrives over WhatsApp or email)."""
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+    return await delete_account_everywhere(user, phone_number)

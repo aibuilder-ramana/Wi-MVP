@@ -15,6 +15,7 @@ from typing import List, Optional
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from llm_gateway.budget import BudgetCallback
 from pydantic import BaseModel, Field
 from wi_common.config import get_settings as get_data_access_settings
 
@@ -69,8 +70,12 @@ _EMPTY_RESULT = {
 def _build_model():
     cfg = get_data_access_settings().llm
     if cfg.provider == "anthropic":
-        return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key, temperature=0.0)
-    return ChatOpenAI(model=cfg.model, api_key=cfg.openai_api_key, temperature=0.0)
+        return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key, temperature=0.0, callbacks=[BudgetCallback()])
+    # ZDR: never stored at OpenAI (see llm_gateway's OPENAI_ZDR_KWARGS).
+    return ChatOpenAI(
+        model=cfg.model, api_key=cfg.openai_api_key, temperature=0.0, store=False, use_responses_api=False,
+        callbacks=[BudgetCallback()],
+    )
 
 
 async def extract_fields(broad_text: str) -> dict:

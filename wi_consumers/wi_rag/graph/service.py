@@ -567,6 +567,32 @@ class GraphService:
             group_id=group_id_for_user(user_id),
         )
 
+    async def purge_gmail_episode_content(self, cutoff: datetime, batch_size: int = 500) -> int:
+        """Blanks the email text and subject of every Gmail episode ingested
+        before `cutoff`, across all users. The episode node and the facts
+        and entities extracted from it stay, so answers keep working from
+        those; only the copy of the email itself goes. Returns how many
+        episodes were purged."""
+        purged = 0
+        while True:
+            records, _, _ = await self._graphiti.driver.execute_query(
+                """
+                MATCH (ep:Episodic)
+                WHERE toLower(ep.source_description) STARTS WITH 'gmail'
+                  AND ep.created_at < $cutoff
+                  AND ep.content_purged_at IS NULL
+                WITH ep LIMIT $batch_size
+                SET ep.content = '', ep.name = 'Email', ep.content_purged_at = datetime()
+                RETURN count(ep) AS purged
+                """,
+                cutoff=cutoff,
+                batch_size=batch_size,
+            )
+            count = records[0]["purged"] if records else 0
+            purged += count
+            if count < batch_size:
+                return purged
+
     async def delete_episodes_before(self, user_id: uuid.UUID, cutoff: datetime) -> Dict[str, int]:
         group_id = group_id_for_user(user_id)
         episode_result, _, _ = await self._graphiti.driver.execute_query(

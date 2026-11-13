@@ -1,0 +1,113 @@
+# Security policies
+
+These are Wi's working policies, written to answer the CASA questionnaire.
+Items marked **Owner action** are things code can't do. The owner must
+confirm each one before the assessment.
+
+## 1. Access control
+
+- **Who can reach production:** only named engineers, listed in
+  `ACCESS.md` (owner keeps it up to date). Today: Railway project
+  `wi-platform`, the GitHub repo `aibuilder-ramana/Wi-MVP`, and the Google
+  Cloud project that holds the OAuth client and Pub/Sub.
+- **MFA:** required on Railway, GitHub and Google Cloud (the Google
+  account) for every account with access. Confirmed on 2026-11-12.
+- **Least privilege:**
+  - Services talk over Railway's private network.
+  - Internal and admin HTTP routes need `INTERNAL_SERVICE_TOKEN`.
+  - The ops dashboard needs the admin's own signed-in session or the
+    admin token.
+- **Production data access:**
+  - Direct database access (`railway ssh`, SQL) is for incidents and
+    user-requested deletion only.
+  - Each access is logged in `docs/security/ACCESS_LOG.md`: date, who, why,
+    what was read or changed.
+  - Routine work uses the application's own endpoints.
+- **Offboarding:** on the same day, remove the person's access to Railway,
+  GitHub and Google Cloud, then rotate `INTERNAL_SERVICE_TOKEN`, the admin
+  token and any shared secret they could read.
+
+## 2. Secrets
+
+- Secrets live only in Railway's service variables, never in git.
+- CI runs gitleaks on every push (workflow: .github/workflows/security.yml).
+- **Token encryption key:** rotate `ENCRYPTION_KEY` yearly or after
+  suspected exposure. Rotation runs with no downtime:
+  1. Set `ENCRYPTION_KEY="<new>,<old>"` and deploy.
+  2. Run `scripts/rotate_encryption_key.py`.
+  3. Set `ENCRYPTION_KEY="<new>"` and deploy again.
+- **Service token:** rotate `INTERNAL_SERVICE_TOKEN` yearly and on
+  offboarding, by setting the same new value on all four services at once.
+
+## 3. Secure development
+
+- Every change goes through a pull request on GitHub and is reviewed before
+  merge.
+- **Deploys:** only `make deploy` (scripts/deploy.sh), which refuses unless
+  the checkout is a clean `main` identical to `origin/main`. Every service
+  also checks at startup that its code knows the database's current
+  migration (wi_common/db/schema_guard.py) and refuses to start otherwise,
+  so an out-of-date build cannot replace a working one: Railway's health
+  check never passes and the previous deployment keeps serving.
+- **CI checks** (`.github/workflows/security.yml`):
+  - `pip-audit` for known-vulnerable dependencies, per package.
+  - `bandit` static analysis, medium and above.
+  - `gitleaks` for committed secrets.
+
+  All three run on every PR, and weekly.
+- A high or critical finding blocks the merge, or must be fixed within 30
+  days with the reason recorded on the PR.
+
+## 4. Data retention and deletion
+
+- See `GMAIL_DATA_HANDLING.md`. In short:
+  - Email content is never stored.
+  - It is in Kafka for at most 2 hours, and in the graph (when graph
+    building is on) for at most 24 hours.
+  - Facts are kept until account deletion.
+- **Deletion:** users delete their account from the website settings
+  (immediate and complete). A request by WhatsApp or email is completed
+  within 30 days, using the authenticated deletion endpoint.
+- **Logs:** they contain no email content, and emails and phone numbers are
+  masked.
+- **Log retention:** fixed by Railway plan (Hobby 7 days, Pro 30 days), so
+  never more than 30 days. Nothing to configure.
+
+## 5. Incident response
+
+1. **Detect:** from Railway alerts, the ops dashboard, user reports, or
+   Google or Meta notices.
+2. **Contain:** within hours.
+   - Rotate any exposed secret.
+   - Revoke the affected OAuth grants.
+   - Take the affected service down if needed.
+3. **Assess:** work out what data was involved, which users, and the time
+   window. Record it in an incident note.
+4. **Notify:**
+   - Affected users without undue delay.
+   - Google within 72 hours if Google user data was involved, as the API
+     Services User Data Policy requires.
+   - Meta, if WhatsApp data was involved.
+   - Authorities where the law requires it.
+5. **Recover and review:** fix the root cause, add a test or check, and write
+   a short post-incident review within 7 days.
+
+**Contacts:** the owner's support email published in the privacy policy
+(a dedicated security@ mailbox is optional).
+
+## 6. Vendors (sub-processors)
+
+| Vendor | Purpose | Data |
+|---|---|---|
+| Railway | Hosting: all services, Postgres, Neo4j, Redpanda | Everything Wi processes |
+| OpenAI | LLM cleaning, extraction, answers, embeddings | Email text, questions (`store=False`; **Owner action:** ZDR and DPA) |
+| Meta (WhatsApp Cloud API) | Messaging with the user | Messages, phone number |
+| Google | OAuth, Gmail, Calendar, Pub/Sub | The user's own Google data |
+| Twilio | Login one-time codes | Phone number |
+
+**Encryption (confirmed 2026-11-12, Railway docs, "Encryption at rest and in
+transit"):** everything Railway stores is encrypted at rest with AES-256:
+volumes (Postgres, Neo4j, Redpanda), volume backups and environment
+variables, with Railway-managed keys. Traffic between services uses
+Railway's private network, which runs over encrypted WireGuard tunnels.
+Railway is SOC 2 Type II.

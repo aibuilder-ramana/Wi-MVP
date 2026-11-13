@@ -1,8 +1,8 @@
-"""Turns raw connector items into S3 content + IngestionDocument rows +
+"""Turns raw connector items into IngestionDocument rows (ids only) +
 ingestion events (wi_rag turns those into graph episodes).
 
 The per-item work (clean -> extract topics -> dedup check -> upload to
-cold storage -> record the document and emit its event) is steps.py's
+record the document and emit its event (carrying the content)) is steps.py's
 step pipeline - see steps.py for the steps themselves. This file is
 SyncRunner: the loop that drives that pipeline over a whole connector's
 worth of items under one SyncJob record.
@@ -150,7 +150,7 @@ class SyncRunner:
             # _classify_with_llm use) - set by a fallible judgment call,
             # so a wrong one must stay visible/correctable rather than
             # silently vanishing: recorded as SKIPPED, not just discarded,
-            # and never reaches the S3 upload or LLM extraction below.
+            # and never reaches the LLM extraction below.
             skip_reason = raw_item.get("skip_reason") if isinstance(raw_item, dict) else None
             if skip_reason:
                 await self._record_item_event(

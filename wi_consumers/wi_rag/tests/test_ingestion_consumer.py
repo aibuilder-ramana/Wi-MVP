@@ -13,7 +13,7 @@ from wi_rag import ingestion_consumer as consumer
 def _event(content_hash="h1", source_type="GMAIL_MESSAGE"):
     return SimpleNamespace(
         id=1, user_id=uuid.uuid4(), source_type=source_type,
-        source_id=uuid.uuid4(), content_location="s3://x", content_hash=content_hash,
+        source_id=uuid.uuid4(), content_hash=content_hash,
     )
 
 
@@ -91,3 +91,18 @@ async def test_falls_back_to_created_at_without_internal_date(monkeypatch, graph
     kwargs = graph.service.add_episode.await_args.kwargs
     assert kwargs["reference_time"] == datetime(2026, 11, 2, tzinfo=timezone.utc)
     assert kwargs["name"] == "Untitled"
+
+
+@pytest.mark.asyncio
+async def test_the_consumer_does_not_start_when_disabled(monkeypatch):
+    from wi_common.config import get_settings
+
+    monkeypatch.setattr(get_settings().feature_flags, "rag_ingestion_consumer_enabled", False)
+    started = []
+
+    async def loop(*args, **kwargs):
+        started.append(True)
+
+    monkeypatch.setattr(consumer, "run_kafka_consumer_loop", loop)
+    await consumer.run()
+    assert started == []

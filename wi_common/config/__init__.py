@@ -1,4 +1,4 @@
-"""Configuration for the storage backends wi-common owns: Postgres, Neo4j, S3, encryption."""
+"""Configuration for the storage backends wi-common owns: Postgres, Neo4j, encryption."""
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -40,20 +40,9 @@ class Neo4jConfig(BaseSettings):
     connection_timeout: int = Field(default=30, ge=5)
 
 
-class S3Config(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="S3_", env_file=_ENV_FILE, extra="ignore")
-
-    endpoint_url: str = Field(default="http://localhost:9000")
-    access_key: str = Field(default="minioadmin")
-    secret_key: str = Field(default="minioadmin")
-    bucket: str = Field(default="wi-data")
-    region: str = Field(default="us-east-1")
-
-
 class KafkaConfig(BaseSettings):
     """Connection to the self-hosted Redpanda broker (wi_common/
-    event_log.py's producer/consumer system) - same shape as S3Config
-    above, pointing at the equivalent self-hosted Railway service.
+    event_log.py's producer/consumer system).
     """
     model_config = SettingsConfigDict(env_prefix="KAFKA_", env_file=_ENV_FILE, extra="ignore")
 
@@ -63,15 +52,25 @@ class KafkaConfig(BaseSettings):
 class EncryptionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
+    # ENCRYPTION_KEY: one key, or several comma-separated for rotation.
+    # The FIRST key encrypts; every key decrypts (MultiFernet). To rotate:
+    # put the new key first, deploy, run scripts/rotate_encryption_key.py,
+    # then drop the old key. Store it in the platform's secret store,
+    # never in git.
     key: str = Field(default="your-32-byte-encryption-key-here")
     algorithm: str = Field(default="Fernet")
 
     @field_validator("key")
     @classmethod
     def validate_key(cls, v: str) -> str:
-        if len(v) not in (32, 44):
-            raise ValueError("Encryption key must be 32 bytes or 44 chars base64")
+        for part in v.split(","):
+            if len(part.strip()) not in (32, 44):
+                raise ValueError("Each encryption key must be 32 bytes or 44 chars base64")
         return v
+
+    @property
+    def keys(self) -> list:
+        return [part.strip() for part in self.key.split(",") if part.strip()]
 
 
 class GoogleConfig(BaseSettings):
@@ -215,12 +214,53 @@ class IngestionConfig(BaseSettings):
     (history.list 404/410, e.g. the watch lapsed for about a week). The
     connector then fetches this many days of mail and resumes from the
     mailbox's current historyId.
+
+    gmail_content_ttl_hours (env INGESTION_GMAIL_CONTENT_TTL_HOURS): how
+    long an email's text may still exist anywhere we hold it, 24 by
+    default. New email text is never stored - it lives only in the
+    ingestion-events Kafka topic, whose retention must match this.
     """
 
     model_config = SettingsConfigDict(env_prefix="INGESTION_", env_file=_ENV_FILE, extra="ignore")
 
     pipeline_url: str = Field(default="http://localhost:8004")
     gmail_catchup_days: int = Field(default=3, ge=1)
+    # Email text reaches consumers only inside the Kafka event (1h topic
+    # retention, gone within 2 hours). After this many hours the graph's episode text is blanked
+    # (wi_rag.retention). Extracted facts and ids stay.
+    gmail_content_ttl_hours: int = Field(default=24, ge=1)
+    retention_sweep_interval_seconds: int = Field(default=3600, ge=60)
+
+
+class SecurityConfig(BaseSettings):
+    """Service-to-service auth and the public-facing hardening (CASA / OWASP ASVS).
+
+    internal_service_token (env INTERNAL_SERVICE_TOKEN): the shared secret
+    every internal/admin route requires in the X-Service-Token header
+    (wi_common.security.service_auth). Empty means those routes refuse
+    every caller - except with APP_ENV=development, for local runs.
+
+    cors_allowed_origins (env CORS_ALLOWED_ORIGINS): comma-separated
+    browser origins allowed to make credentialed requests.
+
+    gmail_pubsub_audience / gmail_pubsub_service_account (env
+    GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT): what the Google
+    OIDC token on every Pub/Sub push must carry - the push subscription's
+    configured audience and the service account it signs as.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
+
+    internal_service_token: str = Field(default="", alias="INTERNAL_SERVICE_TOKEN")
+    cors_allowed_origins: str = Field(
+        default="https://beta.getwi.app,https://demo.getwi.app,https://getwi.app", alias="CORS_ALLOWED_ORIGINS",
+    )
+    gmail_pubsub_audience: str = Field(default="", alias="GMAIL_PUBSUB_AUDIENCE")
+    gmail_pubsub_service_account: str = Field(default="", alias="GMAIL_PUBSUB_SERVICE_ACCOUNT")
+
+    @property
+    def cors_origins(self) -> list:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
 class AppConfig(BaseSettings):
@@ -272,12 +312,12 @@ class FeatureFlags(BaseSettings):
     # Each of these short-circuits its own pipeline to "nothing to add"
     # immediately when off, rather than running any of the real
     # LLM/retrieval work behind it - see answer_pipeline.py's
-    # _safe_recommendation_addendum/_safe_social_addendum/_send_chunked,
+    # _safe_circle_result/_safe_expert_result/_send_chunked,
     # query/helpers.py's answer_from_general_knowledge, and
     # meta/webhook.py's _wait_for_delivery for exactly where
     # each is checked.
     circle_recommendations_enabled: bool = Field(default=True)
-    social_recommendations_enabled: bool = Field(default=True)
+    expert_recommendations_enabled: bool = Field(default=True)
     web_search_enabled: bool = Field(default=True)
     chunked_delivery_enabled: bool = Field(default=True)
     delivery_confirmation_enabled: bool = Field(default=True)
@@ -485,8 +525,12 @@ class FeatureFlags(BaseSettings):
     # off - no replay, no reprocessing, no gap-filling logic needed.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
-    # No rag_ingestion_consumer_enabled: wi_rag's consumer is the only
-    # writer of email into the graph, so it always runs.
+    # wi_rag's consumer is the only writer of email into the graph (and the
+    # most LLM-expensive step: Graphiti extraction). On by default; off
+    # pauses graph building only - the 24h graph retention sweep keeps
+    # running. Kafka keeps events 1 hour, so anything older than that when
+    # it is turned back on is not graphed.
+    rag_ingestion_consumer_enabled: bool = Field(default=True)
 
 
 class Settings(BaseSettings):
@@ -500,13 +544,13 @@ class Settings(BaseSettings):
     database: DatabaseConfig = DatabaseConfig()
     neo4j: Neo4jConfig = Neo4jConfig()
     graphiti: GraphitiConfig = GraphitiConfig()
-    s3: S3Config = S3Config()
     kafka: KafkaConfig = KafkaConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
+    security: SecurityConfig = SecurityConfig()
     feature_flags: FeatureFlags = FeatureFlags()
 
 

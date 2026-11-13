@@ -1,19 +1,20 @@
 """wi_connectors - every data source Wi connects to, publishing to Kafka.
 
     core/          shared by every connector: the connector interface and
-                   registry, the per-item pipeline (S3 + IngestionDocument
-                   + ingestion event), Postgres access, and core/kafka.py -
+                   registry, the per-item pipeline (ids-only IngestionDocument
+                   + ingestion event carrying the content), Postgres access, and core/kafka.py -
                    the single way any connector publishes to or reads Kafka
-    wi_google/     Gmail via Pub/Sub push (see its __init__ for the flow)
+    wi_google/     Gmail via Pub/Sub push, Calendar via its own webhook
+                   (see its __init__ for both flows)
     wi_linkedin/   LinkedIn profile lookup (called in-process by
                    wi_web_service and wi_super_root today)
 
 Nothing here touches Graphiti or RAG - wi_consumers (wi_rag, wi_nudges,
 wi_personfinder) read the ingestion-events topic and do their own thing.
 
-This process runs two background tasks: the outbox relay (Postgres
-IngestionEvent rows -> ingestion-events topic) and wi_google's push
-consumer. Schema changes are Alembic's job (migrations/), run as a deploy
+This process runs three background tasks: the outbox relay (Postgres
+IngestionEvent rows -> ingestion-events topic) and wi_google's Gmail and
+Calendar push consumers. Schema changes are Alembic's job (migrations/), run as a deploy
 step - never created on boot.
 """
 import asyncio
@@ -21,15 +22,17 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
+from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import JSONResponse
 
 from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
+from wi_common.db.schema_guard import ensure_code_matches_database
 
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
 from wi_connectors.core.kafka import log_task_exception, run_outbox_relay
+from wi_connectors.wi_google import calendar_push_consumer
 from wi_connectors.wi_google import push_consumer as gmail_push_consumer
 from wi_connectors.wi_google.api import router as google_router
 
@@ -41,12 +44,14 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await ensure_code_matches_database("wi-ingestion")
     # Each task gets log_task_exception's done-callback so a crash is logged
     # immediately instead of silently swallowed until shutdown.
     stop = asyncio.Event()
     tasks = {
         "wi_connectors_outbox_relay": asyncio.create_task(run_outbox_relay(stop=stop)),
         "wi_connectors_gmail_push_consumer": asyncio.create_task(gmail_push_consumer.run(stop=stop)),
+        "wi_connectors_calendar_push_consumer": asyncio.create_task(calendar_push_consumer.run(stop=stop)),
     }
     for name, task in tasks.items():
         task.add_done_callback(log_task_exception(name))
@@ -64,13 +69,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No browser ever calls this service: no CORS at all, just the headers.
+install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 
 app.include_router(core_router)
 app.include_router(google_router)

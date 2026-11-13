@@ -14,7 +14,7 @@ class AppConfig(BaseSettings):
 
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    host: str = Field(default="0.0.0.0", alias="HOST")
+    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8003, alias="PORT")
     # Total active-account ceiling for signup (see auth/invites.py) - a
     # config value rather than hardcoded like the initial cohort, since
