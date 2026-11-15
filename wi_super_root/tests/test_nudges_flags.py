@@ -84,7 +84,7 @@ def test_the_dark_agent_prompt_is_byte_identical_to_the_one_before_nudges():
 def test_the_dark_agent_has_exactly_the_original_tools():
     assert [t.name for t in BASE_TOOLS] == ORIGINAL_TOOL_NAMES
     assert [t.name for t in NUDGE_TOOLS] == ["manage_nudges"]
-    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges"]
+    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges", "emails_needing_attention"]
 
 
 def test_the_nudge_prompt_only_adds_text():

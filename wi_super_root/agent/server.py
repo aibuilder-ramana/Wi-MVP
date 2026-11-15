@@ -20,6 +20,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
+
+from .triage import consumer as triage_consumer
 from wi_rag import retention as rag_retention
 
 from wi_common.events.log import log_task_exception
@@ -67,12 +69,18 @@ async def lifespan(app: FastAPI):
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
+    # Email triage (feature-flagged, off by default) - agent/triage.
+    stop_triage_consumer = asyncio.Event()
+    triage_consumer_task = asyncio.create_task(triage_consumer.run(stop_triage_consumer))
+    triage_consumer_task.add_done_callback(log_task_exception("wi_triage_consumer"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
     await personfinder_consumer_task
     await rag_consumer_task
     await rag_retention_task
+    stop_triage_consumer.set()
+    await triage_consumer_task
     await close_checkpointer()
     await get_graph_service().close()
     await db_manager.close()
