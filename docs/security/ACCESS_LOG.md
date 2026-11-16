@@ -23,3 +23,6 @@ SQL, the Railway console). One line each. See POLICIES.md §1.
 | 2026-11-12 | Engineer (via Claude Code), approved by owner | Retention | Set Kafka `ingestion-events` retention to 1 hour (`retention.ms=3600000`, `segment.ms=600000`; was 24h): every email is gone from the queue within 2 hours |
 | 2026-11-12 | Engineer (via Claude Code), requested by owner | Test-number deletion | +91…2536 again (re-signed up 09:22 UTC, Gmail connected): full account deletion via the application path, verified 0 rows and 0 graph nodes left |
 | 2026-11-16 | Engineer (via Claude Code), requested by owner | Test-number deletion | +91…2536: full account deletion via the application path (`make delete-account`), 1 account deleted, verified nothing left |
+| 2026-11-16 | Engineer (via Claude Code), requested by owner | Test-number deletion | +91…2536 again (re-signed up): full account deletion via `make delete-account`, 1 account deleted, verified nothing left |
+| 2026-11-16 | Engineer (via Claude Code), requested by owner | Test-number deletion | +91…2536 a third time today (re-signed up): full account deletion via `make delete-account`, 1 account deleted, verified nothing left |
+| 2026-11-16 | Engineer (via Claude Code), requested by owner | Test-number deletion | +91…2536 a fourth time today (re-signed up): full account deletion via `make delete-account` |
