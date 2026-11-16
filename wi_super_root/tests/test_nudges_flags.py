@@ -28,13 +28,18 @@ from wi_super_root.agent.helpers import _pending_actions as pending
 # confirmed by updating the pinned value here (as happened 2026-11-01,
 # when career_context/connect_linkedin became permanent, unflagged
 # BASE_TOOLS per explicit direction - not gated behind any flag the way
-# Nudges/PersonFinder are).
-ORIGINAL_AGENT_PROMPT_SHA256 = "41222fe7bb481a0733b752a5bc90275ef42ef46f13cffba38cec9e76e872e5f7"
+# Nudges/PersonFinder are; and again 2026-11-16, when draft_update_event/
+# draft_delete_event and their confirm/cancel pairs were added so the
+# agent can change or remove an existing calendar event, not just create
+# one - also permanent, unflagged BASE_TOOLS).
+ORIGINAL_AGENT_PROMPT_SHA256 = "9e75cc2ef5206bd0fc4383ae93662cf86785759b2942b29254a7d58cf5ce70b9"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
     "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
+    "draft_update_event", "confirm_update_event", "cancel_update_event",
+    "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
 ]
 
 
@@ -84,7 +89,7 @@ def test_the_dark_agent_prompt_is_byte_identical_to_the_one_before_nudges():
 def test_the_dark_agent_has_exactly_the_original_tools():
     assert [t.name for t in BASE_TOOLS] == ORIGINAL_TOOL_NAMES
     assert [t.name for t in NUDGE_TOOLS] == ["manage_nudges"]
-    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges"]
+    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges", "emails_needing_attention"]
 
 
 def test_the_nudge_prompt_only_adds_text():

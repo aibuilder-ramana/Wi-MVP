@@ -113,13 +113,27 @@ class GoogleOAuthManager:
     # privilege nicety. An already-connected user's existing gmail.modify
     # grant keeps working untouched (connectors/gmail.py's REQUIRED_SCOPES
     # still recognizes it) - this only changes what NEW connections request.
+    #
+    # calendar: narrowed from the full calendar scope to calendar.events
+    # (2026-11-16) - calendar_tool.py only ever lists/creates/edits/deletes
+    # events on calendarId="primary"; it never manages the calendar list
+    # or calendar-level sharing/ACLs, which the full scope's user-facing
+    # description ("See, edit, share, and permanently delete all the
+    # calendars you can access") implies but calendar.events's
+    # ("View and edit events on all your calendars") does not. Both are
+    # Sensitive, not Restricted, per Google's published restricted-scopes
+    # list - narrowing doesn't trade up to a CASA requirement. An already-
+    # connected user's existing full-calendar grant keeps working
+    # untouched (calendar_connector.py's REQUIRED_SCOPES already
+    # recognizes calendar.events alongside it) - this only changes what
+    # NEW connections request.
     SCOPES = {
         'gmail': [
             'https://www.googleapis.com/auth/gmail.readonly',
             'https://www.googleapis.com/auth/gmail.send',
         ],
         'calendar': [
-            'https://www.googleapis.com/auth/calendar',
+            'https://www.googleapis.com/auth/calendar.events',
         ],
         'contacts': [
             'https://www.googleapis.com/auth/contacts',
