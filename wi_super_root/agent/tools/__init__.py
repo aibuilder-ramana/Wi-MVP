@@ -16,7 +16,6 @@ from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
-from .triage_tool import emails_needing_attention
 
 # The old recommend_people tool remains removed: it wrapped synthetic
 # Circle/Social data. find_people below is its production-safe successor,
@@ -63,8 +62,13 @@ BASE_TOOLS = [
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
 NUDGE_TOOLS = [manage_nudges]
 
-# Inbox triage (agent/triage) - also only for allowed numbers while it is
-# rolled out; the default agent above stays exactly as it was.
-TRIAGE_TOOLS = [emails_needing_attention]
+# Inbox triage (agent/triage, triage_tool.emails_needing_attention) is not
+# registered as an agent tool right now - it produced a hallucinated answer
+# live (a user asked how to turn it on; nothing tells the model that isn't
+# user-controllable, so it invented unrelated Gmail/Outlook settings
+# advice). The consumer, DB table and vendored classifier are untouched,
+# just not reachable from the agent - re-add emails_needing_attention here
+# once that's addressed.
+TRIAGE_TOOLS = []
 
 ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS + TRIAGE_TOOLS
