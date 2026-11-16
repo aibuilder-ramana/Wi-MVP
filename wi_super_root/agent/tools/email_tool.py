@@ -18,10 +18,10 @@ from wi_common.db.session import db_manager
 
 from ..config import get_settings
 from ..helpers._google_connection import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE, authed_service, not_connected_message
-from ..helpers._pending_actions import create_pending_action, resolve_pending
+from ..helpers._pending_actions import create_pending_action, other_write_kinds, resolve_pending
 
 _KIND = "send_email"
-_OTHER_KINDS = ["create_event"]
+_OTHER_KINDS = other_write_kinds(_KIND)
 
 
 @tool(response_format="content_and_artifact")

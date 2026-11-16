@@ -45,8 +45,23 @@ NUDGE_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create")
 _KIND_LABELS = {
     "send_email": "email draft",
     "create_event": "calendar event draft",
+    "update_event": "calendar event change",
+    "delete_event": "calendar event deletion",
     **{kind: "reminder question" for kind in NUDGE_KINDS},
 }
+
+# Every write kind that takes part in the shared draft/confirm/cancel
+# arbitration - see other_write_kinds below.
+WRITE_KINDS = ("send_email", "create_event", "update_event", "delete_event")
+
+
+def other_write_kinds(own_kind: str) -> List[str]:
+    """Every write kind except `own_kind`, for the `other_kinds` argument
+    to resolve_pending/find_pending_action - the cross-domain fallback set
+    so a bare "yes"/"cancel it" can find whatever's actually pending
+    regardless of which of the four tools it belongs to (see this
+    module's own docstring on why that fallback exists)."""
+    return [kind for kind in WRITE_KINDS if kind != own_kind]
 
 
 def nudge_kinds_in_play() -> tuple:
@@ -204,7 +219,9 @@ async def describe_single_pending_action(user_id: uuid.UUID) -> Optional[str]:
     not this classifier's job to guess between them).
     """
     async with db_manager.session() as session:
-        action, ambiguous = await find_pending_action(session, user_id, "send_email", ["create_event", *nudge_kinds_in_play()])
+        action, ambiguous = await find_pending_action(
+            session, user_id, "send_email", [*other_write_kinds("send_email"), *nudge_kinds_in_play()],
+        )
     if action is None or ambiguous:
         return None
     return _describe(action)
