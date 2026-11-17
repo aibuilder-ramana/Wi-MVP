@@ -47,12 +47,13 @@ _KIND_LABELS = {
     "create_event": "calendar event draft",
     "update_event": "calendar event change",
     "delete_event": "calendar event deletion",
+    "respond_event": "invite reply",
     **{kind: "reminder question" for kind in NUDGE_KINDS},
 }
 
 # Every write kind that takes part in the shared draft/confirm/cancel
 # arbitration - see other_write_kinds below.
-WRITE_KINDS = ("send_email", "create_event", "update_event", "delete_event")
+WRITE_KINDS = ("send_email", "create_event", "update_event", "delete_event", "respond_event")
 
 
 def other_write_kinds(own_kind: str) -> List[str]:
@@ -203,8 +204,13 @@ def _describe(action: PendingAgentAction) -> str:
         return f"a reminder question - {action.payload.get('summary', 'waiting for an answer')}"
     if action.kind == "send_email":
         p = action.payload
+        if p.get("thread_id"):
+            return f"a reply to {p.get('replying_to', p['to'])}, sent to {p['to']}"
         return f"an email to {p['to']} with subject '{p['subject']}'"
     p = action.payload
+    if action.kind == "respond_event":
+        word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(p.get("response"), "answer")
+        return f"to {word} the invite '{p['summary']}' at {p['start_iso']}"
     return f"a calendar event '{p['summary']}' from {p['start_iso']} to {p['end_iso']}"
 
 

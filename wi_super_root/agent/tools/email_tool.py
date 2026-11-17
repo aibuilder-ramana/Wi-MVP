@@ -9,7 +9,8 @@ confirmation, not an in-memory handoff or a LangGraph interrupt).
 """
 import base64
 from email.mime.text import MIMEText
-from typing import Optional, Tuple
+from email.utils import getaddresses
+from typing import Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -109,11 +110,98 @@ async def draft_send_email(to: str, subject: str, body: str, config: RunnableCon
     )
 
 
+_REPLY_HEADERS = ["From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "References"]
+
+
+def _addresses(*values: str) -> List[str]:
+    return [addr.strip().lower() for _, addr in getaddresses([v for v in values if v]) if addr.strip()]
+
+
+def build_reply(headers: Dict[str, str], thread_id: str, own_email: str, body: str, reply_all: bool) -> dict:
+    """The send_email payload for a reply to the message whose headers are
+    given: goes back to Reply-To (else From), keeps the thread (threadId +
+    In-Reply-To/References, so it shows as a reply on both sides) and, for
+    reply-all, copies everyone else on To/Cc except the user."""
+    own = (own_email or "").lower()
+    to = _addresses(headers.get("Reply-To") or headers.get("From", ""))
+    cc = []
+    if reply_all:
+        cc = [a for a in _addresses(headers.get("To", ""), headers.get("Cc", "")) if a != own and a not in to]
+    subject = headers.get("Subject", "")
+    if not subject.lower().startswith("re:"):
+        subject = f"Re: {subject}".strip()
+    message_id = headers.get("Message-ID", "")
+    references = " ".join(x for x in (headers.get("References", ""), message_id) if x).strip()
+    return {
+        "to": ", ".join(to), "cc": ", ".join(dict.fromkeys(cc)), "subject": subject, "body": body,
+        "thread_id": thread_id, "in_reply_to": message_id, "references": references,
+        "replying_to": f"{headers.get('From', '?')} - \"{headers.get('Subject', '(no subject)')}\" ({headers.get('Date', '?')})",
+    }
+
+
+def build_message(payload: dict) -> dict:
+    """The Gmail messages.send body for a send_email payload - a new email,
+    or a reply when the payload carries a thread."""
+    mime = MIMEText(payload["body"])
+    mime["To"] = payload["to"]
+    if payload.get("cc"):
+        mime["Cc"] = payload["cc"]
+    mime["Subject"] = payload["subject"]
+    if payload.get("in_reply_to"):
+        mime["In-Reply-To"] = payload["in_reply_to"]
+        mime["References"] = payload.get("references") or payload["in_reply_to"]
+    message = {"raw": base64.urlsafe_b64encode(mime.as_bytes()).decode("utf-8")}
+    if payload.get("thread_id"):
+        message["threadId"] = payload["thread_id"]
+    return message
+
+
+@tool(response_format="content_and_artifact")
+async def draft_reply_email(
+    email_query: str, body: str, config: RunnableConfig, reply_all: bool = False,
+) -> Tuple[str, Optional[dict]]:
+    """Draft a REPLY to an email the user received, inside that email's
+    thread. This does NOT send it - it shows the user exactly what would
+    be sent and asks them to confirm. Use this, not draft_send_email,
+    whenever the user wants to answer an existing email ("reply to
+    Ravi's invoice email saying approved", "tell her yes").
+
+    email_query uses Gmail search operators, same as search_emails
+    (e.g. 'from:ravi subject:invoice'); the newest matching email is the
+    one replied to, and the draft names it so the user can check. body is
+    the reply text only (no quoted history). reply_all=True also copies
+    everyone else on the original. Only call confirm_send_email after the
+    user has explicitly confirmed in their very next message.
+    """
+    user_id = config["configurable"]["user_id"]
+    service, connection = await authed_service(user_id, "gmail", "v1")
+    if service is None:
+        return await not_connected_message(user_id, connection)
+    found = service.users().messages().list(userId="me", q=email_query, maxResults=1).execute()
+    messages = found.get("messages", [])
+    if not messages:
+        return f"Couldn't find an email matching \"{email_query}\" - try search_emails to look first.", None
+    msg = service.users().messages().get(
+        userId="me", id=messages[0]["id"], format="metadata", metadataHeaders=_REPLY_HEADERS,
+    ).execute()
+    headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+    payload = build_reply(headers, msg.get("threadId", ""), connection.google_email, body, reply_all)
+
+    ttl = get_settings().agent.pending_action_ttl_minutes
+    await create_pending_action(user_id, _KIND, payload, ttl)
+    cc_line = f"\nCc: {payload['cc']}" if payload["cc"] else ""
+    return (
+        f"Reply draft to {payload['replying_to']}\n"
+        f"To: {payload['to']}{cc_line}\nSubject: {payload['subject']}\n\n{body}\n\n"
+        f"Reply 'yes' to send it, or tell me what to change."
+    ), None
+
+
 @tool(response_format="content_and_artifact")
 async def confirm_send_email(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, send it, go ahead) to an email you just drafted with
-    draft_send_email. Actually sends the real email.
+    draft_send_email or draft_reply_email. Actually sends the real email.
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
@@ -129,22 +217,20 @@ async def confirm_send_email(config: RunnableConfig) -> Tuple[str, Optional[dict
         if GMAIL_SEND_SCOPE not in connection.granted_scopes and GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
             return "Can't send right now - connected, but without permission to send email. Reconnect to grant it.", None
 
-        mime = MIMEText(action.payload["body"])
-        mime["To"] = action.payload["to"]
-        mime["Subject"] = action.payload["subject"]
-        raw = base64.urlsafe_b64encode(mime.as_bytes()).decode("utf-8")
-        sent = service.users().messages().send(userId="me", body={"raw": raw}).execute()
+        sent = service.users().messages().send(userId="me", body=build_message(action.payload)).execute()
 
         action.status = PendingActionStatus.EXECUTED
         action.executed_result = {"message_id": sent.get("id")}
         await session.commit()
+    if action.payload.get("thread_id"):
+        return f"Sent your reply to {action.payload['to']}.", None
     return f"Sent the email to {action.payload['to']}.", None
 
 
 @tool
 async def cancel_send_email(config: RunnableConfig) -> str:
-    """Call this when the user declines or cancels a drafted email (no,
-    cancel, don't send it)."""
+    """Call this when the user declines or cancels a drafted email or
+    reply (no, cancel, don't send it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
         action, error = await resolve_pending(

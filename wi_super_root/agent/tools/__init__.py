@@ -1,17 +1,28 @@
 from .calendar_tool import (
     cancel_create_event,
     cancel_delete_event,
+    cancel_respond_to_invite,
     cancel_update_event,
     confirm_create_event,
     confirm_delete_event,
+    confirm_respond_to_invite,
     confirm_update_event,
     draft_create_event,
     draft_delete_event,
+    draft_respond_to_invite,
     draft_update_event,
+    find_free_slots,
     get_upcoming_events,
 )
 from .connector_tool import connect_account
-from .email_tool import cancel_send_email, confirm_send_email, draft_send_email, get_recent_emails, search_emails
+from .email_tool import (
+    cancel_send_email,
+    confirm_send_email,
+    draft_reply_email,
+    draft_send_email,
+    get_recent_emails,
+    search_emails,
+)
 from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
@@ -57,6 +68,11 @@ BASE_TOOLS = [
     draft_delete_event,
     confirm_delete_event,
     cancel_delete_event,
+    draft_reply_email,
+    find_free_slots,
+    draft_respond_to_invite,
+    confirm_respond_to_invite,
+    cancel_respond_to_invite,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).

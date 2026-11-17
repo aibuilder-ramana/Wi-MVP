@@ -3,8 +3,9 @@ behind an explicit draft/confirm handshake. Fully independent from
 email_tool.py - see that module's docstring for why these are two
 separate tools rather than one combined module.
 """
-from datetime import datetime, timezone
-from typing import List, Optional, Tuple
+from datetime import date, datetime, time, timedelta, timezone
+from typing import List, Literal, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -21,6 +22,8 @@ _UPDATE_KIND = "update_event"
 _OTHER_UPDATE_KINDS = other_write_kinds(_UPDATE_KIND)
 _DELETE_KIND = "delete_event"
 _OTHER_DELETE_KINDS = other_write_kinds(_DELETE_KIND)
+_RSVP_KIND = "respond_event"
+_OTHER_RSVP_KINDS = other_write_kinds(_RSVP_KIND)
 
 
 @tool(response_format="content_and_artifact")
@@ -360,3 +363,249 @@ async def cancel_delete_event(config: RunnableConfig) -> str:
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the event was not deleted."
+
+
+# --------------------------------------------------------------- free slots
+
+_MAX_SLOT_DAYS = 14
+# Events that don't block time: Google's working-location markers and
+# birthdays. Everything else blocks unless it is marked "free"
+# (transparent) or the user declined it.
+_NON_BLOCKING_TYPES = {"workingLocation", "birthday"}
+
+
+def _parse_dt(value: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def busy_intervals(events: List[dict], tz: ZoneInfo) -> List[Tuple[datetime, datetime]]:
+    """The time each event blocks, as aware datetimes. An all-day event
+    that isn't marked free (e.g. out of office) blocks its whole days."""
+    busy = []
+    for event in events:
+        if event.get("status") == "cancelled" or event.get("transparency") == "transparent":
+            continue
+        if event.get("eventType") in _NON_BLOCKING_TYPES:
+            continue
+        me = next((a for a in event.get("attendees") or [] if a.get("self")), None)
+        if me and me.get("responseStatus") == "declined":
+            continue
+        start, end = event.get("start") or {}, event.get("end") or {}
+        if start.get("dateTime") and end.get("dateTime"):
+            s, e = _parse_dt(start["dateTime"]), _parse_dt(end["dateTime"])
+        elif start.get("date") and end.get("date"):
+            s = datetime.combine(date.fromisoformat(start["date"]), time.min, tz)
+            e = datetime.combine(date.fromisoformat(end["date"]), time.min, tz)
+        else:
+            continue
+        if s and e and e > s:
+            busy.append((s, e))
+    return sorted(busy)
+
+
+def free_windows(
+    busy: List[Tuple[datetime, datetime]], first_day: date, last_day: date, tz: ZoneInfo,
+    day_start: int, day_end: int, duration: timedelta, now: datetime,
+) -> List[Tuple[datetime, datetime]]:
+    """Free stretches of at least `duration` inside working hours on each
+    day, never in the past. Stretches are kept whole ("10:00-12:30"), not
+    cut into slots."""
+    windows = []
+    day = first_day
+    while day <= last_day:
+        open_at = max(datetime.combine(day, time(day_start), tz), now)
+        close_at = datetime.combine(day, time(day_end), tz)
+        cursor = open_at
+        for s, e in busy:
+            if e <= cursor or s >= close_at:
+                continue
+            if s - cursor >= duration:
+                windows.append((cursor, s))
+            cursor = max(cursor, e)
+        if close_at - cursor >= duration:
+            windows.append((cursor, close_at))
+        day += timedelta(days=1)
+    return windows
+
+
+def format_windows(windows: List[Tuple[datetime, datetime]], tz_name: str) -> str:
+    if not windows:
+        return "No free time of that length in that range."
+    lines, current = [], None
+    for s, e in windows:
+        label = s.strftime("%a %d %b")
+        span = f"{s.strftime('%H:%M')}-{e.strftime('%H:%M')}"
+        if label != current:
+            lines.append(f"- {label}: {span}")
+            current = label
+        else:
+            lines[-1] += f", {span}"
+    return f"Free times ({tz_name}):\n" + "\n".join(lines)
+
+
+@tool(response_format="content_and_artifact")
+async def find_free_slots(
+    start_date: str,
+    end_date: str,
+    config: RunnableConfig,
+    duration_minutes: int = 30,
+    day_start_hour: int = 9,
+    day_end_hour: int = 18,
+) -> Tuple[str, Optional[dict]]:
+    """Find when the user is free, from their own Google Calendar - for
+    "when am I free tomorrow", "find me an hour this week", "when could I
+    meet Ravi on Thursday". Read-only: it books nothing. Only the user's
+    own calendar is checked; other people's availability can't be seen,
+    so offer the user's free times for them to propose.
+
+    start_date/end_date are YYYY-MM-DD in the user's calendar time zone
+    (same day twice for a single day; at most 14 days). duration_minutes
+    is the length needed. day_start_hour/day_end_hour bound the working
+    day (24h clock, default 9 to 18) - widen them only if the user asks
+    for early or late times. To book one of the times, use
+    draft_create_event.
+    """
+    try:
+        first_day, last_day = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    except ValueError:
+        return "start_date/end_date must be YYYY-MM-DD.", None
+    if last_day < first_day:
+        first_day, last_day = last_day, first_day
+    last_day = min(last_day, first_day + timedelta(days=_MAX_SLOT_DAYS - 1))
+    if not (0 <= day_start_hour < day_end_hour <= 24) or duration_minutes <= 0:
+        return "Working hours or duration don't make sense - retry with day_start_hour < day_end_hour and a positive duration.", None
+    day_end_hour = min(day_end_hour, 23)
+
+    user_id = config["configurable"]["user_id"]
+    service, connection = await authed_service(user_id, "calendar", "v3")
+    if service is None:
+        return await not_connected_message(user_id, connection)
+
+    # Read once to learn the calendar's own time zone (part of every
+    # events.list answer), then list the range in that zone.
+    probe = service.events().list(calendarId="primary", maxResults=1).execute()
+    tz_name = probe.get("timeZone") or "UTC"
+    try:
+        tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        tz, tz_name = ZoneInfo("UTC"), "UTC"
+    range_start = datetime.combine(first_day, time.min, tz)
+    range_end = datetime.combine(last_day + timedelta(days=1), time.min, tz)
+    events, page_token = [], None
+    while True:
+        page = service.events().list(
+            calendarId="primary", timeMin=range_start.isoformat(), timeMax=range_end.isoformat(),
+            singleEvents=True, orderBy="startTime", maxResults=250, pageToken=page_token,
+        ).execute()
+        events.extend(page.get("items", []))
+        page_token = page.get("nextPageToken")
+        if not page_token:
+            break
+
+    windows = free_windows(
+        busy_intervals(events, tz), first_day, last_day, tz, day_start_hour, day_end_hour,
+        timedelta(minutes=duration_minutes), datetime.now(tz),
+    )
+    return format_windows(windows, tz_name), None
+
+
+# ------------------------------------------------------------ invite replies
+
+_RESPONSE_WORDS = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}
+
+
+def with_own_response(attendees: List[dict], response: str) -> Optional[List[dict]]:
+    """The attendee list with the user's own entry set to `response`, or
+    None when the user isn't on it."""
+    if not any(a.get("self") for a in attendees):
+        return None
+    return [{**a, "responseStatus": response} if a.get("self") else a for a in attendees]
+
+
+@tool(response_format="content_and_artifact")
+async def draft_respond_to_invite(
+    event_query: str, response: Literal["accepted", "declined", "tentative"], config: RunnableConfig,
+) -> Tuple[str, Optional[dict]]:
+    """Draft the user's answer to a calendar invite someone else sent -
+    accept, decline, or maybe (tentative). This does NOT answer yet - it
+    looks the invite up and asks the user to confirm. event_query is free
+    text identifying the event (title words, organizer, location), looked
+    up live among upcoming events. Only call confirm_respond_to_invite
+    after the user has explicitly confirmed in their very next message.
+    For the user's OWN events use draft_update_event / draft_delete_event.
+    """
+    user_id = config["configurable"]["user_id"]
+    service, connection = await authed_service(user_id, "calendar", "v3")
+    if service is None:
+        return await not_connected_message(user_id, connection)
+    event, count = await _find_single_event(service, event_query)
+    if count == 0:
+        return f"Couldn't find an upcoming event matching \"{event_query}\". Try get_upcoming_events to see what's there.", None
+    if count > 1:
+        return f"More than one upcoming event matches \"{event_query}\" - ask the user which one they mean.", None
+    if (event.get("organizer") or {}).get("self") or with_own_response(event.get("attendees") or [], response) is None:
+        return "That's the user's own event, not an invite from someone else - nothing to accept or decline.", None
+
+    ttl = get_settings().agent.pending_action_ttl_minutes
+    await create_pending_action(user_id, _RSVP_KIND, {
+        "event_id": event["id"], "summary": event.get("summary", "(no title)"),
+        "start_iso": _event_start(event), "end_iso": _event_end(event), "response": response,
+    }, ttl)
+    organizer = (event.get("organizer") or {}).get("email", "the organizer")
+    return (
+        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}, from {organizer}. "
+        f"Reply 'yes' to {_RESPONSE_WORDS[response]} it, or 'no' to leave it as it is."
+    ), None
+
+
+@tool(response_format="content_and_artifact")
+async def confirm_respond_to_invite(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+    """Call this when the user's message is an affirmative reply (yes,
+    confirm, go ahead) to an invite answer you just drafted with
+    draft_respond_to_invite. Actually sends the answer to the organizer.
+    """
+    user_id = config["configurable"]["user_id"]
+    async with db_manager.session() as session:
+        action, error = await resolve_pending(
+            session, user_id, _RSVP_KIND, _OTHER_RSVP_KINDS, "invite reply", "pending item", "confirm", check_expiry=True,
+        )
+        if error:
+            return error, None
+
+        service, connection = await authed_service(user_id, "calendar", "v3")
+        if service is None:
+            return await not_connected_message(user_id, connection)
+
+        payload = action.payload
+        event = service.events().get(calendarId="primary", eventId=payload["event_id"]).execute()
+        attendees = with_own_response(event.get("attendees") or [], payload["response"])
+        if attendees is None:
+            return "You're no longer on that invite, so there's nothing to answer.", None
+        service.events().patch(
+            calendarId="primary", eventId=payload["event_id"], body={"attendees": attendees}, sendUpdates="all",
+        ).execute()
+
+        action.status = PendingActionStatus.EXECUTED
+        action.executed_result = {"event_id": payload["event_id"], "response": payload["response"]}
+        await session.commit()
+    done = {"accepted": "Accepted", "declined": "Declined", "tentative": "Replied maybe to"}[payload["response"]]
+    return f"{done} \"{payload['summary']}\".", None
+
+
+@tool
+async def cancel_respond_to_invite(config: RunnableConfig) -> str:
+    """Call this when the user declines or cancels a drafted invite answer
+    (no, leave it, don't answer)."""
+    user_id = config["configurable"]["user_id"]
+    async with db_manager.session() as session:
+        action, error = await resolve_pending(
+            session, user_id, _RSVP_KIND, _OTHER_RSVP_KINDS, "invite reply", "pending item", "cancel", check_expiry=False,
+        )
+        if error:
+            return error
+        action.status = PendingActionStatus.CANCELLED
+        await session.commit()
+    return "Okay - the invite was left unanswered."

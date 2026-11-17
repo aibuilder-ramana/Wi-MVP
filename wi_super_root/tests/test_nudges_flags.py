@@ -31,8 +31,11 @@ from wi_super_root.agent.helpers import _pending_actions as pending
 # Nudges/PersonFinder are; and again 2026-11-16, when draft_update_event/
 # draft_delete_event and their confirm/cancel pairs were added so the
 # agent can change or remove an existing calendar event, not just create
-# one - also permanent, unflagged BASE_TOOLS).
-ORIGINAL_AGENT_PROMPT_SHA256 = "9e75cc2ef5206bd0fc4383ae93662cf86785759b2942b29254a7d58cf5ce70b9"
+# one - also permanent, unflagged BASE_TOOLS; and 2026-11-18, when
+# draft_reply_email, find_free_slots and the invite-answer trio were
+# added - replies, free time and invite answers, every write still
+# shown to the user and confirmed first).
+ORIGINAL_AGENT_PROMPT_SHA256 = "e0869cc49d1ec005ec659471988f0297e3057e55667e67bf122d9251f3782741"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
@@ -40,6 +43,8 @@ ORIGINAL_TOOL_NAMES = [
     "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
     "draft_update_event", "confirm_update_event", "cancel_update_event",
     "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
+    "draft_reply_email", "find_free_slots",
+    "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
 ]
 
 
