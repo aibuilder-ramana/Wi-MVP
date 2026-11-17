@@ -1,10 +1,25 @@
-# Repo-wide lint settings. CI enforces the bug-class rules below (syntax
-# errors, undefined names, broken comparisons) - the ones that catch real
-# defects. Style rules are not enforced yet; wi_connectors keeps its own
-# stricter config in its pyproject.toml.
+# Repo-wide lint settings, enforced in CI: the bug-class rules (syntax
+# errors, undefined names, broken comparisons), import order, and modern
+# type-hint syntax for Python 3.11 (Optional[X] -> X | None, List -> list).
+# Fix most findings with: ruff check . --fix --unsafe-fixes
+#
+# Deliberately NOT enabled: F401 (unused imports) and RUF100 (unused noqa).
+# Several imports exist only for their side effects (registering a
+# connector, patching graphiti on import) and carry "# noqa: F401" - those
+# two rules together would delete them.
 target-version = "py311"
 line-length = 140
 extend-exclude = ["wi_consumers/wi_rag/wi_rag_testing", "wi_common/db/migrations"]
 
 [lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E9", "F63", "F7", "F82", "I", "UP"]
+# UP035: typing -> collections.abc moves, not auto-fixable; UP042: StrEnum
+# changes how enum values print.
+ignore = ["UP035", "UP042"]
+
+[lint.isort]
+# Wi's own packages, so imports sort the same way in every directory.
+known-first-party = [
+    "wi_common", "wi_connectors", "wi_consumers", "wi_super_root", "wi_web_service",
+    "llm_gateway", "wi_meta", "wi_nudges", "wi_rag", "wi_personfinder",
+]

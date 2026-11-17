@@ -16,8 +16,8 @@ import uuid
 from typing import Optional
 
 from wi_common.db.models import User
-from wi_common.pipeline import run_pipeline
 from wi_common.db.session import db_manager
+from wi_common.pipeline import run_pipeline
 from wi_common.utils.phone import find_user_by_phone
 
 from .config import get_settings
@@ -70,7 +70,7 @@ def google_not_connected_message() -> str:
     return f"You haven't connected a Google account yet - connect one at {web_url} first, then ask again."
 
 
-async def get_user_by_phone(phone_number: str) -> Optional[User]:
+async def get_user_by_phone(phone_number: str) -> User | None:
     async with db_manager.session() as session:
         return await find_user_by_phone(session, phone_number)
 

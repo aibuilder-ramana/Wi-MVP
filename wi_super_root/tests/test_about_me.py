@@ -1,6 +1,6 @@
 """about_me: what Wi has on file, from the user's own row - and never
 their secrets. Plus LinkedIn living on the user row."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from types import SimpleNamespace
 
 from wi_common.db.models import User
@@ -19,7 +19,7 @@ def _user(**fields):
         name="Asha Rao", phone_number="+918307952536", email="asha@example.com",
         hashed_password="$2b$secret-hash", invite_code="WI-ASHA", preferences={"improve_with_data": False},
     )
-    user.created_at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    user.created_at = datetime(2026, 11, 1, tzinfo=UTC)
     for key, value in fields.items():
         setattr(user, key, value)
     return user
@@ -27,7 +27,7 @@ def _user(**fields):
 
 def _gmail():
     return SimpleNamespace(
-        google_email="asha@gmail.com", connected_at=datetime(2026, 11, 2, tzinfo=timezone.utc),
+        google_email="asha@gmail.com", connected_at=datetime(2026, 11, 2, tzinfo=UTC),
         granted_scopes=["https://www.googleapis.com/auth/gmail.readonly",
                         "https://www.googleapis.com/auth/gmail.send",
                         "https://www.googleapis.com/auth/calendar.events"],

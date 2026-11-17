@@ -13,12 +13,12 @@ from wi_meta import ReplyButton
 @dataclass
 class OutboundMessage:
     text: str
-    buttons: List[ReplyButton] = field(default_factory=list)
+    buttons: list[ReplyButton] = field(default_factory=list)
 
 
 @dataclass
 class AgentReply:
-    messages: List[OutboundMessage]
+    messages: list[OutboundMessage]
 
     @classmethod
     def from_text(cls, text: str) -> "AgentReply":

@@ -19,7 +19,7 @@ models (the WhatsApp agent, the LinkedIn extractor).
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger("llm_gateway.budget")
@@ -95,7 +95,7 @@ def _connection():
     return _conn
 
 
-def _execute(sql: str, params: tuple) -> Optional[tuple]:
+def _execute(sql: str, params: tuple) -> tuple | None:
     """Runs one statement on this process's shared connection, reconnecting
     once if it has dropped."""
     global _conn
@@ -113,7 +113,7 @@ def _execute(sql: str, params: tuple) -> Optional[tuple]:
 
 
 def _today():
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def spent_today() -> float:

@@ -1,24 +1,24 @@
 """Gmail connector implementation with generic sync tracking."""
-from typing import Any, Dict, List, Optional, AsyncIterator
-from datetime import datetime, timedelta, timezone
 import asyncio
 import logging
-import uuid
 import re
+import uuid
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any, AsyncIterator, Dict, List, Optional
 
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from google.oauth2.credentials import Credentials
-from google.auth.transport.requests import Request
-from llm_gateway.clients import build_client
 
-from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
-from wi_connectors.core.retry import RateLimiter, call_with_retry
-from wi_connectors.config import get_settings
+from llm_gateway.clients import build_client
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.session import db_manager
-from wi_connectors.wi_google.processor import GmailProcessor
+from wi_connectors.config import get_settings
 from wi_connectors.core import persistence
+from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
+from wi_connectors.core.retry import RateLimiter, call_with_retry
+from wi_connectors.wi_google.processor import GmailProcessor
 
 logger = logging.getLogger("wi_connectors.wi_google.connector")
 
@@ -86,7 +86,7 @@ class GmailConnector(BaseConnector):
         "https://www.googleapis.com/auth/gmail.modify",
     ]
     
-    def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: ConnectorConfig, sync_state: dict[str, Any] | None = None):
         # Use the base connector config
         super().__init__(config, sync_state)
         self._service = None
@@ -151,7 +151,7 @@ class GmailConnector(BaseConnector):
         return self.CONNECTOR_TYPE
     
     @property
-    def required_scopes(self) -> List[str]:
+    def required_scopes(self) -> list[str]:
         return self.REQUIRED_SCOPES
     
     async def authenticate(self) -> bool:
@@ -177,7 +177,7 @@ class GmailConnector(BaseConnector):
             logger.exception("Gmail authentication failed")
             return False
     
-    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Dict]:
+    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[dict]:
         """Fetch emails added since the stored historyId (history.list).
 
         With no checkpoint (first connect) or one Gmail rejects as too old,
@@ -194,7 +194,7 @@ class GmailConnector(BaseConnector):
                 yield msg
             return
 
-        message_ids: List[str] = []
+        message_ids: list[str] = []
         latest_history_id = None
         page_token = None
         while True:
@@ -249,7 +249,7 @@ class GmailConnector(BaseConnector):
         if latest_history_id:
             self.sync_state.update_sync_token(latest_history_id)
 
-    def _wanted_labels(self, label_ids: List[str]) -> bool:
+    def _wanted_labels(self, label_ids: list[str]) -> bool:
         """history.list has no search query, so the same exclusions the
         messages.list paths apply via their query (spam/trash, excluded
         category tabs) are applied here from each message's labels instead.
@@ -266,7 +266,7 @@ class GmailConnector(BaseConnector):
         )
         return profile['historyId']
 
-    async def _catch_up_and_reset_checkpoint(self) -> AsyncIterator[Dict]:
+    async def _catch_up_and_reset_checkpoint(self) -> AsyncIterator[dict]:
         """The no-usable-checkpoint path: fetch the last catchup_days of
         mail, then checkpoint at the mailbox's current historyId. That
         historyId is read before fetching, not after, so anything arriving
@@ -274,13 +274,13 @@ class GmailConnector(BaseConnector):
         (already-ingested messages are skipped, so overlap costs nothing).
         """
         checkpoint = await self._current_history_id()
-        end = datetime.now(timezone.utc)
+        end = datetime.now(UTC)
         start = end - timedelta(days=self.catchup_days)
         async for msg in self._fetch_messages_in_window(start, end):
             yield msg
         self.sync_state.update_sync_token(checkpoint)
 
-    async def _fetch_messages_in_window(self, start: datetime, end: datetime) -> AsyncIterator[Dict]:
+    async def _fetch_messages_in_window(self, start: datetime, end: datetime) -> AsyncIterator[dict]:
         """Every Inbox message in [start, end) via messages.list's date
         query, all pages, skipping ones already ingested."""
         query = f"after:{int(start.timestamp())} before:{int(end.timestamp())} {self._category_exclusion()}".strip()
@@ -310,7 +310,7 @@ class GmailConnector(BaseConnector):
             if not page_token:
                 break
 
-    async def _already_ingested_ids(self, message_ids: List[str]) -> set:
+    async def _already_ingested_ids(self, message_ids: list[str]) -> set:
         """Message IDs already recorded for this connection - safe to
         skip re-fetching (not just re-processing) entirely, since Gmail
         messages are immutable once received. Uses only the message IDs
@@ -321,7 +321,7 @@ class GmailConnector(BaseConnector):
                 session, self.config.connection_id, message_ids,
             )
 
-    async def _fetch_message(self, msg_id: str) -> Optional[Dict]:
+    async def _fetch_message(self, msg_id: str) -> dict | None:
         """Fetch a single message by ID.
 
         Returns None if the message was deleted between being listed and
@@ -355,7 +355,7 @@ class GmailConnector(BaseConnector):
                 parsed['skip_reason'] = 'noise'
         return parsed
     
-    def _parse_message(self, msg: Dict) -> Dict:
+    def _parse_message(self, msg: dict) -> dict:
         """Parse Gmail message into structured format."""
         payload = msg.get('payload', {})
         headers = payload.get('headers', [])
@@ -392,7 +392,7 @@ class GmailConnector(BaseConnector):
         # so this must stay timezone-aware (naive fromtimestamp() would
         # silently convert it to the host's local time instead).
         internal_date = datetime.fromtimestamp(
-            int(msg.get('internalDate', 0)) / 1000, tz=timezone.utc
+            int(msg.get('internalDate', 0)) / 1000, tz=UTC
         )
         
         return {
@@ -412,7 +412,7 @@ class GmailConnector(BaseConnector):
             'raw_payload': msg
         }
     
-    async def get_sync_state(self) -> Dict[str, Any]:
+    async def get_sync_state(self) -> dict[str, Any]:
         """Get current sync state for persistence."""
         return self.get_sync_state_for_persistence()
 

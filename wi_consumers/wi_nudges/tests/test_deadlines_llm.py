@@ -2,6 +2,7 @@
 error somebody sees, never a quiet "no deadline"."""
 import asyncio
 import logging
+from datetime import UTC
 
 import pytest
 
@@ -97,7 +98,7 @@ def test_the_model_name_comes_from_the_shared_settings(llm_settings):
 
 async def test_extract_maps_every_failure_to_a_kind(monkeypatch):
     from datetime import date, datetime, timezone
-    received = datetime(2026, 10, 29, tzinfo=timezone.utc)
+    received = datetime(2026, 10, 29, tzinfo=UTC)
 
     async def run(llm_complete, cfg=CFG):
         return await detect.extract("Subject: x\n\ny", received, date(2026, 10, 29), "UTC", llm_complete, cfg)

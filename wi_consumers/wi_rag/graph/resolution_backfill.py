@@ -52,7 +52,7 @@ _CORROBORATION_PROPERTY = {
 }
 
 
-async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> List[Dict]:
+async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> list[dict]:
     """Dry-run: every group of >=2 nodes of this label sharing the same
     non-empty corroborating value within this one user's own group_id,
     with a canonical (earliest-created) node chosen per group. Never
@@ -91,7 +91,7 @@ async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> List[Dict]:
     return groups
 
 
-async def run_backfill(user_id: uuid.UUID, label: str) -> Dict:
+async def run_backfill(user_id: uuid.UUID, label: str) -> dict:
     """Merges every duplicate group find_duplicate_groups finds for this
     label, via apoc.refactor.mergeNodes with properties="discard" (keeps
     the canonical/earliest node's own properties - including its uuid -
@@ -138,13 +138,13 @@ async def run_backfill(user_id: uuid.UUID, label: str) -> Dict:
     }
 
 
-async def run_backfill_all_labels(user_id: uuid.UUID) -> Dict:
+async def run_backfill_all_labels(user_id: uuid.UUID) -> dict:
     """Runs run_backfill for every label with a known corroboration
     property. Never raises - a failure here must never take down the
     sync pipeline it's piggybacking on; logs and returns per-label error
     info instead (same "additive, never a hard dependency" principle as
     wi_connectors/sync/steps.py's ExtractTopics step)."""
-    results: Dict[str, Dict] = {}
+    results: dict[str, dict] = {}
     for label in _CORROBORATION_PROPERTY:
         try:
             results[label] = await run_backfill(user_id, label)

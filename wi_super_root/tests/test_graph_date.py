@@ -1,11 +1,11 @@
 """The agent's model has no clock: "tell me about Diwali" in 2026 was answered with 2023's date."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from wi_super_root.agent import graph as graph_module
 
-SAT_NOV_7 = datetime(2026, 11, 7, 13, 0, tzinfo=timezone.utc)
+SAT_NOV_7 = datetime(2026, 11, 7, 13, 0, tzinfo=UTC)
 
 
 def test_the_prompt_states_todays_date_and_how_to_use_it():

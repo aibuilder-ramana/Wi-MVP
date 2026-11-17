@@ -6,11 +6,11 @@ Everything shared - the per-item pipeline (core/steps.py), the sync loop
 (core/runner.py), checkpoints (core/persistence.py) and Kafka
 (core/kafka.py) - then works for it unchanged.
 """
+import uuid
 from abc import ABC, abstractmethod
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
 from datetime import datetime
 from enum import Enum
-import uuid
+from typing import Any, AsyncIterator, Dict, List, Optional, Type
 
 from wi_connectors.config import get_settings
 
@@ -23,14 +23,14 @@ class SyncStateTracker:
     """Tracks sync state for a connector including last fetch time and range."""
     
     def __init__(self):
-        self.last_fetch_at: Optional[datetime] = None
-        self.last_fetch_range_start: Optional[datetime] = None
-        self.last_fetch_range_end: Optional[datetime] = None
-        self.last_sync_token: Optional[str] = None
-        self.last_sync_at: Optional[datetime] = None
+        self.last_fetch_at: datetime | None = None
+        self.last_fetch_range_start: datetime | None = None
+        self.last_fetch_range_end: datetime | None = None
+        self.last_sync_token: str | None = None
+        self.last_sync_at: datetime | None = None
         self.sync_status: str = "INITIAL_SYNC"
-        self.last_error: Optional[str] = None
-        self.last_error_at: Optional[datetime] = None
+        self.last_error: str | None = None
+        self.last_error_at: datetime | None = None
         self.total_records_fetched: int = 0
         self.total_records_processed: int = 0
     
@@ -39,7 +39,7 @@ class SyncStateTracker:
         self.last_sync_token = token
         self.last_sync_at = datetime.utcnow()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for persistence."""
         return {
             "last_fetch_at": self.last_fetch_at.isoformat() if self.last_fetch_at else None,
@@ -55,7 +55,7 @@ class SyncStateTracker:
         }
     
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "SyncStateTracker":
+    def from_dict(cls, data: dict[str, Any]) -> "SyncStateTracker":
         tracker = cls()
         tracker.last_fetch_at = datetime.fromisoformat(data["last_fetch_at"]) if data.get("last_fetch_at") else None
         tracker.last_fetch_range_start = datetime.fromisoformat(data["last_fetch_range_start"]) if data.get("last_fetch_range_start") else None
@@ -80,8 +80,8 @@ class ConnectorConfig:
         user_id: uuid.UUID,
         access_token: str,
         refresh_token: str,
-        scopes: List[str],
-        config: Optional[Dict[str, Any]] = None
+        scopes: list[str],
+        config: dict[str, Any] | None = None
     ):
         self.connector_type = connector_type
         self.connection_id = connection_id
@@ -128,12 +128,12 @@ class BaseConnector(ABC):
     CONNECTOR_TYPE: str = ""
     
     # Required OAuth scopes for this connector
-    REQUIRED_SCOPES: List[str] = []
+    REQUIRED_SCOPES: list[str] = []
 
     def __init__(
         self,
         config: ConnectorConfig,
-        sync_state: Optional[Dict[str, Any]] = None
+        sync_state: dict[str, Any] | None = None
     ):
         self.config = config
         self.sync_state = SyncStateTracker.from_dict(sync_state) if sync_state else SyncStateTracker()
@@ -163,11 +163,11 @@ class BaseConnector(ABC):
         pass
 
     @abstractmethod
-    async def get_sync_state(self) -> Dict[str, Any]:
+    async def get_sync_state(self) -> dict[str, Any]:
         """Get current sync state for persistence."""
         pass
 
-    def get_sync_state_for_persistence(self) -> Dict[str, Any]:
+    def get_sync_state_for_persistence(self) -> dict[str, Any]:
         """Get sync state for persistence to database."""
         return {
             **self.sync_state.to_dict(),
@@ -197,17 +197,17 @@ class ConnectorRegistry:
     nowhere else in that call chain.
     """
 
-    _connectors: Dict[str, Type] = {}
-    _processors: Dict[str, Any] = {}
-    _persist_fns: Dict[str, Any] = {}
+    _connectors: dict[str, type] = {}
+    _processors: dict[str, Any] = {}
+    _persist_fns: dict[str, Any] = {}
 
     @classmethod
     def register(
         cls,
         connector_type: str,
-        connector_class: Type,
-        processor: Optional[Any] = None,
-        persist_fn: Optional[Any] = None,
+        connector_class: type,
+        processor: Any | None = None,
+        persist_fn: Any | None = None,
     ):
         key = connector_type.lower()
         cls._connectors[key] = connector_class
@@ -217,22 +217,22 @@ class ConnectorRegistry:
             cls._persist_fns[key] = persist_fn
 
     @classmethod
-    def get(cls, connector_type: str) -> Type:
+    def get(cls, connector_type: str) -> type:
         key = connector_type.lower()
         if key not in cls._connectors:
             raise ValueError(f"No connector registered for {connector_type}")
         return cls._connectors[key]
 
     @classmethod
-    def get_required_scopes(cls, connector_type: str) -> List[str]:
+    def get_required_scopes(cls, connector_type: str) -> list[str]:
         return cls.get(connector_type).REQUIRED_SCOPES
 
     @classmethod
-    def get_processor(cls, connector_type: str) -> Optional[Any]:
+    def get_processor(cls, connector_type: str) -> Any | None:
         return cls._processors.get(connector_type.lower())
 
     @classmethod
-    def get_persist_fn(cls, connector_type: str) -> Optional[Any]:
+    def get_persist_fn(cls, connector_type: str) -> Any | None:
         return cls._persist_fns.get(connector_type.lower())
 
     @classmethod
@@ -240,11 +240,11 @@ class ConnectorRegistry:
         cls,
         connector_type: str,
         config: ConnectorConfig,
-        sync_state: Optional[Dict[str, Any]] = None
+        sync_state: dict[str, Any] | None = None
     ):
         connector_class = cls.get(connector_type)
         return connector_class(config, sync_state)
 
     @classmethod
-    def list_registered(cls) -> List[str]:
+    def list_registered(cls) -> list[str]:
         return list(cls._connectors.keys())

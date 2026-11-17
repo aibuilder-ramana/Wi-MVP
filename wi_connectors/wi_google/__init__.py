@@ -35,4 +35,4 @@ CALENDAR_PUSH_TOPIC = "calendar-push-notifications"
 CALENDAR_PUSH_CONSUMER_GROUP = "wi_connectors_calendar_push"
 
 # Imported for its ConnectorRegistry.register(...) side effect.
-from . import connector, calendar_connector  # noqa: E402,F401
+from . import calendar_connector, connector  # noqa: E402,F401

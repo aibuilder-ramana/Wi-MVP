@@ -2,8 +2,8 @@
 from typing import Iterable
 
 from graphiti_core.embedder.client import EmbedderClient
-from llm_gateway.clients import get_embeddings
 
+from llm_gateway.clients import get_embeddings
 from wi_common.config import get_settings
 
 

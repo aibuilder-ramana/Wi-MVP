@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Nudge, NudgeOccurrence, OccurrenceState
 
-from . import presentation, repository as repo
+from . import presentation
+from . import repository as repo
 from .config import get_config
 from .recurrence import describe
 from .schemas import ButtonSpec, NudgeContext, NudgeReply, NudgeStatus
@@ -26,9 +27,9 @@ class Target:
 
 
 def reply(
-    status: NudgeStatus, text: str, buttons: Optional[Sequence[ButtonSpec]] = None,
-    nudge_id: Optional[uuid.UUID] = None, occurrence_ids: Optional[Sequence[uuid.UUID]] = None,
-    pending_id: Optional[uuid.UUID] = None,
+    status: NudgeStatus, text: str, buttons: Sequence[ButtonSpec] | None = None,
+    nudge_id: uuid.UUID | None = None, occurrence_ids: Sequence[uuid.UUID] | None = None,
+    pending_id: uuid.UUID | None = None,
 ) -> NudgeReply:
     return NudgeReply(
         status=status, text=text, buttons=list(buttons or []),
@@ -55,7 +56,7 @@ def line_for(occurrence: NudgeOccurrence, nudge: Nudge, ctx: NudgeContext) -> st
 
 
 async def list_reply(
-    session: AsyncSession, ctx: NudgeContext, rows: List[Tuple[NudgeOccurrence, Nudge]],
+    session: AsyncSession, ctx: NudgeContext, rows: list[tuple[NudgeOccurrence, Nudge]],
     lead: str = "", status: NudgeStatus = NudgeStatus.LISTED,
 ) -> NudgeReply:
     """Renders up to five numbered reminders and records a snapshot so a
@@ -92,7 +93,7 @@ def _tokens(text: str) -> set:
     return {t for t in re.findall(r"[a-z0-9']+", (text or "").lower()) if t not in _STOPWORDS and len(t) > 1}
 
 
-def rank_matches(query: str, rows: List[Tuple[NudgeOccurrence, Nudge]]) -> List[Tuple[int, NudgeOccurrence, Nudge]]:
+def rank_matches(query: str, rows: list[tuple[NudgeOccurrence, Nudge]]) -> list[tuple[int, NudgeOccurrence, Nudge]]:
     wanted = _tokens(query)
     if not wanted:
         return []
@@ -108,15 +109,15 @@ def rank_matches(query: str, rows: List[Tuple[NudgeOccurrence, Nudge]]) -> List[
     return sorted(scored, key=lambda item: -item[0])
 
 
-def _parse_number(text: str) -> Optional[int]:
+def _parse_number(text: str) -> int | None:
     match = re.fullmatch(r"(?:#|no\.?\s*|number\s*|item\s*)?(\d{1,2})(?:st|nd|rd|th)?(?:\s+one)?", (text or "").lower().strip())
     return int(match.group(1)) if match else None
 
 
 async def resolve_target(
-    session: AsyncSession, ctx: NudgeContext, target_text: Optional[str], scope: str = "unspecified",
+    session: AsyncSession, ctx: NudgeContext, target_text: str | None, scope: str = "unspecified",
     allow_all: bool = False, for_update: bool = True,
-) -> Union[Target, List[Target], NudgeReply]:
+) -> Target | list[Target] | NudgeReply:
     """Returns the occurrence(s) the user means, or a NudgeReply that asks
     / explains instead. A numbered reference whose occurrence changed
     since the list was shown is refused (CONFLICT) and the current list

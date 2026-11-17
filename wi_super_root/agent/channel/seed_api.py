@@ -16,22 +16,20 @@ proxy (same no-auth, private-network convention as internal_api.py).
 """
 import base64
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from email.mime.text import MIMEText
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Depends
-from wi_common.security.service_auth import require_service_token
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.google import GoogleOAuthManager
-from wi_rag.graph import get_graph_service
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-
-from pydantic import BaseModel
-from typing import Optional
+from wi_common.google import GoogleOAuthManager
+from wi_common.security.service_auth import require_service_token
+from wi_rag.graph import get_graph_service
 
 router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
@@ -39,8 +37,8 @@ router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_tok
 class SeedSampleDataRequest(BaseModel):
     # Either identifies the user - user_id for callers that already know it,
     # email for admin/manual calls.
-    email: Optional[str] = None
-    user_id: Optional[str] = None
+    email: str | None = None
+    user_id: str | None = None
 
 
 class SeedRealGoogleDataRequest(BaseModel):
@@ -75,7 +73,7 @@ async def _resolve_user(session: AsyncSession, body: "SeedSampleDataRequest") ->
 # rephrasing gave different, partly-wrong answers because neither
 # recognized this demo data as calendar content at all, and both silently
 # fell back to the less precise free-text path instead.
-def _sample_episodes(now: datetime) -> List[Dict[str, Any]]:
+def _sample_episodes(now: datetime) -> list[dict[str, Any]]:
     return [
         {
             "name": "Flight confirmation - SFO to JFK",
@@ -174,7 +172,7 @@ async def seed_sample_data(body: SeedSampleDataRequest):
 
     graph = get_graph_service()
     await graph.initialize()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     seeded = 0
     for episode in _sample_episodes(now):
         await graph.add_episode(
@@ -206,7 +204,7 @@ async def undo_seed_sample_data(body: SeedSampleDataRequest):
     # episodes in its graph at all (no real sync is ever triggered for
     # one), so deleting by these two real, shared conventions can never
     # touch anything besides exactly what this endpoint's own seeding added.
-    totals: Dict[str, int] = {}
+    totals: dict[str, int] = {}
     for connector_type in _SAMPLE_DATA_CONNECTOR_TYPES:
         result = await graph.delete_episodes_by_source_description(
             user.id, f"{connector_type} via Wi ingestion",
@@ -219,7 +217,7 @@ async def undo_seed_sample_data(body: SeedSampleDataRequest):
 _CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts"
 
 
-def _sample_gmail_raw_messages() -> List[Dict[str, str]]:
+def _sample_gmail_raw_messages() -> list[dict[str, str]]:
     """(from, subject, body) for each synthetic message - kept as plain
     MIMEText, inserted via messages.insert (not .send), which just adds a
     fully-formed message straight into the mailbox with no outbound
@@ -269,8 +267,8 @@ def _sample_gmail_raw_messages() -> List[Dict[str, str]]:
     ]
 
 
-def _sample_calendar_events(now: datetime) -> List[Dict[str, Any]]:
-    def _event(summary: str, days_from_now: int, hour: int, minutes: int, location: str = "") -> Dict[str, Any]:
+def _sample_calendar_events(now: datetime) -> list[dict[str, Any]]:
+    def _event(summary: str, days_from_now: int, hour: int, minutes: int, location: str = "") -> dict[str, Any]:
         start = (now + timedelta(days=days_from_now)).replace(hour=hour, minute=0, second=0, microsecond=0)
         return {
             "summary": summary,
@@ -286,8 +284,8 @@ def _sample_calendar_events(now: datetime) -> List[Dict[str, Any]]:
     ]
 
 
-def _sample_contacts() -> List[Dict[str, Any]]:
-    def _contact(given: str, family: str, email: str, phone: str) -> Dict[str, Any]:
+def _sample_contacts() -> list[dict[str, Any]]:
+    def _contact(given: str, family: str, email: str, phone: str) -> dict[str, Any]:
         return {
             "names": [{"givenName": given, "familyName": family}],
             "emailAddresses": [{"value": email}],
@@ -336,7 +334,7 @@ async def seed_real_google_data(body: SeedRealGoogleDataRequest):
         raise HTTPException(status_code=502, detail="Could not refresh this account's Google access token")
     access_token = token_data["access_token"]
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     gmail_written = 0
     calendar_written = 0
     contacts_written = 0

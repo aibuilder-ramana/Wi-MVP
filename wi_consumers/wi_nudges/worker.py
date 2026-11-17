@@ -16,14 +16,14 @@ import socket
 import time
 
 from wi_common.config import get_settings
-from wi_common.db.session import db_manager
 from wi_common.db.schema_guard import ensure_code_matches_database
+from wi_common.db.session import db_manager
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
-from . import delivery
-from . import ingestion_consumer
-from .deadlines import llm as deadline_llm, sender as deadline_sender
+from . import delivery, ingestion_consumer
 from .config import get_config
+from .deadlines import llm as deadline_llm
+from .deadlines import sender as deadline_sender
 
 logger = logging.getLogger("wi_nudges.worker")
 _HEARTBEAT_SECONDS = 60
@@ -62,7 +62,7 @@ async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
             continue
         try:
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 
@@ -98,7 +98,7 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
             logger.error("deadline suggestions pass failed", exc_info=True)
         try:
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 

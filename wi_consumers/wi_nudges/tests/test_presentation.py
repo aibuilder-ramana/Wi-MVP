@@ -1,18 +1,19 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from wi_meta import MAX_BUTTON_TITLE_LENGTH, MAX_REPLY_BUTTONS
-from wi_nudges import payloads, presentation as p
+from wi_nudges import payloads
+from wi_nudges import presentation as p
 
 OCC = str(uuid.uuid4())
-NOW = datetime(2026, 10, 29, 15, 0, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(timezone.utc)
+NOW = datetime(2026, 10, 29, 15, 0, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(UTC)
 
 
 def due(day, hour, minute=0):
-    return datetime(2026, 10, day, hour, minute, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(timezone.utc)
+    return datetime(2026, 10, day, hour, minute, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(UTC)
 
 
 def test_format_when_names_the_day_time_and_zone():
@@ -28,7 +29,7 @@ def test_format_when_can_leave_the_zone_out():
 
 
 def test_format_when_includes_the_year_when_it_differs():
-    later = datetime(2027, 1, 5, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(timezone.utc)
+    later = datetime(2027, 1, 5, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")).astimezone(UTC)
     assert "2027" in p.format_when(later, "America/Los_Angeles", NOW)
 
 

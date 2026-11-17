@@ -2,22 +2,28 @@
 duplicate rules, and what is (and is not) written."""
 import asyncio
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
-
-from wi_common.config import get_settings
-from wi_common.db.models import GoogleConnection, IngestionDocument, NudgePreference
-from wi_nudges import ingestion_consumer
-from wi_nudges.deadlines import intake
-
 from sqlalchemy import select
 
-from wi_common.db.models import DeadlineIntakeStat
-from wi_nudges.deadlines import detect
+from wi_common.config import get_settings
+from wi_common.db.models import DeadlineIntakeStat, GoogleConnection, IngestionDocument, NudgePreference
+from wi_nudges import ingestion_consumer
+from wi_nudges.deadlines import detect, intake
 
 from .deadline_helpers import (
-    BODY, EVIDENCE, NO_DEADLINE, FakeLlm, add_email, bill, deadline_json, email_text, only_row, rows, update_row,
+    BODY,
+    EVIDENCE,
+    NO_DEADLINE,
+    FakeLlm,
+    add_email,
+    bill,
+    deadline_json,
+    email_text,
+    only_row,
+    rows,
+    update_row,
 )
 from .helpers import NOW
 
@@ -60,7 +66,7 @@ async def test_a_bill_email_becomes_one_pending_suggestion_with_full_provenance(
     assert (row.kind, row.action, row.amount_text, row.amount_norm, row.account_ref) == (
         "payment", "Payment to Acme Electric", "$84.20", "USD 84.20", None)
     assert row.due_date == date(2026, 11, 14) and row.evidence == EVIDENCE and row.tz == "America/Los_Angeles"
-    assert row.remind_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc)        # 9:00 AM Pacific
+    assert row.remind_at == datetime(2026, 11, 13, 17, 0, tzinfo=UTC)        # 9:00 AM Pacific
     assert (row.extractor_version, row.model_name, row.confidence) == ("dl4", "test-model", "high")
     assert row.deadline_key and len(row.deadline_key) == 40
     assert (row.pending_action_id, row.nudge_id, row.wamid, row.attempt_count) == (None, None, None, 0)
@@ -129,8 +135,9 @@ async def test_an_ambiguous_source_connection_is_never_treated_as_live(db, make_
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id)
     async with db.session() as session:
-        from wi_common.db.models import GoogleConnection, IngestionDocument
         from sqlalchemy import select
+
+        from wi_common.db.models import GoogleConnection, IngestionDocument
         doc = (await session.execute(select(IngestionDocument).where(IngestionDocument.source_id == event.source_id))).scalar_one()
         doc.doc_metadata = {k: v for k, v in doc.doc_metadata.items() if k != "connection_id"}
         doc.doc_metadata = {**doc.doc_metadata, "recipients": "someone-else@example.com"}
@@ -443,7 +450,7 @@ async def test_a_low_confidence_row_does_not_block_a_later_confident_email(db, m
 
 async def test_a_deadline_with_no_time_left_is_recorded_but_never_asked(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
-    late = datetime(2026, 11, 3, 6, 0, tzinfo=timezone.utc)                   # 10 PM Pacific on Nov 2, due tomorrow
+    late = datetime(2026, 11, 3, 6, 0, tzinfo=UTC)                   # 10 PM Pacific on Nov 2, due tomorrow
     body = "Your payment of $84.20 is due by November 3, 2026."
     event = await add_email(db, user_id, content=email_text(body=body), received=late - timedelta(hours=1))
     answer = deadline_json(due_date="2026-11-03", evidence="Your payment of $84.20 is due by November 3, 2026")
@@ -454,17 +461,17 @@ async def test_a_deadline_with_no_time_left_is_recorded_but_never_asked(db, make
 
 async def test_a_deadline_due_today_is_asked_about_for_this_evening(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
-    now = datetime(2026, 11, 14, 17, 0, tzinfo=timezone.utc)                   # the 14th, 9 AM Pacific
+    now = datetime(2026, 11, 14, 17, 0, tzinfo=UTC)                   # the 14th, 9 AM Pacific
     event = await add_email(db, user_id, received=now - timedelta(hours=1))
     assert await run(event, FakeLlm(), now=now) == "stored"
     row = await only_row(db)
     assert (row.status, row.kind) == ("PENDING", "today")
-    assert row.remind_at == datetime(2026, 11, 15, 2, 0, tzinfo=timezone.utc)   # 6:00 PM Pacific the same day
+    assert row.remind_at == datetime(2026, 11, 15, 2, 0, tzinfo=UTC)   # 6:00 PM Pacific the same day
 
 
 async def test_a_deadline_due_today_with_no_evening_left_gets_no_suggestion(db, make_user, deadlines_on):
     user_id, _ = await setup(db, make_user, deadlines_on)
-    now = datetime(2026, 11, 15, 5, 0, tzinfo=timezone.utc)                    # the 14th, 9 PM Pacific
+    now = datetime(2026, 11, 15, 5, 0, tzinfo=UTC)                    # the 14th, 9 PM Pacific
     event = await add_email(db, user_id, received=now - timedelta(hours=1))
     assert await run(event, FakeLlm(), now=now) == "no_time_left"
     assert (await only_row(db)).status == "EXPIRED"

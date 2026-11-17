@@ -19,5 +19,5 @@ from typing import Any, Dict, List
 class RecommendationResult:
     addendum: str = ""
     kind: str = ""  # "circle_people" | "circle_external" | "expert" | ""
-    finalists: List[Dict[str, Any]] = field(default_factory=list)  # raw Circle ctx.finalists, only when kind=="circle_people"
-    candidates: List[Dict[str, Any]] = field(default_factory=list)  # Wi Expert cards ({"token", "expert_id", "reason"}), only when kind=="expert"
+    finalists: list[dict[str, Any]] = field(default_factory=list)  # raw Circle ctx.finalists, only when kind=="circle_people"
+    candidates: list[dict[str, Any]] = field(default_factory=list)  # Wi Expert cards ({"token", "expert_id", "reason"}), only when kind=="expert"

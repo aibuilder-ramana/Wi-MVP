@@ -8,7 +8,6 @@ from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT
 
-
 # Strict Structured Outputs (an enum, not a free-text field the model
 # could drift on) instead of loose json_object mode - schema-enforced
 # means the API itself guarantees "decision" is exactly "YES" or "NO",

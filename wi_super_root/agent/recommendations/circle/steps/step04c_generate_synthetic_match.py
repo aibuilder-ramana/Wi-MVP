@@ -2,10 +2,11 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+
 from wi_common.db.models import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -14,8 +15,8 @@ from wi_common.db.models import (
     ExpertiseSourceObject,
     ExpertiseTopic,
 )
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
+from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 from ..llm import complete
@@ -158,7 +159,7 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 )
                 return
 
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
 
             async with db_manager.session() as session:
                 # Reuse the already-resolved topic when one exists (a real

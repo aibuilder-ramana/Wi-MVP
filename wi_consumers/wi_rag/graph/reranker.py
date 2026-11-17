@@ -4,8 +4,8 @@ import re
 from typing import List, Tuple
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
-from llm_gateway.clients import build_client
 
+from llm_gateway.clients import build_client
 from wi_common.config import get_settings
 
 _SCORE_RE = re.compile(r"(\d+(?:\.\d+)?)")
@@ -18,12 +18,12 @@ _RERANK_SYSTEM_PROMPT = (
 )
 
 
-def _chunk(items: list, size: int) -> List[list]:
+def _chunk(items: list, size: int) -> list[list]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
 class GatewayRerankerClient(CrossEncoderClient):
-    async def rank(self, query: str, passages: List[str]) -> List[Tuple[str, float]]:
+    async def rank(self, query: str, passages: list[str]) -> list[tuple[str, float]]:
         if not passages:
             return []
         cfg = get_settings().llm
@@ -38,7 +38,7 @@ class GatewayRerankerClient(CrossEncoderClient):
         results.sort(key=lambda item: item[1], reverse=True)
         return results
 
-    async def _score_batch(self, client, query: str, passages: List[str]) -> List[float]:
+    async def _score_batch(self, client, query: str, passages: list[str]) -> list[float]:
         try:
             numbered = "\n\n".join(f"{i + 1}. {passage}" for i, passage in enumerate(passages))
             content = await asyncio.to_thread(

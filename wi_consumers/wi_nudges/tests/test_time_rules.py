@@ -1,17 +1,22 @@
 """time_rules.resolve against a fixed "now": Thursday 2026-10-29 3:00 PM
 Pacific (DST ends Sunday 2026-11-01). Each rule is spec v1.2 section 3.5.
 """
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from wi_nudges.time_rules import (
-    apply_quiet_hours, find_timezone_hint, localize, parse_timezone_answer, resolve, strip_timezone_hint,
+    apply_quiet_hours,
+    find_timezone_hint,
+    localize,
+    parse_timezone_answer,
+    resolve,
+    strip_timezone_hint,
 )
 
 TZ = "America/Los_Angeles"
-NOW = datetime(2026, 10, 29, 15, 0, tzinfo=ZoneInfo(TZ)).astimezone(timezone.utc)
+NOW = datetime(2026, 10, 29, 15, 0, tzinfo=ZoneInfo(TZ)).astimezone(UTC)
 
 
 def at(text, now=NOW, tz=TZ):
@@ -136,7 +141,7 @@ def test_calendar_dates(text, expected):
 
 
 def test_a_day_of_month_not_in_the_current_month_moves_on():
-    november = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo(TZ)).astimezone(timezone.utc)
+    november = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo(TZ)).astimezone(UTC)
     assert at("the 31st", now=november).due_local == local(2026, 12, 31, 9)
 
 
@@ -279,13 +284,13 @@ def test_stripping_the_hint_leaves_a_parseable_phrase():
 def test_spring_forward_gap_moves_to_the_next_valid_instant():
     ny = ZoneInfo("America/New_York")
     # 2027-03-14 02:30 does not exist; it becomes 03:30 EDT = 07:30 UTC.
-    assert localize(datetime(2027, 3, 14, 2, 30), ny) == datetime(2027, 3, 14, 7, 30, tzinfo=timezone.utc)
+    assert localize(datetime(2027, 3, 14, 2, 30), ny) == datetime(2027, 3, 14, 7, 30, tzinfo=UTC)
 
 
 def test_fall_back_ambiguity_uses_the_first_occurrence():
     ny = ZoneInfo("America/New_York")
     # 2026-11-01 01:30 happens twice; the first is EDT = 05:30 UTC.
-    assert localize(datetime(2026, 11, 1, 1, 30), ny) == datetime(2026, 11, 1, 5, 30, tzinfo=timezone.utc)
+    assert localize(datetime(2026, 11, 1, 1, 30), ny) == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("hour,minute,expected,changed", [

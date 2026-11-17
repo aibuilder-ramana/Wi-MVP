@@ -26,7 +26,7 @@ _SYSTEM = """You convert a reminder time phrase into a structured schedule. You 
 Use "in_minutes" ONLY when the phrase is a plain length of time from now, however it is worded ("in 5 mins", "another 5 minutes", "after an hour", "a couple of hours from now" -> 120, "half an hour" -> 30); never compute a clock time for it. Otherwise "local" is the FIRST time the reminder should fire, in the user's local time, strictly in the future. If a date is given with no time use 09:00. If you cannot determine a time, return {"local": null, "in_minutes": null}."""
 
 
-async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete) -> Optional[Resolved]:
+async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete) -> Resolved | None:
     tz = ZoneInfo(tz_name)
     now_local = now_utc.astimezone(tz).replace(tzinfo=None, second=0, microsecond=0)
     user = f"Now: {now_local:%Y-%m-%d %H:%M} ({now_local:%A}). Phrase: {when_text!r}"

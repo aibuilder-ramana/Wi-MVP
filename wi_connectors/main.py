@@ -22,13 +22,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import JSONResponse
 
-from wi_common.db.session import db_manager
-from wi_common.utils.logging import configure_logging
 from wi_common.db.schema_guard import ensure_code_matches_database
-
+from wi_common.db.session import db_manager
+from wi_common.security.service_auth import install_http_hardening
+from wi_common.utils.logging import configure_logging
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
 from wi_connectors.core.kafka import log_task_exception, run_outbox_relay

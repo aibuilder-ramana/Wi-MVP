@@ -7,46 +7,33 @@ per-source data (gmail, calendar) plus one shared sync checkpoint
 shares one Base/metadata, so cross-file ForeignKey references ("users.id"
 etc.) resolve normally as long as this module is imported first.
 """
-from .base import Base, BaseModel, UUIDMixin, TimestampMixin, SoftDeleteMixin, SoftDeleteModel
+from .agent_action import PendingActionStatus, PendingAgentAction
+from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
+from .email_triage import EmailTriage, TriageDecision
 from .enums import (
-    UserStatus,
-    GoogleConnectionStatus,
-    SyncStatus,
     CalendarEventStatus,
+    GoogleConnectionStatus,
     SourceType,
     SyncJobStatus,
     SyncJobType,
+    SyncStatus,
+    UserStatus,
 )
-from .user import User
-from .google_connection import GoogleConnection
-from .sync_state import ConnectorSyncState
-from .ingestion import IngestionDocument
-from .ingestion_event import IngestionEvent, IngestionEventCursor, IngestionEventFailure
-from .operational import (
-    SyncJob,
-    QueryEvent,
-    IngestionItemEvent,
-    ExpertRecommendation,
-    LLMDailySpend,
-)
-from .waitlist import WaitlistEntry
-from .topic_alias import TopicAlias
-from .topic_link import TopicLink
 from .expertise import (
-    ExpertiseTopic,
-    ExpertisePerson,
-    ExpertiseSourceObject,
     ExpertiseClaim,
     ExpertiseClaimEvidence,
+    ExpertisePerson,
     ExpertisePersonTopicScore,
+    ExpertiseSourceObject,
+    ExpertiseTopic,
 )
-from .agent_action import PendingAgentAction, PendingActionStatus
-from .email_triage import EmailTriage, TriageDecision
+from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
+from .ingestion import IngestionDocument
+from .ingestion_event import IngestionEvent, IngestionEventCursor, IngestionEventFailure
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
-    SuggestionPreference,
     Nudge,
     NudgeAuditEvent,
     NudgeDeliveryAttempt,
@@ -60,8 +47,21 @@ from .nudge import (
     NudgeStatusEvent,
     OccurrenceState,
     SuggestionDelivery,
+    SuggestionPreference,
     SuggestionStatus,
 )
+from .operational import (
+    ExpertRecommendation,
+    IngestionItemEvent,
+    LLMDailySpend,
+    QueryEvent,
+    SyncJob,
+)
+from .sync_state import ConnectorSyncState
+from .topic_alias import TopicAlias
+from .topic_link import TopicLink
+from .user import User
+from .waitlist import WaitlistEntry
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",

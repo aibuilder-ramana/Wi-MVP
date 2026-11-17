@@ -22,11 +22,12 @@ the confirm/cancel decision tree) - only the human-facing labels differ
 between domains now, not the logic.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
@@ -56,7 +57,7 @@ _KIND_LABELS = {
 WRITE_KINDS = ("send_email", "create_event", "update_event", "delete_event", "respond_event")
 
 
-def other_write_kinds(own_kind: str) -> List[str]:
+def other_write_kinds(own_kind: str) -> list[str]:
     """Every write kind except `own_kind`, for the `other_kinds` argument
     to resolve_pending/find_pending_action - the cross-domain fallback set
     so a bare "yes"/"cancel it" can find whatever's actually pending
@@ -77,8 +78,8 @@ def label_for(kind: str, default: str = "pending item") -> str:
 
 
 def _resolve_pending(
-    actions: List[PendingAgentAction], now: datetime,
-) -> Tuple[Optional[PendingAgentAction], bool]:
+    actions: list[PendingAgentAction], now: datetime,
+) -> tuple[PendingAgentAction | None, bool]:
     """The actual decision logic, pulled out of find_pending_action as its
     own pure function (no DB access) so it's unit-testable without a
     database - see wi_super_root/tests/test_pending_actions.py.
@@ -119,8 +120,8 @@ def _resolve_pending(
 
 
 async def find_pending_action(
-    session: AsyncSession, user_id, own_kind: str, other_kinds: List[str],
-) -> Tuple[Optional[PendingAgentAction], bool]:
+    session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
+) -> tuple[PendingAgentAction | None, bool]:
     """Returns (action, is_ambiguous) - see _resolve_pending for the
     actual decision. Status filtering happens here in SQL (cheap, index-
     backed); expiry filtering happens in _resolve_pending (see its own
@@ -133,7 +134,7 @@ async def find_pending_action(
             PendingAgentAction.status == PendingActionStatus.PENDING,
         ).order_by(PendingAgentAction.created_at.desc())
     )
-    return _resolve_pending(result.scalars().all(), datetime.now(timezone.utc))
+    return _resolve_pending(result.scalars().all(), datetime.now(UTC))
 
 
 async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, ttl_minutes: int) -> None:
@@ -147,15 +148,15 @@ async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, tt
             kind=kind,
             payload=payload,
             status=PendingActionStatus.PENDING,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes),
+            expires_at=datetime.now(UTC) + timedelta(minutes=ttl_minutes),
         ))
         await session.commit()
 
 
 async def resolve_pending(
-    session: AsyncSession, user_id, own_kind: str, other_kinds: List[str],
+    session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
     own_label: str, other_label: str, verb: str, check_expiry: bool,
-) -> Tuple[Optional[PendingAgentAction], Optional[str]]:
+) -> tuple[PendingAgentAction | None, str | None]:
     """The ambiguous/missing/wrong-kind/expired decision tree shared by
     all four confirm/cancel tools (email_tool.py/calendar_tool.py) - only
     the labels and verb ("confirm"/"cancel") differ between call sites.
@@ -177,14 +178,14 @@ async def resolve_pending(
         return None, f"There's no pending draft {own_label} to {verb}."
     if action.kind != own_kind:
         return None, f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {label_for(action.kind, other_label)} instead?"
-    if check_expiry and action.expires_at < datetime.now(timezone.utc):
+    if check_expiry and action.expires_at < datetime.now(UTC):
         action.status = PendingActionStatus.EXPIRED
         await session.commit()
         return None, "That draft has expired - ask me to draft it again."
     return action, None
 
 
-async def _live_labels(session: AsyncSession, user_id, kinds: List[str]) -> str:
+async def _live_labels(session: AsyncSession, user_id, kinds: list[str]) -> str:
     """"the calendar event draft or the reminder question" - the labels of
     what is actually pending, for the ambiguity message."""
     result = await session.execute(
@@ -194,7 +195,7 @@ async def _live_labels(session: AsyncSession, user_id, kinds: List[str]) -> str:
             PendingAgentAction.status == PendingActionStatus.PENDING,
         )
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     labels = sorted({label_for(a.kind) for a in result.scalars().all() if a.expires_at >= now})
     return " or ".join(f"the {label}" for label in labels)
 
@@ -214,7 +215,7 @@ def _describe(action: PendingAgentAction) -> str:
     return f"a calendar event '{p['summary']}' from {p['start_iso']} to {p['end_iso']}"
 
 
-async def describe_single_pending_action(user_id: uuid.UUID) -> Optional[str]:
+async def describe_single_pending_action(user_id: uuid.UUID) -> str | None:
     """A short, human-readable description of the one thing currently
     pending for this user - used as context for the confirmation
     classifier (_confirmation_classifier.py), run once per turn BEFORE

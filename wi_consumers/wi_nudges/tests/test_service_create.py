@@ -1,12 +1,12 @@
 """service.handle_command: create, idempotency, timezone and consent flows."""
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 from sqlalchemy import func, select
 
-from wi_common.db.models import User, IngestionDocument, Nudge, NudgePreference, SourceType
+from wi_common.db.models import IngestionDocument, Nudge, NudgePreference, SourceType, User
 from wi_nudges import service
 from wi_nudges.schemas import NudgeStatus
 
@@ -27,7 +27,7 @@ async def test_remind_me_tomorrow_saves_and_states_the_exact_time(db, make_user)
     assert reply.status == S.COMPLETED
     assert reply.text == "Reminder set - I'll remind you about \"call Mom\" tomorrow at 3:00 PM PDT."
     occurrence, nudge = await only_occurrence(db, user_id)
-    assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=timezone.utc)
+    assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=UTC)
     assert occurrence.next_fire_at == occurrence.due_at
     assert occurrence.state == "SCHEDULED" and nudge.tz == "America/Los_Angeles"
 

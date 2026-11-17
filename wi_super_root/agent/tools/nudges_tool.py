@@ -9,7 +9,7 @@ graph.ainvoke_agent reads it from the ToolMessage artifact.
 """
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Literal, Optional
 
 from langchain_core.runnables import RunnableConfig
@@ -45,10 +45,10 @@ async def manage_nudges(
     ],
     request: str,
     config: RunnableConfig,
-    title: Optional[str] = None,
+    title: str | None = None,
     kind: Literal["todo", "event"] = "todo",
-    when_text: Optional[str] = None,
-    target_text: Optional[str] = None,
+    when_text: str | None = None,
+    target_text: str | None = None,
     scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
 ) -> tuple[str, dict]:
     """Create and manage the user's reminders ("nudges") that Wi sends them
@@ -82,7 +82,7 @@ async def manage_nudges(
 
     try:
         reply = await handle_command(
-            NudgeContext(user_id, from_number, inbound_message_id, datetime.now(timezone.utc)),
+            NudgeContext(user_id, from_number, inbound_message_id, datetime.now(UTC)),
             NudgeCommand(
                 action=action, request=request, title=title, kind=kind, when_text=when_text,
                 target_text=target_text, scope=scope,

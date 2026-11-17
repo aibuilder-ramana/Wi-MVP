@@ -54,11 +54,11 @@ _MONTH_NAME = re.compile(r"\b(" + "|".join(sorted(dates._MONTHS, key=len, revers
 @dataclass(frozen=True)
 class Resolved:
     due: date
-    phrase: Optional[str] = None         # an approximate phrase that was read as a fixed day ("this week")
+    phrase: str | None = None         # an approximate phrase that was read as a fixed day ("this week")
     rule: str = ""                       # which rule matched (funnel / review)
 
     @property
-    def assumption(self) -> Optional[str]:
+    def assumption(self) -> str | None:
         """The sentence shown to the user when a phrase was read as a day."""
         return f"I'll treat “{self.phrase}” as by {_long(self.due)}" if self.phrase else None
 
@@ -75,7 +75,7 @@ def _next_weekday_after(sent: date, weekday: int) -> date:
     return sent + timedelta(days=(weekday - sent.weekday()) % 7 or 7)
 
 
-def _day_of_month(sent: date, dom: int) -> Optional[date]:
+def _day_of_month(sent: date, dom: int) -> date | None:
     """The next date after `sent` whose day-of-month is `dom`; None when that day does not
     exist in the month it would land in."""
     year, month = sent.year, sent.month
@@ -88,7 +88,7 @@ def _day_of_month(sent: date, dom: int) -> Optional[date]:
     return None
 
 
-def resolve(expression: str, sent: date) -> Union[Resolved, str]:
+def resolve(expression: str, sent: date) -> Resolved | str:
     """A Resolved date, or the reason none could be given (vague_date,
     ambiguous_date, unresolvable_date)."""
     text = re.sub(r"\s+", " ", (expression or "").lower()).strip(" .,;:!?\"'“”")
@@ -102,9 +102,9 @@ def resolve(expression: str, sent: date) -> Union[Resolved, str]:
     weekdays = sorted({_WEEKDAYS[w] for w in _WEEKDAY_RE.findall(text)})
     if len(weekdays) > 1:
         return AMBIGUOUS
-    candidates: List[Resolved] = []
+    candidates: list[Resolved] = []
 
-    def add(day: date, rule: str, phrase: Optional[str] = None) -> None:
+    def add(day: date, rule: str, phrase: str | None = None) -> None:
         candidates.append(Resolved(day, phrase, rule))
 
     friday_this = _week_start(sent) + timedelta(days=4)

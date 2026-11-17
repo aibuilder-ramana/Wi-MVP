@@ -2,10 +2,9 @@
 accounts exist because of it. No pagination/detail list of who they've
 invited, just the count; matches app_ui.py's render_invite_page mockup.
 """
-from sqlalchemy import func, select
-
 from fastapi import APIRouter
 from pydantic import BaseModel
+from sqlalchemy import func, select
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager

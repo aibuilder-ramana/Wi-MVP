@@ -57,7 +57,7 @@ class RateLimiter:
 
     def __init__(self, calls_per_minute: int):
         self._min_interval = 60.0 / calls_per_minute if calls_per_minute > 0 else 0.0
-        self._last_call_at: Optional[float] = None
+        self._last_call_at: float | None = None
 
     async def wait(self) -> None:
         if self._min_interval <= 0:

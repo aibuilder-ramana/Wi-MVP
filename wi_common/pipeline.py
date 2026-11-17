@@ -29,7 +29,7 @@ class Step(ABC, Generic[Ctx]):
     async def run(self, ctx: Ctx) -> None: ...
 
 
-async def run_pipeline(steps: List[Step[Ctx]], ctx: Ctx, is_done: Callable[[Ctx], bool]) -> Ctx:
+async def run_pipeline(steps: list[Step[Ctx]], ctx: Ctx, is_done: Callable[[Ctx], bool]) -> Ctx:
     for step in steps:
         if is_done(ctx):
             break

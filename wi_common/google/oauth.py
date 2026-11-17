@@ -4,10 +4,10 @@ wi_connectors (uses it to fetch data).
 """
 import logging
 import os
-from dataclasses import dataclass
-from typing import Optional, Dict, List, Tuple
-from datetime import datetime
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
 
 # Google returns every scope a user has EVER granted this app, not just
 # the ones this specific request asked for - so a user who granted
@@ -19,11 +19,11 @@ import uuid
 # must be set before Flow is ever constructed below.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
-from googleapiclient.discovery import build
-from google.oauth2.credentials import Credentials
-from google.oauth2 import id_token as google_id_token
 from google.auth.transport.requests import Request
+from google.oauth2 import id_token as google_id_token
+from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
+from googleapiclient.discovery import build
 
 from wi_common.config import get_settings
 from wi_common.db.models import GoogleConnection
@@ -42,8 +42,8 @@ class GoogleCredentials:
         token_uri: str,
         client_id: str,
         client_secret: str,
-        scopes: List[str],
-        expiry: Optional[datetime] = None
+        scopes: list[str],
+        expiry: datetime | None = None
     ):
         self.access_token = access_token
         self.refresh_token = refresh_token
@@ -84,8 +84,8 @@ class GoogleProfile:
     subject_id: str
     email: str
     email_verified: bool
-    name: Optional[str] = None
-    picture: Optional[str] = None
+    name: str | None = None
+    picture: str | None = None
 
 
 class GoogleOAuthManager:
@@ -156,7 +156,7 @@ class GoogleOAuthManager:
         self.settings = get_settings()
         self.encryption = TokenEncryption()
 
-    def _client_config(self, redirect_uri: str) -> Dict:
+    def _client_config(self, redirect_uri: str) -> dict:
         return {
             "web": {
                 "client_id": self.settings.google.client_id,
@@ -169,10 +169,10 @@ class GoogleOAuthManager:
 
     def get_authorization_url(
         self,
-        scopes: List[str],
+        scopes: list[str],
         redirect_uri: str,
         state: str,
-    ) -> Tuple[str, str]:
+    ) -> tuple[str, str]:
         """Build the Google consent screen URL for the given scopes.
 
         `state` is generated and verified by the caller (e.g. via a
@@ -204,9 +204,9 @@ class GoogleOAuthManager:
         self,
         code: str,
         redirect_uri: str,
-        scopes: List[str],
-        code_verifier: Optional[str] = None,
-    ) -> Dict:
+        scopes: list[str],
+        code_verifier: str | None = None,
+    ) -> dict:
         """Exchange an authorization code for tokens plus the caller's identity.
 
         code_verifier must be the same value get_authorization_url()
@@ -252,8 +252,8 @@ class GoogleOAuthManager:
         self,
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
-        scopes: List[str],
-    ) -> Optional[Dict]:
+        scopes: list[str],
+    ) -> dict | None:
         """Refresh access token using the connection's own granted scopes."""
         try:
             refresh_token = self.encryption.decrypt(encrypted_refresh_token)['refresh_token']
@@ -298,7 +298,7 @@ class GoogleOAuthManager:
         creds = self.get_credentials(connection, access_token)
         return build(service_name, version, credentials=creds)
 
-    def get_required_scopes(self, services: List[str]) -> List[str]:
+    def get_required_scopes(self, services: list[str]) -> list[str]:
         """Get combined scopes for multiple services."""
         scopes = set()
         for service in services:

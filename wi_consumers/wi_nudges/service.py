@@ -12,7 +12,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Awaitable, Callable, List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -21,14 +21,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.session import db_manager
 
-from . import commands, delivery, payloads, presentation, repository as repo, taps
-from .deadlines import answers as deadline_answers, texts as deadline_texts
+from . import commands, delivery, payloads, presentation, taps
+from . import repository as repo
 from .common import reply
+from .deadlines import answers as deadline_answers
+from .deadlines import texts as deadline_texts
 from .schemas import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 
 logger = logging.getLogger("wi_nudges.service")
 
-LlmComplete = Optional[Callable[[str, str], Awaitable[str]]]
+LlmComplete = Callable[[str, str], Awaitable[str]] | None
 _MAX_TRIES = 3
 
 
@@ -36,7 +38,7 @@ def command_key(command: NudgeCommand) -> str:
     """Identity of a command inside one message. Content-based rather than
     positional: parallel tool calls run in nondeterministic order, so an
     index could pair a retry's command with the wrong stored result."""
-    def norm(value: Optional[str]) -> str:
+    def norm(value: str | None) -> str:
         return " ".join((value or "").lower().split())
 
     material = json.dumps([
@@ -56,7 +58,7 @@ async def _idempotent(
     if ctx.inbound_message_id is None:
         async with db_manager.session() as session:
             return await run(session)
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for _ in range(_MAX_TRIES):
         try:
             async with db_manager.session() as session:
@@ -84,15 +86,15 @@ async def handle_command(
 
 
 async def handle_tap(
-    user_id: uuid.UUID, from_number: str, raw_payload: str, wamid: Optional[str],
-    now: Optional[datetime] = None, llm_complete: LlmComplete = None,
+    user_id: uuid.UUID, from_number: str, raw_payload: str, wamid: str | None,
+    now: datetime | None = None, llm_complete: LlmComplete = None,
 ) -> NudgeReply:
     """A button tap (template quick-reply or interactive reply - the
     webhook normalises both to the raw payload string)."""
     decoded = payloads.decode(raw_payload)
     if decoded is None:
         return reply(NudgeStatus.NOT_FOUND, "That button is no longer valid.")
-    ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(timezone.utc))
+    ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(UTC))
     return await _idempotent(
         ctx, "tap", hashlib.sha1(raw_payload.encode(), usedforsecurity=False).hexdigest()[:24],
         lambda session: taps.handle(session, ctx, decoded, llm_complete),
@@ -106,9 +108,9 @@ def is_deadline_reply_candidate(text: str) -> bool:
 
 
 async def handle_deadline_reply(
-    user_id: uuid.UUID, from_number: str, text: str, wamid: Optional[str],
-    now: Optional[datetime] = None, llm_complete: LlmComplete = None,
-) -> Optional[NudgeReply]:
+    user_id: uuid.UUID, from_number: str, text: str, wamid: str | None,
+    now: datetime | None = None, llm_complete: LlmComplete = None,
+) -> NudgeReply | None:
     """A typed yes / no / details to a deadline suggestion, routed before the
     model: the agent's conversation never saw the question (Wi sent it from
     the worker), so a bare "yes" would otherwise mean nothing to it.
@@ -120,7 +122,7 @@ async def handle_deadline_reply(
     toggle = deadline_answers.classify_toggle(text)
     if toggle is not None:
         # "stop suggesting promises" / "suggest promises again": a setting, valid with or without an open question.
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         ctx = NudgeContext(user_id, from_number, wamid, now)
         return await _idempotent(
             ctx, "suggestion_toggle", hashlib.sha1(f"toggle:{toggle}".encode(), usedforsecurity=False).hexdigest()[:24],
@@ -129,7 +131,7 @@ async def handle_deadline_reply(
     answer = deadline_answers.classify_reply(text)
     if answer is None:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     key = hashlib.sha1(f"deadline_reply:{answer}".encode(), usedforsecurity=False).hexdigest()[:24]
     async with db_manager.session() as session:
         if wamid is not None:                    # a redelivered message replays its first answer
@@ -164,10 +166,10 @@ class Disclosure:
     text: str
 
 
-async def pending_disclosures(user_id: uuid.UUID, now: Optional[datetime] = None) -> List[Disclosure]:
+async def pending_disclosures(user_id: uuid.UUID, now: datetime | None = None) -> list[Disclosure]:
     """Reminders that failed to deliver and haven't been mentioned yet - the
     webhook sends these before handling the user's next message."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     async with db_manager.session() as session:
         rows = await repo.undisclosed_failures(session, user_id)
     out = []
@@ -182,8 +184,8 @@ async def pending_disclosures(user_id: uuid.UUID, now: Optional[datetime] = None
     return out
 
 
-async def mark_disclosed(occurrence_ids: List[str], now: Optional[datetime] = None) -> None:
-    now = now or datetime.now(timezone.utc)
+async def mark_disclosed(occurrence_ids: list[str], now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
     async with db_manager.session() as session:
         for occurrence_id in occurrence_ids:
             found = await repo.get_occurrence(session, uuid.UUID(occurrence_id), for_update=True)
@@ -191,11 +193,11 @@ async def mark_disclosed(occurrence_ids: List[str], now: Optional[datetime] = No
                 found[0].disclosed_at = now
 
 
-async def touch_inbound(user_id: uuid.UUID, now: Optional[datetime] = None) -> None:
+async def touch_inbound(user_id: uuid.UUID, now: datetime | None = None) -> None:
     """Records that the user just messaged us - starts the 24h window in
     which free-form reminder buttons can be sent."""
     async with db_manager.session() as session:
-        await repo.touch_inbound(session, user_id, now or datetime.now(timezone.utc))
+        await repo.touch_inbound(session, user_id, now or datetime.now(UTC))
 
 
 apply_status = delivery.apply_status

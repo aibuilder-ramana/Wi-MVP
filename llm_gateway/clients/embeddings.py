@@ -14,7 +14,7 @@ from .. import budget
 DEFAULT_DIM = 384
 
 
-def feature_hash_embedding(text: str, dim: int = DEFAULT_DIM) -> List[float]:
+def feature_hash_embedding(text: str, dim: int = DEFAULT_DIM) -> list[float]:
     """Deterministic, no-network fallback - not semantically meaningful, see module docstring."""
     vec = [0.0] * dim
     tokens = re.findall(r"[a-z0-9]+", text.lower())
@@ -30,8 +30,8 @@ def feature_hash_embedding(text: str, dim: int = DEFAULT_DIM) -> List[float]:
 
 
 async def get_embeddings(
-    texts: List[str], api_key: Optional[str] = None, model: str = "text-embedding-3-small"
-) -> Tuple[List[List[float]], str]:
+    texts: list[str], api_key: str | None = None, model: str = "text-embedding-3-small"
+) -> tuple[list[list[float]], str]:
     """Return (embeddings, model_name_actually_used)."""
     if not texts:
         return [], "none"
@@ -40,7 +40,7 @@ async def get_embeddings(
     return [feature_hash_embedding(t) for t in texts], f"feature-hash-{DEFAULT_DIM}"
 
 
-async def _openai_embeddings(texts: List[str], model: str, api_key: str) -> List[List[float]]:
+async def _openai_embeddings(texts: list[str], model: str, api_key: str) -> list[list[float]]:
     from openai import AsyncOpenAI
 
     await asyncio.to_thread(budget.ensure_within_budget)

@@ -4,7 +4,7 @@ Postgres; the reply is read back the way the pipeline reads it. Needs
 NUDGES_TEST_DATABASE_URL (a disposable Postgres)."""
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -39,8 +39,19 @@ def tool_call(call_id="1", **args):
 @pytest_asyncio.fixture
 async def user():
     from wi_common.db.models import (
-        Base, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
-        NudgeOperation, NudgePreference, NudgeRuntimeFlag, PendingAgentAction, User, GoogleConnection,
+        Base,
+        GoogleConnection,
+        InboundMessage,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeDeliveryAttempt,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        NudgeRuntimeFlag,
+        PendingAgentAction,
+        User,
     )
     from wi_common.db.session import db_manager
 
@@ -64,7 +75,7 @@ async def user():
                          timezone="America/Los_Angeles", timezone_source="user"))
         await session.flush()
         session.add(NudgePreference(user_id=user_id,
-                                    opted_in_at=datetime.now(timezone.utc), privacy_mode="detailed"))
+                                    opted_in_at=datetime.now(UTC), privacy_mode="detailed"))
     yield db_manager, user_id
     flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = saved
     db_manager._engine, db_manager._session_factory = previous
@@ -97,7 +108,7 @@ async def test_a_reminder_is_created_and_confirmed_with_the_exact_time(user):
     from wi_common.db.models import NudgeOccurrence
     async with db.session() as session:
         occurrence = (await session.execute(select(NudgeOccurrence))).scalar_one()
-    expected = datetime.now(timezone.utc) + timedelta(hours=2)
+    expected = datetime.now(UTC) + timedelta(hours=2)
     assert abs((occurrence.due_at - expected).total_seconds()) < 120 and occurrence.state == "SCHEDULED"
 
 

@@ -52,8 +52,8 @@ class IngestionEvent(Base):
     # new source type never needs an enum-type migration.
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    event_metadata: Mapped[Optional[dict]] = mapped_column(nullable=True)
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    event_metadata: Mapped[dict | None] = mapped_column(nullable=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), nullable=False
@@ -104,7 +104,7 @@ class IngestionEventFailure(Base):
         BigInteger, ForeignKey("ingestion_events.id", ondelete="CASCADE"), primary_key=True
     )
     attempt_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_attempted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), onupdate=func.now(), nullable=False
     )

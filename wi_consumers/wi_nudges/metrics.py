@@ -7,7 +7,7 @@ reminder text.
 import argparse
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import func, select
@@ -18,8 +18,8 @@ from wi_common.db.session import db_manager
 from .state_machine import FIREABLE
 
 
-async def collect(session, since: datetime, now: Optional[datetime] = None) -> dict:
-    now = now or datetime.now(timezone.utc)
+async def collect(session, since: datetime, now: datetime | None = None) -> dict:
+    now = now or datetime.now(UTC)
 
     events = dict((await session.execute(
         select(NudgeAuditEvent.event, func.count()).where(NudgeAuditEvent.created_at >= since)
@@ -107,7 +107,7 @@ async def collect(session, since: datetime, now: Optional[datetime] = None) -> d
 
 
 async def _main(hours: float) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     async with db_manager.session() as session:
         print(json.dumps(await collect(session, now - timedelta(hours=hours), now), indent=2, default=str))
     await db_manager.close()

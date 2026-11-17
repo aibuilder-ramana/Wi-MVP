@@ -18,7 +18,7 @@ from typing import List, Optional, Tuple, Union
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
 from ..config import NudgesConfig
-from ..deadlines.detect import LlmComplete, ExtractionError
+from ..deadlines.detect import ExtractionError, LlmComplete
 from . import people, when
 
 logger = logging.getLogger("wi_nudges.commitments.detect")
@@ -75,7 +75,7 @@ def has_first_person_cue(text: str) -> bool:
     return bool(_FIRST_PERSON.search(normalize_quotes(text)))
 
 
-def cue_positions(text: str) -> List[int]:
+def cue_positions(text: str) -> list[int]:
     return [m.start() for m in _FIRST_PERSON.finditer(normalize_quotes(text))]
 
 
@@ -99,14 +99,14 @@ def excerpt(headers_text: str, authored: str, limit: int = MAX_PROMPT_CHARS) -> 
     budget = limit - len(header) - 2
     if len(body) <= budget:
         return header + "\n\n" + body
-    spans: List[Tuple[int, int]] = []
+    spans: list[tuple[int, int]] = []
     for pos in cue_positions(body):
         a, b = max(pos - WINDOW_CHARS, 0), min(pos + WINDOW_CHARS, len(body))
         if spans and a <= spans[-1][1]:
             spans[-1] = (spans[-1][0], max(spans[-1][1], b))
         else:
             spans.append((a, b))
-    pieces: List[str] = []
+    pieces: list[str] = []
     used = 0
     for a, b in spans:
         if used + (b - a) + 8 > budget:
@@ -134,18 +134,18 @@ class _Commitment(BaseModel):
     already_done: StrictBool
     evidence: str
     due_expression: str
-    due_date_guess: Optional[str] = None
-    recipient_hint: Optional[str] = None
+    due_date_guess: str | None = None
+    recipient_hint: str | None = None
     confidence: str
 
 
 class _Answer(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
-    commitments: List[_Commitment]
+    commitments: list[_Commitment]
 
 
-def parse_answer(raw: str) -> List[_Commitment]:
+def parse_answer(raw: str) -> list[_Commitment]:
     text = (raw or "").strip()
     try:
         data = json.loads(text)
@@ -165,7 +165,7 @@ def parse_answer(raw: str) -> List[_Commitment]:
 
 async def extract(
     headers_text: str, authored: str, sent: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
-) -> List[_Commitment]:
+) -> list[_Commitment]:
     """The model's schema-checked list (possibly empty). Raises ExtractionError for a timeout,
     a failed call, or a reply that is not the JSON we asked for."""
     try:
@@ -173,7 +173,7 @@ async def extract(
             llm_complete(_SYSTEM, user_prompt(headers_text, authored, sent, tz_name)),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
-    except asyncio.TimeoutError as error:
+    except TimeoutError as error:
         raise ExtractionError("timeout", f"no answer within {cfg.deadline_extractor_timeout_seconds:g}s") from error
     except ExtractionError:
         raise
@@ -189,7 +189,7 @@ class Accepted:
     evidence: str
     due_expression: str
     resolved: when.Resolved
-    recipient_hint: Optional[str]
+    recipient_hint: str | None
     confidence: str
 
 
@@ -198,8 +198,8 @@ def _norm(text: str) -> str:
 
 
 def validate(
-    items: List[_Commitment], headers: dict, body: str, authored: str, sent: date, cfg: NudgesConfig,
-) -> Union[Accepted, str]:
+    items: list[_Commitment], headers: dict, body: str, authored: str, sent: date, cfg: NudgesConfig,
+) -> Accepted | str:
     """An Accepted promise, or the reason it was dropped (the funnel outcome name)."""
     mine = [c for c in items if c.promiser == "me" and not c.is_request]
     if len(mine) > 1:
@@ -267,7 +267,7 @@ _HEALTH = re.compile(
     r"|surgery|physician|medication|dentist)\b", re.I)
 
 
-def looks_sensitive(*texts: Optional[str]) -> bool:
+def looks_sensitive(*texts: str | None) -> bool:
     """Money or health wording in the quote or subject: shown generically on the lock screen (spec 5.4)."""
     joined = " ".join(t for t in texts if t)
     return bool(_MONEY.search(joined) or _HEALTH.search(joined))

@@ -6,11 +6,11 @@ acceptable for this account-settings surface, worth revisiting if that
 changes.
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import Depends, HTTPException, Request, Response
 import jwt
+from fastapi import Depends, HTTPException, Request, Response
 from jwt import PyJWTError
 from sqlalchemy import select
 
@@ -25,7 +25,7 @@ JWT_ALGORITHM = "HS256"
 
 def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
     settings = get_settings().session
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     max_age = timedelta(days=settings.max_age_days)
     token = jwt.encode(
         {"sub": str(user_id), "iat": now, "exp": now + max_age},
@@ -64,7 +64,7 @@ def _decode_user_id(token: str) -> uuid.UUID:
     return uuid.UUID(subject)
 
 
-async def get_signed_in_user_or_none(request: Request) -> Optional[User]:
+async def get_signed_in_user_or_none(request: Request) -> User | None:
     """Same lookup as get_current_user, but returns None instead of raising
     on any failure (missing cookie, bad signature, expired, deleted user) -
     for a route that behaves differently based on whether someone happens
@@ -97,7 +97,7 @@ async def get_current_user(request: Request) -> User:
 
     async with db_manager.session() as session:
         result = await session.execute(select(User).where(User.id == user_id))
-        user: Optional[User] = result.scalar_one_or_none()
+        user: User | None = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=401, detail="Session refers to a deleted account")
     return user

@@ -23,14 +23,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Tuple
 
-from llm_gateway.clients import build_client
-
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from llm_gateway.clients import build_client
 from wi_common.config import get_settings
-from wi_rag.graph import get_graph_service
 from wi_common.db.models import TopicLink
 from wi_common.db.session import db_manager
+from wi_rag.graph import get_graph_service
 
 logger = logging.getLogger("wi_rag.topics")
 
@@ -83,7 +82,7 @@ class ExtractedTopic:
     category: str
 
 
-async def _known_categories(user_id: uuid.UUID) -> List[str]:
+async def _known_categories(user_id: uuid.UUID) -> list[str]:
     now = time.monotonic()
     if now - _category_cache["fetched_at"] < _CACHE_TTL_SECONDS and _category_cache["categories"]:
         return _category_cache["categories"]
@@ -96,7 +95,7 @@ async def _known_categories(user_id: uuid.UUID) -> List[str]:
     return categories
 
 
-async def extract_topics(user_id: uuid.UUID, content: str) -> List[ExtractedTopic]:
+async def extract_topics(user_id: uuid.UUID, content: str) -> list[ExtractedTopic]:
     """Best-effort - returns an empty list on any failure or genuine
     absence of an identifiable topic. Never raises.
     """
@@ -114,7 +113,7 @@ async def extract_topics(user_id: uuid.UUID, content: str) -> List[ExtractedTopi
         data = json.loads(result.strip())
         raw_topics = data.get("topics") or []
 
-        extracted: List[ExtractedTopic] = []
+        extracted: list[ExtractedTopic] = []
         seen = set()
         for item in raw_topics:
             topic = str(item.get("topic") or "").strip()
@@ -141,7 +140,7 @@ async def record_topic_links(
     connector_type: str,
     raw_item_id: str,
     occurred_at: datetime,
-    topics: List[Tuple[str, str]],
+    topics: list[tuple[str, str]],
 ) -> None:
     """Upsert one topic_links row per (topic, category) pair extracted for
     one item - on_conflict_do_nothing on (connection_id, raw_item_id,

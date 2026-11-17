@@ -9,7 +9,7 @@ The URL must point at a DISPOSABLE database: tables are truncated per test.
 """
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 import pytest_asyncio
@@ -22,7 +22,7 @@ if TEST_URL:
     from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
-NOW = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)   # Thu 3:00 PM Pacific (PDT)
+NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)   # Thu 3:00 PM Pacific (PDT)
 
 
 def pytest_collection_modifyitems(config, items):
@@ -37,9 +37,25 @@ def pytest_collection_modifyitems(config, items):
 @pytest_asyncio.fixture
 async def db():
     from wi_common.db.models import (
-        Base, ConnectorSyncState, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
-        NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
-        PendingAgentAction, SuggestionPreference, User,
+        Base,
+        ConnectorSyncState,
+        DeadlineIntakeStat,
+        DeadlineSuggestion,
+        GoogleConnection,
+        InboundMessage,
+        IngestionDocument,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeDeliveryAttempt,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        NudgeRuntimeFlag,
+        NudgeStatusEvent,
+        PendingAgentAction,
+        SuggestionPreference,
+        User,
     )
     from wi_common.db.session import db_manager
 

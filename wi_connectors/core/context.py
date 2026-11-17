@@ -15,12 +15,12 @@ class IngestionContext:
     connection_id: uuid.UUID
     connector_type: str
     raw_item: Any
-    processed: Optional[Dict[str, Any]] = None
+    processed: dict[str, Any] | None = None
     content: str = ""
     content_hash: str = ""
     source_row_id: Any = None
-    doc_id: Optional[uuid.UUID] = None
-    document_id: Optional[uuid.UUID] = None
-    reference_time: Optional[datetime] = None
+    doc_id: uuid.UUID | None = None
+    document_id: uuid.UUID | None = None
+    reference_time: datetime | None = None
     is_new: bool = False
-    result: Optional[Dict[str, Any]] = None
+    result: dict[str, Any] | None = None

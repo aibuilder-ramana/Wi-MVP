@@ -19,8 +19,8 @@ import logging
 from typing import Optional
 
 from wi_common.config import get_settings
-from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_common.db.models import SourceType
+from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 
 from .commitments import intake as commitment_intake
 from .deadlines import intake, llm
@@ -47,7 +47,7 @@ def build_handler(llm_complete, model_name: str = "", clock=None):
     return handler
 
 
-async def run(stop: Optional[asyncio.Event] = None, llm_complete=None) -> None:
+async def run(stop: asyncio.Event | None = None, llm_complete=None) -> None:
     flags = get_settings().feature_flags
     if not flags.nudges_ingestion_consumer_enabled:
         return

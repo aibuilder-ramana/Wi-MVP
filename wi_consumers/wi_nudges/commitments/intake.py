@@ -9,7 +9,7 @@ deadline_intake_stats with a `cm:` prefix) - the tests assert on it.
 """
 import hashlib
 import logging
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone
 from typing import Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
@@ -17,13 +17,20 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
-    GoogleConnection, GoogleConnectionStatus, IngestionDocument, SourceType, SuggestionDelivery, SuggestionStatus, User,
+    GoogleConnection,
+    GoogleConnectionStatus,
+    IngestionDocument,
+    SourceType,
+    SuggestionDelivery,
+    SuggestionStatus,
+    User,
 )
 from wi_common.db.session import db_manager
 
 from .. import repository as repo
 from ..config import get_config
-from ..deadlines import eligibility, store as dl_store
+from ..deadlines import eligibility
+from ..deadlines import store as dl_store
 from ..deadlines.intake import _received_at
 from ..deadlines.plan import plan_reminder
 from ..time_rules import localize, to_local
@@ -39,9 +46,9 @@ _UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "not_sent_mail", "suppres
 
 
 async def handle(
-    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: Optional[datetime] = None,
+    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
 ) -> str:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     try:
         outcome = await _handle(event, content, llm_complete, model_name, now)
     except detect.ExtractionError as error:
@@ -65,7 +72,7 @@ async def _count(now: datetime, outcome: str) -> None:
         logger.warning("could not count commitment outcome %s", outcome, exc_info=True)
 
 
-def _thread_key(thread_id: Optional[str], due) -> str:
+def _thread_key(thread_id: str | None, due) -> str:
     return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode(), usedforsecurity=False).hexdigest()[:40]
 
 
@@ -205,7 +212,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
 
 
 def make_handler(
-    llm_complete: LlmComplete, model_name: str = "", clock: Optional[Callable[[], datetime]] = None,
+    llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
 ) -> Callable[[object, str], Awaitable[None]]:
     """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
     async def handler(event, content: str) -> None:

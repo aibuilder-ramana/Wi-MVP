@@ -39,7 +39,7 @@ _PHONE_ZONES = {
 _PHONE_CODES = tuple(sorted(_PHONE_ZONES, key=len, reverse=True))
 
 
-def phone_timezone(phone: Optional[str]) -> Optional[str]:
+def phone_timezone(phone: str | None) -> str | None:
     """The zone of an E.164 number's country, when that country has one zone."""
     raw = (phone or "").strip()
     if not raw.startswith("+"):
@@ -51,13 +51,13 @@ def phone_timezone(phone: Optional[str]) -> Optional[str]:
     return None
 
 
-def e164(phone: Optional[str]) -> Optional[str]:
+def e164(phone: str | None) -> str | None:
     """"+918307952536" from either form (WhatsApp sends digits only)."""
     digits = "".join(c for c in (phone or "") if c.isdigit())
     return f"+{digits}" if digits else None
 
 
-def may_replace(current_zone: Optional[str], current_source: Optional[str], zone: Optional[str], source: str) -> bool:
+def may_replace(current_zone: str | None, current_source: str | None, zone: str | None, source: str) -> bool:
     """Whether `zone` from `source` should replace what is stored: never an
     invalid zone, never a weaker source over a stronger one, and not when
     nothing would change."""

@@ -5,13 +5,13 @@ persistence.py - this class is deliberately thin, just the API that
 main.py's endpoints call.
 """
 import asyncio
-from typing import Any, Dict, List, Optional
 import uuid
+from typing import Any, Dict, List, Optional
 
-from wi_common.google import GoogleOAuthManager
 from wi_common.db.models import GoogleConnection
-
+from wi_common.google import GoogleOAuthManager
 from wi_connectors.core.connector import BaseConnector, ConnectorRegistry
+
 from .google_connections import initialize_connectors as _initialize_connectors
 from .google_connections import load_active_connections as _load_active_connections
 from .lock import sync_lock
@@ -24,18 +24,18 @@ class IngestionPipeline:
     (wi_rag does the graph write)."""
 
     def __init__(self):
-        self.connectors: Dict[str, BaseConnector] = {}
+        self.connectors: dict[str, BaseConnector] = {}
         self.oauth_manager = GoogleOAuthManager()
         self.runner = SyncRunner()
 
-    async def load_active_connections(self, user_id: uuid.UUID) -> List[GoogleConnection]:
+    async def load_active_connections(self, user_id: uuid.UUID) -> list[GoogleConnection]:
         """Load the user's active Google connections, ready for initialize_connectors."""
         return await _load_active_connections(user_id)
 
     async def initialize_connectors(
         self,
         user_id: uuid.UUID,
-        connections: List[GoogleConnection],
+        connections: list[GoogleConnection],
     ):
         """Authenticate one connector per connection, keep the result for
         _run_locked_sync to look up by type."""
@@ -48,7 +48,7 @@ class IngestionPipeline:
         connector_type: str,
         sync_type: str,
         make_items,
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """One connector_type's sync, guarded by a per-(user, connector_type)
         lock so two notifications arriving together can't run the same
         mailbox's sync twice at once. `make_items(connector)` builds the
@@ -73,8 +73,8 @@ class IngestionPipeline:
                 return {"processed": 0, "errors": 1, "error": str(e)}
 
     async def _run_for_each_connector_type(
-        self, user_id: uuid.UUID, connector_types: List[str], sync_type: str, make_items,
-    ) -> Dict[str, Any]:
+        self, user_id: uuid.UUID, connector_types: list[str], sync_type: str, make_items,
+    ) -> dict[str, Any]:
         outcomes = await asyncio.gather(*(
             self._run_locked_sync(user_id, connector_type, sync_type, make_items)
             for connector_type in connector_types
@@ -88,8 +88,8 @@ class IngestionPipeline:
     async def run_incremental_sync(
         self,
         user_id: uuid.UUID,
-        connector_types: Optional[List[str]] = None
-    ) -> Dict[str, Any]:
+        connector_types: list[str] | None = None
+    ) -> dict[str, Any]:
         """Run incremental sync for every requested connector_type
         concurrently - see _run_locked_sync for the per-type locking this
         relies on to stay safe.

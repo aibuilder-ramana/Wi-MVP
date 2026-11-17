@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 def _find_env_file() -> Path:
     """The nearest .env walking up from this file (the repo root locally).
     In a container there usually is none; the non-existent path is then

@@ -5,11 +5,11 @@ wi_common dependency without inverting that direction. Keep the two in
 sync if the format ever changes.
 """
 import json
-import re
 import logging
+import re
 import sys
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 _RESERVED = frozenset(logging.LogRecord("", 0, "", 0, "", (), None).__dict__.keys()) | {
     "message", "asctime",
@@ -23,7 +23,7 @@ class JsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "service": self.service,
             "logger": record.name,

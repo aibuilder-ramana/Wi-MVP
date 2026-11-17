@@ -36,7 +36,7 @@ def _line(expert: Expert) -> str:
     return f"{expert.title} · ⭐ {expert.rating} · ${expert.price_usd} / {expert.price_unit}"
 
 
-def card_params(expert: Expert, reason: str) -> List[str]:
+def card_params(expert: Expert, reason: str) -> list[str]:
     """[{{1}}, {{2}}, {{3}}] for one card, cut so the card stays within 160
     characters. Single-line values only: newlines aren't allowed in
     template parameters."""
@@ -48,7 +48,7 @@ def card_params(expert: Expert, reason: str) -> List[str]:
     return [name, line, reason]
 
 
-def template_cards(cards: List[Dict[str, Any]], base_url: str) -> List[Dict[str, Any]]:
+def template_cards(cards: list[dict[str, Any]], base_url: str) -> list[dict[str, Any]]:
     """Send-time cards for MetaWhatsAppClient.send_carousel_template."""
     out = []
     for card in cards:
@@ -63,7 +63,7 @@ def template_cards(cards: List[Dict[str, Any]], base_url: str) -> List[Dict[str,
     return out
 
 
-def definition(card_count: int, header_handle: str, base_url: str = "https://beta.getwi.app") -> Dict[str, Any]:
+def definition(card_count: int, header_handle: str, base_url: str = "https://beta.getwi.app") -> dict[str, Any]:
     """The template as submitted to Meta (POST /{waba-id}/message_templates)."""
     examples = EXPERTS[:card_count]
     return {

@@ -13,7 +13,7 @@ router = APIRouter()
 
 
 class CancelSyncRequest(BaseModel):
-    connector_types: Optional[List[str]] = None
+    connector_types: list[str] | None = None
 
 
 @router.get("/health")
@@ -22,7 +22,7 @@ async def health_check():
 
 
 @router.post("/sync/cancel/{user_id}", dependencies=[Depends(require_service_token)])
-async def cancel_sync(user_id: str, request: Optional[CancelSyncRequest] = None):
+async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None):
     """Asks whichever sync(s) are RUNNING for this user (optionally only
     some connector types) to stop. Sets cancel_requested on the sync_jobs
     row(s); core/runner.py checks it between items and stops pulling new
@@ -40,7 +40,7 @@ async def cancel_sync(user_id: str, request: Optional[CancelSyncRequest] = None)
 async def get_sync_status(user_id: str):
     """The most recent sync job per connector for this user (ops dashboard)."""
     jobs = await persistence.get_latest_sync_jobs(uuid.UUID(user_id))
-    latest_by_resource: Dict[str, Any] = {}
+    latest_by_resource: dict[str, Any] = {}
     for job in jobs:
         if job.resource_type in latest_by_resource:
             continue

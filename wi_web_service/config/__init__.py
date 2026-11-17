@@ -5,6 +5,7 @@ wi_common - this only covers the service's own host/port/logging.
 """
 import re
 from functools import lru_cache
+
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

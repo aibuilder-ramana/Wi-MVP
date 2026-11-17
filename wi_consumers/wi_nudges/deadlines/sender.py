@@ -19,7 +19,7 @@ import logging
 import time as time_module
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone
 from typing import Callable, Dict, List, Optional, Protocol
 from zoneinfo import ZoneInfo
 
@@ -27,15 +27,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
-    DeadlineSuggestion, PendingActionStatus, PendingAgentAction, SuggestionDelivery, SuggestionStatus, User,
+    DeadlineSuggestion,
+    PendingActionStatus,
+    PendingAgentAction,
+    SuggestionDelivery,
+    SuggestionStatus,
+    User,
 )
 from wi_common.db.session import db_manager
 from wi_meta import Rejected, SendResult, Sent, Unknown
 
-from .. import delivery, payloads, repository as repo
+from .. import delivery, payloads
+from .. import repository as repo
+from ..commitments import store as commit_store
+from ..commitments import texts as commit_texts
 from ..config import get_config
 from ..time_rules import localize, to_local
-from ..commitments import store as commit_store, texts as commit_texts
 from . import eligibility, store, texts
 from .plan import plan_for, zone_is_confirmed, zone_label
 
@@ -61,7 +68,7 @@ def _daily_cap(category: str) -> int:
 class Sender(Protocol):
     def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
     def send_template(
-        self, to_number: str, name: str, language: str, body_params: List[str], button_payloads: Optional[List[str]] = None,
+        self, to_number: str, name: str, language: str, body_params: list[str], button_payloads: list[str] | None = None,
     ) -> SendResult: ...
 
 
@@ -70,7 +77,7 @@ class SendStats:
     considered: int = 0
     sent: int = 0
     held: int = 0
-    held_reasons: Dict[str, int] = field(default_factory=dict)
+    held_reasons: dict[str, int] = field(default_factory=dict)
     expired: int = 0
     retried: int = 0
     failed: int = 0
@@ -78,11 +85,11 @@ class SendStats:
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 _HOLD_LOG_EVERY = 600.0
-_hold_logged: Dict[tuple, float] = {}
+_hold_logged: dict[tuple, float] = {}
 
 
 def _hold(stats: SendStats, row: DeadlineSuggestion, reason: str, detail: str = "") -> None:
@@ -99,12 +106,12 @@ def _hold(stats: SendStats, row: DeadlineSuggestion, reason: str, detail: str = 
         logger.info("deadline suggestion held id=%s user_id=%s reason=%s %s", row.id, row.user_id, reason, detail)
 
 
-def _cancel_pending(session: AsyncSession, pending: Optional[PendingAgentAction]) -> None:
+def _cancel_pending(session: AsyncSession, pending: PendingAgentAction | None) -> None:
     if pending is not None and pending.status == PendingActionStatus.PENDING:
         pending.status = PendingActionStatus.CANCELLED
 
 
-async def _pending_for(session: AsyncSession, row: DeadlineSuggestion) -> Optional[PendingAgentAction]:
+async def _pending_for(session: AsyncSession, row: DeadlineSuggestion) -> PendingAgentAction | None:
     return await session.get(PendingAgentAction, row.pending_action_id) if row.pending_action_id else None
 
 
@@ -116,7 +123,7 @@ def _back_to_waiting(row: DeadlineSuggestion) -> None:
 
 # ------------------------------------------------------------------ claim
 
-async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> Optional[dict]:
+async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> dict | None:
     """Step 1-2. Returns the send plan after COMMITTING the claim, or None
     (the row stays PENDING and waits, or was closed)."""
     cfg = get_config()
@@ -279,7 +286,7 @@ def _send(sender: Sender, plan: dict) -> SendResult:
 
 # ----------------------------------------------------------------- record
 
-async def _record(suggestion_id: uuid.UUID, result: SendResult, now: datetime) -> Optional[str]:
+async def _record(suggestion_id: uuid.UUID, result: SendResult, now: datetime) -> str | None:
     cfg = get_config()
     async with db_manager.session() as session:
         row = await store.get(session, suggestion_id, for_update=True)
@@ -324,7 +331,7 @@ _RECORD_RETRY_DELAYS = (0.2, 1.0)
 async def _record_with_retry(
     suggestion_id: uuid.UUID, result: SendResult, clock: Callable[[], datetime], stats: SendStats,
 ) -> None:
-    last_error: Optional[BaseException] = None
+    last_error: BaseException | None = None
     for delay in (0.0, *_RECORD_RETRY_DELAYS):
         if delay:
             await asyncio.sleep(delay)
@@ -401,8 +408,8 @@ _STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3}
 
 
 async def apply_status(
-    session: AsyncSession, wamid: str, status: str, timestamp: Optional[datetime],
-    error_code: Optional[str], error_message: Optional[str],
+    session: AsyncSession, wamid: str, status: str, timestamp: datetime | None,
+    error_code: str | None, error_message: str | None,
 ) -> bool:
     """A Meta delivery status for a suggestion's message. Monotonic, like
     reminders: sent < delivered < read, and a `failed` that arrives after
@@ -441,7 +448,7 @@ async def apply_status(
 
 # -------------------------------------------------------------------- pass
 
-async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = None) -> SendStats:
+async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) -> SendStats:
     """One pass: sweeps run whenever the nudges plumbing is on; new questions
     go out only with the deadlines and send switches on (off = shadow mode)
     and delivery not paused."""
@@ -466,7 +473,7 @@ async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = Non
     return stats
 
 
-async def purge(now: Optional[datetime] = None) -> int:
+async def purge(now: datetime | None = None) -> int:
     cfg = get_config()
     now = now or _utcnow()
     async with db_manager.session() as session:

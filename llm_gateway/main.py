@@ -53,11 +53,11 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    model: Optional[str] = None
-    messages: List[ChatMessage]
+    model: str | None = None
+    messages: list[ChatMessage]
     max_tokens: int = 400
     stream: bool = False
-    response_format: Optional[Dict[str, Any]] = None
+    response_format: dict[str, Any] | None = None
     # BYOK / per-request override: when api_key is set, this one request
     # gets a freshly-built client using exactly these credentials instead of
     # this process's own configured default - lets a caller bring its own
@@ -65,14 +65,14 @@ class ChatCompletionRequest(BaseModel):
     # gateway. provider picks which; if omitted it's inferred from base_url
     # (present => "openai", since that's the only client with a
     # configurable endpoint - absent => "anthropic").
-    provider: Optional[Literal["anthropic", "openai"]] = None
-    api_key: Optional[str] = None
-    base_url: Optional[str] = None
+    provider: Literal["anthropic", "openai"] | None = None
+    api_key: str | None = None
+    base_url: str | None = None
 
 
 class EmbeddingsRequest(BaseModel):
-    input: str | List[str]
-    model: Optional[str] = None
+    input: str | list[str]
+    model: str | None = None
 
 
 def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
@@ -117,7 +117,7 @@ async def chat_completions(request: ChatCompletionRequest):
             media_type="text/event-stream",
         )
 
-    complete_kwargs: Dict[str, Any] = {}
+    complete_kwargs: dict[str, Any] = {}
     if request.response_format is not None:
         complete_kwargs["response_format"] = request.response_format
 
@@ -148,7 +148,7 @@ async def _stream_chat_completion(
     system: str,
     prompt: str,
     max_tokens: int,
-    model: Optional[str],
+    model: str | None,
 ):
     """Bridges complete_stream()'s sync on_delta callback into an SSE stream.
 

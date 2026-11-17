@@ -72,7 +72,7 @@ def _time_step(window_seconds: int = WINDOW_SECONDS) -> int:
 
 def _compute_code(phone_number: str, time_step: int) -> str:
     secret = get_settings().session.otp_secret_key.encode("utf-8")
-    message = f"{phone_number}:{time_step}".encode("utf-8")
+    message = f"{phone_number}:{time_step}".encode()
     digest = hmac.new(secret, message, hashlib.sha256).digest()
     # Standard HOTP-style truncation: take the last 4 bytes as an integer,
     # mod 10**CODE_LENGTH - not a security-sensitive step (the digest

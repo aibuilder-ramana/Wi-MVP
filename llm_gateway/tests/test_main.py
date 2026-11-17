@@ -44,6 +44,7 @@ def test_resolve_client_respects_explicit_provider_override():
 
 def test_an_unapproved_base_url_is_refused_so_user_data_never_leaves_approved_endpoints(monkeypatch):
     import pytest
+
     from llm_gateway.clients.llm_client import DisallowedLLMEndpoint
 
     monkeypatch.setenv("LLM_ALLOWED_BASE_URLS", "")

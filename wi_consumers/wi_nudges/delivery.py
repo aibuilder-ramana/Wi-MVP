@@ -19,7 +19,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Callable, List, Optional, Protocol, Sequence, Tuple
 
 from sqlalchemy import delete, select, update
@@ -32,7 +32,8 @@ from wi_common.db.models import Nudge, NudgeDeliveryAttempt, NudgeOccurrence, Nu
 from wi_common.db.session import db_manager
 from wi_meta import Rejected, SendResult, Sent, Unknown
 
-from . import presentation, repository as repo
+from . import presentation
+from . import repository as repo
 from .config import get_config
 from .lifecycle import ensure_next_occurrence
 from .schemas import ButtonSpec
@@ -50,7 +51,7 @@ class Sender(Protocol):
     def send_reply_buttons(self, to_number: str, body: str, buttons: list) -> SendResult: ...
     def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
     def send_template(
-        self, to_number: str, name: str, language: str, body_params: List[str], button_payloads: Optional[List[str]] = None,
+        self, to_number: str, name: str, language: str, body_params: list[str], button_payloads: list[str] | None = None,
     ) -> SendResult: ...
 
 
@@ -102,7 +103,7 @@ def session_window_open(prefs: NudgePreference, now: datetime, window_rejected: 
 
 def choose_channel(
     prefs: NudgePreference, now: datetime, attempts: Sequence, kind: str,
-) -> Tuple[Optional[str], Optional[str]]:
+) -> tuple[str | None, str | None]:
     """session (free-form buttons) inside the 24h window, an approved
     template outside it, or (None, None) when neither is possible."""
     cfg = get_config()
@@ -130,7 +131,7 @@ async def delivery_enabled(session: AsyncSession) -> bool:
 
 async def mark_fired(
     session: AsyncSession, occurrence: NudgeOccurrence, nudge: Nudge, now: datetime,
-    not_delivered_reason: Optional[str] = None, count_fire: bool = True,
+    not_delivered_reason: str | None = None, count_fire: bool = True,
 ) -> None:
     """The occurrence has fired (delivered, or attempted-and-failed): it is
     OPEN until the user acts. Earlier unanswered occurrences of the same
@@ -167,7 +168,7 @@ async def mark_fired(
 # ---------------------------------------------------------------- worker pass
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _digits(phone: str) -> str:
@@ -196,7 +197,7 @@ async def reap(now: datetime) -> int:
     return reaped
 
 
-async def claim(now: datetime, worker_id: str, lags: Optional[List[float]] = None) -> List[uuid.UUID]:
+async def claim(now: datetime, worker_id: str, lags: list[float] | None = None) -> list[uuid.UUID]:
     """Claims due occurrences. If `lags` is given, each claimed
     occurrence's lateness (seconds past its scheduled fire time) is
     appended to it."""
@@ -210,7 +211,7 @@ async def claim(now: datetime, worker_id: str, lags: Optional[List[float]] = Non
 
 async def _prepare(
     session: AsyncSession, occurrence_id: uuid.UUID, worker_id: str, now: datetime,
-) -> Optional[dict]:
+) -> dict | None:
     """Decides what to send for one claimed occurrence and commits the
     attempt as SENDING. Returns the send plan, or None when there is
     nothing to send (already handled, or resolved without a send)."""
@@ -243,7 +244,7 @@ async def _prepare(
     refire = occurrence.fire_count > 0
     late = now - occurrence.due_at > timedelta(minutes=cfg.late_label_after_minutes)
     due_text = presentation.format_when(occurrence.due_at, nudge.tz, now, zone=False) if (refire or late) else None
-    buttons: List[ButtonSpec] = presentation.fire_buttons(nudge.kind, str(occurrence.id))
+    buttons: list[ButtonSpec] = presentation.fire_buttons(nudge.kind, str(occurrence.id))
     attempt = repo.new_attempt(session, occurrence.id, len(attempts) + 1, channel, template)
     attempt.state = "SENDING"
     await session.flush()
@@ -273,7 +274,7 @@ def _send(sender: Sender, plan: dict) -> SendResult:
 
 async def _record(
     occurrence_id: uuid.UUID, attempt_id: uuid.UUID, result: SendResult, now: datetime,
-) -> Optional[str]:
+) -> str | None:
     """Writes one send outcome. Returns "sent", "retried", "not_delivered"
     (or None if the rows are gone) so the caller can count it AFTER the
     transaction committed. Idempotent: safe to run again after an
@@ -320,7 +321,7 @@ async def _record_with_retry(
     occurrence_id: uuid.UUID, attempt_id: uuid.UUID, result: SendResult, clock: Callable[[], datetime],
     stats: RunStats,
 ) -> None:
-    last_error: Optional[BaseException] = None
+    last_error: BaseException | None = None
     for delay in (0.0, *_RECORD_RETRY_DELAYS):
         if delay:
             await asyncio.sleep(delay)
@@ -362,7 +363,7 @@ async def deliver_one(
     await _record_with_retry(occurrence_id, plan["attempt_id"], result, clock, stats)
 
 
-async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = None) -> RunStats:
+async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) -> RunStats:
     """One worker pass. Skips everything while delivery is paused.
 
     `now` pins the clock for tests; in production every timestamp is read
@@ -379,7 +380,7 @@ async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = Non
             stats.paused = True
             return stats
     stats.reaped = await reap(pass_start)
-    lags: List[float] = []
+    lags: list[float] = []
     ids = await claim(pass_start, worker_id, lags)
     stats.claimed = len(ids)
     if lags:
@@ -405,7 +406,7 @@ async def run_once(sender: Sender, worker_id: str, now: Optional[datetime] = Non
     return stats
 
 
-async def repair_series(now: Optional[datetime] = None) -> int:
+async def repair_series(now: datetime | None = None) -> int:
     """Safety net: an active recurring series with no live occurrence gets
     its next one (a missed insert must never silently end a series)."""
     now = now or _utcnow()
@@ -421,8 +422,8 @@ async def repair_series(now: Optional[datetime] = None) -> int:
 # ------------------------------------------------------------ status webhooks
 
 async def apply_status(
-    wamid: str, status: str, timestamp: Optional[datetime], error_code: Optional[str] = None,
-    error_message: Optional[str] = None,
+    wamid: str, status: str, timestamp: datetime | None, error_code: str | None = None,
+    error_message: str | None = None,
 ) -> bool:
     """Applies a Meta delivery-status event. Monotonic: sent < delivered <
     read, and a stale or duplicate event never moves an attempt backward.
@@ -460,8 +461,8 @@ _last_lookup_warning = float("-inf")
 
 
 async def _apply_suggestion_status(
-    session: AsyncSession, wamid: str, status: str, timestamp: Optional[datetime],
-    error_code: Optional[str], error_message: Optional[str],
+    session: AsyncSession, wamid: str, status: str, timestamp: datetime | None,
+    error_code: str | None, error_message: str | None,
 ) -> bool:
     """A message id that is not a reminder may be a deadline suggestion's.
     Always checked (a question already in flight must be reconciled even after
@@ -487,8 +488,8 @@ STATUS_EVENT_RETENTION = timedelta(days=3)
 
 
 async def record_status(
-    wamid: str, status: str, timestamp: Optional[datetime], error_code: Optional[str] = None,
-    error_message: Optional[str] = None,
+    wamid: str, status: str, timestamp: datetime | None, error_code: str | None = None,
+    error_message: str | None = None,
 ) -> bool:
     """Entry point for a delivery-status webhook.
 
@@ -519,7 +520,7 @@ async def record_status(
     return applied
 
 
-async def apply_pending_status_events(now: Optional[datetime] = None, limit: int = 100) -> int:
+async def apply_pending_status_events(now: datetime | None = None, limit: int = 100) -> int:
     """The sweep: applies stored failed-status events that haven't matched
     an attempt yet, and prunes old ones. Returns how many it applied."""
     now = now or _utcnow()
