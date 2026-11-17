@@ -388,9 +388,6 @@ class GmailConnector(BaseConnector):
         # Get labels
         labels = msg.get('labelIds', [])
         
-        # Get thread ID
-        thread_id = msg.get('threadId', '')
-        
         # Parse internal date - internalDate is a UTC epoch-ms timestamp,
         # so this must stay timezone-aware (naive fromtimestamp() would
         # silently convert it to the host's local time instead).

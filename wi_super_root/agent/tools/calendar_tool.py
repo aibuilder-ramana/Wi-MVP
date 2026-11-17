@@ -155,6 +155,20 @@ async def _find_single_event(service, query: str) -> Tuple[Optional[dict], int]:
     return (items[0], 1) if len(items) == 1 else (None, len(items))
 
 
+def same_day_at(event: dict, hhmm: str) -> Optional[Tuple[str, str]]:
+    """(start, end) ISO strings for the event moved to hhmm on its OWN date,
+    in its own offset, keeping its length. None for an all-day event or a
+    bad time."""
+    try:
+        hour, minute = (int(part) for part in hhmm.strip().split(":"))
+        start = datetime.fromisoformat((event.get("start") or {})["dateTime"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat((event.get("end") or {})["dateTime"].replace("Z", "+00:00"))
+        new_start = start.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return new_start.isoformat(), (new_start + (end - start)).isoformat()
+
+
 def _event_start(event: dict) -> str:
     return event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
 
@@ -171,6 +185,7 @@ async def draft_update_event(
     new_start_iso: Optional[str] = None,
     new_end_iso: Optional[str] = None,
     new_location: Optional[str] = None,
+    new_start_time: Optional[str] = None,
 ) -> Tuple[str, Optional[dict]]:
     """Draft a change to an EXISTING calendar event already on the user's
     calendar - reschedule, rename, move location, or any combination.
@@ -186,6 +201,10 @@ async def draft_update_event(
     upcoming events only. Only pass the field(s) actually changing, leave
     the rest None. new_start_iso/new_end_iso, if given, must be ISO 8601
     datetimes INCLUDING a UTC offset, same rule as draft_create_event.
+    When ONLY the time changes ("move my 3pm to 4pm", "push the standup to
+    10:30"), pass new_start_time as "HH:MM" (24h) instead and leave
+    new_start_iso/new_end_iso empty: the event keeps its own date and
+    length - never guess the date yourself.
     Only call confirm_update_event after the user has explicitly
     confirmed in their very next message.
     """
@@ -208,6 +227,13 @@ async def draft_update_event(
         return f"Couldn't find an upcoming event matching \"{event_query}\". Try get_upcoming_events to see what's there.", None
     if count > 1:
         return f"More than one upcoming event matches \"{event_query}\" - ask the user which one they mean.", None
+
+    if new_start_time and not new_start_iso:
+        moved = same_day_at(event, new_start_time)
+        if moved is None:
+            return "new_start_time must be HH:MM (24h), and only works for an event with a set time - retry, don't ask the user.", None
+        new_start_iso, moved_end = moved
+        new_end_iso = new_end_iso or moved_end
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     await create_pending_action(user_id, _UPDATE_KIND, {
