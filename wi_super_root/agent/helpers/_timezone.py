@@ -1,4 +1,4 @@
-"""The user's time zone - one stored value (wi_common.utils.timezones):
+"""The user's time zone - one stored value, users.timezone (wi_common.utils.timezones):
 
     set from the phone's country code when the account is created,
     replaced by the Google Calendar's zone once Google is connected,
@@ -19,7 +19,7 @@ from typing import Dict, Optional, Tuple
 from sqlalchemy import select
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
-from wi_common.utils.timezones import PREF_KEY, SOURCE_KEY, e164, phone_timezone, valid_timezone, with_timezone
+from wi_common.utils.timezones import e164, phone_timezone, valid_timezone
 
 from ._google_connection import authed_service
 
@@ -31,10 +31,11 @@ _calendar_cache: Dict[uuid.UUID, Tuple[Optional[str], float]] = {}
 
 async def _stored(user_id: uuid.UUID) -> Tuple[Optional[str], Optional[str]]:
     async with db_manager.session() as session:
-        prefs = (await session.execute(select(User.preferences).where(User.id == user_id))).scalar_one_or_none()
-    zone = (prefs or {}).get(PREF_KEY)
-    if zone and valid_timezone(zone):
-        return zone, (prefs or {}).get(SOURCE_KEY) or "user"
+        row = (await session.execute(
+            select(User.timezone, User.timezone_source).where(User.id == user_id)
+        )).first()
+    if row and row[0] and valid_timezone(row[0]):
+        return row[0], row[1] or "user"
     return None, None
 
 
@@ -45,14 +46,8 @@ async def stored_timezone(user_id: uuid.UUID) -> Optional[str]:
 async def save_timezone(user_id: uuid.UUID, zone: str, source: str = "user") -> bool:
     """Stores the zone unless a stronger source already set one. True if saved."""
     async with db_manager.session() as session:
-        user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-        if user is None:
-            return False
-        updated = with_timezone(user.preferences, zone, source)
-        if updated is None:
-            return False
-        user.preferences = updated  # a new dict, so SQLAlchemy sees the change
-    return True
+        user = await session.get(User, user_id)
+        return bool(user is not None and user.set_timezone(zone, source))
 
 
 async def calendar_timezone(user_id: uuid.UUID, fresh: bool = False) -> Optional[str]:

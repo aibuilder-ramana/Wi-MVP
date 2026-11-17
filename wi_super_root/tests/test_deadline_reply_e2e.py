@@ -49,9 +49,10 @@ async def world(monkeypatch):
     suggestion_id = uuid.uuid4()
     pending_id = uuid.uuid4()
     async with db_manager.session() as session:
-        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e"))
+        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e",
+                         timezone="America/New_York", timezone_source="user"))
         await session.flush()
-        session.add(NudgePreference(user_id=user_id, timezone="America/New_York", timezone_source="explicit",
+        session.add(NudgePreference(user_id=user_id,
                                     opted_in_at=now, last_inbound_at=now, privacy_mode="detailed"))
         session.add(GoogleConnection(                                    # the demo-cloned identity that used to get the question dropped
             user_id=user_id, google_subject_id="demo", google_email="demo@example.com", encrypted_refresh_token="x",

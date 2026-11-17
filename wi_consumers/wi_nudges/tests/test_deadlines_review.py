@@ -239,14 +239,14 @@ def test_the_senders_convention(sender, text, expected):
 
 @pytest.mark.parametrize("tz,source,phone,expected", [
     ("Asia/Kolkata", "asked", "+919876543210", "dmy"),
-    ("Asia/Kolkata", "explicit", None, "dmy"),
+    ("Asia/Kolkata", "user", None, "dmy"),
     ("Asia/Kolkata", "calendar", None, None),                      # a zone guessed from the Calendar does not count
     ("Asia/Kolkata", "calendar", "+919876543210", "dmy"),          # the phone's country code still does
-    ("America/New_York", "stored", None, "mdy"),
-    ("America/Los_Angeles", "stored", "+14155550100", "mdy"),
-    ("America/Toronto", "stored", None, None),                     # Canada writes both ways
-    ("America/Toronto", "stored", "+14165550100", "mdy"),          # ... but a US-style +1 number is weak evidence only: it does count
-    ("Europe/London", "stored", "+14155550100", None),             # zone and phone disagree
+    ("America/New_York", "user", None, "mdy"),
+    ("America/Los_Angeles", "user", "+14155550100", "mdy"),
+    ("America/Toronto", "user", None, None),                     # Canada writes both ways
+    ("America/Toronto", "user", "+14165550100", "mdy"),          # ... but a US-style +1 number is weak evidence only: it does count
+    ("Europe/London", "user", "+14155550100", None),             # zone and phone disagree
     (None, None, None, None),
 ])
 def test_the_users_convention(tz, source, phone, expected):

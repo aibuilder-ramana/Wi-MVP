@@ -171,7 +171,7 @@ async def create(
     if explicit_tz:
         tz_name = explicit_tz
         if not prefs.timezone:
-            prefs.timezone, prefs.timezone_source = explicit_tz, "explicit"
+            prefs.timezone, prefs.timezone_source = explicit_tz, "user"
     elif prefs.timezone:
         tz_name = prefs.timezone
     else:
@@ -734,7 +734,7 @@ async def settings(
         if zone is None:
             return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
     if zone is not None:
-        prefs.timezone, prefs.timezone_source = zone, "asked"
+        prefs.timezone, prefs.timezone_source = zone, "user"
         pending = await _latest_pending_create(session, ctx, "timezone")
         if pending is not None:
             pending.status = PendingActionStatus.EXECUTED

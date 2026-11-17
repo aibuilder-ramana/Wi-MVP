@@ -365,7 +365,9 @@ _US_ZONES = frozenset(
 _DMY_PHONE = tuple(sorted((
     "91", "44", "61", "64", "27", "33", "34", "39", "49", "31", "32", "41", "43", "46", "47", "45", "358", "48", "351",
     "353", "55", "54", "57", "56", "51", "65", "60", "62", "66", "84", "971", "966", "92", "880", "94", "977"), key=len, reverse=True))
-CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+# A zone the user chose themselves (users.timezone_source); one guessed from
+# their Calendar or phone does not count as confirmed.
+CONFIRMED_ZONE_SOURCES = ("user",)
 
 
 def sender_convention(sender_header: str, text: str) -> Optional[str]:

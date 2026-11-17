@@ -78,7 +78,9 @@ def plan_for(kind: Optional[str], due_date: date, now_utc: datetime, tz_name: st
 # Where a stored time zone came from. The user said it ("explicit"), answered the question
 # ("asked") or it was saved by hand ("stored"): all confirmed. "calendar" is a guess from
 # the zones of their calendar events and is not.
-CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+# A zone the user chose themselves (users.timezone_source); one guessed from
+# their Calendar or phone does not count as confirmed.
+CONFIRMED_ZONE_SOURCES = ("user",)
 
 
 def zone_is_confirmed(prefs, tz_name: str) -> bool:
