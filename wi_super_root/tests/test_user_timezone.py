@@ -15,30 +15,48 @@ NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=timezone.utc)
 
 @pytest.fixture
 def sources(monkeypatch):
-    state = SimpleNamespace(stored=None, calendar=None)
+    state = SimpleNamespace(stored=(None, None), calendar=None, saved=[])
 
     async def stored(user_id):
         return state.stored
 
-    async def calendar(user_id):
+    async def calendar(user_id, fresh=False):
         return state.calendar
 
-    monkeypatch.setattr(tz, "stored_timezone", stored)
+    async def save(user_id, zone, source="user"):
+        state.saved.append((zone, source))
+        return True
+
+    monkeypatch.setattr(tz, "_stored", stored)
     monkeypatch.setattr(tz, "calendar_timezone", calendar)
+    monkeypatch.setattr(tz, "save_timezone", save)
     return state
 
 
-@pytest.mark.parametrize("stored,calendar,phone,expected", [
-    ("Europe/London", "Asia/Kolkata", "918307952536", ("Europe/London", "user")),
-    (None, "America/Chicago", "918307952536", ("America/Chicago", "calendar")),
-    (None, None, "918307952536", ("Asia/Kolkata", "phone")),     # WhatsApp sends no "+"
-    (None, None, "+44 7700 900123", ("Europe/London", "phone")),
-    (None, None, "14155550100", (None, "unknown")),              # +1 spans several zones
-    (None, None, None, (None, "unknown")),
+@pytest.mark.parametrize("stored,calendar,phone,expected,saved", [
+    # The user's own choice always wins and is never overwritten.
+    (("Europe/London", "user"), "Asia/Kolkata", "918307952536", ("Europe/London", "user"), []),
+    # Google Calendar replaces the phone's guess, and is stored.
+    (("Asia/Kolkata", "phone"), "America/Chicago", "918307952536", ("America/Chicago", "calendar"),
+     [("America/Chicago", "calendar")]),
+    # Already stored from the calendar: nothing to save again.
+    (("America/Chicago", "calendar"), "America/Chicago", None, ("America/Chicago", "calendar"), []),
+    # Stored from the phone at signup, no calendar: kept as is.
+    (("Asia/Kolkata", "phone"), None, "918307952536", ("Asia/Kolkata", "phone"), []),
+    # An account from before this existed: filled in from the phone, once.
+    ((None, None), None, "918307952536", ("Asia/Kolkata", "phone"), [("Asia/Kolkata", "phone")]),
+    ((None, None), None, "14155550100", (None, "unknown"), []),   # +1 spans several zones
 ])
-async def test_the_best_source_wins(sources, stored, calendar, phone, expected):
+async def test_the_stored_zone_and_who_may_replace_it(sources, stored, calendar, phone, expected, saved):
     sources.stored, sources.calendar = stored, calendar
     assert await tz.resolve_timezone(uuid.uuid4(), phone) == expected
+    assert sources.saved == saved
+
+
+async def test_connecting_google_stores_the_calendars_zone(sources):
+    sources.calendar = "Europe/Berlin"
+    assert await tz.sync_calendar_timezone(uuid.uuid4()) == "Europe/Berlin"
+    assert sources.saved == [("Europe/Berlin", "calendar")]
 
 
 def test_the_agent_is_told_the_users_local_date_time_and_offset():
@@ -64,12 +82,12 @@ def test_the_prompt_uses_the_zone_from_the_state():
 async def test_set_timezone_saves_a_real_zone_and_refuses_a_made_up_one(monkeypatch):
     saved = []
 
-    async def save(user_id, zone):
-        saved.append(zone)
+    async def save(user_id, zone, source="user"):
+        saved.append((zone, source))
 
     monkeypatch.setattr(timezone_tool, "save_timezone", save)
     config = {"configurable": {"user_id": uuid.uuid4()}}
     ok = await timezone_tool.set_timezone.ainvoke({"zone": " Europe/London "}, config=config)
-    assert ok.startswith("Saved. Time zone is now Europe/London") and saved == ["Europe/London"]
+    assert ok.startswith("Saved. Time zone is now Europe/London") and saved == [("Europe/London", "user")]
     bad = await timezone_tool.set_timezone.ainvoke({"zone": "London time"}, config=config)
-    assert "isn't a time zone name" in bad and saved == ["Europe/London"]
+    assert "isn't a time zone name" in bad and saved == [("Europe/London", "user")]

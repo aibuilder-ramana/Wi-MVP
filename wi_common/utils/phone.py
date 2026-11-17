@@ -12,6 +12,7 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from wi_common.utils.timezones import e164, phone_timezone, with_timezone
 from wi_common.db.models import User, UserStatus
 
 # National-significant-number length used for country-code-agnostic
@@ -133,6 +134,9 @@ async def find_or_create_user_by_phone(
         phone_number=phone,
         invite_code=await generate_unique_invite_code(session),
         invited_by_id=invited_by_id,
+        # First guess at the time zone, from the country code; Google
+        # Calendar or the user can replace it later (utils/timezones.py).
+        preferences=with_timezone({}, phone_timezone(e164(phone)), "phone") or {},
     )
     session.add(user)
     await session.flush()

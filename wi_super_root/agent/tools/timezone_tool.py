@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from wi_nudges.time_rules import valid_timezone
+from wi_common.utils.timezones import valid_timezone
 
 from ..helpers._timezone import save_timezone
 
@@ -24,6 +24,6 @@ async def set_timezone(zone: str, config: RunnableConfig) -> str:
     zone = zone.strip()
     if not valid_timezone(zone):
         return f"\"{zone}\" isn't a time zone name - retry with the IANA name, e.g. Europe/London."
-    await save_timezone(config["configurable"]["user_id"], zone)
+    await save_timezone(config["configurable"]["user_id"], zone, "user")
     local = datetime.now(ZoneInfo(zone))
     return f"Saved. Time zone is now {zone}; it's {local:%I:%M %p, %A} there. Tell the user."
