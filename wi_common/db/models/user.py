@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from sqlalchemy import DateTime, ForeignKey, String, UUID as SA_UUID
+from sqlalchemy import DateTime, ForeignKey, String, Text, UUID as SA_UUID, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -79,3 +79,32 @@ class User(Base, UUIDMixin, TimestampMixin):
     # of real state that can't be made stateless: the captured result,
     # needed later by a separate polling request.
     whatsapp_linked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # The user's LinkedIn profile, looked up from the link they shared
+    # (wi_connectors.wi_linkedin.lookup_linkedin_profile) - one current
+    # profile per user, overwritten on a new lookup. linkedin_profile holds
+    # {name, headline, location, work_experience, education, skills,
+    # summary} as JSON (see wi_connectors.wi_linkedin.schemas.LinkedInProfile);
+    # all five are NULL when nothing is connected. Was its own table
+    # (user_linkedin_profiles) until 2026-11-18.
+    linkedin_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    linkedin_source: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    linkedin_profile: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
+    linkedin_raw_snippet: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    linkedin_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_linkedin(self) -> bool:
+        return bool(self.linkedin_url)
+
+    def set_linkedin(self, url: str, source: str, raw_snippet: Optional[str], profile: Dict[str, Any]) -> None:
+        self.linkedin_url = url
+        self.linkedin_source = source
+        self.linkedin_raw_snippet = raw_snippet
+        self.linkedin_profile = profile
+        self.linkedin_updated_at = func.now()
+
+    def clear_linkedin(self) -> None:
+        self.linkedin_url = self.linkedin_source = self.linkedin_raw_snippet = None
+        self.linkedin_profile = None
+        self.linkedin_updated_at = None

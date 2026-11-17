@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserLinkedInProfile
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 
 from .account_deletion import end_google_connection
@@ -76,7 +76,7 @@ async def get_workspace(request: Request, user: User = CurrentUser):
             )
         )
         active_connection = result.scalars().first()
-        linkedin_profile = await session.get(UserLinkedInProfile, user.id)
+        db_user = await session.get(User, user.id)
 
     # Read straight off the already-fetched connection's own column (the
     # authoritative source - see wi_common/utils/demo.py) rather
@@ -114,8 +114,8 @@ async def get_workspace(request: Request, user: User = CurrentUser):
         ConnectorInfo(
             key="linkedin",
             name="LinkedIn",
-            connected=linkedin_profile is not None,
-            linkedin_url=linkedin_profile.linkedin_url if linkedin_profile else None,
+            connected=bool(db_user and db_user.has_linkedin),
+            linkedin_url=db_user.linkedin_url if db_user else None,
         ),
     ]
     return WorkspaceResponse(
@@ -211,7 +211,7 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     disconnect_linkedin's own docstring gives: wi_web_service and
     wi_super_root share no code of their own, only the wi_linkedin
     lookup package and the users DB underneath both of them. Writes the
-    exact same user_linkedin_profiles row either path takes, so
+    exact same LinkedIn columns on the users row either path does, so
     get_stored_linkedin_context sees it as connected regardless of which
     side it was connected from.
     """
@@ -222,18 +222,12 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     if not profile.found:
         raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
     async with db_manager.session() as session:
-        existing = await session.get(UserLinkedInProfile, user.id)
-        if existing is None:
-            existing = UserLinkedInProfile(user_id=user.id)
-            session.add(existing)
-        existing.linkedin_url = profile.linkedin_url
-        existing.source = profile.source
-        existing.raw_snippet = profile.raw_snippet
-        existing.profile_data = profile.model_dump(
-            include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
-        )
         db_user = await session.get(User, user.id)
+        db_user.set_linkedin(profile.linkedin_url, profile.source, profile.raw_snippet, profile.model_dump(
+            include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
+        ))
         await session.flush()
+        await session.refresh(db_user)
     return await get_workspace(request, db_user)
 
 
@@ -242,15 +236,13 @@ async def disconnect_linkedin(request: Request, user: User = CurrentUser):
     """Mirrors the shape of disconnect_google/disconnect_sms above (same
     generic app_ui.py disconnectConnector(key) call, just a different
     key) - there's no live connection to flip a status on here, so this
-    just deletes the stored lookup outright. get_stored_linkedin_context
+    just clears the stored lookup off the user's row. get_stored_linkedin_context
     (wi_super_root/agent/helpers/_linkedin.py) then correctly reports
     nothing on file again, so the next career question re-prompts for a
     LinkedIn link instead of reusing stale data.
     """
     async with db_manager.session() as session:
-        profile = await session.get(UserLinkedInProfile, user.id)
-        if profile is not None:
-            await session.delete(profile)
         db_user = await session.get(User, user.id)
+        db_user.clear_linkedin()
         await session.flush()
     return await get_workspace(request, db_user)
