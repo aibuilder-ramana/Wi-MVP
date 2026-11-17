@@ -9,7 +9,7 @@ never needs an enum-type migration.
 import enum
 import uuid
 from datetime import date, datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text,
@@ -17,6 +17,9 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, UUIDMixin
+
+if TYPE_CHECKING:
+    from .user import User
 
 
 class NudgeKind(str, enum.Enum):

@@ -1,0 +1,61 @@
+# Tests and lint on every push to main and every PR. The Nudges database
+# tests run against a throwaway Postgres service container.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install ruff mypy
+          pip install -e llm_gateway -e wi_meta -e wi_common
+      - name: ruff (bug-class rules, see ruff.toml)
+        run: ruff check . --select E9,F63,F7,F82
+      - name: mypy wi_common
+        run: mypy wi_common --ignore-missing-imports --exclude 'tests|migrations'
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: nudges_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NUDGES_TEST_DATABASE_URL: postgresql+asyncpg://postgres@localhost:5432/nudges_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install every package (same order as the Dockerfiles)
+        run: |
+          pip install pytest pytest-asyncio
+          pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
+            -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
+            -e wi_super_root -e wi_web_service
+      - name: pytest
+        run: >-
+          pytest -p no:warnings -q
+          wi_common/tests wi_connectors/tests llm_gateway/tests
+          wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
+          wi_super_root/tests
