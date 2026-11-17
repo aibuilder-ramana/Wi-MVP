@@ -1,6 +1,6 @@
 """Graph state for the LangGraph agent - see docs/LANGGRAPH_AGENT_PLAN.md."""
 import uuid
-from typing import Annotated
+from typing import Annotated, Optional
 
 from langgraph.graph.message import add_messages
 from langgraph.managed import RemainingSteps
@@ -21,3 +21,6 @@ class AgentState(TypedDict):
     # upstream (get_user_by_phone) before the agent is ever invoked.
     user_id: uuid.UUID
     from_number: str
+    # The user's IANA time zone, or None when unknown - resolved once per
+    # message in ainvoke_agent (helpers/_timezone.py), read by the prompt.
+    timezone: NotRequired[Optional[str]]

@@ -27,6 +27,7 @@ from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
+from .timezone_tool import set_timezone
 
 # The old recommend_people tool remains removed: it wrapped synthetic
 # Circle/Social data. find_people below is its production-safe successor,
@@ -73,6 +74,7 @@ BASE_TOOLS = [
     draft_respond_to_invite,
     confirm_respond_to_invite,
     cancel_respond_to_invite,
+    set_timezone,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
