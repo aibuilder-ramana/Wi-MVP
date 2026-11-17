@@ -21,6 +21,7 @@ No new always-on cost: everything here is either a table already being
 written to for other reasons, or a request made only when a human opens
 this page.
 """
+import hmac
 import logging
 import statistics
 import time
@@ -46,26 +47,31 @@ from wi_common.db.session import db_manager
 from ..config import get_settings
 from wi_common.security.service_auth import service_headers
 
+ADMIN_TOKEN_HEADER = "X-Admin-Token"
+
 logger = logging.getLogger("wi_web_service.internal")
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
 
-async def _require_admin(request: Request, token: Optional[str]) -> None:
+async def _require_admin(request: Request) -> None:
     """Two ways in - see InternalDashboardConfig's docstring: a matching
-    signed-in session (normal browser use - open the page while logged in,
-    nothing to paste), or the shared token (this codebase's own automated
-    admin calls, which have no session cookie to present). Neither
-    configured means refused, not silently open.
+    signed-in session (normal browser use - the dashboard's own fetches
+    carry the session cookie), or the shared token in the X-Admin-Token
+    header (this codebase's own automated admin calls, which have no
+    session). Never from the URL: a query string ends up in access logs
+    and browser history. Compared in constant time. Neither configured
+    means refused, not silently open.
     """
     admin = get_settings().admin
     if admin.phone_number:
         user = await get_signed_in_user_or_none(request)
         if user is not None and user.phone_number == admin.phone_number:
             return
-    if admin.token and token == admin.token:
+    presented = request.headers.get(ADMIN_TOKEN_HEADER) or ""
+    if admin.token and presented and hmac.compare_digest(presented.encode(), admin.token.encode()):
         return
-    raise HTTPException(status_code=403, detail="Not authorized - sign in as the admin account, or provide a valid token")
+    raise HTTPException(status_code=403, detail="Not authorized - sign in as the admin account, or send a valid X-Admin-Token header")
 
 
 async def _check_service(name: str, url: str) -> Dict[str, Any]:
@@ -530,7 +536,6 @@ _PAGE = """<!doctype html>
   </div>
 </div>
 <script>
-const token = new URLSearchParams(location.search).get('token') || '';
 
 function fmtMs(ms) {
   if (ms === null || ms === undefined) return '—';
@@ -804,7 +809,7 @@ async function suggestCategories() {
   const el = document.getElementById('suggestResult');
   el.textContent = 'Thinking…';
   try {
-    const res = await fetch(`/internal/dashboard/ontology-gaps/suggest?token=${encodeURIComponent(token)}`, { method: 'POST' });
+    const res = await fetch(`/internal/dashboard/ontology-gaps/suggest`, { method: 'POST' });
     const data = await res.json();
     el.textContent = data.suggestion || data.detail || 'No suggestion returned.';
   } catch (e) {
@@ -817,7 +822,7 @@ async function reclassifySelected() {
   if (!uuids.length) { alert('Select at least one item first.'); return; }
   const newType = document.getElementById('reclassifyType').value;
   try {
-    const res = await fetch(`/internal/dashboard/ontology-gaps/reclassify?token=${encodeURIComponent(token)}`, {
+    const res = await fetch(`/internal/dashboard/ontology-gaps/reclassify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entity_uuids: uuids, new_type: newType }),
@@ -849,7 +854,7 @@ function onCustomToggle() {
 
 function buildQuery() {
   const custom = document.getElementById('customRangeToggle').checked;
-  const params = new URLSearchParams({token});
+  const params = new URLSearchParams();
   if (custom) {
     const from = document.getElementById('fromInput').value;
     const to = document.getElementById('toInput').value;
@@ -912,7 +917,7 @@ async function stopSync(userId, btn) {
   btn.disabled = true;
   btn.textContent = 'Stopping…';
   try {
-    const res = await fetch(`/internal/dashboard/users/${userId}/cancel-sync?token=${encodeURIComponent(token)}`, { method: 'POST' });
+    const res = await fetch(`/internal/dashboard/users/${userId}/cancel-sync`, { method: 'POST' });
     if (res.ok) { btn.textContent = 'Stop requested ✓'; }
     else { btn.textContent = 'Failed'; btn.disabled = false; }
   } catch (e) {
@@ -925,7 +930,7 @@ async function loadUsers() {
   const el = document.getElementById('usersContent');
   el.innerHTML = '<div class="loading">Loading&hellip;</div>';
   try {
-    const res = await fetch(`/internal/dashboard/connected-users?token=${encodeURIComponent(token)}`);
+    const res = await fetch(`/internal/dashboard/connected-users`);
     if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
     const connected = (await res.json()).users;
     const connectedRows = connected.length ? connected.map(u => `
@@ -995,20 +1000,19 @@ def _resolve_range(
 
 
 @router.get("/dashboard")
-async def dashboard_page(request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_page(request: Request):
+    await _require_admin(request)
     return HTMLResponse(_PAGE)
 
 
 @router.get("/dashboard/summary")
 async def dashboard_summary(
     request: Request,
-    token: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
 ):
-    await _require_admin(request, token)
+    await _require_admin(request)
     since, until = _resolve_range(days, since, until)
     services = await _service_health()
     queries = await _query_summary(since, until)
@@ -1025,8 +1029,8 @@ class ReclassifyBody(BaseModel):
 
 
 @router.post("/dashboard/ontology-gaps/reclassify")
-async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_reclassify(body: ReclassifyBody, request: Request):
+    await _require_admin(request)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=15.0, headers=service_headers()) as client:
         response = await client.post(f"{admin.super_root_url}/internal/graph/reclassify", json=body.model_dump())
@@ -1034,8 +1038,8 @@ async def dashboard_reclassify(body: ReclassifyBody, request: Request, token: Op
 
 
 @router.post("/dashboard/ontology-gaps/suggest")
-async def dashboard_suggest(request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_suggest(request: Request):
+    await _require_admin(request)
     admin = get_settings().admin
     async with httpx.AsyncClient(timeout=30.0, headers=service_headers()) as client:
         response = await client.post(f"{admin.super_root_url}/internal/graph/ontology-gaps/suggest")
@@ -1043,14 +1047,14 @@ async def dashboard_suggest(request: Request, token: Optional[str] = Query(defau
 
 
 @router.get("/dashboard/connected-users")
-async def dashboard_connected_users(request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_connected_users(request: Request):
+    await _require_admin(request)
     return {"users": await _connected_users()}
 
 
 @router.post("/dashboard/users/{user_id}/cancel-sync")
-async def dashboard_cancel_sync(user_id: str, request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_cancel_sync(user_id: str, request: Request):
+    await _require_admin(request)
     try:
         return await _cancel_sync(user_id)
     except httpx.HTTPError as error:
@@ -1075,28 +1079,28 @@ async def _proxy_to_super_root(path: str, body: SeedSampleDataRequest, timeout: 
 
 
 @router.post("/dashboard/seed-sample-data")
-async def dashboard_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
+async def dashboard_seed_sample_data(body: SeedSampleDataRequest, request: Request):
     """Thin proxy to wi_super_root's POST /internal/admin/seed-sample-data - only
     wi_web_service is meant to be the public entry point (Railway private
     networking for the rest).
     """
-    await _require_admin(request, token)
+    await _require_admin(request)
     return await _proxy_to_super_root("/admin/seed-sample-data", body)
 
 
 @router.post("/dashboard/undo-seed-sample-data")
-async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
-    await _require_admin(request, token)
+async def dashboard_undo_seed_sample_data(body: SeedSampleDataRequest, request: Request):
+    await _require_admin(request)
     return await _proxy_to_super_root("/admin/undo-seed-sample-data", body)
 
 
 @router.post("/dashboard/seed-real-google-data")
-async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: Request, token: Optional[str] = Query(default=None)):
+async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: Request):
     """Proxies to wi_super_root's POST /internal/admin/seed-real-google-data - writes
     real Gmail messages/Calendar events/Contacts into the user's actual
     connected Google account, not this app's own graph.
     """
-    await _require_admin(request, token)
+    await _require_admin(request)
     return await _proxy_to_super_root("/admin/seed-real-google-data", body, timeout=60.0)
 
 
@@ -1104,13 +1108,12 @@ async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: 
 async def dashboard_user_items(
     user_id: str,
     request: Request,
-    token: Optional[str] = Query(default=None),
     connector_type: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
     until: Optional[datetime] = Query(default=None),
 ):
-    await _require_admin(request, token)
+    await _require_admin(request)
     since, until = _resolve_range(days, since, until)
     return {"items": await _user_ingestion_items(user_id, since, until, connector_type)}
 
@@ -1119,7 +1122,6 @@ async def dashboard_user_items(
 async def dashboard_user_detail(
     user_id: str,
     request: Request,
-    token: Optional[str] = Query(default=None),
     connector_type: Optional[str] = Query(default=None),
     days: Optional[int] = Query(default=None, ge=1, le=90),
     since: Optional[datetime] = Query(default=None),
@@ -1129,7 +1131,7 @@ async def dashboard_user_detail(
     data - the dashboard's per-user detail page, replacing the old
     all-users-mixed-together ingestion overview section.
     """
-    await _require_admin(request, token)
+    await _require_admin(request)
     since, until = _resolve_range(days, since, until)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
