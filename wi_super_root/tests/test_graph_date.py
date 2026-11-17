@@ -30,7 +30,7 @@ def test_every_model_call_gets_a_fresh_system_message_then_the_conversation():
 
 def test_the_date_is_read_at_call_time_not_import_time(monkeypatch):
     seen = []
-    monkeypatch.setattr(graph_module, "with_current_date", lambda base, now=None: seen.append(base) or base)
+    monkeypatch.setattr(graph_module, "with_current_date", lambda base, now=None, tz_name=None: seen.append(base) or base)
     prompt = graph_module._prompt_with_date(False)
     prompt({"messages": []})
     prompt({"messages": []})

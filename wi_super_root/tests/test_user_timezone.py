@@ -1,0 +1,75 @@
+"""The user's time zone: what they set > Google Calendar > phone country >
+unknown, and the agent reading times in that zone."""
+import uuid
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.helpers import _timezone as tz
+from wi_super_root.agent.tools import timezone_tool
+
+NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def sources(monkeypatch):
+    state = SimpleNamespace(stored=None, calendar=None)
+
+    async def stored(user_id):
+        return state.stored
+
+    async def calendar(user_id):
+        return state.calendar
+
+    monkeypatch.setattr(tz, "stored_timezone", stored)
+    monkeypatch.setattr(tz, "calendar_timezone", calendar)
+    return state
+
+
+@pytest.mark.parametrize("stored,calendar,phone,expected", [
+    ("Europe/London", "Asia/Kolkata", "918307952536", ("Europe/London", "user")),
+    (None, "America/Chicago", "918307952536", ("America/Chicago", "calendar")),
+    (None, None, "918307952536", ("Asia/Kolkata", "phone")),     # WhatsApp sends no "+"
+    (None, None, "+44 7700 900123", ("Europe/London", "phone")),
+    (None, None, "14155550100", (None, "unknown")),              # +1 spans several zones
+    (None, None, None, (None, "unknown")),
+])
+async def test_the_best_source_wins(sources, stored, calendar, phone, expected):
+    sources.stored, sources.calendar = stored, calendar
+    assert await tz.resolve_timezone(uuid.uuid4(), phone) == expected
+
+
+def test_the_agent_is_told_the_users_local_date_time_and_offset():
+    text = graph_module.with_current_date("BASE", NOV_17_2045_UTC, "Asia/Kolkata")
+    # 20:45 UTC on the 17th is already the 18th in India.
+    assert "Today's date is Wednesday, November 18, 2026, and it is 02:15" in text
+    assert "Asia/Kolkata (UTC+05:30)" in text and "with the +05:30 offset" in text
+    assert "never answer with a past year's dates" in text
+
+
+def test_an_unknown_zone_makes_the_agent_ask_first():
+    text = graph_module.with_current_date("BASE", NOV_17_2045_UTC, None)
+    assert "Today's date is Tuesday, November 17, 2026 (UTC)" in text
+    assert "ask which city they're in" in text and "set_timezone" in text
+
+
+def test_the_prompt_uses_the_zone_from_the_state():
+    prompt = graph_module._prompt_with_date(False)
+    assert "Asia/Dubai" in prompt({"messages": [], "timezone": "Asia/Dubai"})[0].content
+    assert "unknown" in prompt({"messages": []})[0].content
+
+
+async def test_set_timezone_saves_a_real_zone_and_refuses_a_made_up_one(monkeypatch):
+    saved = []
+
+    async def save(user_id, zone):
+        saved.append(zone)
+
+    monkeypatch.setattr(timezone_tool, "save_timezone", save)
+    config = {"configurable": {"user_id": uuid.uuid4()}}
+    ok = await timezone_tool.set_timezone.ainvoke({"zone": " Europe/London "}, config=config)
+    assert ok.startswith("Saved. Time zone is now Europe/London") and saved == ["Europe/London"]
+    bad = await timezone_tool.set_timezone.ainvoke({"zone": "London time"}, config=config)
+    assert "isn't a time zone name" in bad and saved == ["Europe/London"]

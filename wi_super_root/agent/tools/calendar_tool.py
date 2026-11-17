@@ -15,6 +15,7 @@ from wi_common.db.session import db_manager
 from ..config import get_settings
 from ..helpers._google_connection import authed_service, not_connected_message
 from ..helpers._pending_actions import create_pending_action, other_write_kinds, resolve_pending
+from ..helpers._timezone import stored_timezone
 
 _KIND = "create_event"
 _OTHER_KINDS = other_write_kinds(_KIND)
@@ -484,10 +485,12 @@ async def find_free_slots(
     if service is None:
         return await not_connected_message(user_id, connection)
 
-    # Read once to learn the calendar's own time zone (part of every
-    # events.list answer), then list the range in that zone.
-    probe = service.events().list(calendarId="primary", maxResults=1).execute()
-    tz_name = probe.get("timeZone") or "UTC"
+    # The user's own zone if they set one, else the calendar's (part of
+    # every events.list answer).
+    tz_name = await stored_timezone(user_id)
+    if not tz_name:
+        probe = service.events().list(calendarId="primary", maxResults=1).execute()
+        tz_name = probe.get("timeZone") or "UTC"
     try:
         tz = ZoneInfo(tz_name)
     except ZoneInfoNotFoundError:

@@ -34,8 +34,9 @@ from wi_super_root.agent.helpers import _pending_actions as pending
 # one - also permanent, unflagged BASE_TOOLS; and 2026-11-18, when
 # draft_reply_email, find_free_slots and the invite-answer trio were
 # added - replies, free time and invite answers, every write still
-# shown to the user and confirmed first).
-ORIGINAL_AGENT_PROMPT_SHA256 = "e0869cc49d1ec005ec659471988f0297e3057e55667e67bf122d9251f3782741"
+# shown to the user and confirmed first; and again 2026-11-18 for
+# set_timezone - the user's own time zone, used to read "4pm").
+ORIGINAL_AGENT_PROMPT_SHA256 = "83668f200c3db97c2ebd68a585b46a854a1a1f7c8621416820c93a1d83fa2b1f"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
@@ -45,6 +46,7 @@ ORIGINAL_TOOL_NAMES = [
     "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
     "draft_reply_email", "find_free_slots",
     "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
+    "set_timezone",
 ]
 
 
@@ -133,7 +135,11 @@ def chosen(monkeypatch):
         return None
 
     monkeypatch.setattr(graph_module, "get_agent_graph", get)
+    async def no_timezone(user_id, phone):
+        return None, "unknown"
+
     monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
+    monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     return picks
 
 
