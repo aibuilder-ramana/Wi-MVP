@@ -93,6 +93,21 @@ class User(Base, UUIDMixin, TimestampMixin):
     linkedin_raw_snippet: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     linkedin_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # The one time zone for this user (IANA name) and where it came from:
+    # user | calendar | phone - see wi_common.utils.timezones. The agent,
+    # reminders and the website all read it.
+    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    timezone_source: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+
+    def set_timezone(self, zone: Optional[str], source: str) -> bool:
+        """Stores the zone unless a stronger source already set one. True if it changed."""
+        from wi_common.utils.timezones import may_replace
+
+        if not may_replace(self.timezone, self.timezone_source, zone, source):
+            return False
+        self.timezone, self.timezone_source = zone, source
+        return True
+
     @property
     def has_linkedin(self) -> bool:
         return bool(self.linkedin_url)

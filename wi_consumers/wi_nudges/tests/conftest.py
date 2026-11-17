@@ -102,11 +102,12 @@ async def make_user(db):
         user_id = uuid.uuid4()
         phone = phone or f"+1415{uuid.uuid4().int % 10_000_000:07d}"
         async with db.session() as session:
-            session.add(User(id=user_id, phone_number=phone, preferences={}, invite_code=uuid.uuid4().hex[:12]))
+            session.add(User(id=user_id, phone_number=phone, preferences={}, invite_code=uuid.uuid4().hex[:12],
+                             timezone=tz, timezone_source="user" if tz else None))
             await session.flush()
             if tz is not None or opted_in or window_open:
                 session.add(NudgePreference(
-                    user_id=user_id, timezone=tz, timezone_source="stored" if tz else None,
+                    user_id=user_id,
                     opted_in_at=NOW if opted_in else None, privacy_mode=privacy,
                     last_inbound_at=NOW if window_open else None,
                 ))

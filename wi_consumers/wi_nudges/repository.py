@@ -24,6 +24,8 @@ from wi_common.db.models import (
 
 from .state_machine import FIREABLE, LIVE
 from .config import get_config
+from wi_common.utils.timezones import e164
+
 from .time_rules import phone_timezone, valid_timezone
 
 NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
@@ -50,12 +52,16 @@ def reminders_on(prefs: Optional[NudgePreference]) -> bool:
 async def effective_timezone(
     session: AsyncSession, user_id: uuid.UUID, prefs: Optional[NudgePreference], phone: Optional[str],
 ) -> Optional[str]:
-    """The zone to read and schedule in: the user's own, else their
-    Calendar's, else the one zone their phone's country uses (None for
-    countries spanning several, e.g. +1 - those still have to be asked)."""
+    """The zone to read and schedule in: the user's one stored zone
+    (users.timezone), else their Calendar's, else the one zone their phone's
+    country uses (None for countries spanning several, e.g. +1 - those
+    still have to be asked)."""
     if prefs is not None and prefs.timezone and valid_timezone(prefs.timezone):
         return prefs.timezone
-    return await calendar_timezone(session, user_id) or phone_timezone(phone)
+    user = await session.get(User, user_id)  # no reminder settings yet: the user's own zone
+    if user is not None and user.timezone and valid_timezone(user.timezone):
+        return user.timezone
+    return await calendar_timezone(session, user_id) or phone_timezone(e164(phone))
 
 
 async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -> NudgePreference:

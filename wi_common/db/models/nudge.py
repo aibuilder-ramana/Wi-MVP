@@ -14,7 +14,7 @@ from typing import Optional
 from sqlalchemy import (
     Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, UUIDMixin
 
@@ -52,10 +52,29 @@ class NudgePreference(Base, TimestampMixin):
     # send without deleting any reminder.
     opted_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     opted_out_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    # IANA name plus where it came from: stored | calendar | explicit | asked.
-    # Never inferred from the phone number.
-    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    timezone_source: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # The time zone is NOT stored here: there is one, users.timezone. The
+    # timezone / timezone_source properties below read and write it through
+    # the user row, so reminders follow a change made on the website or in
+    # WhatsApp. Sources: user | calendar | phone.
+    user: Mapped["User"] = relationship(lazy="joined")
+
+    @property
+    def timezone(self) -> Optional[str]:
+        return self.user.timezone if self.user is not None else None
+
+    @timezone.setter
+    def timezone(self, value: Optional[str]) -> None:
+        if self.user is not None:
+            self.user.timezone = value
+
+    @property
+    def timezone_source(self) -> Optional[str]:
+        return self.user.timezone_source if self.user is not None else None
+
+    @timezone_source.setter
+    def timezone_source(self, value: Optional[str]) -> None:
+        if self.user is not None:
+            self.user.timezone_source = value
     privacy_mode: Mapped[str] = mapped_column(String(10), default="detailed", nullable=False)
     # Start of the 24h WhatsApp customer-service window; free-form sends
     # are only allowed inside it, templates outside.

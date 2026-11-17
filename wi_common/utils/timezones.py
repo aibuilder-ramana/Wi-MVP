@@ -1,16 +1,16 @@
-"""The user's time zone: one stored value, users.preferences["timezone"],
-with where it came from in preferences["timezone_source"].
+"""The user's time zone: one value, users.timezone, with where it came
+from in users.timezone_source (user | calendar | phone).
 
 Set from the phone's country code when the account is created, from the
 Google Calendar's own zone when Google is connected, and by the user
-(website settings or WhatsApp). A stronger source replaces a weaker one,
-never the other way round: user > calendar > phone.
+(website settings, WhatsApp, or a reminder's "what time zone are you
+in?"). A stronger source replaces a weaker one, never the other way round:
+user > calendar > phone. Everything - the agent, reminders, the website -
+reads this one value.
 """
-from typing import Any, Dict, Optional
+from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-PREF_KEY = "timezone"
-SOURCE_KEY = "timezone_source"
 _RANK = {"phone": 1, "calendar": 2, "user": 3}
 
 
@@ -57,17 +57,13 @@ def e164(phone: Optional[str]) -> Optional[str]:
     return f"+{digits}" if digits else None
 
 
-def with_timezone(preferences: Optional[Dict[str, Any]], zone: Optional[str], source: str) -> Optional[Dict[str, Any]]:
-    """New preferences with this zone, or None when nothing should change:
-    an invalid zone, or a weaker source than the one already stored (the
-    phone never overrides the calendar; neither overrides the user)."""
-    prefs = dict(preferences or {})
+def may_replace(current_zone: Optional[str], current_source: Optional[str], zone: Optional[str], source: str) -> bool:
+    """Whether `zone` from `source` should replace what is stored: never an
+    invalid zone, never a weaker source over a stronger one, and not when
+    nothing would change."""
     if not zone or not valid_timezone(zone):
-        return None
-    current = prefs.get(SOURCE_KEY) if valid_timezone(prefs.get(PREF_KEY) or "") else None
-    if current and _RANK.get(source, 0) < _RANK.get(current, 0):
-        return None
-    if prefs.get(PREF_KEY) == zone and current == source:
-        return None
-    prefs[PREF_KEY], prefs[SOURCE_KEY] = zone, source
-    return prefs
+        return False
+    stored_rank = _RANK.get(current_source or "", 0) if current_zone and valid_timezone(current_zone) else 0
+    if _RANK.get(source, 0) < stored_rank:
+        return False
+    return not (current_zone == zone and current_source == source)

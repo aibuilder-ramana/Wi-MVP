@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from wi_common.db.models import IngestionDocument, Nudge, NudgePreference, SourceType
+from wi_common.db.models import User, IngestionDocument, Nudge, NudgePreference, SourceType
 from wi_nudges import service
 from wi_nudges.schemas import NudgeStatus
 
@@ -82,7 +82,10 @@ async def test_unknown_timezone_asks_once_then_resumes_the_reminder(db, make_use
     assert nudge.tz == "America/Los_Angeles"
     async with db.session() as session:
         prefs = await session.get(NudgePreference, user_id)
-    assert (prefs.timezone, prefs.timezone_source) == ("America/Los_Angeles", "asked")
+    assert (prefs.timezone, prefs.timezone_source) == ("America/Los_Angeles", "user")
+    async with db.session() as session:                     # the one stored zone, on the user row
+        user = await session.get(User, user_id)
+    assert (user.timezone, user.timezone_source) == ("America/Los_Angeles", "user")
 
 
 async def test_a_brand_new_user_answers_only_the_timezone_question_then_the_reminder_is_set(db, make_user):

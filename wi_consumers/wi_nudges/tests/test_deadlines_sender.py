@@ -1042,7 +1042,9 @@ async def test_a_confirmed_zone_keeps_the_full_send_hours_and_no_zone_label(db, 
     assert len(sender.calls) == 1 and "Pacific" not in sender.calls[0][2] and "time zone" not in sender.calls[0][2]
 
 
-@pytest.mark.parametrize("source", ["explicit", "asked", "stored"])
+# Every way a user states a zone (a reminder answer, the website, WhatsApp) is
+# stored with source "user" on the one users.timezone.
+@pytest.mark.parametrize("source", ["user"])
 async def test_every_user_stated_zone_counts_as_confirmed(db, make_user, live, source):
     user_id, phone = await make_user()
     live(phone)

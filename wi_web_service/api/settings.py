@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.utils.timezones import e164, phone_timezone
 
 from . import account_deletion
 from ..auth.session import CurrentUser, clear_session_cookie
@@ -27,6 +28,7 @@ class MeResponse(BaseModel):
     icloud_email: Optional[str]
     reply_channel: str
     preferences: Dict[str, Any]
+    timezone: Optional[str] = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -37,22 +39,33 @@ class MeResponse(BaseModel):
             icloud_email=user.icloud_email,
             reply_channel=user.reply_channel,
             preferences=user.preferences,
+            timezone=user.timezone,
         )
 
 
 @router.get("", response_model=MeResponse)
 async def get_me(user: User = CurrentUser):
+    if not user.timezone:
+        # Nothing stored yet (an older account): take the phone's country
+        # code now and save it, so the page and Wi agree from here on.
+        async with db_manager.session() as session:
+            db_user = await session.get(User, user.id)
+            db_user.set_timezone(phone_timezone(e164(db_user.phone_number)), "phone")
+            await session.flush()
+            return MeResponse.from_user(db_user)
     return MeResponse.from_user(user)
 
 
 class UpdateMeRequest(BaseModel):
     preferences: Optional[Dict[str, Any]] = None
+    # The one time zone (users.timezone); setting it here is the user's
+    # own choice, so it wins over the calendar's and the phone's.
+    timezone: Optional[str] = None
 
 
-def check_timezone(preferences: Dict[str, Any]) -> None:
-    """A time zone must be a real IANA name (the WhatsApp agent reads it to
-    understand "4pm"); None clears it back to automatic."""
-    zone = preferences.get("timezone")
+def check_timezone(zone: Optional[str]) -> None:
+    """A time zone must be a real IANA name - the WhatsApp agent and
+    reminders read it to understand "4pm"."""
     if zone is None:
         return
     try:
@@ -63,10 +76,11 @@ def check_timezone(preferences: Dict[str, Any]) -> None:
 
 @router.patch("", response_model=MeResponse)
 async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
-    if body.preferences is not None:
-        check_timezone(body.preferences)
+    check_timezone(body.timezone)
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
+        if body.timezone is not None:
+            db_user.set_timezone(body.timezone, "user")
         if body.preferences is not None:
             # Merge, don't replace - a client saving one toggle shouldn't
             # silently wipe every other preference it didn't send.

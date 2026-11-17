@@ -772,7 +772,7 @@ function browserTimezone() {
 }
 
 function timezoneOptions(me) {
-  const current = (me.preferences && me.preferences.timezone) || '';
+  const current = me.timezone || '';
   let zones = [];
   try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = []; }
   const browser = browserTimezone();
@@ -790,7 +790,7 @@ async function saveTimezone(zone) {
   const res = await fetch('/api/me', {
     method: 'PATCH', credentials: 'include',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({preferences: {timezone: zone, timezone_source: 'user'}}),
+    body: JSON.stringify({timezone: zone}),
   });
   hint.textContent = res.ok ? 'Saved.' : 'Could not save - try again.';
 }

@@ -60,9 +60,10 @@ async def user():
 
     user_id = uuid.uuid4()
     async with db_manager.session() as session:
-        session.add(User(id=user_id, phone_number="+14155550123", preferences={}, invite_code="e2e"))
+        session.add(User(id=user_id, phone_number="+14155550123", preferences={}, invite_code="e2e",
+                         timezone="America/Los_Angeles", timezone_source="user"))
         await session.flush()
-        session.add(NudgePreference(user_id=user_id, timezone="America/Los_Angeles", timezone_source="stored",
+        session.add(NudgePreference(user_id=user_id,
                                     opted_in_at=datetime.now(timezone.utc), privacy_mode="detailed"))
     yield db_manager, user_id
     flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = saved
