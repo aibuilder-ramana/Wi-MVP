@@ -592,7 +592,10 @@ async def test_two_workers_handling_the_same_event_at_once_store_one_row(db, mak
     user_id, _ = await setup(db, make_user, deadlines_on)
     event = await add_email(db, user_id)
     results = await asyncio.gather(run(event, FakeLlm()), run(event, FakeLlm()), run(event, FakeLlm()))
-    assert sorted(results).count("stored") == 1 and set(results) <= {"stored", "duplicate_event"}
+    # Exactly one stores. The others are stopped by whichever duplicate
+    # check sees the winner's row first - the same email, or the same
+    # deadline - which depends on timing (a slower CI machine hit the second).
+    assert sorted(results).count("stored") == 1 and set(results) <= {"stored", "duplicate_event", "same_deadline"}
     assert len(await rows(db)) == 1
 
 
