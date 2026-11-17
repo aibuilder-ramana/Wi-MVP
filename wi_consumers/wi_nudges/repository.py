@@ -24,6 +24,8 @@ from wi_common.db.models import (
 
 from .state_machine import FIREABLE, LIVE
 from .config import get_config
+from wi_common.utils.timezones import PREF_KEY as TZ_PREF_KEY, SOURCE_KEY as TZ_SOURCE_KEY, e164, with_timezone
+
 from .time_rules import phone_timezone, valid_timezone
 
 NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
@@ -32,8 +34,53 @@ OTHER_PENDING_KINDS = ("send_email", "create_event")
 
 # ------------------------------------------------------------- preferences
 
+# The user's time zone lives on users.preferences (wi_common.utils.timezones):
+# set from the phone at signup, from Google Calendar when connected, and by
+# the user on the website or WhatsApp. Nudges follows it: every time the
+# preferences are loaded, nudge_preferences.timezone is brought in line, so
+# a change made anywhere applies to the next reminder. Nudges' own answers
+# ("what time zone are you in?") are written back there with
+# store_user_timezone.
+_SOURCE_FROM_USER = {"user": "asked", "calendar": "calendar", "phone": "phone"}
+_SOURCE_TO_USER = {"asked": "user", "explicit": "user", "stored": "user", "calendar": "calendar"}
+
+
+async def user_timezone(session: AsyncSession, user_id: uuid.UUID) -> Tuple[Optional[str], Optional[str]]:
+    prefs = (await session.execute(select(User.preferences).where(User.id == user_id))).scalar_one_or_none() or {}
+    zone = prefs.get(TZ_PREF_KEY)
+    if zone and valid_timezone(zone):
+        return zone, prefs.get(TZ_SOURCE_KEY) or "user"
+    return None, None
+
+
+async def store_user_timezone(session: AsyncSession, user_id: uuid.UUID, zone: str, nudge_source: str) -> None:
+    """Writes a zone Nudges learned onto the user's shared value."""
+    user = await session.get(User, user_id)
+    if user is None:
+        return
+    updated = with_timezone(user.preferences, zone, _SOURCE_TO_USER.get(nudge_source, "user"))
+    if updated is not None:
+        user.preferences = updated
+
+
+async def _follow_user_timezone(session: AsyncSession, prefs: Optional[NudgePreference]) -> None:
+    if prefs is None:
+        return
+    zone, source = await user_timezone(session, prefs.user_id)
+    if zone is None:
+        # An account from before the shared value: hand Nudges' own over.
+        if prefs.timezone and valid_timezone(prefs.timezone):
+            await store_user_timezone(session, prefs.user_id, prefs.timezone, prefs.timezone_source or "asked")
+        return
+    nudge_source = _SOURCE_FROM_USER.get(source, "asked")
+    if prefs.timezone != zone or prefs.timezone_source != nudge_source:
+        prefs.timezone, prefs.timezone_source = zone, nudge_source
+
+
 async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Optional[NudgePreference]:
-    return await session.get(NudgePreference, user_id)
+    prefs = await session.get(NudgePreference, user_id)
+    await _follow_user_timezone(session, prefs)
+    return prefs
 
 
 def reminders_on(prefs: Optional[NudgePreference]) -> bool:
@@ -53,9 +100,12 @@ async def effective_timezone(
     """The zone to read and schedule in: the user's own, else their
     Calendar's, else the one zone their phone's country uses (None for
     countries spanning several, e.g. +1 - those still have to be asked)."""
+    shared, _ = await user_timezone(session, user_id)
+    if shared:
+        return shared
     if prefs is not None and prefs.timezone and valid_timezone(prefs.timezone):
         return prefs.timezone
-    return await calendar_timezone(session, user_id) or phone_timezone(phone)
+    return await calendar_timezone(session, user_id) or phone_timezone(e164(phone))
 
 
 async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -> NudgePreference:
@@ -68,6 +118,7 @@ async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -
         )
         prefs = await session.get(NudgePreference, user_id, populate_existing=True)
     assert prefs is not None
+    await _follow_user_timezone(session, prefs)
     return prefs
 
 

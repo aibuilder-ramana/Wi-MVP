@@ -172,6 +172,7 @@ async def create(
         tz_name = explicit_tz
         if not prefs.timezone:
             prefs.timezone, prefs.timezone_source = explicit_tz, "explicit"
+            await repo.store_user_timezone(session, ctx.user_id, explicit_tz, "explicit")
     elif prefs.timezone:
         tz_name = prefs.timezone
     else:
@@ -179,6 +180,7 @@ async def create(
         if calendar_tz:
             tz_name = calendar_tz
             prefs.timezone, prefs.timezone_source = calendar_tz, "calendar"
+            await repo.store_user_timezone(session, ctx.user_id, calendar_tz, "calendar")
             tz_note = f"Using {time_rules.friendly_tz(calendar_tz)} time from your calendar - say \"change my time zone\" if that's wrong."
         else:
             return await _ask(
@@ -735,6 +737,7 @@ async def settings(
             return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
     if zone is not None:
         prefs.timezone, prefs.timezone_source = zone, "asked"
+        await repo.store_user_timezone(session, ctx.user_id, zone, "asked")
         pending = await _latest_pending_create(session, ctx, "timezone")
         if pending is not None:
             pending.status = PendingActionStatus.EXECUTED
