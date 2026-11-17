@@ -23,5 +23,6 @@ def test_anything_else_is_refused(zone):
 def test_the_settings_page_has_the_picker_wired_to_the_settings_api():
     html = render_settings_page()
     assert 'id="tzSelect"' in html and 'onchange="saveTimezone(this.value)"' in html
-    assert "Automatic (Google Calendar or phone number)" in html
-    assert "timezone: zone || null" in html
+    assert "Automatic" not in html and "Wi reads times" not in html
+    assert "Choose your time zone" in html
+    assert "timezone: zone, timezone_source: 'user'" in html

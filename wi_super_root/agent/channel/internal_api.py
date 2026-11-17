@@ -31,6 +31,7 @@ from wi_common.utils.phone import find_user_by_phone, national_number
 from ..checkpointer import get_checkpointer
 from ..graph import ainvoke_agent, get_agent_graph
 from ..helpers._google_connection import CONNECT_ARTIFACT_KIND
+from ..helpers._timezone import sync_calendar_timezone
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
 
@@ -95,6 +96,12 @@ async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
 @router.post("/google-connected")
 async def google_connected(body: GoogleConnectedRequest) -> dict:
     user_id = uuid.UUID(body.user_id)
+    try:
+        # Google just connected: use the calendar's own time zone, unless
+        # the user already chose one (helpers/_timezone.py).
+        await sync_calendar_timezone(user_id)
+    except Exception:
+        logger.warning("time zone sync after google-connected failed user_id=%s", user_id, exc_info=True)
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:

@@ -43,7 +43,6 @@ from .expertise import (
 from .agent_action import PendingAgentAction, PendingActionStatus
 from .email_triage import EmailTriage, TriageDecision
 from .inbound_message import InboundMessage
-from .linkedin_profile import UserLinkedInProfile
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
@@ -76,7 +75,7 @@ __all__ = [
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus", "EmailTriage", "TriageDecision",
-    "InboundMessage", "UserLinkedInProfile",
+    "InboundMessage",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",

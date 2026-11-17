@@ -742,11 +742,10 @@ function render(me) {
 
     <div class="section">
       <span class="section-title">Time zone</span>
-      <span class="section-hint">Wi reads times like "4pm" and "tomorrow" in this zone</span>
       <div class="box" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">
           <span class="row-label">Your time zone</span>
-          <span class="row-sub" id="tzHint" style="display:block;margin-top:4px">${timezoneHint(me)}</span>
+          <span class="row-sub" id="tzHint" style="display:block;margin-top:4px"></span>
         </span>
         <select id="tzSelect" onchange="saveTimezone(this.value)" style="max-width:100%;padding:8px 10px;border-radius:8px">
           ${timezoneOptions(me)}
@@ -779,28 +778,21 @@ function timezoneOptions(me) {
   const browser = browserTimezone();
   if (browser && !zones.includes(browser)) zones.unshift(browser);
   if (current && !zones.includes(current)) zones.unshift(current);
-  const auto = '<option value=""' + (current ? '' : ' selected') + '>Automatic (Google Calendar or phone number)</option>';
-  return auto + zones.map(z =>
+  const none = current ? '' : '<option value="" selected disabled>Choose your time zone</option>';
+  return none + zones.map(z =>
     '<option value="' + escapeHtml(z) + '"' + (z === current ? ' selected' : '') + '>' + escapeHtml(z.replace(/_/g, ' ')) + '</option>'
   ).join('');
 }
 
-function timezoneHint(me) {
-  const current = me.preferences && me.preferences.timezone;
-  if (current) return 'Set to ' + escapeHtml(current) + '. You can also tell Wi on WhatsApp, e.g. "I\'m in London now".';
-  const browser = browserTimezone();
-  return 'Automatic: from your Google Calendar, else your phone number' + (browser ? '. This browser is on ' + escapeHtml(browser) + '.' : '.');
-}
-
 async function saveTimezone(zone) {
+  if (!zone) return;
   const hint = document.getElementById('tzHint');
   const res = await fetch('/api/me', {
     method: 'PATCH', credentials: 'include',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({preferences: {timezone: zone || null, timezone_source: zone ? 'user' : null}}),
+    body: JSON.stringify({preferences: {timezone: zone, timezone_source: 'user'}}),
   });
-  if (!res.ok) { hint.textContent = 'Could not save - try again.'; return; }
-  hint.textContent = zone ? 'Saved: ' + zone + '.' : 'Saved: automatic.';
+  hint.textContent = res.ok ? 'Saved.' : 'Could not save - try again.';
 }
 
 function improveWithData(me) {

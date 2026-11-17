@@ -1,3 +1,4 @@
+from .about_me_tool import about_me
 from .calendar_tool import (
     cancel_create_event,
     cancel_delete_event,
@@ -75,6 +76,7 @@ BASE_TOOLS = [
     confirm_respond_to_invite,
     cancel_respond_to_invite,
     set_timezone,
+    about_me,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
