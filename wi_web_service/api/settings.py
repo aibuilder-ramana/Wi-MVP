@@ -4,6 +4,7 @@ here - it's fixed once set at login.
 """
 import logging
 from typing import Any, Dict, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
@@ -48,8 +49,22 @@ class UpdateMeRequest(BaseModel):
     preferences: Optional[Dict[str, Any]] = None
 
 
+def check_timezone(preferences: Dict[str, Any]) -> None:
+    """A time zone must be a real IANA name (the WhatsApp agent reads it to
+    understand "4pm"); None clears it back to automatic."""
+    zone = preferences.get("timezone")
+    if zone is None:
+        return
+    try:
+        ZoneInfo(str(zone))
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=400, detail="Unknown time zone")
+
+
 @router.patch("", response_model=MeResponse)
 async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
+    if body.preferences is not None:
+        check_timezone(body.preferences)
     async with db_manager.session() as session:
         db_user = await session.get(User, user.id)
         if body.preferences is not None:
