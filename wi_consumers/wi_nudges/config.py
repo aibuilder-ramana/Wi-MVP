@@ -55,6 +55,11 @@ class NudgesConfig(BaseSettings):
     # approved, an outside-window reminder is flagged not_delivered
     # (reason template_unavailable) instead of being attempted.
     templates_approved: bool = Field(default=False)
+    # Scheduled tasks (kind "task"): at the time, the worker asks
+    # wi-super-root to run the agent with the task's text and send the
+    # answer. Kept under lease_seconds so a slow run is never re-claimed.
+    super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
+    agent_task_timeout_seconds: float = Field(default=75.0, gt=0)
     template_todo: str = Field(default="wi_nudge_todo_v1")
     template_event: str = Field(default="wi_nudge_event_v1")
     template_language: str = Field(default="en")

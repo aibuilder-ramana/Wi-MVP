@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 class NudgeKind(str, enum.Enum):
     TODO = "todo"      # ends with Done
     EVENT = "event"    # ends with Got it (acknowledgment, never completion)
+    TASK = "task"      # at the time, Wi DOES what the title asks (runs the agent) and sends the answer
 
 
 class NudgeState(str, enum.Enum):

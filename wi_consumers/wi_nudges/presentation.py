@@ -156,10 +156,16 @@ def template_params(title: str, privacy_mode: str) -> list[str]:
 
 def created_text(  # noqa: PLR0913 - one message's slots; tests call it positionally
     title: str, due_text: str, recurrence: RecurrenceRule | None, assumptions: Iterable[str],
-    timezone_note: str | None = None, ends_text: str | None = None,
+    timezone_note: str | None = None, ends_text: str | None = None, kind: str = "todo",
 ) -> str:
     title = truncate(clean_title(title), MAX_TITLE_IN_REPLY)
-    if recurrence:
+    if kind == "task":
+        # A scheduled task: Wi does it at that time and sends the result.
+        when = f"{describe(recurrence)}, starting {due_text}" if recurrence else due_text
+        text = f"Scheduled - {when}, I'll do this and send you the result: \"{title}\"."
+        if recurrence and ends_text:
+            text += f" It ends {ends_text}."
+    elif recurrence:
         text = f"Reminder set - I'll remind you about \"{title}\" {describe(recurrence)}, starting {due_text}."
         if ends_text:
             text += f" It ends {ends_text}."

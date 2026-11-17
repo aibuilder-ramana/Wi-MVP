@@ -35,8 +35,10 @@ logger = logging.getLogger("wi_nudges.cloud_tasks")
 _API = "https://cloudtasks.googleapis.com/v2"
 _SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
 # How long Cloud Tasks waits for our fire endpoint before counting a failed
-# attempt (and retrying). One fire is a database claim plus one WhatsApp send.
-_DISPATCH_DEADLINE = "60s"
+# attempt (and retrying). A reminder is one WhatsApp send; a scheduled task
+# runs the agent (up to agent_task_timeout_seconds, 75 s). Above that and the
+# claim lease (90 s), so a slow run is never cut off and retried mid-way.
+_DISPATCH_DEADLINE = "120s"
 
 _credentials: Any = None
 _credentials_lock = threading.Lock()

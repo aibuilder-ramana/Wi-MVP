@@ -47,7 +47,7 @@ async def manage_nudges(  # noqa: PLR0913 - LangChain @tool: the parameters are 
     request: str,
     config: RunnableConfig,
     title: str | None = None,
-    kind: Literal["todo", "event"] = "todo",
+    kind: Literal["todo", "event", "task"] = "todo",
     when_text: str | None = None,
     target_text: str | None = None,
     scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
@@ -64,7 +64,7 @@ async def manage_nudges(  # noqa: PLR0913 - LangChain @tool: the parameters are 
     - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | confirm / decline (the user's typed yes/no to a question THIS tool just asked) | unknown.
     - request: the user's message, verbatim.
     - title: for create/modify - short wording of what to remind about, without the time ("call Mom", "pay rent").
-    - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done").
+    - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done"), "task" when the user wants Wi to DO something at that time and send the result ("every weekday at 8am, tell me what needs my attention", "tomorrow at 9, summarize my unread emails", "every Friday at 5, list my meetings next week") - title is then the request itself WITHOUT the time ("tell me what needs my attention today", "summarize my unread emails"), and the time goes in when_text as usual.
     - when_text: the time phrase exactly as said ("tomorrow at 3", "every Friday at 5pm", "in 2 hours", "Pacific" when answering a time-zone question). Include a stated zone/city ("9am in London").
     - target_text: which existing reminder - the number from a list ("3"), words from its title, or "all". Leave empty for "it"/"that one".
     - scope: "series" for "all future", "occurrence" for "just this one", "all" for everything, else "unspecified".

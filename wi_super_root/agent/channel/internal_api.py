@@ -49,6 +49,21 @@ class GoogleConnectedRequest(BaseModel):
     user_id: str
 
 
+class AgentRunRequest(BaseModel):
+    user_id: str
+    prompt: str
+    run_id: str
+
+
+# Prepended to a scheduled task's text so the agent knows nobody is waiting
+# to answer a question right now, and that writes still need a "yes".
+SCHEDULED_TASK_NOTE = (
+    "[Scheduled task the user set up earlier - do it now and reply with the result. Don't ask "
+    "follow-up questions. If it needs an email sent or a calendar change, only draft it so the user "
+    "can confirm.]"
+)
+
+
 def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
     """The question to replay, or None. Pure, so it can be tested without a graph.
 
@@ -94,6 +109,23 @@ async def _last_human_message(user_id: uuid.UUID) -> str | None:
     snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
     messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
     return question_awaiting_connection(messages)
+
+
+@router.post("/agent/run", response_model=dict)
+async def run_agent_task(body: AgentRunRequest) -> dict[str, str]:
+    """A scheduled task coming due (kind "task"): run the agent with the
+    task's text, as if the user had just sent it, and send the answer on
+    WhatsApp. The caller never retries a call that may have run (timeouts
+    and 5xx are treated as unknown), so this isn't repeated."""
+    user_id = uuid.UUID(body.user_id)
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        raise HTTPException(status_code=404, detail="no WhatsApp number for this user")
+    logger.info("running scheduled task", extra={"user_id": str(user_id), "run_id": body.run_id})
+    reply = await ainvoke_agent(user_id, user.phone_number, f"{SCHEDULED_TASK_NOTE} {body.prompt}")
+    await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
+    return {"status": "sent", "run_id": body.run_id}
 
 
 @router.post("/google-connected", response_model=dict)
