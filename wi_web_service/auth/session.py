@@ -64,6 +64,16 @@ def _decode_user_id(token: str) -> uuid.UUID:
     return uuid.UUID(subject)
 
 
+async def signed_in_row(session, user: User) -> User:
+    """The signed-in user's row, re-read in this session for an update.
+    Missing only if the account was deleted mid-request: treated as
+    signed out."""
+    db_user = await session.get(User, user.id)
+    if db_user is None:
+        raise HTTPException(status_code=401, detail="Not signed in")
+    return db_user
+
+
 async def get_signed_in_user_or_none(request: Request) -> User | None:
     """Same lookup as get_current_user, but returns None instead of raising
     on any failure (missing cookie, bad signature, expired, deleted user) -

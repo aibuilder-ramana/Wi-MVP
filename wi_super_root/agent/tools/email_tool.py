@@ -186,7 +186,8 @@ async def draft_reply_email(
         userId="me", id=messages[0]["id"], format="metadata", metadataHeaders=_REPLY_HEADERS,
     ).execute()
     headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
-    payload = build_reply(headers, msg.get("threadId", ""), connection.google_email, body, reply_all)
+    own_email = connection.google_email if connection is not None else ""
+    payload = build_reply(headers, msg.get("threadId", ""), own_email, body, reply_all)
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     await create_pending_action(user_id, _KIND, payload, ttl)
@@ -206,16 +207,17 @@ async def confirm_send_email(config: RunnableConfig) -> tuple[str, dict | None]:
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "email", "calendar event", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         service, connection = await authed_service(user_id, "gmail", "v1")
         if service is None:
             return await not_connected_message(user_id, connection)
-        if GMAIL_SEND_SCOPE not in connection.granted_scopes and GMAIL_MODIFY_SCOPE not in connection.granted_scopes:
+        scopes = connection.granted_scopes if connection is not None else []
+        if GMAIL_SEND_SCOPE not in scopes and GMAIL_MODIFY_SCOPE not in scopes:
             return "Can't send right now - connected, but without permission to send email. Reconnect to grant it.", None
 
         sent = service.users().messages().send(userId="me", body=build_message(action.payload)).execute()
@@ -234,11 +236,11 @@ async def cancel_send_email(config: RunnableConfig) -> str:
     reply (no, cancel, don't send it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "email", "calendar event", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the email was not sent."

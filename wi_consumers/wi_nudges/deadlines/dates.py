@@ -173,7 +173,7 @@ def relative_matches(text: str, reference: date) -> list:
              "next week" = its Monday; "this week" / "end of the week" = this Friday (today if that has passed);
              "end of the month" / "this month" = the last day of the month; "next month" = its 1st;
              "end of next month" = its last day."""
-    found = []
+    found: list[tuple[int, int, date, str | None]] = []
     text = text or ""
     for match in _REL_WEEKDAY.finditer(text):
         name = (match.group("wd") or match.group("wd2") or "").lower()

@@ -21,11 +21,17 @@ jobs:
       - name: Install
         run: |
           pip install ruff mypy
-          pip install -e llm_gateway -e wi_meta -e wi_common
+          pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
+            -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
+            -e wi_super_root -e wi_web_service
       - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
         run: ruff check .
-      - name: mypy wi_common
-        run: mypy wi_common --ignore-missing-imports --exclude 'tests|migrations'
+      - name: mypy (every package that is clean - keep it that way)
+        run: |
+          for package in wi_common llm_gateway wi_consumers/wi_nudges wi_super_root wi_web_service; do
+            echo "== $package"
+            mypy "$package" --ignore-missing-imports --exclude 'tests|migrations'
+          done
 
   test:
     runs-on: ubuntu-latest

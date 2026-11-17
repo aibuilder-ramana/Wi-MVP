@@ -94,7 +94,7 @@ async def resolve_timezone(user_id: uuid.UUID, phone: str | None) -> tuple[str |
             await save_timezone(user_id, calendar, "calendar")
         return calendar, "calendar"
     if zone:
-        return zone, source
+        return zone, source or "user"
     from_phone = phone_timezone(e164(phone))
     if from_phone:
         await save_timezone(user_id, from_phone, "phone")

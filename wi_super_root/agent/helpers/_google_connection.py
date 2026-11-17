@@ -13,7 +13,7 @@ directly.
 import asyncio
 import logging
 import uuid
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 from sqlalchemy import select
 
@@ -84,7 +84,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
 
 async def authed_service(
     user_id: uuid.UUID, service_name: str, version: str
-) -> tuple[object | None, GoogleConnection | None]:
+) -> tuple[Any | None, GoogleConnection | None]:
     """Returns (service, connection), or (None, None)/(None, connection) if
     no active connection exists or the token refresh failed - callers
     check for None rather than catching an exception, since "not

@@ -89,6 +89,6 @@ NUDGE_TOOLS = [manage_nudges]
 # advice). The consumer, DB table and vendored classifier are untouched,
 # just not reachable from the agent - re-add emails_needing_attention here
 # once that's addressed.
-TRIAGE_TOOLS = []
+TRIAGE_TOOLS: list = []
 
 ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS + TRIAGE_TOOLS

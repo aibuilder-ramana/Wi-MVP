@@ -57,7 +57,8 @@ async def emails_needing_attention(config: RunnableConfig, days: int = 2) -> tup
     async with db_manager.session() as session:
         rows = await store.recent(session, uid, [TriageDecision.RESPOND, TriageDecision.NOTIFY], since)
 
-    reply, know = [], []
+    reply: list[str] = []
+    know: list[str] = []
     for row in rows:
         headers = _headers(service, row.message_id)
         if headers is None:

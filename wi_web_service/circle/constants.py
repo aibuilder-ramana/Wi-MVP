@@ -51,7 +51,7 @@ RELATIONSHIP_TYPE_LABEL = {
 def circle_for_person(relationship: dict, circle_override: str | None) -> str:
     if circle_override in CIRCLE_META:
         return circle_override
-    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type"), "unsorted")
+    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type") or "", "unsorted")
 
 
 # expertise_kind (ExpertisePersonTopicScore.expertise_kind) display labels -

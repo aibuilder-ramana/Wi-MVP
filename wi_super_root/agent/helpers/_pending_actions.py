@@ -22,6 +22,7 @@ the confirm/cancel decision tree) - only the human-facing labels differ
 between domains now, not the logic.
 """
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
@@ -78,7 +79,7 @@ def label_for(kind: str, default: str = "pending item") -> str:
 
 
 def _resolve_pending(
-    actions: list[PendingAgentAction], now: datetime,
+    actions: Sequence[PendingAgentAction], now: datetime,
 ) -> tuple[PendingAgentAction | None, bool]:
     """The actual decision logic, pulled out of find_pending_action as its
     own pure function (no DB access) so it's unit-testable without a
@@ -156,14 +157,13 @@ async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, tt
 async def resolve_pending(
     session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
     own_label: str, other_label: str, verb: str, check_expiry: bool,
-) -> tuple[PendingAgentAction | None, str | None]:
+) -> PendingAgentAction | str:
     """The ambiguous/missing/wrong-kind/expired decision tree shared by
     all four confirm/cancel tools (email_tool.py/calendar_tool.py) - only
     the labels and verb ("confirm"/"cancel") differ between call sites.
 
-    Returns (action, None) when the action is valid and the caller should
-    proceed to act on it; (None, message) when the caller should return
-    message immediately without doing anything further. check_expiry is
+    Returns the action when it is valid and the caller should act on it,
+    or the message (a str) to return instead without doing anything. check_expiry is
     False for cancel (cancelling an already-expired draft is harmless and
     was never gated on expiry) and True for confirm (acting on an expired
     draft would actually try the real Gmail/Calendar write).
@@ -173,16 +173,16 @@ async def resolve_pending(
     action, ambiguous = await find_pending_action(session, user_id, own_kind, other_kinds)
     if ambiguous:
         labels = await _live_labels(session, user_id, [own_kind, *other_kinds])
-        return None, f"You have more than one pending item right now - say which one ({labels}) to {verb}."
+        return f"You have more than one pending item right now - say which one ({labels}) to {verb}."
     if action is None:
-        return None, f"There's no pending draft {own_label} to {verb}."
+        return f"There's no pending draft {own_label} to {verb}."
     if action.kind != own_kind:
-        return None, f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {label_for(action.kind, other_label)} instead?"
+        return f"There's no pending draft {own_label} to {verb} - did you mean to {verb} the pending {label_for(action.kind, other_label)} instead?"
     if check_expiry and action.expires_at < datetime.now(UTC):
         action.status = PendingActionStatus.EXPIRED
         await session.commit()
-        return None, "That draft has expired - ask me to draft it again."
-    return action, None
+        return "That draft has expired - ask me to draft it again."
+    return action
 
 
 async def _live_labels(session: AsyncSession, user_id, kinds: list[str]) -> str:
@@ -210,7 +210,7 @@ def _describe(action: PendingAgentAction) -> str:
         return f"an email to {p['to']} with subject '{p['subject']}'"
     p = action.payload
     if action.kind == "respond_event":
-        word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(p.get("response"), "answer")
+        word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(str(p.get("response")), "answer")
         return f"to {word} the invite '{p['summary']}' at {p['start_iso']}"
     return f"a calendar event '{p['summary']}' from {p['start_iso']} to {p['end_iso']}"
 

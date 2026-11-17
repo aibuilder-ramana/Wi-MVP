@@ -15,7 +15,7 @@ from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from ..auth.session import CurrentUser
+from ..auth.session import CurrentUser, signed_in_row
 from ..config import get_settings
 from .account_deletion import end_google_connection
 
@@ -142,7 +142,7 @@ async def set_contact_channel(request: Request, body: ContactChannelRequest, use
             status_code=400, detail=f"reply_channel must be one of {REPLY_CHANNELS}"
         )
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.reply_channel = body.reply_channel
         await session.flush()
     return await get_workspace(request, db_user)
@@ -163,7 +163,7 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
         connection.status = GoogleConnectionStatus.DISCONNECTED
         connection.disconnected_at = datetime.now(UTC)
 
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.avatar_url = None
         db_user.name = None
         await session.flush()
@@ -187,7 +187,7 @@ async def connect_sms(request: Request, user: User = CurrentUser):
     calling this; the delay is cosmetic, not real import work.
     """
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": True}
         await session.flush()
     return await get_workspace(request, db_user)
@@ -196,7 +196,7 @@ async def connect_sms(request: Request, user: User = CurrentUser):
 @router.post("/connectors/sms/disconnect", response_model=WorkspaceResponse)
 async def disconnect_sms(request: Request, user: User = CurrentUser):
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
         await session.flush()
     return await get_workspace(request, db_user)
@@ -222,7 +222,7 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     if not profile.found:
         raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.set_linkedin(profile.linkedin_url, profile.source, profile.raw_snippet, profile.model_dump(
             include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
         ))
@@ -242,7 +242,7 @@ async def disconnect_linkedin(request: Request, user: User = CurrentUser):
     LinkedIn link instead of reusing stale data.
     """
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         db_user.clear_linkedin()
         await session.flush()
     return await get_workspace(request, db_user)

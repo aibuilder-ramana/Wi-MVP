@@ -176,7 +176,7 @@ def _person_summary(p: ExpertisePerson, on_wi_ids: set[str], top_scores: list[tu
         "id": p.id,
         "name": p.name,
         "initial": _initial(p.name),
-        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "Contact"),
+        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "Contact"),
         "circle": circle,
         "circle_label": CIRCLE_META[circle]["label"],
         "circle_source": "user_set" if p.circle_override else "detected",
@@ -238,7 +238,7 @@ async def list_people(
             return False
         if filter_key == "onwi" and p.id not in on_wi_ids:
             return False
-        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "").lower():
+        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():
             return False
         return True
 
@@ -361,7 +361,7 @@ async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: st
         "id": person.id,
         "name": person.name,
         "initial": _initial(person.name),
-        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "Contact"),
+        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "Contact"),
         "circle": circle,
         "circle_label": CIRCLE_META[circle]["label"],
         "circle_source": "Set by you" if person.circle_override else "Detected by Wi from your conversations",
