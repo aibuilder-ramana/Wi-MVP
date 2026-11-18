@@ -9,7 +9,10 @@ dependencies = [
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
     "neo4j>=5.15.0",
-    "graphiti-core>=0.17.0",
+    # Pinned: graph/*_patches.py patch graphiti internals written for this
+    # version. 0.31 calls resolve_extracted_edge(..., clients=...), which the
+    # edge patch does not accept. Upgrade only together with the patches.
+    "graphiti-core==0.29.2",
     "sqlalchemy>=2.0.0",
 ]
 
