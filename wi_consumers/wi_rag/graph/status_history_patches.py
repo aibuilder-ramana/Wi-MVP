@@ -126,4 +126,4 @@ async def _add_episode_with_status_history(self: Any, *args: Any, **kwargs: Any)
     return result
 
 
-graphiti_core.Graphiti.add_episode = _add_episode_with_status_history
+graphiti_core.Graphiti.add_episode = _add_episode_with_status_history  # type: ignore[method-assign]  # deliberate patch, see module docstring

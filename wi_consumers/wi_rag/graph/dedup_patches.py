@@ -382,4 +382,4 @@ async def _corroboration_gated_resolve_with_llm(
 
 node_operations._resolve_with_similarity = _name_unreliable_safe_resolve_with_similarity
 node_operations._resolve_with_llm = _corroboration_gated_resolve_with_llm
-graphiti_core.Graphiti.add_episode = _flushed_add_episode
+graphiti_core.Graphiti.add_episode = _flushed_add_episode  # type: ignore[method-assign]  # deliberate patch, see module docstring

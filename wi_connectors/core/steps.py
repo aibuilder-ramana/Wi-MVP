@@ -88,10 +88,7 @@ class PersistSourceRow(Step[IngestionContext]):
                 session, ctx.connector_type, ctx.source_row_id
             )
             ctx.is_new = existing is None
-            already_recorded = (
-                existing is not None and existing.content_hash == ctx.content_hash
-            )
-            if already_recorded:
+            if existing is not None and existing.content_hash == ctx.content_hash:
                 ctx.result = {
                     "status": "unchanged",
                     "is_new": ctx.is_new,
@@ -112,9 +109,12 @@ class RecordIngestionDocument(Step[IngestionContext]):
     async def run(self, ctx: IngestionContext) -> None:
         # The full metadata (title included) goes to consumers inside the
         # event; the row keeps only ids - see STORED_METADATA_KEYS.
+        processed = ctx.processed or {}
+        if ctx.source_row_id is None or ctx.doc_id is None:
+            raise RuntimeError("PersistSourceRow must run before RecordIngestionDocument")
         metadata = {
-            **(ctx.processed.get("metadata") or {}),
-            "title": ctx.processed.get("title"),
+            **(processed.get("metadata") or {}),
+            "title": processed.get("title"),
             "connection_id": str(ctx.connection_id),
         }
         async with db_manager.session() as session:

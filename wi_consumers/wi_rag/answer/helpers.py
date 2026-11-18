@@ -368,10 +368,13 @@ def _bullet_breakdown_sum(bullets: list[str]) -> int | None:
     """
     if not bullets:
         return None
-    matches = [_BULLET_TRAILING_COUNT_RE.search(b) for b in bullets]
-    if not all(matches):
-        return None
-    return sum(int(m.group(1)) for m in matches)
+    counts = []
+    for bullet in bullets:
+        match = _BULLET_TRAILING_COUNT_RE.search(bullet)
+        if match is None:
+            return None
+        counts.append(int(match.group(1)))
+    return sum(counts)
 
 
 def _reconcile_stated_count(headline: str, bullet_count: int) -> str:
