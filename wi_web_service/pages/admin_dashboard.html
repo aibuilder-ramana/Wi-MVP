@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi - System Health</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f3; --card: #fff; --border: rgba(15,36,54,.12); --text: #0f2436;
+    --muted: #6b7280; --ok: #1f8a4c; --ok-bg: #eaf7ee; --bad: #c9372c; --bad-bg: #fdecea;
+    --warn: #a86a00; --warn-bg: #fff6e0; --accent: #0f2436;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 24px; padding-block: 24px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; min-width: 200px; }
+  select, button {
+    font-family: inherit; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  #updatedAt { font-size: 12px; color: var(--muted); width: 100%; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 13px; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .svc-name { font-weight: 700; font-size: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); }
+  .svc-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); }
+  .svc-row:first-child { border-top: none; padding-top: 0; }
+  .svc-detail { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .stat-row { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+  .stat { min-width: 90px; }
+  .stat .num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .stat.bad .num { color: var(--bad); }
+  .stat.ok .num { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .03em; }
+  .section { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; overflow-x: auto; }
+  .section h2 { font-size: 15px; margin: 0 0 14px; }
+  .failure { border-left: 3px solid var(--bad); background: var(--bad-bg); border-radius: 0 8px 8px 0; padding: 8px 12px; margin-bottom: 8px; font-size: 12.5px; }
+  .failure .meta { color: var(--muted); font-size: 11.5px; margin-bottom: 3px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+  .loading { text-align: center; color: var(--muted); padding: 40px; }
+  .range-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  input[type=datetime-local] {
+    font-family: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+  }
+  .range-row.custom-hidden { display: none; }
+  label.toggle { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 18px; }
+  .tab { background: none; border: none; padding: 8px 4px; font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; border-radius: 0; }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: rgba(15,36,54,.04); }
+  .clickable { cursor: pointer; }
+  .clickable:hover { background: rgba(15,36,54,.04); }
+  .back-link { background: none; border: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 0 0 14px; display: block; }
+  .back-link:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Wi &mdash; System Health</h1>
+    <select id="daysSelect" onchange="onQuickRangeChange()">
+      <option value="1">Last 1 day</option>
+      <option value="3">Last 3 days</option>
+      <option value="7" selected>Last 7 days</option>
+      <option value="14">Last 14 days</option>
+      <option value="30">Last 30 days</option>
+    </select>
+    <label class="toggle"><input type="checkbox" id="customRangeToggle" onchange="onCustomToggle()"> Custom range</label>
+    <label class="toggle"><input type="checkbox" id="autoRefreshToggle" onchange="onAutoRefreshToggle()"> Auto-refresh current tab (10s)</label>
+    <div class="range-row custom-hidden" id="customRangeRow">
+      <label>From <input type="datetime-local" id="fromInput"></label>
+      <label>To <input type="datetime-local" id="toInput"></label>
+    </div>
+  </header>
+  <div class="tabs">
+    <button class="tab active" id="tabSummary" onclick="showView('summary')">Summary</button>
+    <button class="tab" id="tabIngestion" onclick="showView('ingestion')">Ingestion</button>
+  </div>
+  <div id="summaryView">
+    <div class="range-row" style="margin-bottom:14px;">
+      <button onclick="loadSummary()">Refresh</button>
+      <span id="summaryUpdatedAt" class="svc-detail"></span>
+    </div>
+    <div id="summaryContent"><div class="loading">Loading&hellip;</div></div>
+  </div>
+  <div id="ingestionView" hidden>
+    <div class="range-row" style="margin-bottom:14px;">
+      <button onclick="loadUsers()">Refresh connected accounts</button>
+      <span id="usersUpdatedAt" class="svc-detail"></span>
+    </div>
+    <div id="usersContent"><div class="loading">Loading&hellip;</div></div>
+  </div>
+</div>
+<script>
+
+function fmtMs(ms) {
+  if (ms === null || ms === undefined) return '—';
+  if (ms < 1000) return ms + 'ms';
+  return (ms / 1000).toFixed(1) + 's';
+}
+function esc(s) {
+  const d = document.createElement('div'); d.innerText = s || ''; return d.innerHTML;
+}
+
+function serviceCard(s) {
+  return `
+    <div class="svc-row">
+      <div>
+        <div class="svc-name">${esc(s.name)}</div>
+        ${s.detail ? `<div class="svc-detail">${esc(s.detail)}</div>` : ''}
+      </div>
+      <span class="pill ${s.healthy ? 'ok' : 'bad'}">${s.healthy ? 'Healthy' : 'Down'}${s.latency_ms !== null && s.healthy ? ' &middot; ' + s.latency_ms + 'ms' : ''}</span>
+    </div>`;
+}
+
+function ingestionTable(ing) {
+  if (!ing.by_resource_type.length) return '<p class="empty">No ingestion runs in this window.</p>';
+  const rows = ing.by_resource_type.map(r => `
+    <tr>
+      <td>${esc(r.resource_type)}</td>
+      <td>${r.total}</td>
+      <td>${r.succeeded}</td>
+      <td>${r.failed}</td>
+      <td>${r.avg_duration_s !== null ? r.avg_duration_s + 's' : '—'}</td>
+      <td>${r.avg_ms_per_record !== null ? r.avg_ms_per_record + 'ms' : '—'}</td>
+    </tr>`).join('');
+  return `
+    <table>
+      <thead><tr><th>Connector</th><th>Runs</th><th>OK</th><th>Failed</th><th>Avg time</th><th>Avg / item</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function connectorStatCard(ing, connectorType) {
+  const row = connectorType
+    ? ing.by_resource_type.find(r => r.resource_type.toLowerCase() === connectorType)
+    : null;
+  const succeeded = row ? row.succeeded : ing.succeeded;
+  const failed = row ? row.failed : ing.failed;
+  const total = row ? row.total : ing.total;
+  return `
+    <div class="card">
+      <h2>${connectorType ? connectorLabel(connectorType) : 'Ingestion'}</h2>
+      <div class="stat-row">
+        <div class="stat ok"><div class="num">${succeeded}</div><div class="label">Succeeded</div></div>
+        <div class="stat bad"><div class="num">${failed}</div><div class="label">Failed</div></div>
+        <div class="stat"><div class="num">${total}</div><div class="label">Total runs</div></div>
+      </div>
+    </div>`;
+}
+
+function stuckJobsBanner(stuckJobs) {
+  if (!stuckJobs.length) return '';
+  const rows = stuckJobs.map(j => `
+    <div class="failure">
+      <div class="meta">${esc(j.resource_type)} &middot; ${esc(j.sync_type)} &middot; user ${esc(j.user_id)} &middot; running ${j.minutes_running}m</div>
+      Started ${new Date(j.started_at).toLocaleString()} - likely killed by a redeploy mid-sync and never marked failed. Safe to ignore once the next sync attempt succeeds.
+    </div>`).join('');
+  return `<div class="section"><h2>⚠ Possibly stuck sync jobs (running &gt; ${30}m)</h2>${rows}</div>`;
+}
+
+function graphStatsCard(stats) {
+  if (stats.error) return `<div class="card"><h2>Knowledge graph</h2><p class="empty">Could not reach wi-super-root: ${esc(stats.error)}</p></div>`;
+  const dimWarning = !stats.embedding_dims_consistent ? `
+    <p class="svc-detail" style="color:var(--bad)">⚠ Mixed embedding dimensions found (${stats.node_embedding_dims.concat(stats.edge_embedding_dims).join(', ')}) - search will be unreliable until re-ingested.</p>` : '';
+  return `
+    <div class="card">
+      <h2>Knowledge graph</h2>
+      <div class="stat-row">
+        <div class="stat"><div class="num">${stats.total_nodes}</div><div class="label">Nodes</div></div>
+        <div class="stat"><div class="num">${stats.total_edges}</div><div class="label">Edges</div></div>
+        <div class="stat"><div class="num">${stats.total_episodes}</div><div class="label">Episodes</div></div>
+        <div class="stat"><div class="num">${stats.total_communities}</div><div class="label">Communities</div></div>
+      </div>
+      ${dimWarning}
+    </div>`;
+}
+
+function entityTypeTable(stats) {
+  if (stats.error) return '';
+  if (!stats.entity_type_counts.length) return '<p class="empty">No typed entities yet.</p>';
+  const rows = stats.entity_type_counts.map(r => `<tr><td>${esc(r.entity_type)}</td><td>${r.count}</td></tr>`).join('');
+  return `<table><thead><tr><th>Entity type</th><th>Count</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderSummary(data) {
+  const el = document.getElementById('summaryContent');
+  const q = data.queries;
+  el.innerHTML = `
+    <div class="grid">
+      <div class="card">
+        <h2>Services</h2>
+        ${data.services.map(serviceCard).join('')}
+      </div>
+      <div class="card">
+        <h2>WhatsApp queries</h2>
+        <div class="stat-row">
+          <div class="stat ok"><div class="num">${q.success}</div><div class="label">Answered</div></div>
+          <div class="stat"><div class="num">${q.not_linked}</div><div class="label">Not linked</div></div>
+          <div class="stat bad"><div class="num">${q.failed}</div><div class="label">Failed</div></div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><div class="num">${fmtMs(q.avg_duration_ms)}</div><div class="label">Avg time</div></div>
+          <div class="stat"><div class="num">${fmtMs(q.p95_duration_ms)}</div><div class="label">P95 time</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>WhatsApp query log</h2>
+      ${queryLogTable(q.full_log)}
+    </div>
+  `;
+}
+
+function queryLogTable(log) {
+  if (!log.length) return '<p class="empty">No queries in this window.</p>';
+  const statusPill = s => s === 'SUCCESS' ? 'ok' : (s === 'NOT_LINKED' ? '' : 'bad');
+  const rows = log.map(e => `
+    <tr>
+      <td>${new Date(e.created_at).toLocaleString()}</td>
+      <td>${esc(e.phone_number)}</td>
+      <td>${esc(e.question_preview)}</td>
+      <td><span class="pill ${statusPill(e.status)}">${esc(e.status)}</span></td>
+      <td>${fmtMs(e.duration_ms)}</td>
+      <td>${esc(e.error_message || '')}</td>
+    </tr>`).join('');
+  return `
+    <table>
+      <thead><tr><th>When</th><th>From</th><th>Question</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+const CONNECTOR_LABELS = { gmail: 'Email', calendar: 'Calendar' };
+
+function connectorLabel(c) {
+  return CONNECTOR_LABELS[c] || esc(c);
+}
+
+// One tab per connector this user actually has runs for (from ing.by_resource_type,
+// which is never itself connector-filtered) plus "All" - not a fixed source list,
+// since only gmail/calendar exist as real connectors today.
+function sourceTabs(ing, userId, label, connectorType) {
+  const sources = [...new Set(ing.by_resource_type.map(r => r.resource_type.toLowerCase()))];
+  const buttons = sources.map(c => `
+    <button class="tab ${c === connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\'")}', '${c}')">${connectorLabel(c)}</button>
+  `).join('');
+  return `
+    <div class="tabs" style="margin-bottom:14px;">
+      <button class="tab ${!connectorType ? 'active' : ''}" onclick="loadUserDetail('${userId}', '${label.replace(/'/g, "\'")}')">All</button>
+      ${buttons}
+    </div>`;
+}
+
+function itemsTable(items, connectorType) {
+  const rows = items.length ? items.map(i => `
+    <tr>
+      <td>${new Date(i.created_at).toLocaleString()}</td>
+      <td>${esc(i.connector_type)}</td>
+      <td>${esc(i.item_title || '—')}</td>
+      <td><span class="pill ${i.status === 'SUCCESS' ? 'ok' : 'bad'}">${esc(i.status)}</span></td>
+      <td>${i.duration_ms !== null ? i.duration_ms + 'ms' : '—'}</td>
+      <td>${esc(i.error_message || '')}</td>
+    </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No individual item events recorded in this window${connectorType ? ' for ' + esc(connectorLabel(connectorType)) : ''}.</p></td></tr>`;
+  return `
+    <table>
+      <thead><tr><th>When</th><th>Connector</th><th>Item</th><th>Status</th><th>Duration</th><th>Error</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+function renderUserDetail(userId, label, connectorType, data) {
+  const ing = data.ingestion;
+  return `
+    <button class="back-link" onclick="loadUsers()">&larr; Back to users</button>
+    <h2 style="margin:4px 0 14px;">${esc(label)}</h2>
+    ${stuckJobsBanner(data.stuck_jobs)}
+    <div class="tabs" style="margin-bottom:14px;">
+      <button class="tab active" id="udTabIngestion" onclick="showUserDetailTab('ingestion')">Ingestion</button>
+      <button class="tab" id="udTabOntology" onclick="showUserDetailTab('ontology')">Ontology &amp; knowledge graph</button>
+    </div>
+
+    <div id="udIngestion">
+      ${sourceTabs(ing, userId, label, connectorType)}
+
+      <div class="grid">
+        ${connectorStatCard(ing, connectorType)}
+      </div>
+
+      ${!connectorType ? `
+      <div class="section">
+        <h2>Ingestion by connector</h2>
+        ${ingestionTable(ing)}
+      </div>` : ''}
+
+      <div class="section">
+        <h2>${connectorType ? connectorLabel(connectorType) + ' items' : 'Ingestion items'}</h2>
+        ${itemsTable(data.items, connectorType)}
+      </div>
+    </div>
+
+    <div id="udOntology" hidden>
+      <div class="grid">
+        ${graphStatsCard(data.graph_stats)}
+        <div class="card">
+          <h2>Ontology gaps</h2>
+          ${data.ontology_gaps.error ? `<p class="empty">${esc(data.ontology_gaps.error)}</p>` : `
+          <div class="stat-row">
+            <div class="stat"><div class="num">${data.ontology_gaps.untyped_entity_count}</div><div class="label">Untyped entities</div></div>
+            <div class="stat"><div class="num">${data.ontology_gaps.untyped_edge_count}</div><div class="label">Untyped edges</div></div>
+          </div>`}
+        </div>
+      </div>
+
+      <div class="section">
+        <h2>Ontology gaps &mdash; sample untyped items</h2>
+        ${renderOntologyGaps(data.ontology_gaps)}
+      </div>
+
+      <div class="section">
+        <h2>Entities by type</h2>
+        ${entityTypeTable(data.graph_stats)}
+      </div>
+    </div>
+  `;
+}
+
+function showUserDetailTab(tab) {
+  document.getElementById('udIngestion').hidden = tab !== 'ingestion';
+  document.getElementById('udOntology').hidden = tab !== 'ontology';
+  document.getElementById('udTabIngestion').classList.toggle('active', tab === 'ingestion');
+  document.getElementById('udTabOntology').classList.toggle('active', tab === 'ontology');
+}
+
+function renderOntologyGaps(gaps) {
+  if (gaps.error) return `<p class="empty">Could not reach wi-super-root: ${esc(gaps.error)}</p>`;
+  const typeOptions = gaps.known_entity_types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+  const entityRows = gaps.untyped_entity_samples.length ? gaps.untyped_entity_samples.map(s => `
+    <tr>
+      <td><input type="checkbox" class="gap-check" value="${esc(s.uuid)}"></td>
+      <td>${esc(s.name || '—')}</td>
+      <td>${esc(s.summary || '—')}</td>
+    </tr>`).join('') : `<tr><td colspan="3"><p class="empty">No untyped entities.</p></td></tr>`;
+  const edgeRows = gaps.untyped_edge_samples.length ? gaps.untyped_edge_samples.map(s => `
+    <tr><td>${esc(s.fact || '—')}</td></tr>`).join('') : `<tr><td><p class="empty">No untyped edges.</p></td></tr>`;
+  return `
+    <p class="svc-detail">Entities/edges that didn't match any of the 16 known types - see if a pattern is worth its own category.</p>
+    <table>
+      <thead><tr><th></th><th>Name</th><th>Summary</th></tr></thead>
+      <tbody>${entityRows}</tbody>
+    </table>
+    <div class="range-row" style="margin-top:10px;">
+      <button onclick="suggestCategories()">Suggest categories</button>
+      <select id="reclassifyType">${typeOptions}</select>
+      <button class="primary" onclick="reclassifySelected()">Reclassify selected</button>
+    </div>
+    <div id="suggestResult" class="svc-detail" style="margin-top:8px; white-space: pre-wrap;"></div>
+    <h2 style="margin-top:18px;">Untyped edges (facts)</h2>
+    <table><tbody>${edgeRows}</tbody></table>
+  `;
+}
+
+async function suggestCategories() {
+  const el = document.getElementById('suggestResult');
+  el.textContent = 'Thinking…';
+  try {
+    const res = await fetch(`/internal/dashboard/ontology-gaps/suggest`, { method: 'POST' });
+    const data = await res.json();
+    el.textContent = data.suggestion || data.detail || 'No suggestion returned.';
+  } catch (e) {
+    el.textContent = 'Could not reach the server.';
+  }
+}
+
+async function reclassifySelected() {
+  const uuids = [...document.querySelectorAll('.gap-check:checked')].map(c => c.value);
+  if (!uuids.length) { alert('Select at least one item first.'); return; }
+  const newType = document.getElementById('reclassifyType').value;
+  try {
+    const res = await fetch(`/internal/dashboard/ontology-gaps/reclassify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entity_uuids: uuids, new_type: newType }),
+    });
+    const data = await res.json();
+    alert(`Reclassified ${data.reclassified ?? 0} item(s) as ${newType}.`);
+    if (currentDetailUserId) loadUserDetail(currentDetailUserId, currentDetailLabel, currentDetailConnectorType);
+  } catch (e) {
+    alert('Could not reach the server.');
+  }
+}
+
+function onQuickRangeChange() {
+  document.getElementById('customRangeToggle').checked = false;
+  onCustomToggle();
+  refreshCurrent();
+}
+
+function onCustomToggle() {
+  const custom = document.getElementById('customRangeToggle').checked;
+  document.getElementById('customRangeRow').classList.toggle('custom-hidden', !custom);
+  if (custom && !document.getElementById('fromInput').value) {
+    const now = new Date();
+    const from = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    document.getElementById('toInput').value = now.toISOString().slice(0, 16);
+    document.getElementById('fromInput').value = from.toISOString().slice(0, 16);
+  }
+}
+
+function buildQuery() {
+  const custom = document.getElementById('customRangeToggle').checked;
+  const params = new URLSearchParams();
+  if (custom) {
+    const from = document.getElementById('fromInput').value;
+    const to = document.getElementById('toInput').value;
+    if (from) params.set('since', new Date(from).toISOString());
+    if (to) params.set('until', new Date(to).toISOString());
+  } else {
+    params.set('days', document.getElementById('daysSelect').value);
+  }
+  return params.toString();
+}
+
+async function loadSummary() {
+  const el = document.getElementById('summaryContent');
+  el.innerHTML = '<div class="loading">Loading&hellip;</div>';
+  try {
+    const res = await fetch(`/internal/dashboard/summary?${buildQuery()}`);
+    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
+    const data = await res.json();
+    renderSummary(data);
+    document.getElementById('summaryUpdatedAt').textContent = 'Updated ' + new Date(data.generated_at).toLocaleString();
+    summaryLoaded = true;
+  } catch (e) {
+    el.innerHTML = '<div class="loading">Could not reach the server.</div>';
+  }
+}
+
+let currentView = 'summary';
+let autoRefreshTimer = null;
+let summaryLoaded = false, usersLoaded = false;
+let currentDetailUserId = null, currentDetailLabel = null, currentDetailConnectorType = null;
+
+function refreshCurrent() {
+  if (currentView === 'summary') loadSummary();
+  else if (currentView === 'ingestion') loadUsers();
+}
+
+function onAutoRefreshToggle() {
+  const on = document.getElementById('autoRefreshToggle').checked;
+  if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+  if (on) autoRefreshTimer = setInterval(refreshCurrent, 10000);
+}
+
+function showView(view) {
+  currentView = view;
+  document.getElementById('summaryView').hidden = view !== 'summary';
+  document.getElementById('ingestionView').hidden = view !== 'ingestion';
+  document.getElementById('tabSummary').classList.toggle('active', view === 'summary');
+  document.getElementById('tabIngestion').classList.toggle('active', view === 'ingestion');
+  // Lazy: each tab fetches its own data only the first time it's opened,
+  // not both up front - use the tab's own Refresh button afterward.
+  if (view === 'summary' && !summaryLoaded) loadSummary();
+  if (view === 'ingestion' && !usersLoaded) loadUsers();
+}
+
+function userLabel(u) {
+  return u.email || u.phone_number || u.user_id;
+}
+
+async function stopSync(userId, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Stopping…';
+  try {
+    const res = await fetch(`/internal/dashboard/users/${userId}/cancel-sync`, { method: 'POST' });
+    if (res.ok) { btn.textContent = 'Stop requested ✓'; }
+    else { btn.textContent = 'Failed'; btn.disabled = false; }
+  } catch (e) {
+    btn.textContent = 'Failed'; btn.disabled = false;
+  }
+}
+
+async function loadUsers() {
+  currentDetailUserId = null; currentDetailLabel = null; currentDetailConnectorType = null;
+  const el = document.getElementById('usersContent');
+  el.innerHTML = '<div class="loading">Loading&hellip;</div>';
+  try {
+    const res = await fetch(`/internal/dashboard/connected-users`);
+    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
+    const connected = (await res.json()).users;
+    const connectedRows = connected.length ? connected.map(u => `
+      <tr class="clickable" onclick="loadUserDetail('${u.user_id}', '${esc(userLabel(u)).replace(/'/g, "\'")}')">
+        <td>${esc(userLabel(u))}</td>
+        <td>${esc(u.google_email || '—')}</td>
+        <td>${u.connected_at ? new Date(u.connected_at).toLocaleString() : '—'}</td>
+        <td>${u.status === 'ACTIVE' ? '<span class="pill ok">Active</span>' : `<span class="pill">${esc(u.status || 'Disconnected')}</span>`}</td>
+        <td>${u.syncing ? '<span class="pill ok">Syncing&hellip;</span>' : '<span class="pill">Idle</span>'}</td>
+        <td>
+          <button onclick="event.stopPropagation(); stopSync('${u.user_id}', this)" ${u.syncing ? '' : 'disabled'}>Stop sync</button>
+        </td>
+      </tr>`).join('') : `<tr><td colspan="6"><p class="empty">No Google accounts.</p></td></tr>`;
+    el.innerHTML = `
+      <div class="section">
+        <h2>Connected accounts</h2>
+        <table>
+          <thead><tr><th>User</th><th>Google account</th><th>Connected</th><th>Connection</th><th>Sync</th><th></th></tr></thead>
+          <tbody>${connectedRows}</tbody>
+        </table>
+      </div>`;
+    document.getElementById('usersUpdatedAt').textContent = 'Updated ' + new Date().toLocaleString();
+    usersLoaded = true;
+  } catch (e) {
+    el.innerHTML = '<div class="loading">Could not reach the server.</div>';
+  }
+}
+
+async function loadUserDetail(userId, label, connectorType) {
+  currentDetailUserId = userId; currentDetailLabel = label; currentDetailConnectorType = connectorType || null;
+  const el = document.getElementById('usersContent');
+  el.innerHTML = '<div class="loading">Loading&hellip;</div>';
+  try {
+    const params = new URLSearchParams(buildQuery());
+    if (connectorType) params.set('connector_type', connectorType);
+    const res = await fetch(`/internal/dashboard/users/${userId}/detail?${params.toString()}`);
+    if (!res.ok) { el.innerHTML = `<div class="loading">Could not load (HTTP ${res.status}).</div>`; return; }
+    const data = await res.json();
+    el.innerHTML = renderUserDetail(userId, label, connectorType, data);
+  } catch (e) {
+    el.innerHTML = '<div class="loading">Could not reach the server.</div>';
+  }
+}
+
+loadSummary();
+</script>
+</body>
+</html>
