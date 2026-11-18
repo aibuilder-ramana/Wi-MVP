@@ -1,0 +1,10 @@
+# Repo-wide lint settings. CI enforces the bug-class rules below (syntax
+# errors, undefined names, broken comparisons) - the ones that catch real
+# defects. Style rules are not enforced yet; wi_connectors keeps its own
+# stricter config in its pyproject.toml.
+target-version = "py311"
+line-length = 140
+extend-exclude = ["wi_consumers/wi_rag/wi_rag_testing", "wi_common/db/migrations"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

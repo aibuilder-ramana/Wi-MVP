@@ -146,3 +146,15 @@ def test_an_invite_answer_takes_part_in_the_yes_no_arbitration():
     assert "respond_event" in pending.WRITE_KINDS
     assert "respond_event" in pending.other_write_kinds("send_email")
     assert pending.label_for("respond_event") == "invite reply"
+
+
+# --- moving only the time ----------------------------------------------------------------
+
+def test_moving_only_the_time_keeps_the_events_own_date_and_length():
+    from wi_super_root.agent.tools.calendar_tool import same_day_at
+
+    event = {"start": {"dateTime": "2026-11-20T15:00:00+05:30"}, "end": {"dateTime": "2026-11-20T15:45:00+05:30"}}
+    assert same_day_at(event, "16:00") == ("2026-11-20T16:00:00+05:30", "2026-11-20T16:45:00+05:30")
+    assert same_day_at(event, " 9:30 ") == ("2026-11-20T09:30:00+05:30", "2026-11-20T10:15:00+05:30")
+    assert same_day_at({"start": {"date": "2026-11-20"}, "end": {"date": "2026-11-21"}}, "16:00") is None
+    assert same_day_at(event, "4pm") is None and same_day_at(event, "25:00") is None

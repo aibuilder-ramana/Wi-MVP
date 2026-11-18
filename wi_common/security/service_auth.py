@@ -30,7 +30,9 @@ def service_token_ok(presented: Optional[str]) -> bool:
     expected = get_settings().security.internal_service_token
     if not expected:
         return _is_development()
-    return bool(presented) and hmac.compare_digest(presented.encode(), expected.encode())
+    if not presented:
+        return False
+    return hmac.compare_digest(presented.encode(), expected.encode())
 
 
 async def require_service_token(x_service_token: Optional[str] = Header(default=None)) -> None:
