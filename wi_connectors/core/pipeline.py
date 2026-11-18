@@ -5,6 +5,7 @@ persistence.py - this class is deliberately thin, just the API that
 main.py's endpoints call.
 """
 import asyncio
+import logging
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -16,6 +17,8 @@ from .google_connections import initialize_connectors as _initialize_connectors
 from .google_connections import load_active_connections as _load_active_connections
 from .lock import sync_lock
 from .runner import SyncRunner
+
+logger = logging.getLogger("wi_connectors.core.pipeline")
 
 
 class IngestionPipeline:
@@ -70,6 +73,7 @@ class IngestionPipeline:
                     user_id, connector, connector_type, sync_type, make_items(connector),
                 )
             except Exception as e:
+                logger.exception("sync crashed", extra={"user_id": str(user_id), "connector_type": connector_type})
                 return {"processed": 0, "errors": 1, "error": str(e)}
 
     async def _run_for_each_connector_type(

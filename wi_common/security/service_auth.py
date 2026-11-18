@@ -59,6 +59,7 @@ def verify_pubsub_push(authorization: str | None) -> bool:
         return False
     if not authorization or not authorization.startswith("Bearer "):
         return False
+    from google.auth.exceptions import GoogleAuthError
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
 
@@ -67,7 +68,7 @@ def verify_pubsub_push(authorization: str | None) -> bool:
             authorization.removeprefix("Bearer ").strip(), google_requests.Request(),
             audience=security.gmail_pubsub_audience,
         )
-    except Exception:
+    except (ValueError, GoogleAuthError):     # bad, expired or wrong-audience token; certs unreachable
         logger.warning("gmail pubsub push refused: invalid OIDC token")
         return False
     return (

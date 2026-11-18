@@ -46,7 +46,7 @@ async def gmail_pubsub_webhook(request: Request):
     data_b64 = message.get("data", "")
     try:
         decoded = json.loads(base64.b64decode(data_b64).decode("utf-8")) if data_b64 else {}
-    except Exception:
+    except ValueError:      # bad base64, bad UTF-8 or bad JSON - all ValueError subclasses
         logger.warning("gmail pubsub payload not decodable", extra={"message_id": message.get("messageId")})
         return {"status": "ignored"}
 

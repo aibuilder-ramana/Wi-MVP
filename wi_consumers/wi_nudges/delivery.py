@@ -269,6 +269,7 @@ def _send(sender: Sender, plan: dict) -> SendResult:
     except ValueError as error:           # our own pre-send validation: never reached Meta
         return Rejected(None, "invalid_message", str(error)[:200], False)
     except Exception as error:            # unexpected: we cannot tell whether it went out
+        logger.warning("send failed unexpectedly; recorded as unknown", exc_info=True)
         return Unknown(type(error).__name__)
 
 

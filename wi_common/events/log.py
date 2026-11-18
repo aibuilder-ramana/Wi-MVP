@@ -381,7 +381,7 @@ async def run_kafka_consumer_loop(
                             if attempts < max_attempts:
                                 logger.warning(
                                     "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
-                                    consumer_name, safe, attempts, max_attempts, exc,
+                                    consumer_name, safe, attempts, max_attempts, exc, exc_info=exc,
                                 )
                                 await asyncio.sleep(min(2 ** attempts, 30))
                                 consumer.seek(tp, message.offset)
@@ -402,7 +402,7 @@ async def run_kafka_consumer_loop(
                                 break
                             logger.critical(
                                 "consumer=%s dead-lettering payload=%s after %d attempts: %r",
-                                consumer_name, safe, attempts, exc,
+                                consumer_name, safe, attempts, exc, exc_info=exc,
                             )
                             attempt_counts.pop(msg_key, None)
                             await consumer.commit({tp: message.offset + 1})

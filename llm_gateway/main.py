@@ -169,7 +169,7 @@ async def _stream_chat_completion(
     def run() -> None:
         try:
             client.complete_stream(system, prompt, on_delta, max_tokens)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - handed to the async side, which raises it
             loop.call_soon_threadsafe(queue.put_nowait, error)
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, done)
