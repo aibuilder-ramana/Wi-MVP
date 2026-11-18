@@ -241,7 +241,7 @@ async def create(
         fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete)
         if fallback is not None and not fallback.confirm:
             resolved = fallback          # a plain duration: code-computed, stated in full in the reply
-        elif fallback is not None:
+        elif fallback is not None and fallback.due_utc is not None:
             when = presentation.format_when(fallback.due_utc, tz_name, ctx.now)
             cadence = f", {describe(fallback.recurrence)}" if fallback.recurrence else ""
             return await _ask(
@@ -511,7 +511,7 @@ async def _apply_cancel(session: AsyncSession, ctx: NudgeContext, pending, scope
                 if can_apply(sibling.state, Event.CANCEL):
                     close_occurrence(session, sibling, Event.CANCEL, "user", ctx.now, "series_cancel")
                     cancelled.append(sibling.id)
-            locked = await repo.get_nudge(session, nudge.id, for_update=True)
+            locked = await repo.lock_nudge(session, nudge.id)
             locked.state = NudgeState.ENDED.value
             locked.series_version += 1
         else:
@@ -541,7 +541,7 @@ async def pause(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand)
     titles: list[str] = []
     paused_ids: list[uuid.UUID] = []
     for target in targets:
-        nudge = await repo.get_nudge(session, target.nudge.id, for_update=True)
+        nudge = await repo.lock_nudge(session, target.nudge.id)
         pausable = [o for o, n in live if n.id == nudge.id and can_apply(o.state, Event.PAUSE)
                     and o.state in (OccurrenceState.SCHEDULED.value, OccurrenceState.SNOOZED.value)]
         if not pausable or nudge.state == NudgeState.PAUSED.value:
@@ -588,7 +588,7 @@ async def resume(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
     resumed_ids: list[uuid.UUID] = []
     notes: list[str] = []
     for nudge_id in dict.fromkeys(n.id for _o, n in chosen):
-        nudge = await repo.get_nudge(session, nudge_id, for_update=True)
+        nudge = await repo.lock_nudge(session, nudge_id)
         nudge.state = NudgeState.ACTIVE.value
         nudge.series_version += 1
         anchor = None
@@ -663,7 +663,7 @@ async def apply_modify(
         nudge.title = new_title
         nudge.series_version += 1
         repo.audit(session, ctx.user_id, "retitled", "user", nudge.id, occurrence.id)
-    if resolved is not None and resolved.due_utc is not None:
+    if resolved is not None and resolved.due_utc is not None and resolved.due_local is not None:
         if not can_apply(occurrence.state, Event.RESCHEDULE):
             return reply(S.CONFLICT, "That one is already closed - say \"reopen\" first, or create a new reminder.")
         reschedule_occurrence(session, occurrence, resolved.due_local, resolved.due_utc, "user", ctx.now)
@@ -712,7 +712,7 @@ async def restore_found(
     restored = [occurrence]
     if occurrence.closed_reason == "series_cancel" and occurrence.closed_at is not None:
         restored = await repo.series_cancelled_siblings(session, nudge.id, occurrence.closed_at)
-        series = await repo.get_nudge(session, nudge.id, for_update=True)
+        series = await repo.lock_nudge(session, nudge.id)
         series.state = NudgeState.ACTIVE.value
         series.series_version += 1
     for item in restored:

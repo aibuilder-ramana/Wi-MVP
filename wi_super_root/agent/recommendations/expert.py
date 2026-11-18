@@ -124,6 +124,6 @@ async def get_expert_result(user_id: uuid.UUID, question: str) -> Recommendation
     if not picks:
         return RecommendationResult()
     cards = await save_recommendations(user_id, question, picks)
-    lines = [f"- {get_expert(c['expert_id']).name}: {c['reason']}" for c in cards]
+    lines = [f"- {expert.name}: {c['reason']}" for c in cards if (expert := get_expert(c["expert_id"])) is not None]
     logger.info("experts recommended", extra={"expert_ids": [c["expert_id"] for c in cards]})
     return RecommendationResult(addendum="Experts who can help:\n" + "\n".join(lines), kind="expert", candidates=cards)

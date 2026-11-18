@@ -269,9 +269,10 @@ def validate(
     if _norm(evidence) not in _norm(content):
         return "evidence_not_found"
     reference = to_local(received, tz_name).date() if tz_name else received.date()
-    stated = _parse_due(raw.due_date)
-    if stated == "bad_date":
+    parsed = _parse_due(raw.due_date)
+    if isinstance(parsed, str):           # "bad_date"
         return "bad_date"
+    stated = parsed
 
     assumption: str | None = None
     alt_date: date | None = None

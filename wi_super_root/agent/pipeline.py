@@ -200,7 +200,7 @@ async def _previous_human_message(user_id: uuid.UUID) -> str | None:
         if isinstance(message, HumanMessage):
             human_seen += 1
             if human_seen == 2:
-                return message.content
+                return message.content if isinstance(message.content, str) else str(message.content)
     return None
 
 

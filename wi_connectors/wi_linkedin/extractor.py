@@ -10,7 +10,7 @@ regex extraction" rule this codebase already follows elsewhere for
 field extraction).
 """
 import logging
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -62,7 +62,7 @@ class _Extraction(BaseModel):
     )
 
 
-_EMPTY_RESULT = {
+_EMPTY_RESULT: dict[str, Any] = {
     "name": None, "headline": None, "location": None,
     "work_experience": [], "education": [], "skills": [], "summary": None,
 }

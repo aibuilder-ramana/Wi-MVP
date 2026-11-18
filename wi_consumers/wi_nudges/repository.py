@@ -147,6 +147,15 @@ async def get_nudge(session: AsyncSession, nudge_id: uuid.UUID, for_update: bool
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def lock_nudge(session: AsyncSession, nudge_id: uuid.UUID) -> Nudge:
+    """Re-reads, with a row lock, a nudge the caller already holds. It can
+    only be missing if the whole account was deleted mid-request."""
+    nudge = await get_nudge(session, nudge_id, for_update=True)
+    if nudge is None:
+        raise LookupError(f"nudge {nudge_id} disappeared")
+    return nudge
+
+
 async def create_occurrence(
     session: AsyncSession, nudge: Nudge, due_local: datetime, due_utc: datetime,
     state: str = OccurrenceState.SCHEDULED.value,

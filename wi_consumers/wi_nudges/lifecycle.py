@@ -119,12 +119,13 @@ async def ensure_next_occurrence(
     if not nudge.recurrence:
         return None
     locked = await repo.get_nudge(session, nudge.id, for_update=True)
-    if locked is None or locked.state != NudgeState.ACTIVE.value:
+    if locked is None or locked.state != NudgeState.ACTIVE.value or not locked.recurrence:
         return None
+    rule = locked.recurrence
     if await repo.later_occurrence_exists(session, locked.id, anchor.due_at):
         return None
     tz = ZoneInfo(locked.tz)
-    candidate = next_after(locked.recurrence, anchor.due_local, locked.ends_on)
+    candidate = next_after(rule, anchor.due_local, locked.ends_on)
     for _ in range(_MAX_SKIP_AHEAD):
         if candidate is None:
             if await repo.live_count_for_nudge(session, locked.id) == 0:
@@ -137,5 +138,5 @@ async def ensure_next_occurrence(
             if created is not None:
                 repo.audit(session, locked.user_id, "occurrence_scheduled", "system", locked.id, created.id)
             return created
-        candidate = next_after(locked.recurrence, candidate, locked.ends_on)
+        candidate = next_after(rule, candidate, locked.ends_on)
     return None

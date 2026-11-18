@@ -92,6 +92,8 @@ async def store_linkedin_profile(user_id: uuid.UUID, linkedin_url: str) -> Linke
     profile = await lookup_linkedin_profile(linkedin_url)
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
+        if user is None:
+            raise LookupError(f"user {user_id} not found")
         user.set_linkedin(profile.linkedin_url, profile.source, profile.raw_snippet, profile.model_dump(
             include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
         ))

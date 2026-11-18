@@ -4,7 +4,7 @@ email_tool.py - see that module's docstring for why these are two
 separate tools rather than one combined module.
 """
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import List, Literal, Optional, Tuple
+from typing import Any, List, Literal, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.runnables import RunnableConfig
@@ -97,11 +97,11 @@ async def confirm_create_event(config: RunnableConfig) -> tuple[str, dict | None
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "calendar event", "email", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
@@ -130,22 +130,22 @@ async def cancel_create_event(config: RunnableConfig) -> str:
     cancel, don't create it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "calendar event", "email", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the event was not created."
 
 
-async def _find_single_event(service, query: str) -> tuple[dict | None, int]:
+async def _find_single_event(service: Any, query: str) -> dict | str:
     """Looks up upcoming events matching free text (summary, location,
     attendees - whatever Calendar's own `q` search matches), the same
     live lookup get_upcoming_events does, restricted to one event.
-    Returns (event, 1) on an unambiguous match, or (None, count) for the
-    caller to report when it's zero or more than one.
+    Returns the event on an unambiguous match, or the message to send
+    instead when there is none or more than one.
     """
     now = datetime.now(UTC).isoformat()
     results = service.events().list(
@@ -153,7 +153,11 @@ async def _find_single_event(service, query: str) -> tuple[dict | None, int]:
         singleEvents=True, orderBy="startTime",
     ).execute()
     items = results.get("items", [])
-    return (items[0], 1) if len(items) == 1 else (None, len(items))
+    if not items:
+        return f"Couldn't find an upcoming event matching \"{query}\". Try get_upcoming_events to see what's there."
+    if len(items) > 1:
+        return f"More than one upcoming event matches \"{query}\" - ask the user which one they mean."
+    return items[0]
 
 
 def same_day_at(event: dict, hhmm: str) -> tuple[str, str] | None:
@@ -223,11 +227,9 @@ async def draft_update_event(
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
-    event, count = await _find_single_event(service, event_query)
-    if count == 0:
-        return f"Couldn't find an upcoming event matching \"{event_query}\". Try get_upcoming_events to see what's there.", None
-    if count > 1:
-        return f"More than one upcoming event matches \"{event_query}\" - ask the user which one they mean.", None
+    event = await _find_single_event(service, event_query)
+    if isinstance(event, str):
+        return event, None
 
     if new_start_time and not new_start_iso:
         moved = same_day_at(event, new_start_time)
@@ -272,11 +274,11 @@ async def confirm_update_event(config: RunnableConfig) -> tuple[str, dict | None
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _UPDATE_KIND, _OTHER_UPDATE_KINDS, "calendar event change", "pending item", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
@@ -308,11 +310,11 @@ async def cancel_update_event(config: RunnableConfig) -> str:
     change (no, cancel, don't change it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _UPDATE_KIND, _OTHER_UPDATE_KINDS, "calendar event change", "pending item", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the event was not changed."
@@ -332,11 +334,9 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
-    event, count = await _find_single_event(service, event_query)
-    if count == 0:
-        return f"Couldn't find an upcoming event matching \"{event_query}\". Try get_upcoming_events to see what's there.", None
-    if count > 1:
-        return f"More than one upcoming event matches \"{event_query}\" - ask the user which one they mean.", None
+    event = await _find_single_event(service, event_query)
+    if isinstance(event, str):
+        return event, None
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     await create_pending_action(user_id, _DELETE_KIND, {
@@ -359,11 +359,11 @@ async def confirm_delete_event(config: RunnableConfig) -> tuple[str, dict | None
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _DELETE_KIND, _OTHER_DELETE_KINDS, "calendar event deletion", "pending item", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
@@ -383,11 +383,11 @@ async def cancel_delete_event(config: RunnableConfig) -> str:
     don't delete it, keep it)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _DELETE_KIND, _OTHER_DELETE_KINDS, "calendar event deletion", "pending item", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the event was not deleted."
@@ -571,11 +571,9 @@ async def draft_respond_to_invite(
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
-    event, count = await _find_single_event(service, event_query)
-    if count == 0:
-        return f"Couldn't find an upcoming event matching \"{event_query}\". Try get_upcoming_events to see what's there.", None
-    if count > 1:
-        return f"More than one upcoming event matches \"{event_query}\" - ask the user which one they mean.", None
+    event = await _find_single_event(service, event_query)
+    if isinstance(event, str):
+        return event, None
     if (event.get("organizer") or {}).get("self") or with_own_response(event.get("attendees") or [], response) is None:
         return "That's the user's own event, not an invite from someone else - nothing to accept or decline.", None
 
@@ -599,11 +597,11 @@ async def confirm_respond_to_invite(config: RunnableConfig) -> tuple[str, dict |
     """
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _RSVP_KIND, _OTHER_RSVP_KINDS, "invite reply", "pending item", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         service, connection = await authed_service(user_id, "calendar", "v3")
         if service is None:
@@ -631,11 +629,11 @@ async def cancel_respond_to_invite(config: RunnableConfig) -> str:
     (no, leave it, don't answer)."""
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _RSVP_KIND, _OTHER_RSVP_KINDS, "invite reply", "pending item", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Okay - the invite was left unanswered."

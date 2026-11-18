@@ -20,7 +20,7 @@ import time as time_module
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta, timezone
-from typing import Callable, Dict, List, Optional, Protocol
+from typing import Any, Callable, Dict, List, Optional, Protocol
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -164,7 +164,9 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             row.version += 1
             stats.expired += 1
             return None
-        if not await eligibility.source_received_after_discovery_started(
+        # No receive time recorded: it can't be shown to be new mail, so it
+        # is treated like the initial backfill and never sent.
+        if row.email_received_at is None or not await eligibility.source_received_after_discovery_started(
             session, row.user_id, row.source_id, row.email_received_at,
         ):
             row.status = S.SUPPRESSED.value
@@ -218,7 +220,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         commitment = row.category == COMMITMENT
         disclose = commitment and await commit_store.needs_disclosure(session, user_id, COMMITMENT)
         if commitment:
-            parts = dict(
+            parts: dict[str, Any] = dict(
                 sent=commit_texts.sent_day(row.email_received_at, tz_name), counterparty=row.counterparty_display,
                 subject=row.subject, evidence=row.evidence, due=due, plan=plan, zone=zone, sensitive=row.sensitive,
             )

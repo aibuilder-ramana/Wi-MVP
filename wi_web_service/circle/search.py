@@ -118,14 +118,14 @@ async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: s
 
     person_hits = [
         p for p in people
-        if q in p.name.lower() or q in RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get("type"), "").lower()
+        if q in p.name.lower() or q in RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get("type") or "", "").lower()
     ][:5]
     if person_hits:
         groups.append({
             "title": "PEOPLE",
             "items": [
                 {"type": "person", "value": p.id, "label": p.name,
-                 "sub": f"{RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get('type'), 'Contact')} · "
+                 "sub": f"{RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get('type') or '', 'Contact')} · "
                         f"{CIRCLE_META[circle_for_person(p.relationship or {}, p.circle_override)]['label']}"}
                 for p in person_hits
             ],

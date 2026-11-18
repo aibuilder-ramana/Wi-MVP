@@ -49,7 +49,10 @@ async def expert_page(token: str):
     rec = await _load(token)
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
-    return HTMLResponse(render_profile(rec, get_expert(rec.expert_id)))
+    expert = get_expert(rec.expert_id)
+    if expert is None:
+        return HTMLResponse(render_not_found(), status_code=404)
+    return HTMLResponse(render_profile(rec, expert))
 
 
 @router.get("/{token}/answer", response_class=HTMLResponse)
@@ -58,6 +61,8 @@ async def expert_answer_page(token: str):
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
     expert = get_expert(rec.expert_id)
+    if expert is None:
+        return HTMLResponse(render_not_found(), status_code=404)
     return HTMLResponse(render_answer(rec, expert, twin_answer(expert, rec.question)))
 
 
@@ -69,8 +74,11 @@ async def expert_pay(token: str):
     if rec.paid_at is None:
         async with db_manager.session() as session:
             row = await session.get(ExpertRecommendation, token)
-            row.paid_at = datetime.now(UTC)
+            if row is not None:
+                row.paid_at = datetime.now(UTC)
     expert = get_expert(rec.expert_id)
+    if expert is None:
+        return JSONResponse(status_code=404, content={"detail": "This link has expired."})
     return {"paid": True, "chat_url": chat_url(expert, rec.question)}
 
 

@@ -18,7 +18,7 @@ class FetchEvidence(Step[ExpertiseContext]):
     """
 
     async def run(self, ctx: ExpertiseContext) -> None:
-        all_claim_ids = set()
+        all_claim_ids: set = set()
         for finalist in ctx.finalists:
             for score, _relevance in finalist["matched_scores"]:
                 all_claim_ids.update(score.claim_ids or [])

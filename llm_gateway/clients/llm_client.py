@@ -34,6 +34,7 @@ graph as if it were real email content - are recorded in ARCHITECTURE.md's
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from typing import Any
 
 from .. import budget
 
@@ -144,7 +145,7 @@ class AnthropicLLMClient(LLMClient):
         response_format: dict | None = None,
         temperature: float | None = None,
     ) -> str:
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if temperature is not None:
             kwargs["temperature"] = temperature
         budget.ensure_within_budget()
@@ -198,7 +199,7 @@ class OpenAIChatLLMClient(LLMClient):
         response_format: dict | None,
         temperature: float | None,
     ) -> str:
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if response_format:
             kwargs["response_format"] = response_format
         if temperature is not None:
@@ -245,7 +246,7 @@ _openai_concurrency_semaphore = (
 #   - Email content may only go to an approved endpoint: the provider's own
 #     API, or a base_url listed in LLM_ALLOWED_BASE_URLS (comma-separated).
 #     A caller-supplied base_url to anywhere else is refused.
-OPENAI_ZDR_KWARGS = {"store": False}
+OPENAI_ZDR_KWARGS: dict[str, Any] = {"store": False}
 
 
 def _allowed_base_urls() -> set:

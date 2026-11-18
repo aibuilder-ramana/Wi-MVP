@@ -313,6 +313,9 @@ async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], q
         )
         if wamid is None:
             expert = get_expert(cards[0]["expert_id"])
+            if expert is None:
+                logger.warning("expert card fallback skipped: unknown expert", extra={"expert_id": cards[0]["expert_id"]})
+                return
             send_text_message(
                 from_number,
                 f"{expert.name} ({expert.title}) can help with this. "

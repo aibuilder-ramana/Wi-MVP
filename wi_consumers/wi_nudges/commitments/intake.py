@@ -201,10 +201,10 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if plan is None:
             await dl_store.insert(session, status=S.EXPIRED.value, last_error_code="no_time_left", answered_at=now, **found)
             return "no_time_left"
-        row = await dl_store.insert(
+        stored = await dl_store.insert(
             session, status=S.PENDING.value, delivery_state=SuggestionDelivery.NOT_SENT.value, remind_at=plan.remind_at, **found,
         )
-        if row is None:
+        if stored is None:
             return "duplicate_event"
         for old in replaced:               # only once the new one exists, and whether or not the old one was asked
             await store.withdraw(session, old, "replaced", now)

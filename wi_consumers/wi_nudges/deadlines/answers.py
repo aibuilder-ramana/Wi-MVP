@@ -147,7 +147,7 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
             return reply(S.NEEDS_CLARIFICATION, texts.CHOOSE_AGAIN, None, pending_id=pending.id)
 
     plan = _plan_from_row(row, ctx.now)
-    if plan is None:
+    if plan is None or row.due_date is None:      # no plan without a due date (see _plan_from_row)
         row.status, row.answered_at, row.last_error_code = SS.EXPIRED.value, ctx.now, "no_time_left"
         row.version += 1
         _close_pending(pending, PendingActionStatus.EXPIRED)

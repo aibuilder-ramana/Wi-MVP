@@ -36,6 +36,8 @@ MAX_EMAIL_AGE = timedelta(days=3)
 
 def _received_at(metadata: dict, now: datetime) -> datetime:
     raw = metadata.get("internal_date")
+    if raw is None:
+        return now
     try:
         return datetime.fromtimestamp(int(raw) / 1000, tz=UTC)
     except (TypeError, ValueError):

@@ -13,7 +13,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import e164, phone_timezone
 
-from ..auth.session import CurrentUser, clear_session_cookie
+from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
 from . import account_deletion
 
 logger = logging.getLogger("wi_web_service")
@@ -49,7 +49,7 @@ async def get_me(user: User = CurrentUser):
         # Nothing stored yet (an older account): take the phone's country
         # code now and save it, so the page and Wi agree from here on.
         async with db_manager.session() as session:
-            db_user = await session.get(User, user.id)
+            db_user = await signed_in_row(session, user)
             db_user.set_timezone(phone_timezone(e164(db_user.phone_number)), "phone")
             await session.flush()
             return MeResponse.from_user(db_user)
@@ -78,7 +78,7 @@ def check_timezone(zone: str | None) -> None:
 async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
     check_timezone(body.timezone)
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
         if body.timezone is not None:
             db_user.set_timezone(body.timezone, "user")
         if body.preferences is not None:

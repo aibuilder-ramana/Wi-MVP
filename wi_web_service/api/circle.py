@@ -201,8 +201,8 @@ async def dispute_topic(person_id: str, topic_id: str, body: DisputeRequest, use
             raise HTTPException(status_code=404, detail="No score for this person/topic")
 
         claim_ids = score.claim_ids or []
-        result = await session.execute(select(ExpertiseClaim).where(ExpertiseClaim.id.in_(claim_ids)))
-        for claim in result.scalars().all():
+        claims = await session.execute(select(ExpertiseClaim).where(ExpertiseClaim.id.in_(claim_ids)))
+        for claim in claims.scalars().all():
             claim.status = "disputed" if body.disputed else "active"
         await session.flush()
         detail = await person_detail(session, effective_user_id, person_id)

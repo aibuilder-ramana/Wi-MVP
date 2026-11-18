@@ -173,10 +173,10 @@ def resolve(expression: str, sent: date) -> Resolved | str:
     if dom:
         if weekdays:
             return AMBIGUOUS            # "Friday the 13th"
-        day = _day_of_month(sent, int(dom.group(1)))
-        if day is None:
+        dom_day = _day_of_month(sent, int(dom.group(1)))
+        if dom_day is None:
             return UNRESOLVABLE
-        add(day, "day_of_month")
+        add(dom_day, "day_of_month")
 
     if weekdays and not any(c.rule in ("weekday_next_week", "weekday") for c in candidates):
         nxt = _NEXT_WEEKDAY.search(text)

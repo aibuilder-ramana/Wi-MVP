@@ -43,7 +43,9 @@ async def init_checkpointer() -> AsyncPostgresSaver:
     global _pool, _checkpointer
     _pool = AsyncConnectionPool(conninfo=_psycopg_dsn(), open=False, kwargs={"autocommit": True})
     await _pool.open()
-    _checkpointer = AsyncPostgresSaver(_pool)
+    # The saver opens its own dict_row cursors, so a plain pool works at
+    # runtime; its type hint only accepts pools declared with dict rows.
+    _checkpointer = AsyncPostgresSaver(_pool)  # type: ignore[arg-type]
     await _checkpointer.setup()
     logger.info("checkpointer initialized")
     return _checkpointer

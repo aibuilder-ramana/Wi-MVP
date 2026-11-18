@@ -68,7 +68,7 @@ def question_awaiting_connection(messages) -> str | None:
     answered normally nothing is replayed - better to skip a replay than to answer
     something twice.
     """
-    turn_tools = []
+    turn_tools: list[ToolMessage] = []
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
             for tool_message in turn_tools:
@@ -78,7 +78,7 @@ def question_awaiting_connection(messages) -> str | None:
                     and isinstance(artifact, dict)
                     and artifact.get("kind") == CONNECT_ARTIFACT_KIND
                 ):
-                    return message.content
+                    return message.content if isinstance(message.content, str) else str(message.content)
             return None
         if isinstance(message, ToolMessage):
             turn_tools.append(message)
