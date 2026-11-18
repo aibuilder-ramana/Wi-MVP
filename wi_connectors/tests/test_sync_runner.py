@@ -159,3 +159,67 @@ async def test_sync_connector_saves_checkpoint_when_no_errors(monkeypatch):
     assert result["errors"] == 0
     persistence.save_sync_state.assert_called_once()
     persistence.mark_sync_attempt_failed.assert_not_called()
+
+
+# --- paths added before splitting sync_connector into steps -----------------------
+
+def _concurrency(monkeypatch, n=2):
+    monkeypatch.setattr(runner_module, "get_settings", lambda: SimpleNamespace(sync=SimpleNamespace(item_concurrency=n)))
+
+
+async def test_a_skipped_item_is_recorded_and_never_processed(monkeypatch):
+    _concurrency(monkeypatch)
+    processed, events = [], []
+
+    async def fake_process_and_ingest(_u, _c, _t, raw_item):
+        processed.append(raw_item)
+        return {"is_new": True, "status": "ingested", "title": "x"}
+
+    async def record(job_id, user_id, connector_type, title, status, start, detail):
+        events.append((status, detail))
+
+    runner = SyncRunner()
+    monkeypatch.setattr(runner, "process_and_ingest", fake_process_and_ingest)
+    monkeypatch.setattr(runner, "_record_item_event", record)
+    result = await runner.sync_connector(
+        uuid.uuid4(), _fake_connector(), "gmail", "INCREMENTAL",
+        _AsyncItemIterator([{"id": "1", "skip_reason": "newsletter"}, {"id": "2"}]),
+    )
+    assert processed == [{"id": "2"}]
+    assert ("SKIPPED", "skipped: newsletter") in events and ("SUCCESS", None) in events
+    assert (result["processed"], result["created"], result["errors"]) == (2, 1, 0)
+
+
+async def test_a_cancelled_sync_stops_and_keeps_the_checkpoint_where_it_was(monkeypatch, _patch_infra):
+    _concurrency(monkeypatch)
+    _patch_infra.is_cancel_requested.return_value = True
+    runner = SyncRunner()
+    monkeypatch.setattr(runner, "process_and_ingest", AsyncMock())
+    result = await runner.sync_connector(
+        uuid.uuid4(), _fake_connector(), "gmail", "INCREMENTAL", _AsyncItemIterator(["a", "b"]),
+    )
+    assert result["cancelled"] is True and result["processed"] == 0
+    _patch_infra.save_sync_state.assert_not_called()
+    _patch_infra.mark_sync_attempt_failed.assert_not_called()
+    assert _patch_infra.finish_sync_job.call_args.args[2] == "CANCELLED"
+
+
+async def test_a_failure_fetching_items_ends_the_sync_as_failed(monkeypatch, _patch_infra):
+    _concurrency(monkeypatch)
+
+    class _Breaks:
+        def __aiter__(self):
+            return self._iter()
+
+        async def _iter(self):
+            yield "a"
+            raise RuntimeError("token revoked")
+
+    runner = SyncRunner()
+    monkeypatch.setattr(runner, "process_and_ingest", AsyncMock(return_value={"is_new": True, "status": "ingested"}))
+    result = await runner.sync_connector(uuid.uuid4(), _fake_connector(), "gmail", "INCREMENTAL", _Breaks())
+    assert (result["processed"], result["created"], result["errors"]) == (1, 1, 1)
+    _patch_infra.save_sync_state.assert_not_called()
+    _patch_infra.mark_sync_attempt_failed.assert_called_once()
+    assert _patch_infra.finish_sync_job.call_args.args[2] == "FAILED"
+    assert _patch_infra.finish_sync_job.call_args.kwargs["error_message"] == "token revoked"
