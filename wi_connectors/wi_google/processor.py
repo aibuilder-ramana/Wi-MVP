@@ -11,6 +11,7 @@ downstream (graph extraction, search, deadline detection) gets less
 capable text as a result - it gets less noise.
 """
 import asyncio
+import logging
 import re
 from datetime import datetime
 from typing import Any, Dict
@@ -20,6 +21,8 @@ from bs4 import BeautifulSoup
 from llm_gateway.clients import build_client
 from wi_common.config import get_settings as get_data_access_settings
 from wi_connectors.config import get_settings
+
+logger = logging.getLogger("wi_connectors.wi_google.processor")
 
 # Matches the point where a previous, quoted message starts - once any of
 # these appears, everything from there on is prior conversation being
@@ -128,6 +131,8 @@ async def _clean_content(text: str) -> str:
         cleaned = cleaned.strip()
         return cleaned or text
     except Exception:
+        # Keep the uncleaned text rather than lose the email - but say why.
+        logger.warning("email cleaning failed; using the uncleaned text", exc_info=True)
         return text
 
 

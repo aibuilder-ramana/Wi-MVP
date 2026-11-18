@@ -1,5 +1,6 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
+import logging
 import re
 from typing import List, Tuple
 
@@ -7,6 +8,8 @@ from graphiti_core.cross_encoder.client import CrossEncoderClient
 
 from llm_gateway.clients import build_client
 from wi_common.config import get_settings
+
+logger = logging.getLogger("wi_rag.graph.reranker")
 
 _SCORE_RE = re.compile(r"(\d+(?:\.\d+)?)")
 
@@ -56,4 +59,5 @@ class GatewayRerankerClient(CrossEncoderClient):
                 scores.extend([0.5] * (len(passages) - len(scores)))
             return scores[: len(passages)]
         except Exception:
+            logger.warning("reranking failed; every passage scored 0.5", exc_info=True)
             return [0.5] * len(passages)

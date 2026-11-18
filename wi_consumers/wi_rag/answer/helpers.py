@@ -168,7 +168,7 @@ async def extract_topic_keywords(question: str) -> list[str]:
         if result and result.upper() != "NONE":
             keywords = [keyword.strip() for keyword in result.split(",") if keyword.strip()]
     except Exception:
-        pass
+        logger.warning("topic keyword extraction failed; continuing without keywords", exc_info=True)
 
     existing_lower = {k.lower() for k in keywords}
     for match in _capitalized_candidates(question):
@@ -195,6 +195,7 @@ async def extract_relevant_entity_types(question: str) -> list[str]:
         candidates = [c.strip() for c in result.split(",") if c.strip()]
         return [c for c in candidates if c in ENTITY_TYPES]
     except Exception:
+        logger.warning("entity type detection failed; searching all types", exc_info=True)
         return []
 
 
@@ -219,6 +220,7 @@ async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
         end = datetime.fromisoformat(end_str).replace(tzinfo=UTC) + timedelta(days=1)
         return start, end
     except Exception:
+        logger.warning("date range extraction failed; no date filter", exc_info=True)
         return None
 
 
@@ -260,6 +262,7 @@ async def extract_comparison_periods(
             (label_b, parse(start_b), parse(end_b) + timedelta(days=1)),
         )
     except Exception:
+        logger.warning("comparison range extraction failed; no comparison", exc_info=True)
         return None
 
 

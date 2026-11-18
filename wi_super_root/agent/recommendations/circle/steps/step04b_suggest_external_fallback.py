@@ -1,8 +1,12 @@
+import logging
+
 from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import SUGGEST_EXTERNAL_FALLBACK_SYSTEM_PROMPT
+
+logger = logging.getLogger("wi_super_root.circle.external_fallback")
 
 
 class SuggestExternalFallback(Step[ExpertiseContext]):
@@ -29,4 +33,5 @@ class SuggestExternalFallback(Step[ExpertiseContext]):
             ctx.addendum = result.strip()
             ctx.addendum_kind = "external_fallback"
         except Exception:
+            logger.warning("external fallback suggestion failed; none added", exc_info=True)
             ctx.addendum = ""

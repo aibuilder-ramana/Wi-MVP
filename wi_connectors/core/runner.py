@@ -71,10 +71,7 @@ class SyncRunner:
         (see processors/gmail.py, processors/calendar.py), so this is a
         best-effort label for the dashboard, not a guaranteed one.
         """
-        try:
-            return str(raw_item.get("id")) if isinstance(raw_item, dict) else None
-        except Exception:
-            return None
+        return str(raw_item.get("id")) if isinstance(raw_item, dict) else None
 
     @staticmethod
     async def _record_item_event(

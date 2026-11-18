@@ -57,6 +57,12 @@ from .carousel_cards import build_circle_cards, build_expert_cards, expert_page_
 
 logger = logging.getLogger("wi_super_root.agent.channel.meta_webhook")
 
+# Error handling here: the broad "except Exception" blocks are deliberate.
+# Each wraps a side step (recording a delivery status, marking a message
+# done, writing a metric, disclosing an undelivered reminder) that must
+# never stop the user getting their reply or make Meta resend the webhook.
+# Every one logs the full error with exc_info, so nothing is hidden.
+
 router = APIRouter()
 
 # Pauses between retries of an idempotent webhook step (a tap, a status).

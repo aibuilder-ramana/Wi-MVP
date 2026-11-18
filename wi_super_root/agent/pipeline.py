@@ -51,6 +51,12 @@ from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 
 logger = logging.getLogger("wi_super_root")
 
+# Error handling here: the broad "except Exception" blocks are deliberate.
+# Each wraps a side step (recording a delivery status, marking a message
+# done, writing a metric, disclosing an undelivered reminder) that must
+# never stop the user getting their reply or make Meta resend the webhook.
+# Every one logs the full error with exc_info, so nothing is hidden.
+
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
 NOT_YET_AVAILABLE_MESSAGE = "This number isn't enabled for the new assistant yet."
