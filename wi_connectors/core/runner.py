@@ -60,6 +60,8 @@ class SyncRunner:
             raw_item=raw_item,
         )
         await run_pipeline(INGEST_PIPELINE, ctx, is_done=lambda c: c.result is not None)
+        if ctx.result is None:
+            raise RuntimeError("ingest pipeline ended without a result")
         return ctx.result
 
     @staticmethod

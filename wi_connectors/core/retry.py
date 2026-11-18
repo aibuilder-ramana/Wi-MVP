@@ -166,3 +166,4 @@ async def call_with_retry(
                 description, status, backoff, attempt + 1, max_retries,
             )
             await asyncio.sleep(backoff)
+    raise AssertionError("unreachable: the last attempt returns or raises")

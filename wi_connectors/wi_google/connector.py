@@ -89,7 +89,7 @@ class GmailConnector(BaseConnector):
     def __init__(self, config: ConnectorConfig, sync_state: dict[str, Any] | None = None):
         # Use the base connector config
         super().__init__(config, sync_state)
-        self._service = None
+        self._service: Any = None
         self._credentials = None
         self._rate_limiter = RateLimiter(config.rate_limit_per_minute)
 

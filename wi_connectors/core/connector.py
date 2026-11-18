@@ -137,8 +137,9 @@ class BaseConnector(ABC):
     ):
         self.config = config
         self.sync_state = SyncStateTracker.from_dict(sync_state) if sync_state else SyncStateTracker()
-        self._service = None
-        self._credentials = None
+        # Built by authenticate(); the Google client objects are dynamic.
+        self._service: Any = None
+        self._credentials: Any = None
         
         # Load connector-specific config
         self._load_connector_config()
@@ -158,7 +159,7 @@ class BaseConnector(ABC):
         pass
     
     @abstractmethod
-    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Any]:
+    def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Any]:
         """Fetch incremental data using sync tokens."""
         pass
 
@@ -217,7 +218,7 @@ class ConnectorRegistry:
             cls._persist_fns[key] = persist_fn
 
     @classmethod
-    def get(cls, connector_type: str) -> type:
+    def get(cls, connector_type: str) -> type["BaseConnector"]:
         key = connector_type.lower()
         if key not in cls._connectors:
             raise ValueError(f"No connector registered for {connector_type}")

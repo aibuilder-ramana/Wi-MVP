@@ -89,4 +89,6 @@ async def answer_query(
         skip_intent_classification=skip_intent_classification,
     )
     await run_pipeline(PIPELINE, ctx, is_done=lambda c: c.answer is not None)
+    if ctx.answer is None:
+        raise RuntimeError("answer pipeline ended without an answer")
     return ctx.answer
