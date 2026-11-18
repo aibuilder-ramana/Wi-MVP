@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.schema_guard import ensure_code_matches_database
@@ -38,6 +39,7 @@ from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
 
 configure_logging("wi-web-service")
+init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_web_service")
 
 

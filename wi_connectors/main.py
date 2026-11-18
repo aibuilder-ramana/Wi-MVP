@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import install_http_hardening
@@ -36,6 +37,7 @@ from wi_connectors.wi_google import push_consumer as gmail_push_consumer
 from wi_connectors.wi_google.api import router as google_router
 
 configure_logging("wi-connectors")
+init_error_tracking("wi-ingestion")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_connectors")
 
 settings = get_settings()
