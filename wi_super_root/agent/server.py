@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.events.log import log_task_exception
@@ -38,6 +39,7 @@ from .config import get_settings
 from .triage import consumer as triage_consumer
 
 configure_logging("wi-super-root")
+init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_super_root")
 
 

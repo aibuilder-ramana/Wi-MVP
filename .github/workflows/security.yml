@@ -41,6 +41,10 @@ jobs:
               if name not in INTERNAL:
                   print(dep)
           PY
+          # A service with a lockfile is audited at the exact versions it ships.
+          if [ -f "${{ matrix.package }}/requirements.lock" ]; then
+            grep -v '^#' "${{ matrix.package }}/requirements.lock" > requirements-audit.txt
+          fi
           cat requirements-audit.txt
           pip-audit --progress-spinner off -r requirements-audit.txt
 

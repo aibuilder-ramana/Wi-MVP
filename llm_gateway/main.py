@@ -11,6 +11,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from llm_gateway.observability import init_error_tracking
+
 from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
 from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
@@ -19,6 +21,7 @@ from .logging_config import configure_logging
 
 settings = get_settings()
 configure_logging("llm-gateway")
+init_error_tracking("llm-gateway")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("llm_gateway")
 
 

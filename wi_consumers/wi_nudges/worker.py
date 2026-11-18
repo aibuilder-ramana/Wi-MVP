@@ -15,6 +15,7 @@ import signal
 import socket
 import time
 
+from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -106,6 +107,7 @@ async def main() -> None:
     # Shared JSON logging, with emails and phone numbers masked (wi_common.utils.pii).
     from wi_common.utils.logging import configure_logging
     configure_logging("wi-nudges-worker", level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    init_error_tracking("wi-nudges-worker")  # Sentry - off until SENTRY_DSN is set
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
