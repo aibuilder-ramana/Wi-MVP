@@ -123,6 +123,106 @@ def _back_to_waiting(row: DeadlineSuggestion) -> None:
 
 # ------------------------------------------------------------------ claim
 
+async def _may_ask(session, row, user, prefs, user_id: uuid.UUID, now: datetime, stats: SendStats, cfg) -> bool:
+    """Whether this suggestion may be asked at all. When not, the row is
+    held (stays PENDING) or closed, and False is returned."""
+    if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
+        _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
+        return False
+    if not repo.reminders_on(prefs):
+        _hold(stats, row, "not_opted_in")
+        return False
+    if not await commit_store.has_active_connection(session, user_id):
+        # Gmail needs re-authorising (a disconnected account was already withdrawn by the sweep):
+        # freeze - nothing is asked about mail we can no longer vouch for, and nothing is lost.
+        _hold(stats, row, "source_needs_reauth")
+        return False
+    if await commit_store.is_suppressed(session, user_id, row.category):
+        row.status, row.suppressed_reason, row.answered_at = S.SUPPRESSED.value, "category_off", now
+        row.version += 1
+        return False
+    if row.category == COMMITMENT and row.email_received_at is not None and (
+        now - row.email_received_at >= timedelta(days=cfg.commitment_max_age_days)
+    ):
+        row.status, row.last_error_code, row.answered_at = S.EXPIRED.value, "stale", now
+        row.version += 1
+        stats.expired += 1
+        return False
+    # No receive time recorded: it can't be shown to be new mail, so it
+    # is treated like the initial backfill and never sent.
+    if row.email_received_at is None or not await eligibility.source_received_after_discovery_started(
+        session, row.user_id, row.source_id, row.email_received_at,
+    ):
+        row.status = S.SUPPRESSED.value
+        row.suppressed_reason = "before_discovery"
+        row.answered_at = now
+        row.version += 1
+        logger.info(
+            "deadline suggestion suppressed id=%s user_id=%s reason=before_discovery",
+            row.id, row.user_id,
+        )
+        return False
+    return True
+
+
+async def _good_time(session, row, prefs, user_id: uuid.UUID, tz_name: str, now: datetime, stats: SendStats, cfg) -> bool:
+    """Whether now is a good moment to ask: inside send hours, no other open
+    question, not mid-conversation, under the daily cap. When not, the row
+    is held and False is returned."""
+    local = to_local(now, tz_name)
+    confirmed = zone_is_confirmed(prefs, tz_name)
+    start_hour, end_hour = (
+        (cfg.deadline_send_start_hour, cfg.deadline_send_end_hour) if confirmed
+        else (cfg.deadline_unconfirmed_tz_start_hour, cfg.deadline_unconfirmed_tz_end_hour)
+    )
+    if not (start_hour <= local.hour < end_hour):
+        _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} tz_confirmed={confirmed} allowed={start_hour}-{end_hour}")
+        return False
+    if await store.has_open(session, user_id, now) or await repo.live_pending(session, user_id, now):
+        # One open question per user, across types and across everything else Wi may be waiting on
+        # (an email draft, a reminder confirmation): a bare "yes" must mean exactly one thing.
+        _hold(stats, row, "another_question_open")
+        return False
+    idle = cfg.deadline_conversation_idle_seconds
+    if idle and prefs.last_inbound_at is not None and 0 <= (now - prefs.last_inbound_at).total_seconds() < idle:
+        # They are in the middle of a conversation with Wi: wait for a gap, never cut in.
+        _hold(stats, row, "conversation_active", f"seconds_since_their_message={(now - prefs.last_inbound_at).total_seconds():.0f}")
+        return False
+    day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
+    cap = _daily_cap(row.category)
+    if await store.asked_since(session, user_id, day_start, row.category) >= cap:
+        _hold(stats, row, "daily_limit", f"category={row.category} cap={cap}")
+        return False
+    return True
+
+
+async def _compose(session, row, prefs, user_id: uuid.UUID, due, plan, tz_name: str, cfg) -> tuple[str, list, bool, bool]:
+    """(question, template params, templates usable, disclose) for this row."""
+    zone = zone_label(prefs, tz_name)
+    commitment = row.category == COMMITMENT
+    disclose = commitment and await commit_store.needs_disclosure(session, user_id, COMMITMENT)
+    if commitment:
+        parts: dict[str, Any] = dict(
+            sent=commit_texts.sent_day(row.email_received_at, tz_name), counterparty=row.counterparty_display,
+            subject=row.subject, evidence=row.evidence, due=due, plan=plan, zone=zone, sensitive=row.sensitive,
+        )
+        question = commit_texts.question(phrase=row.date_assumption, disclose=disclose, **parts)
+        params = commit_texts.template_params(**parts)
+        templates_ok = cfg.commitment_templates_approved
+    else:
+        alt = texts.parse_alt(row.due_expression)
+        if alt is not None:
+            # Ambiguous numeric date: asked as "1 or 2" in a plain session message only (a
+            # template has no wording for it), so a closed 24h window holds it.
+            question = texts.choose_question(row.kind, row.date_assumption, min(due, alt), max(due, alt), row.sender_display, row.amount_text)
+            params, templates_ok = [], False
+        else:
+            question = texts.question(row.kind, due, plan, zone, row.date_assumption, row.sender_display, row.amount_text)
+            params = texts.template_params(row.kind, due, plan, zone)
+            templates_ok = cfg.deadline_templates_approved
+    return question, params, templates_ok, disclose
+
+
 async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> dict | None:
     """Step 1-2. Returns the send plan after COMMITTING the claim, or None
     (the row stays PENDING and waits, or was closed)."""
@@ -142,42 +242,9 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
 
         user = await session.get(User, user_id)
         prefs = await repo.get_or_create_preferences(session, user_id)
-        if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
-            _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
+        if not await _may_ask(session, row, user, prefs, user_id, now, stats, cfg):
             return None
-        if not repo.reminders_on(prefs):
-            _hold(stats, row, "not_opted_in")
-            return None
-        if not await commit_store.has_active_connection(session, user_id):
-            # Gmail needs re-authorising (a disconnected account was already withdrawn by the sweep):
-            # freeze - nothing is asked about mail we can no longer vouch for, and nothing is lost.
-            _hold(stats, row, "source_needs_reauth")
-            return None
-        if await commit_store.is_suppressed(session, user_id, row.category):
-            row.status, row.suppressed_reason, row.answered_at = S.SUPPRESSED.value, "category_off", now
-            row.version += 1
-            return None
-        if row.category == COMMITMENT and row.email_received_at is not None and (
-            now - row.email_received_at >= timedelta(days=cfg.commitment_max_age_days)
-        ):
-            row.status, row.last_error_code, row.answered_at = S.EXPIRED.value, "stale", now
-            row.version += 1
-            stats.expired += 1
-            return None
-        # No receive time recorded: it can't be shown to be new mail, so it
-        # is treated like the initial backfill and never sent.
-        if row.email_received_at is None or not await eligibility.source_received_after_discovery_started(
-            session, row.user_id, row.source_id, row.email_received_at,
-        ):
-            row.status = S.SUPPRESSED.value
-            row.suppressed_reason = "before_discovery"
-            row.answered_at = now
-            row.version += 1
-            logger.info(
-                "deadline suggestion suppressed id=%s user_id=%s reason=before_discovery",
-                row.id, row.user_id,
-            )
-            return None
+        assert user is not None and user.phone_number      # _may_ask held the row otherwise
 
         due, tz_name = row.due_date, row.tz or prefs.timezone
         plan = plan_for(row.kind, due, now, tz_name, cfg) if due and tz_name else None
@@ -187,57 +254,14 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             stats.expired += 1
             return None
 
-        local = to_local(now, tz_name)
-        confirmed = zone_is_confirmed(prefs, tz_name)
-        start_hour, end_hour = (
-            (cfg.deadline_send_start_hour, cfg.deadline_send_end_hour) if confirmed
-            else (cfg.deadline_unconfirmed_tz_start_hour, cfg.deadline_unconfirmed_tz_end_hour)
-        )
-        if not (start_hour <= local.hour < end_hour):
-            _hold(stats, row, "outside_send_hours", f"local_time={local:%H:%M} tz={tz_name} tz_confirmed={confirmed} allowed={start_hour}-{end_hour}")
-            return None
-        if await store.has_open(session, user_id, now) or await repo.live_pending(session, user_id, now):
-            # One open question per user, across types and across everything else Wi may be waiting on
-            # (an email draft, a reminder confirmation): a bare "yes" must mean exactly one thing.
-            _hold(stats, row, "another_question_open")
-            return None
-        idle = cfg.deadline_conversation_idle_seconds
-        if idle and prefs.last_inbound_at is not None and 0 <= (now - prefs.last_inbound_at).total_seconds() < idle:
-            # They are in the middle of a conversation with Wi: wait for a gap, never cut in.
-            _hold(stats, row, "conversation_active", f"seconds_since_their_message={(now - prefs.last_inbound_at).total_seconds():.0f}")
-            return None
-        day_start = localize(datetime.combine(local.date(), time(0)), ZoneInfo(tz_name))
-        cap = _daily_cap(row.category)
-        if await store.asked_since(session, user_id, day_start, row.category) >= cap:
-            _hold(stats, row, "daily_limit", f"category={row.category} cap={cap}")
+        if not await _good_time(session, row, prefs, user_id, tz_name, now, stats, cfg):
             return None
 
         window_rejected = (
             row.last_error_code in delivery.WINDOW_CLOSED_CODES
             and (prefs.last_inbound_at is None or (row.last_attempt_at is not None and prefs.last_inbound_at <= row.last_attempt_at))
         )
-        zone = zone_label(prefs, tz_name)
-        commitment = row.category == COMMITMENT
-        disclose = commitment and await commit_store.needs_disclosure(session, user_id, COMMITMENT)
-        if commitment:
-            parts: dict[str, Any] = dict(
-                sent=commit_texts.sent_day(row.email_received_at, tz_name), counterparty=row.counterparty_display,
-                subject=row.subject, evidence=row.evidence, due=due, plan=plan, zone=zone, sensitive=row.sensitive,
-            )
-            question = commit_texts.question(phrase=row.date_assumption, disclose=disclose, **parts)
-            params = commit_texts.template_params(**parts)
-            templates_ok = cfg.commitment_templates_approved
-        else:
-            alt = texts.parse_alt(row.due_expression)
-            if alt is not None:
-                # Ambiguous numeric date: asked as "1 or 2" in a plain session message only (a
-                # template has no wording for it), so a closed 24h window holds it.
-                question = texts.choose_question(row.kind, row.date_assumption, min(due, alt), max(due, alt), row.sender_display, row.amount_text)
-                params, templates_ok = [], False
-            else:
-                question = texts.question(row.kind, due, plan, zone, row.date_assumption, row.sender_display, row.amount_text)
-                params = texts.template_params(row.kind, due, plan, zone)
-                templates_ok = cfg.deadline_templates_approved
+        question, params, templates_ok, disclose = await _compose(session, row, prefs, user_id, due, plan, tz_name, cfg)
         if delivery.session_window_open(prefs, now, window_rejected):
             channel = "session"
         elif templates_ok:

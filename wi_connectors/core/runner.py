@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -30,6 +31,16 @@ from .context import IngestionContext
 from .steps import INGEST_PIPELINE
 
 logger = logging.getLogger("wi_connectors.core.runner")
+
+
+@dataclass
+class _SyncTally:
+    """Counts for one sync pass (see SyncRunner.sync_connector)."""
+    processed: int = 0
+    created: int = 0
+    updated: int = 0
+    errors: int = 0
+    last_error: str | None = None
 
 
 class SyncRunner:
@@ -124,62 +135,72 @@ class SyncRunner:
         sequencing.
         """
         connection_id = connector.config.connection_id
-
         async with db_manager.session() as session:
             job = await persistence.create_sync_job(
                 session, user_id, connection_id, connector_type, sync_type
             )
-        job_id = job.id
+        tally = _SyncTally()
+        cancelled = await self._pull_and_process(items, tally, job.id, user_id, connection_id, connector_type)
+        await self._finish(connector, connection_id, connector_type, job.id, tally, cancelled)
+        return {
+            "processed": tally.processed,
+            "created": tally.created,
+            "updated": tally.updated,
+            "errors": tally.errors,
+            "cancelled": cancelled,
+            "last_sync": datetime.utcnow().isoformat(),
+        }
 
-        processed_count = 0
-        created_count = 0
-        updated_count = 0
-        errors = 0
-        last_error: str | None = None
+    async def _process_one(
+        self, raw_item: Any, tally: "_SyncTally", job_id: uuid.UUID, user_id: uuid.UUID,
+        connection_id: uuid.UUID, connector_type: str,
+    ) -> None:
+        """One item: skipped, ingested, or counted as an error - and recorded."""
+        item_start = time.monotonic()
+        # A connector-agnostic "skip" tag (see gmail.py's
+        # _classify_with_llm use) - set by a fallible judgment call,
+        # so a wrong one must stay visible/correctable rather than
+        # silently vanishing: recorded as SKIPPED, not just discarded,
+        # and never reaches the LLM extraction below.
+        skip_reason = raw_item.get("skip_reason") if isinstance(raw_item, dict) else None
+        if skip_reason:
+            await self._record_item_event(
+                job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
+                "SKIPPED", item_start, f"skipped: {skip_reason}",
+            )
+            return
+        try:
+            result = await self.process_and_ingest(
+                user_id, connection_id, connector_type, raw_item
+            )
+            if result.get("is_new"):
+                tally.created += 1
+            elif result.get("status") == "ingested":
+                tally.updated += 1
+            await self._record_item_event(
+                job_id, user_id, connector_type, result.get("title"),
+                "SUCCESS", item_start, None,
+            )
+        except Exception as e:
+            tally.errors += 1
+            tally.last_error = str(e)
+            logger.exception("Error processing %s item", connector_type)
+            await self._record_item_event(
+                job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
+                "FAILED", item_start, tally.last_error,
+            )
 
-        # Safe to mutate these plain ints from multiple concurrently-running
-        # coroutines below without a lock: asyncio is single-threaded and
-        # cooperative, and none of these updates has an `await` between
-        # reading and writing, so each one completes atomically with
-        # respect to every other coroutine on this event loop.
-        async def process_one(raw_item: Any) -> None:
-            nonlocal created_count, updated_count, errors, last_error
-            item_start = time.monotonic()
-            # A connector-agnostic "skip" tag (see gmail.py's
-            # _classify_with_llm use) - set by a fallible judgment call,
-            # so a wrong one must stay visible/correctable rather than
-            # silently vanishing: recorded as SKIPPED, not just discarded,
-            # and never reaches the LLM extraction below.
-            skip_reason = raw_item.get("skip_reason") if isinstance(raw_item, dict) else None
-            if skip_reason:
-                await self._record_item_event(
-                    job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
-                    "SKIPPED", item_start, f"skipped: {skip_reason}",
-                )
-                return
-            try:
-                result = await self.process_and_ingest(
-                    user_id, connection_id, connector_type, raw_item
-                )
-                if result.get("is_new"):
-                    created_count += 1
-                elif result.get("status") == "ingested":
-                    updated_count += 1
-                await self._record_item_event(
-                    job_id, user_id, connector_type, result.get("title"),
-                    "SUCCESS", item_start, None,
-                )
-            except Exception as e:
-                errors += 1
-                last_error = str(e)
-                logger.exception("Error processing %s item", connector_type)
-                await self._record_item_event(
-                    job_id, user_id, connector_type, self._best_effort_item_title(raw_item),
-                    "FAILED", item_start, last_error,
-                )
-
-        item_concurrency = get_settings().sync.item_concurrency
-        semaphore = asyncio.Semaphore(item_concurrency)
+    async def _pull_and_process(
+        self, items, tally: "_SyncTally", job_id: uuid.UUID, user_id: uuid.UUID,
+        connection_id: uuid.UUID, connector_type: str,
+    ) -> bool:
+        """Pulls items one at a time and processes up to item_concurrency at
+        once (see sync_connector's docstring). Returns True if cancelled."""
+        # Safe to mutate the tally's plain ints from concurrently-running
+        # coroutines without a lock: asyncio is single-threaded and
+        # cooperative, and no update has an `await` between reading and
+        # writing, so each completes atomically on this event loop.
+        semaphore = asyncio.Semaphore(get_settings().sync.item_concurrency)
         in_flight: set[asyncio.Task] = set()
         item_iterator = items.__aiter__()
         cancelled = False
@@ -205,16 +226,16 @@ class SyncRunner:
                 # through to the same failed-job accounting below instead
                 # of leaving this SyncJob stuck in RUNNING forever.
                 semaphore.release()
-                errors += 1
-                last_error = str(e)
+                tally.errors += 1
+                tally.last_error = str(e)
                 logger.exception("Error fetching next %s item", connector_type)
                 break
 
-            processed_count += 1  # counts every item examined, success or not
+            tally.processed += 1  # counts every item examined, success or not
 
             async def _run(item=raw_item) -> None:
                 try:
-                    await process_one(item)
+                    await self._process_one(item, tally, job_id, user_id, connection_id, connector_type)
                 finally:
                     semaphore.release()
 
@@ -224,33 +245,30 @@ class SyncRunner:
 
         if in_flight:
             await asyncio.gather(*in_flight)
+        return cancelled
 
+    async def _finish(
+        self, connector: BaseConnector, connection_id: uuid.UUID, connector_type: str,
+        job_id: uuid.UUID, tally: "_SyncTally", cancelled: bool,
+    ) -> None:
+        """Advances the checkpoint only on a clean pass, then closes the job."""
         if cancelled:
             # Same as a failure re: not advancing the cursor - the next run
             # safely re-covers this window - but not an actual error, so
             # skip mark_sync_attempt_failed's error-tracking entirely.
             status = "CANCELLED"
-        elif errors == 0:
+        elif tally.errors == 0:
             new_sync_state = await connector.get_sync_state()
             await persistence.save_sync_state(connection_id, connector_type, new_sync_state)
             status = "COMPLETED"
         else:
             await persistence.mark_sync_attempt_failed(
-                connection_id, connector_type, last_error or "unknown error"
+                connection_id, connector_type, tally.last_error or "unknown error"
             )
             status = "FAILED"
 
         async with db_manager.session() as session:
             await persistence.finish_sync_job(
-                session, job_id, status, processed_count, created_count, updated_count,
-                error_message=last_error,
+                session, job_id, status, tally.processed, tally.created, tally.updated,
+                error_message=tally.last_error,
             )
-
-        return {
-            "processed": processed_count,
-            "created": created_count,
-            "updated": updated_count,
-            "errors": errors,
-            "cancelled": cancelled,
-            "last_sync": datetime.utcnow().isoformat(),
-        }
