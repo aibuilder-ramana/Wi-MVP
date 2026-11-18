@@ -21,7 +21,7 @@ logger = logging.getLogger("llm_gateway.observability")
 _initialised = False
 
 
-def _scrub(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+def _scrub(event: Any, _hint: Any) -> Any:  # sentry_sdk.types.Event is a TypedDict
     """Removes anything that could carry message or email content."""
     request = event.get("request")
     if isinstance(request, dict):
