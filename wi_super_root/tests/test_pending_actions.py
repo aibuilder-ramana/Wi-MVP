@@ -10,12 +10,12 @@ passed used to keep counting toward "more than one kind is pending",
 permanently blocking every future confirm of a different kind with a
 false AMBIGUOUS.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_super_root.agent.helpers._pending_actions import _resolve_pending
 
-_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _action(kind: str, minutes_until_expiry: int) -> PendingAgentAction:

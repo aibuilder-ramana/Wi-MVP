@@ -4,20 +4,20 @@ for the only connector type that exists).
 """
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
-from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from .account_deletion import end_google_connection
 from ..auth.session import CurrentUser
 from ..config import get_settings
+from .account_deletion import end_google_connection
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 logger = logging.getLogger("wi_web_service")
@@ -33,7 +33,7 @@ _LINKEDIN_URL_RE = re.compile(
 )
 
 
-def _normalize_linkedin_url(raw: str) -> Optional[str]:
+def _normalize_linkedin_url(raw: str) -> str | None:
     match = _LINKEDIN_URL_RE.search(raw)
     if not match:
         return None
@@ -62,7 +62,7 @@ class WorkspaceResponse(BaseModel):
     wi_whatsapp_number: str
     wi_whatsapp_join_code: str | None = None
     wi_sms_number: str | None = None
-    connectors: List[ConnectorInfo]
+    connectors: list[ConnectorInfo]
     connected_count: int
 
 
@@ -161,7 +161,7 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
         if connection is None:
             raise HTTPException(status_code=404, detail="No active Google connection")
         connection.status = GoogleConnectionStatus.DISCONNECTED
-        connection.disconnected_at = datetime.now(timezone.utc)
+        connection.disconnected_at = datetime.now(UTC)
 
         db_user = await session.get(User, user.id)
         db_user.avatar_url = None

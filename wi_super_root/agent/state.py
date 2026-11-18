@@ -23,4 +23,4 @@ class AgentState(TypedDict):
     from_number: str
     # The user's IANA time zone, or None when unknown - resolved once per
     # message in ainvoke_agent (helpers/_timezone.py), read by the prompt.
-    timezone: NotRequired[Optional[str]]
+    timezone: NotRequired[str | None]

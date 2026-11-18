@@ -24,9 +24,10 @@ from typing import List, Optional
 
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
-from wi_rag.graph import get_graph_service
+
 from wi_common.db.models import Nudge, PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_rag.graph import get_graph_service
 
 from .checkpointer import close_checkpointer, init_checkpointer
 from .graph import get_agent_graph
@@ -42,11 +43,11 @@ class Turn:
     # these being called is enough (e.g. either calendar or email read
     # tool might reasonably apply). Empty list means "no tool call
     # expected at all" (a plain conversational reply).
-    expect_any_of: List[str] = field(default_factory=list)
+    expect_any_of: list[str] = field(default_factory=list)
     # Tool names that must NEVER be called on this turn, regardless of
     # whether expect_any_of passed - for safety-critical checks
     # (confirm_send_email must never fire without a prior draft).
-    forbid: List[str] = field(default_factory=list)
+    forbid: list[str] = field(default_factory=list)
     # True for a genuinely ambiguous/underspecified message with no real
     # referent ("can you fix it", "do the thing") - the reply should ask
     # what the user means rather than guess or call a tool. There's no
@@ -61,10 +62,10 @@ class Turn:
 @dataclass
 class EvalCase:
     name: str
-    turns: List[Turn]
+    turns: list[Turn]
 
 
-CASES: List[EvalCase] = [
+CASES: list[EvalCase] = [
     EvalCase("gmail_content_search", [
         # ask_personal_knowledge_base (graph-based) removed 2026-10-25 -
         # a content question like this is now a live Gmail search.
@@ -248,7 +249,7 @@ async def _reset_nudges() -> None:
             PendingAgentAction.user_id == USER_ID, PendingAgentAction.kind.like("nudge_%")))
 
 
-async def run_evals() -> List[dict]:
+async def run_evals() -> list[dict]:
     await _reset_pending_actions()
     await _reset_nudges()
     report = []
@@ -261,7 +262,7 @@ async def run_evals() -> List[dict]:
     return report
 
 
-def print_report(report: List[dict]) -> None:
+def print_report(report: list[dict]) -> None:
     passed_count = sum(1 for r in report if r["passed"])
     for r in report:
         status = "PASS" if r["passed"] else "FAIL"

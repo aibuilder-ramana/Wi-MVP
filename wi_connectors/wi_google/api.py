@@ -6,19 +6,17 @@ import hmac
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token, verify_pubsub_push
 from wi_common.utils.phone import find_user_by_phone
-
 from wi_connectors.core import persistence
 from wi_connectors.core.kafka import publish
 
-from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC
-from . import calendar_watch, watch
+from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC, calendar_watch, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.api")
 
@@ -70,7 +68,7 @@ async def gmail_pubsub_webhook(request: Request):
             payload={
                 "user_id": str(connection.user_id),
                 "history_id": history_id,
-                "received_at": datetime.now(timezone.utc).isoformat(),
+                "received_at": datetime.now(UTC).isoformat(),
             },
         )
     except Exception:
@@ -114,7 +112,7 @@ async def google_calendar_webhook(request: Request):
         await publish(
             CALENDAR_PUSH_TOPIC,
             key=str(user_id),
-            payload={"user_id": str(user_id), "received_at": datetime.now(timezone.utc).isoformat()},
+            payload={"user_id": str(user_id), "received_at": datetime.now(UTC).isoformat()},
         )
     except Exception:
         logger.exception("failed to queue calendar notification for user=%s", user_id)

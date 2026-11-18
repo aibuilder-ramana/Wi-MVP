@@ -1,7 +1,7 @@
 """Days named relative to the email ("next week monday", "by Friday", "tomorrow"), and the
 "everyone" allowlist."""
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -133,7 +133,7 @@ def answer(**over):
     return detect.parse_answer(json.dumps({"deadline": deadline}))
 
 
-MON = datetime(2026, 11, 9, 17, 15, tzinfo=timezone.utc)        # Monday Nov 9, 12:15 PM Eastern
+MON = datetime(2026, 11, 9, 17, 15, tzinfo=UTC)        # Monday Nov 9, 12:15 PM Eastern
 
 
 def test_the_code_resolves_the_named_day_whatever_the_model_computed():
@@ -186,7 +186,7 @@ async def test_the_electricity_bill_email_becomes_a_suggestion_with_a_day_before
     assert await run(event, llm) == "stored"
     row = await only_row(db, user_id)
     assert (row.kind, row.due_date, row.amount_norm) == ("payment", date(2026, 11, 2), "1800.00")
-    assert row.remind_at == datetime(2026, 11, 1, 17, 0, tzinfo=timezone.utc)   # 9:00 AM Pacific (PST) the day before
+    assert row.remind_at == datetime(2026, 11, 1, 17, 0, tzinfo=UTC)   # 9:00 AM Pacific (PST) the day before
 
 
 # ---------------- everyone ----------------

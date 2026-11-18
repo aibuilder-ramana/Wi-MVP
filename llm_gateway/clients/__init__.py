@@ -4,9 +4,9 @@ not just what ../main.py's HTTP endpoints call internally.
 """
 from .embeddings import get_embeddings
 from .llm_client import (
+    AnthropicLLMClient,
     LLMClient,
     OfflineTemplateLLMClient,
-    AnthropicLLMClient,
     OpenAIChatLLMClient,
     build_client,
     split_system_and_prompt,

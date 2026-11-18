@@ -13,19 +13,19 @@ PersistSourceRow and RecordIngestionDocument for where the short
 transactions start and end.
 """
 import asyncio
-from datetime import datetime
 import logging
 import time
-from typing import Any, Dict, Optional
 import uuid
+from datetime import datetime
+from typing import Any, Dict, Optional
 
 from wi_common.db.models import IngestionItemEvent
-from wi_common.pipeline import run_pipeline
 from wi_common.db.session import db_manager
-
-from wi_connectors.core import persistence
+from wi_common.pipeline import run_pipeline
 from wi_connectors.config import get_settings
+from wi_connectors.core import persistence
 from wi_connectors.core.connector import BaseConnector
+
 from .context import IngestionContext
 from .steps import INGEST_PIPELINE
 
@@ -52,7 +52,7 @@ class SyncRunner:
         connection_id: uuid.UUID,
         connector_type: str,
         raw_item: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         ctx = IngestionContext(
             user_id=user_id,
             connection_id=connection_id,
@@ -63,7 +63,7 @@ class SyncRunner:
         return ctx.result
 
     @staticmethod
-    def _best_effort_item_title(raw_item: Any) -> Optional[str]:
+    def _best_effort_item_title(raw_item: Any) -> str | None:
         """A failed item never reaches steps.py's BuildIngestedResult (the
         exception happens somewhere in the pipeline before ctx.result is
         set), so there's no processed["title"] to fall back on - both
@@ -79,7 +79,7 @@ class SyncRunner:
     @staticmethod
     async def _record_item_event(
         sync_job_id: uuid.UUID, user_id: uuid.UUID, connector_type: str,
-        item_title: Optional[str], status: str, item_start: float, error_message: Optional[str],
+        item_title: str | None, status: str, item_start: float, error_message: str | None,
     ) -> None:
         duration_ms = int((time.monotonic() - item_start) * 1000)
         try:
@@ -103,7 +103,7 @@ class SyncRunner:
         connector_type: str,
         sync_type: str,
         items,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Stream-process one connector's items under a durable SyncJob record.
 
         Streaming (not collect-then-process) means whatever was processed
@@ -136,7 +136,7 @@ class SyncRunner:
         created_count = 0
         updated_count = 0
         errors = 0
-        last_error: Optional[str] = None
+        last_error: str | None = None
 
         # Safe to mutate these plain ints from multiple concurrently-running
         # coroutines below without a lock: asyncio is single-threaded and

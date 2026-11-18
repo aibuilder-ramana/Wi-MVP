@@ -10,7 +10,7 @@ pages need no sign-in because they are opened from WhatsApp; the token is
 the access check. Payment is a demo: nothing is charged and no card details
 are asked for.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from html import escape
 from typing import Optional
 from urllib.parse import quote
@@ -29,12 +29,12 @@ router = APIRouter(prefix="/expert", tags=["expert"])
 DEMO_CONTACT_NUMBER = "16509067224"
 
 
-async def _load(token: str) -> Optional[ExpertRecommendation]:
+async def _load(token: str) -> ExpertRecommendation | None:
     if not token or len(token) > 32:
         return None
     async with db_manager.session() as session:
         rec = await session.get(ExpertRecommendation, token)
-    if rec is None or rec.expires_at < datetime.now(timezone.utc) or get_expert(rec.expert_id) is None:
+    if rec is None or rec.expires_at < datetime.now(UTC) or get_expert(rec.expert_id) is None:
         return None
     return rec
 
@@ -69,7 +69,7 @@ async def expert_pay(token: str):
     if rec.paid_at is None:
         async with db_manager.session() as session:
             row = await session.get(ExpertRecommendation, token)
-            row.paid_at = datetime.now(timezone.utc)
+            row.paid_at = datetime.now(UTC)
     expert = get_expert(rec.expert_id)
     return {"paid": True, "chat_url": chat_url(expert, rec.question)}
 

@@ -5,9 +5,9 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from wi_meta import Rejected, Sent
 
 from wi_common.experts import EXPERTS
+from wi_meta import Rejected, Sent
 from wi_super_root.agent.channel import carousel_cards
 from wi_super_root.agent.channel import meta_webhook as hook
 from wi_super_root.agent.recommendations import expert as expert_rec

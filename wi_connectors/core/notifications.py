@@ -11,11 +11,11 @@ over HTTP just to send one WhatsApp message.
 import logging
 
 from sqlalchemy import select
+
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
-from wi_meta import MetaWhatsAppClient
-
 from wi_connectors.config import get_settings
+from wi_meta import MetaWhatsAppClient
 
 logger = logging.getLogger("wi_connectors.core.notifications")
 

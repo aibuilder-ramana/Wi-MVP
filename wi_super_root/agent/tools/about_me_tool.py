@@ -8,6 +8,7 @@ from typing import List
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from sqlalchemy import select
+
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 
@@ -17,7 +18,7 @@ from ..helpers._timezone import resolve_timezone
 _SCOPE_NAMES = {"gmail": "Gmail", "calendar": "Google Calendar", "contacts": "Contacts"}
 
 
-def _google_services(scopes: List[str]) -> str:
+def _google_services(scopes: list[str]) -> str:
     names = []
     for key, label in _SCOPE_NAMES.items():
         if any(f"/auth/{key}" in scope for scope in scopes or []) and label not in names:
@@ -25,7 +26,7 @@ def _google_services(scopes: List[str]) -> str:
     return ", ".join(names) or "no data access"
 
 
-def describe_user(user: User, connections: List[GoogleConnection], tz_name, tz_source: str) -> str:
+def describe_user(user: User, connections: list[GoogleConnection], tz_name, tz_source: str) -> str:
     lines = ["What Wi has on file about this user:"]
     if user.name:
         lines.append(f"Name: {user.name}")

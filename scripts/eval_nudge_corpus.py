@@ -20,7 +20,7 @@ import collections
 import csv
 import random
 import sys
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from pathlib import Path
 
 csv.field_size_limit(10 ** 9)
@@ -40,7 +40,7 @@ def content_of(row):
 
 
 def received_of(row):
-    return datetime.fromisoformat(row["sent_at"]).astimezone(timezone.utc)
+    return datetime.fromisoformat(row["sent_at"]).astimezone(UTC)
 
 
 def expected_positive(row):

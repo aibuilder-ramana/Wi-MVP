@@ -27,11 +27,11 @@ class TokenEncryption:
         keys = get_settings().encryption.keys
         self._fernet = MultiFernet([Fernet(_to_fernet_key(key)) for key in keys])
 
-    def encrypt(self, payload: Dict[str, Any]) -> str:
+    def encrypt(self, payload: dict[str, Any]) -> str:
         raw = json.dumps(payload).encode("utf-8")
         return self._fernet.encrypt(raw).decode("utf-8")
 
-    def decrypt(self, token: str) -> Dict[str, Any]:
+    def decrypt(self, token: str) -> dict[str, Any]:
         raw = self._fernet.decrypt(token.encode("utf-8"))
         return json.loads(raw.decode("utf-8"))
 

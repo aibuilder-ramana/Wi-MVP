@@ -2,7 +2,7 @@
 no, details, "don't suggest again" and its undo, late answers, "why", and the
 whole path from a Kafka message to a reminder that fires."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -11,7 +11,9 @@ from wi_common.db.models import Nudge, NudgeAuditEvent, NudgeOccurrence, NudgePr
 from wi_common.events import log as event_log
 from wi_nudges import delivery, ingestion_consumer, payloads, service
 from wi_nudges.commitments import intake as cm
-from wi_nudges.deadlines import answers, intake as dl_intake, sender as dl
+from wi_nudges.deadlines import answers
+from wi_nudges.deadlines import intake as dl_intake
+from wi_nudges.deadlines import sender as dl
 from wi_nudges.schemas import NudgeCommand, NudgeContext
 
 from .commitment_helpers import commitment_json, sent_text
@@ -60,7 +62,7 @@ async def test_yes_creates_one_reminder_that_names_the_person(db, make_user, liv
         occurrences = list((await session.execute(select(NudgeOccurrence))).scalars().all())
         audit = list((await session.execute(select(NudgeAuditEvent).where(NudgeAuditEvent.event == "created"))).scalars().all())
         stored_pending = await session.get(PendingAgentAction, pending.id)
-    assert len(occurrences) == 1 and occurrences[0].due_at == datetime(2026, 11, 1, 17, 0, tzinfo=timezone.utc)
+    assert len(occurrences) == 1 and occurrences[0].due_at == datetime(2026, 11, 1, 17, 0, tzinfo=UTC)
     assert audit[0].detail == {"source": "commitment_email", "suggestion_id": str(row.id)}
     assert stored_pending.status.value == "EXECUTED"
     final = await only_row(db)
@@ -229,7 +231,7 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires(db, make_user, live
     assert sender.calls[0][2].endswith('Say "stop suggesting promises" any time.') and "Sarah Chen" in sender.calls[0][2]
 
     assert (await typed(user_id, phone, "Yes", "wamid.in.1", NOW + timedelta(minutes=5))).text.startswith("Done.")
-    fire_time = datetime(2026, 11, 1, 17, 0, 10, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 1, 17, 0, 10, tzinfo=UTC)
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = fire_time
     reminders = FakeSender()

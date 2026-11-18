@@ -27,7 +27,7 @@ def _reset_delivery(occurrence: NudgeOccurrence) -> None:
 
 def close_occurrence(
     session: AsyncSession, occurrence: NudgeOccurrence, event: Event, actor: str, now: datetime,
-    reason: Optional[str] = None,
+    reason: str | None = None,
 ) -> str:
     """Moves an occurrence to its closed state (Done / Got it / skipped or
     cancelled) and opens its undo window. Returns the new state."""
@@ -109,7 +109,7 @@ def restore_occurrence(
 
 async def ensure_next_occurrence(
     session: AsyncSession, nudge: Nudge, anchor: NudgeOccurrence, now: datetime,
-) -> Optional[NudgeOccurrence]:
+) -> NudgeOccurrence | None:
     """Keeps exactly one future occurrence queued for a recurring series.
     Called when an occurrence fires or closes; idempotent (a later live
     occurrence already existing, or the unique (nudge_id, due_at), makes

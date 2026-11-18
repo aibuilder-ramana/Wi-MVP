@@ -1,8 +1,8 @@
 from sqlalchemy import select
 
 from wi_common.db.models import ExpertisePerson, ExpertisePersonTopicScore
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
+from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 

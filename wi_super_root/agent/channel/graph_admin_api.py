@@ -11,22 +11,21 @@ import asyncio
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Depends
-from wi_common.security.service_auth import require_service_token
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
+from llm_gateway.clients import build_client
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.security.service_auth import require_service_token
 from wi_rag.graph import get_graph_service
 from wi_rag.graph.ontology import ENTITY_TYPES
 from wi_rag.graph.service import group_id_for_user
-from llm_gateway.clients import build_client
-
-from pydantic import BaseModel
 
 router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
 
 class ReclassifyRequest(BaseModel):
-    entity_uuids: List[str]
+    entity_uuids: list[str]
     new_type: str
 
 
@@ -40,13 +39,13 @@ async def delete_user_graph(user_id: str):
 
 
 @router.get("/graph/stats")
-async def graph_stats(user_id: Optional[str] = None):
+async def graph_stats(user_id: str | None = None):
     group_id = group_id_for_user(uuid.UUID(user_id)) if user_id else None
     return await get_graph_service().get_graph_stats(group_id=group_id)
 
 
 @router.get("/graph/ontology-gaps")
-async def graph_ontology_gaps(limit: int = 20, user_id: Optional[str] = None):
+async def graph_ontology_gaps(limit: int = 20, user_id: str | None = None):
     group_id = group_id_for_user(uuid.UUID(user_id)) if user_id else None
     gaps = await get_graph_service().get_ontology_gaps(limit=limit, group_id=group_id)
     gaps["known_entity_types"] = list(ENTITY_TYPES.keys())

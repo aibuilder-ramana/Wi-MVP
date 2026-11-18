@@ -1,7 +1,7 @@
 """Commitment detection without a database: cues, recipients, validation (every
 rejection reason), the model's reply shape, sensitivity and wording."""
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 
 import pytest
 
@@ -285,7 +285,7 @@ def test_the_subject_counts_too():
 
 # ---------------------------------------------------------------- wording
 
-PLAN_MORNING = ReminderPlan(datetime(2026, 11, 5, 17, 0, tzinfo=timezone.utc), datetime(2026, 11, 5, 9, 0), "morning")
+PLAN_MORNING = ReminderPlan(datetime(2026, 11, 5, 17, 0, tzinfo=UTC), datetime(2026, 11, 5, 9, 0), "morning")
 
 
 def ask(**over):
@@ -339,7 +339,7 @@ def test_a_long_sentence_is_trimmed_and_newlines_are_flattened():
 def test_details_names_person_subject_time_and_the_reading():
     plan = PLAN_MORNING
     text = texts.details(
-        received=datetime(2026, 11, 2, 21, 12, tzinfo=timezone.utc), tz="America/Los_Angeles", counterparty="Sarah Chen",
+        received=datetime(2026, 11, 2, 21, 12, tzinfo=UTC), tz="America/Los_Angeles", counterparty="Sarah Chen",
         subject="Proposal", evidence="I'll send the proposal by Friday.", due_expression="by Friday", due=date(2026, 11, 6),
         plan=plan, zone=None,
     )

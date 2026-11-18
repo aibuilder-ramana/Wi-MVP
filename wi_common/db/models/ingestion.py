@@ -31,7 +31,7 @@ class IngestionDocument(Base, TimestampMixin):
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     doc_metadata: Mapped[dict] = mapped_column(default=dict, nullable=False)
     version: Mapped[int] = mapped_column(default=1, nullable=False)
-    graphiti_episode_uuid: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    graphiti_episode_uuid: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 
     __table_args__ = (
         UniqueConstraint("source_type", "source_id", name="uq_source_type_id"),

@@ -15,21 +15,21 @@ from typing import Any, Dict, List, Optional
 class ExpertiseContext:
     user_id: uuid.UUID
     question: str
-    is_relevant: Optional[bool] = None
-    resolved_topics: List[Dict[str, Any]] = field(default_factory=list)
-    candidates: List[Dict[str, Any]] = field(default_factory=list)
-    finalists: List[Dict[str, Any]] = field(default_factory=list)
-    context_pack: Optional[Dict[str, Any]] = None
-    addendum: Optional[str] = None
+    is_relevant: bool | None = None
+    resolved_topics: list[dict[str, Any]] = field(default_factory=list)
+    candidates: list[dict[str, Any]] = field(default_factory=list)
+    finalists: list[dict[str, Any]] = field(default_factory=list)
+    context_pack: dict[str, Any] | None = None
+    addendum: str | None = None
     # name -> short "why recommended" reason, same data the text addendum
     # is built from (see step07_write_recommendation.py) - lets a caller
     # wanting per-person data (a WhatsApp carousel card) use the real
     # grounded reason directly instead of re-parsing ctx.addendum's prose.
-    card_blurbs: Dict[str, str] = field(default_factory=dict)
+    card_blurbs: dict[str, str] = field(default_factory=dict)
     # "people" (WriteRecommendation wrote real names from the network) or
     # "external_fallback" (SuggestExternalFallback suggested an outside
     # resource instead) - lets the caller (main.py) word these two cases
     # differently: real names get a "People who might help" header, an
     # external suggestion reads as part of the main answer instead, since
     # calling a platform suggestion "people who might help" is misleading.
-    addendum_kind: Optional[str] = None
+    addendum_kind: str | None = None

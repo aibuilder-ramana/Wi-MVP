@@ -13,8 +13,8 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import e164, phone_timezone
 
-from . import account_deletion
 from ..auth.session import CurrentUser, clear_session_cookie
+from . import account_deletion
 
 logger = logging.getLogger("wi_web_service")
 
@@ -22,13 +22,13 @@ router = APIRouter(prefix="/api/me", tags=["settings"])
 
 
 class MeResponse(BaseModel):
-    name: Optional[str]
-    avatar_url: Optional[str]
-    phone_number: Optional[str]
-    icloud_email: Optional[str]
+    name: str | None
+    avatar_url: str | None
+    phone_number: str | None
+    icloud_email: str | None
     reply_channel: str
-    preferences: Dict[str, Any]
-    timezone: Optional[str] = None
+    preferences: dict[str, Any]
+    timezone: str | None = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -57,13 +57,13 @@ async def get_me(user: User = CurrentUser):
 
 
 class UpdateMeRequest(BaseModel):
-    preferences: Optional[Dict[str, Any]] = None
+    preferences: dict[str, Any] | None = None
     # The one time zone (users.timezone); setting it here is the user's
     # own choice, so it wins over the calendar's and the phone's.
-    timezone: Optional[str] = None
+    timezone: str | None = None
 
 
-def check_timezone(zone: Optional[str]) -> None:
+def check_timezone(zone: str | None) -> None:
     """A time zone must be a real IANA name - the WhatsApp agent and
     reminders read it to understand "4pm"."""
     if zone is None:

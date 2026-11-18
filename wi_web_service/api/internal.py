@@ -25,7 +25,7 @@ import hmac
 import logging
 import statistics
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -34,7 +34,6 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
-from ..auth.session import get_signed_in_user_or_none
 from wi_common.db.models import (
     GoogleConnection,
     IngestionItemEvent,
@@ -43,9 +42,10 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
-
-from ..config import get_settings
 from wi_common.security.service_auth import service_headers
+
+from ..auth.session import get_signed_in_user_or_none
+from ..config import get_settings
 
 ADMIN_TOKEN_HEADER = "X-Admin-Token"
 
@@ -74,7 +74,7 @@ async def _require_admin(request: Request) -> None:
     raise HTTPException(status_code=403, detail="Not authorized - sign in as the admin account, or send a valid X-Admin-Token header")
 
 
-async def _check_service(name: str, url: str) -> Dict[str, Any]:
+async def _check_service(name: str, url: str) -> dict[str, Any]:
     start = time.monotonic()
     try:
         async with httpx.AsyncClient(timeout=5.0, headers=service_headers()) as client:
@@ -95,7 +95,7 @@ async def _check_service(name: str, url: str) -> Dict[str, Any]:
         }
 
 
-async def _service_health() -> List[Dict[str, Any]]:
+async def _service_health() -> list[dict[str, Any]]:
     # wi-web-service is skipped here - this code only runs because that
     # service is already up and serving the request, so a self-HTTP-call
     # would just add latency to confirm something already proven true.
@@ -109,7 +109,7 @@ async def _service_health() -> List[Dict[str, Any]]:
     return [self_status, *others]
 
 
-def _duration_seconds(job: SyncJob) -> Optional[float]:
+def _duration_seconds(job: SyncJob) -> float | None:
     if job.started_at is None or job.completed_at is None:
         return None
     return (job.completed_at - job.started_at).total_seconds()
@@ -118,8 +118,8 @@ def _duration_seconds(job: SyncJob) -> Optional[float]:
 STUCK_JOB_THRESHOLD_MINUTES = 30
 
 
-async def _stuck_jobs(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    now = datetime.now(timezone.utc)
+async def _stuck_jobs(user_id: str | None = None) -> list[dict[str, Any]]:
+    now = datetime.now(UTC)
     conditions = [SyncJob.status == "RUNNING"]
     if user_id:
         conditions.append(SyncJob.user_id == user_id)
@@ -133,7 +133,7 @@ async def _stuck_jobs(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     for job in jobs:
         if job.started_at is None:
             continue
-        started_at = job.started_at if job.started_at.tzinfo else job.started_at.replace(tzinfo=timezone.utc)
+        started_at = job.started_at if job.started_at.tzinfo else job.started_at.replace(tzinfo=UTC)
         minutes_running = (now - started_at).total_seconds() / 60
         if minutes_running >= STUCK_JOB_THRESHOLD_MINUTES:
             stuck.append({
@@ -147,8 +147,8 @@ async def _stuck_jobs(user_id: Optional[str] = None) -> List[Dict[str, Any]]:
 
 
 async def _ingestion_summary(
-    since: datetime, until: datetime, user_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    since: datetime, until: datetime, user_id: str | None = None,
+) -> dict[str, Any]:
     conditions = [SyncJob.created_at >= since, SyncJob.created_at <= until]
     if user_id:
         conditions.append(SyncJob.user_id == user_id)
@@ -158,7 +158,7 @@ async def _ingestion_summary(
         )
         jobs = list(result.scalars().all())
 
-    by_resource: Dict[str, List[SyncJob]] = {}
+    by_resource: dict[str, list[SyncJob]] = {}
     for job in jobs:
         by_resource.setdefault(job.resource_type, []).append(job)
 
@@ -202,7 +202,7 @@ async def _ingestion_summary(
     }
 
 
-async def _query_summary(since: datetime, until: datetime) -> Dict[str, Any]:
+async def _query_summary(since: datetime, until: datetime) -> dict[str, Any]:
     async with db_manager.session() as session:
         result = await session.execute(
             select(QueryEvent)
@@ -253,9 +253,9 @@ async def _query_summary(since: datetime, until: datetime) -> Dict[str, Any]:
     }
 
 
-async def _ontology_gaps(user_id: Optional[str] = None) -> Dict[str, Any]:
+async def _ontology_gaps(user_id: str | None = None) -> dict[str, Any]:
     admin = get_settings().admin
-    params: Dict[str, Any] = {"limit": 20}
+    params: dict[str, Any] = {"limit": 20}
     if user_id:
         params["user_id"] = user_id
     try:
@@ -267,9 +267,9 @@ async def _ontology_gaps(user_id: Optional[str] = None) -> Dict[str, Any]:
         return {"error": f"{type(error).__name__}: {error}"}
 
 
-async def _graph_stats(user_id: Optional[str] = None) -> Dict[str, Any]:
+async def _graph_stats(user_id: str | None = None) -> dict[str, Any]:
     admin = get_settings().admin
-    params: Dict[str, Any] = {"user_id": user_id} if user_id else {}
+    params: dict[str, Any] = {"user_id": user_id} if user_id else {}
     try:
         async with httpx.AsyncClient(timeout=10.0, headers=service_headers()) as client:
             response = await client.get(f"{admin.super_root_url}/internal/graph/stats", params=params)
@@ -285,7 +285,7 @@ async def _graph_stats(user_id: Optional[str] = None) -> Dict[str, Any]:
 _DASHBOARD_EXCLUDED_EMAILS = {"avantoaiplus@gmail.com"}
 
 
-async def _connected_users() -> List[Dict[str, Any]]:
+async def _connected_users() -> list[dict[str, Any]]:
     """Every Google connection - not just ACTIVE ones - so a disconnected
     account is still visible/manageable here (trigger/stop a sync, see
     whether one's still running from before the disconnect).
@@ -308,7 +308,7 @@ async def _connected_users() -> List[Dict[str, Any]]:
         # A RUNNING row can be stale (killed by a redeploy mid-sync, never
         # marked failed - see STUCK_JOB_THRESHOLD_MINUTES) rather than truly
         # in progress, so only treat it as "syncing" if it started recently.
-        cutoff = datetime.now(timezone.utc) - timedelta(minutes=STUCK_JOB_THRESHOLD_MINUTES)
+        cutoff = datetime.now(UTC) - timedelta(minutes=STUCK_JOB_THRESHOLD_MINUTES)
         user_ids = [user.id for _, user in rows]
         syncing_user_ids = set()
         if user_ids:
@@ -358,9 +358,9 @@ async def _register_gmail_watch(user_id: str) -> None:
         logger.exception("failed to register gmail watch for user=%s", user_id)
 
 
-async def _cancel_sync(user_id: str, connector_types: Optional[List[str]] = None) -> Dict[str, Any]:
+async def _cancel_sync(user_id: str, connector_types: list[str] | None = None) -> dict[str, Any]:
     admin = get_settings().admin
-    body: Dict[str, Any] = {}
+    body: dict[str, Any] = {}
     if connector_types is not None:
         body["connector_types"] = connector_types
     async with httpx.AsyncClient(timeout=10.0, headers=service_headers()) as client:
@@ -391,8 +391,8 @@ async def _notify_google_connected(user_id: str) -> None:
 
 
 async def _user_ingestion_items(
-    user_id: str, since: datetime, until: datetime, connector_type: Optional[str],
-) -> List[Dict[str, Any]]:
+    user_id: str, since: datetime, until: datetime, connector_type: str | None,
+) -> list[dict[str, Any]]:
     conditions = [
         IngestionItemEvent.user_id == user_id,
         IngestionItemEvent.created_at >= since,
@@ -982,20 +982,20 @@ loadSummary();
 
 
 def _resolve_range(
-    days: Optional[int], since: Optional[datetime], until: Optional[datetime],
+    days: int | None, since: datetime | None, until: datetime | None,
 ) -> tuple[datetime, datetime]:
     """Shared by every /internal/dashboard/* data route - since/until (from
     the dashboard's date/time pickers) win when both are given; days (the
     quick-select) is the fallback, including when neither was passed.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if since is None or until is None:
         since = now - timedelta(days=days or 7)
         until = now
     if since.tzinfo is None:
-        since = since.replace(tzinfo=timezone.utc)
+        since = since.replace(tzinfo=UTC)
     if until.tzinfo is None:
-        until = until.replace(tzinfo=timezone.utc)
+        until = until.replace(tzinfo=UTC)
     return since, until
 
 
@@ -1008,23 +1008,23 @@ async def dashboard_page(request: Request):
 @router.get("/dashboard/summary")
 async def dashboard_summary(
     request: Request,
-    days: Optional[int] = Query(default=None, ge=1, le=90),
-    since: Optional[datetime] = Query(default=None),
-    until: Optional[datetime] = Query(default=None),
+    days: int | None = Query(default=None, ge=1, le=90),
+    since: datetime | None = Query(default=None),
+    until: datetime | None = Query(default=None),
 ):
     await _require_admin(request)
     since, until = _resolve_range(days, since, until)
     services = await _service_health()
     queries = await _query_summary(since, until)
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "services": services,
         "queries": queries,
     }
 
 
 class ReclassifyBody(BaseModel):
-    entity_uuids: List[str]
+    entity_uuids: list[str]
     new_type: str
 
 
@@ -1065,7 +1065,7 @@ class SeedSampleDataRequest(BaseModel):
     email: str
 
 
-async def _proxy_to_super_root(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> Dict[str, Any]:
+async def _proxy_to_super_root(path: str, body: SeedSampleDataRequest, timeout: float = 120.0) -> dict[str, Any]:
     admin = get_settings().admin
     try:
         async with httpx.AsyncClient(timeout=timeout, headers=service_headers()) as client:
@@ -1108,10 +1108,10 @@ async def dashboard_seed_real_google_data(body: SeedSampleDataRequest, request: 
 async def dashboard_user_items(
     user_id: str,
     request: Request,
-    connector_type: Optional[str] = Query(default=None),
-    days: Optional[int] = Query(default=None, ge=1, le=90),
-    since: Optional[datetime] = Query(default=None),
-    until: Optional[datetime] = Query(default=None),
+    connector_type: str | None = Query(default=None),
+    days: int | None = Query(default=None, ge=1, le=90),
+    since: datetime | None = Query(default=None),
+    until: datetime | None = Query(default=None),
 ):
     await _require_admin(request)
     since, until = _resolve_range(days, since, until)
@@ -1122,10 +1122,10 @@ async def dashboard_user_items(
 async def dashboard_user_detail(
     user_id: str,
     request: Request,
-    connector_type: Optional[str] = Query(default=None),
-    days: Optional[int] = Query(default=None, ge=1, le=90),
-    since: Optional[datetime] = Query(default=None),
-    until: Optional[datetime] = Query(default=None),
+    connector_type: str | None = Query(default=None),
+    days: int | None = Query(default=None, ge=1, le=90),
+    since: datetime | None = Query(default=None),
+    until: datetime | None = Query(default=None),
 ):
     """Everything ingestion-related for one user, scoped to just their own
     data - the dashboard's per-user detail page, replacing the old
@@ -1134,7 +1134,7 @@ async def dashboard_user_detail(
     await _require_admin(request)
     since, until = _resolve_range(days, since, until)
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "ingestion": await _ingestion_summary(since, until, user_id=user_id),
         "ontology_gaps": await _ontology_gaps(user_id=user_id),
         "graph_stats": await _graph_stats(user_id=user_id),

@@ -1,13 +1,19 @@
 """Promises in sent mail: every gate, the stored row, duplicates, changes and
 follow-ups. Mirror image of the deadline intake tests."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
-    DeadlineIntakeStat, GoogleConnection, GoogleConnectionStatus, Nudge, NudgeOccurrence, NudgePreference, PendingAgentAction,
+    DeadlineIntakeStat,
+    GoogleConnection,
+    GoogleConnectionStatus,
+    Nudge,
+    NudgeOccurrence,
+    NudgePreference,
+    PendingAgentAction,
 )
 from wi_nudges.commitments import intake as cm
 from wi_nudges.deadlines import intake as dl_intake
@@ -56,7 +62,7 @@ async def test_a_promise_in_sent_mail_becomes_one_pending_suggestion(db, make_us
     assert row.due_date.isoformat() == "2026-11-02" and row.due_expression == "by Monday" and row.evidence == EVIDENCE
     assert row.counterparty_display == "Sarah Chen" and row.counterparty_address == "sarah@acme.com" and row.subject == "Proposal"
     assert row.action == "Follow up with Sarah Chen" and row.gmail_thread_id == "thread-1" and row.sensitive is False
-    assert row.remind_at == datetime(2026, 11, 1, 17, 0, tzinfo=timezone.utc)        # Sunday 9:00 AM PST (DST ends that morning)
+    assert row.remind_at == datetime(2026, 11, 1, 17, 0, tzinfo=UTC)        # Sunday 9:00 AM PST (DST ends that morning)
     assert row.sender_domain is None and row.sender_display is None                   # those mean "who sent mail I received"
     assert len(fake.calls) == 1 and "2026-10-29 (Thursday)" in fake.calls[0][1]
 
@@ -268,7 +274,7 @@ async def test_the_person_comes_from_the_header_never_from_the_model(db, make_us
 async def test_the_sent_day_is_the_users_local_day_not_utc(db, make_user, live):
     user_id, phone = await make_user()
     live(phone)
-    sent_at = datetime(2026, 11, 1, 6, 30, tzinfo=timezone.utc)                # Saturday Oct 31, 11:30 PM Pacific
+    sent_at = datetime(2026, 11, 1, 6, 30, tzinfo=UTC)                # Saturday Oct 31, 11:30 PM Pacific
     event = await add_sent(db, user_id, received=sent_at, content=sent_text(body="I'll send it tomorrow."))
     answer = commitment_json(evidence="I'll send it tomorrow.", due_expression="tomorrow", due_date_guess="2026-11-01")
     outcome = await cm.handle(event, event.content, llm(answer), "m", sent_at + timedelta(minutes=5))
@@ -434,7 +440,7 @@ async def test_an_existing_reminder_for_the_same_person_and_day_means_no_suggest
         nudge = Nudge(user_id=user_id, title="Send Sarah the proposal", kind="todo", tz="America/Los_Angeles", state="ACTIVE", series_version=1, source="typed")
         session.add(nudge)
         await session.flush()
-        session.add(NudgeOccurrence(nudge_id=nudge.id, user_id=user_id, due_at=datetime(2026, 11, 1, 16, 0, tzinfo=timezone.utc),
+        session.add(NudgeOccurrence(nudge_id=nudge.id, user_id=user_id, due_at=datetime(2026, 11, 1, 16, 0, tzinfo=UTC),
                                     due_local=datetime(2026, 11, 1, 9, 0), state="SCHEDULED"))
     outcome, _ = await stored(db, user_id)
     assert outcome == "already_tracked"

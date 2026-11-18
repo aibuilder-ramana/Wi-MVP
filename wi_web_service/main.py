@@ -6,18 +6,18 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
-from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
+from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
+from wi_common.security.service_auth import install_http_hardening
+from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
-from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
-from wi_common.db.schema_guard import ensure_code_matches_database
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
@@ -25,17 +25,17 @@ from .api.internal import _notify_google_connected, _register_gmail_watch
 from .api.internal import router as internal_router
 from .api.invite import router as invite_router
 from .api.ops import router as ops_router
-from .csp import StrictCSPMiddleware
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .expert import router as expert_router
 from .auth import invites, oauth, otp
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.rate_limit import check_and_increment
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
+from .csp import StrictCSPMiddleware
+from .expert import router as expert_router
 
 configure_logging("wi-web-service")
 logger = logging.getLogger("wi_web_service")
@@ -244,9 +244,9 @@ async def connect_google_from_workspace(
 async def google_callback(
     request: Request,
     background_tasks: BackgroundTasks,
-    code: Optional[str] = None,
-    state: Optional[str] = None,
-    error: Optional[str] = None,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
 ):
     if error:
         return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
@@ -258,7 +258,7 @@ async def google_callback(
         return HTMLResponse(ui.render_error_page("Invalid or expired OAuth state"), status_code=400)
 
     sources_raw = request.cookies.get(SOURCES_COOKIE, ",".join(AVAILABLE_SOURCES))
-    sources: List[str] = [s.strip() for s in sources_raw.split(",") if s.strip()]
+    sources: list[str] = [s.strip() for s in sources_raw.split(",") if s.strip()]
     code_verifier = request.cookies.get(PKCE_VERIFIER_COOKIE)
 
     onboarding_user_id_raw = request.cookies.get(ONBOARDING_USER_ID_COOKIE)
@@ -294,7 +294,7 @@ async def google_callback(
     return RedirectResponse("/login", status_code=303)
 
 
-async def _check_signup_allowed(phone_number: str, invite_code: Optional[str]) -> None:
+async def _check_signup_allowed(phone_number: str, invite_code: str | None) -> None:
     """Raises HTTPException(403) if this is a brand-new phone number that
     isn't allowed to create an account (cap full, invite invalid) - a no-op
     for a number that already has one, since returning users always skip
@@ -313,7 +313,7 @@ async def _check_signup_allowed(phone_number: str, invite_code: Optional[str]) -
 
 class OTPRequestBody(BaseModel):
     phone_number: str
-    invite_code: Optional[str] = None
+    invite_code: str | None = None
 
 
 @app.post("/auth/otp/request")
@@ -345,7 +345,7 @@ async def request_otp(body: OTPRequestBody, request: Request):
 class OTPVerifyBody(BaseModel):
     phone_number: str
     code: str
-    invite_code: Optional[str] = None
+    invite_code: str | None = None
 
 
 @app.post("/auth/otp/verify")

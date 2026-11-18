@@ -1,7 +1,7 @@
 """Calendar push: the event text, the syncToken sync, the webhook, and the
 channel lifecycle. Google, Kafka and the database are all faked."""
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -17,7 +17,7 @@ from wi_connectors.wi_google import calendar_watch
 from wi_connectors.wi_google.calendar_connector import CalendarConnector
 from wi_connectors.wi_google.calendar_processor import CalendarProcessor
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 
 
 def _iso(dt: datetime) -> str:
@@ -91,7 +91,7 @@ async def test_source_id_is_stable_per_connection_and_event():
     a, when = await persistence.resolve_calendar_source(conn, _event(updated="2026-11-02T03:04:05Z"))
     b, _ = await persistence.resolve_calendar_source(conn, _event())
     assert a == b != persistence.calendar_source_id(uuid.uuid4(), "e1")
-    assert when == datetime(2026, 11, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert when == datetime(2026, 11, 2, 3, 4, 5, tzinfo=UTC)
 
 
 # --- connector -----------------------------------------------------------------

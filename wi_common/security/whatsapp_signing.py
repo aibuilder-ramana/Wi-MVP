@@ -36,7 +36,7 @@ def _time_step() -> int:
 
 def _sign(purpose: str, user_id: uuid.UUID, time_step: int) -> str:
     secret = get_settings().app.whatsapp_signing_key.encode("utf-8")
-    message = f"{purpose}:{user_id}:{time_step}".encode("utf-8")
+    message = f"{purpose}:{user_id}:{time_step}".encode()
     return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
@@ -45,7 +45,7 @@ def mint_token(purpose: str, user_id: uuid.UUID) -> str:
     return f"{user_id}.{time_step}.{_sign(purpose, user_id, time_step)}"
 
 
-def verify_token(purpose: str, token: str) -> Optional[uuid.UUID]:
+def verify_token(purpose: str, token: str) -> uuid.UUID | None:
     """Returns the user_id if `token` is a valid, unexpired signature for
     `purpose`, else None - never raises on malformed input.
     """

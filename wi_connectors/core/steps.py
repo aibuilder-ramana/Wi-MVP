@@ -15,12 +15,12 @@ import hashlib
 import logging
 import uuid
 
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
-
+from wi_common.pipeline import Step
 from wi_connectors.core import persistence
 from wi_connectors.core.connector import ConnectorRegistry
 from wi_connectors.core.kafka import emit_ingestion_event
+
 from .context import IngestionContext
 
 logger = logging.getLogger("wi_connectors.core.steps")

@@ -16,9 +16,10 @@ import uuid
 from typing import Optional, Tuple
 
 from sqlalchemy import select
-from wi_common.google import GoogleOAuthManager
+
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_common.google import GoogleOAuthManager
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
@@ -47,7 +48,7 @@ _CONNECT_LINK_PURPOSE = "connect"
 CONNECT_ARTIFACT_KIND = "connect_prompt"
 
 
-async def _load_active_connection(user_id: uuid.UUID) -> Optional[GoogleConnection]:
+async def _load_active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -83,7 +84,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
 
 async def authed_service(
     user_id: uuid.UUID, service_name: str, version: str
-) -> Tuple[Optional[object], Optional[GoogleConnection]]:
+) -> tuple[object | None, GoogleConnection | None]:
     """Returns (service, connection), or (None, None)/(None, connection) if
     no active connection exists or the token refresh failed - callers
     check for None rather than catching an exception, since "not
@@ -119,7 +120,7 @@ async def build_connect_link(user_id: uuid.UUID) -> str:
     return f"{base_url}/connect/whatsapp/{token}"
 
 
-async def send_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
+async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     """Sends the real wi_connect_google_v1 template (a native URL button
     - richer than a plain pasted link) directly as its own WhatsApp
     message. Returns a short confirmation string on success, or None if
@@ -150,7 +151,7 @@ async def send_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
     return None
 
 
-async def not_connected_message(user_id: uuid.UUID, connection: Optional[GoogleConnection]) -> Tuple[str, dict]:
+async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection | None) -> tuple[str, dict]:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect prompt (same mechanism as
     WhatsApp-first onboarding's connect step), not a dead sentence.

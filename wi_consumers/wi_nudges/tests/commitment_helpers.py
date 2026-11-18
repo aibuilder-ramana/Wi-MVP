@@ -30,7 +30,7 @@ def commitment_json(**over) -> str:
 NO_COMMITMENT = json.dumps({"commitments": []})
 
 
-async def add_sent(db, user_id, *, content: Optional[str] = None, labels=("SENT",), thread_id: str = "thread-1", **kw):
+async def add_sent(db, user_id, *, content: str | None = None, labels=("SENT",), thread_id: str = "thread-1", **kw):
     """A sent email, stored and ready for the handler. Metadata `sender` is the user, as Gmail records it."""
     return await add_email(
         db, user_id, content=content if content is not None else sent_text(), sender=ME, labels=labels,

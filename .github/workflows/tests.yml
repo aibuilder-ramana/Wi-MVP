@@ -22,8 +22,8 @@ jobs:
         run: |
           pip install ruff mypy
           pip install -e llm_gateway -e wi_meta -e wi_common
-      - name: ruff (bug-class rules, see ruff.toml)
-        run: ruff check . --select E9,F63,F7,F82
+      - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
+        run: ruff check .
       - name: mypy wi_common
         run: mypy wi_common --ignore-missing-imports --exclude 'tests|migrations'
 

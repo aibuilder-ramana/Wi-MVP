@@ -17,6 +17,7 @@ import uuid
 from typing import Dict, Optional, Tuple
 
 from sqlalchemy import select
+
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import e164, phone_timezone, valid_timezone
@@ -26,10 +27,10 @@ from ._google_connection import authed_service
 logger = logging.getLogger("wi_super_root.timezone")
 
 _CALENDAR_CACHE_SECONDS = 6 * 3600
-_calendar_cache: Dict[uuid.UUID, Tuple[Optional[str], float]] = {}
+_calendar_cache: dict[uuid.UUID, tuple[str | None, float]] = {}
 
 
-async def _stored(user_id: uuid.UUID) -> Tuple[Optional[str], Optional[str]]:
+async def _stored(user_id: uuid.UUID) -> tuple[str | None, str | None]:
     async with db_manager.session() as session:
         row = (await session.execute(
             select(User.timezone, User.timezone_source).where(User.id == user_id)
@@ -39,7 +40,7 @@ async def _stored(user_id: uuid.UUID) -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-async def stored_timezone(user_id: uuid.UUID) -> Optional[str]:
+async def stored_timezone(user_id: uuid.UUID) -> str | None:
     return (await _stored(user_id))[0]
 
 
@@ -50,7 +51,7 @@ async def save_timezone(user_id: uuid.UUID, zone: str, source: str = "user") -> 
         return bool(user is not None and user.set_timezone(zone, source))
 
 
-async def calendar_timezone(user_id: uuid.UUID, fresh: bool = False) -> Optional[str]:
+async def calendar_timezone(user_id: uuid.UUID, fresh: bool = False) -> str | None:
     """The time zone set on the user's Google Calendar, or None (no Google
     connection, no calendar access, or the call failed). Every events.list
     answer carries it, which calendar.events allows."""
@@ -71,7 +72,7 @@ async def calendar_timezone(user_id: uuid.UUID, fresh: bool = False) -> Optional
     return zone
 
 
-async def sync_calendar_timezone(user_id: uuid.UUID) -> Optional[str]:
+async def sync_calendar_timezone(user_id: uuid.UUID) -> str | None:
     """Right after Google is connected: take the calendar's zone, unless the
     user chose one themselves."""
     zone = await calendar_timezone(user_id, fresh=True)
@@ -80,7 +81,7 @@ async def sync_calendar_timezone(user_id: uuid.UUID) -> Optional[str]:
     return None
 
 
-async def resolve_timezone(user_id: uuid.UUID, phone: Optional[str]) -> Tuple[Optional[str], str]:
+async def resolve_timezone(user_id: uuid.UUID, phone: str | None) -> tuple[str | None, str]:
     """(zone, source) - source is user | calendar | phone | unknown."""
     zone, source = await _stored(user_id)
     if source == "user":

@@ -12,7 +12,8 @@ from wi_meta import Unknown
 from wi_nudges import payloads
 from wi_nudges.commitments import intake as cm
 from wi_nudges.config import get_config
-from wi_nudges.deadlines import intake as dl_intake, sender as dl
+from wi_nudges.deadlines import intake as dl_intake
+from wi_nudges.deadlines import sender as dl
 
 from .commitment_helpers import add_sent, commitment_json, sent_text
 from .conftest import FakeSender

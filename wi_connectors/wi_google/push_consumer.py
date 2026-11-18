@@ -21,8 +21,7 @@ from typing import Optional
 from wi_connectors.core.kafka import consume
 from wi_connectors.core.pipeline import IngestionPipeline
 
-from . import GMAIL_PUSH_CONSUMER_GROUP, GMAIL_PUSH_TOPIC
-from . import calendar_watch, watch
+from . import GMAIL_PUSH_CONSUMER_GROUP, GMAIL_PUSH_TOPIC, calendar_watch, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.push_consumer")
 
@@ -55,5 +54,5 @@ async def _handle(payload: dict) -> None:
     await run_gmail_push_sync(uuid.UUID(payload["user_id"]))
 
 
-async def run(stop: Optional[asyncio.Event] = None) -> None:
+async def run(stop: asyncio.Event | None = None) -> None:
     await consume(GMAIL_PUSH_TOPIC, GMAIL_PUSH_CONSUMER_GROUP, _handle, stop=stop)

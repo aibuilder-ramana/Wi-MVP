@@ -6,7 +6,7 @@ WhatsApp suggestions. The first Gmail watch registration is the boundary
 (connections that predate it fall back to when the account was connected).
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Optional
 
 from sqlalchemy import select
@@ -16,10 +16,10 @@ from wi_common.db.models import ConnectorSyncState, GoogleConnection, GoogleConn
 
 
 def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def _parse(value: object) -> Optional[datetime]:
+def _parse(value: object) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value))
     except (TypeError, ValueError):
@@ -27,7 +27,7 @@ def _parse(value: object) -> Optional[datetime]:
     return _utc(parsed)
 
 
-async def _connection_for(session: AsyncSession, document: IngestionDocument) -> Optional[GoogleConnection]:
+async def _connection_for(session: AsyncSession, document: IngestionDocument) -> GoogleConnection | None:
     raw_id = (document.doc_metadata or {}).get("connection_id")
     if raw_id:
         try:

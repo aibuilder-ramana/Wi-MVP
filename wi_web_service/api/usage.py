@@ -51,9 +51,9 @@ class UsageResponse(BaseModel):
     month_total: float
     previous_month_total: float
     month_activity_count: int
-    daily_spend: List[DailySpend]
-    activity_breakdown: List[ActivityRow]
-    today_activity: List[TodayActivity]
+    daily_spend: list[DailySpend]
+    activity_breakdown: list[ActivityRow]
+    today_activity: list[TodayActivity]
 
 
 @router.get("", response_model=UsageResponse)

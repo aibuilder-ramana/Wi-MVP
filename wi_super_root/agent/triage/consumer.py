@@ -13,7 +13,7 @@ received email - mail the user sent is skipped without a call.
 import asyncio
 import logging
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parseaddr
 from typing import Callable, Optional
 
@@ -37,7 +37,7 @@ MAX_EMAIL_AGE = timedelta(days=3)
 def _received_at(metadata: dict, now: datetime) -> datetime:
     raw = metadata.get("internal_date")
     try:
-        return datetime.fromtimestamp(int(raw) / 1000, tz=timezone.utc)
+        return datetime.fromtimestamp(int(raw) / 1000, tz=UTC)
     except (TypeError, ValueError):
         return now
 
@@ -45,7 +45,7 @@ def _received_at(metadata: dict, now: datetime) -> datetime:
 def build_handler(
     llm: classify_module.Complete = classify_module.complete,
     session_factory: Callable[[], AbstractAsyncContextManager] = db_manager.session,
-    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ):
     async def handler(event, content: str) -> str:
         """Returns what happened (for logs and tests)."""
@@ -92,7 +92,7 @@ def build_handler(
     return handler
 
 
-async def run(stop: Optional[asyncio.Event] = None) -> None:
+async def run(stop: asyncio.Event | None = None) -> None:
     if not get_settings().feature_flags.email_triage_consumer_enabled:
         return
     problem = classify_module.config_problem()

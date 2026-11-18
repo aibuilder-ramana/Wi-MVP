@@ -1,7 +1,7 @@
 """The user's time zone: what they set > Google Calendar > phone country >
 unknown, and the agent reading times in that zone."""
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +10,7 @@ from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.helpers import _timezone as tz
 from wi_super_root.agent.tools import timezone_tool
 
-NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=timezone.utc)
+NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=UTC)
 
 
 @pytest.fixture

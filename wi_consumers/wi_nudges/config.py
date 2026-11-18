@@ -28,7 +28,7 @@ class NudgesConfig(BaseSettings):
     lease_seconds: int = Field(default=90, ge=30)
     # Backoff before each retry of a retryable rejection, from the first
     # failure on; once exhausted the occurrence is flagged not_delivered.
-    retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    retry_backoff_seconds: list[int] = Field(default=[60, 300, 900])
     # A session (free-form) send is only attempted if the 24h window has
     # at least this much time left.
     window_hours: float = Field(default=24.0)
@@ -81,7 +81,7 @@ class NudgesConfig(BaseSettings):
     # dead-letter path applies instead of stalling the partition.
     deadline_extractor_timeout_seconds: float = Field(default=20.0, gt=0)
     deadline_lease_seconds: int = Field(default=90, ge=30)
-    deadline_retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    deadline_retry_backoff_seconds: list[int] = Field(default=[60, 300, 900])
     deadline_retention_days: int = Field(default=90, ge=1)
     deadline_suppressed_retention_days: int = Field(default=30, ge=1)
     # Separate from the Phase 1 reminder templates and their approval switch.

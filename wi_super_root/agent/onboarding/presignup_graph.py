@@ -28,6 +28,7 @@ from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import create_react_agent
 from sqlalchemy.exc import IntegrityError
 from typing_extensions import NotRequired, TypedDict
+
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import count_active_users, find_or_create_user_by_phone
@@ -82,14 +83,14 @@ class PresignupState(TypedDict):
     messages: Annotated[list, add_messages]
     remaining_steps: NotRequired[RemainingSteps]
     from_number: str
-    profile_name: Optional[str]
+    profile_name: str | None
 
 
 async def _signup_cap_reached(session) -> bool:
     return await count_active_users(session) >= get_data_access_settings().app.max_users
 
 
-def _welcome_message_fallback(profile_name: Optional[str]) -> str:
+def _welcome_message_fallback(profile_name: str | None) -> str:
     # Used only if the real wi_welcome_v1 template send fails (see
     # _send_welcome below) - plain text, no buttons, so a signup still
     # gets SOME welcome either way. Deliberately does NOT ask to connect
@@ -103,7 +104,7 @@ def _welcome_message_fallback(profile_name: Optional[str]) -> str:
     return f"{hello} Ask me anything - I'll let you know if I need you to connect Gmail or Calendar for something."
 
 
-async def _send_welcome(from_number: str, profile_name: Optional[str]) -> str:
+async def _send_welcome(from_number: str, profile_name: str | None) -> str:
     """Sends the real wi_welcome_v1 template (native quick-reply buttons -
     richer than anything plain text can render) as its own WhatsApp
     message. Returns "" on success - onboarding/__init__.py's

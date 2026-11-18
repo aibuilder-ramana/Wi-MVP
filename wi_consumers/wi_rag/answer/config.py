@@ -14,6 +14,7 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 # Each nested *Config class below is its own independent BaseSettings, so
 # Settings' own env_file=".env" (below) never applies to them - pydantic-
 # settings does not propagate a parent's env_file to nested BaseSettings

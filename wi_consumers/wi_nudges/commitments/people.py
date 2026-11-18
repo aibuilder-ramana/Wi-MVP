@@ -18,12 +18,12 @@ class Person:
         return bool(self.name) and self.name.lower() != self.address
 
 
-def split_message(content: str) -> Tuple[Dict[str, str], str]:
+def split_message(content: str) -> tuple[dict[str, str], str]:
     """(headers, body). Headers are the leading `Key: value` lines up to the first blank line."""
     head, sep, body = (content or "").partition("\n\n")
     if not sep:
         head, body = "", content or ""
-    headers: Dict[str, str] = {}
+    headers: dict[str, str] = {}
     for line in head.splitlines():
         key, colon, value = line.partition(":")
         key = key.strip().lower()
@@ -32,8 +32,8 @@ def split_message(content: str) -> Tuple[Dict[str, str], str]:
     return headers, body
 
 
-def _people(value: str) -> List[Person]:
-    out: List[Person] = []
+def _people(value: str) -> list[Person]:
+    out: list[Person] = []
     for name, address in getaddresses([value or ""]):
         address = address.strip().lower()
         if "@" not in address:
@@ -42,19 +42,19 @@ def _people(value: str) -> List[Person]:
     return out
 
 
-def sender_address(headers: Dict[str, str]) -> str:
+def sender_address(headers: dict[str, str]) -> str:
     people = _people(headers.get("from", ""))
     return people[0].address if people else ""
 
 
-def recipients(headers: Dict[str, str], own: Iterable[str]) -> List[Person]:
+def recipients(headers: dict[str, str], own: Iterable[str]) -> list[Person]:
     """To and Cc people who are not the user, in header order, each once."""
-    mine: Set[str] = {a.lower() for a in own if a}
+    mine: set[str] = {a.lower() for a in own if a}
     sender = sender_address(headers)
     if sender:
         mine.add(sender)
-    seen: Set[str] = set()
-    out: List[Person] = []
+    seen: set[str] = set()
+    out: list[Person] = []
     for person in _people(headers.get("to", "")) + _people(headers.get("cc", "")):
         if person.address in mine or person.address in seen:
             continue
@@ -63,11 +63,11 @@ def recipients(headers: Dict[str, str], own: Iterable[str]) -> List[Person]:
     return out
 
 
-def _tokens(text: str) -> Set[str]:
+def _tokens(text: str) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(t) > 1}
 
 
-def pick_recipient(hint: Optional[str], people: List[Person]) -> Optional[Person]:
+def pick_recipient(hint: str | None, people: list[Person]) -> Person | None:
     """The recipient the user's wording refers to, or None when it is unclear.
     One recipient is always them. With several, `hint` (as the user wrote it) must
     match exactly one person by display name, a part of it, or the address's local
@@ -101,7 +101,7 @@ _AUTO_BODY = re.compile(
     r"|this is an automatic(?:ally generated)? (?:reply|response|message)|automatic reply", re.I)
 
 
-def is_auto_reply(headers: Dict[str, str], body: str) -> bool:
+def is_auto_reply(headers: dict[str, str], body: str) -> bool:
     return bool(_AUTO_SUBJECT.search(headers.get("subject", ""))) or bool(_AUTO_BODY.search((body or "")[:1500]))
 
 

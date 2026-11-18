@@ -5,10 +5,12 @@ in wi_common, shared with the other services.
 This only covers the service's own host/port/logging plus connector tuning.
 """
 from functools import lru_cache
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from wi_meta import MetaWhatsAppConfig
+
 
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore")

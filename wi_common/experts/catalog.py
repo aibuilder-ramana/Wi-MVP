@@ -233,7 +233,7 @@ EXPERTS: tuple[Expert, ...] = (
 _BY_ID = {expert.id: expert for expert in EXPERTS}
 
 
-def get_expert(expert_id: str) -> Optional[Expert]:
+def get_expert(expert_id: str) -> Expert | None:
     return _BY_ID.get(expert_id)
 
 

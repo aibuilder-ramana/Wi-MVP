@@ -12,11 +12,10 @@ renew_watch_if_expiring runs after each push-triggered sync instead.
 """
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, Dict
 
 from wi_common.google import GoogleOAuthManager
-
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence
 from wi_connectors.core.google_connections import connector_types_for_connection
@@ -27,7 +26,7 @@ from . import GMAIL_PUSH_TOPIC
 logger = logging.getLogger("wi_connectors.wi_google.watch")
 
 
-async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
+async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
     topic_name = get_settings().app.gmail_pubsub_topic
     if not topic_name:
         raise RuntimeError("GMAIL_PUBSUB_TOPIC is not configured")
@@ -68,7 +67,7 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
         },
     ).execute()
 
-    expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=timezone.utc)
+    expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=UTC)
     await persistence.save_watch_channel(connection.id, "gmail", expiration_at=expiration_at)
 
     # First connect (no checkpoint yet): queue one sync right away instead
@@ -86,7 +85,7 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
             payload={
                 "user_id": str(user_id),
                 "history_id": None,
-                "received_at": datetime.now(timezone.utc).isoformat(),
+                "received_at": datetime.now(UTC).isoformat(),
                 "reason": "initial_catch_up",
             },
         )
@@ -121,12 +120,12 @@ async def renew_watch_if_expiring(user_id: uuid.UUID, connection_id: uuid.UUID) 
     fetches the last INGESTION_GMAIL_CATCHUP_DAYS.
     """
     expires_at = await persistence.get_watch_expiration(connection_id, "gmail")
-    if expires_at is not None and expires_at - datetime.now(timezone.utc) > _RENEW_WHEN_EXPIRING_WITHIN:
+    if expires_at is not None and expires_at - datetime.now(UTC) > _RENEW_WHEN_EXPIRING_WITHIN:
         return
     await register_watch(user_id)
 
 
-async def stop_watch(connection_id: uuid.UUID) -> Dict[str, Any]:
+async def stop_watch(connection_id: uuid.UUID) -> dict[str, Any]:
     """Tells Gmail to stop pushing notifications for this connection
     (users.stop) - called on disconnect so Google isn't left trying to
     notify a connection that's no longer active for the rest of its

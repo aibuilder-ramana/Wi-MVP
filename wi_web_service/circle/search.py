@@ -7,7 +7,7 @@ rather than picking a suggestion.
 """
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +39,7 @@ def _days_since(iso_ts: str | None) -> int:
         then = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
     except ValueError:
         return 9999
-    return (datetime.now(timezone.utc) - then).days
+    return (datetime.now(UTC) - then).days
 
 
 async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict]:

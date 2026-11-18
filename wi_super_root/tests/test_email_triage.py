@@ -2,7 +2,7 @@
 and what is stored. The database and the model are faked."""
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +12,7 @@ from wi_common.db.models import TriageDecision
 from wi_super_root.agent.triage import classify, consumer, store
 from wi_super_root.agent.vendor.executive_ai_assistant.triage import system_prompt
 
-NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
 
 
 def _ms(dt: datetime) -> str:

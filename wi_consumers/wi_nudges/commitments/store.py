@@ -12,8 +12,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import (
-    DeadlineSuggestion, Nudge, NudgeOccurrence, NudgeState, OccurrenceState, PendingActionStatus, PendingAgentAction,
-    SuggestionPreference, SuggestionStatus,
+    DeadlineSuggestion,
+    Nudge,
+    NudgeOccurrence,
+    NudgeState,
+    OccurrenceState,
+    PendingActionStatus,
+    PendingAgentAction,
+    SuggestionPreference,
+    SuggestionStatus,
 )
 
 S = SuggestionStatus
@@ -22,7 +29,7 @@ CATEGORY = "commitment"
 
 # ------------------------------------------------------------ preferences
 
-async def get_pref(session: AsyncSession, user_id: uuid.UUID, category: str) -> Optional[SuggestionPreference]:
+async def get_pref(session: AsyncSession, user_id: uuid.UUID, category: str) -> SuggestionPreference | None:
     return (await session.execute(
         select(SuggestionPreference).where(
             SuggestionPreference.user_id == user_id, SuggestionPreference.category == category,
@@ -59,7 +66,7 @@ async def mark_disclosed(session: AsyncSession, user_id: uuid.UUID, category: st
 
 # ------------------------------------------------------------ thread rules
 
-async def thread_rows(session: AsyncSession, user_id: uuid.UUID, thread_id: str) -> List[DeadlineSuggestion]:
+async def thread_rows(session: AsyncSession, user_id: uuid.UUID, thread_id: str) -> list[DeadlineSuggestion]:
     return list((await session.execute(
         select(DeadlineSuggestion).where(
             DeadlineSuggestion.user_id == user_id, DeadlineSuggestion.category == CATEGORY,
@@ -106,7 +113,7 @@ async def mark_followed_up(
 
 
 async def already_tracked(
-    session: AsyncSession, user_id: uuid.UUID, counterparty: Optional[str], due: date, tz_utc_start: datetime,
+    session: AsyncSession, user_id: uuid.UUID, counterparty: str | None, due: date, tz_utc_start: datetime,
     tz_utc_end: datetime,
 ) -> bool:
     """The user already has an open reminder that names this person and falls on the promised day (or

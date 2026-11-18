@@ -21,7 +21,7 @@ _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 FIXED_CONNECT_URL = "https://www.linkedin.com/in/me/"
 
 
-async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
+async def get_stored_linkedin_context(user_id: uuid.UUID) -> str | None:
     """None if nothing's stored yet - callers send the connect prompt in
     that case. Otherwise a plain-text summary read out of the stored
     LinkedIn JSON on the user row, for the model to actually use when answering
@@ -33,7 +33,7 @@ async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
     return linkedin_summary(user.linkedin_profile or {})
 
 
-def linkedin_summary(data: dict) -> Optional[str]:
+def linkedin_summary(data: dict) -> str | None:
     """The stored LinkedIn JSON as plain lines the model can read."""
     lines = []
     if data.get("name"):
@@ -55,7 +55,7 @@ def linkedin_summary(data: dict) -> Optional[str]:
     return "\n".join(lines) if lines else None
 
 
-async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
+async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> str | None:
     """Sends wi_linkedin_connect_v1 directly - returns "" on success (the
     template is the whole message; confirmed live 2026-11-01 that a
     confirmation sentence on top of it is unwanted, same "the tool

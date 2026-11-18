@@ -79,7 +79,7 @@ def _dates(rule: dict, anchor: date) -> Iterator[date]:
 
 def first_on_or_after(
     rule: dict, start_floor: datetime, clock_time: time, strictly_after: datetime,
-) -> Optional[datetime]:
+) -> datetime | None:
     """The first occurrence at `clock_time` on/after start_floor's date and
     strictly later than `strictly_after`."""
     for day in _dates(rule, start_floor.date()):
@@ -89,7 +89,7 @@ def first_on_or_after(
     return None
 
 
-def next_after(rule: dict, previous_due_local: datetime, ends_on: Optional[date] = None) -> Optional[datetime]:
+def next_after(rule: dict, previous_due_local: datetime, ends_on: date | None = None) -> datetime | None:
     """The occurrence after `previous_due_local`, same wall-clock time of
     day, or None once the series has run past ends_on."""
     clock_time = previous_due_local.time()
@@ -103,7 +103,7 @@ def next_after(rule: dict, previous_due_local: datetime, ends_on: Optional[date]
     return None
 
 
-def describe(rule: Optional[dict]) -> str:
+def describe(rule: dict | None) -> str:
     if not rule:
         return ""
     interval = int(rule.get("interval", 1))
@@ -111,7 +111,7 @@ def describe(rule: Optional[dict]) -> str:
     if freq == "daily":
         return "every day" if interval == 1 else f"every {interval} days"
     if freq == "weekly":
-        byday: List[int] = sorted(rule.get("byday") or [])
+        byday: list[int] = sorted(rule.get("byday") or [])
         if byday == [0, 1, 2, 3, 4]:
             return "every weekday"
         if byday == [5, 6]:

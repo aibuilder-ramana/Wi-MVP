@@ -49,7 +49,7 @@ patch - GraphService does this at import time (see service.py).
 """
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any
 
 import graphiti_core
@@ -102,7 +102,7 @@ async def _record_status_changes(self: Any, episode_uuid: str) -> None:
             entry = json.dumps({
                 "status": new_status,
                 "episode_uuid": episode_uuid,
-                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "observed_at": datetime.now(UTC).isoformat(),
             })
             try:
                 await self.driver.execute_query(

@@ -14,14 +14,17 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.search.search_config_recipes import COMBINED_HYBRID_SEARCH_CROSS_ENCODER
 from graphiti_core.search.search_filters import SearchFilters
-from llm_gateway.clients import get_embeddings
 from neo4j import AsyncGraphDatabase
 
+from llm_gateway.clients import get_embeddings
 from wi_common.config import get_settings
-from . import dedup_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import edge_invalidation_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import status_history_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import topic_backfill
+
+from . import (
+    dedup_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    edge_invalidation_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    status_history_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    topic_backfill,
+)
 from .embedder_adapter import GatewaySDKEmbedder
 from .llm_adapter import GatewaySDKLLMClient
 from .ontology import CUSTOM_EXTRACTION_INSTRUCTIONS, EDGE_TYPE_MAP, EDGE_TYPES, ENTITY_TYPES
@@ -68,7 +71,7 @@ def _truncate_for_embedding(text: str) -> str:
     return text[:_EMBEDDING_MAX_CHARS]
 
 
-def _cosine_similarity(a: List[float], b: List[float]) -> float:
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     norm_a = sum(x * x for x in a) ** 0.5
     norm_b = sum(y * y for y in b) ** 0.5
@@ -151,7 +154,7 @@ class GraphService:
         source_description: str,
         reference_time: datetime,
         source: EpisodeType = EpisodeType.text,
-        connector_type: Optional[str] = None,
+        connector_type: str | None = None,
     ) -> AddEpisodeResults:
         group_id = group_id_for_user(user_id)
         result = await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
@@ -216,7 +219,7 @@ class GraphService:
                 logger.warning("setting entity source failed", exc_info=True)
         return result
 
-    async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
+    async def build_communities(self, group_ids: list[str] | None = None) -> dict[str, int]:
         """Full community rebuild. Nothing calls this on a schedule any
         more (wi_connectors has no cron); update_communities=True on add_episode
         above keeps communities incrementally current between rebuilds via
@@ -231,7 +234,7 @@ class GraphService:
         user_id: uuid.UUID,
         query: str,
         num_results: int = 10,
-        node_labels: Optional[List[str]] = None,
+        node_labels: list[str] | None = None,
     ) -> SearchResults:
         config = COMBINED_HYBRID_SEARCH_CROSS_ENCODER.model_copy(deep=True)
         config.limit = num_results
@@ -248,8 +251,8 @@ class GraphService:
         user_id: uuid.UUID,
         keyword: str,
         question: str,
-        since: Optional[datetime] = None,
-        until: Optional[datetime] = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> SearchResults:
         group_id = group_id_for_user(user_id)
         date_clauses = []
@@ -316,8 +319,8 @@ class GraphService:
         self,
         user_id: uuid.UUID,
         question: str,
-        since: Optional[datetime] = None,
-        until: Optional[datetime] = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> SearchResults:
         """Same shape as search_by_keyword, minus the keyword requirement -
         for a question that names a real date range but no specific
@@ -343,7 +346,7 @@ class GraphService:
 
         group_id = group_id_for_user(user_id)
         date_clauses = []
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "group_id": group_id,
             "limit": get_settings().graphiti.keyword_search_episode_limit,
         }
@@ -402,9 +405,9 @@ class GraphService:
     async def _filter_by_relevance(
         self,
         question: str,
-        edges: List[EntityEdge],
-        nodes: List[EntityNode],
-        episodes: List[EpisodicNode],
+        edges: list[EntityEdge],
+        nodes: list[EntityNode],
+        episodes: list[EpisodicNode],
     ) -> SearchResults:
         min_similarity = get_settings().graphiti.keyword_search_min_cosine_similarity
 
@@ -448,13 +451,13 @@ class GraphService:
 
         return SearchResults(edges=filtered_edges, nodes=filtered_nodes, episodes=filtered_episodes)
 
-    async def get_episode_names(self, episode_uuids: List[str]) -> Dict[str, str]:
+    async def get_episode_names(self, episode_uuids: list[str]) -> dict[str, str]:
         if not episode_uuids:
             return {}
         nodes = await EpisodicNode.get_by_uuids(self._graphiti.driver, episode_uuids)
         return {node.uuid: node.name for node in nodes}
 
-    async def get_entity_episode_names(self, entity_uuids: List[str]) -> Dict[str, List[str]]:
+    async def get_entity_episode_names(self, entity_uuids: list[str]) -> dict[str, list[str]]:
         if not entity_uuids:
             return {}
         results = await asyncio.gather(
@@ -468,7 +471,7 @@ class GraphService:
             for entity_uuid, episodes in zip(entity_uuids, results)
         }
 
-    async def get_graph_stats(self, group_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_graph_stats(self, group_id: str | None = None) -> dict[str, Any]:
         """group_id, when given, scopes every count to one user's own data
         (see group_id_for_user) instead of the whole graph - the dashboard's
         per-user detail view uses this so "entities by type" etc. reflect
@@ -515,7 +518,7 @@ class GraphService:
             "embedding_dims_consistent": len(set(node_dims_list + edge_dims_list)) <= 1,
         }
 
-    async def get_ontology_gaps(self, limit: int = 20, group_id: Optional[str] = None) -> Dict[str, Any]:
+    async def get_ontology_gaps(self, limit: int = 20, group_id: str | None = None) -> dict[str, Any]:
         """group_id, when given, scopes gaps to one user's own data instead
         of the whole graph - see get_graph_stats' docstring for why."""
         node_filter = "AND n.group_id = $group_id" if group_id else ""
@@ -552,7 +555,7 @@ class GraphService:
             "untyped_edge_samples": [dict(r) for r in edge_samples],
         }
 
-    async def reclassify_entities(self, entity_uuids: List[str], new_type: str) -> int:
+    async def reclassify_entities(self, entity_uuids: list[str], new_type: str) -> int:
         if new_type not in ENTITY_TYPES:
             raise ValueError(f"Unknown entity type: {new_type}")
         result, _, _ = await self._graphiti.driver.execute_query(
@@ -593,7 +596,7 @@ class GraphService:
             if count < batch_size:
                 return purged
 
-    async def delete_episodes_before(self, user_id: uuid.UUID, cutoff: datetime) -> Dict[str, int]:
+    async def delete_episodes_before(self, user_id: uuid.UUID, cutoff: datetime) -> dict[str, int]:
         group_id = group_id_for_user(user_id)
         episode_result, _, _ = await self._graphiti.driver.execute_query(
             """
@@ -623,7 +626,7 @@ class GraphService:
 
     async def delete_episodes_by_source_description(
         self, user_id: uuid.UUID, source_description: str,
-    ) -> Dict[str, int]:
+    ) -> dict[str, int]:
         """Same shape as delete_episodes_before, filtered by exact
         source_description instead of a time cutoff - for undoing a
         specific batch of episodes (e.g. synthetic test data tagged with
@@ -658,7 +661,7 @@ class GraphService:
             "orphaned_entities_deleted": orphan_result[0]["deleted"],
         }
 
-    async def known_topic_categories(self, user_id: uuid.UUID) -> List[str]:
+    async def known_topic_categories(self, user_id: uuid.UUID) -> list[str]:
         """Every distinct Topic.category value this user's graph currently
         has - used by wi_rag.topics to constrain its per-item topic
         extraction to categories that already exist, rather than letting

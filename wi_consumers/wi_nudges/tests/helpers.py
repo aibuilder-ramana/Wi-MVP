@@ -1,13 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import select
 
 from wi_common.db.models import Nudge, NudgeOccurrence
-
 from wi_nudges.schemas import NudgeCommand, NudgeContext
 
-NOW = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)   # Thu 3:00 PM Pacific (PDT)
+NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)   # Thu 3:00 PM Pacific (PDT)
 
 
 def ctx(user_id, phone="+14155550100", msg="wamid.in.1", now=NOW) -> NudgeContext:
@@ -18,7 +17,7 @@ def cmd(action="create", request="", **kw) -> NudgeCommand:
     return NudgeCommand(action=action, request=request or action, **kw)
 
 
-async def occurrences(db, user_id, nudge_title: Optional[str] = None):
+async def occurrences(db, user_id, nudge_title: str | None = None):
     async with db.session() as session:
         stmt = select(NudgeOccurrence, Nudge).join(Nudge, Nudge.id == NudgeOccurrence.nudge_id).where(
             NudgeOccurrence.user_id == user_id).order_by(NudgeOccurrence.due_at)

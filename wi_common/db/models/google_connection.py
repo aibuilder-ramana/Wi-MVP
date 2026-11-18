@@ -32,9 +32,9 @@ class GoogleConnection(Base, TimestampMixin):
         String(255), nullable=False
     )
     google_email: Mapped[str] = mapped_column(String(320), nullable=False)
-    display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     encrypted_refresh_token: Mapped[str] = mapped_column(Text, nullable=False)
-    granted_scopes: Mapped[List[str]] = mapped_column(
+    granted_scopes: Mapped[list[str]] = mapped_column(
         ARRAY(String), default=list, nullable=False
     )
     status: Mapped[GoogleConnectionStatus] = mapped_column(
@@ -53,8 +53,8 @@ class GoogleConnection(Base, TimestampMixin):
     connected_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=datetime.utcnow, nullable=False
     )
-    last_token_refresh_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    disconnected_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_token_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The running minimum reference_time (internal_date / start_time) ever
     # recorded for this connection, kept up to date by
     # wi_connectors/sync/steps.py's RecordIngestionDocument. Exists so
@@ -63,8 +63,8 @@ class GoogleConnection(Base, TimestampMixin):
     # a live MIN() scan over per-item source rows - there are no such rows
     # any more (gmail_messages/calendar_events were dropped once their
     # content now travels only inside the ingestion event).
-    earliest_gmail_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    earliest_calendar_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    earliest_gmail_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    earliest_calendar_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "google_subject_id", name="uq_user_google_subject"),

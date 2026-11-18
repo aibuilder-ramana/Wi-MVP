@@ -1,7 +1,7 @@
 """Asking the question: crash safety, the window, guardrails, retries and
 what Meta tells us afterwards."""
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -11,7 +11,8 @@ from wi_common.db.models import ConnectorSyncState, NudgePreference, NudgeRuntim
 from wi_meta import Rejected, Sent, Unknown
 from wi_nudges import delivery, payloads
 from wi_nudges.config import get_config
-from wi_nudges.deadlines import intake, sender as dl
+from wi_nudges.deadlines import intake
+from wi_nudges.deadlines import sender as dl
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, bill, deadline_json, email_text, only_row, rows, update_row
@@ -326,7 +327,7 @@ async def test_a_question_is_only_asked_between_eight_and_nine_local(db, make_us
     user_id, phone = await make_user()
     live(phone)
     await pending_row(db, user_id)
-    when = datetime(2026, 10, 29 if hour_utc >= 12 else 30, hour_utc, 0, tzinfo=timezone.utc)   # PDT is UTC-7: 14:00 UTC is 7 AM, 15:00 is 8 AM, 03:00 is 8 PM, 04:00 is 9 PM
+    when = datetime(2026, 10, 29 if hour_utc >= 12 else 30, hour_utc, 0, tzinfo=UTC)   # PDT is UTC-7: 14:00 UTC is 7 AM, 15:00 is 8 AM, 03:00 is 8 PM, 04:00 is 9 PM
     # keep the window open at the test's clock
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = when
@@ -340,7 +341,7 @@ async def test_by_default_a_question_goes_out_at_any_hour(db, make_user, live, h
     user_id, phone = await make_user()
     live(phone)
     await pending_row(db, user_id)
-    when = datetime(2026, 10, 29 if hour_utc >= 12 else 30, hour_utc, 0, tzinfo=timezone.utc)
+    when = datetime(2026, 10, 29 if hour_utc >= 12 else 30, hour_utc, 0, tzinfo=UTC)
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = when
     sender = FakeSender()
@@ -355,16 +356,16 @@ async def test_the_reminder_time_is_recomputed_when_the_question_is_sent(db, mak
     live(phone)
     body = "Your payment of $84.20 is due by October 30, 2026."
     event = await add_email(db, user_id, content=email_text(body=body), received=NOW - timedelta(hours=8))
-    morning = datetime(2026, 10, 29, 14, 0, tzinfo=timezone.utc)                           # 7 AM Pacific, due tomorrow
+    morning = datetime(2026, 10, 29, 14, 0, tzinfo=UTC)                           # 7 AM Pacific, due tomorrow
     answer = deadline_json(due_date="2026-10-30", evidence="Your payment of $84.20 is due by October 30, 2026")
     assert await intake.handle(event, event.content, FakeLlm(answer), "m", morning) == "stored"
-    assert (await only_row(db)).remind_at == datetime(2026, 10, 29, 16, 0, tzinfo=timezone.utc)   # today 9 AM
+    assert (await only_row(db)).remind_at == datetime(2026, 10, 29, 16, 0, tzinfo=UTC)   # today 9 AM
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = NOW
     sender = FakeSender()
     await run(sender, NOW)                                  # 3 PM: the 9 AM slot is gone, so the evening
     assert "this evening at 6:00 PM" in sender.calls[0][2]
-    assert (await only_row(db)).remind_at == datetime(2026, 10, 30, 1, 0, tzinfo=timezone.utc)
+    assert (await only_row(db)).remind_at == datetime(2026, 10, 30, 1, 0, tzinfo=UTC)
 
 
 async def test_a_suggestion_with_no_time_left_is_closed_instead_of_asked(db, make_user, live):
@@ -373,8 +374,8 @@ async def test_a_suggestion_with_no_time_left_is_closed_instead_of_asked(db, mak
     body = "Your payment of $84.20 is due by October 30, 2026."
     event = await add_email(db, user_id, content=email_text(body=body), received=NOW - timedelta(hours=8))
     answer = deadline_json(due_date="2026-10-30", evidence="Your payment of $84.20 is due by October 30, 2026")
-    await intake.handle(event, event.content, FakeLlm(answer), "m", datetime(2026, 10, 29, 14, 0, tzinfo=timezone.utc))
-    late = datetime(2026, 10, 30, 3, 40, tzinfo=timezone.utc)                                # 8:40 PM Pacific: too late
+    await intake.handle(event, event.content, FakeLlm(answer), "m", datetime(2026, 10, 29, 14, 0, tzinfo=UTC))
+    late = datetime(2026, 10, 30, 3, 40, tzinfo=UTC)                                # 8:40 PM Pacific: too late
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = late
     sender = FakeSender()
@@ -644,7 +645,7 @@ async def test_a_waiting_suggestion_whose_deadline_has_passed_is_closed(db, make
     user_id, phone = await make_user(window_open=False)
     live(phone)
     await pending_row(db, user_id)
-    await run(FakeSender(), datetime(2026, 11, 17, 18, 0, tzinfo=timezone.utc))
+    await run(FakeSender(), datetime(2026, 11, 17, 18, 0, tzinfo=UTC))
     row = await only_row(db)
     assert (row.status, row.last_error_code) == ("EXPIRED", "deadline_passed")
 
@@ -672,7 +673,7 @@ async def accepted_with_reminder(db, make_user, live):
 
 async def test_an_accepted_suggestion_keeps_its_provenance_while_the_reminder_exists(db, make_user, live):
     user_id, phone, row = await accepted_with_reminder(db, make_user, live)
-    long_after = datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)                       # well past due date + retention
+    long_after = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)                       # well past due date + retention
     assert await dl.purge(long_after) == 1                                              # scrubbed, not deleted
     kept = await only_row(db)
     assert kept.id == row.id and kept.status == "ACCEPTED" and kept.nudge_id == row.nudge_id
@@ -685,7 +686,7 @@ async def test_why_did_you_remind_me_still_works_after_the_quote_is_scrubbed(db,
     from wi_nudges import service
     from wi_nudges.schemas import NudgeCommand, NudgeContext
     user_id, phone, _ = await accepted_with_reminder(db, make_user, live)
-    await dl.purge(datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc))
+    await dl.purge(datetime(2027, 3, 1, 12, 0, tzinfo=UTC))
     reply = await service.handle_command(
         NudgeContext(user_id, phone, "wamid.in.9", NOW),
         NudgeCommand(action="list", request="why did you remind me about that", target_text="Acme"),
@@ -698,13 +699,13 @@ async def test_the_suggestion_is_deleted_once_its_reminder_is_gone(db, make_user
     user_id, phone, row = await accepted_with_reminder(db, make_user, live)
     async with db.session() as session:
         await session.delete(await session.get(Nudge, row.nudge_id))
-    assert await dl.purge(datetime(2027, 3, 1, 12, 0, tzinfo=timezone.utc)) == 1
+    assert await dl.purge(datetime(2027, 3, 1, 12, 0, tzinfo=UTC)) == 1
     assert await rows(db) == []
 
 
 async def test_an_accepted_suggestion_inside_the_retention_period_is_untouched(db, make_user, live):
     _, _, row = await accepted_with_reminder(db, make_user, live)
-    assert await dl.purge(datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)) == 0
+    assert await dl.purge(datetime(2026, 12, 1, 12, 0, tzinfo=UTC)) == 0
     assert (await only_row(db)).evidence == row.evidence
 
 
@@ -889,8 +890,9 @@ async def test_an_answered_question_whose_send_was_never_recorded_is_settled_by_
 
 
 async def test_before_the_migration_status_handling_warns_once_a_minute_without_a_traceback(db, make_user, live, caplog):
-    from sqlalchemy import text as sql
     import logging
+
+    from sqlalchemy import text as sql
 
     await asked(db, make_user, live)
     async with db._engine.begin() as conn:
@@ -907,6 +909,7 @@ async def test_before_the_migration_status_handling_warns_once_a_minute_without_
 
 async def held_reasons(db, make_user, live, caplog, *, user_kw=None, now=NOW, setup=None):
     import logging
+
     from wi_nudges.deadlines import sender as sender_module
 
     user_id, phone = await make_user(**(user_kw or {}))
@@ -921,7 +924,7 @@ async def held_reasons(db, make_user, live, caplog, *, user_kw=None, now=NOW, se
 
 
 async def test_a_suggestion_held_for_the_send_hours_says_so_with_the_local_time(db, make_user, live, caplog, send_window):
-    stats, lines = await held_reasons(db, make_user, live, caplog, now=datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc))
+    stats, lines = await held_reasons(db, make_user, live, caplog, now=datetime(2026, 10, 29, 12, 0, tzinfo=UTC))
     assert stats.held_reasons == {"outside_send_hours": 1}
     assert "reason=outside_send_hours" in lines[0] and "local_time=05:00" in lines[0] and "tz=America/Los_Angeles" in lines[0]
 
@@ -1007,8 +1010,8 @@ async def _with_zone_source(db, user_id, source):
         (await session.get(NudgePreference, user_id)).timezone_source = source
 
 
-PDT_8_30_AM = datetime(2026, 10, 29, 15, 30, tzinfo=timezone.utc)
-PDT_NOON = datetime(2026, 10, 29, 19, 0, tzinfo=timezone.utc)
+PDT_8_30_AM = datetime(2026, 10, 29, 15, 30, tzinfo=UTC)
+PDT_NOON = datetime(2026, 10, 29, 19, 0, tzinfo=UTC)
 
 
 async def _open_window_at(db, user_id, when):

@@ -3,15 +3,16 @@ glue -> intake -> the sender -> the user's typed yes -> the private reminder
 firing the day before. Plus the worker wiring around it."""
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from wi_common.events import log as event_log
 from wi_common.config import get_settings
 from wi_common.db.models import NudgePreference
+from wi_common.events import log as event_log
 from wi_nudges import delivery, ingestion_consumer, service, worker
-from wi_nudges.deadlines import intake, sender as dl
+from wi_nudges.deadlines import intake
+from wi_nudges.deadlines import sender as dl
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
@@ -57,7 +58,7 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires_privately(db, make_
     answer = await service.handle_deadline_reply(user_id, phone, "Yes", "wamid.in.1", NOW + timedelta(minutes=5))
     assert answer.text == "Done. I'll remind you on Friday, November 13 at 9:00 AM."
 
-    fire_time = datetime(2026, 11, 13, 17, 0, 10, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 13, 17, 0, 10, tzinfo=UTC)
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = fire_time
     reminders = FakeSender()

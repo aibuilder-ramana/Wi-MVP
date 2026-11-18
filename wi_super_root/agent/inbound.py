@@ -4,7 +4,7 @@ normalising both kinds of button tap into one shape.
 """
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy import and_, or_, update
@@ -23,7 +23,7 @@ RECLAIM_AFTER = timedelta(seconds=120)
 
 # ------------------------------------------------------------- durable dedupe
 
-async def claim_inbound(wamid: str, from_number: str, now: Optional[datetime] = None) -> bool:
+async def claim_inbound(wamid: str, from_number: str, now: datetime | None = None) -> bool:
     """True if this process should handle `wamid`: first sighting, a
     previous attempt that FAILED (its handler raised), or one that never
     finished (RECEIVED and older than RECLAIM_AFTER). False for a duplicate
@@ -31,7 +31,7 @@ async def claim_inbound(wamid: str, from_number: str, now: Optional[datetime] = 
     replicas - the in-memory guard it replaces did neither. Effects stay
     single even on a reclaim because they carry their own idempotency
     keys (wi_nudges' nudge_operations)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     async with db_manager.session() as session:
         inserted = (await session.execute(
             pg_insert(InboundMessage).values(wamid=wamid, from_number=from_number, status="RECEIVED", received_at=now)
@@ -51,18 +51,18 @@ async def claim_inbound(wamid: str, from_number: str, now: Optional[datetime] = 
         return reclaimed is not None
 
 
-async def finish_inbound(wamid: str, now: Optional[datetime] = None) -> None:
-    now = now or datetime.now(timezone.utc)
+async def finish_inbound(wamid: str, now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
     async with db_manager.session() as session:
         await session.execute(
             update(InboundMessage).where(InboundMessage.wamid == wamid).values(status="DONE", done_at=now)
         )
 
 
-async def fail_inbound(wamid: str, now: Optional[datetime] = None) -> None:
+async def fail_inbound(wamid: str, now: datetime | None = None) -> None:
     """The handler raised: record that, so a redelivery is processed again
     instead of being suppressed as a finished message."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     async with db_manager.session() as session:
         await session.execute(
             update(InboundMessage).where(InboundMessage.wamid == wamid).values(status="FAILED", done_at=now)
@@ -75,12 +75,12 @@ async def fail_inbound(wamid: str, now: Optional[datetime] = None) -> None:
 class StatusEvent:
     wamid: str
     status: str
-    timestamp: Optional[datetime]
-    error_code: Optional[str]
-    error_message: Optional[str]
+    timestamp: datetime | None
+    error_code: str | None
+    error_message: str | None
 
 
-def parse_statuses(value: dict) -> List[StatusEvent]:
+def parse_statuses(value: dict) -> list[StatusEvent]:
     """Delivery-status events from a webhook `value` (value["statuses"])."""
     events = []
     for raw in value.get("statuses", []) or []:
@@ -89,7 +89,7 @@ def parse_statuses(value: dict) -> List[StatusEvent]:
             continue
         timestamp = None
         try:
-            timestamp = datetime.fromtimestamp(int(raw["timestamp"]), tz=timezone.utc)
+            timestamp = datetime.fromtimestamp(int(raw["timestamp"]), tz=UTC)
         except (KeyError, ValueError, TypeError):
             pass
         errors = raw.get("errors") or []
@@ -111,7 +111,7 @@ class InboundTap:
     title: str
 
 
-def normalize_tap(message: dict) -> Optional[InboundTap]:
+def normalize_tap(message: dict) -> InboundTap | None:
     """A button tap in either shape Meta delivers it:
       - template quick reply: message.type == "button",
         message.button.{payload, text}

@@ -6,7 +6,7 @@ here is LLM-phrased narrative; see constants.py's PREDICATE_PHRASE comment
 for why.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +39,7 @@ def _days_since(iso_ts: str | None) -> int | None:
         then = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (datetime.now(timezone.utc) - then).days
+    return (datetime.now(UTC) - then).days
 
 
 def relative_time(iso_ts: str | None) -> str:

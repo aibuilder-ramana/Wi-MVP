@@ -7,7 +7,7 @@ link step like any other signup.
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, UUIDMixin, TimestampMixin
+from .base import Base, TimestampMixin, UUIDMixin
 
 
 class WaitlistEntry(Base, UUIDMixin, TimestampMixin):

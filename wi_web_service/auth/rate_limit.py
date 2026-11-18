@@ -11,7 +11,7 @@ the current single-instance deployment, not fine once that changes.
 import time
 from typing import Dict, Tuple
 
-_counters: Dict[str, Tuple[int, float]] = {}  # key -> (count, resets_at)
+_counters: dict[str, tuple[int, float]] = {}  # key -> (count, resets_at)
 
 
 async def check_and_increment(key: str, limit: int, window_seconds: int) -> bool:

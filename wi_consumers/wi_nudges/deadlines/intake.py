@@ -7,7 +7,7 @@ Returns the outcome name (also logged, ids only) - the tests assert on it,
 and the log line is what a shadow-week review counts.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from email.utils import parseaddr
 from typing import Awaitable, Callable, Optional
 
@@ -15,14 +15,19 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
-    GoogleConnection, IngestionDocument, SourceType, SuggestionDelivery, SuggestionStatus, User,
+    GoogleConnection,
+    IngestionDocument,
+    SourceType,
+    SuggestionDelivery,
+    SuggestionStatus,
+    User,
 )
 from wi_common.db.session import db_manager
 
 from .. import repository as repo
+from ..commitments import store as commit_store
 from ..config import get_config
 from ..time_rules import to_local
-from ..commitments import store as commit_store
 from . import dates, detect, eligibility, fingerprint, gates, store, texts
 from .plan import plan_for
 
@@ -36,13 +41,13 @@ def _received_at(doc: IngestionDocument) -> datetime:
     raw = (doc.doc_metadata or {}).get("internal_date")
     try:
         parsed = datetime.fromisoformat(str(raw))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
     except ValueError:
         created = doc.created_at
-        return created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+        return created if created.tzinfo else created.replace(tzinfo=UTC)
 
 
-def _sender_display(sender_header: str) -> Optional[str]:
+def _sender_display(sender_header: str) -> str | None:
     name, address = parseaddr(sender_header or "")
     value = name or address
     return value[:320] if value else None
@@ -53,9 +58,9 @@ _UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "suppressed_category")
 
 
 async def handle(
-    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: Optional[datetime] = None,
+    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
 ) -> str:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     try:
         outcome = await _handle(event, content, llm_complete, model_name, now)
     except detect.ExtractionError as error:
@@ -219,7 +224,7 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
 
 
 def make_handler(
-    llm_complete: LlmComplete, model_name: str = "", clock: Optional[Callable[[], datetime]] = None,
+    llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
 ) -> Callable[[object, str], Awaitable[None]]:
     """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
     async def handler(event, content: str) -> None:

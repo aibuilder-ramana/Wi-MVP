@@ -23,10 +23,18 @@ consumers' side; this module is the connectors' single entry point to it.
 """
 from wi_common.events.log import (
     INGESTION_EVENTS_TOPIC,
-    emit_event as emit_ingestion_event,
     log_task_exception,
+)
+from wi_common.events.log import (
+    emit_event as emit_ingestion_event,
+)
+from wi_common.events.log import (
     publish_json as publish,
+)
+from wi_common.events.log import (
     run_kafka_consumer_loop as consume,
+)
+from wi_common.events.log import (
     run_outbox_relay_loop as run_outbox_relay,
 )
 

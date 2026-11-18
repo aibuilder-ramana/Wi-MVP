@@ -18,25 +18,24 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
-from wi_rag import ingestion_consumer as rag_ingestion_consumer
 
-from .triage import consumer as triage_consumer
-from wi_rag import retention as rag_retention
-
+from wi_common.db.schema_guard import ensure_code_matches_database
+from wi_common.db.session import db_manager
 from wi_common.events.log import log_task_exception
 from wi_common.security.service_auth import install_http_hardening
-from wi_rag.graph import get_graph_service
-from wi_common.db.session import db_manager
 from wi_common.utils.logging import configure_logging
-from wi_common.db.schema_guard import ensure_code_matches_database
+from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
+from wi_rag import ingestion_consumer as rag_ingestion_consumer
+from wi_rag import retention as rag_retention
+from wi_rag.graph import get_graph_service
 
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
-from .channel.seed_api import router as seed_router
 from .channel.meta_webhook import router as meta_whatsapp_router
+from .channel.seed_api import router as seed_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
+from .triage import consumer as triage_consumer
 
 configure_logging("wi-super-root")
 logger = logging.getLogger("wi_super_root")

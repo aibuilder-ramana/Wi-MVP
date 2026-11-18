@@ -10,12 +10,13 @@ that could plausibly close the gap (a RUNNING SyncJob, not stale). A gap
 with nothing currently syncing just means "that's genuinely all there
 is" - not a "still importing" caveat worth surfacing.
 """
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
+
 from wi_common.db.models import GoogleConnection, SyncJob
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
+from wi_common.pipeline import Step
 
 from ..context import QueryContext
 
@@ -61,7 +62,7 @@ class CheckDataCompleteness(Step[QueryContext]):
                 select(SyncJob.id).where(
                     SyncJob.user_id == ctx.user_id,
                     SyncJob.status == "RUNNING",
-                    SyncJob.started_at >= datetime.now(timezone.utc) - timedelta(minutes=_STUCK_JOB_THRESHOLD_MINUTES),
+                    SyncJob.started_at >= datetime.now(UTC) - timedelta(minutes=_STUCK_JOB_THRESHOLD_MINUTES),
                 ).limit(1)
             )).scalar()
             if still_syncing is None:

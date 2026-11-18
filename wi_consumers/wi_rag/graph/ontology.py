@@ -56,9 +56,9 @@ class Person(BaseModel):
     """A specific, named individual human - a colleague, family member, friend, service
     provider, or anyone else mentioned by name. Not a generic role or relation (e.g.
     "the manager") unless named."""
-    email: Optional[str] = Field(None, description="The person's email address, if known.")
-    role: Optional[str] = Field(None, description="The person's job title or role, if mentioned.")
-    relationship: Optional[str] = Field(
+    email: str | None = Field(None, description="The person's email address, if known.")
+    role: str | None = Field(None, description="The person's job title or role, if mentioned.")
+    relationship: str | None = Field(
         None, description="How this person relates to the user, e.g. colleague, family, friend, doctor, client."
     )
 
@@ -66,20 +66,20 @@ class Person(BaseModel):
 class Organization(BaseModel):
     """A specific, named company, institution, government body, or other organization -
     not a generic category like "a bank" or "the government" unless it's actually named."""
-    domain: Optional[str] = Field(None, description="The organization's email domain or website, if known.")
+    domain: str | None = Field(None, description="The organization's email domain or website, if known.")
 
 
 class Event(BaseModel):
     """A specific occurrence with a time or date - a meeting, appointment, or booking
     (flight, hotel, restaurant, ticket, medical appointment). Distinct from a Commitment:
     an Event is a scheduled occurrence with a start/end time, not a promised future action."""
-    start_time: Optional[str] = Field(None, description="ISO 8601 start time of the meeting/event.")
-    end_time: Optional[str] = Field(None, description="ISO 8601 end time of the meeting/event.")
-    location: Optional[str] = Field(None, description="Physical location or meeting link, if mentioned.")
-    confirmation_number: Optional[str] = Field(
+    start_time: str | None = Field(None, description="ISO 8601 start time of the meeting/event.")
+    end_time: str | None = Field(None, description="ISO 8601 end time of the meeting/event.")
+    location: str | None = Field(None, description="Physical location or meeting link, if mentioned.")
+    confirmation_number: str | None = Field(
         None, description="Booking/confirmation/reference number, if this event is also a booking (flight, hotel, restaurant, ticket, medical appointment)."
     )
-    booking_type: Optional[str] = Field(
+    booking_type: str | None = Field(
         None, description="If this event is a booking, what kind - e.g. flight, hotel, restaurant, ticket, medical appointment."
     )
 
@@ -88,19 +88,19 @@ class Commitment(BaseModel):
     """A specific promise, task, or obligation someone has taken on or been asked to take
     on - e.g. "send the contract by Friday." Distinct from an Event: a Commitment is an
     agreed action with a due date, not a scheduled occurrence with a start/end time."""
-    due_date: Optional[str] = Field(None, description="ISO 8601 date the commitment is due, if mentioned.")
-    status: Optional[str] = Field(None, description="One of open, done, overdue - only if determinable from context.")
+    due_date: str | None = Field(None, description="ISO 8601 date the commitment is due, if mentioned.")
+    status: str | None = Field(None, description="One of open, done, overdue - only if determinable from context.")
     # Distinct from `status` above: status tracks TASK LIFECYCLE (has the
     # already-agreed thing been done yet), modality tracks whether it was
     # ever actually agreed to in the first place. "I might send it Friday"
     # and "I will send it Friday" both describe the same due_date/owner,
     # but only one is a real commitment - without this, both read as
     # identical facts to the graph.
-    modality: Optional[str] = Field(
+    modality: str | None = Field(
         None,
         description="One of proposed, promised, confirmed, declined, fulfilled - only if determinable from context.",
     )
-    owner: Optional[str] = Field(
+    owner: str | None = Field(
         None, description="Who is responsible: 'me' if the user committed to do it, 'other' if it's owed to the user."
     )
 
@@ -109,7 +109,7 @@ class Topic(BaseModel):
     """The subject matter or theme something is about - an activity, interest, or
     category (e.g. "ceramics", "road cycling") rather than a named person, place, or
     organization."""
-    category: Optional[str] = Field(
+    category: str | None = Field(
         None, description="A short category for the topic, if evident, e.g. finance, travel, work, health."
     )
 
@@ -118,29 +118,29 @@ class Document(BaseModel):
     """A specific named or referenced file or record - a contract, invoice,
     presentation, spreadsheet, or ticket. Distinct from a Transaction: a Document
     describes or evidences a transaction, it is not the payment/charge itself."""
-    document_type: Optional[str] = Field(
+    document_type: str | None = Field(
         None, description="What kind of document it is, e.g. invoice, contract, presentation, spreadsheet, ticket."
     )
-    url: Optional[str] = Field(None, description="A link to the document, if one appears in the text.")
+    url: str | None = Field(None, description="A link to the document, if one appears in the text.")
 
 
 class Location(BaseModel):
     """A specific physical place or address - a city, venue, office, or other named
     location."""
-    address: Optional[str] = Field(None, description="A street address or general area, if mentioned.")
+    address: str | None = Field(None, description="A street address or general area, if mentioned.")
 
 
 class Transaction(BaseModel):
     """A specific financial movement with an amount - a payment, charge, refund,
     receipt, or invoice. Distinct from an Account: a Transaction is a single movement,
     not the ongoing subscription/membership it might be a payment toward."""
-    amount: Optional[str] = Field(None, description="The amount involved, as written, e.g. '$49.99'.")
-    currency: Optional[str] = Field(None, description="Currency code or symbol, if stated separately from the amount.")
-    transaction_type: Optional[str] = Field(
+    amount: str | None = Field(None, description="The amount involved, as written, e.g. '$49.99'.")
+    currency: str | None = Field(None, description="Currency code or symbol, if stated separately from the amount.")
+    transaction_type: str | None = Field(
         None, description="One of payment, charge, refund, receipt, or invoice (unpaid, owed) - if determinable."
     )
-    due_date: Optional[str] = Field(None, description="For an invoice/bill, when payment is due, if mentioned.")
-    reference_number: Optional[str] = Field(
+    due_date: str | None = Field(None, description="For an invoice/bill, when payment is due, if mentioned.")
+    reference_number: str | None = Field(
         None, description="Order number, invoice number, or receipt number, if present."
     )
 
@@ -148,18 +148,18 @@ class Transaction(BaseModel):
 class Account(BaseModel):
     """An ongoing subscription, membership, utility, or login account - the recurring
     relationship a Transaction might be a single payment toward, not the payment itself."""
-    account_type: Optional[str] = Field(
+    account_type: str | None = Field(
         None, description="What kind of account, e.g. subscription, membership, utility, login."
     )
-    renewal_date: Optional[str] = Field(None, description="ISO 8601 renewal or expiry date, if mentioned.")
+    renewal_date: str | None = Field(None, description="ISO 8601 renewal or expiry date, if mentioned.")
 
 
 class Shipment(BaseModel):
     """A specific package or delivery in transit - has a tracking number, carrier, or
     delivery status. Distinct from the Transaction that paid for it."""
-    tracking_number: Optional[str] = Field(None, description="Package tracking number, if present.")
-    carrier: Optional[str] = Field(None, description="Shipping carrier, e.g. FedEx, UPS, USPS, DHL, if mentioned.")
-    status: Optional[str] = Field(
+    tracking_number: str | None = Field(None, description="Package tracking number, if present.")
+    carrier: str | None = Field(None, description="Shipping carrier, e.g. FedEx, UPS, USPS, DHL, if mentioned.")
+    status: str | None = Field(
         None, description="One of ordered, shipped, out_for_delivery, delivered - if determinable."
     )
 
@@ -167,20 +167,20 @@ class Shipment(BaseModel):
 class Medication(BaseModel):
     """A specific named drug or prescription someone takes. Distinct from a
     HealthCondition, which is what the medication may be treating."""
-    dosage: Optional[str] = Field(None, description="Dose and unit, if mentioned, e.g. '10mg twice daily'.")
-    refill_date: Optional[str] = Field(None, description="ISO 8601 date the prescription needs refilling, if mentioned.")
+    dosage: str | None = Field(None, description="Dose and unit, if mentioned, e.g. '10mg twice daily'.")
+    refill_date: str | None = Field(None, description="ISO 8601 date the prescription needs refilling, if mentioned.")
 
 
 class HealthCondition(BaseModel):
     """A specific named allergy, diagnosis, symptom, or injury. Distinct from a
     Medication, which is what may be taken to treat it."""
-    condition_type: Optional[str] = Field(
+    condition_type: str | None = Field(
         None, description="One of allergy, diagnosis, symptom, injury - if determinable."
     )
-    since_date: Optional[str] = Field(None, description="ISO 8601 date it was first mentioned or diagnosed, if known.")
+    since_date: str | None = Field(None, description="ISO 8601 date it was first mentioned or diagnosed, if known.")
 
 
-ENTITY_TYPES: Dict[str, Type[BaseModel]] = {
+ENTITY_TYPES: dict[str, type[BaseModel]] = {
     "Person": Person,
     "Organization": Organization,
     "Event": Event,
@@ -199,12 +199,12 @@ ENTITY_TYPES: Dict[str, Type[BaseModel]] = {
 class EmployedBy(BaseModel):
     """A Person currently works at an Organization. Use RESIGNED_FROM instead once
     they've left."""
-    title: Optional[str] = Field(None, description="The person's job title at the organization, if mentioned.")
+    title: str | None = Field(None, description="The person's job title at the organization, if mentioned.")
 
 
 class ResignedFrom(BaseModel):
     """A Person has left or is leaving an Organization they were previously employed by."""
-    new_position: Optional[str] = Field(
+    new_position: str | None = Field(
         None, description="The role/organization they're moving to, if mentioned."
     )
 
@@ -212,19 +212,19 @@ class ResignedFrom(BaseModel):
 class AppointedAs(BaseModel):
     """A Person was appointed or promoted to a specific title or role at an
     Organization."""
-    title: Optional[str] = Field(None, description="The role/title they were appointed to, if mentioned.")
+    title: str | None = Field(None, description="The role/title they were appointed to, if mentioned.")
 
 
 class NeedsAccessTo(BaseModel):
     """A Person requires or has requested access to a Document or Account they don't
     yet have."""
-    reason: Optional[str] = Field(None, description="Why access is needed, if mentioned.")
+    reason: str | None = Field(None, description="Why access is needed, if mentioned.")
 
 
 class Notified(BaseModel):
     """An Organization or Person informed a Person of something - a plain
     notification, or an offer (a job, deal, or service)."""
-    detail: Optional[str] = Field(
+    detail: str | None = Field(
         None, description="What they were notified about, if not evident from the fact itself - covers plain notifications as well as offers (a job, a deal, a service)."
     )
 
@@ -232,20 +232,20 @@ class Notified(BaseModel):
 class Contacts(BaseModel):
     """Two people are in direct contact or communication with each other, independent
     of any specific message sent."""
-    detail: Optional[str] = Field(None, description="Any short additional detail about the contact relationship.")
+    detail: str | None = Field(None, description="Any short additional detail about the contact relationship.")
 
 
 class Requested(BaseModel):
     """A Person asked an Organization or another Person for something, or asked
     another Person for advice."""
-    detail: Optional[str] = Field(
+    detail: str | None = Field(
         None, description="What was requested, if not evident from the fact itself - covers plain requests as well as asking someone for advice."
     )
 
 
 class Sent(BaseModel):
     """A Person sent or forwarded something (a message, a Document) to another Person."""
-    detail: Optional[str] = Field(
+    detail: str | None = Field(
         None, description="What was sent, if not evident from the fact itself - covers both sending something originally and forwarding something already received."
     )
 
@@ -253,50 +253,50 @@ class Sent(BaseModel):
 class Attends(BaseModel):
     """A Person is attending or was invited to an Event, with an optional RSVP
     status."""
-    response_status: Optional[str] = Field(
+    response_status: str | None = Field(
         None, description="RSVP status if known: accepted, declined, tentative, or needsAction."
     )
 
 
 class Organized(BaseModel):
     """A Person organized or is hosting an Event."""
-    detail: Optional[str] = Field(None, description="Any short additional detail about how they organized it.")
+    detail: str | None = Field(None, description="Any short additional detail about how they organized it.")
 
 
 class CommittedTo(BaseModel):
     """A Person made a Commitment - an agreed action with a due date."""
-    made_on: Optional[str] = Field(None, description="ISO 8601 date the commitment was made, if determinable.")
+    made_on: str | None = Field(None, description="ISO 8601 date the commitment was made, if determinable.")
 
 
 class MentionedIn(BaseModel):
     """A Person or other entity was referenced inside a Document, without a stronger
     relationship (sender, owner, attendee) applying."""
-    detail: Optional[str] = Field(None, description="Any short additional detail about the mention.")
+    detail: str | None = Field(None, description="Any short additional detail about the mention.")
 
 
 class About(BaseModel):
     """An entity's content or subject relates to a Topic - what something is about,
     not who it involves."""
-    detail: Optional[str] = Field(None, description="Why this relates to the topic, if evident from the text.")
+    detail: str | None = Field(None, description="Why this relates to the topic, if evident from the text.")
 
 
 class Shared(BaseModel):
     """A Person shared a Document with another Person, e.g. via attachment, link, or
     forward."""
-    via: Optional[str] = Field(None, description="How it was shared, e.g. email attachment, link, forwarded message.")
+    via: str | None = Field(None, description="How it was shared, e.g. email attachment, link, forwarded message.")
 
 
 class LocatedAt(BaseModel):
     """An entity (Person, Organization, Event, Shipment) is physically located at or
     associated with a Location."""
-    role: Optional[str] = Field(
+    role: str | None = Field(
         None, description="How the entity relates to the location, e.g. headquarters, meeting venue, home address."
     )
 
 
 class HasPreference(BaseModel):
     """A Person likes, dislikes, or requires something related to a Topic."""
-    strength: Optional[str] = Field(None, description="How strongly held, if determinable: like, dislike, requirement.")
+    strength: str | None = Field(None, description="How strongly held, if determinable: like, dislike, requirement.")
 
 
 class Paid(BaseModel):
@@ -309,14 +309,14 @@ class Paid(BaseModel):
     Transaction's) because extraction was confirmed, live, to never produce a
     Transaction node for a plain bank-alert email: the amount has nothing to attach
     to as a node, since it is not itself an extractable entity."""
-    method: Optional[str] = Field(None, description="Payment method, if mentioned, e.g. card, bank transfer, UPI.")
-    amount: Optional[str] = Field(None, description="The amount involved, as written, e.g. '$49.99'.")
-    currency: Optional[str] = Field(None, description="Currency code or symbol, if stated separately from the amount.")
-    transaction_type: Optional[str] = Field(
+    method: str | None = Field(None, description="Payment method, if mentioned, e.g. card, bank transfer, UPI.")
+    amount: str | None = Field(None, description="The amount involved, as written, e.g. '$49.99'.")
+    currency: str | None = Field(None, description="Currency code or symbol, if stated separately from the amount.")
+    transaction_type: str | None = Field(
         None, description="One of payment, charge, refund, receipt, or invoice (unpaid, owed) - if determinable."
     )
-    due_date: Optional[str] = Field(None, description="For an invoice/bill, when payment is due, if mentioned.")
-    reference_number: Optional[str] = Field(
+    due_date: str | None = Field(None, description="For an invoice/bill, when payment is due, if mentioned.")
+    reference_number: str | None = Field(
         None, description="Order number, invoice number, or receipt number, if present."
     )
 
@@ -324,25 +324,25 @@ class Paid(BaseModel):
 class SubscribedTo(BaseModel):
     """A Person holds or has signed up for an Account (subscription, membership,
     utility, login)."""
-    plan: Optional[str] = Field(None, description="Subscription plan or tier, if mentioned.")
+    plan: str | None = Field(None, description="Subscription plan or tier, if mentioned.")
 
 
 class Ordered(BaseModel):
     """A Person placed an order that resulted in, or will result in, a Shipment."""
-    item: Optional[str] = Field(None, description="What was ordered, if mentioned.")
+    item: str | None = Field(None, description="What was ordered, if mentioned.")
 
 
 class Takes(BaseModel):
     """A Person takes or has been prescribed a Medication."""
-    since: Optional[str] = Field(None, description="ISO 8601 date the person started taking it, if mentioned.")
+    since: str | None = Field(None, description="ISO 8601 date the person started taking it, if mentioned.")
 
 
 class HasCondition(BaseModel):
     """A Person has a HealthCondition (allergy, diagnosis, symptom, injury)."""
-    severity: Optional[str] = Field(None, description="How severe, if determinable, e.g. mild, moderate, severe.")
+    severity: str | None = Field(None, description="How severe, if determinable, e.g. mild, moderate, severe.")
 
 
-EDGE_TYPES: Dict[str, Type[BaseModel]] = {
+EDGE_TYPES: dict[str, type[BaseModel]] = {
     "EMPLOYED_BY": EmployedBy,
     "RESIGNED_FROM": ResignedFrom,
     "APPOINTED_AS": AppointedAs,
@@ -366,7 +366,7 @@ EDGE_TYPES: Dict[str, Type[BaseModel]] = {
     "HAS_CONDITION": HasCondition,
 }
 
-EDGE_TYPE_MAP: Dict[Tuple[str, str], list] = {
+EDGE_TYPE_MAP: dict[tuple[str, str], list] = {
     ("Person", "Organization"): ["EMPLOYED_BY", "RESIGNED_FROM", "APPOINTED_AS", "REQUESTED", "PAID"],
     ("Organization", "Person"): ["NOTIFIED"],
     ("Person", "Event"): ["ATTENDS", "ORGANIZED"],
@@ -406,7 +406,7 @@ EDGE_TYPE_MAP: Dict[Tuple[str, str], list] = {
 # See this module's docstring for what each tier means and why it exists.
 # Every key here must exist in ENTITY_TYPES/EDGE_TYPES - no entry means
 # "not yet classified", not "safe to ignore".
-ENTITY_TIERS: Dict[str, str] = {
+ENTITY_TIERS: dict[str, str] = {
     "Person": "core",
     "Organization": "core",
     "Event": "core",
@@ -421,7 +421,7 @@ ENTITY_TIERS: Dict[str, str] = {
     "HealthCondition": "domain",
 }
 
-EDGE_TIERS: Dict[str, str] = {
+EDGE_TIERS: dict[str, str] = {
     "EMPLOYED_BY": "core",
     "RESIGNED_FROM": "core",
     "APPOINTED_AS": "core",
@@ -464,7 +464,7 @@ assert set(EDGE_TIERS) == set(EDGE_TYPES), "every edge type needs a tier classif
 # judgment alone - that prompt already has the right general instruction (a
 # worked example matching this exact shape) and still got it wrong 9/9 times
 # on real templated data.
-EDGE_INVALIDATION_MODE: Dict[str, str] = {
+EDGE_INVALIDATION_MODE: dict[str, str] = {
     "EMPLOYED_BY": "current_state",
     "RESIGNED_FROM": "repeatable",
     "APPOINTED_AS": "repeatable",

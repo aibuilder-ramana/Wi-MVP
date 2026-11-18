@@ -25,10 +25,10 @@ ACTIONS = frozenset({"done", "ack", "skip", "snz", "snzto", "ask", "undo", "cf"}
 class Payload:
     action: str
     id: str
-    arg: Optional[str] = None
+    arg: str | None = None
 
 
-def encode(action: str, id: str, arg: Optional[str] = None) -> str:
+def encode(action: str, id: str, arg: str | None = None) -> str:
     if action not in ACTIONS:
         raise ValueError(f"unknown nudge action {action!r}")
     payload = f"{PREFIX}:{action}:{id}" + (f":{arg}" if arg else "")
@@ -37,7 +37,7 @@ def encode(action: str, id: str, arg: Optional[str] = None) -> str:
     return payload
 
 
-def decode(raw: str) -> Optional[Payload]:
+def decode(raw: str) -> Payload | None:
     parts = (raw or "").split(":")
     if len(parts) not in (3, 4) or parts[0] != PREFIX or parts[1] not in ACTIONS or not parts[2]:
         return None

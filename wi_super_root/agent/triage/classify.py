@@ -33,7 +33,7 @@ class Triage:
     urgent: bool
 
 
-def config_problem() -> Optional[str]:
+def config_problem() -> str | None:
     cfg = get_settings().llm
     if cfg.provider not in SUPPORTED_PROVIDERS:
         return f"LLM_PROVIDER is {cfg.provider!r}; triage needs one of {', '.join(SUPPORTED_PROVIDERS)}"

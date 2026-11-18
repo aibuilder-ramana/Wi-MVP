@@ -26,25 +26,26 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from wi_common.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
+from wi_common.config import get_settings as get_data_access_settings
+
 from .checkpointer import get_checkpointer
-from .llm import build_chat_model
-from .reply import AgentReply, OutboundMessage
-from .state import AgentState
-from .tools import ALL_TOOLS, BASE_TOOLS
-from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
-from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._google_connection import CONNECT_ARTIFACT_KIND
 from .helpers._pending_actions import describe_single_pending_action
 from .helpers._timezone import resolve_timezone
+from .llm import build_chat_model
+from .reply import AgentReply, OutboundMessage
+from .state import AgentState
+from .tools import ALL_TOOLS, BASE_TOOLS
+from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
@@ -91,13 +92,13 @@ logger = logging.getLogger("wi_super_root.agent.graph")
 _graphs: dict = {}
 
 
-def with_current_date(system_prompt: str, now: Optional[datetime] = None, tz_name: Optional[str] = None) -> str:
+def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: str | None = None) -> str:
     """The prompt plus today's date and time in the user's own time zone. The
     model has no clock: asked about "Diwali" in 2026 it answered with 2023's
     date, and without the zone it read "4pm" as 4pm UTC. Kept out of
     build_system_prompt, whose text is pinned byte-for-byte for numbers
     without reminders."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if tz_name:
         local = now.astimezone(ZoneInfo(tz_name))
         offset = local.strftime("%z")
@@ -170,9 +171,9 @@ def reply_from_result(result: dict) -> AgentReply:
     reliable enough to stop it). With no such artifact anywhere in this
     turn, it's the model's final message, as before.
     """
-    messages: List = result["messages"]
+    messages: list = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
-    outbound: List[OutboundMessage] = []
+    outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False
     for message in messages[start:]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
@@ -189,7 +190,7 @@ def reply_from_result(result: dict) -> AgentReply:
 
 
 async def ainvoke_agent(
-    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: Optional[str] = None,
+    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in

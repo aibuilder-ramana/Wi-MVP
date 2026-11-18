@@ -15,7 +15,7 @@ _MAX_DESCRIPTION_CHARS = 4000
 _MAX_ATTENDEES = 50
 
 
-def _when(event: Dict[str, Any]) -> tuple[str, Optional[str], Optional[str], bool, Optional[str]]:
+def _when(event: dict[str, Any]) -> tuple[str, str | None, str | None, bool, str | None]:
     """(text, start, end, all_day, time_zone) for the event's time."""
     start, end = event.get("start") or {}, event.get("end") or {}
     if start.get("date"):
@@ -28,17 +28,17 @@ def _when(event: Dict[str, Any]) -> tuple[str, Optional[str], Optional[str], boo
     return text, start_at, end_at, False, tz
 
 
-def _person(person: Dict[str, Any]) -> str:
+def _person(person: dict[str, Any]) -> str:
     email = person.get("email", "")
     name = person.get("displayName")
     return f"{name} <{email}>" if name and email else (name or email)
 
 
-def _attendees(event: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _attendees(event: dict[str, Any]) -> list[dict[str, Any]]:
     return [a for a in event.get("attendees") or [] if not a.get("resource")][:_MAX_ATTENDEES]
 
 
-def _description(event: Dict[str, Any]) -> str:
+def _description(event: dict[str, Any]) -> str:
     raw = event.get("description") or ""
     if not raw:
         return ""
@@ -48,7 +48,7 @@ def _description(event: Dict[str, Any]) -> str:
 
 
 class CalendarProcessor:
-    async def process(self, event: Dict[str, Any]) -> Dict[str, Any]:
+    async def process(self, event: dict[str, Any]) -> dict[str, Any]:
         event_id = event["id"]
         status = event.get("status", "confirmed")
         title = event.get("summary") or "(no title)"

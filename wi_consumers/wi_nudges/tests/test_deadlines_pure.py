@@ -1,6 +1,6 @@
 """The pure parts of deadline suggestions: reading dates, planning the
 reminder time, telling one bill from another, copy and the prefilter."""
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -71,11 +71,11 @@ def test_payment_dues_is_grounded_as_a_deadline_statement():
 # ------------------------------------------------------------------- plan
 
 def utc(y, m, d, h=0, mi=0):
-    return datetime(y, m, d, h, mi, tzinfo=timezone.utc)
+    return datetime(y, m, d, h, mi, tzinfo=UTC)
 
 
 def local_to_utc(tz, y, m, d, h, mi=0):
-    return datetime(y, m, d, h, mi, tzinfo=ZoneInfo(tz)).astimezone(timezone.utc)
+    return datetime(y, m, d, h, mi, tzinfo=ZoneInfo(tz)).astimezone(UTC)
 
 
 PT = "America/Los_Angeles"
@@ -133,7 +133,7 @@ def test_the_reminder_lands_on_wall_clock_nine_across_a_dst_change():
     # US clocks go back on Nov 1, 2026: the day before Nov 2 is Nov 1 (fall-back day).
     plan = plan_reminder(date(2026, 11, 2), local_to_utc(PT, 2026, 10, 30, 10), PT, CFG)
     assert plan.remind_local == datetime(2026, 11, 1, 9, 0)
-    assert plan.remind_at == datetime(2026, 11, 1, 9, 0, tzinfo=ZoneInfo(PT)).astimezone(timezone.utc)
+    assert plan.remind_at == datetime(2026, 11, 1, 9, 0, tzinfo=ZoneInfo(PT)).astimezone(UTC)
     spring = plan_reminder(date(2027, 3, 15), local_to_utc(PT, 2027, 3, 1, 10), PT, CFG)
     assert spring.remind_at == local_to_utc(PT, 2027, 3, 14, 9)        # Mar 14 2027 is the spring-forward day
 
@@ -293,7 +293,7 @@ def test_template_variables_never_carry_a_payee_amount_or_account():
 
 def test_details_names_the_sender_the_date_received_and_the_quote():
     plan = plan_reminder(date(2026, 11, 14), local_to_utc(PT, 2026, 11, 3, 10), PT, CFG)
-    text = texts.details("Acme Electric", datetime(2026, 11, 1, 15, tzinfo=timezone.utc),
+    text = texts.details("Acme Electric", datetime(2026, 11, 1, 15, tzinfo=UTC),
                          "Your payment of $84.20 is due by November 14, 2026", plan)
     assert text.startswith("This came from an Acme Electric email received Nov 1. It says: \"Your payment of $84.20")
     assert text.endswith("Want a reminder on Friday, November 13 at 9:00 AM? Reply YES or NO.")

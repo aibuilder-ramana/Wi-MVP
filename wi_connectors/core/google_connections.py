@@ -4,28 +4,28 @@ Every connector needs a live access token (GoogleConnection only ever
 persists the encrypted refresh token) and its last sync checkpoint before
 it's usable - this is where both get resolved.
 """
-from typing import Dict, List
 import uuid
+from typing import Dict, List
 
-from wi_connectors.core import persistence
-from wi_common.google import GoogleOAuthManager
 from wi_common.config import get_settings
 from wi_common.db.models import GoogleConnection
-
+from wi_common.google import GoogleOAuthManager
 from wi_connectors.config import get_settings as get_ingestion_settings
+from wi_connectors.core import persistence
 from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
 from wi_connectors.core.notifications import notify_reconnect_required
+
 # Imported for their ConnectorRegistry.register(...) side effect at module
 # load time - see connectors/gmail.py etc.
 from wi_connectors.wi_google import connector as _gmail_connector  # noqa: F401
 
 
-async def load_active_connections(user_id: uuid.UUID) -> List[GoogleConnection]:
+async def load_active_connections(user_id: uuid.UUID) -> list[GoogleConnection]:
     """Load the user's active Google connections, ready for initialize_connectors."""
     return await persistence.get_active_connections_for_user(user_id)
 
 
-def connector_types_for_connection(conn: GoogleConnection) -> List[str]:
+def connector_types_for_connection(conn: GoogleConnection) -> list[str]:
     """Every registered connector type this connection's granted scopes cover.
 
     A single connection's OAuth grant commonly covers multiple scopes at
@@ -58,8 +58,8 @@ async def _mark_reauth_required_once(connection_id: uuid.UUID, user_id: uuid.UUI
 async def initialize_connectors(
     oauth_manager: GoogleOAuthManager,
     user_id: uuid.UUID,
-    connections: List[GoogleConnection],
-) -> Dict[str, BaseConnector]:
+    connections: list[GoogleConnection],
+) -> dict[str, BaseConnector]:
     """Authenticate one connector per connection, keyed by connector_type -
     the caller (IngestionPipeline) keeps this dict directly, no separate
     manager object needed to hold what's already the return value."""

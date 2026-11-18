@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
 
@@ -26,7 +27,7 @@ _OTHER_KINDS = other_write_kinds(_KIND)
 
 
 @tool(response_format="content_and_artifact")
-async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> Tuple[str, Optional[dict]]:
+async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict | None]:
     """Lists whatever is literally sitting in the inbox right now, by
     subject/sender/date only, with no filter of any kind. Use ONLY for
     "what's in my inbox" / "list my latest emails" style requests with
@@ -54,7 +55,7 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> Tu
 
 
 @tool(response_format="content_and_artifact")
-async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> Tuple[str, Optional[dict]]:
+async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> tuple[str, dict | None]:
     """Finds specific emails matching a sender, topic, or date, live from
     Gmail directly - no knowledge graph or pre-ingested data involved, so
     results are always current even for an account that's never been
@@ -113,11 +114,11 @@ async def draft_send_email(to: str, subject: str, body: str, config: RunnableCon
 _REPLY_HEADERS = ["From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "References"]
 
 
-def _addresses(*values: str) -> List[str]:
+def _addresses(*values: str) -> list[str]:
     return [addr.strip().lower() for _, addr in getaddresses([v for v in values if v]) if addr.strip()]
 
 
-def build_reply(headers: Dict[str, str], thread_id: str, own_email: str, body: str, reply_all: bool) -> dict:
+def build_reply(headers: dict[str, str], thread_id: str, own_email: str, body: str, reply_all: bool) -> dict:
     """The send_email payload for a reply to the message whose headers are
     given: goes back to Reply-To (else From), keeps the thread (threadId +
     In-Reply-To/References, so it shows as a reply on both sides) and, for
@@ -159,7 +160,7 @@ def build_message(payload: dict) -> dict:
 @tool(response_format="content_and_artifact")
 async def draft_reply_email(
     email_query: str, body: str, config: RunnableConfig, reply_all: bool = False,
-) -> Tuple[str, Optional[dict]]:
+) -> tuple[str, dict | None]:
     """Draft a REPLY to an email the user received, inside that email's
     thread. This does NOT send it - it shows the user exactly what would
     be sent and asks them to confirm. Use this, not draft_send_email,
@@ -198,7 +199,7 @@ async def draft_reply_email(
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_send_email(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+async def confirm_send_email(config: RunnableConfig) -> tuple[str, dict | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, send it, go ahead) to an email you just drafted with
     draft_send_email or draft_reply_email. Actually sends the real email.
