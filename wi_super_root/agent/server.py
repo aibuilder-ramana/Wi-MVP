@@ -43,16 +43,59 @@ init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_super_root")
 
 
+_GRAPH_RETRY_FIRST_SECONDS = 5
+_GRAPH_RETRY_MAX_SECONDS = 300
+
+
+async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
+    """Connects to the knowledge graph (Neo4j), retrying with backoff.
+
+    Neo4j being unreachable must not stop this service starting: WhatsApp
+    replies, email, calendar and reminders don't need it. Until it connects,
+    only the graph features are unavailable (graph answers fail and say so,
+    and the graph-writing consumer waits).
+    """
+    delay = _GRAPH_RETRY_FIRST_SECONDS
+    while not stop.is_set():
+        try:
+            await get_graph_service().initialize()
+        except Exception:
+            logger.exception("knowledge graph (Neo4j) unreachable - retrying in %ds; graph features unavailable", delay)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            delay = min(delay * 2, _GRAPH_RETRY_MAX_SECONDS)
+            continue
+        ready.set()
+        logger.info("knowledge graph (Neo4j) connected")
+        return
+
+
+async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> None:
+    """Starts `run(stop)` once the graph is connected, or never if stopping first."""
+    waiting = asyncio.create_task(ready.wait())
+    stopping = asyncio.create_task(stop.wait())
+    await asyncio.wait({waiting, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    waiting.cancel()
+    stopping.cancel()
+    if ready.is_set() and not stop.is_set():
+        await run(stop)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await ensure_code_matches_database("wi-super-root")
-    await get_graph_service().initialize()
+    graph_ready = asyncio.Event()
+    stop_graph_connect = asyncio.Event()
+    graph_connect_task = asyncio.create_task(_connect_graph(graph_ready, stop_graph_connect))
+    graph_connect_task.add_done_callback(log_task_exception("wi_rag_graph_connect"))
     await init_checkpointer()
     # Neither wi_personfinder nor wi_rag has a process of its own - their
     # ingestion consumers piggyback on this already-running service.
     # wi_personfinder's is feature-flagged (off by default); wi_rag's is
     # always on - it is the only thing that writes email into Graphiti,
-    # using the GraphService initialized just above.
+    # once _connect_graph has the GraphService connected.
     #
     # log_task_exception's done-callback (2026-11-01): without it, an
     # exception raised while one of these tasks runs is completely
@@ -66,7 +109,13 @@ async def lifespan(app: FastAPI):
         personfinder_ingestion_consumer.run(stop_personfinder_consumer)
     )
     personfinder_consumer_task.add_done_callback(log_task_exception("wi_personfinder_ingestion_consumer"))
-    rag_consumer_task = asyncio.create_task(rag_ingestion_consumer.run(stop_rag_consumer))
+    # Writes into the graph, so it starts only once the graph is connected
+    # (otherwise every event would fail and be dead-lettered). The retention
+    # sweep below starts at once: it already retries each interval, so it
+    # purges as soon as Neo4j answers.
+    rag_consumer_task = asyncio.create_task(
+        _when_graph_ready(graph_ready, stop_rag_consumer, rag_ingestion_consumer.run)
+    )
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
@@ -82,8 +131,13 @@ async def lifespan(app: FastAPI):
     await rag_retention_task
     stop_triage_consumer.set()
     await triage_consumer_task
+    stop_graph_connect.set()
+    await graph_connect_task
     await close_checkpointer()
-    await get_graph_service().close()
+    try:
+        await get_graph_service().close()
+    except Exception:
+        logger.warning("closing the graph connection failed", exc_info=True)
     await db_manager.close()
 
 
