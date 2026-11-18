@@ -86,7 +86,7 @@ async def _check_service(name: str, url: str) -> dict[str, Any]:
             "latency_ms": latency_ms,
             "detail": None if response.status_code == 200 else f"HTTP {response.status_code}",
         }
-    except Exception as error:
+    except httpx.HTTPError as error:
         return {
             "name": name,
             "healthy": False,
@@ -263,7 +263,7 @@ async def _ontology_gaps(user_id: str | None = None) -> dict[str, Any]:
             response = await client.get(f"{admin.super_root_url}/internal/graph/ontology-gaps", params=params)
         response.raise_for_status()
         return response.json()
-    except Exception as error:
+    except (httpx.HTTPError, ValueError) as error:      # unreachable, error status, or not JSON
         return {"error": f"{type(error).__name__}: {error}"}
 
 
@@ -275,7 +275,7 @@ async def _graph_stats(user_id: str | None = None) -> dict[str, Any]:
             response = await client.get(f"{admin.super_root_url}/internal/graph/stats", params=params)
         response.raise_for_status()
         return response.json()
-    except Exception as error:
+    except (httpx.HTTPError, ValueError) as error:      # unreachable, error status, or not JSON
         return {"error": f"{type(error).__name__}: {error}"}
 
 
