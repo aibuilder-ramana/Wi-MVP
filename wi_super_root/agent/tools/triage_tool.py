@@ -2,10 +2,12 @@
 results (agent/triage). The rows hold only Gmail ids and the decision, so
 each email's sender and subject are read live from Gmail here and never
 stored."""
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional, Tuple
 
+from googleapiclient.errors import HttpError
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
@@ -16,6 +18,8 @@ from wi_common.db.session import db_manager
 from ..helpers._google_connection import authed_service, not_connected_message
 from ..triage import store
 
+logger = logging.getLogger("wi_super_root.agent.tools.triage_tool")
+
 _MAX_DAYS = 7
 
 
@@ -24,8 +28,11 @@ def _headers(service, message_id: str) -> dict | None:
         msg = service.users().messages().get(
             userId="me", id=message_id, format="metadata", metadataHeaders=["From", "Subject"],
         ).execute()
-    except Exception:
+    except HttpError:
         return None  # deleted since, or no longer readable
+    except Exception:
+        logger.warning("could not read an email's headers", exc_info=True, extra={"message_id": message_id})
+        return None
     return {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
 
 

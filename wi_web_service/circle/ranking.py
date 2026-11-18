@@ -7,6 +7,7 @@ scoring/choosing candidates, only for resolving ambiguous topic wording
 against this user's own topic catalog (step02's job) - retrieval and
 ranking below are plain SQL + arithmetic, per the doc's explicit stance.
 """
+import logging
 import uuid
 
 from sqlalchemy import select
@@ -35,6 +36,8 @@ from .constants import (
 from .llm import complete
 from .prompts import TOPIC_RESOLUTION_SYSTEM_PROMPT
 
+logger = logging.getLogger("wi_web_service.circle.ranking")
+
 
 async def load_topic_catalog(session: AsyncSession, user_id: uuid.UUID) -> list[ExpertiseTopic]:
     result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.user_id == user_id))
@@ -59,6 +62,7 @@ async def resolve_topics_for_question(
             TOPIC_RESOLUTION_SYSTEM_PROMPT, f"Topic catalog:\n{catalog}\n\nQuestion: {question}", 300,
         )
     except Exception:
+        logger.warning("topic resolution failed; no topics", exc_info=True)
         return []
 
     result_text = result_text.strip()

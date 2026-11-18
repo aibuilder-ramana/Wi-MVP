@@ -1,10 +1,13 @@
 import json
+import logging
 
 from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import WRITE_RECOMMENDATION_SYSTEM_PROMPT
+
+logger = logging.getLogger("wi_super_root.circle.write_recommendation")
 
 # Strict JSON-schema response_format (see query/helpers.py's
 # _STRUCTURED_ANSWER_RESPONSE_FORMAT for the same pattern elsewhere in this
@@ -57,6 +60,7 @@ class WriteRecommendation(Step[ExpertiseContext]):
             )
             people = json.loads(result).get("people", [])
         except Exception:
+            logger.warning("writing the recommendation failed; none added", exc_info=True)
             ctx.addendum = ""
             return
 
