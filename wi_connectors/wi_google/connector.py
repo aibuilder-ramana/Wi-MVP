@@ -13,9 +13,10 @@ from llm_gateway.clients import build_client
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.session import db_manager
 from wi_connectors.config import get_settings
-from wi_connectors.core import persistence
-from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
+from wi_connectors.core import persistence, sources
+from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.retry import RateLimiter, call_with_retry
+from wi_connectors.core.sources import Source
 from wi_connectors.wi_google.processor import GmailProcessor
 
 logger = logging.getLogger("wi_connectors.wi_google.connector")
@@ -411,12 +412,7 @@ class GmailConnector(BaseConnector):
         return self.get_sync_state_for_persistence()
 
 
-# Register the connector, its processor, and its persist function together -
-# this is the one place SyncRunner and sync/connections.py look up to learn
-# how to handle "gmail", so adding a new connector never means touching them.
-ConnectorRegistry.register(
-    "gmail",
-    GmailConnector,
-    processor=GmailProcessor(),
-    persist_fn=persistence.resolve_gmail_source,
-)
+
+
+# Register "gmail" as a source (core/sources.py).
+sources.register(Source("gmail", GmailConnector, GmailProcessor(), persistence.gmail_identity))

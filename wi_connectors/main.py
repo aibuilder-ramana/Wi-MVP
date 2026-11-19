@@ -1,9 +1,8 @@
 """wi_connectors - every data source Wi connects to, publishing to Kafka.
 
-    core/          shared by every connector: the connector interface and
-                   registry, the per-item pipeline (ids-only IngestionDocument
-                   + ingestion event carrying the content), Postgres access, and core/kafka.py -
-                   the single way any connector publishes to or reads Kafka
+    core/          shared by every source: the sync (sync.py), one item at a
+                   time (ingest.py), Postgres (persistence.py) and Kafka
+                   (kafka.py) - see README.md for the flow
     wi_google/     Gmail via Pub/Sub push, Calendar via its own webhook
                    (see its __init__ for both flows)
     wi_linkedin/   LinkedIn profile lookup (called in-process by

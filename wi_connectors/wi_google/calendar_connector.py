@@ -7,7 +7,7 @@ so connecting doesn't flood consumers with years of old meetings.
 
 After that, each push runs events.list(syncToken=...), which returns only
 what changed since (new, edited, and cancelled/deleted events). Every one
-of them is passed on; core/steps.py skips any whose text didn't change.
+of them is passed on; core/ingest.py skips any whose text didn't change.
 """
 import logging
 from datetime import UTC, datetime, timedelta
@@ -19,9 +19,10 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from wi_common.config import get_settings as get_data_access_settings
-from wi_connectors.core import persistence
-from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
+from wi_connectors.core import persistence, sources
+from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.retry import RateLimiter, call_with_retry
+from wi_connectors.core.sources import Source
 
 from .calendar_processor import CalendarProcessor
 
@@ -160,9 +161,5 @@ class CalendarConnector(BaseConnector):
         return self.get_sync_state_for_persistence()
 
 
-ConnectorRegistry.register(
-    "calendar",
-    CalendarConnector,
-    processor=CalendarProcessor(),
-    persist_fn=persistence.resolve_calendar_source,
-)
+# Register "calendar" as a source (core/sources.py).
+sources.register(Source("calendar", CalendarConnector, CalendarProcessor(), persistence.calendar_identity))

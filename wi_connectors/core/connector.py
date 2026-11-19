@@ -1,10 +1,8 @@
-"""The interface every connector implements, and the registry that lists
-them. A new source (LinkedIn, Outlook, ...) adds a package next to
-wi_google/ with a BaseConnector subclass, a processor and a persist
-function, and calls ConnectorRegistry.register(...) once at import time.
-Everything shared - the per-item pipeline (core/steps.py), the sync loop
-(core/runner.py), checkpoints (core/persistence.py) and Kafka
-(core/kafka.py) - then works for it unchanged.
+"""The interface every connector implements (BaseConnector), plus its
+config and checkpoint objects. A connector only FETCHES raw items; the
+shared code does the rest - the sync loop (core/sync.py), one item at a
+time (core/ingest.py), checkpoints (core/persistence.py), Kafka
+(core/kafka.py). New sources register in core/sources.py.
 """
 import uuid
 from abc import ABC, abstractmethod
@@ -87,7 +85,7 @@ class ConnectorConfig:
         self.config = config or {}
 
         # Every fallback below only fires if the caller's config dict
-        # omits the key - sync/connections.py (the real caller) always
+        # omits the key - core/connections.py (the real caller) always
         # supplies all of them, sourced from SyncTuningConfig (env-var
         # backed, see config/__init__.py) - these are just a safety net for
         # any other caller that constructs a ConnectorConfig directly.
@@ -98,10 +96,8 @@ class ConnectorConfig:
         self.batch_size = self.config.get("batch_size", sync_settings.batch_size)
         self.enable_push_notifications = self.config.get("enable_push_notifications", True)
 
-        # Rate limiting - see connectors/retry.py for what actually reads
-        # this. No max_concurrent_requests: fetching is fully sequential
-        # per connector today (see sync/runner.py), so there is no
-        # concurrent-request count to bound.
+        # Rate limiting - read by core/retry.py. Fetching is sequential per
+        # connector, so there is no concurrent-request count to bound.
         self.rate_limit_per_minute = self.config.get(
             "rate_limit_per_minute", sync_settings.rate_limit_per_minute
         )
@@ -177,70 +173,3 @@ class BaseConnector(ABC):
     
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         pass
-
-
-class ConnectorRegistry:
-    """The single source of truth for what connector types exist.
-
-    Each connector module (today only gmail.py) registers itself
-    exactly once, at import time, with everything needed to use it: the
-    connector class itself (which already carries REQUIRED_SCOPES), its
-    processor, and its persist function. Every other component -
-    sync/connections.py's scope matching, SyncRunner's processor/persist
-    dispatch, pipeline.py's default connector-type lists - reads this
-    registry instead of hardcoding its own list of connector types.
-    Adding a new connector means adding one registration call here and
-    nowhere else in that call chain.
-    """
-
-    _connectors: dict[str, type] = {}
-    _processors: dict[str, Any] = {}
-    _persist_fns: dict[str, Any] = {}
-
-    @classmethod
-    def register(
-        cls,
-        connector_type: str,
-        connector_class: type,
-        processor: Any | None = None,
-        persist_fn: Any | None = None,
-    ):
-        key = connector_type.lower()
-        cls._connectors[key] = connector_class
-        if processor is not None:
-            cls._processors[key] = processor
-        if persist_fn is not None:
-            cls._persist_fns[key] = persist_fn
-
-    @classmethod
-    def get(cls, connector_type: str) -> type["BaseConnector"]:
-        key = connector_type.lower()
-        if key not in cls._connectors:
-            raise ValueError(f"No connector registered for {connector_type}")
-        return cls._connectors[key]
-
-    @classmethod
-    def get_required_scopes(cls, connector_type: str) -> list[str]:
-        return cls.get(connector_type).REQUIRED_SCOPES
-
-    @classmethod
-    def get_processor(cls, connector_type: str) -> Any | None:
-        return cls._processors.get(connector_type.lower())
-
-    @classmethod
-    def get_persist_fn(cls, connector_type: str) -> Any | None:
-        return cls._persist_fns.get(connector_type.lower())
-
-    @classmethod
-    def create(
-        cls,
-        connector_type: str,
-        config: ConnectorConfig,
-        sync_state: dict[str, Any] | None = None
-    ):
-        connector_class = cls.get(connector_type)
-        return connector_class(config, sync_state)
-
-    @classmethod
-    def list_registered(cls) -> list[str]:
-        return list(cls._connectors.keys())

@@ -3,8 +3,7 @@ ingestion pipeline itself - not a reply to an inbound message, unlike
 every other WhatsApp send in this codebase until now (wi_super_root's
 and wi_demo's senders only ever fire in response to something the user
 just asked). wi_connectors is where a Google refresh-token failure is
-actually detected (sync/connections.py, during both the recurring cron
-sweep and any on-demand sync), so it sends that notification directly
+actually detected (core/connections.py, at the start of every sync), so it sends that notification directly
 via wi_meta's shared client rather than calling out to another service
 over HTTP just to send one WhatsApp message.
 """

@@ -24,7 +24,7 @@ async def health_check():
 async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None):
     """Asks whichever sync(s) are RUNNING for this user (optionally only
     some connector types) to stop. Sets cancel_requested on the sync_jobs
-    row(s); core/runner.py checks it between items and stops pulling new
+    row(s); core/sync.py checks it between items and stops pulling new
     ones, letting in-flight items finish. Called on disconnect."""
     connector_types = (request or CancelSyncRequest()).connector_types
     matched = await persistence.request_sync_cancellation(uuid.UUID(user_id), connector_types)
