@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
@@ -140,6 +141,7 @@ app = FastAPI(
     description="The LangGraph WhatsApp agent",
     version="0.2.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 
 # Public only for the Meta webhook (signature-checked); everything under
