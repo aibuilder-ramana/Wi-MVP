@@ -191,7 +191,10 @@ def test_anthropic_request_shape_joins_text_blocks_and_records_usage(usage):
     assert client.complete("sys", "question", 64) == "Part one. Part two."
     request = api.requests[0]
     assert request.url.path == "/v1/messages"
-    assert request.headers["x-api-key"] == "sk-ant-test"
+    # The key header differs across anthropic SDK versions (x-api-key vs a
+    # bearer Authorization); either way it must carry our key.
+    sent = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")
+    assert sent == "sk-ant-test"
     body = api.last_json
     assert body == {
         "model": "claude-haiku-4-5",
