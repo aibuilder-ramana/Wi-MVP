@@ -9,6 +9,7 @@ finishes the current pass and exits, so a redeploy never abandons a
 half-sent batch.
 """
 import asyncio
+import contextlib
 import logging
 import os
 import signal
@@ -34,7 +35,7 @@ _CONFIG_ALARM_SECONDS = 600
 
 async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
     cfg = get_config()
-    last_heartbeat = 0.0
+    last_heartbeat = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
     totals = delivery.RunStats()
     while not stop.is_set():
         stats = None
@@ -61,10 +62,8 @@ async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
         # next one instead of sleeping a whole poll interval per 25 sends.
         if stats is not None and not stats.paused and stats.claimed >= cfg.claim_batch_size:
             continue
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except TimeoutError:
-            pass
 
 
 async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
@@ -97,10 +96,8 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
                 last_purge = time.monotonic()
         except Exception:
             logger.error("deadline suggestions pass failed", exc_info=True)
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except TimeoutError:
-            pass
 
 
 async def main() -> None:

@@ -69,12 +69,12 @@ async def gmail_pubsub_webhook(request: Request):
                 "received_at": datetime.now(UTC).isoformat(),
             },
         )
-    except Exception:
+    except Exception as error:
         logger.exception(
             "failed to publish gmail push notification for user=%s - not acking, Pub/Sub will redeliver",
             connection.user_id,
         )
-        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+        raise HTTPException(status_code=500, detail="failed to durably queue notification") from error
 
     logger.info(
         "gmail pubsub notification: email=%s history_id=%s user_id=%s",
@@ -112,9 +112,9 @@ async def google_calendar_webhook(request: Request):
             key=str(user_id),
             payload={"user_id": str(user_id), "received_at": datetime.now(UTC).isoformat()},
         )
-    except Exception:
+    except Exception as error:
         logger.exception("failed to queue calendar notification for user=%s", user_id)
-        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+        raise HTTPException(status_code=500, detail="failed to durably queue notification") from error
     logger.info("calendar notification queued user=%s", user_id)
     return {"status": "accepted"}
 

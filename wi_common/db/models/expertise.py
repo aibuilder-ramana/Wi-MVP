@@ -25,7 +25,7 @@ later - this module only defines where the data lives once it exists.
 """
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -45,8 +45,8 @@ class ExpertiseTopic(Base, TimestampMixin):
     label: Mapped[str] = mapped_column(String(255), nullable=False)
     category: Mapped[str | None] = mapped_column(String(64), nullable=True)
     parent_topic_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    aliases: Mapped[list] = mapped_column(default=list, nullable=False)
-    related_topic_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    aliases: Mapped[list[str]] = mapped_column(default=list, nullable=False)
+    related_topic_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
     default_expertise_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
@@ -88,10 +88,10 @@ class ExpertisePerson(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
-    location: Mapped[dict | None] = mapped_column(nullable=True)
-    relationship: Mapped[dict] = mapped_column(default=dict, nullable=False)
+    location: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    relationship: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
     circle_override: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    known_person_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    known_person_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
 
 
 class ExpertiseSourceObject(Base, TimestampMixin):
@@ -111,11 +111,11 @@ class ExpertiseSourceObject(Base, TimestampMixin):
     author_person_id: Mapped[str | None] = mapped_column(
         ForeignKey("expertise_persons.id", ondelete="SET NULL"), nullable=True
     )
-    participant_person_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    participant_person_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
     subject: Mapped[str | None] = mapped_column(String(500), nullable=True)
     event_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    location: Mapped[dict | None] = mapped_column(nullable=True)
+    location: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     content_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -174,7 +174,7 @@ class ExpertiseClaimEvidence(Base, TimestampMixin):
     evidence_type: Mapped[str] = mapped_column(String(64), nullable=False)
     evidence_strength: Mapped[float] = mapped_column(Float, nullable=False)
     evidence_strength_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    evidence_span: Mapped[dict] = mapped_column(default=dict, nullable=False)
+    evidence_span: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
 
 
 class ExpertisePersonTopicScore(Base, TimestampMixin):
@@ -191,7 +191,7 @@ class ExpertisePersonTopicScore(Base, TimestampMixin):
     person_id: Mapped[str] = mapped_column(ForeignKey("expertise_persons.id", ondelete="CASCADE"), nullable=False)
     topic_id: Mapped[str] = mapped_column(ForeignKey("expertise_topics.id", ondelete="CASCADE"), nullable=False)
     expertise_kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    claim_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    claim_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
     expertise_score: Mapped[float] = mapped_column(Float, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     direct_evidence_score: Mapped[float] = mapped_column(Float, nullable=False)
