@@ -51,7 +51,7 @@ async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
         for user_id in user_ids:
             for table in tables:
                 count = (await session.execute(
-                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # nosec B608 - names from information_schema
+                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # noqa: S608  # nosec B608 - names from information_schema
                     {"u": str(user_id)},
                 )).scalar()
                 if count:

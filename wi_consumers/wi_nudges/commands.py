@@ -256,14 +256,16 @@ async def create(
 
     # 4. Create.
     due_utc = resolved.due_utc
-    assert due_utc is not None and resolved.due_local is not None
+    if due_utc is None or resolved.due_local is None:
+        raise RuntimeError("resolver returned no due time without asking for clarification")
     if due_utc <= ctx.now:
         return reply(S.NEEDS_CLARIFICATION, "That time has already passed - when should I remind you instead?")
     nudge = await repo.create_nudge(
         session, ctx.user_id, title, command.kind, tz_name, resolved.recurrence, resolved.ends_on,
     )
     occurrence = await repo.create_occurrence(session, nudge, resolved.due_local, due_utc)
-    assert occurrence is not None
+    if occurrence is None:
+        raise RuntimeError("create_occurrence returned no row for a new nudge")
     repo.audit(session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state)
     set_focus(session, ctx, occurrence)
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None

@@ -50,13 +50,12 @@ async def _empty() -> list:
 async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
     import openai
 
-    for attempt in range(attempts):
+    for _ in range(attempts - 1):
         try:
             return await coro_fn()
         except openai.RateLimitError:
-            if attempt == attempts - 1:
-                raise
             await asyncio.sleep(60)
+    return await coro_fn()
 
 
 # Conservative char cap for text sent to embedding - the embedding model's

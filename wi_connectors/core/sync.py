@@ -19,7 +19,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from wi_common.db.models import IngestionItemEvent
@@ -90,7 +90,7 @@ async def sync_connector(
         "updated": tally.updated,
         "errors": tally.errors,
         "cancelled": cancelled,
-        "last_sync": datetime.utcnow().isoformat(),
+        "last_sync": datetime.now(UTC).isoformat(),
     }
 
 

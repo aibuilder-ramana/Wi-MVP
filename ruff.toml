@@ -29,9 +29,28 @@ ignore = [
     "SIM905",
 ]
 
+# --- Stage 2: return style (RET), timezone-aware datetimes (DTZ), security (S) ---
+# DTZ: a naive datetime (utcnow(), now() without tz, strptime without %z)
+# is a time-zone bug waiting to happen - use datetime.now(UTC). A value that
+# is deliberately naive (a user's local wall-clock time) carries
+# "# noqa: DTZ00x" with the reason next to it.
+# S (flake8-bandit): runtime checks raise, never assert (python -O strips
+# asserts); false positives carry "# noqa: S1xx - why" (bandit's own
+# "# nosec" stays alongside, security.yml still runs bandit).
+extend-select = ["RET", "DTZ", "S"]
+extend-ignore = [
+    # "compute inside the session block, return after it commits" reads
+    # clearer than returning from inside the transaction.
+    "RET504",
+]
+
 [lint.per-file-ignores]
 # Tests may catch broadly to assert on failures.
 "**/tests/**" = ["BLE001"]
+# Stage 2: tests assert, use fake secrets, and build naive local wall-clock
+# times on purpose (the nudges code works in the user's local time).
+"**/tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007"]
+"smoke/**/*.py" = ["S101"]
 
 [lint.isort]
 # Wi's own packages, so imports sort the same way in every directory.

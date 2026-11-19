@@ -13,7 +13,7 @@ capable text as a result - it gets less noise.
 import asyncio
 import logging
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -183,7 +183,7 @@ class GmailProcessor:
             'source_id': raw_data.get('id'),
             'content': content,
             'title': f"Email: {subject}" if subject else "Email",
-            'timestamp': datetime.utcnow().isoformat(),
+            'timestamp': datetime.now(UTC).isoformat(),
             'metadata': {
                 'connector_type': 'gmail',
                 'message_id': raw_data.get('id'),

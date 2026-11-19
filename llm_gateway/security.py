@@ -13,7 +13,7 @@ import os
 
 from fastapi import Header, HTTPException
 
-SERVICE_TOKEN_HEADER = "X-Service-Token"
+SERVICE_TOKEN_HEADER = "X-Service-Token"  # noqa: S105 - a header name, not a secret
 
 
 async def require_service_token(x_service_token: str | None = Header(default=None)) -> None:
