@@ -430,6 +430,8 @@ class OTPVerifyBody(BaseModel):
 async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
     try:
         await otp.verify_otp(body.phone_number, body.code)
+    except otp.OTPRateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
     except otp.OTPInvalid as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
 
