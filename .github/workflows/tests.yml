@@ -55,13 +55,16 @@ jobs:
           cache: pip
       - name: Install every package (same order as the Dockerfiles)
         run: |
-          pip install pytest pytest-asyncio
+          pip install pytest pytest-asyncio pytest-cov
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
             -e wi_super_root -e wi_web_service
-      - name: pytest
+      # Coverage of product code (.coveragerc). The floor only ever goes UP:
+      # raise it when coverage rises, never lower it to make a PR pass.
+      - name: pytest (coverage must stay at or above the floor)
         run: >-
           pytest -p no:warnings -q
+          --cov --cov-report=term --cov-fail-under=70
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests
