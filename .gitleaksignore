@@ -1,0 +1,2 @@
+# Fake OPENAI_API_KEY="test-key" in a test settings object (PR #125), not a credential.
+4ad222099ff92eecebe35ae6b06fe9b7cf3d0b14:wi_consumers/wi_rag/tests/test_answer_helpers.py:generic-api-key:34
