@@ -90,7 +90,7 @@ async def sync_connector(
         "updated": tally.updated,
         "errors": tally.errors,
         "cancelled": cancelled,
-        "last_sync": datetime.now(UTC).replace(tzinfo=None).isoformat(),
+        "last_sync": datetime.now(UTC).isoformat(),
     }
 
 

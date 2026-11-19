@@ -72,7 +72,7 @@ class CalendarConnector(BaseConnector):
             credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=google_config.client_id,
                 client_secret=google_config.client_secret,
                 scopes=self.config.scopes,

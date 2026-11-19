@@ -244,7 +244,8 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         prefs = await repo.get_or_create_preferences(session, user_id)
         if not await _may_ask(session, row, user, prefs, user_id, now, stats, cfg):
             return None
-        assert user is not None and user.phone_number      # _may_ask held the row otherwise
+        if user is None or not user.phone_number:      # _may_ask held the row otherwise
+            raise RuntimeError("_may_ask passed a deadline for a user with no phone number")
 
         due, tz_name = row.due_date, row.tz or prefs.timezone
         plan = plan_for(row.kind, due, now, tz_name, cfg) if due and tz_name else None

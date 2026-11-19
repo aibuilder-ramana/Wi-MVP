@@ -183,7 +183,7 @@ class GmailProcessor:
             'source_id': raw_data.get('id'),
             'content': content,
             'title': f"Email: {subject}" if subject else "Email",
-            'timestamp': datetime.now(UTC).replace(tzinfo=None).isoformat(),
+            'timestamp': datetime.now(UTC).isoformat(),
             'metadata': {
                 'connector_type': 'gmail',
                 'message_id': raw_data.get('id'),
