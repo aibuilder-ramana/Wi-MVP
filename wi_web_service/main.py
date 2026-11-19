@@ -35,7 +35,13 @@ from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp, swiggy_oauth
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.rate_limit import check_and_increment
-from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
+from .auth.session import (
+    CurrentUser,
+    clear_session_cookie,
+    get_signed_in_user_or_none,
+    issue_session_cookie,
+    revoke_sessions,
+)
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
@@ -170,12 +176,12 @@ def _redirect_to_google_consent(
     # Google requires it match what produced the code_challenge in this
     # same authorization_url, and the callback's Flow instance has no way
     # to know it otherwise (see GoogleOAuthManager.get_authorization_url).
-    response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
-    response.set_cookie(SOURCES_COOKIE, sources, max_age=600, httponly=True, samesite="lax")
-    response.set_cookie(PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="lax")
+    response.set_cookie(SOURCES_COOKIE, sources, max_age=600, httponly=True, secure=True, samesite="lax")
+    response.set_cookie(PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, secure=True, samesite="lax")
     response.set_cookie(
         ONBOARDING_USER_ID_COOKIE, str(onboarding_user_id),
-        max_age=600, httponly=True, samesite="lax",
+        max_age=600, httponly=True, secure=True, samesite="lax",
     )
     return response
 
@@ -317,9 +323,9 @@ def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     response = RedirectResponse(authorization_url)
-    response.set_cookie(SWIGGY_STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
-    response.set_cookie(SWIGGY_PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, samesite="lax")
-    response.set_cookie(SWIGGY_USER_ID_COOKIE, str(user_id), max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(SWIGGY_STATE_COOKIE, state, max_age=600, httponly=True, secure=True, samesite="lax")
+    response.set_cookie(SWIGGY_PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, secure=True, samesite="lax")
+    response.set_cookie(SWIGGY_USER_ID_COOKIE, str(user_id), max_age=600, httponly=True, secure=True, samesite="lax")
     return response
 
 
@@ -462,7 +468,8 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
 
 
 @app.post("/auth/logout", response_model=None)
-async def logout(response: Response) -> dict[str, str]:
+async def logout(request: Request, response: Response) -> dict[str, str]:
+    await revoke_sessions(request)
     clear_session_cookie(response)
     return {"status": "signed_out"}
 

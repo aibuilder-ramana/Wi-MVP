@@ -128,4 +128,7 @@ async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
         expected = _compute_code(phone_number, step)
         if secrets.compare_digest(expected, submitted):
             return
+    # Failed sign-ins are security events (ASVS 7.2.1); the logger masks
+    # the phone number (wi_common.utils.pii).
+    logger.warning("OTP verify failed for %s", phone_number)
     raise OTPInvalid("Incorrect or expired code")

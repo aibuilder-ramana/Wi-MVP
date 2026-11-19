@@ -53,7 +53,7 @@ class _Session:
 @pytest.fixture
 def users(monkeypatch):
     """The 'database': {user_id: user}. Starts with one existing user."""
-    table = {USER_ID: SimpleNamespace(id=USER_ID, name="Asha", phone_number=PHONE)}
+    table = {USER_ID: SimpleNamespace(id=USER_ID, name="Asha", phone_number=PHONE, sessions_revoked_at=None)}
 
     @asynccontextmanager
     async def fake_session():
