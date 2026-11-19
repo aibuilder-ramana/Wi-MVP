@@ -31,7 +31,7 @@ def llm(monkeypatch, fake_llm):
     settings = SimpleNamespace(
         llm=LLMConfig(
             _env_file=None, LLM_PROVIDER="openai", LLM_MODEL="main-model", LLM_FAST_MODEL="fast-model",
-            LLM_SEARCH_MODEL="search-model", LLM_BASE_URL="", OPENAI_API_KEY="test-key", ANTHROPIC_API_KEY="",
+            LLM_SEARCH_MODEL="search-model", LLM_BASE_URL="", OPENAI_API_KEY="test-key", ANTHROPIC_API_KEY="",  # gitleaks:allow - fake key for a test config
         ),
         query=QueryConfig(
             _env_file=None, max_facts_in_reply=20, llm_temperature=0.0, classify_max_tokens=10,
