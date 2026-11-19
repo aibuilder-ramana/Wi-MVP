@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from llm_gateway.build_info import build_commit
 from wi_common.security.service_auth import require_service_token
 from wi_connectors.core import persistence
 
@@ -17,7 +18,7 @@ class CancelSyncRequest(BaseModel):
 
 @router.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-connectors"}
+    return {"status": "healthy", "service": "wi-connectors", "commit": build_commit()}
 
 
 @router.post("/sync/cancel/{user_id}", dependencies=[Depends(require_service_token)])

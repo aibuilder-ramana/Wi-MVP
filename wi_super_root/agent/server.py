@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -33,7 +34,6 @@ from wi_rag.graph import get_graph_service
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
 from .channel.meta_webhook import router as meta_whatsapp_router
-from .channel.seed_api import router as seed_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
 
@@ -148,12 +148,11 @@ install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
 app.include_router(graph_admin_router)
-app.include_router(seed_router)
 
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-super-root"}
+    return {"status": "healthy", "service": "wi-super-root", "commit": build_commit()}
 
 
 @app.exception_handler(Exception)

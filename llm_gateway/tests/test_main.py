@@ -68,3 +68,38 @@ def test_openai_requests_are_never_stored(monkeypatch):
     client._client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
     client.complete("system", "prompt")
     assert sent["store"] is False
+
+
+# --- auth: /v1/* needs the internal service token, /health doesn't ---------------
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from llm_gateway.main import app  # noqa: E402
+
+_V1 = [("get", "/v1/models", None),
+       ("post", "/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),
+       ("post", "/v1/embeddings", {"input": "hi"})]
+
+
+def test_health_needs_no_token():
+    assert TestClient(app).get("/health").status_code == 200
+
+
+def test_v1_is_refused_when_no_token_is_configured(monkeypatch):
+    monkeypatch.delenv("INTERNAL_SERVICE_TOKEN", raising=False)
+    client = TestClient(app)
+    for method, path, body in _V1:
+        assert client.request(method, path, json=body, headers={"X-Service-Token": "anything"}).status_code == 401, path
+
+
+def test_v1_is_refused_without_or_with_a_wrong_token(monkeypatch):
+    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "s3cret")
+    client = TestClient(app)
+    for method, path, body in _V1:
+        assert client.request(method, path, json=body).status_code == 401, path
+        assert client.request(method, path, json=body, headers={"X-Service-Token": "wrong"}).status_code == 401, path
+
+
+def test_v1_models_works_with_the_right_token(monkeypatch):
+    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "s3cret")
+    assert TestClient(app).get("/v1/models", headers={"X-Service-Token": "s3cret"}).status_code == 200

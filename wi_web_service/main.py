@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
@@ -22,8 +23,7 @@ from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_pho
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
-from .api.internal import _notify_google_connected, _register_gmail_watch
-from .api.internal import router as internal_router
+from .api.google_connected import notify_google_connected, register_gmail_watch
 from .api.invite import router as invite_router
 from .api.ops import router as ops_router
 from .api.settings import router as settings_router
@@ -107,7 +107,6 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
-app.include_router(internal_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
@@ -128,7 +127,7 @@ SWIGGY_USER_ID_COOKIE = "swiggy_oauth_user_id"
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-web-service"}
+    return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
 @app.get("/")
@@ -279,17 +278,17 @@ async def google_callback(
         return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
 
     # Lets a WhatsApp-first user come back to a normal WhatsApp reply
-    # instead of a dead-end webpage - see api/internal.py's
-    # _notify_google_connected docstring. Every successful connection
+    # instead of a dead-end webpage - see api/google_connected.py's
+    # notify_google_connected docstring. Every successful connection
     # (new or reconnect). Backgrounded so it never holds up this redirect.
-    background_tasks.add_task(_notify_google_connected, str(connection.user_id))
+    background_tasks.add_task(notify_google_connected, str(connection.user_id))
 
     # Gmail push is the only ingestion path: registering the watch is what
     # starts it, and on a first connect it also queues the initial
     # catch-up sync (last INGESTION_GMAIL_CATCHUP_DAYS). Every connect,
     # new or reconnect - watch() is idempotent. Backgrounded, best-effort.
     if "gmail" in sources:
-        background_tasks.add_task(_register_gmail_watch, str(connection.user_id))
+        background_tasks.add_task(register_gmail_watch, str(connection.user_id))
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session
