@@ -8,7 +8,6 @@ V1's Google-Custom-Search-snippet approach wholesale by changing only
 what's inside those two files - this file only grew new fields (richer
 data the new method can actually surface), it never had to change shape.
 """
-from typing import List, Optional
 
 from pydantic import BaseModel, Field
 

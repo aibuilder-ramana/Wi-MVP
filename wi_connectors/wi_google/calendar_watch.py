@@ -15,8 +15,8 @@ import asyncio
 import logging
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from wi_common.db.models import GoogleConnection
 from wi_common.google import GoogleOAuthManager

@@ -7,7 +7,7 @@ main.py's endpoints call.
 import asyncio
 import logging
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from wi_common.db.models import GoogleConnection
 from wi_common.google import GoogleOAuthManager

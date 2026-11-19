@@ -8,7 +8,6 @@ channel if it is close to expiring.
 import asyncio
 import logging
 import uuid
-from typing import Optional
 
 from wi_connectors.core.kafka import consume
 from wi_connectors.core.pipeline import IngestionPipeline

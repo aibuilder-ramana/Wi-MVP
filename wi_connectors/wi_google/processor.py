@@ -14,7 +14,7 @@ import asyncio
 import logging
 import re
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any
 
 from bs4 import BeautifulSoup
 

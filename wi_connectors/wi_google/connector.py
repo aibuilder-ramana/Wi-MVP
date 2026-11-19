@@ -1,10 +1,8 @@
 """Gmail connector implementation with generic sync tracking."""
 import asyncio
 import logging
-import re
-import uuid
-from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Dict, List, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any, AsyncIterator
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -149,10 +147,6 @@ class GmailConnector(BaseConnector):
     @property
     def connector_type(self) -> str:
         return self.CONNECTOR_TYPE
-    
-    @property
-    def required_scopes(self) -> list[str]:
-        return self.REQUIRED_SCOPES
     
     async def authenticate(self) -> bool:
         """Authenticate and build Gmail service."""

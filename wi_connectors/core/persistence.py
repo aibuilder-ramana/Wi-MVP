@@ -25,8 +25,8 @@ SQLAlchemy query. Five groups, in order below:
 """
 import logging
 import uuid
-from datetime import UTC, datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -192,8 +192,8 @@ async def create_sync_job(
 
     This is what makes a sync run an actual observable "job" rather than a
     fire-and-forget background task: its status/counts/error survive a
-    process crash, so /sync/status can answer "is one running, did the last
-    one fail, why" without guessing from logs.
+    process crash, so the admin dashboard and account deletion can see "is
+    one running, did the last one fail, why" without guessing from logs.
     """
     job = SyncJob(
         user_id=user_id,
@@ -261,22 +261,6 @@ async def request_sync_cancellation(
             )
     return [(row[0], row[1]) for row in matched]
 
-
-async def get_latest_sync_jobs(user_id: uuid.UUID) -> list[SyncJob]:
-    """Every resource_type's most recent sync_jobs row for this user,
-    newest first within each resource_type - the caller (GET
-    /sync/status/{user_id}) picks the first one seen per resource_type.
-    """
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(SyncJob)
-            .where(SyncJob.user_id == user_id)
-            .order_by(SyncJob.resource_type, SyncJob.created_at.desc())
-        )
-        return list(result.scalars().all())
-
-
-# --- 4. Connector checkpoints (ConnectorSyncState) ---------------------------
 
 def _resource_key(connector_type: str) -> str:
     """Which sub-resource a connector's checkpoint covers - Gmail has one
@@ -513,27 +497,6 @@ async def get_connection_by_google_email(google_email: str) -> GoogleConnection 
                 normalized_email, [str(c.id) for c in matches],
             )
         return matches[0] if matches else None
-
-
-async def get_all_active_connections() -> list[GoogleConnection]:
-    """Every active Google connection, for the daily scheduler sweep."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
-        )
-        return list(result.scalars().all())
-
-
-async def get_user_ids_with_active_connection() -> list[uuid.UUID]:
-    """Every distinct user with at least one active Google connection -
-    for the nightly community-rebuild sweep."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection.user_id)
-            .where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
-            .distinct()
-        )
-        return [row[0] for row in result.all()]
 
 
 async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
