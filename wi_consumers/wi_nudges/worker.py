@@ -34,7 +34,7 @@ _CONFIG_ALARM_SECONDS = 600
 
 async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
     cfg = get_config()
-    last_heartbeat = 0.0
+    last_heartbeat = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
     totals = delivery.RunStats()
     while not stop.is_set():
         stats = None
