@@ -37,6 +37,7 @@ Topics (created explicitly, not auto-create - see scripts/create_kafka_topics.sh
     and the error only, never content (see _without_content).
 """
 import asyncio
+import contextlib
 import json
 import logging
 from typing import Any, Awaitable, Callable, Optional, Sequence
@@ -270,10 +271,8 @@ async def run_outbox_relay_loop(
         if stop is None:
             await asyncio.sleep(poll_interval_seconds)
         else:
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
-            except TimeoutError:
-                pass
 
 
 async def _dead_letter_undecodable(producer, dlq_topic, consumer_name, tp, message, exc) -> None:

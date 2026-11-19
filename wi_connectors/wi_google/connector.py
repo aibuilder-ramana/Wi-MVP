@@ -195,7 +195,7 @@ class GmailConnector(BaseConnector):
         while True:
             try:
                 history = await self._call_google_api(
-                    lambda: self._service.users().history().list(
+                    lambda page_token=page_token: self._service.users().history().list(
                         userId='me',
                         startHistoryId=history_id,
                         historyTypes=['messageAdded'],
@@ -282,7 +282,7 @@ class GmailConnector(BaseConnector):
         page_token = None
         while True:
             results = await self._call_google_api(
-                lambda: self._service.users().messages().list(
+                lambda page_token=page_token: self._service.users().messages().list(
                     userId='me',
                     q=query,
                     maxResults=self.max_results_per_page,

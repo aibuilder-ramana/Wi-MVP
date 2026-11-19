@@ -37,7 +37,7 @@ class GatewayRerankerClient(CrossEncoderClient):
             *[self._score_batch(client, query, batch) for batch in batches]
         )
         scores = [score for batch_scores in batch_results for score in batch_scores]
-        results = list(zip(passages, scores))
+        results = list(zip(passages, scores, strict=True))
         results.sort(key=lambda item: item[1], reverse=True)
         return results
 
