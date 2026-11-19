@@ -1,6 +1,6 @@
 """The canonical, source-agnostic document that feeds the knowledge graph."""
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -29,7 +29,7 @@ class IngestionDocument(Base, TimestampMixin):
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
-    doc_metadata: Mapped[dict] = mapped_column(default=dict, nullable=False)
+    doc_metadata: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
     version: Mapped[int] = mapped_column(default=1, nullable=False)
     graphiti_episode_uuid: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
 

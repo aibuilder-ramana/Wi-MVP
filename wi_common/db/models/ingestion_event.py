@@ -19,7 +19,7 @@ order, doesn't have that problem.
 """
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -53,7 +53,7 @@ class IngestionEvent(Base):
     source_type: Mapped[str] = mapped_column(nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
-    event_metadata: Mapped[dict | None] = mapped_column(nullable=True)
+    event_metadata: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     content_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), nullable=False

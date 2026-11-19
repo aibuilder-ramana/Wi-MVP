@@ -2,7 +2,7 @@
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from wi_common.config import get_settings
@@ -12,13 +12,13 @@ from wi_common.db.models import Base
 class DatabaseManager:
     """Owns the async engine and session factory for the Postgres database."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.settings = get_settings()
-        self._engine = None
-        self._session_factory = None
+        self._engine: AsyncEngine | None = None
+        self._session_factory: async_sessionmaker[AsyncSession] | None = None
 
     @property
-    def engine(self):
+    def engine(self) -> AsyncEngine:
         if self._engine is None:
             self._engine = create_async_engine(
                 self.settings.database.url,
@@ -39,7 +39,7 @@ class DatabaseManager:
         return self._engine
 
     @property
-    def session_factory(self) -> async_sessionmaker:
+    def session_factory(self) -> async_sessionmaker[AsyncSession]:
         if self._session_factory is None:
             self._session_factory = async_sessionmaker(
                 bind=self.engine,
