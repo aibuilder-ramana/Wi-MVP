@@ -52,7 +52,11 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
     """
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
-        result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.id == topic_id))
+        result = await session.execute(
+            select(ExpertiseTopic).where(
+                ExpertiseTopic.id == topic_id, ExpertiseTopic.user_id == effective_user_id,
+            )
+        )
         topic = result.scalars().first()
         if topic is None:
             raise HTTPException(status_code=404, detail="Topic not found")

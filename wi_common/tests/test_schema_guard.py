@@ -12,7 +12,6 @@ def test_every_migration_file_is_known():
     assert {"c5f2a7e9d1b3", "e7a3b9c2f4d6", "f1b2c3d4e5a6"} <= revisions
 
 
-@pytest.mark.asyncio
 async def test_code_older_than_the_database_refuses_to_start(monkeypatch):
     async def newer():
         return "ffffffffffff"
@@ -21,7 +20,6 @@ async def test_code_older_than_the_database_refuses_to_start(monkeypatch):
         await schema_guard.ensure_code_matches_database("wi-test")
 
 
-@pytest.mark.asyncio
 async def test_a_known_revision_starts(monkeypatch):
     async def known():
         return "f1b2c3d4e5a6"
@@ -29,7 +27,6 @@ async def test_a_known_revision_starts(monkeypatch):
     await schema_guard.ensure_code_matches_database("wi-test")
 
 
-@pytest.mark.asyncio
 async def test_a_fresh_database_without_alembic_starts(monkeypatch):
     async def none():
         return ""

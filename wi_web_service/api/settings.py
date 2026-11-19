@@ -71,7 +71,7 @@ def check_timezone(zone: str | None) -> None:
     try:
         ZoneInfo(str(zone))
     except (ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(status_code=400, detail="Unknown time zone")
+        raise HTTPException(status_code=400, detail="Unknown time zone") from None
 
 
 @router.patch("", response_model=MeResponse)
@@ -97,9 +97,9 @@ async def delete_account(response: Response, user: User = CurrentUser):
     account_deletion.py). A failure returns 503 so the user can retry."""
     try:
         await account_deletion.delete_account(user.id)
-    except account_deletion.AccountDeletionFailed:
+    except account_deletion.AccountDeletionFailed as error:
         logger.error("account deletion failed for user=%s", user.id, exc_info=True)
-        raise HTTPException(status_code=503, detail="Could not delete your account right now. Please try again.")
+        raise HTTPException(status_code=503, detail="Could not delete your account right now. Please try again.") from error
 
     clear_session_cookie(response)
     return {"status": "deleted"}

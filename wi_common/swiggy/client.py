@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 import random
-from typing import Any, Optional
+from typing import Any, Optional, TypedDict
 
 import httpx
 
@@ -31,6 +31,20 @@ _RETRYABLE_STATUS = {500, 502, 503, 504}
 _MAX_RETRIES = 5
 _BASE_BACKOFF_SECONDS = 0.5
 _MAX_BACKOFF_SECONDS = 8.0
+
+
+class _ContentBlock(TypedDict, total=False):
+    type: str
+    text: str
+
+
+class _ToolResult(TypedDict, total=False):
+    """The MCP tools/call `result` object - only the fields read here."""
+
+    isError: bool
+    # Whatever JSON the tool returns (a dict or a list) - tool-specific.
+    structuredContent: Any
+    content: list[_ContentBlock]
 
 
 class SwiggyAuthError(Exception):
@@ -51,7 +65,7 @@ class SwiggyDomainError(Exception):
 
 
 async def call_tool(
-    server: str, tool_name: str, arguments: dict, access_token: str, *, retryable: bool = True,
+    server: str, tool_name: str, arguments: dict[str, Any], access_token: str, *, retryable: bool = True,
 ) -> Any:
     """Calls one MCP tool and returns its parsed payload (the dict/list
     `structuredContent` carries, or the parsed first text block).
@@ -116,7 +130,7 @@ async def call_tool(
         return _read_tool_data(envelope.get("result", {}), tool_name)
 
 
-def _read_tool_data(result: dict, tool_name: str) -> Any:
+def _read_tool_data(result: _ToolResult, tool_name: str) -> Any:
     if result.get("isError"):
         message = _first_text(result) or f"{tool_name} failed"
         raise SwiggyDomainError(message)
@@ -141,7 +155,7 @@ def _read_tool_data(result: dict, tool_name: str) -> Any:
     return parsed
 
 
-def _first_text(result: dict) -> str | None:
+def _first_text(result: _ToolResult) -> str | None:
     for block in result.get("content", []) or []:
         if block.get("type") == "text":
             return block.get("text")

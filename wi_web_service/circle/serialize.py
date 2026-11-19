@@ -238,7 +238,7 @@ async def list_people(
             return False
         if filter_key == "onwi" and p.id not in on_wi_ids:
             return False
-        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():
+        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():  # noqa: SIM103 - keeps the filter chain uniform
             return False
         return True
 

@@ -1,7 +1,7 @@
 """Declarative base and reusable mixins for all Wi data-access models."""
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import UUID as SA_UUID
 from sqlalchemy import DateTime, func
@@ -10,9 +10,15 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 
 class Base(DeclarativeBase):
+    # SQLAlchemy looks these up by exact type - dict[str, Any] does not
+    # fall back to dict - so each parameterised JSON shape used in a
+    # Mapped[...] annotation needs its own entry.
     type_annotation_map = {
         dict: JSONB,
         list: JSONB,
+        dict[str, Any]: JSONB,
+        list[str]: JSONB,
+        list[dict[str, Any]]: JSONB,
     }
 
     @declared_attr.directive

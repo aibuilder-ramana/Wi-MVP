@@ -20,15 +20,20 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
-          pip install ruff mypy
+          # Same versions as .pre-commit-config.yaml - bump both together.
+          pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
             -e wi_super_root -e wi_web_service
       - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
         run: ruff check .
-      - name: mypy (every package that is clean - keep it that way)
+      # mypy.ini (repo root) holds the settings; llm_gateway and wi_common
+      # are held to --strict there, everything else to the defaults.
+      - name: mypy --strict (llm_gateway, wi_common)
+        run: mypy --strict llm_gateway wi_common
+      - name: mypy (every other package that is clean - keep it that way)
         run: |
-          for package in wi_common llm_gateway wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag wi_consumers/wi_personfinder wi_super_root wi_web_service; do
+          for package in wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag wi_consumers/wi_personfinder wi_super_root wi_web_service; do
             echo "== $package"
             mypy "$package" --ignore-missing-imports --exclude 'tests|migrations|wi_rag_testing'
           done
@@ -61,9 +66,10 @@ jobs:
             -e wi_super_root -e wi_web_service
       # Coverage of product code (.coveragerc). The floor only ever goes UP:
       # raise it when coverage rises, never lower it to make a PR pass.
+      # pytest.ini turns warnings raised from our own code into failures.
       - name: pytest (coverage must stay at or above the floor)
         run: >-
-          pytest -p no:warnings -q
+          pytest -q
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests

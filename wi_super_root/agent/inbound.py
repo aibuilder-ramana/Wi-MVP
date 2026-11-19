@@ -2,6 +2,7 @@
 durable duplicate-delivery protection, delivery-status parsing, and
 normalising both kinds of button tap into one shape.
 """
+import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
@@ -88,10 +89,8 @@ def parse_statuses(value: dict) -> list[StatusEvent]:
         if not wamid or not status:
             continue
         timestamp = None
-        try:
+        with contextlib.suppress(KeyError, ValueError, TypeError):
             timestamp = datetime.fromtimestamp(int(raw["timestamp"]), tz=UTC)
-        except (KeyError, ValueError, TypeError):
-            pass
         errors = raw.get("errors") or []
         first = errors[0] if errors else {}
         code = first.get("code")

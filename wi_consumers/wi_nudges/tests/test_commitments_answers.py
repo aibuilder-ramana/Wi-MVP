@@ -20,9 +20,7 @@ from .commitment_helpers import commitment_json, sent_text
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
 from .helpers import NOW
-from .test_commitments_delivery import live, promise  # noqa: F401  (live is a fixture)
-
-pytestmark = pytest.mark.asyncio
+from .test_commitments_delivery import live, promise  # noqa: F401 - pytest fixtures, used by name
 
 
 async def asked(db, make_user, live, body=None, answer=None, **kw):

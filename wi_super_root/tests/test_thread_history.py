@@ -11,8 +11,6 @@ from langgraph.prebuilt import create_react_agent
 
 from wi_super_root.agent import graph as graph_module
 
-pytestmark = pytest.mark.asyncio
-
 
 class ScriptedModel(GenericFakeChatModel):
     def bind_tools(self, tools, **kwargs):

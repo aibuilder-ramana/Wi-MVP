@@ -19,7 +19,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from wi_common.db.models import IngestionItemEvent
@@ -42,7 +42,7 @@ async def sync_user(user_id: uuid.UUID, source_names: list[str]) -> dict[str, di
     outcomes = await asyncio.gather(*(
         _sync_locked(user_id, name, connector) for name, connector in connectors.items()
     ))
-    return dict(zip(connectors, outcomes))
+    return dict(zip(connectors, outcomes, strict=True))
 
 
 async def _sync_locked(user_id: uuid.UUID, name: str, connector: BaseConnector) -> dict[str, Any]:
@@ -90,7 +90,7 @@ async def sync_connector(
         "updated": tally.updated,
         "errors": tally.errors,
         "cancelled": cancelled,
-        "last_sync": datetime.utcnow().isoformat(),
+        "last_sync": datetime.now(UTC).replace(tzinfo=None).isoformat(),
     }
 
 

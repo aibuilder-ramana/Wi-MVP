@@ -1,8 +1,11 @@
 # Repo-wide lint settings, enforced in CI: the bug-class rules (syntax
 # errors, undefined names, broken comparisons), import order, modern
 # type-hint syntax for Python 3.11 (Optional[X] -> X | None, List -> list),
-# and BLE001: a broad "except Exception" must log the traceback (exc_info /
-# logger.exception) or re-raise - or say why not with "# noqa: BLE001 - why".
+# BLE001: a broad "except Exception" must log the traceback (exc_info /
+# logger.exception) or re-raise - or say why not with "# noqa: BLE001 - why",
+# plus flake8-bugbear (B: likely bugs - mutable defaults, loop-variable
+# closures, raise-from in except, zip without strict) and flake8-simplify
+# (SIM).
 # Fix most findings with: ruff check . --fix --unsafe-fixes
 #
 # Deliberately NOT enabled: F401 (unused imports) and RUF100 (unused noqa).
@@ -14,10 +17,17 @@ line-length = 140
 extend-exclude = ["wi_consumers/wi_rag/wi_rag_testing", "wi_common/db/migrations"]
 
 [lint]
-select = ["E9", "F63", "F7", "F82", "I", "UP", "BLE001"]
-# UP035: typing -> collections.abc moves, not auto-fixable; UP042: StrEnum
-# changes how enum values print.
-ignore = ["UP035", "UP042"]
+select = ["E9", "F63", "F7", "F82", "I", "UP", "BLE001", "B", "SIM"]
+ignore = [
+    # typing -> collections.abc moves, not auto-fixable.
+    "UP035",
+    # StrEnum changes how enum values print.
+    "UP042",
+    # if/else blocks are often clearer than the ternary SIM108 wants.
+    "SIM108",
+    # "a b c".split() is the readable way to write long word lists.
+    "SIM905",
+]
 
 [lint.per-file-ignores]
 # Tests may catch broadly to assert on failures.
