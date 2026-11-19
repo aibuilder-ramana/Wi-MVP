@@ -23,8 +23,8 @@ import logging
 from typing import Optional
 
 from wi_common.config import get_settings
-from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_common.db.models import IngestionEvent, SourceType
+from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 
 logger = logging.getLogger("wi_personfinder.ingestion_consumer")
 
@@ -46,7 +46,7 @@ async def _handle(event: IngestionEvent, content: str) -> None:
     )
 
 
-async def run(stop: Optional[asyncio.Event] = None) -> None:
+async def run(stop: asyncio.Event | None = None) -> None:
     if not get_settings().feature_flags.personfinder_ingestion_consumer_enabled:
         return
     await run_kafka_consumer_loop(

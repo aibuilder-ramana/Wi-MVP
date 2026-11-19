@@ -90,5 +90,5 @@ def is_noop(state: str, event: Event) -> bool:
     """True when the occurrence is already where `event` would put it -
     an old or repeated button tap is then a harmless success, not an error.
     """
-    target: Optional[OccurrenceState] = _CLOSE_EVENTS.get(event)
+    target: OccurrenceState | None = _CLOSE_EVENTS.get(event)
     return target is not None and state == target.value

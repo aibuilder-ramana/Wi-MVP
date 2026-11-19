@@ -18,38 +18,83 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from llm_gateway.build_info import build_commit
+from llm_gateway.observability import init_error_tracking
+from wi_common.db.schema_guard import ensure_code_matches_database
+from wi_common.db.session import db_manager
+from wi_common.events.log import log_task_exception
+from wi_common.security.service_auth import install_http_hardening
+from wi_common.utils.logging import configure_logging
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
-
-from wi_common.events.log import log_task_exception
-from wi_common.security.service_auth import install_http_hardening
 from wi_rag.graph import get_graph_service
-from wi_common.db.session import db_manager
-from wi_common.utils.logging import configure_logging
-from wi_common.db.schema_guard import ensure_code_matches_database
 
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
-from .channel.seed_api import router as seed_router
 from .channel.meta_webhook import router as meta_whatsapp_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
 
 configure_logging("wi-super-root")
+init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_super_root")
+
+
+_GRAPH_RETRY_FIRST_SECONDS = 5
+_GRAPH_RETRY_MAX_SECONDS = 300
+
+
+async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
+    """Connects to the knowledge graph (Neo4j), retrying with backoff.
+
+    Neo4j being unreachable must not stop this service starting: WhatsApp
+    replies, email, calendar and reminders don't need it. Until it connects,
+    only the graph features are unavailable (graph answers fail and say so,
+    and the graph-writing consumer waits).
+    """
+    delay = _GRAPH_RETRY_FIRST_SECONDS
+    while not stop.is_set():
+        try:
+            await get_graph_service().initialize()
+        except Exception:
+            logger.exception("knowledge graph (Neo4j) unreachable - retrying in %ds; graph features unavailable", delay)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            delay = min(delay * 2, _GRAPH_RETRY_MAX_SECONDS)
+            continue
+        ready.set()
+        logger.info("knowledge graph (Neo4j) connected")
+        return
+
+
+async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> None:
+    """Starts `run(stop)` once the graph is connected, or never if stopping first."""
+    waiting = asyncio.create_task(ready.wait())
+    stopping = asyncio.create_task(stop.wait())
+    await asyncio.wait({waiting, stopping}, return_when=asyncio.FIRST_COMPLETED)
+    waiting.cancel()
+    stopping.cancel()
+    if ready.is_set() and not stop.is_set():
+        await run(stop)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await ensure_code_matches_database("wi-super-root")
-    await get_graph_service().initialize()
+    graph_ready = asyncio.Event()
+    stop_graph_connect = asyncio.Event()
+    graph_connect_task = asyncio.create_task(_connect_graph(graph_ready, stop_graph_connect))
+    graph_connect_task.add_done_callback(log_task_exception("wi_rag_graph_connect"))
     await init_checkpointer()
     # Neither wi_personfinder nor wi_rag has a process of its own - their
     # ingestion consumers piggyback on this already-running service.
     # wi_personfinder's is feature-flagged (off by default); wi_rag's is
     # always on - it is the only thing that writes email into Graphiti,
-    # using the GraphService initialized just above.
+    # once _connect_graph has the GraphService connected.
     #
     # log_task_exception's done-callback (2026-11-01): without it, an
     # exception raised while one of these tasks runs is completely
@@ -63,7 +108,13 @@ async def lifespan(app: FastAPI):
         personfinder_ingestion_consumer.run(stop_personfinder_consumer)
     )
     personfinder_consumer_task.add_done_callback(log_task_exception("wi_personfinder_ingestion_consumer"))
-    rag_consumer_task = asyncio.create_task(rag_ingestion_consumer.run(stop_rag_consumer))
+    # Writes into the graph, so it starts only once the graph is connected
+    # (otherwise every event would fail and be dead-lettered). The retention
+    # sweep below starts at once: it already retries each interval, so it
+    # purges as soon as Neo4j answers.
+    rag_consumer_task = asyncio.create_task(
+        _when_graph_ready(graph_ready, stop_rag_consumer, rag_ingestion_consumer.run)
+    )
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
@@ -73,8 +124,13 @@ async def lifespan(app: FastAPI):
     await personfinder_consumer_task
     await rag_consumer_task
     await rag_retention_task
+    stop_graph_connect.set()
+    await graph_connect_task
     await close_checkpointer()
-    await get_graph_service().close()
+    try:
+        await get_graph_service().close()
+    except Exception:
+        logger.warning("closing the graph connection failed", exc_info=True)
     await db_manager.close()
 
 
@@ -92,12 +148,11 @@ install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
 app.include_router(graph_admin_router)
-app.include_router(seed_router)
 
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-super-root"}
+    return {"status": "healthy", "service": "wi-super-root", "commit": build_commit()}
 
 
 @app.exception_handler(Exception)

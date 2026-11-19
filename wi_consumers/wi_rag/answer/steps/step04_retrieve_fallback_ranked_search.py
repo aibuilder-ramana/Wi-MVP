@@ -1,5 +1,5 @@
-from wi_rag.graph import get_graph_service
 from wi_common.pipeline import Step
+from wi_rag.graph import get_graph_service
 
 from ..config import get_settings
 from ..context import QueryContext

@@ -25,8 +25,8 @@ SQLAlchemy query. Five groups, in order below:
 """
 import logging
 import uuid
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,22 +59,15 @@ def gmail_source_id(connection_id: uuid.UUID, google_message_id: str) -> uuid.UU
     return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"gmail:{connection_id}:{google_message_id}")
 
 
-async def resolve_gmail_source(
-    connection_id: uuid.UUID, raw_data: Dict[str, Any],
+def gmail_identity(
+    connection_id: uuid.UUID, raw_data: dict[str, Any],
 ) -> tuple[uuid.UUID, datetime]:
-    """No DB write any more - see this module's docstring. Returns
-    (source_id, reference_time); registered as the gmail connector's
-    persist_fn (see connectors/gmail.py), called by
-    sync/steps.py's PersistSourceRow. Still async, with nothing to await,
-    purely so that call site doesn't need to know this connector type
-    happens not to need the database - a future connector's persist_fn
-    might.
-    """
+    """The gmail source's identify(): (document id, received time) - no DB call."""
     return gmail_source_id(connection_id, raw_data["id"]), datetime.fromisoformat(raw_data["internal_date"])
 
 
 async def get_recorded_gmail_message_ids(
-    session: AsyncSession, connection_id: uuid.UUID, google_message_ids: List[str],
+    session: AsyncSession, connection_id: uuid.UUID, google_message_ids: list[str],
 ) -> set[str]:
     """Which of these message IDs already have an IngestionDocument - safe
     to skip re-fetching entirely, since Gmail messages are immutable once
@@ -98,17 +91,17 @@ def calendar_source_id(connection_id: uuid.UUID, google_event_id: str) -> uuid.U
     return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"calendar:{connection_id}:{google_event_id}")
 
 
-async def resolve_calendar_source(
-    connection_id: uuid.UUID, raw_event: Dict[str, Any],
+def calendar_identity(
+    connection_id: uuid.UUID, raw_event: dict[str, Any],
 ) -> tuple[uuid.UUID, datetime]:
-    """The calendar connector's persist_fn: one IngestionDocument per event
+    """The calendar source's identify(): one IngestionDocument per event
     (an edit is a new version of it), timed by Google's `updated`."""
     updated = raw_event.get("updated")
     try:
         reference_time = datetime.fromisoformat(updated.replace("Z", "+00:00")) if updated else None
     except ValueError:
         reference_time = None
-    return calendar_source_id(connection_id, raw_event["id"]), reference_time or datetime.now(timezone.utc)
+    return calendar_source_id(connection_id, raw_event["id"]), reference_time or datetime.now(UTC)
 
 
 # --- 2. Ingestion documents --------------------------------------------------
@@ -123,11 +116,11 @@ async def get_ingestion_document(
     session: AsyncSession,
     connector_type: str,
     source_id: uuid.UUID,
-) -> Optional[IngestionDocument]:
+) -> IngestionDocument | None:
     """Read-only lookup by (source_type, source_id) - no writes, so it's
     safe to call without holding any external call behind it (see
-    wi_connectors/sync/runner.py, which uses this to decide whether an item
-    needs any more work before doing the slow LLM calls).
+    core/ingest.py, which uses it to skip an item already recorded with
+    the same content).
     """
     source_type = _SOURCE_TYPE_BY_CONNECTOR[connector_type]
     result = await session.execute(
@@ -146,7 +139,7 @@ async def upsert_ingestion_document(
     source_id: uuid.UUID,
     doc_id: uuid.UUID,
     content_hash: str,
-    doc_metadata: Optional[Dict[str, Any]] = None,
+    doc_metadata: dict[str, Any] | None = None,
 ) -> IngestionDocument:
     """Record an item's identity and content_hash - a fast, Postgres-only
     write. Content is never stored; it travels in the ingestion event.
@@ -192,8 +185,8 @@ async def create_sync_job(
 
     This is what makes a sync run an actual observable "job" rather than a
     fire-and-forget background task: its status/counts/error survive a
-    process crash, so /sync/status can answer "is one running, did the last
-    one fail, why" without guessing from logs.
+    process crash, so the admin dashboard and account deletion can see "is
+    one running, did the last one fail, why" without guessing from logs.
     """
     job = SyncJob(
         user_id=user_id,
@@ -210,9 +203,8 @@ async def create_sync_job(
 
 
 async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
-    """Cheap poll for SyncRunner.sync_connector's item loop - see
-    wi_connectors/main.py's POST /sync/cancel/{user_id} (via
-    request_sync_cancellation below), the only writer of this flag.
+    """Cheap poll from core/sync.py's item loop. The only writer of this flag
+    is POST /sync/cancel/{user_id} (api.py, via request_sync_cancellation).
     """
     job = await session.get(SyncJob, job_id)
     return bool(job and job.cancel_requested)
@@ -225,7 +217,7 @@ async def finish_sync_job(
     records_processed: int,
     records_created: int,
     records_updated: int,
-    error_message: Optional[str] = None,
+    error_message: str | None = None,
 ) -> None:
     job = await session.get(SyncJob, job_id)
     if job is None:
@@ -239,10 +231,10 @@ async def finish_sync_job(
 
 
 async def request_sync_cancellation(
-    user_id: uuid.UUID, connector_types: Optional[List[str]] = None,
-) -> List[Tuple[uuid.UUID, str]]:
+    user_id: uuid.UUID, connector_types: list[str] | None = None,
+) -> list[tuple[uuid.UUID, str]]:
     """Sets cancel_requested on every RUNNING sync_jobs row for this user
-    (optionally scoped to connector_types) - SyncRunner.sync_connector
+    (optionally scoped to connector_types) - core/sync.py
     polls is_cancel_requested between items and stops pulling new ones
     once it sees it, letting already-dispatched items finish. Not
     instant: a job only actually finalizes as CANCELLED once the runner
@@ -262,22 +254,6 @@ async def request_sync_cancellation(
     return [(row[0], row[1]) for row in matched]
 
 
-async def get_latest_sync_jobs(user_id: uuid.UUID) -> List[SyncJob]:
-    """Every resource_type's most recent sync_jobs row for this user,
-    newest first within each resource_type - the caller (GET
-    /sync/status/{user_id}) picks the first one seen per resource_type.
-    """
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(SyncJob)
-            .where(SyncJob.user_id == user_id)
-            .order_by(SyncJob.resource_type, SyncJob.created_at.desc())
-        )
-        return list(result.scalars().all())
-
-
-# --- 4. Connector checkpoints (ConnectorSyncState) ---------------------------
-
 def _resource_key(connector_type: str) -> str:
     """Which sub-resource a connector's checkpoint covers - Gmail has one
     stream per connection, so always "" (the column stays for existing
@@ -287,7 +263,7 @@ def _resource_key(connector_type: str) -> str:
 
 async def _get_sync_state_row(
     session: AsyncSession, connection_id: uuid.UUID, connector_type: str,
-) -> Optional[ConnectorSyncState]:
+) -> ConnectorSyncState | None:
     result = await session.execute(
         select(ConnectorSyncState).where(
             ConnectorSyncState.connection_id == connection_id,
@@ -310,7 +286,7 @@ def _new_sync_state_row(connection_id: uuid.UUID, connector_type: str, **fields)
 async def load_sync_state(
     connection_id: uuid.UUID,
     connector_type: str,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Load persisted sync state for a connection, or None to start fresh."""
     async with db_manager.session() as session:
         row = await _get_sync_state_row(session, connection_id, connector_type)
@@ -326,7 +302,7 @@ async def load_sync_state(
 
 async def get_watch_expiration(
     connection_id: uuid.UUID, connector_type: str,
-) -> Optional[datetime]:
+) -> datetime | None:
     """When this connection's push watch expires (save_watch_channel), or
     None if it was never registered."""
     async with db_manager.session() as session:
@@ -337,12 +313,12 @@ async def get_watch_expiration(
 async def save_sync_state(
     connection_id: uuid.UUID,
     connector_type: str,
-    sync_state: Dict[str, Any],
+    sync_state: dict[str, Any],
 ) -> None:
     """Persist sync state so the next incremental run resumes from here.
 
     Only call this after a fully successful pass - see
-    wi_connectors/sync/runner.py's sync_connector for why advancing the
+    core/sync.py's _finish: advancing the
     checkpoint on a partial failure would silently lose whatever didn't
     succeed.
     """
@@ -364,10 +340,10 @@ async def save_sync_state(
 async def save_watch_channel(
     connection_id: uuid.UUID,
     connector_type: str,
-    expiration_at: Optional[datetime] = None,
-    channel_id: Optional[str] = None,
-    channel_resource_id: Optional[str] = None,
-    channel_token: Optional[str] = None,
+    expiration_at: datetime | None = None,
+    channel_id: str | None = None,
+    channel_resource_id: str | None = None,
+    channel_token: str | None = None,
 ) -> None:
     """Record a push-notification subscription's own state (Gmail
     users.watch()'s expiration; a Calendar channel's id, resourceId and the
@@ -388,7 +364,7 @@ async def save_watch_channel(
         # Nudges must not present that backfill as newly-arrived deadlines.
         # Daily watch renewals must never move this boundary.
         extra = dict(row.extra or {})
-        extra.setdefault("nudges_discovery_started_at", datetime.now(timezone.utc).isoformat())
+        extra.setdefault("nudges_discovery_started_at", datetime.now(UTC).isoformat())
         if channel_token is not None:
             extra["channel_token"] = channel_token
         else:
@@ -396,7 +372,7 @@ async def save_watch_channel(
         row.extra = extra
 
 
-async def get_watch_channel(connection_id: uuid.UUID, connector_type: str) -> Optional[Dict[str, Any]]:
+async def get_watch_channel(connection_id: uuid.UUID, connector_type: str) -> dict[str, Any] | None:
     """The connection's current push channel ({channel_id, resource_id,
     expiration_at}), or None if there is none."""
     async with db_manager.session() as session:
@@ -410,7 +386,7 @@ async def get_watch_channel(connection_id: uuid.UUID, connector_type: str) -> Op
         }
 
 
-async def find_active_channel(channel_id: str, connector_type: str) -> Optional[Dict[str, Any]]:
+async def find_active_channel(channel_id: str, connector_type: str) -> dict[str, Any] | None:
     """Maps a push notification's channel id to its connection and user -
     only for a connection that is still ACTIVE. Includes the channel's
     secret token for the webhook to check."""
@@ -460,9 +436,8 @@ async def mark_sync_attempt_failed(
 
 # --- 5. Google connections ---------------------------------------------------
 
-async def get_active_connections_for_user(user_id: uuid.UUID) -> List[GoogleConnection]:
-    """One user's active Google connections, ready for
-    wi_connectors.core.google_connections.initialize_connectors."""
+async def get_active_connections_for_user(user_id: uuid.UUID) -> list[GoogleConnection]:
+    """One user's active Google connections (core/connections.py)."""
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -473,7 +448,7 @@ async def get_active_connections_for_user(user_id: uuid.UUID) -> List[GoogleConn
         return list(result.scalars().all())
 
 
-async def get_connection_by_id(connection_id: uuid.UUID) -> Optional[GoogleConnection]:
+async def get_connection_by_id(connection_id: uuid.UUID) -> GoogleConnection | None:
     """Status-agnostic lookup (unlike get_active_connections_for_user) -
     push_gmail.stop_watch needs to find a connection that's already been
     flipped to DISCONNECTED by the caller (wi_web_service's
@@ -485,7 +460,7 @@ async def get_connection_by_id(connection_id: uuid.UUID) -> Optional[GoogleConne
         return await session.get(GoogleConnection, connection_id)
 
 
-async def get_connection_by_google_email(google_email: str) -> Optional[GoogleConnection]:
+async def get_connection_by_google_email(google_email: str) -> GoogleConnection | None:
     """Maps a Gmail push notification's bare `emailAddress` back to a
     connection/user_id - the webhook gets no other identifier. google_email
     has no unique constraint (the demo-clone flow in wi_web_service can
@@ -515,27 +490,6 @@ async def get_connection_by_google_email(google_email: str) -> Optional[GoogleCo
         return matches[0] if matches else None
 
 
-async def get_all_active_connections() -> List[GoogleConnection]:
-    """Every active Google connection, for the daily scheduler sweep."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection).where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
-        )
-        return list(result.scalars().all())
-
-
-async def get_user_ids_with_active_connection() -> List[uuid.UUID]:
-    """Every distinct user with at least one active Google connection -
-    for the nightly community-rebuild sweep."""
-    async with db_manager.session() as session:
-        result = await session.execute(
-            select(GoogleConnection.user_id)
-            .where(GoogleConnection.status == GoogleConnectionStatus.ACTIVE)
-            .distinct()
-        )
-        return [row[0] for row in result.all()]
-
-
 async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
     """Flips the connection to REAUTH_REQUIRED. Returns False (no write)
     if it was already in that state - callers use this to notify the user
@@ -552,9 +506,9 @@ async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
 
 
 async def update_earliest_reference_time(
-    session: AsyncSession, connection_id: uuid.UUID, connector_type: str, reference_time: Optional[datetime],
+    session: AsyncSession, connection_id: uuid.UUID, connector_type: str, reference_time: datetime | None,
 ) -> None:
-    """Keeps GoogleConnection.earliest_gmail_at as a running minimum - called from sync/steps.py's RecordIngestionDocument
+    """Keeps GoogleConnection.earliest_gmail_at as a running minimum - called from core/ingest.py
     once per newly-recorded document. See wi_rag.answer's
     CheckDataCompleteness, the only reader - this
     replaced a live MIN() scan over gmail_messages/calendar_events once

@@ -9,14 +9,26 @@ never needs an enum-type migration.
 import enum
 import uuid
 from datetime import date, datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
-    Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, TimestampMixin, UUIDMixin
+
+if TYPE_CHECKING:
+    from .user import User
 
 
 class NudgeKind(str, enum.Enum):
@@ -50,16 +62,35 @@ class NudgePreference(Base, TimestampMixin):
     # Proactive-send consent. No reminder is delivered before opted_in_at
     # is set; opted_out_at (a "stop messaging me") blocks every proactive
     # send without deleting any reminder.
-    opted_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    opted_out_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    # IANA name plus where it came from: stored | calendar | explicit | asked.
-    # Never inferred from the phone number.
-    timezone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    timezone_source: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    opted_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The time zone is NOT stored here: there is one, users.timezone. The
+    # timezone / timezone_source properties below read and write it through
+    # the user row, so reminders follow a change made on the website or in
+    # WhatsApp. Sources: user | calendar | phone.
+    user: Mapped["User"] = relationship(lazy="joined")
+
+    @property
+    def timezone(self) -> str | None:
+        return self.user.timezone if self.user is not None else None
+
+    @timezone.setter
+    def timezone(self, value: str | None) -> None:
+        if self.user is not None:
+            self.user.timezone = value
+
+    @property
+    def timezone_source(self) -> str | None:
+        return self.user.timezone_source if self.user is not None else None
+
+    @timezone_source.setter
+    def timezone_source(self, value: str | None) -> None:
+        if self.user is not None:
+            self.user.timezone_source = value
     privacy_mode: Mapped[str] = mapped_column(String(10), default="detailed", nullable=False)
     # Start of the 24h WhatsApp customer-service window; free-form sends
     # are only allowed inside it, templates outside.
-    last_inbound_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Nudge(Base, UUIDMixin, TimestampMixin):
@@ -72,11 +103,11 @@ class Nudge(Base, UUIDMixin, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(8), default=NudgeKind.TODO.value, nullable=False)
     # {"freq": "daily|weekly|monthly", "interval": 1, "byday": [0-6], "month_day": 1-31,
     #  "month_end": "last_day|skip"}; null for a one-time nudge.
-    recurrence: Mapped[Optional[dict]] = mapped_column(nullable=True)
-    ends_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    recurrence: Mapped[dict | None] = mapped_column(nullable=True)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # IANA zone the wall-clock time is anchored to.
     tz: Mapped[str] = mapped_column(String(64), nullable=False)
-    privacy_mode: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    privacy_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
     state: Mapped[str] = mapped_column(String(10), default=NudgeState.ACTIVE.value, nullable=False)
     series_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     source: Mapped[str] = mapped_column(String(16), default="typed", nullable=False)
@@ -100,21 +131,21 @@ class NudgeOccurrence(Base, UUIDMixin, TimestampMixin):
     # due date" means; next_fire_at is when to notify next.
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     due_local: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    next_fire_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_fire_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     state: Mapped[str] = mapped_column(String(14), default=OccurrenceState.SCHEDULED.value, nullable=False)
     not_delivered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    not_delivered_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    disclosed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    not_delivered_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    disclosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fire_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    previous_state: Mapped[Optional[str]] = mapped_column(String(14), nullable=True)
-    undo_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    fired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    closed_by: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    closed_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    claimed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    previous_state: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    undo_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    closed_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("nudge_id", "due_at", name="uq_nudge_occurrence_due"),
@@ -162,19 +193,19 @@ class NudgeDeliveryAttempt(Base, UUIDMixin, TimestampMixin):
     )
     attempt_no: Mapped[int] = mapped_column(Integer, nullable=False)
     channel: Mapped[str] = mapped_column(String(12), nullable=False)       # session | template
-    template_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    template_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # CLAIMED -> SENDING -> SENT | REJECTED | UNKNOWN, or ABANDONED when a
     # crashed claim is reaped before any send started.
     state: Mapped[str] = mapped_column(String(12), nullable=False)
-    wamid: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, unique=True)
-    error_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    retryable: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    wamid: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retryable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Delivery status from Meta's status webhooks - monotonic:
     # sent < delivered < read; failed is terminal unless already delivered.
-    wa_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
-    wa_status_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    wa_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    wa_status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index("ix_nudge_delivery_attempts_occurrence_id", "occurrence_id"),
@@ -189,13 +220,13 @@ class NudgeAuditEvent(Base, UUIDMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    nudge_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
-    occurrence_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+    nudge_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    occurrence_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     event: Mapped[str] = mapped_column(String(32), nullable=False)
     actor: Mapped[str] = mapped_column(String(12), nullable=False)          # user | worker | system
-    before_state: Mapped[Optional[str]] = mapped_column(String(14), nullable=True)
-    after_state: Mapped[Optional[str]] = mapped_column(String(14), nullable=True)
-    detail: Mapped[Optional[dict]] = mapped_column(nullable=True)
+    before_state: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    after_state: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    detail: Mapped[dict | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
@@ -253,13 +284,13 @@ class NudgeStatusEvent(Base, UUIDMixin):
 
     wamid: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False)
-    error_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    occurred_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
-    applied_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("wamid", "status", name="uq_nudge_status_event"),
@@ -303,62 +334,62 @@ class DeadlineSuggestion(Base, UUIDMixin, TimestampMixin):
     # identity and provenance
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    gmail_thread_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    email_received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    sender_domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    sender_display: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
-    extractor_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    model_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    confidence: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    gmail_thread_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    email_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sender_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sender_display: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    extractor_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    confidence: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     # what was found
-    kind: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)           # payment | other
-    action: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    amount_text: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    amount_norm: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    account_ref: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    deadline_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(8), nullable=True)           # payment | other
+    action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    amount_text: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    amount_norm: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    account_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deadline_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # Nudges Phase 2.b: the same queue also holds promises the user made in SENT mail.
     # category: deadline | commitment. For a commitment, the counterparty is who the
     # promise was made TO (sender_* keeps meaning "who sent the mail I received"), and
     # due_expression is the user's own words the date was resolved from.
     category: Mapped[str] = mapped_column(String(12), default="deadline", server_default="deadline", nullable=False)
-    counterparty_display: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
-    counterparty_address: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
-    due_expression: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    subject: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    counterparty_display: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    counterparty_address: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    due_expression: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # The approximate phrase that was read as a fixed day ("this week" -> Friday); the question says so.
-    date_assumption: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    date_assumption: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # Show the generic (lock-screen safe) wording: set for money or health text.
     sensitive: Mapped[bool] = mapped_column(default=False, server_default="false", nullable=False)
 
     # lifecycle
     status: Mapped[str] = mapped_column(String(12), default=SuggestionStatus.PENDING.value, nullable=False)
-    suppressed_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
-    tz: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    remind_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    pending_action_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
-    nudge_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
+    suppressed_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    tz: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_action_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    nudge_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
 
     # delivery
     delivery_state: Mapped[str] = mapped_column(String(10), default=SuggestionDelivery.NOT_SENT.value, nullable=False)
-    claimed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    wamid: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, unique=True)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    wamid: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     # Meta's delivery status for the question, monotonic: sent < delivered < read.
     # A later `failed` never overrides delivered/read.
-    wa_status: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
-    last_error_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    wa_status: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
@@ -378,8 +409,8 @@ class SuggestionPreference(Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     category: Mapped[str] = mapped_column(String(12), primary_key=True)
-    disclosed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    suppressed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    disclosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    suppressed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DeadlineIntakeStat(Base):

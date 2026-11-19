@@ -57,7 +57,7 @@ _FORWARD_MARK = re.compile(r"-{2,}\s*forwarded message\s*-{2,}", re.I)
 _FORWARDED_DATE = re.compile(r"^\s*date:\s*(.+)$", re.I | re.M)
 
 
-def old_forward(content: str, received: date, max_age_days: int) -> Optional[str]:
+def old_forward(content: str, received: date, max_age_days: int) -> str | None:
     """A forwarded bill is as good as the mail it forwards: fresh ones are fine (a partner or
     accountant passing a bill along), but one whose ORIGINAL is older than the freshness limit
     is somebody re-sending history. Judged by the original's own Date line; no Date line, no verdict."""
@@ -75,7 +75,7 @@ def old_forward(content: str, received: date, max_age_days: int) -> Optional[str
     return "old_forward" if (received - max(full)).days > max_age_days else None
 
 
-def bulk_label(labels) -> Optional[str]:
+def bulk_label(labels) -> str | None:
     return "bulk_mail" if BULK_LABELS & set(labels or ()) else None
 
 
@@ -118,7 +118,7 @@ def _unhedged(pattern: "re.Pattern", text: str) -> bool:
     return any(pattern.search(s) and not _HEDGE.search(s) for s in _sentences(text))
 
 
-def settled(text: str, event: str) -> Optional[str]:
+def settled(text: str, event: str) -> str | None:
     """An outcome name when the email itself says nothing is owed or it is taken care of."""
     if _ZERO_DUE.search(text):
         return "nothing_to_pay"
@@ -146,11 +146,11 @@ _UNPAID_SIGNAL = re.compile(
 _STRONG_UNPAID = re.compile(r"\b(?:overdue|past\s+due|final\s+notice|delinquent|unsettled)\b", re.I)
 
 
-def security_notice(text: str) -> Optional[str]:
+def security_notice(text: str) -> str | None:
     return "security_notice" if _SECURITY.search(text) else None
 
 
-def conflicting(text: str) -> Optional[str]:
+def conflicting(text: str) -> str | None:
     """Paid AND unpaid in the same email ("the portal shows Paid, but the overdue label is
     still displayed"). The model cannot resolve what the email itself does not, so it is set aside."""
     hinted = any(_SETTLED_HINT.search(s) and not _HEDGE.search(s) for s in _sentences(text))
@@ -195,7 +195,7 @@ def _brand_mismatch(display: str, domain: str) -> bool:
     return bool(tokens and label and not any(t in label or label in t for t in tokens))
 
 
-def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") -> Optional[str]:
+def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") -> str | None:
     """Scam wording, failed sender authentication (when the mailbox recorded it), or a sender that
     does not fit the payee TOGETHER with urgency. A mismatch alone is common (billing platforms
     send on a company's behalf) and is never enough."""
@@ -217,7 +217,7 @@ def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") ->
 
 def before_model(
     content: str, labels, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
-) -> Optional[str]:
+) -> str | None:
     """The checks that read only the email's own metadata and wording and need no model.
     `content` should already be `top_level(content)`. `sender`, `reply_to` and `auth` (the
     Authentication-Results header) are used when the mailbox recorded them."""

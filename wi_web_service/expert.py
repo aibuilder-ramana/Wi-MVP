@@ -10,7 +10,7 @@ pages need no sign-in because they are opened from WhatsApp; the token is
 the access check. Payment is a demo: nothing is charged and no card details
 are asked for.
 """
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from html import escape
 from typing import Optional
 from urllib.parse import quote
@@ -29,12 +29,12 @@ router = APIRouter(prefix="/expert", tags=["expert"])
 DEMO_CONTACT_NUMBER = "16509067224"
 
 
-async def _load(token: str) -> Optional[ExpertRecommendation]:
+async def _load(token: str) -> ExpertRecommendation | None:
     if not token or len(token) > 32:
         return None
     async with db_manager.session() as session:
         rec = await session.get(ExpertRecommendation, token)
-    if rec is None or rec.expires_at < datetime.now(timezone.utc) or get_expert(rec.expert_id) is None:
+    if rec is None or rec.expires_at < datetime.now(UTC) or get_expert(rec.expert_id) is None:
         return None
     return rec
 
@@ -49,7 +49,10 @@ async def expert_page(token: str):
     rec = await _load(token)
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
-    return HTMLResponse(render_profile(rec, get_expert(rec.expert_id)))
+    expert = get_expert(rec.expert_id)
+    if expert is None:
+        return HTMLResponse(render_not_found(), status_code=404)
+    return HTMLResponse(render_profile(rec, expert))
 
 
 @router.get("/{token}/answer", response_class=HTMLResponse)
@@ -58,6 +61,8 @@ async def expert_answer_page(token: str):
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
     expert = get_expert(rec.expert_id)
+    if expert is None:
+        return HTMLResponse(render_not_found(), status_code=404)
     return HTMLResponse(render_answer(rec, expert, twin_answer(expert, rec.question)))
 
 
@@ -69,8 +74,11 @@ async def expert_pay(token: str):
     if rec.paid_at is None:
         async with db_manager.session() as session:
             row = await session.get(ExpertRecommendation, token)
-            row.paid_at = datetime.now(timezone.utc)
+            if row is not None:
+                row.paid_at = datetime.now(UTC)
     expert = get_expert(rec.expert_id)
+    if expert is None:
+        return JSONResponse(status_code=404, content={"detail": "This link has expired."})
     return {"paid": True, "chat_url": chat_url(expert, rec.question)}
 
 

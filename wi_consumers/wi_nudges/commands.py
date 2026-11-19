@@ -21,20 +21,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Nudge, NudgeState, OccurrenceState, PendingActionStatus
 
-from . import parser_fallback, payloads, presentation, repository as repo, time_rules
+from . import parser_fallback, payloads, presentation, time_rules
+from . import repository as repo
+from .commitments import texts as commitment_texts
 from .common import Target, list_reply, rank_matches, reply, resolve_target, set_focus
 from .config import get_config
-from .commitments import texts as commitment_texts
-from .deadlines import answers as deadline_answers, store as deadline_store, texts as deadline_texts
-from .recurrence import describe
+from .deadlines import answers as deadline_answers
+from .deadlines import store as deadline_store
+from .deadlines import texts as deadline_texts
 from .lifecycle import (
-    close_occurrence, ensure_next_occurrence, reschedule_occurrence, restore_occurrence, snooze_occurrence,
+    close_occurrence,
+    ensure_next_occurrence,
+    reschedule_occurrence,
+    restore_occurrence,
+    snooze_occurrence,
 )
+from .recurrence import describe
 from .schemas import ButtonSpec, NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
-from .state_machine import Event, apply as apply_event, can_apply, is_noop
+from .state_machine import Event, can_apply, is_noop
+from .state_machine import apply as apply_event
 from .time_rules import Resolved, localize
 
-LlmComplete = Optional[Callable[[str, str], Awaitable[str]]]
+LlmComplete = Callable[[str, str], Awaitable[str]] | None
 S = NudgeStatus
 
 _OPT_OUT = re.compile(
@@ -62,8 +70,8 @@ _BARE_ANSWER = re.compile(
 
 @dataclass
 class Overrides:
-    month_end: Optional[str] = None
-    forced: Optional[Resolved] = None
+    month_end: str | None = None
+    forced: Resolved | None = None
 
 
 # ------------------------------------------------------------------ helpers
@@ -100,7 +108,7 @@ def _short_when(local: datetime) -> str:
 
 async def _ask(
     session: AsyncSession, ctx: NudgeContext, kind: str, payload: dict, text: str, status: NudgeStatus,
-    buttons_for: Optional[Callable[[str], List[ButtonSpec]]] = None,
+    buttons_for: Callable[[str], list[ButtonSpec]] | None = None,
 ) -> NudgeReply:
     """Parks a question: persists the pending action (superseding an older
     one of the same kind) and returns the question with its buttons."""
@@ -113,7 +121,7 @@ async def _ask(
     return reply(status, text, buttons, pending_id=pending.id)
 
 
-def _buttons_for_pending(pending) -> List[ButtonSpec]:
+def _buttons_for_pending(pending) -> list[ButtonSpec]:
     """Rebuilds a pending question's buttons (when a typed reply is
     ambiguous and the question is asked again)."""
     pid = str(pending.id)
@@ -141,7 +149,7 @@ def _buttons_for_pending(pending) -> List[ButtonSpec]:
     return presentation.confirm_buttons(pid)
 
 
-def _first_pending_scope_buttons(pid: str, cancel: bool) -> List[ButtonSpec]:
+def _first_pending_scope_buttons(pid: str, cancel: bool) -> list[ButtonSpec]:
     return [
         ButtonSpec(id=payloads.encode("cf", pid, "1"), title="This one"),
         ButtonSpec(id=payloads.encode("cf", pid, "2"), title="All future"),
@@ -153,7 +161,7 @@ def _first_pending_scope_buttons(pid: str, cancel: bool) -> List[ButtonSpec]:
 
 async def create(
     session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete,
-    overrides: Optional[Overrides] = None,
+    overrides: Overrides | None = None,
 ) -> NudgeReply:
     overrides = overrides or Overrides()
     title = presentation.clean_title(command.title or _derive_title(command.request))
@@ -167,11 +175,11 @@ async def create(
     #    request > ask. The explicit zone in a request applies to that
     #    reminder; it only becomes the stored preference if none exists.
     explicit_tz = time_rules.find_timezone_hint(when_text)
-    tz_note: Optional[str] = None
+    tz_note: str | None = None
     if explicit_tz:
         tz_name = explicit_tz
         if not prefs.timezone:
-            prefs.timezone, prefs.timezone_source = explicit_tz, "explicit"
+            prefs.timezone, prefs.timezone_source = explicit_tz, "user"
     elif prefs.timezone:
         tz_name = prefs.timezone
     else:
@@ -192,7 +200,7 @@ async def create(
     #    the opt-in - the confirmation says Wi will message them and how to
     #    stop, so there is no separate Yes/No first. Only someone who turned
     #    reminders off is asked again.
-    consent_note: Optional[str] = None
+    consent_note: str | None = None
     if prefs.opted_out_at is not None:
         return await _ask(
             session, ctx, "nudge_pending_create",
@@ -233,7 +241,7 @@ async def create(
         fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete)
         if fallback is not None and not fallback.confirm:
             resolved = fallback          # a plain duration: code-computed, stated in full in the reply
-        elif fallback is not None:
+        elif fallback is not None and fallback.due_utc is not None:
             when = presentation.format_when(fallback.due_utc, tz_name, ctx.now)
             cadence = f", {describe(fallback.recurrence)}" if fallback.recurrence else ""
             return await _ask(
@@ -326,7 +334,7 @@ def _verb(event: Event) -> str:
 
 async def close_target(
     session: AsyncSession, ctx: NudgeContext, target: Target, event: Event, actor: str = "user",
-    reason: Optional[str] = None,
+    reason: str | None = None,
 ) -> NudgeReply:
     """Done / Got it / Skip / Cancel for one occurrence, with the old-tap
     rules: already in the target state is a harmless success; an illegal
@@ -447,7 +455,7 @@ async def cancel(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
     resolved = await resolve_target(session, ctx, command.target_text, command.scope, allow_all=True)
     if isinstance(resolved, NudgeReply):
         return resolved
-    targets: List[Target] = resolved if isinstance(resolved, list) else [resolved]
+    targets: list[Target] = resolved if isinstance(resolved, list) else [resolved]
     if not targets:
         return reply(S.NOT_FOUND, "You don't have any open reminders to cancel.")
     items = [{"occurrence_id": str(t.occurrence.id), "version": t.occurrence.version} for t in targets]
@@ -485,7 +493,7 @@ def describe_rule(nudge: Nudge) -> str:
 
 async def _apply_cancel(session: AsyncSession, ctx: NudgeContext, pending, scope: str) -> NudgeReply:
     items = pending.payload["items"]
-    cancelled: List[uuid.UUID] = []
+    cancelled: list[uuid.UUID] = []
     title = ""
     for item in items:
         found = await repo.get_occurrence(session, uuid.UUID(item["occurrence_id"]), for_update=True)
@@ -503,7 +511,7 @@ async def _apply_cancel(session: AsyncSession, ctx: NudgeContext, pending, scope
                 if can_apply(sibling.state, Event.CANCEL):
                     close_occurrence(session, sibling, Event.CANCEL, "user", ctx.now, "series_cancel")
                     cancelled.append(sibling.id)
-            locked = await repo.get_nudge(session, nudge.id, for_update=True)
+            locked = await repo.lock_nudge(session, nudge.id)
             locked.state = NudgeState.ENDED.value
             locked.series_version += 1
         else:
@@ -528,12 +536,12 @@ async def pause(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand)
     resolved = await resolve_target(session, ctx, command.target_text, command.scope, allow_all=True)
     if isinstance(resolved, NudgeReply):
         return resolved
-    targets: List[Target] = resolved if isinstance(resolved, list) else [resolved]
+    targets: list[Target] = resolved if isinstance(resolved, list) else [resolved]
     live = await repo.live_occurrences(session, ctx.user_id)
-    titles: List[str] = []
-    paused_ids: List[uuid.UUID] = []
+    titles: list[str] = []
+    paused_ids: list[uuid.UUID] = []
     for target in targets:
-        nudge = await repo.get_nudge(session, target.nudge.id, for_update=True)
+        nudge = await repo.lock_nudge(session, target.nudge.id)
         pausable = [o for o, n in live if n.id == nudge.id and can_apply(o.state, Event.PAUSE)
                     and o.state in (OccurrenceState.SCHEDULED.value, OccurrenceState.SNOOZED.value)]
         if not pausable or nudge.state == NudgeState.PAUSED.value:
@@ -577,10 +585,10 @@ async def resume(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand
                                     status=S.NOT_FOUND)
         top_nudge = matches[0][2].id
         chosen = [(o, n) for _s, o, n in matches if n.id == top_nudge]
-    resumed_ids: List[uuid.UUID] = []
-    notes: List[str] = []
+    resumed_ids: list[uuid.UUID] = []
+    notes: list[str] = []
     for nudge_id in dict.fromkeys(n.id for _o, n in chosen):
-        nudge = await repo.get_nudge(session, nudge_id, for_update=True)
+        nudge = await repo.lock_nudge(session, nudge_id)
         nudge.state = NudgeState.ACTIVE.value
         nudge.series_version += 1
         anchor = None
@@ -642,7 +650,7 @@ async def apply_modify(
     llm_complete: LlmComplete = None,
 ) -> NudgeReply:
     nudge, occurrence = target.nudge, target.occurrence
-    resolved: Optional[Resolved] = None
+    resolved: Resolved | None = None
     if when_text:
         resolved = time_rules.resolve(when_text, ctx.now, nudge.tz)
         resolved = await _read_by_model_if_unparsed(when_text, resolved, ctx, nudge.tz, llm_complete)
@@ -655,7 +663,7 @@ async def apply_modify(
         nudge.title = new_title
         nudge.series_version += 1
         repo.audit(session, ctx.user_id, "retitled", "user", nudge.id, occurrence.id)
-    if resolved is not None and resolved.due_utc is not None:
+    if resolved is not None and resolved.due_utc is not None and resolved.due_local is not None:
         if not can_apply(occurrence.state, Event.RESCHEDULE):
             return reply(S.CONFLICT, "That one is already closed - say \"reopen\" first, or create a new reminder.")
         reschedule_occurrence(session, occurrence, resolved.due_local, resolved.due_utc, "user", ctx.now)
@@ -704,7 +712,7 @@ async def restore_found(
     restored = [occurrence]
     if occurrence.closed_reason == "series_cancel" and occurrence.closed_at is not None:
         restored = await repo.series_cancelled_siblings(session, nudge.id, occurrence.closed_at)
-        series = await repo.get_nudge(session, nudge.id, for_update=True)
+        series = await repo.lock_nudge(session, nudge.id)
         series.state = NudgeState.ACTIVE.value
         series.series_version += 1
     for item in restored:
@@ -734,7 +742,7 @@ async def settings(
         if zone is None:
             return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
     if zone is not None:
-        prefs.timezone, prefs.timezone_source = zone, "asked"
+        prefs.timezone, prefs.timezone_source = zone, "user"
         pending = await _latest_pending_create(session, ctx, "timezone")
         if pending is not None:
             pending.status = PendingActionStatus.EXECUTED

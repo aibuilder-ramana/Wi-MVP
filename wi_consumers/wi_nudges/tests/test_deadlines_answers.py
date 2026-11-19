@@ -1,15 +1,17 @@
 """Saying yes, no, or "details": one reminder, created atomically, private;
 every other state answers sensibly."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import Nudge, NudgeAuditEvent, NudgeOccurrence, PendingAgentAction
-from wi_nudges import delivery, payloads, repository as repo, service
+from wi_nudges import delivery, payloads, service
+from wi_nudges import repository as repo
 from wi_nudges.config import get_config
-from wi_nudges.deadlines import answers, intake, sender as dl
+from wi_nudges.deadlines import answers, intake
+from wi_nudges.deadlines import sender as dl
 from wi_nudges.schemas import NudgeCommand, NudgeContext, NudgeStatus
 
 from .conftest import FakeSender
@@ -92,7 +94,7 @@ async def test_a_tapped_yes_creates_exactly_one_private_reminder_for_the_day_bef
     assert nudge.title == "Payment to Acme Electric ($84.20), due Sat Nov 14" and nudge.recurrence is None
     assert nudge.tz == "America/Los_Angeles"
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.due_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc) and occurrence.state == "SCHEDULED"
+    assert occurrence.due_at == datetime(2026, 11, 13, 17, 0, tzinfo=UTC) and occurrence.state == "SCHEDULED"
     assert occurrence.next_fire_at == occurrence.due_at
     row = await only_row(db)
     assert (row.status, row.nudge_id, row.answered_at) == ("ACCEPTED", nudge.id, NOW)
@@ -167,7 +169,7 @@ async def test_a_redelivered_typed_yes_creates_one_reminder(db, make_user, live)
 
 async def test_the_reminder_time_is_rechecked_when_the_user_says_yes(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
-    nov13_noon = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)                     # the 9 AM slot has passed; due tomorrow
+    nov13_noon = datetime(2026, 11, 13, 20, 0, tzinfo=UTC)                     # the 9 AM slot has passed; due tomorrow
     async with db.session() as session:
         from wi_common.db.models import NudgePreference
         (await session.get(NudgePreference, user_id)).last_inbound_at = nov13_noon
@@ -177,12 +179,12 @@ async def test_the_reminder_time_is_rechecked_when_the_user_says_yes(db, make_us
     reply = await tap(user_id, phone, pending.id, "y", now=nov13_noon)
     assert reply.text == "Done. I'll remind you this evening at 6:00 PM."
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.due_at == datetime(2026, 11, 14, 2, 0, tzinfo=timezone.utc)
+    assert occurrence.due_at == datetime(2026, 11, 14, 2, 0, tzinfo=UTC)
 
 
 async def test_a_yes_when_no_reminder_time_is_left_says_so_and_creates_nothing(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
-    late = datetime(2026, 11, 14, 5, 30, tzinfo=timezone.utc)                           # 9:30 PM Pacific on the 13th
+    late = datetime(2026, 11, 14, 5, 30, tzinfo=UTC)                           # 9:30 PM Pacific on the 13th
     async with db.session() as session:
         (await session.get(PendingAgentAction, pending.id)).expires_at = late + timedelta(hours=1)
     await update_row(db, (await only_row(db)).id, expires_at=late + timedelta(hours=1))
@@ -341,7 +343,7 @@ async def test_the_reminder_fires_as_the_generic_private_message_with_the_usual_
     user_id, phone, _, pending = await asked(db, make_user, live)
     await tap(user_id, phone, pending.id, "y")
     sender = FakeSender()
-    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC)
     async with db.session() as session:
         from wi_common.db.models import NudgePreference
         (await session.get(NudgePreference, user_id)).last_inbound_at = fire_time
@@ -358,7 +360,7 @@ async def test_outside_the_window_the_private_reminder_uses_the_generic_template
     await tap(user_id, phone, pending.id, "y")
     monkeypatch.setattr(get_config(), "templates_approved", True)
     sender = FakeSender()
-    await delivery.run_once(sender, "w1", datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc))
+    await delivery.run_once(sender, "w1", datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC))
     kind, to, name, params, _ = sender.calls[0]
     assert kind == "template" and params == ["something you asked me to remind you about"]
 
@@ -366,7 +368,7 @@ async def test_outside_the_window_the_private_reminder_uses_the_generic_template
 async def test_done_and_snooze_work_on_it_like_any_reminder(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
     await tap(user_id, phone, pending.id, "y")
-    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC)
     sender = FakeSender()
     await delivery.run_once(sender, "w1", fire_time)
     [occurrence] = await occurrences_of(db, user_id)

@@ -148,7 +148,7 @@ def _event_to_json(event: IngestionEvent) -> bytes:
     return json.dumps(payload).encode("utf-8")
 
 
-_producer: Optional[AIOKafkaProducer] = None
+_producer: AIOKafkaProducer | None = None
 _producer_lock = asyncio.Lock()
 
 
@@ -193,8 +193,8 @@ async def emit_event(
     source_type: str,
     source_id: UUID,
     content_hash: str,
-    content: Optional[str] = None,
-    metadata: Optional[dict] = None,
+    content: str | None = None,
+    metadata: dict | None = None,
 ) -> None:
     """Idempotent: ON CONFLICT DO NOTHING on (source_type, source_id,
     content_hash) - a retry of the same already-committed content never
@@ -219,7 +219,7 @@ async def emit_event(
 
 
 async def run_outbox_relay_loop(
-    *, stop: Optional[asyncio.Event] = None, poll_interval_seconds: float = 5.0,
+    *, stop: asyncio.Event | None = None, poll_interval_seconds: float = 5.0,
 ) -> None:
     """Drains IngestionEvent rows into the ingestion-events Kafka topic,
     in id order, advancing a single fixed-name relay cursor only after a
@@ -272,7 +272,7 @@ async def run_outbox_relay_loop(
         else:
             try:
                 await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
 
@@ -293,10 +293,10 @@ async def run_kafka_consumer_loop(
     consumer_name: str,
     process_fn: ProcessFn,
     *,
-    source_types: Optional[Sequence[str]] = None,
+    source_types: Sequence[str] | None = None,
     dlq_topic: str = DLQ_TOPIC,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
-    stop: Optional[asyncio.Event] = None,
+    stop: asyncio.Event | None = None,
 ) -> None:
     """Runs forever - start as a background task alongside whatever else
     that service's process is already doing, gated by that consumer's own
@@ -381,7 +381,7 @@ async def run_kafka_consumer_loop(
                             if attempts < max_attempts:
                                 logger.warning(
                                     "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
-                                    consumer_name, safe, attempts, max_attempts, exc,
+                                    consumer_name, safe, attempts, max_attempts, exc, exc_info=exc,
                                 )
                                 await asyncio.sleep(min(2 ** attempts, 30))
                                 consumer.seek(tp, message.offset)
@@ -402,7 +402,7 @@ async def run_kafka_consumer_loop(
                                 break
                             logger.critical(
                                 "consumer=%s dead-lettering payload=%s after %d attempts: %r",
-                                consumer_name, safe, attempts, exc,
+                                consumer_name, safe, attempts, exc, exc_info=exc,
                             )
                             attempt_counts.pop(msg_key, None)
                             await consumer.commit({tp: message.offset + 1})

@@ -115,7 +115,7 @@ Import this module once, before any add_episode call, to apply the patch -
 GraphService does this at import time (see service.py).
 """
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any, Optional
 
 import graphiti_core
@@ -135,7 +135,7 @@ _original_add_episode = graphiti_core.Graphiti.add_episode
 # codebase's ingestion pipeline already honors that for unrelated reasons
 # (episode ordering correctness), so a single shared buffer never crosses
 # between two episodes in practice.
-_pending_resolution_flags: list[tuple[str, str, Optional[str]]] = []
+_pending_resolution_flags: list[tuple[str, str, str | None]] = []
 
 _original_resolve_with_similarity = dedup_helpers._resolve_with_similarity
 _original_resolve_with_llm = node_operations._resolve_with_llm
@@ -210,7 +210,7 @@ def _candidates_by_corroboration_value(indexes: Any) -> dict:
 
 
 async def _flag_resolution_confidence(
-    node_uuid: str, confidence: str, episode_uuid: Optional[str]
+    node_uuid: str, confidence: str, episode_uuid: str | None
 ) -> None:
     """Buffers resolution_confidence to be written as a plain top-level
     Neo4j node property - deliberately NOT a key inside node.attributes,
@@ -252,7 +252,7 @@ async def _flushed_add_episode(self: Any, *args: Any, **kwargs: Any) -> Any:
         # prompt (`to_prompt_json`), which crashes on a native
         # neo4j.time.DateTime value with "not JSON serializable". A string
         # serializes fine and is just as readable from Cypher.
-        flagged_at = datetime.now(timezone.utc).isoformat()
+        flagged_at = datetime.now(UTC).isoformat()
         for node_uuid, confidence, episode_uuid in flags:
             await self.driver.execute_query(
                 "MATCH (n:Entity {uuid: $uuid}) "
@@ -282,7 +282,7 @@ async def _corroboration_gated_resolve_with_llm(
     # has no reason to know about. Confirmed live (2026-11-02): a release
     # added a `clients` kwarg, and this wrapper's previously-fixed
     # positional-only signature turned every add_episode call into a
-    # TypeError, 500ing /admin/seed-sample-data end to end. Letting
+    # TypeError, 500ing graph writes end to end. Letting
     # _original_resolve_with_llm (captured pre-patch, so it's always
     # whatever's actually installed) see every kwarg the real call site
     # sends it is what keeps this patch from re-breaking on the next
@@ -382,4 +382,4 @@ async def _corroboration_gated_resolve_with_llm(
 
 node_operations._resolve_with_similarity = _name_unreliable_safe_resolve_with_similarity
 node_operations._resolve_with_llm = _corroboration_gated_resolve_with_llm
-graphiti_core.Graphiti.add_episode = _flushed_add_episode
+graphiti_core.Graphiti.add_episode = _flushed_add_episode  # type: ignore[method-assign]  # deliberate patch, see module docstring

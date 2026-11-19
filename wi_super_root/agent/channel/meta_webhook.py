@@ -22,30 +22,25 @@ import logging
 import re
 import sys
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
-from wi_rag.answer import get_user_by_phone
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.experts import get_expert
-from wi_meta import Sent
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
+from wi_meta import Sent
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
+from wi_rag.answer import get_user_by_phone
 
 from .. import inbound
 from ..config import get_settings
 from ..graph import record_assistant_message
-from ..onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
-from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
-from ..reply import AgentReply, OutboundMessage
-from . import expert_template
-from .carousel_cards import build_circle_cards, build_expert_cards, expert_page_url
 from ..helpers.meta_tool import (
     mark_read_with_typing_indicator,
     send_carousel_message,
@@ -54,8 +49,19 @@ from ..helpers.meta_tool import (
     send_reply_buttons_message,
     send_text_message,
 )
+from ..onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
+from ..pipeline import _answer_via_agent, send_agent_reply, send_pending_nudge_disclosures, touch_nudge_window
+from ..reply import AgentReply, OutboundMessage
+from . import expert_template
+from .carousel_cards import build_circle_cards, build_expert_cards, expert_page_url
 
 logger = logging.getLogger("wi_super_root.agent.channel.meta_webhook")
+
+# Error handling here: the broad "except Exception" blocks are deliberate.
+# Each wraps a side step (recording a delivery status, marking a message
+# done, writing a metric, disclosing an undelivered reminder) that must
+# never stop the user getting their reply or make Meta resend the webhook.
+# Every one logs the full error with exc_info, so nothing is hidden.
 
 router = APIRouter()
 
@@ -269,7 +275,7 @@ def _schedule(background_tasks: BackgroundTasks, plumbing: bool, wamid: str, fn,
         background_tasks.add_task(fn, *args, **kwargs)
 
 
-async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[str, Any]], question: str) -> None:
+async def _send_recommendation_carousel(from_number: str, finalists: list[dict[str, Any]], question: str) -> None:
     """send_carousel_fn for _answer_via_agent - Circle's raw finalists
     into one swipeable card per person (see carousel_cards.build_circle_cards).
     """
@@ -279,7 +285,7 @@ async def _send_recommendation_carousel(from_number: str, finalists: List[Dict[s
     )
 
 
-async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], question: str) -> None:
+async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], question: str) -> None:
     """send_expert_carousel_fn for _answer_via_agent - Wi Expert's picks
     (already saved, see recommendations/expert.py) as one card each, whose
     button opens the expert's page: the approved template when there are 2
@@ -313,6 +319,9 @@ async def _send_expert_carousel(from_number: str, cards: List[Dict[str, Any]], q
         )
         if wamid is None:
             expert = get_expert(cards[0]["expert_id"])
+            if expert is None:
+                logger.warning("expert card fallback skipped: unknown expert", extra={"expert_id": cards[0]["expert_id"]})
+                return
             send_text_message(
                 from_number,
                 f"{expert.name} ({expert.title}) can help with this. "
@@ -331,14 +340,14 @@ _LINK_TOKEN_RE = re.compile(
 )
 
 
-def _profile_name_for(from_number: str, contacts: List[Dict[str, Any]]) -> Optional[str]:
+def _profile_name_for(from_number: str, contacts: list[dict[str, Any]]) -> str | None:
     for contact in contacts:
         if contact.get("wa_id") == from_number:
             return (contact.get("profile") or {}).get("name")
     return None
 
 
-async def _try_consume_whatsapp_link_token(from_number: str, token: str, display_name: Optional[str]) -> bool:
+async def _try_consume_whatsapp_link_token(from_number: str, token: str, display_name: str | None) -> bool:
     """Verifies a demo.getwi.app signup's stateless link token against the
     message that just arrived - this is the only way to learn a visitor's
     real WhatsApp display name (the Cloud API never reveals it from the
@@ -358,7 +367,7 @@ async def _try_consume_whatsapp_link_token(from_number: str, token: str, display
             user = await session.get(User, user_id)
             if user is None:
                 return False
-            user.whatsapp_linked_at = datetime.now(timezone.utc)
+            user.whatsapp_linked_at = datetime.now(UTC)
             if display_name:
                 user.name = display_name
     except Exception:
@@ -371,7 +380,7 @@ async def _try_consume_whatsapp_link_token(from_number: str, token: str, display
 
 
 async def _handle_possible_deadline_reply(
-    from_number: str, body: str, display_name: Optional[str], message_id: Optional[str],
+    from_number: str, body: str, display_name: str | None, message_id: str | None,
 ) -> None:
     """A bare yes / no / details: answers an open deadline suggestion if
     there is one, otherwise forwards the message to the agent exactly as
@@ -402,7 +411,7 @@ async def _handle_possible_deadline_reply(
 
 
 async def _handle_possible_link_code(
-    from_number: str, body: str, token: str, display_name: Optional[str], message_id: Optional[str] = None,
+    from_number: str, body: str, token: str, display_name: str | None, message_id: str | None = None,
 ) -> None:
     """Background-task entry point for a message containing a token-shaped
     substring: tries it as a linking token first, and only if it doesn't
@@ -421,7 +430,7 @@ async def _handle_possible_link_code(
     )
 
 
-async def _handle_message(message: dict, contacts: List[Dict[str, Any]], background_tasks: BackgroundTasks) -> None:
+async def _handle_message(message: dict, contacts: list[dict[str, Any]], background_tasks: BackgroundTasks) -> None:
     from_number = message.get("from", "")
     message_id = message.get("id", "")
 

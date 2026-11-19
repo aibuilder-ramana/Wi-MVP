@@ -16,6 +16,13 @@ class GoogleConnectionStatus(str, enum.Enum):
     ERROR = "ERROR"
 
 
+class SwiggyConnectionStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    REAUTH_REQUIRED = "REAUTH_REQUIRED"
+    DISCONNECTED = "DISCONNECTED"
+    ERROR = "ERROR"
+
+
 class SyncStatus(str, enum.Enum):
     """ConnectorSyncState.sync_status - shared by every connector type."""
     INITIAL_SYNC = "INITIAL_SYNC"

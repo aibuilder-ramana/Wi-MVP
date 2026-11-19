@@ -17,7 +17,7 @@ class Sent:
 class Rejected:
     """Meta (or our own config) definitively refused or never sent this -
     safe to retry if `retryable`, never delivered either way."""
-    http_status: Optional[int]
+    http_status: int | None
     code: str
     message: str
     retryable: bool
@@ -30,7 +30,7 @@ class Unknown:
     reason: str
 
 
-SendResult = Union[Sent, Rejected, Unknown]
+SendResult = Sent | Rejected | Unknown
 
 # Graph API error codes that are transient by Meta's own definition (rate
 # limits, temporary service errors). Anything else on a 4xx is treated as

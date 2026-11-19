@@ -16,7 +16,7 @@ import json
 import logging
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from llm_gateway.clients import build_client
 from wi_common.db.models import ExpertRecommendation
@@ -108,7 +108,7 @@ async def pick_experts(question: str) -> list[tuple[str, str]]:
 async def save_recommendations(user_id: uuid.UUID, question: str, picks: list[tuple[str, str]]) -> list[dict]:
     """One ExpertRecommendation row per pick. Returns the card data the
     WhatsApp side needs: [{"token", "expert_id", "reason"}]."""
-    expires_at = datetime.now(timezone.utc) + LINK_TTL
+    expires_at = datetime.now(UTC) + LINK_TTL
     cards = [{"token": secrets.token_urlsafe(16), "expert_id": expert_id, "reason": reason} for expert_id, reason in picks]
     async with db_manager.session() as session:
         for card in cards:
@@ -124,6 +124,6 @@ async def get_expert_result(user_id: uuid.UUID, question: str) -> Recommendation
     if not picks:
         return RecommendationResult()
     cards = await save_recommendations(user_id, question, picks)
-    lines = [f"- {get_expert(c['expert_id']).name}: {c['reason']}" for c in cards]
+    lines = [f"- {expert.name}: {c['reason']}" for c in cards if (expert := get_expert(c["expert_id"])) is not None]
     logger.info("experts recommended", extra={"expert_ids": [c["expert_id"] for c in cards]})
     return RecommendationResult(addendum="Experts who can help:\n" + "\n".join(lines), kind="expert", candidates=cards)

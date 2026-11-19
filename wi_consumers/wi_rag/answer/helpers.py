@@ -6,16 +6,17 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 from graphiti_core.search.search_config import SearchResults
-from llm_gateway.clients import LLMClient, build_client
 from sqlalchemy import select
+
+from llm_gateway.clients import LLMClient, build_client
 from wi_common.config import get_settings as get_data_access_settings
-from wi_rag.graph.ontology import ENTITY_TYPES
 from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
+from wi_rag.graph.ontology import ENTITY_TYPES
 
 from .config import get_settings
 from .prompts import (
@@ -123,7 +124,7 @@ _DATE_WORDS = {
 }
 
 
-def _capitalized_candidates(question: str) -> List[str]:
+def _capitalized_candidates(question: str) -> list[str]:
     # A lone capitalized word that only opens the question, with no adjacent
     # capitalized word next to it, is exempt - same false-positive shape
     # already fixed in _find_ungrounded_names (see that function's
@@ -151,8 +152,8 @@ def _capitalized_candidates(question: str) -> List[str]:
     return candidates
 
 
-async def extract_topic_keywords(question: str) -> List[str]:
-    keywords: List[str] = []
+async def extract_topic_keywords(question: str) -> list[str]:
+    keywords: list[str] = []
     try:
         client = _default_client()
         query_settings = get_settings().query
@@ -167,7 +168,7 @@ async def extract_topic_keywords(question: str) -> List[str]:
         if result and result.upper() != "NONE":
             keywords = [keyword.strip() for keyword in result.split(",") if keyword.strip()]
     except Exception:
-        pass
+        logger.warning("topic keyword extraction failed; continuing without keywords", exc_info=True)
 
     existing_lower = {k.lower() for k in keywords}
     for match in _capitalized_candidates(question):
@@ -177,7 +178,7 @@ async def extract_topic_keywords(question: str) -> List[str]:
     return keywords
 
 
-async def extract_relevant_entity_types(question: str) -> List[str]:
+async def extract_relevant_entity_types(question: str) -> list[str]:
     try:
         client = _default_client()
         query_settings = get_settings().query
@@ -194,10 +195,11 @@ async def extract_relevant_entity_types(question: str) -> List[str]:
         candidates = [c.strip() for c in result.split(",") if c.strip()]
         return [c for c in candidates if c in ENTITY_TYPES]
     except Exception:
+        logger.warning("entity type detection failed; searching all types", exc_info=True)
         return []
 
 
-async def extract_date_range(question: str) -> Optional[Tuple[datetime, datetime]]:
+async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
     try:
         # Full tier, same as synthesis below - query understanding is
         # worth getting right even though it's a narrow extraction task.
@@ -214,16 +216,17 @@ async def extract_date_range(question: str) -> Optional[Tuple[datetime, datetime
         if not result or result.upper() == "NONE":
             return None
         start_str, end_str = (part.strip() for part in result.split(","))
-        start = datetime.fromisoformat(start_str).replace(tzinfo=timezone.utc)
-        end = datetime.fromisoformat(end_str).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        start = datetime.fromisoformat(start_str).replace(tzinfo=UTC)
+        end = datetime.fromisoformat(end_str).replace(tzinfo=UTC) + timedelta(days=1)
         return start, end
     except Exception:
+        logger.warning("date range extraction failed; no date filter", exc_info=True)
         return None
 
 
 async def extract_comparison_periods(
     question: str,
-) -> Optional[Tuple[Tuple[str, datetime, datetime], Tuple[str, datetime, datetime]]]:
+) -> tuple[tuple[str, datetime, datetime], tuple[str, datetime, datetime]] | None:
     """Detects a question comparing two distinct time periods against each
     other ("this month vs last month") - QueryContext only ever held one
     since/until pair, so a comparison question had no way to keep both
@@ -252,17 +255,18 @@ async def extract_comparison_periods(
         )
 
         def parse(date_str: str) -> datetime:
-            return datetime.fromisoformat(date_str).replace(tzinfo=timezone.utc)
+            return datetime.fromisoformat(date_str).replace(tzinfo=UTC)
 
         return (
             (label_a, parse(start_a), parse(end_a) + timedelta(days=1)),
             (label_b, parse(start_b), parse(end_b) + timedelta(days=1)),
         )
     except Exception:
+        logger.warning("comparison range extraction failed; no comparison", exc_info=True)
         return None
 
 
-async def expand_keywords_with_aliases(user_id, keywords: List[str]) -> List[str]:
+async def expand_keywords_with_aliases(user_id, keywords: list[str]) -> list[str]:
     """Expands each keyword to every other real topic name confirmed
     (see wi_consumers/wi_rag/wi_rag_testing/expertise_demo_data/scripts/normalize_topic_names.py) to be the
     same real subject - read-time only, never changes what's stored
@@ -299,7 +303,7 @@ async def expand_keywords_with_aliases(user_id, keywords: List[str]) -> List[str
     return sorted(expanded)
 
 
-def merge_search_results(results_list: List[SearchResults]) -> SearchResults:
+def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     edges_by_uuid = {}
     nodes_by_uuid = {}
     episodes_by_uuid = {}
@@ -351,7 +355,7 @@ _HEADLINE_COUNT_RE = re.compile(r"\b\d+\b")
 _BULLET_TRAILING_COUNT_RE = re.compile(r":\s*(\d+)\s*(?:email\(?s?\)?)?\.?\s*$")
 
 
-def _bullet_breakdown_sum(bullets: List[str]) -> Optional[int]:
+def _bullet_breakdown_sum(bullets: list[str]) -> int | None:
     """If EVERY bullet ends in its own "Label: N" count (a breakdown,
     e.g. "Emails about Automotive: 8"), the real total this answer
     describes is their SUM, not how many bullets there are - found live
@@ -364,10 +368,13 @@ def _bullet_breakdown_sum(bullets: List[str]) -> Optional[int]:
     """
     if not bullets:
         return None
-    matches = [_BULLET_TRAILING_COUNT_RE.search(b) for b in bullets]
-    if not all(matches):
-        return None
-    return sum(int(m.group(1)) for m in matches)
+    counts = []
+    for bullet in bullets:
+        match = _BULLET_TRAILING_COUNT_RE.search(bullet)
+        if match is None:
+            return None
+        counts.append(int(match.group(1)))
+    return sum(counts)
 
 
 def _reconcile_stated_count(headline: str, bullet_count: int) -> str:
@@ -392,7 +399,7 @@ def _reconcile_stated_count(headline: str, bullet_count: int) -> str:
     return f"{headline[:match.start()]}{bullet_count}{headline[match.end():]}"
 
 
-def _format_structured_answer(raw: str) -> Optional[str]:
+def _format_structured_answer(raw: str) -> str | None:
     """Parses the synthesis call's {"headline", "bullets", "caveat"} JSON
     (see build_synthesize_prompt) into the plain WhatsApp text actually
     sent - a model occasionally wraps the object in markdown fences or
@@ -464,8 +471,8 @@ _GROUNDING_CHECK_STOPWORDS = _SENTENCE_STARTER_WORDS | _DATE_WORDS | {
 }
 
 
-def _find_ungrounded_names(answer: str, facts: List[str], entities: List[str],
-                            messages: List[str], communities: List[str]) -> List[str]:
+def _find_ungrounded_names(answer: str, facts: list[str], entities: list[str],
+                            messages: list[str], communities: list[str]) -> list[str]:
     """Best-effort hallucination check: every capitalized word in the
     drafted answer should appear SOMEWHERE in the retrieved source text -
     catches a wholly invented name (neither word of it appears anywhere
@@ -490,7 +497,7 @@ def _find_ungrounded_names(answer: str, facts: List[str], entities: List[str],
     """
     pool = " ".join(facts + entities + messages + communities).lower()
 
-    candidates: List[str] = []
+    candidates: list[str] = []
     for line in answer.split("\n"):
         text = line[2:] if line.startswith("• ") else line
         # _CAPITALIZED_WORD_RE (despite the name) matches ANY alphabetic word -
@@ -560,13 +567,13 @@ _STRUCTURED_ANSWER_RESPONSE_FORMAT = {
 
 async def synthesize_grounded_answer(
     question: str,
-    facts: List[str],
-    entities: List[str],
-    messages: List[str],
-    communities: Optional[List[str]] = None,
-    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None,
-    completeness_caveat: Optional[str] = None,
-) -> Optional[str]:
+    facts: list[str],
+    entities: list[str],
+    messages: list[str],
+    communities: list[str] | None = None,
+    comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
+    completeness_caveat: str | None = None,
+) -> str | None:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
         # Still worth a real answer, not NotFoundFallback's generic

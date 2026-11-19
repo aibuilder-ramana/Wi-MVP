@@ -1,7 +1,7 @@
 """wi_rag's ingestion consumer: graphs an email exactly once, and skips
 redeliveries, superseded content and unknown documents."""
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -23,7 +23,7 @@ def _document(content_hash="h1", episode=None, metadata=None):
         doc_metadata=metadata if metadata is not None else {
             "title": "Email: Rent due", "internal_date": "2026-11-01T10:00:00+00:00",
         },
-        created_at=datetime(2026, 11, 2, tzinfo=timezone.utc),
+        created_at=datetime(2026, 11, 2, tzinfo=UTC),
     )
 
 
@@ -54,7 +54,7 @@ async def test_graphs_a_new_email_and_marks_it(monkeypatch, graph):
     assert kwargs["episode_body"] == "From: landlord\n\nRent is due"
     # The email TTL purge matches on this exact string.
     assert kwargs["source_description"] == "gmail via Wi ingestion"
-    assert kwargs["reference_time"] == datetime(2026, 11, 1, 10, 0, tzinfo=timezone.utc)
+    assert kwargs["reference_time"] == datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
     assert kwargs["connector_type"] == "gmail"
     graph.mark.assert_awaited_once_with(document.id, "h1", "ep-123")
 
@@ -89,7 +89,7 @@ async def test_falls_back_to_created_at_without_internal_date(monkeypatch, graph
     _with_document(monkeypatch, _document(metadata={}))
     await consumer._handle(_event(), "body")
     kwargs = graph.service.add_episode.await_args.kwargs
-    assert kwargs["reference_time"] == datetime(2026, 11, 2, tzinfo=timezone.utc)
+    assert kwargs["reference_time"] == datetime(2026, 11, 2, tzinfo=UTC)
     assert kwargs["name"] == "Untitled"
 
 

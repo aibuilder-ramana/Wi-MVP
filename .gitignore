@@ -77,6 +77,9 @@ dmypy.json
 .env
 .env.local
 .env.*.local
+# Backups of .env (e.g. .env.bak.1789273727) hold real secrets: never commit them.
+.env.bak*
+*.env.bak*
 
 # Build artifacts
 build/

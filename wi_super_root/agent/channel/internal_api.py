@@ -22,15 +22,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
 from sqlalchemy import text
-from wi_rag.graph import get_graph_service
+
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, national_number
+from wi_rag.graph import get_graph_service
 
 from ..checkpointer import get_checkpointer
 from ..graph import ainvoke_agent, get_agent_graph
 from ..helpers._google_connection import CONNECT_ARTIFACT_KIND
+from ..helpers._timezone import sync_calendar_timezone
 from ..helpers.meta_tool import send_reply_buttons_message, send_text_message
 from ..pipeline import send_agent_reply
 
@@ -45,7 +47,7 @@ class GoogleConnectedRequest(BaseModel):
     user_id: str
 
 
-def question_awaiting_connection(messages) -> Optional[str]:
+def question_awaiting_connection(messages) -> str | None:
     """The question to replay, or None. Pure, so it can be tested without a graph.
 
     A question is replayed ONLY if the turn it started ended in the IMPLICIT connect
@@ -66,7 +68,7 @@ def question_awaiting_connection(messages) -> Optional[str]:
     answered normally nothing is replayed - better to skip a replay than to answer
     something twice.
     """
-    turn_tools = []
+    turn_tools: list[ToolMessage] = []
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
             for tool_message in turn_tools:
@@ -76,14 +78,14 @@ def question_awaiting_connection(messages) -> Optional[str]:
                     and isinstance(artifact, dict)
                     and artifact.get("kind") == CONNECT_ARTIFACT_KIND
                 ):
-                    return message.content
+                    return message.content if isinstance(message.content, str) else str(message.content)
             return None
         if isinstance(message, ToolMessage):
             turn_tools.append(message)
     return None
 
 
-async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
+async def _last_human_message(user_id: uuid.UUID) -> str | None:
     """The question to replay after Google connects - see question_awaiting_connection
     for when there is one."""
     graph = get_agent_graph()
@@ -95,6 +97,12 @@ async def _last_human_message(user_id: uuid.UUID) -> Optional[str]:
 @router.post("/google-connected")
 async def google_connected(body: GoogleConnectedRequest) -> dict:
     user_id = uuid.UUID(body.user_id)
+    try:
+        # Google just connected: use the calendar's own time zone, unless
+        # the user already chose one (helpers/_timezone.py).
+        await sync_calendar_timezone(user_id)
+    except Exception:
+        logger.warning("time zone sync after google-connected failed user_id=%s", user_id, exc_info=True)
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:
@@ -149,7 +157,7 @@ async def _delete_presignup_thread(session, phone_number: str) -> None:
         await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
 
 
-async def delete_account_everywhere(user: Optional[User], phone_number: Optional[str]) -> dict:
+async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict:
     """Removes every trace of an account, in an order where a failure
     leaves something retryable: both LangGraph threads (the phone-keyed
     presignup one and the user_id one - neither has an FK to users), the

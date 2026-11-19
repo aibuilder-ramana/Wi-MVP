@@ -84,18 +84,18 @@ _CUE_TODAY = re.compile(
 
 @dataclass
 class Found:
-    dates: Set[date] = field(default_factory=set)
+    dates: set[date] = field(default_factory=set)
     ambiguous: bool = False
 
 
-def _make(year: int, month: int, day: int) -> Optional[date]:
+def _make(year: int, month: int, day: int) -> date | None:
     try:
         return date(year, month, day)
     except ValueError:
         return None
 
 
-def _infer_year(month: int, day: int, reference: date) -> Optional[date]:
+def _infer_year(month: int, day: int, reference: date) -> date | None:
     """The year-less date's next occurrence on or after a week before the
     email's own date (a bill written "due Nov 14" in a November email)."""
     floor = reference - timedelta(days=7)
@@ -106,7 +106,7 @@ def _infer_year(month: int, day: int, reference: date) -> Optional[date]:
     return None
 
 
-def _year(raw: Optional[str]) -> Optional[int]:
+def _year(raw: str | None) -> int | None:
     if raw is None:
         return None
     value = int(raw)
@@ -173,7 +173,7 @@ def relative_matches(text: str, reference: date) -> list:
              "next week" = its Monday; "this week" / "end of the week" = this Friday (today if that has passed);
              "end of the month" / "this month" = the last day of the month; "next month" = its 1st;
              "end of next month" = its last day."""
-    found = []
+    found: list[tuple[int, int, date, str | None]] = []
     text = text or ""
     for match in _REL_WEEKDAY.finditer(text):
         name = (match.group("wd") or match.group("wd2") or "").lower()
@@ -217,13 +217,13 @@ def relative_matches(text: str, reference: date) -> list:
     return sorted(found)
 
 
-def assumed_phrase(text: str, reference: date) -> Optional[str]:
+def assumed_phrase(text: str, reference: date) -> str | None:
     """The vague phrase ("next week") when the ONLY day `text` names is one assumed from it; else None."""
     matches = relative_matches(text, reference)
     return matches[0][3] if len(matches) == 1 else None
 
 
-def relative_dates(text: str, reference: date) -> Set[date]:
+def relative_dates(text: str, reference: date) -> set[date]:
     return {m[2] for m in relative_matches(text, reference)}
 
 
@@ -235,7 +235,7 @@ def find_dates(text: str, reference: date, relative: bool = False) -> Found:
         found.dates |= relative_dates(text, reference)
     text = text or ""
 
-    def add(year: Optional[int], month: int, day: int) -> None:
+    def add(year: int | None, month: int, day: int) -> None:
         candidate = _make(year, month, day) if year else _infer_year(month, day, reference)
         if candidate is not None:
             found.dates.add(candidate)
@@ -258,7 +258,7 @@ def find_dates(text: str, reference: date, relative: bool = False) -> Found:
     return found
 
 
-def date_spans(text: str, reference: Optional[date] = None) -> list:
+def date_spans(text: str, reference: date | None = None) -> list:
     """(start, end) of every date-looking stretch of `text`, in order -
     used to pick the parts of a long email worth showing the model."""
     spans = []
@@ -321,10 +321,10 @@ _WEEKDAY_RE = re.compile(
     r"\b(mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b", re.I)
 
 
-def ambiguous_readings(text: str, reference: date) -> Set[date]:
+def ambiguous_readings(text: str, reference: date) -> set[date]:
     """Both calendar readings of every day/month-ambiguous numeric date in `text`
     (03/07/2026 -> March 7 and July 3). Empty when none is ambiguous."""
-    readings: Set[date] = set()
+    readings: set[date] = set()
     for match in _NUMERIC.finditer(text or ""):
         a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
         if a <= 12 and b <= 12 and a != b:
@@ -335,7 +335,7 @@ def ambiguous_readings(text: str, reference: date) -> Set[date]:
     return readings
 
 
-def weekday_in(text: str) -> Optional[int]:
+def weekday_in(text: str) -> int | None:
     """The weekday (Mon=0) the text names, or None."""
     match = _WEEKDAY_RE.search(text or "")
     if not match:
@@ -365,10 +365,12 @@ _US_ZONES = frozenset(
 _DMY_PHONE = tuple(sorted((
     "91", "44", "61", "64", "27", "33", "34", "39", "49", "31", "32", "41", "43", "46", "47", "45", "358", "48", "351",
     "353", "55", "54", "57", "56", "51", "65", "60", "62", "66", "84", "971", "966", "92", "880", "94", "977"), key=len, reverse=True))
-CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+# A zone the user chose themselves (users.timezone_source); one guessed from
+# their Calendar or phone does not count as confirmed.
+CONFIRMED_ZONE_SOURCES = ("user",)
 
 
-def sender_convention(sender_header: str, text: str) -> Optional[str]:
+def sender_convention(sender_header: str, text: str) -> str | None:
     """"dmy" | "mdy" | None from the sender's domain and the currency the email uses. Signals that
     disagree, or a bare "$" (US, Canada and Australia all use it), give None."""
     from email.utils import parseaddr
@@ -387,7 +389,7 @@ def sender_convention(sender_header: str, text: str) -> Optional[str]:
     return votes.pop() if len(votes) == 1 and "mixed" not in votes else None
 
 
-def user_convention(tz_name: Optional[str], tz_source: Optional[str], phone: Optional[str]) -> Optional[str]:
+def user_convention(tz_name: str | None, tz_source: str | None, phone: str | None) -> str | None:
     """"dmy" | "mdy" | None from where the user is. A time zone only counts when the user confirmed it
     (a zone guessed from their Calendar does not); the phone's country code always counts. Where the
     two disagree, or the place writes both ways (Canada), None."""
@@ -410,7 +412,7 @@ def user_convention(tz_name: Optional[str], tz_source: Optional[str], phone: Opt
     return votes[0] if votes and len(set(votes)) == 1 else None
 
 
-def pick_convention(sender: Optional[str], user: Optional[str]) -> Optional[str]:
+def pick_convention(sender: str | None, user: str | None) -> str | None:
     """The sender's convention when the reader's does not contradict it. When the sender gives no
     signal (a person writing from gmail.com with "$"), where the reader lives decides. When the two
     contradict (an Indian vendor writing to a US reader), None: the user is asked."""
@@ -419,7 +421,7 @@ def pick_convention(sender: Optional[str], user: Optional[str]) -> Optional[str]
     return user
 
 
-def _token_reading(evidence: str, convention: str, reference: date) -> Optional[date]:
+def _token_reading(evidence: str, convention: str, reference: date) -> date | None:
     match = _NUMERIC.search(evidence or "")
     if not match:
         return None
@@ -429,8 +431,8 @@ def _token_reading(evidence: str, convention: str, reference: date) -> Optional[
 
 
 def resolves_ambiguity(
-    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: Optional[str] = None,
-) -> "Optional[tuple]":
+    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: str | None = None,
+) -> "tuple | None":
     """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
     None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
     (how, date, alternative):
@@ -461,7 +463,7 @@ def resolves_ambiguity(
     return None
 
 
-def numeric_date_text(evidence: str) -> Optional[str]:
+def numeric_date_text(evidence: str) -> str | None:
     """The ambiguous numeric date as written ("03/11/2026"), for telling the user what was assumed."""
     match = _NUMERIC.search(evidence or "")
     return match.group(0) if match else None

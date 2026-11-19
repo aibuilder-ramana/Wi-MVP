@@ -94,7 +94,7 @@ def format_when(due_utc: datetime, tz_name: str, now_utc: datetime, zone: bool =
 
 # ---------------------------------------------------------------- buttons
 
-def fire_buttons(kind: str, occurrence_id: str) -> List[ButtonSpec]:
+def fire_buttons(kind: str, occurrence_id: str) -> list[ButtonSpec]:
     primary = ("Done", "done") if kind == "todo" else ("Got it", "ack")
     return [
         ButtonSpec(id=payloads.encode(primary[1], occurrence_id), title=primary[0]),
@@ -103,7 +103,7 @@ def fire_buttons(kind: str, occurrence_id: str) -> List[ButtonSpec]:
     ]
 
 
-def snooze_buttons(occurrence_id: str, recurring: bool) -> List[ButtonSpec]:
+def snooze_buttons(occurrence_id: str, recurring: bool) -> list[ButtonSpec]:
     third = (
         ButtonSpec(id=payloads.encode("skip", occurrence_id), title="Skip this one")
         if recurring else
@@ -116,21 +116,21 @@ def snooze_buttons(occurrence_id: str, recurring: bool) -> List[ButtonSpec]:
     ]
 
 
-def confirm_buttons(pending_id: str, yes_title: str = "Yes", no_title: str = "No") -> List[ButtonSpec]:
+def confirm_buttons(pending_id: str, yes_title: str = "Yes", no_title: str = "No") -> list[ButtonSpec]:
     return [
         ButtonSpec(id=payloads.encode("cf", pending_id, "y"), title=yes_title),
         ButtonSpec(id=payloads.encode("cf", pending_id, "n"), title=no_title),
     ]
 
 
-def undo_button(occurrence_id: str) -> List[ButtonSpec]:
+def undo_button(occurrence_id: str) -> list[ButtonSpec]:
     return [ButtonSpec(id=payloads.encode("undo", occurrence_id), title="Undo")]
 
 
 # ----------------------------------------------------------- reminder text
 
 def reminder_body(
-    title: str, kind: str, privacy_mode: str, due_text: Optional[str] = None, refire: bool = False,
+    title: str, kind: str, privacy_mode: str, due_text: str | None = None, refire: bool = False,
 ) -> str:
     """The text of a fired reminder. Private mode never includes the
     reminder text - the user taps Ask Wi to see it."""
@@ -146,7 +146,7 @@ def reminder_body(
     return body
 
 
-def template_params(title: str, privacy_mode: str) -> List[str]:
+def template_params(title: str, privacy_mode: str) -> list[str]:
     if privacy_mode == "private":
         return [PRIVATE_PARAM]
     return [sanitize_template_param(title)]
@@ -155,8 +155,8 @@ def template_params(title: str, privacy_mode: str) -> List[str]:
 # ----------------------------------------------------------- reply texts
 
 def created_text(
-    title: str, due_text: str, recurrence: Optional[dict], assumptions: Iterable[str],
-    timezone_note: Optional[str] = None, ends_text: Optional[str] = None,
+    title: str, due_text: str, recurrence: dict | None, assumptions: Iterable[str],
+    timezone_note: str | None = None, ends_text: str | None = None,
 ) -> str:
     title = truncate(clean_title(title), MAX_TITLE_IN_REPLY)
     if recurrence:
@@ -173,7 +173,7 @@ def created_text(
     return text
 
 
-def list_text(items: List[dict], total: int) -> str:
+def list_text(items: list[dict], total: int) -> str:
     """items: {"title", "line"} already ordered; at most MAX_LIST_ITEMS."""
     if not items:
         return "You have no open reminders. Tell me what to remind you about and when."

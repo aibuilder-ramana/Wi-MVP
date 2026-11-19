@@ -6,38 +6,40 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
-from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from llm_gateway.build_info import build_commit
+from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
+from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
+from wi_common.security.service_auth import install_http_hardening
+from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
-from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
-from wi_common.db.schema_guard import ensure_code_matches_database
 
 from . import app_ui, ui
 from .api.circle import router as circle_router
-from .api.internal import _notify_google_connected, _register_gmail_watch
-from .api.internal import router as internal_router
+from .api.google_connected import notify_google_connected, register_gmail_watch
 from .api.invite import router as invite_router
 from .api.ops import router as ops_router
-from .csp import StrictCSPMiddleware
 from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .expert import router as expert_router
-from .auth import invites, oauth, otp
+from .auth import invites, oauth, otp, swiggy_oauth
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.rate_limit import check_and_increment
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
 from .config import get_settings
+from .csp import StrictCSPMiddleware
+from .expert import router as expert_router
 
 configure_logging("wi-web-service")
+init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_web_service")
 
 
@@ -105,7 +107,6 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
-app.include_router(internal_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
@@ -119,10 +120,14 @@ PKCE_VERIFIER_COOKIE = "oauth_pkce_verifier"
 # living slightly longer since it's set one step earlier in the flow.
 ONBOARDING_USER_ID_COOKIE = "wi_onboarding_user_id"
 
+SWIGGY_STATE_COOKIE = "swiggy_oauth_state"
+SWIGGY_PKCE_VERIFIER_COOKIE = "swiggy_oauth_pkce_verifier"
+SWIGGY_USER_ID_COOKIE = "swiggy_oauth_user_id"
+
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-web-service"}
+    return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
 @app.get("/")
@@ -244,9 +249,9 @@ async def connect_google_from_workspace(
 async def google_callback(
     request: Request,
     background_tasks: BackgroundTasks,
-    code: Optional[str] = None,
-    state: Optional[str] = None,
-    error: Optional[str] = None,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
 ):
     if error:
         return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
@@ -258,7 +263,7 @@ async def google_callback(
         return HTMLResponse(ui.render_error_page("Invalid or expired OAuth state"), status_code=400)
 
     sources_raw = request.cookies.get(SOURCES_COOKIE, ",".join(AVAILABLE_SOURCES))
-    sources: List[str] = [s.strip() for s in sources_raw.split(",") if s.strip()]
+    sources: list[str] = [s.strip() for s in sources_raw.split(",") if s.strip()]
     code_verifier = request.cookies.get(PKCE_VERIFIER_COOKIE)
 
     onboarding_user_id_raw = request.cookies.get(ONBOARDING_USER_ID_COOKIE)
@@ -273,17 +278,17 @@ async def google_callback(
         return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
 
     # Lets a WhatsApp-first user come back to a normal WhatsApp reply
-    # instead of a dead-end webpage - see api/internal.py's
-    # _notify_google_connected docstring. Every successful connection
+    # instead of a dead-end webpage - see api/google_connected.py's
+    # notify_google_connected docstring. Every successful connection
     # (new or reconnect). Backgrounded so it never holds up this redirect.
-    background_tasks.add_task(_notify_google_connected, str(connection.user_id))
+    background_tasks.add_task(notify_google_connected, str(connection.user_id))
 
     # Gmail push is the only ingestion path: registering the watch is what
     # starts it, and on a first connect it also queues the initial
     # catch-up sync (last INGESTION_GMAIL_CATCHUP_DAYS). Every connect,
     # new or reconnect - watch() is idempotent. Backgrounded, best-effort.
     if "gmail" in sources:
-        background_tasks.add_task(_register_gmail_watch, str(connection.user_id))
+        background_tasks.add_task(register_gmail_watch, str(connection.user_id))
 
     # The only caller (GET /api/connectors/google/connect) always requires
     # a session, so this is normally true - the one gap is the session
@@ -294,7 +299,80 @@ async def google_callback(
     return RedirectResponse("/login", status_code=303)
 
 
-async def _check_signup_allowed(phone_number: str, invite_code: Optional[str]) -> None:
+def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
+    """Same shape as _redirect_to_google_consent, trimmed: Swiggy has no
+    multi-source list and no Wi-side disclosure page requirement."""
+    settings = get_data_access_settings()
+    state = swiggy_oauth.generate_state()
+    try:
+        authorization_url, code_verifier = swiggy_oauth.build_authorization_url(
+            settings.swiggy.redirect_uri, state
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    response = RedirectResponse(authorization_url)
+    response.set_cookie(SWIGGY_STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(SWIGGY_PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(SWIGGY_USER_ID_COOKIE, str(user_id), max_age=600, httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/connect/swiggy/{token}", response_class=HTMLResponse)
+async def connect_swiggy_from_whatsapp(token: str):
+    """Stateless WhatsApp-first entry point for connecting Swiggy, same
+    pattern as /connect/whatsapp/{token} for Google - a signed token
+    minted by _swiggy_connection.py's not_connected_message, proving
+    which Wi user this is without a database lookup."""
+    user_id = verify_whatsapp_token("connect_swiggy", token)
+    if user_id is None:
+        return HTMLResponse(
+            ui.render_error_page(
+                "This link has expired - ask Wi to connect Swiggy again for a new one."
+            ),
+            status_code=400,
+        )
+    redirect_response = _redirect_to_swiggy_consent(user_id)
+    issue_session_cookie(redirect_response, user_id)
+    return redirect_response
+
+
+@app.get("/api/connectors/swiggy/connect")
+async def connect_swiggy_from_workspace(request: Request, user: User = CurrentUser):
+    """Redirects to Swiggy's consent screen for the signed-in session user."""
+    return _redirect_to_swiggy_consent(user.id)
+
+
+@app.get("/auth/swiggy/callback", response_class=HTMLResponse)
+async def swiggy_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
+    if error:
+        return HTMLResponse(ui.render_error_page(f"Swiggy returned an error: {error}"), status_code=400)
+    if not code or not state:
+        return HTMLResponse(ui.render_error_page("Missing code or state"), status_code=400)
+
+    expected_state = request.cookies.get(SWIGGY_STATE_COOKIE)
+    if not expected_state or state != expected_state:
+        return HTMLResponse(ui.render_error_page("Invalid or expired OAuth state"), status_code=400)
+
+    code_verifier = request.cookies.get(SWIGGY_PKCE_VERIFIER_COOKIE)
+    user_id_raw = request.cookies.get(SWIGGY_USER_ID_COOKIE)
+    if not code_verifier or not user_id_raw:
+        return HTMLResponse(ui.render_error_page("Missing PKCE verifier or user"), status_code=400)
+
+    settings = get_data_access_settings()
+    try:
+        await swiggy_oauth.complete_connection(
+            code, settings.swiggy.redirect_uri, code_verifier, uuid.UUID(user_id_raw),
+        )
+    except ValueError as error:
+        return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
+
+    if await get_signed_in_user_or_none(request) is not None:
+        return RedirectResponse("/workspace", status_code=303)
+    return RedirectResponse("/login", status_code=303)
+
+
+async def _check_signup_allowed(phone_number: str, invite_code: str | None) -> None:
     """Raises HTTPException(403) if this is a brand-new phone number that
     isn't allowed to create an account (cap full, invite invalid) - a no-op
     for a number that already has one, since returning users always skip
@@ -313,7 +391,7 @@ async def _check_signup_allowed(phone_number: str, invite_code: Optional[str]) -
 
 class OTPRequestBody(BaseModel):
     phone_number: str
-    invite_code: Optional[str] = None
+    invite_code: str | None = None
 
 
 @app.post("/auth/otp/request")
@@ -345,13 +423,15 @@ async def request_otp(body: OTPRequestBody, request: Request):
 class OTPVerifyBody(BaseModel):
     phone_number: str
     code: str
-    invite_code: Optional[str] = None
+    invite_code: str | None = None
 
 
 @app.post("/auth/otp/verify")
 async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
     try:
         await otp.verify_otp(body.phone_number, body.code)
+    except otp.OTPRateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
     except otp.OTPInvalid as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
 

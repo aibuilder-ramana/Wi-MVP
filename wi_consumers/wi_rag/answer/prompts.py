@@ -1,5 +1,5 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 NOT_FOUND_SENTINEL = "NOT_FOUND"
@@ -43,7 +43,7 @@ Given the question, reply with a comma-separated list of ONLY the categories mos
 
 
 def build_extract_date_range_prompt() -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     return f"""Today's date is {today}.
 
 If the question specifies or implies a time range (e.g. "last week", "this month", "yesterday", "in August", "last 3 days", "since Monday", "in July 2026", "during July"), reply with exactly two ISO dates separated by a comma: START,END - the earliest and latest date in the range (inclusive), resolved relative to today's date using ordinary calendar reasoning (e.g. "last week" means the 7 days up to and including today).
@@ -67,7 +67,7 @@ If the question has no time range at all - it's asking about something without a
 
 
 def build_extract_comparison_periods_prompt() -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     return f"""Today's date is {today}.
 
 If the question explicitly compares two DIFFERENT time periods against each other (e.g. "this month vs last month", "July compared to August", "this week versus last week") - not just one range, TWO distinct ones being set against each other - reply with exactly this shape, one line, no other text:
@@ -100,9 +100,9 @@ GENERAL_KNOWLEDGE_SYSTEM_PROMPT = (
 
 
 def build_synthesize_prompt(
-    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None,
+    comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
 ) -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     comparison_section = ""
     if comparison_periods:
         period_lines = "\n".join(

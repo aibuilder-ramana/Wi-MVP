@@ -10,7 +10,7 @@ import logging
 import uuid
 from typing import Optional
 
-from wi_common.db.models import User, UserLinkedInProfile
+from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_connectors.wi_linkedin import LinkedInProfile, lookup_linkedin_profile
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
@@ -21,17 +21,20 @@ _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 FIXED_CONNECT_URL = "https://www.linkedin.com/in/me/"
 
 
-async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
+async def get_stored_linkedin_context(user_id: uuid.UUID) -> str | None:
     """None if nothing's stored yet - callers send the connect prompt in
     that case. Otherwise a plain-text summary read out of the stored
-    profile_data JSON blob, for the model to actually use when answering
+    LinkedIn JSON on the user row, for the model to actually use when answering
     a career question (not just a yes/no "is it connected" check)."""
     async with db_manager.session() as session:
-        profile = await session.get(UserLinkedInProfile, user_id)
-    if profile is None:
+        user = await session.get(User, user_id)
+    if user is None or not user.has_linkedin:
         return None
+    return linkedin_summary(user.linkedin_profile or {})
 
-    data = profile.profile_data or {}
+
+def linkedin_summary(data: dict) -> str | None:
+    """The stored LinkedIn JSON as plain lines the model can read."""
     lines = []
     if data.get("name"):
         lines.append(f"Name: {data['name']}")
@@ -52,7 +55,7 @@ async def get_stored_linkedin_context(user_id: uuid.UUID) -> Optional[str]:
     return "\n".join(lines) if lines else None
 
 
-async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> Optional[str]:
+async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> str | None:
     """Sends wi_linkedin_connect_v1 directly - returns "" on success (the
     template is the whole message; confirmed live 2026-11-01 that a
     confirmation sentence on top of it is unwanted, same "the tool
@@ -84,20 +87,14 @@ def linkedin_connect_fallback_text() -> str:
 
 
 async def store_linkedin_profile(user_id: uuid.UUID, linkedin_url: str) -> LinkedInProfile:
-    """Looks up and persists in one call - the only writer of
-    user_linkedin_profiles. Overwrites any existing row for this user
-    (one row per user, most recent lookup wins), not a history log.
-    """
+    """Looks up and saves in one call, onto the user's own row (most
+    recent lookup wins, not a history log)."""
     profile = await lookup_linkedin_profile(linkedin_url)
     async with db_manager.session() as session:
-        existing = await session.get(UserLinkedInProfile, user_id)
-        if existing is None:
-            existing = UserLinkedInProfile(user_id=user_id)
-            session.add(existing)
-        existing.linkedin_url = profile.linkedin_url
-        existing.source = profile.source
-        existing.raw_snippet = profile.raw_snippet
-        existing.profile_data = profile.model_dump(
+        user = await session.get(User, user_id)
+        if user is None:
+            raise LookupError(f"user {user_id} not found")
+        user.set_linkedin(profile.linkedin_url, profile.source, profile.raw_snippet, profile.model_dump(
             include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
-        )
+        ))
     return profile

@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 
@@ -78,7 +78,7 @@ _STOP_WORDS = {
 
 @dataclass(frozen=True)
 class EvidenceSignal:
-    source_type: str
+    source_type: Literal["gmail", "calendar"]
     reference_id: str
     observed_at: datetime | None
     summary: str
@@ -97,7 +97,7 @@ class CandidateSignals:
     evidence: list[EvidenceSignal] = field(default_factory=list)
 
     @property
-    def frequency(self) -> str:
+    def frequency(self) -> Literal["low", "medium", "high"]:
         return frequency_label(self.interaction_count)
 
 
@@ -143,7 +143,7 @@ def text_matches_keywords(text: str, keywords: set[str]) -> bool:
     )
 
 
-def frequency_label(count: int) -> str:
+def frequency_label(count: int) -> Literal["low", "medium", "high"]:
     if count >= 8:
         return "high"
     if count >= 3:
@@ -328,7 +328,7 @@ async def retrieve_candidate_signals(
             summary=f"Calendar event: {event.title or '(untitled event)'}",
             searchable_text=f"{event.title or ''} {event.location or ''}",
         )
-        participants: dict[str, Any] = {}
+        participants = {}
         organizer_email = _normalise_email(event.organizer_email)
         if organizer_email:
             participants[organizer_email] = None

@@ -23,7 +23,7 @@ from typing import Optional
 from .presignup_graph import get_presignup_graph
 
 
-async def handle_presignup(from_number: str, body: str, profile_name: Optional[str]) -> str:
+async def handle_presignup(from_number: str, body: str, profile_name: str | None) -> str:
     graph = get_presignup_graph()
     result = await graph.ainvoke(
         {"messages": [("user", body)], "from_number": from_number, "profile_name": profile_name},

@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User, UserStatus
+from wi_common.utils.timezones import e164, phone_timezone
 
 # National-significant-number length used for country-code-agnostic
 # matching. 10 covers India, the US, and most other countries' subscriber
@@ -61,7 +62,7 @@ def national_number(phone_number: str) -> str:
     return digits[-NATIONAL_NUMBER_LENGTH:]
 
 
-async def find_user_by_phone(session: AsyncSession, phone_number: str) -> Optional[User]:
+async def find_user_by_phone(session: AsyncSession, phone_number: str) -> User | None:
     """Look up a user by phone number, tolerant of country code/formatting
     differences on either side (see national_number). Caller owns the
     session/transaction.
@@ -79,7 +80,7 @@ async def find_user_by_phone(session: AsyncSession, phone_number: str) -> Option
     return result.scalars().first()
 
 
-async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> Optional[User]:
+async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> User | None:
     result = await session.execute(select(User).where(User.invite_code == invite_code))
     return result.scalars().first()
 
@@ -111,7 +112,7 @@ async def generate_unique_invite_code(session: AsyncSession) -> str:
 
 
 async def find_or_create_user_by_phone(
-    session: AsyncSession, raw_phone_number: str, invited_by_id: Optional[uuid.UUID] = None,
+    session: AsyncSession, raw_phone_number: str, invited_by_id: uuid.UUID | None = None,
 ) -> User:
     """Onboarding's entry point: a phone number is the first thing collected,
     before Google is ever connected - so this may well be creating a User
@@ -134,6 +135,9 @@ async def find_or_create_user_by_phone(
         invite_code=await generate_unique_invite_code(session),
         invited_by_id=invited_by_id,
     )
+    # First guess at the time zone, from the country code; Google Calendar
+    # or the user can replace it later (utils/timezones.py).
+    user.set_timezone(phone_timezone(e164(phone)), "phone")
     session.add(user)
     await session.flush()
     return user

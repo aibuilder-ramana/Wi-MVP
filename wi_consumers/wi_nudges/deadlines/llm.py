@@ -24,7 +24,7 @@ def model_name() -> str:
     return get_settings().llm.model
 
 
-def config_problem() -> Optional[str]:
+def config_problem() -> str | None:
     """Why deadline extraction cannot run with the current settings, or None.
     Checked at worker start and again on every call."""
     cfg = get_settings().llm

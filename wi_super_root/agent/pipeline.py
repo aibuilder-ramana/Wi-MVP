@@ -36,12 +36,12 @@ import uuid
 from typing import List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
+
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import QueryEvent
 from wi_common.db.session import db_manager
-from wi_rag.answer import get_user_by_phone, not_linked_message
-
 from wi_nudges import service as nudges_service
+from wi_rag.answer import get_user_by_phone, not_linked_message
 
 from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
@@ -50,6 +50,12 @@ from .reply import AgentReply
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 
 logger = logging.getLogger("wi_super_root")
+
+# Error handling here: the broad "except Exception" blocks are deliberate.
+# Each wraps a side step (recording a delivery status, marking a message
+# done, writing a metric, disclosing an undelivered reminder) that must
+# never stop the user getting their reply or make Meta resend the webhook.
+# Every one logs the full error with exc_info, so nothing is hidden.
 
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
@@ -63,7 +69,7 @@ _MAX_ANSWER_CHUNKS = 3
 _CHUNK_SEND_DELAY_SECONDS = 1.0
 
 
-def _split_into_chunks(text: str, max_chunks: int) -> List[str]:
+def _split_into_chunks(text: str, max_chunks: int) -> list[str]:
     """Splits on paragraph boundaries (blank lines) first. If there are
     more paragraphs than max_chunks, merges from the end backward until
     within budget - overflow always merges into a later chunk, never
@@ -184,7 +190,7 @@ async def _last_tool_message(user_id: uuid.UUID):
     return None, None
 
 
-async def _previous_human_message(user_id: uuid.UUID) -> Optional[str]:
+async def _previous_human_message(user_id: uuid.UUID) -> str | None:
     """The human message BEFORE this turn's own - e.g. the career question
     that made career_context ask for LinkedIn in the first place, one
     turn before the one where connect_linkedin actually ran. Same "find
@@ -200,14 +206,14 @@ async def _previous_human_message(user_id: uuid.UUID) -> Optional[str]:
         if isinstance(message, HumanMessage):
             human_seen += 1
             if human_seen == 2:
-                return message.content
+                return message.content if isinstance(message.content, str) else str(message.content)
     return None
 
 
 async def _answer_via_agent(
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
-    send_carousel_fn=None, send_expert_carousel_fn=None, profile_name: Optional[str] = None,
-    message_id: Optional[str] = None, send_buttons_fn=None,
+    send_carousel_fn=None, send_expert_carousel_fn=None, profile_name: str | None = None,
+    message_id: str | None = None, send_buttons_fn=None,
 ) -> None:
     """send_carousel_fn/send_expert_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -
@@ -222,7 +228,7 @@ async def _answer_via_agent(
     status = "SUCCESS"
     error_message = None
     carousel_sends: list = []  # [(kind, raw_data)] - sent after the main text answer, demo-only
-    agent_reply: Optional[AgentReply] = None
+    agent_reply: AgentReply | None = None
     try:
         if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
             status = "AGENT_DISABLED"

@@ -1,0 +1,17 @@
+# Dependabot version updates for the GitHub Actions used in our workflows.
+#
+# Python packages are deliberately not listed: production installs the pinned
+# <service>/requirements.lock files (scripts/lock_deps.sh), which Dependabot
+# cannot regenerate, and some pins are load-bearing (graphiti-core 0.31 breaks
+# Wi's patch). Python vulnerabilities are caught by pip-audit on those lockfiles
+# (security.yml, on every PR and nightly) and by Dependabot alerts.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]

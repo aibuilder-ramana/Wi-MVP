@@ -6,15 +6,15 @@ User row.
 """
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
 
-from wi_common.google import GoogleOAuthManager
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
+from wi_common.google import GoogleOAuthManager
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
 
@@ -41,7 +41,7 @@ def generate_state() -> str:
     return secrets.token_urlsafe(32)
 
 
-def build_authorization_url(sources: List[str], redirect_uri: str, state: str) -> Tuple[str, str]:
+def build_authorization_url(sources: list[str], redirect_uri: str, state: str) -> tuple[str, str]:
     """Returns (authorization_url, code_verifier) - the caller must hold
     onto code_verifier (e.g. in a short-lived cookie, same as state) and
     pass it to complete_connection, since PKCE requires the same verifier
@@ -66,10 +66,10 @@ def build_authorization_url(sources: List[str], redirect_uri: str, state: str) -
 async def complete_connection(
     code: str,
     redirect_uri: str,
-    sources: List[str],
-    code_verifier: Optional[str] = None,
-    onboarding_user_id: Optional[uuid.UUID] = None,
-) -> Tuple[GoogleConnection, bool]:
+    sources: list[str],
+    code_verifier: str | None = None,
+    onboarding_user_id: uuid.UUID | None = None,
+) -> tuple[GoogleConnection, bool]:
     """Exchange the callback's code for tokens, then upsert the User and
     GoogleConnection rows. Returns (the created or updated connection,
     whether this Google account was newly connected - False for a
@@ -128,12 +128,12 @@ async def _disconnect_other_demo_connections(session, user_id: uuid.UUID, keep_c
     )
     for demo_connection in result.scalars().all():
         demo_connection.status = GoogleConnectionStatus.DISCONNECTED
-        demo_connection.disconnected_at = datetime.now(timezone.utc)
+        demo_connection.disconnected_at = datetime.now(UTC)
 
 
 async def _find_or_create_user(
-    session, email: str, name: Optional[str], picture: Optional[str],
-    onboarding_user_id: Optional[uuid.UUID] = None,
+    session, email: str, name: str | None, picture: str | None,
+    onboarding_user_id: uuid.UUID | None = None,
 ) -> User:
     if onboarding_user_id is not None:
         result = await session.execute(select(User).where(User.id == onboarding_user_id))
@@ -178,10 +178,10 @@ async def _upsert_connection(
     user_id,
     google_subject_id: str,
     google_email: str,
-    display_name: Optional[str],
+    display_name: str | None,
     encrypted_refresh_token: str,
-    granted_scopes: List[str],
-) -> Tuple[GoogleConnection, bool]:
+    granted_scopes: list[str],
+) -> tuple[GoogleConnection, bool]:
     # Gmail addresses are case-insensitive.  Persist one canonical form so a
     # Pub/Sub emailAddress can always map back to the connection.
     google_email = google_email.strip().casefold()

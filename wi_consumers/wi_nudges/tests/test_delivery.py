@@ -1,14 +1,15 @@
 """The delivery worker: claiming, sending, retry/quarantine policy, crash
 recovery, windows, statuses, pause and opt-out."""
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select, update
 
 from wi_common.db.models import NudgePreference, NudgeStatusEvent
 from wi_meta import Rejected, Sent, Unknown
-from wi_nudges import delivery, payloads, repository as repo, service
+from wi_nudges import delivery, payloads, service
+from wi_nudges import repository as repo
 from wi_nudges.config import get_config
 
 from .conftest import FakeSender
@@ -470,7 +471,7 @@ async def test_a_backlog_of_a_hundred_drains_fast_at_realistic_latency(db, make_
 
     monkeypatch.setattr(get_config(), "poll_interval_seconds", 30.0)       # a sleep between batches would show
     user_id, _ = await make_user()
-    real_now = datetime.now(timezone.utc)
+    real_now = datetime.now(UTC)
     for index in range(100):
         await make_nudge(db, user_id, f"r{index}", due=real_now - timedelta(seconds=1 + index * 0.01))
     # make_user's window is NOW (2026), long past in real time - open it for the real clock.
@@ -555,7 +556,7 @@ async def test_an_idle_worker_still_sleeps_between_passes(monkeypatch):
 
 async def test_timestamps_are_read_when_written_not_at_the_start_of_the_pass(db, make_user):
     user_id, _ = await make_user()
-    real_now = datetime.now(timezone.utc)
+    real_now = datetime.now(UTC)
     _, occ = await make_nudge(db, user_id, "slow send", due=real_now - timedelta(seconds=1))
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = real_now

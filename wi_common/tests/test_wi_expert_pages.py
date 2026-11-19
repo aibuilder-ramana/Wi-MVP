@@ -1,7 +1,7 @@
 """The Wi Expert pages on wi-web-service: profile, digital twin answer and
 the mock payment, with the database faked."""
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -39,7 +39,7 @@ def _row(store, token="tok123", expert_id="priya-raman", question="How much shou
          expires_in=timedelta(hours=1), reason="Has helped 80+ founders raise a seed round like yours"):
     store[token] = ExpertRecommendation(
         token=token, user_id=uuid.uuid4(), expert_id=expert_id, question=question, reason=reason,
-        paid_at=None, expires_at=datetime.now(timezone.utc) + expires_in,
+        paid_at=None, expires_at=datetime.now(UTC) + expires_in,
     )
     return store[token]
 

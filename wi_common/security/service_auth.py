@@ -26,25 +26,27 @@ def _is_development() -> bool:
     return get_settings().app.env == "development"
 
 
-def service_token_ok(presented: Optional[str]) -> bool:
+def service_token_ok(presented: str | None) -> bool:
     expected = get_settings().security.internal_service_token
     if not expected:
         return _is_development()
-    return bool(presented) and hmac.compare_digest(presented.encode(), expected.encode())
+    if not presented:
+        return False
+    return hmac.compare_digest(presented.encode(), expected.encode())
 
 
-async def require_service_token(x_service_token: Optional[str] = Header(default=None)) -> None:
+async def require_service_token(x_service_token: str | None = Header(default=None)) -> None:
     """FastAPI dependency for internal/admin routes."""
     if not service_token_ok(x_service_token):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
-def service_headers() -> Dict[str, str]:
+def service_headers() -> dict[str, str]:
     token = get_settings().security.internal_service_token
     return {SERVICE_TOKEN_HEADER: token} if token else {}
 
 
-def verify_pubsub_push(authorization: Optional[str]) -> bool:
+def verify_pubsub_push(authorization: str | None) -> bool:
     """True if the push carries a valid Google-signed OIDC token for our
     subscription: signature, expiry, audience and the signing service
     account are all checked. Unconfigured means refused, except in
@@ -57,6 +59,7 @@ def verify_pubsub_push(authorization: Optional[str]) -> bool:
         return False
     if not authorization or not authorization.startswith("Bearer "):
         return False
+    from google.auth.exceptions import GoogleAuthError
     from google.auth.transport import requests as google_requests
     from google.oauth2 import id_token
 
@@ -65,7 +68,7 @@ def verify_pubsub_push(authorization: Optional[str]) -> bool:
             authorization.removeprefix("Bearer ").strip(), google_requests.Request(),
             audience=security.gmail_pubsub_audience,
         )
-    except Exception:
+    except (ValueError, GoogleAuthError):     # bad, expired or wrong-audience token; certs unreachable
         logger.warning("gmail pubsub push refused: invalid OIDC token")
         return False
     return (
@@ -84,7 +87,7 @@ SECURITY_HEADERS = {
 }
 
 
-def install_http_hardening(app, *, csp: Optional[str] = None, browser_facing: bool = False) -> None:
+def install_http_hardening(app, *, csp: str | None = None, browser_facing: bool = False) -> None:
     """Security headers on every response; for a browser-facing app also
     a CORS allowlist (CORS_ALLOWED_ORIGINS) - never "*" with credentials."""
     headers = dict(SECURITY_HEADERS)

@@ -3,7 +3,7 @@ service and a real database: a demo-flagged account is mid-conversation about Di
 Wi has asked about a payment deadline, and the user says "yes"."""
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -28,8 +28,19 @@ PHONE = "16509067224"
 async def world(monkeypatch):
     from wi_common.config import get_settings
     from wi_common.db.models import (
-        Base, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, InboundMessage, Nudge, NudgeAuditEvent,
-        NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, PendingAgentAction, User,
+        Base,
+        DeadlineIntakeStat,
+        DeadlineSuggestion,
+        GoogleConnection,
+        InboundMessage,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        PendingAgentAction,
+        User,
     )
     from wi_common.db.session import db_manager
 
@@ -44,14 +55,15 @@ async def world(monkeypatch):
     db_manager._session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(get_settings().feature_flags, "nudges_plumbing_enabled", True)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     user_id = uuid.uuid4()
     suggestion_id = uuid.uuid4()
     pending_id = uuid.uuid4()
     async with db_manager.session() as session:
-        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e"))
+        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e",
+                         timezone="America/New_York", timezone_source="user"))
         await session.flush()
-        session.add(NudgePreference(user_id=user_id, timezone="America/New_York", timezone_source="explicit",
+        session.add(NudgePreference(user_id=user_id,
                                     opted_in_at=now, last_inbound_at=now, privacy_mode="detailed"))
         session.add(GoogleConnection(                                    # the demo-cloned identity that used to get the question dropped
             user_id=user_id, google_subject_id="demo", google_email="demo@example.com", encrypted_refresh_token="x",

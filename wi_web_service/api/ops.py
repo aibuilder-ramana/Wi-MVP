@@ -31,7 +31,7 @@ logger = logging.getLogger("wi_web_service.ops")
 router = APIRouter(prefix="/internal/ops", tags=["ops"], dependencies=[Depends(require_service_token)])
 
 
-async def _user_ids_for(national: str) -> List[uuid.UUID]:
+async def _user_ids_for(national: str) -> list[uuid.UUID]:
     async with db_manager.session() as session:
         rows = await session.execute(
             text("SELECT id FROM users WHERE right(regexp_replace(phone_number, '\\D', '', 'g'), 10) = :n"),
@@ -40,7 +40,7 @@ async def _user_ids_for(national: str) -> List[uuid.UUID]:
         return [row[0] for row in rows]
 
 
-async def _rows_left(user_ids: List[uuid.UUID], national: str) -> dict:
+async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
     """Every table with a user_id column, plus the WhatsApp threads keyed by
     phone. Empty means nothing is left."""
     left: dict = {}

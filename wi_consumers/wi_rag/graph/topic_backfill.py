@@ -37,7 +37,7 @@ _SYSTEM_PROMPT = (
 
 
 class DetectedTopic(BaseModel):
-    topic: Optional[str] = Field(
+    topic: str | None = Field(
         None,
         description="The specific topic/activity this message is about, in its most specific "
         "form (e.g. 'cooking' not 'food', 'road cycling' not 'sports'). Null if the message "
@@ -45,7 +45,7 @@ class DetectedTopic(BaseModel):
     )
 
 
-async def _detect_topic(llm_client: Any, episode_content: str) -> Optional[str]:
+async def _detect_topic(llm_client: Any, episode_content: str) -> str | None:
     response = await llm_client.generate_response(
         [
             Message(role="system", content=_SYSTEM_PROMPT),
@@ -58,7 +58,7 @@ async def _detect_topic(llm_client: Any, episode_content: str) -> Optional[str]:
     return topic.strip() if topic and topic.strip() else None
 
 
-def _find_about_anchor(nodes: List[EntityNode]) -> Optional[EntityNode]:
+def _find_about_anchor(nodes: list[EntityNode]) -> EntityNode | None:
     """Pick the first resolved node whose specific type is a valid ABOUT
     source per our own EDGE_TYPE_MAP - matches how a real ABOUT edge from
     the main extraction call would have been typed, rather than inventing
@@ -75,7 +75,7 @@ def _find_about_anchor(nodes: List[EntityNode]) -> Optional[EntityNode]:
 async def ensure_topic_captured(
     graphiti: Any,
     episode: Any,
-    resolved_nodes: List[EntityNode],
+    resolved_nodes: list[EntityNode],
     group_id: str,
 ) -> None:
     if any("Topic" in node.labels for node in resolved_nodes):
@@ -90,6 +90,7 @@ async def ensure_topic_captured(
         return  # nothing in this episode can legally carry an ABOUT edge
 
     from graphiti_core.utils.maintenance.node_operations import resolve_extracted_nodes
+
     from .ontology import ENTITY_TYPES
 
     candidate = EntityNode(

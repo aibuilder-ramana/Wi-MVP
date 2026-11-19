@@ -9,7 +9,8 @@ deadline_intake_stats with a `cm:` prefix) - the tests assert on it.
 """
 import hashlib
 import logging
-from datetime import datetime, time, timedelta, timezone
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
@@ -17,13 +18,20 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
-    GoogleConnection, GoogleConnectionStatus, IngestionDocument, SourceType, SuggestionDelivery, SuggestionStatus, User,
+    GoogleConnection,
+    GoogleConnectionStatus,
+    IngestionDocument,
+    SourceType,
+    SuggestionDelivery,
+    SuggestionStatus,
+    User,
 )
 from wi_common.db.session import db_manager
 
 from .. import repository as repo
 from ..config import get_config
-from ..deadlines import eligibility, store as dl_store
+from ..deadlines import eligibility
+from ..deadlines import store as dl_store
 from ..deadlines.intake import _received_at
 from ..deadlines.plan import plan_reminder
 from ..time_rules import localize, to_local
@@ -39,9 +47,9 @@ _UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "not_sent_mail", "suppres
 
 
 async def handle(
-    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: Optional[datetime] = None,
+    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
 ) -> str:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     try:
         outcome = await _handle(event, content, llm_complete, model_name, now)
     except detect.ExtractionError as error:
@@ -65,16 +73,27 @@ async def _count(now: datetime, outcome: str) -> None:
         logger.warning("could not count commitment outcome %s", outcome, exc_info=True)
 
 
-def _thread_key(thread_id: Optional[str], due) -> str:
+def _thread_key(thread_id: str | None, due) -> str:
     return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode(), usedforsecurity=False).hexdigest()[:40]
 
 
-async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
-    cfg = get_config()
-    if event.source_type != SourceType.GMAIL_MESSAGE.value:
-        return "not_gmail"
+@dataclass
+class _Ready:
+    """What the read-only gates established, for the model call and the write."""
+    headers: dict
+    body: str
+    authored: str
+    recipients: list
+    received: datetime
+    tz_name: str
+    sent_day: date
+    header_text: str
+    thread_id: str | None
 
-    # ---- gates that only read (and the follow-up marking, which writes)
+
+async def _gates(event, content: str, now: datetime, cfg) -> str | _Ready:
+    """The gates that only read (plus marking earlier promises followed up,
+    which writes): an outcome string to stop with, or what the rest needs."""
     async with db_manager.session() as session:
         user = await session.get(User, event.user_id)
         if user is None or not get_settings().feature_flags.nudges_commitments_enabled_for(user.phone_number or ""):
@@ -137,32 +156,32 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
             return "no_timezone"
         sent_day = to_local(received, tz_name).date()
         header_text = content.partition("\n\n")[0]
+    return _Ready(headers, body, authored, recipients, received, tz_name, sent_day, header_text, thread_id)
 
-    # ---- the one model call, with no transaction held open. A timeout, a failed call or a
-    # reply that is not the JSON we asked for RAISES (the consumer retries, then dead-letters).
-    items = await detect.extract(header_text, authored, sent_day, tz_name, llm_complete, cfg)
-    result = detect.validate(items, headers, body, authored, sent_day, cfg)
-    if isinstance(result, str):
-        return "no_commitment" if result == "no_commitment" else f"rejected:{result}"
 
-    person = people.pick_recipient(result.recipient_hint, recipients)
+def _found(event, result, ready: _Ready, model_name: str) -> tuple[dict, str | None]:
+    """The suggestion row's fields, and the counterparty's display name."""
+    person = people.pick_recipient(result.recipient_hint, ready.recipients)
     counterparty = (person.name if person else None)
-    subject = (headers.get("subject") or "").strip()[:300] or None
+    subject = (ready.headers.get("subject") or "").strip()[:300] or None
     found = {
         "user_id": event.user_id, "source_type": event.source_type, "source_id": event.source_id,
-        "gmail_thread_id": thread_id, "content_hash": event.content_hash,
-        "email_received_at": received, "extractor_version": detect.EXTRACTOR_VERSION, "model_name": model_name or None,
-        "tz": tz_name, "category": store.CATEGORY, "kind": "promise",
+        "gmail_thread_id": ready.thread_id, "content_hash": event.content_hash,
+        "email_received_at": ready.received, "extractor_version": detect.EXTRACTOR_VERSION, "model_name": model_name or None,
+        "tz": ready.tz_name, "category": store.CATEGORY, "kind": "promise",
         "action": texts.title_base(counterparty, subject), "counterparty_display": (counterparty or None) and counterparty[:320],
         "counterparty_address": person.address[:320] if person else None, "subject": subject,
         "due_expression": result.due_expression[:300], "date_assumption": result.resolved.phrase,
         "sensitive": detect.looks_sensitive(result.evidence, subject), "evidence": result.evidence,
         "confidence": result.confidence, "due_date": result.resolved.due,
-        "deadline_key": _thread_key(thread_id, result.resolved.due),
+        "deadline_key": _thread_key(ready.thread_id, result.resolved.due),
     }
-    due = result.resolved.due
+    return found, counterparty
 
-    # ---- write
+
+async def _write(event, ready: _Ready, found: dict, counterparty: str | None, due, now: datetime, cfg) -> str:
+    """Stores the suggestion - or a suppressed/expired row explaining why not."""
+    thread_id, tz_name = ready.thread_id, ready.tz_name
     async with db_manager.session() as session:
         if await dl_store.get_by_source(session, event.user_id, event.source_id) is not None:
             return "duplicate_event"
@@ -194,18 +213,35 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
         if plan is None:
             await dl_store.insert(session, status=S.EXPIRED.value, last_error_code="no_time_left", answered_at=now, **found)
             return "no_time_left"
-        row = await dl_store.insert(
+        stored = await dl_store.insert(
             session, status=S.PENDING.value, delivery_state=SuggestionDelivery.NOT_SENT.value, remind_at=plan.remind_at, **found,
         )
-        if row is None:
+        if stored is None:
             return "duplicate_event"
         for old in replaced:               # only once the new one exists, and whether or not the old one was asked
             await store.withdraw(session, old, "replaced", now)
         return "stored"
 
 
+async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
+    cfg = get_config()
+    if event.source_type != SourceType.GMAIL_MESSAGE.value:
+        return "not_gmail"
+    ready = await _gates(event, content, now, cfg)
+    if isinstance(ready, str):
+        return ready
+    # The one model call, with no transaction held open. A timeout, a failed call or a
+    # reply that is not the JSON we asked for RAISES (the consumer retries, then dead-letters).
+    items = await detect.extract(ready.header_text, ready.authored, ready.sent_day, ready.tz_name, llm_complete, cfg)
+    result = detect.validate(items, ready.headers, ready.body, ready.authored, ready.sent_day, cfg)
+    if isinstance(result, str):
+        return "no_commitment" if result == "no_commitment" else f"rejected:{result}"
+    found, counterparty = _found(event, result, ready, model_name)
+    return await _write(event, ready, found, counterparty, result.resolved.due, now, cfg)
+
+
 def make_handler(
-    llm_complete: LlmComplete, model_name: str = "", clock: Optional[Callable[[], datetime]] = None,
+    llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
 ) -> Callable[[object, str], Awaitable[None]]:
     """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
     async def handler(event, content: str) -> None:

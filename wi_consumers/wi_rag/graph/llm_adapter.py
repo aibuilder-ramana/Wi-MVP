@@ -4,13 +4,14 @@ import json
 import re
 import typing
 from enum import Enum
+from typing import Any
 
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.config import LLMConfig, ModelSize
 from graphiti_core.prompts.models import Message
-from llm_gateway.clients import build_client, split_system_and_prompt
 from pydantic import BaseModel
 
+from llm_gateway.clients import build_client, split_system_and_prompt
 from wi_common.config import get_settings
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
@@ -36,12 +37,12 @@ def _looks_like_schema_echo(parsed: object) -> bool:
 
 def _example_value(annotation: object) -> object:
     origin = typing.get_origin(annotation)
-    if origin in (list, typing.List):
+    if origin in (list, list):
         args = typing.get_args(annotation)
         return [_example_value(args[0])] if args else ["value"]
     if origin is typing.Union:
-        args = [a for a in typing.get_args(annotation) if a is not type(None)]
-        return _example_value(args[0]) if args else None
+        members = [a for a in typing.get_args(annotation) if a is not type(None)]
+        return _example_value(members[0]) if members else None
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return _example_instance(annotation)
     if isinstance(annotation, type) and issubclass(annotation, Enum):
@@ -69,7 +70,7 @@ def _backfill_missing_list_fields(parsed: dict, response_model: type[BaseModel])
     for name, field in response_model.model_fields.items():
         if name in parsed or not field.is_required():
             continue
-        if typing.get_origin(field.annotation) in (list, typing.List):
+        if typing.get_origin(field.annotation) in (list, list):
             parsed[name] = []
     return parsed
 
@@ -154,7 +155,7 @@ class GatewaySDKLLMClient(LLMClient):
         # temperature was confirmed (see ARCHITECTURE.md's synthesize-path
         # postmortem) to make identical calls return materially different
         # answers, including a false negative. Same fix applied here.
-        complete_kwargs = {"temperature": 0.0}
+        complete_kwargs: dict[str, Any] = {"temperature": 0.0}
         if response_model is not None:
             complete_kwargs["response_format"] = {"type": "json_object"}
 
@@ -185,3 +186,4 @@ class GatewaySDKLLMClient(LLMClient):
                 parsed = _backfill_missing_list_fields(parsed, response_model)
                 parsed = _unwrap_schema_fragment_values(parsed)
             return parsed
+        raise AssertionError("unreachable: the last attempt returns or raises")

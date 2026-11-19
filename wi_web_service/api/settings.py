@@ -4,15 +4,17 @@ here - it's fixed once set at login.
 """
 import logging
 from typing import Any, Dict, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.utils.timezones import e164, phone_timezone
 
+from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
 from . import account_deletion
-from ..auth.session import CurrentUser, clear_session_cookie
 
 logger = logging.getLogger("wi_web_service")
 
@@ -20,12 +22,13 @@ router = APIRouter(prefix="/api/me", tags=["settings"])
 
 
 class MeResponse(BaseModel):
-    name: Optional[str]
-    avatar_url: Optional[str]
-    phone_number: Optional[str]
-    icloud_email: Optional[str]
+    name: str | None
+    avatar_url: str | None
+    phone_number: str | None
+    icloud_email: str | None
     reply_channel: str
-    preferences: Dict[str, Any]
+    preferences: dict[str, Any]
+    timezone: str | None = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -36,22 +39,48 @@ class MeResponse(BaseModel):
             icloud_email=user.icloud_email,
             reply_channel=user.reply_channel,
             preferences=user.preferences,
+            timezone=user.timezone,
         )
 
 
 @router.get("", response_model=MeResponse)
 async def get_me(user: User = CurrentUser):
+    if not user.timezone:
+        # Nothing stored yet (an older account): take the phone's country
+        # code now and save it, so the page and Wi agree from here on.
+        async with db_manager.session() as session:
+            db_user = await signed_in_row(session, user)
+            db_user.set_timezone(phone_timezone(e164(db_user.phone_number)), "phone")
+            await session.flush()
+            return MeResponse.from_user(db_user)
     return MeResponse.from_user(user)
 
 
 class UpdateMeRequest(BaseModel):
-    preferences: Optional[Dict[str, Any]] = None
+    preferences: dict[str, Any] | None = None
+    # The one time zone (users.timezone); setting it here is the user's
+    # own choice, so it wins over the calendar's and the phone's.
+    timezone: str | None = None
+
+
+def check_timezone(zone: str | None) -> None:
+    """A time zone must be a real IANA name - the WhatsApp agent and
+    reminders read it to understand "4pm"."""
+    if zone is None:
+        return
+    try:
+        ZoneInfo(str(zone))
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(status_code=400, detail="Unknown time zone")
 
 
 @router.patch("", response_model=MeResponse)
 async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
+    check_timezone(body.timezone)
     async with db_manager.session() as session:
-        db_user = await session.get(User, user.id)
+        db_user = await signed_in_row(session, user)
+        if body.timezone is not None:
+            db_user.set_timezone(body.timezone, "user")
         if body.preferences is not None:
             # Merge, don't replace - a client saving one toggle shouldn't
             # silently wipe every other preference it didn't send.

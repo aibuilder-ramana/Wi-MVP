@@ -16,7 +16,7 @@ from typing import Optional
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, UUIDMixin, TimestampMixin
+from .base import Base, TimestampMixin, UUIDMixin
 
 
 class SyncJob(Base, UUIDMixin, TimestampMixin):
@@ -38,13 +38,13 @@ class SyncJob(Base, UUIDMixin, TimestampMixin):
     # finalizes status as CANCELLED instead of COMPLETED/FAILED - see
     # sync/runner.py. Never set on a non-RUNNING row.
     cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     records_processed: Mapped[int] = mapped_column(default=0, nullable=False)
     records_created: Mapped[int] = mapped_column(default=0, nullable=False)
     records_updated: Mapped[int] = mapped_column(default=0, nullable=False)
     records_deleted: Mapped[int] = mapped_column(default=0, nullable=False)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         Index("ix_sync_jobs_user_id", "user_id"),
@@ -60,15 +60,15 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
     # Nullable - a message from an unlinked phone number never resolves to
     # a User row, but is still worth recording (someone tried to use Wi and
     # couldn't).
-    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     phone_number: Mapped[str] = mapped_column(String(20), nullable=False)
     question_preview: Mapped[str] = mapped_column(String(200), nullable=False)
     # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.agent.pipeline._answer_via_agent.
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    duration_ms: Mapped[Optional[int]] = mapped_column(nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         Index("ix_query_events_user_id", "user_id"),
@@ -100,10 +100,10 @@ class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
     # ..." - see processors/gmail.py and processors/calendar.py's generic
     # `title` field), not the item's own database id - this is a read-only
     # audit trail, not something joined back to gmail_messages/calendar_events.
-    item_title: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    item_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
-    duration_ms: Mapped[Optional[int]] = mapped_column(nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         Index("ix_ingestion_item_events_sync_job_id", "sync_job_id"),
@@ -133,7 +133,7 @@ class ExpertRecommendation(Base, TimestampMixin):
     expert_id: Mapped[str] = mapped_column(String(64), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 

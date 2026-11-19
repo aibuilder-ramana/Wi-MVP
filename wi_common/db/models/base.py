@@ -2,9 +2,11 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import DateTime, func, UUID as SA_UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, declared_attr
+
+from sqlalchemy import UUID as SA_UUID
+from sqlalchemy import DateTime, func
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 
 class Base(DeclarativeBase):
@@ -42,7 +44,7 @@ class TimestampMixin:
 
 class SoftDeleteMixin:
     is_deleted: Mapped[bool] = mapped_column(default=False, nullable=False)
-    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+    deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

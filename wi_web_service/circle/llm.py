@@ -7,7 +7,6 @@ drift call to call.
 import asyncio
 
 from llm_gateway.clients import LLMClient, build_client
-
 from wi_common.config import get_settings as get_data_access_settings
 
 

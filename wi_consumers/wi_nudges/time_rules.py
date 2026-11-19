@@ -11,9 +11,11 @@ asks the user, it never guesses silently.
 """
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401  (moved; same names)
 
 from .recurrence import first_on_or_after, rule_needs_month_end_policy
 
@@ -54,7 +56,7 @@ _FILLER = frozenset(
 # "London". 2-letter abbreviations are only trusted as a standalone answer
 # (see parse_timezone_answer) - inside a longer phrase "pt"/"et" are too
 # easy to false-match.
-_TZ_NAMES: Dict[str, str] = {
+_TZ_NAMES: dict[str, str] = {
     "pacific": "America/Los_Angeles", "pst": "America/Los_Angeles", "pdt": "America/Los_Angeles",
     "los angeles": "America/Los_Angeles", "san francisco": "America/Los_Angeles",
     "seattle": "America/Los_Angeles", "san diego": "America/Los_Angeles",
@@ -83,19 +85,19 @@ _TZ_SHORT = {"pt": "America/Los_Angeles", "mt": "America/Denver", "ct": "America
 
 @dataclass
 class Resolved:
-    due_local: Optional[datetime] = None      # naive wall-clock in `tz`
-    due_utc: Optional[datetime] = None
+    due_local: datetime | None = None      # naive wall-clock in `tz`
+    due_utc: datetime | None = None
     tz: str = "UTC"
-    recurrence: Optional[dict] = None
-    ends_on: Optional[date] = None
-    assumptions: List[str] = field(default_factory=list)
+    recurrence: dict | None = None
+    ends_on: date | None = None
+    assumptions: list[str] = field(default_factory=list)
     explicit_time: bool = False
     # None when resolved; otherwise why the caller must ask instead:
     # which_day | past | unparsed | month_end
-    needs: Optional[str] = None
-    question: Optional[str] = None
+    needs: str | None = None
+    question: str | None = None
     # which_day only: the two candidate naive wall-clock datetimes.
-    candidates: List[datetime] = field(default_factory=list)
+    candidates: list[datetime] = field(default_factory=list)
     # A model-read result (parser_fallback) is confirmed with the user before
     # a reminder is created, except a plain duration from now ("another 5
     # mins"), which code computes exactly and the reply states in full.
@@ -104,44 +106,7 @@ class Resolved:
 
 # ---------------------------------------------------------------- tz helpers
 
-def valid_timezone(name: str) -> bool:
-    try:
-        ZoneInfo(name)
-        return True
-    except (ZoneInfoNotFoundError, ValueError, OSError):
-        return False
-
-
-# Calling code -> zone, only for countries that use a single zone. Countries
-# spanning several (+1, +7, +55, +61, +52, +62...) are deliberately absent:
-# a wrong guess there would schedule reminders hours off, so they are asked.
-_PHONE_ZONES = {
-    "91": "Asia/Kolkata", "44": "Europe/London", "353": "Europe/Dublin", "33": "Europe/Paris",
-    "49": "Europe/Berlin", "34": "Europe/Madrid", "39": "Europe/Rome", "31": "Europe/Amsterdam",
-    "32": "Europe/Brussels", "41": "Europe/Zurich", "43": "Europe/Vienna", "46": "Europe/Stockholm",
-    "47": "Europe/Oslo", "45": "Europe/Copenhagen", "358": "Europe/Helsinki", "48": "Europe/Warsaw",
-    "65": "Asia/Singapore", "60": "Asia/Kuala_Lumpur", "66": "Asia/Bangkok", "84": "Asia/Ho_Chi_Minh",
-    "63": "Asia/Manila", "81": "Asia/Tokyo", "82": "Asia/Seoul", "852": "Asia/Hong_Kong", "86": "Asia/Shanghai",
-    "971": "Asia/Dubai", "966": "Asia/Riyadh", "974": "Asia/Qatar", "92": "Asia/Karachi", "880": "Asia/Dhaka",
-    "94": "Asia/Colombo", "977": "Asia/Kathmandu", "972": "Asia/Jerusalem", "27": "Africa/Johannesburg",
-    "234": "Africa/Lagos", "254": "Africa/Nairobi", "64": "Pacific/Auckland",
-}
-_PHONE_CODES = tuple(sorted(_PHONE_ZONES, key=len, reverse=True))
-
-
-def phone_timezone(phone: Optional[str]) -> Optional[str]:
-    """The zone of an E.164 number's country, when that country has one zone."""
-    raw = (phone or "").strip()
-    if not raw.startswith("+"):
-        return None
-    digits = "".join(c for c in raw if c.isdigit())
-    for code in _PHONE_CODES:
-        if digits.startswith(code):
-            return _PHONE_ZONES[code]
-    return None
-
-
-def parse_timezone_answer(text: str) -> Optional[str]:
+def parse_timezone_answer(text: str) -> str | None:
     """A user's answer to "what time zone are you in?" -> IANA name."""
     cleaned = re.sub(r"[^a-z/_ ]", " ", (text or "").lower().replace("'", "")).strip()
     cleaned = re.sub(r"\b(time|timezone|zone|standard|daylight|i'?m in|i am in|in)\b", " ", cleaned)
@@ -171,7 +136,7 @@ def friendly_tz(name: str) -> str:
     return _FRIENDLY_TZ.get(name) or name.split("/")[-1].replace("_", " ")
 
 
-def find_timezone_hint(text: str) -> Optional[str]:
+def find_timezone_hint(text: str) -> str | None:
     """An explicit timezone or place inside a request ("3pm Pacific",
     "9am in London"). Multi-letter names only, plus 2-letter abbreviations
     directly after a clock time.
@@ -204,14 +169,14 @@ def localize(naive_local: datetime, tz: ZoneInfo) -> datetime:
     the next valid instant (02:30 that day becomes 03:30); an ambiguous
     fall-back time uses its first occurrence.
     """
-    return naive_local.replace(tzinfo=tz, fold=0).astimezone(timezone.utc)
+    return naive_local.replace(tzinfo=tz, fold=0).astimezone(UTC)
 
 
 def to_local(instant_utc: datetime, tz_name: str) -> datetime:
     return instant_utc.astimezone(ZoneInfo(tz_name)).replace(tzinfo=None)
 
 
-def apply_quiet_hours(candidate_local: datetime) -> Tuple[datetime, bool]:
+def apply_quiet_hours(candidate_local: datetime) -> tuple[datetime, bool]:
     """Moves a NON-explicit time that lands in quiet hours (10 PM - 8 AM)
     to 8 AM. An explicitly requested time never goes through this.
     """
@@ -241,7 +206,7 @@ def _monday_of(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _parse_weekdays(chunk: str) -> List[int]:
+def _parse_weekdays(chunk: str) -> list[int]:
     found = []
     for token in re.findall(_WD, chunk):
         value = _WEEKDAYS[token]
@@ -250,12 +215,12 @@ def _parse_weekdays(chunk: str) -> List[int]:
     return sorted(found)
 
 
-def _extract_recurrence(text: str) -> Tuple[Optional[dict], str]:
+def _extract_recurrence(text: str) -> tuple[dict | None, str]:
     """Pulls a recurrence phrase out of `text`. Returns (rule, remaining).
     The rule is the storable dict (see recurrence.py); month_day/byday may
     stay None when the phrase leaves them to the first due date.
     """
-    rule: Optional[dict] = None
+    rule: dict | None = None
 
     m = re.search(rf"\bevery\s+(other\s+)?((?:{_WD}(?:\s*(?:,|and|&)?\s*)?)+)", text)
     if m:
@@ -289,7 +254,7 @@ def _extract_recurrence(text: str) -> Tuple[Optional[dict], str]:
     return None, text
 
 
-def _extract_month_day(text: str, rule: dict) -> Tuple[dict, str]:
+def _extract_month_day(text: str, rule: dict) -> tuple[dict, str]:
     """For a monthly rule: "on the 15th" / "on the last day"."""
     # An explicit day number wins - "on the 31st, use the last day" is the
     # 31st with a month-end policy, not "the last day of every month".
@@ -304,7 +269,7 @@ def _extract_month_day(text: str, rule: dict) -> Tuple[dict, str]:
     return rule, text
 
 
-def _extract_month_end_policy(text: str, rule: dict) -> Tuple[dict, str]:
+def _extract_month_end_policy(text: str, rule: dict) -> tuple[dict, str]:
     if rule.get("freq") != "monthly" or not isinstance(rule.get("month_day"), int) or rule["month_day"] < 29:
         return rule, text
     if re.search(r"\bskip\b", text):
@@ -316,7 +281,7 @@ def _extract_month_end_policy(text: str, rule: dict) -> Tuple[dict, str]:
     return rule, text
 
 
-def _extract_until(text: str, today: date) -> Tuple[Optional[date], str]:
+def _extract_until(text: str, today: date) -> tuple[date | None, str]:
     m = re.search(r"\b(?:until|till|through|thru|ending|ends?)\s+(.+)$", text)
     if m:
         parsed, _kind, _rest = _extract_date(m.group(1), today)
@@ -330,7 +295,7 @@ def _extract_until(text: str, today: date) -> Tuple[Optional[date], str]:
     return None, text
 
 
-def _extract_duration(text: str) -> Tuple[Optional[timedelta], bool, str]:
+def _extract_duration(text: str) -> tuple[timedelta | None, bool, str]:
     """"in 2 hours" / "in half an hour". Returns (delta, is_day_scale, rest)."""
     m = re.search(r"\bin\s+half\s+an?\s+hour\b", text)
     if m:
@@ -356,7 +321,7 @@ def _extract_duration(text: str) -> Tuple[Optional[timedelta], bool, str]:
     return None, False, text
 
 
-def _extract_time(text: str) -> Tuple[Optional[Tuple[int, int]], bool, Optional[str], str]:
+def _extract_time(text: str) -> tuple[tuple[int, int] | None, bool, str | None, str]:
     """Returns ((hour, minute), is_bare_hour, note, remaining). is_bare_hour
     marks "at 5" with no am/pm, which the caller disambiguates."""
     m = re.search(r"\b(noon|midday)\b", text)
@@ -382,7 +347,7 @@ def _extract_time(text: str) -> Tuple[Optional[Tuple[int, int]], bool, Optional[
     return None, False, None, text
 
 
-def _bare_hour(hour: int) -> Tuple[int, str]:
+def _bare_hour(hour: int) -> tuple[int, str]:
     """"at 5" with no am/pm: 1-6 -> PM, 7-11 -> AM, 12 -> noon; 13-23 is a
     24-hour time. The reply states the interpreted time so it can be
     corrected."""
@@ -395,7 +360,7 @@ def _bare_hour(hour: int) -> Tuple[int, str]:
     return hour, "AM"
 
 
-def _extract_date(text: str, today: date) -> Tuple[Optional[date], Optional[str], str]:
+def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]:
     """Returns (date, kind, remaining). kind: relative | weekday | next_week
     | weekend | absolute | dom. Weekday phrases carry their own roll-forward
     rule: bare/"this" -> upcoming, "next" -> the following calendar week."""
@@ -448,7 +413,7 @@ def _extract_date(text: str, today: date) -> Tuple[Optional[date], Optional[str]
     return None, None, text
 
 
-def _absolute(today: date, month: int, day: int, year: Optional[str]) -> Optional[date]:
+def _absolute(today: date, month: int, day: int, year: str | None) -> date | None:
     try:
         if year:
             return date(int(year), month, day)
@@ -486,7 +451,7 @@ def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
         return result
 
     rule, text = _extract_recurrence(text)
-    ends_on: Optional[date] = None
+    ends_on: date | None = None
     if rule is not None:
         ends_on, text = _extract_until(text, today)
         if rule["freq"] == "monthly":

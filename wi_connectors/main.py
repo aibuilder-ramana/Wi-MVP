@@ -1,9 +1,8 @@
 """wi_connectors - every data source Wi connects to, publishing to Kafka.
 
-    core/          shared by every connector: the connector interface and
-                   registry, the per-item pipeline (ids-only IngestionDocument
-                   + ingestion event carrying the content), Postgres access, and core/kafka.py -
-                   the single way any connector publishes to or reads Kafka
+    core/          shared by every source: the sync (sync.py), one item at a
+                   time (ingest.py), Postgres (persistence.py) and Kafka
+                   (kafka.py) - see README.md for the flow
     wi_google/     Gmail via Pub/Sub push, Calendar via its own webhook
                    (see its __init__ for both flows)
     wi_linkedin/   LinkedIn profile lookup (called in-process by
@@ -22,13 +21,13 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from wi_common.security.service_auth import install_http_hardening
 from fastapi.responses import JSONResponse
 
-from wi_common.db.session import db_manager
-from wi_common.utils.logging import configure_logging
+from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
-
+from wi_common.db.session import db_manager
+from wi_common.security.service_auth import install_http_hardening
+from wi_common.utils.logging import configure_logging
 from wi_connectors.api import router as core_router
 from wi_connectors.config import get_settings
 from wi_connectors.core.kafka import log_task_exception, run_outbox_relay
@@ -37,6 +36,7 @@ from wi_connectors.wi_google import push_consumer as gmail_push_consumer
 from wi_connectors.wi_google.api import router as google_router
 
 configure_logging("wi-connectors")
+init_error_tracking("wi-ingestion")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("wi_connectors")
 
 settings = get_settings()

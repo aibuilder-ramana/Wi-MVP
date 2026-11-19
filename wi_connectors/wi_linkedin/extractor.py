@@ -10,13 +10,14 @@ regex extraction" rule this codebase already follows elsewhere for
 field extraction).
 """
 import logging
-from typing import List, Optional
+from typing import Any
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
-from llm_gateway.budget import BudgetCallback
 from pydantic import BaseModel, Field
+
+from llm_gateway.budget import BudgetCallback
 from wi_common.config import get_settings as get_data_access_settings
 
 logger = logging.getLogger("wi_connectors.wi_linkedin.extractor")
@@ -29,39 +30,39 @@ _SYSTEM_PROMPT = (
 
 
 class _WorkExperience(BaseModel):
-    company: Optional[str] = None
-    title: Optional[str] = None
-    dates: Optional[str] = None
+    company: str | None = None
+    title: str | None = None
+    dates: str | None = None
 
 
 class _Education(BaseModel):
-    school: Optional[str] = None
-    degree: Optional[str] = None
-    dates: Optional[str] = None
+    school: str | None = None
+    degree: str | None = None
+    dates: str | None = None
 
 
 class _Extraction(BaseModel):
     """The structured shape the model is constrained to answer in -
     with_structured_output enforces this directly against the
     provider's own structured-output API."""
-    name: Optional[str] = Field(default=None, description="Full name, if clearly stated.")
-    headline: Optional[str] = Field(
+    name: str | None = Field(default=None, description="Full name, if clearly stated.")
+    headline: str | None = Field(
         default=None, description='A short description of their current role, e.g. "Software Engineer at Acme Corp".'
     )
-    location: Optional[str] = Field(default=None, description="Their stated location, if present.")
-    work_experience: List[_WorkExperience] = Field(
+    location: str | None = Field(default=None, description="Their stated location, if present.")
+    work_experience: list[_WorkExperience] = Field(
         default_factory=list,
         description="Each job clearly mentioned - leave title/dates null if not stated for that entry, but still include the company.",
     )
-    education: List[_Education] = Field(default_factory=list, description="Each school clearly mentioned.")
-    skills: List[str] = Field(default_factory=list, description="Skill/technology names clearly mentioned.")
-    summary: Optional[str] = Field(
+    education: list[_Education] = Field(default_factory=list, description="Each school clearly mentioned.")
+    skills: list[str] = Field(default_factory=list, description="Skill/technology names clearly mentioned.")
+    summary: str | None = Field(
         default=None,
         description="A short (1-3 sentence) summary of their background, in your own words, based only on what's in the text.",
     )
 
 
-_EMPTY_RESULT = {
+_EMPTY_RESULT: dict[str, Any] = {
     "name": None, "headline": None, "location": None,
     "work_experience": [], "education": [], "skills": [], "summary": None,
 }

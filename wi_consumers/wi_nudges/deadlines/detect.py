@@ -79,9 +79,9 @@ class _Deadline(BaseModel):
 
     event: str = "upcoming"
     kind: str
-    amount: Optional[str] = None
-    account_ref: Optional[str] = None
-    due_date: Optional[str] = None
+    amount: str | None = None
+    account_ref: str | None = None
+    due_date: str | None = None
     evidence: str
     confidence: str
     already_handled: StrictBool
@@ -90,7 +90,7 @@ class _Deadline(BaseModel):
 class _Answer(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
-    deadline: Optional[_Deadline]
+    deadline: _Deadline | None
 
 
 # Reasons that mean "set aside for review" (never asked) rather than "rejected as wrong".
@@ -106,14 +106,14 @@ KIND_FOR_EVENT = {"due_today": "today", "overdue": "overdue", "payment_failed": 
 class Extraction:
     event: str
     kind: str
-    amount: Optional[str]
-    account_ref: Optional[str]
+    amount: str | None
+    account_ref: str | None
     due_date: date
     evidence: str
     confidence: str
     already_handled: bool
-    date_assumption: Optional[str] = None      # the ambiguous numeric date as written, when the user must choose
-    alt_date: Optional[date] = None            # the later reading; `due_date` is the earlier one
+    date_assumption: str | None = None      # the ambiguous numeric date as written, when the user must choose
+    alt_date: date | None = None            # the later reading; `due_date` is the earlier one
 
 
 def looks_like_deadline(text: str, reference: date) -> bool:
@@ -142,7 +142,7 @@ def looks_like_deadline(text: str, reference: date) -> bool:
     return dates.has_event_cue(text) and (dates.has_money(text) or dates.has_obligation_word(text))
 
 
-def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: Optional[date] = None) -> str:
+def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: date | None = None) -> str:
     """What the model is shown. A short email goes whole. A long one gets its
     header plus windows around the dates (those near a deadline word first),
     so a deadline deep in the body is never cut off while the prefilter, which
@@ -159,7 +159,7 @@ def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: Optional[dat
         return header + "\n\n" + body[:limit - len(header) - 2]
     ranked = sorted(spans, key=lambda s: (not any(abs(c - s[0]) <= 200 for c in cues), s[0]))
     budget = limit - len(header) - 2
-    chosen: List[tuple] = []
+    chosen: list[tuple] = []
     for start, end in ranked:
         window = (max(start - WINDOW_CHARS, 0), min(end + WINDOW_CHARS, len(body)))
         merged = [w for w in chosen if w[1] < window[0] or w[0] > window[1]]
@@ -182,7 +182,7 @@ def build_user_prompt(content: str, received: datetime, today: date, tz_name: st
 
 async def extract(
     content: str, received: datetime, today: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
-) -> Optional[_Deadline]:
+) -> _Deadline | None:
     """The model's checked-for-shape answer: a `_Deadline`, or None for an
     explicit {"deadline": null}. Raises ExtractionError for a timeout, a
     failed call, or a reply that is not the JSON we asked for."""
@@ -191,7 +191,7 @@ async def extract(
             llm_complete(_SYSTEM, build_user_prompt(content, received, today, tz_name)),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
-    except asyncio.TimeoutError as error:
+    except TimeoutError as error:
         raise ExtractionError("timeout", f"no answer within {cfg.deadline_extractor_timeout_seconds:g}s") from error
     except ExtractionError:
         raise
@@ -200,7 +200,7 @@ async def extract(
     return parse_answer(raw)
 
 
-def parse_answer(raw: str) -> Optional[_Deadline]:
+def parse_answer(raw: str) -> _Deadline | None:
     text = (raw or "").strip()
     try:
         data = json.loads(text)
@@ -244,7 +244,7 @@ def _dated_in(evidence: str, reference: date) -> bool:
     return bool(dates.find_dates(evidence, reference).dates)
 
 
-def _parse_due(raw_value: Optional[str]) -> "date | None | str":
+def _parse_due(raw_value: str | None) -> "date | None | str":
     if raw_value in (None, ""):
         return None
     try:
@@ -254,8 +254,8 @@ def _parse_due(raw_value: Optional[str]) -> "date | None | str":
 
 
 def validate(
-    raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: Optional[str] = None,
-    sender: str = "", user_convention: Optional[str] = None,
+    raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: str | None = None,
+    sender: str = "", user_convention: str | None = None,
 ) -> "Extraction | str":
     """An Extraction, or the reason it was rejected. `content` is the email as the gates
     left it (quoted history already removed). "Today" is the day the email arrived in the
@@ -269,12 +269,13 @@ def validate(
     if _norm(evidence) not in _norm(content):
         return "evidence_not_found"
     reference = to_local(received, tz_name).date() if tz_name else received.date()
-    stated = _parse_due(raw.due_date)
-    if stated == "bad_date":
+    parsed = _parse_due(raw.due_date)
+    if isinstance(parsed, str):           # "bad_date"
         return "bad_date"
+    stated = parsed
 
-    assumption: Optional[str] = None
-    alt_date: Optional[date] = None
+    assumption: str | None = None
+    alt_date: date | None = None
     if event == "upcoming":
         found = dates.find_dates(evidence, reference)
         named = dates.relative_dates(evidence, reference)
@@ -363,6 +364,6 @@ def validate(
     )
 
 
-def _clip(value, limit: int) -> Optional[str]:
+def _clip(value, limit: int) -> str | None:
     text = re.sub(r"\s+", " ", str(value)).strip() if value not in (None, "") else ""
     return text[:limit] or None

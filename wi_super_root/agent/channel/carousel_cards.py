@@ -40,7 +40,7 @@ def _realistic_avatar_url(seed: str) -> str:
     return f"https://i.pravatar.cc/512?u={quote(seed)}"
 
 
-def build_circle_cards(finalists: List[Dict[str, Any]], question: str) -> List[CarouselCard]:
+def build_circle_cards(finalists: list[dict[str, Any]], question: str) -> list[CarouselCard]:
     """Turns Circle's raw ctx.finalists ([{"person": ExpertisePerson,
     "reason": str}, ...]) into one swipeable card per person. Caller's
     job to only call this when len(finalists) >= 2 (the Carousel API's
@@ -49,7 +49,7 @@ def build_circle_cards(finalists: List[Dict[str, Any]], question: str) -> List[C
     own _FINALIST_COUNT, so this stays correct even if a caller ever
     passes a longer list from somewhere else.
     """
-    cards: List[CarouselCard] = []
+    cards: list[CarouselCard] = []
     for finalist in finalists[:3]:
         person = finalist["person"]
         reason = finalist.get("reason", "")
@@ -91,13 +91,13 @@ def expert_page_url(base_url: str, token: str) -> str:
     return f"{base_url.rstrip('/')}/expert/{token}"
 
 
-def build_expert_cards(cards: List[Dict[str, Any]], base_url: str) -> List[CarouselCard]:
+def build_expert_cards(cards: list[dict[str, Any]], base_url: str) -> list[CarouselCard]:
     """Wi Expert's cards ({"token", "expert_id", "reason"}, see
     recommendations/expert.py) into one swipeable card each. The button
     opens the expert's page on wi-web-service, which shows why they were
     recommended, their digital twin's answer and the paid "talk to them"
     step. Unknown expert ids are skipped."""
-    built: List[CarouselCard] = []
+    built: list[CarouselCard] = []
     for card in cards:
         expert = get_expert(card["expert_id"])
         if expert is None:

@@ -1,7 +1,7 @@
 from typing import List
 
-from wi_rag.graph import get_graph_service
 from wi_common.pipeline import Step
+from wi_rag.graph import get_graph_service
 
 from ..context import QueryContext
 
@@ -37,7 +37,7 @@ class BuildContextSections(Step[QueryContext]):
             await graph.get_episode_names(list(all_episode_uuids)) if all_episode_uuids else {}
         )
 
-        facts: List[str] = []
+        facts: list[str] = []
         seen = set()
         for edge in results.edges:
             if edge.invalid_at is not None:
@@ -72,7 +72,7 @@ class BuildContextSections(Step[QueryContext]):
             else {}
         )
 
-        entities: List[str] = []
+        entities: list[str] = []
         seen_entities = set()
         for node in results.nodes:
             if not node.summary or node.name in seen_entities:

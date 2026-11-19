@@ -26,23 +26,26 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from wi_common.config import get_settings as get_data_access_settings
 from langgraph.prebuilt import create_react_agent
 
+from wi_common.config import get_settings as get_data_access_settings
+
 from .checkpointer import get_checkpointer
+from .helpers._confirmation_classifier import classify_pending_reply
+from .helpers._google_connection import CONNECT_ARTIFACT_KIND
+from .helpers._pending_actions import describe_single_pending_action
+from .helpers._timezone import resolve_timezone
 from .llm import build_chat_model
 from .reply import AgentReply, OutboundMessage
 from .state import AgentState
 from .tools import ALL_TOOLS, BASE_TOOLS
-from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from .helpers._confirmation_classifier import classify_pending_reply
-from .helpers._google_connection import CONNECT_ARTIFACT_KIND
-from .helpers._pending_actions import describe_single_pending_action
+from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
@@ -50,10 +53,17 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - get_upcoming_events / get_recent_emails for live "what's happening right now" questions with NO filter at all - these just list what's there.
 - find_people when the user explicitly asks WHO they know, who can help, or who they should speak WITH - a request for a person or introduction. Pass the user's actual ask and only relevant constraints established in the current conversation. Do NOT use it for a purely factual question, an email/calendar lookup, a request to summarize messages, a task that merely names an intended recipient, or any career/professional-advice question that doesn't explicitly ask to find or talk to someone (that's career_context below, even when phrased generically like "I need career advice" or "need professional advice" - default to career_context unless they specifically ask for a person). It searches observed Gmail/Calendar relationships only and never contacts anyone.
 - draft_send_email / draft_create_event to prepare a write action, or to CHANGE a detail of a draft you haven't sent/created yet (e.g. "change the time to 3pm" - just call the draft tool again with the corrected fields, don't ask the user to restate the whole thing).
-- confirm_send_email / confirm_create_event to actually go ahead with a drafted action, cancel_send_email / cancel_create_event to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
+- draft_update_event / draft_delete_event when the user means something already ON their calendar, not a new draft - "move my 3pm to 4pm", "rename the dentist appointment", "cancel my 3pm", "delete the standup". They take event_query (free text identifying which event - title words, attendee, location; NOT an ID) and look it up live, so you never need to find or pass an event ID yourself; if more than one upcoming event matches, the tool tells you to ask the user which one instead of guessing.
+- draft_reply_email to answer an email the user received, inside its thread ("reply to Ravi saying approved") - not draft_send_email, which starts a new email. It shows the user exactly what will be sent; confirm_send_email / cancel_send_email then send or drop it.
+- about_me for questions about the user themselves - what you know about them, their email or number on file, which Google account is connected, what their LinkedIn says, their invite code. Answer only what they asked.
+- set_timezone when the user tells you where they are or asks to change their time zone ("I'm in London now").
+- find_free_slots for "when am I free" / "find me an hour this week" - read-only, the user's own calendar only; offer the times, and use draft_create_event if they pick one.
+- draft_respond_to_invite to accept, decline or say maybe to an invite someone else sent ("accept the design review", "decline Friday's sync").
+- confirm_send_email / confirm_create_event / confirm_update_event / confirm_delete_event / confirm_respond_to_invite / confirm_place_food_order to actually go ahead with a drafted action, cancel_send_email / cancel_create_event / cancel_update_event / cancel_delete_event / cancel_respond_to_invite / cancel_place_food_order to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
 - search_the_web for current/general information outside the user's own data.
 - career_context before answering any career/profession-related question about the user's OWN background (work history, job search, resume, professional advice for themselves - "I need career advice", "need professional advice") - this covers that question by default; only use find_people instead if they explicitly ask to find or talk to a specific kind of person. If LinkedIn info is already on file, the tool hands it back as information for you to answer with (you're not done after calling it - go on to actually answer). If nothing's on file yet, it sends a connect prompt directly as its own message - that's already the full reply for this turn, add nothing else.
 - connect_linkedin when the user shares/pastes a LinkedIn profile URL (linkedin.com/in/...), whether or not you asked for it.
+- search_food / get_food_menu to find real Swiggy restaurants/dishes and see what's actually orderable - read-only, no money spent. add_to_food_cart puts items in the real Swiggy cart (still no money spent); draft_place_food_order then reviews the cart total and asks the user to confirm before confirm_place_food_order actually places the real order. track_my_food_order checks the status of an order already placed.
 
 You see this WhatsApp number's earlier messages in this same conversation - use them to resolve "it"/"that"/"the one from before" against what was actually said or drafted earlier, rather than asking the user to repeat themselves. If a confirm/cancel tool replies that there's nothing pending of its kind but asks whether you meant the OTHER pending draft instead, call that other tool next, in this same turn - don't just relay its message back to the user as a dead end.
 
@@ -83,15 +93,31 @@ logger = logging.getLogger("wi_super_root.agent.graph")
 _graphs: dict = {}
 
 
-def with_current_date(system_prompt: str, now: Optional[datetime] = None) -> str:
-    """The prompt plus today's date. The model has no clock: asked about "Diwali"
-    in 2026 it answered with 2023's date. Kept out of build_system_prompt, whose
-    text is pinned byte-for-byte for numbers without reminders."""
-    now = now or datetime.now(timezone.utc)
+def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: str | None = None) -> str:
+    """The prompt plus today's date and time in the user's own time zone. The
+    model has no clock: asked about "Diwali" in 2026 it answered with 2023's
+    date, and without the zone it read "4pm" as 4pm UTC. Kept out of
+    build_system_prompt, whose text is pinned byte-for-byte for numbers
+    without reminders."""
+    now = now or datetime.now(UTC)
+    if tz_name:
+        local = now.astimezone(ZoneInfo(tz_name))
+        offset = local.strftime("%z")
+        offset = f"{offset[:3]}:{offset[3:]}"
+        when = (
+            f"Today's date is {local:%A, %B} {local.day}, {local.year}, and it is {local:%H:%M} in the user's "
+            f"time zone, {tz_name} (UTC{offset}). Read every date and time the user gives (\"4pm\", \"tomorrow\", "
+            f"\"next Monday\") in that zone, and write event times with the {offset} offset unless they name "
+            "another place."
+        )
+    else:
+        when = (
+            f"Today's date is {now:%A, %B} {now.day}, {now.year} (UTC). The user's time zone is unknown: before "
+            "creating, moving or finding a time of day, ask which city they're in and save it with set_timezone."
+        )
     return (
-        f"{system_prompt}\n\nToday's date is {now:%A, %B} {now.day}, {now.year} (UTC). Use it for anything "
-        "date-sensitive (holidays, deadlines, 'this year', 'next week'); never answer with a past year's dates "
-        "as if they were upcoming."
+        f"{system_prompt}\n\n{when} Use it for anything date-sensitive (holidays, deadlines, 'this year', "
+        "'next week'); never answer with a past year's dates as if they were upcoming."
     )
 
 
@@ -99,7 +125,7 @@ def _prompt_with_date(include_nudges: bool):
     base = build_system_prompt(include_nudges)
 
     def prompt(state):
-        return [SystemMessage(content=with_current_date(base))] + list(state["messages"])
+        return [SystemMessage(content=with_current_date(base, tz_name=state.get("timezone")))] + list(state["messages"])
 
     return prompt
 
@@ -146,9 +172,9 @@ def reply_from_result(result: dict) -> AgentReply:
     reliable enough to stop it). With no such artifact anywhere in this
     turn, it's the model's final message, as before.
     """
-    messages: List = result["messages"]
+    messages: list = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
-    outbound: List[OutboundMessage] = []
+    outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False
     for message in messages[start:]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
@@ -165,7 +191,7 @@ def reply_from_result(result: dict) -> AgentReply:
 
 
 async def ainvoke_agent(
-    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: Optional[str] = None,
+    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
@@ -193,8 +219,12 @@ async def ainvoke_agent(
     # calls AND across channels (checkpointer.py). from_number is still
     # passed through in state/config for logging/tools, but no tool
     # reads it today (confirmed) - it's not used for history lookup.
+    # The user's own time zone (what they set > Google Calendar > phone
+    # country), so "4pm" and "tomorrow" mean their local time.
+    tz_name, _ = await resolve_timezone(user_id, from_number)
+
     result = await graph.ainvoke(
-        {"messages": [("user", content)], "user_id": user_id, "from_number": from_number},
+        {"messages": [("user", content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name},
         config={"configurable": {
             "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
             # Meta's id for this inbound message - tools that must not act

@@ -22,8 +22,8 @@ class SignupNotAllowed(Exception):
 
 
 async def resolve_inviter(
-    session: AsyncSession, phone_number: str, invite_code: Optional[str],
-) -> Optional[uuid.UUID]:
+    session: AsyncSession, phone_number: str, invite_code: str | None,
+) -> uuid.UUID | None:
     """phone_number must already be normalized E.164 (see
     wi_common.utils.phone.normalize_phone_number) - callers run this
     before find_or_create_user_by_phone and pass the result straight

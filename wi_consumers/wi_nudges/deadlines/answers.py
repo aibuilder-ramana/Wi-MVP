@@ -12,11 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, SuggestionDelivery, SuggestionStatus
 
-from .. import presentation, repository as repo
+from .. import presentation
+from .. import repository as repo
+from ..commitments import store as commit_store
+from ..commitments import texts as commit_texts
 from ..common import reply, set_focus
 from ..config import get_config
 from ..schemas import NudgeContext, NudgeReply, NudgeStatus
-from ..commitments import store as commit_store, texts as commit_texts
 from . import store, texts
 from .plan import ReminderPlan, plan_for, zone_label
 
@@ -41,7 +43,7 @@ _TOGGLE_OFF = re.compile(r"^\W*stop (?:suggesting|asking(?: me)? about) (promise
 _TOGGLE_ON = re.compile(r"^\W*suggest (promises|deadlines) again\W*$", re.I)
 
 
-def classify_toggle(text: str) -> Optional[tuple]:
+def classify_toggle(text: str) -> tuple | None:
     """("off"|"on", "commitment"|"deadline") for "stop suggesting promises" / "suggest deadlines again"."""
     for pattern, state in ((_TOGGLE_OFF, "off"), (_TOGGLE_ON, "on")):
         match = pattern.match(text or "")
@@ -50,7 +52,7 @@ def classify_toggle(text: str) -> Optional[tuple]:
     return None
 
 
-def classify_reply(text: str) -> Optional[str]:
+def classify_reply(text: str) -> str | None:
     """"y" | "n" | "d" | "s" for a bare typed answer to a suggestion, else None -
     anything longer is a new request and goes to the agent."""
     if _STOP.match(text or ""):
@@ -68,7 +70,7 @@ def classify_reply(text: str) -> Optional[str]:
     return None
 
 
-def _plan_from_row(row, now: datetime) -> Optional[ReminderPlan]:
+def _plan_from_row(row, now: datetime) -> ReminderPlan | None:
     if row.due_date is None or not row.tz:
         return None
     return plan_for(row.kind, row.due_date, now, row.tz, get_config())
@@ -145,7 +147,7 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
             return reply(S.NEEDS_CLARIFICATION, texts.CHOOSE_AGAIN, None, pending_id=pending.id)
 
     plan = _plan_from_row(row, ctx.now)
-    if plan is None:
+    if plan is None or row.due_date is None:      # no plan without a due date (see _plan_from_row)
         row.status, row.answered_at, row.last_error_code = SS.EXPIRED.value, ctx.now, "no_time_left"
         row.version += 1
         _close_pending(pending, PendingActionStatus.EXPIRED)

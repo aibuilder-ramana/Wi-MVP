@@ -36,7 +36,7 @@ _PROVIDER_ALIASES = {
 
 
 @tool(response_format="content_and_artifact")
-async def connect_account(provider: str, config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+async def connect_account(provider: str, config: RunnableConfig) -> tuple[str, dict | None]:
     """Call this when the user explicitly asks to connect, link, set up,
     or reconnect an account or integration - "connect my google", "link
     gmail", "hook up my calendar", "connect outlook", "add my instagram",

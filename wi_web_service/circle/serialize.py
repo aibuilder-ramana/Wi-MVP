@@ -6,7 +6,7 @@ here is LLM-phrased narrative; see constants.py's PREDICATE_PHRASE comment
 for why.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +39,7 @@ def _days_since(iso_ts: str | None) -> int | None:
         then = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return (datetime.now(timezone.utc) - then).days
+    return (datetime.now(UTC) - then).days
 
 
 def relative_time(iso_ts: str | None) -> str:
@@ -176,7 +176,7 @@ def _person_summary(p: ExpertisePerson, on_wi_ids: set[str], top_scores: list[tu
         "id": p.id,
         "name": p.name,
         "initial": _initial(p.name),
-        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "Contact"),
+        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "Contact"),
         "circle": circle,
         "circle_label": CIRCLE_META[circle]["label"],
         "circle_source": "user_set" if p.circle_override else "detected",
@@ -238,7 +238,7 @@ async def list_people(
             return False
         if filter_key == "onwi" and p.id not in on_wi_ids:
             return False
-        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "").lower():
+        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():
             return False
         return True
 
@@ -247,7 +247,10 @@ async def list_people(
     def sort_key(p: ExpertisePerson):
         relationship = p.relationship or {}
         if sort == "recent":
-            return -(_days_since(relationship.get("last_interaction_at")) or 9999) * -1
+            # Fewest days since contact first (the sort is reversed); no
+            # known contact at all goes last.
+            days = _days_since(relationship.get("last_interaction_at"))
+            return -(days if days is not None else 9999)
         if sort == "expertise":
             top = scores_by_person.get(p.id, [])
             return top[0][0].expertise_score if top else 0.0
@@ -361,7 +364,7 @@ async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: st
         "id": person.id,
         "name": person.name,
         "initial": _initial(person.name),
-        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type"), "Contact"),
+        "role": RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "Contact"),
         "circle": circle,
         "circle_label": CIRCLE_META[circle]["label"],
         "circle_source": "Set by you" if person.circle_override else "Detected by Wi from your conversations",

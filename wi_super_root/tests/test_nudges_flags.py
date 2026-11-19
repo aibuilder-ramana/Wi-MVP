@@ -17,10 +17,10 @@ from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent import inbound, pipeline
 from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.reply import AgentReply
 from wi_super_root.agent.helpers import _confirmation_classifier as classifier
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 from wi_super_root.agent.helpers import _pending_actions as pending
+from wi_super_root.agent.reply import AgentReply
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 
 # SHA-256 of the prompt and the tool list the dark (nudges-off) agent is
 # pinned to. If one of these changes the dark path is no longer
@@ -28,13 +28,35 @@ from wi_super_root.agent.helpers import _pending_actions as pending
 # confirmed by updating the pinned value here (as happened 2026-11-01,
 # when career_context/connect_linkedin became permanent, unflagged
 # BASE_TOOLS per explicit direction - not gated behind any flag the way
-# Nudges/PersonFinder are).
-ORIGINAL_AGENT_PROMPT_SHA256 = "41222fe7bb481a0733b752a5bc90275ef42ef46f13cffba38cec9e76e872e5f7"
+# Nudges/PersonFinder are; and again 2026-11-16, when draft_update_event/
+# draft_delete_event and their confirm/cancel pairs were added so the
+# agent can change or remove an existing calendar event, not just create
+# one - also permanent, unflagged BASE_TOOLS; and 2026-11-18, when
+# draft_reply_email, find_free_slots and the invite-answer trio were
+# added - replies, free time and invite answers, every write still
+# shown to the user and confirmed first; and again 2026-11-18 for
+# set_timezone - the user's own time zone, used to read "4pm"; and
+# about_me - what Wi has on file about the user, from their own row; and
+# 2026-11-19, when search_food/get_food_menu/add_to_food_cart and the
+# draft/confirm/cancel_place_food_order trio plus track_my_food_order
+# were added for real Swiggy ordering - off by default everywhere via
+# FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
+# BASE_TOOLS the same way personfinder's find_people is: the tool itself
+# checks the flag/allowlist, not this list).
+ORIGINAL_AGENT_PROMPT_SHA256 = "3fdc2e1aa652002a9d840502cd8f15a7569046e23e0b52ed34c241d0c2b1fc50"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
     "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
+    "draft_update_event", "confirm_update_event", "cancel_update_event",
+    "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
+    "draft_reply_email", "find_free_slots",
+    "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
+    "set_timezone", "about_me",
+    "search_food", "get_food_menu", "add_to_food_cart",
+    "draft_place_food_order", "confirm_place_food_order", "cancel_place_food_order",
+    "track_my_food_order",
 ]
 
 
@@ -120,7 +142,11 @@ def chosen(monkeypatch):
         return None
 
     monkeypatch.setattr(graph_module, "get_agent_graph", get)
+    async def no_timezone(user_id, phone):
+        return None, "unknown"
+
     monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
+    monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     return picks
 
 

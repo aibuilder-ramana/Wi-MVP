@@ -19,7 +19,7 @@ import csv
 import json
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 csv.field_size_limit(10 ** 9)
@@ -71,7 +71,7 @@ def body_amount(body):
 
 def run_pipeline(row, answer):
     """Returns the stage that stopped the email, or 'ASKED'."""
-    sent = datetime.fromisoformat(row["sent_at"]).astimezone(timezone.utc)
+    sent = datetime.fromisoformat(row["sent_at"]).astimezone(UTC)
     now = sent + FIRST_SEEN_AFTER
     tz = TZ.get(row["locale"], "UTC")
     content = gates.top_level(content_of(row))

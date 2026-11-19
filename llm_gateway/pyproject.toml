@@ -13,6 +13,8 @@ dependencies = [
     "openai>=1.50.0",
     "structlog>=24.1.0",
     "tenacity>=8.2.0",
+    # Error tracking; only active when SENTRY_DSN is set (observability.py).
+    "sentry-sdk>=2.10.0",
 ]
 
 [project.optional-dependencies]

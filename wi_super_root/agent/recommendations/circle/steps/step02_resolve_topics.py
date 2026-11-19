@@ -1,12 +1,16 @@
+import logging
+
 from sqlalchemy import select
 
 from wi_common.db.models import ExpertiseTopic
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
+from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import TOPIC_RESOLUTION_SYSTEM_PROMPT
+
+logger = logging.getLogger("wi_super_root.circle.resolve_topics")
 
 
 class ResolveTopics(Step[ExpertiseContext]):
@@ -43,6 +47,7 @@ class ResolveTopics(Step[ExpertiseContext]):
                 TOPIC_RESOLUTION_SYSTEM_PROMPT, f"Topic catalog:\n{catalog}\n\nQuestion: {ctx.question}", 300,
             )
         except Exception:
+            logger.warning("topic resolution failed; no topics this time", exc_info=True)
             return
 
         result_text = result_text.strip()

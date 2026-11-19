@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 
 from wi_common.pipeline import Step
@@ -8,6 +9,7 @@ from ..context import ExpertiseContext
 from ..llm import complete
 from ..prompts import CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT
 
+logger = logging.getLogger("wi_super_root.circle.classify_relevance")
 
 # Strict Structured Outputs (an enum, not a free-text field the model
 # could drift on) instead of loose json_object mode - schema-enforced
@@ -70,6 +72,7 @@ class ClassifyRelevance(Step[ExpertiseContext]):
             )
             ctx.is_relevant = json.loads(result)["decision"] == "YES"
         except Exception:
+            logger.warning("relevance check failed; treating the question as not relevant", exc_info=True)
             ctx.is_relevant = False
         if not ctx.is_relevant:
             ctx.addendum = ""

@@ -7,7 +7,7 @@ rather than picking a suggestion.
 """
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,7 +39,7 @@ def _days_since(iso_ts: str | None) -> int:
         then = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
     except ValueError:
         return 9999
-    return (datetime.now(timezone.utc) - then).days
+    return (datetime.now(UTC) - then).days
 
 
 async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict]:
@@ -118,14 +118,14 @@ async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: s
 
     person_hits = [
         p for p in people
-        if q in p.name.lower() or q in RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get("type"), "").lower()
+        if q in p.name.lower() or q in RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get("type") or "", "").lower()
     ][:5]
     if person_hits:
         groups.append({
             "title": "PEOPLE",
             "items": [
                 {"type": "person", "value": p.id, "label": p.name,
-                 "sub": f"{RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get('type'), 'Contact')} · "
+                 "sub": f"{RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get('type') or '', 'Contact')} · "
                         f"{CIRCLE_META[circle_for_person(p.relationship or {}, p.circle_override)]['label']}"}
                 for p in person_hits
             ],

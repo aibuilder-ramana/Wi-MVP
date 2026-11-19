@@ -23,7 +23,7 @@ logger = logging.getLogger("wi_super_root.recommendations")
 __all__ = ["RecommendationResult", "compute_recommendation"]
 
 
-async def compute_recommendation(user_id: uuid.UUID, body: str) -> List[RecommendationResult]:
+async def compute_recommendation(user_id: uuid.UUID, body: str) -> list[RecommendationResult]:
     """Circle + Wi Expert gathered together. Returns 0-2 results (one per
     source that produced something), kept separate so a carousel-aware
     caller can build one carousel per source. Both self-gate on relevance

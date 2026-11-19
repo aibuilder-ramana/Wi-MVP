@@ -43,7 +43,7 @@ class PendingAgentAction(Base, UUIDMixin, TimestampMixin):
         default=PendingActionStatus.PENDING, nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    executed_result: Mapped[Optional[dict]] = mapped_column(nullable=True)
+    executed_result: Mapped[dict | None] = mapped_column(nullable=True)
 
     __table_args__ = (
         Index("ix_pending_agent_actions_user_id_status", "user_id", "status"),

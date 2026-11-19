@@ -7,18 +7,23 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from llm_gateway.observability import init_error_tracking
+
+from .build_info import build_commit
 from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
 from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
 from .config import get_settings
 from .logging_config import configure_logging
+from .security import require_service_token
 
 settings = get_settings()
 configure_logging("llm-gateway")
+init_error_tracking("llm-gateway")  # Sentry - off until SENTRY_DSN is set
 logger = logging.getLogger("llm_gateway")
 
 
@@ -34,8 +39,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Private-network only (no public domain) and never called from a browser:
-# no CORS.
+# Never called from a browser: no CORS. Every /v1/* route needs the internal
+# service token (security.py) - the service must never be an open proxy to
+# our LLM provider, even if it gets a public domain.
 
 
 @app.exception_handler(Exception)
@@ -53,11 +59,11 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    model: Optional[str] = None
-    messages: List[ChatMessage]
+    model: str | None = None
+    messages: list[ChatMessage]
     max_tokens: int = 400
     stream: bool = False
-    response_format: Optional[Dict[str, Any]] = None
+    response_format: dict[str, Any] | None = None
     # BYOK / per-request override: when api_key is set, this one request
     # gets a freshly-built client using exactly these credentials instead of
     # this process's own configured default - lets a caller bring its own
@@ -65,14 +71,14 @@ class ChatCompletionRequest(BaseModel):
     # gateway. provider picks which; if omitted it's inferred from base_url
     # (present => "openai", since that's the only client with a
     # configurable endpoint - absent => "anthropic").
-    provider: Optional[Literal["anthropic", "openai"]] = None
-    api_key: Optional[str] = None
-    base_url: Optional[str] = None
+    provider: Literal["anthropic", "openai"] | None = None
+    api_key: str | None = None
+    base_url: str | None = None
 
 
 class EmbeddingsRequest(BaseModel):
-    input: str | List[str]
-    model: Optional[str] = None
+    input: str | list[str]
+    model: str | None = None
 
 
 def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
@@ -90,17 +96,17 @@ def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "llm-gateway"}
+    return {"status": "healthy", "service": "llm-gateway", "commit": build_commit()}
 
 
-@app.get("/v1/models")
+@app.get("/v1/models", dependencies=[Depends(require_service_token)])
 async def list_models():
     cfg = get_settings().llm
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
     return {"data": [{"id": type(client).__name__, "object": "model"}]}
 
 
-@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions", dependencies=[Depends(require_service_token)])
 async def chat_completions(request: ChatCompletionRequest):
     if not request.messages:
         raise HTTPException(status_code=400, detail="messages must not be empty")
@@ -117,7 +123,7 @@ async def chat_completions(request: ChatCompletionRequest):
             media_type="text/event-stream",
         )
 
-    complete_kwargs: Dict[str, Any] = {}
+    complete_kwargs: dict[str, Any] = {}
     if request.response_format is not None:
         complete_kwargs["response_format"] = request.response_format
 
@@ -148,7 +154,7 @@ async def _stream_chat_completion(
     system: str,
     prompt: str,
     max_tokens: int,
-    model: Optional[str],
+    model: str | None,
 ):
     """Bridges complete_stream()'s sync on_delta callback into an SSE stream.
 
@@ -169,7 +175,7 @@ async def _stream_chat_completion(
     def run() -> None:
         try:
             client.complete_stream(system, prompt, on_delta, max_tokens)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - handed to the async side, which raises it
             loop.call_soon_threadsafe(queue.put_nowait, error)
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, done)
@@ -195,7 +201,7 @@ async def _stream_chat_completion(
     yield "data: [DONE]\n\n"
 
 
-@app.post("/v1/embeddings")
+@app.post("/v1/embeddings", dependencies=[Depends(require_service_token)])
 async def create_embeddings(request: EmbeddingsRequest):
     """Real OpenAI embeddings when OPENAI_API_KEY is set, deterministic
     feature-hash fallback otherwise - see clients/embeddings.py.

@@ -1,8 +1,8 @@
 from sqlalchemy import select
 
 from wi_common.db.models import ExpertiseClaimEvidence, ExpertiseSourceObject
-from wi_common.pipeline import Step
 from wi_common.db.session import db_manager
+from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
 
@@ -18,7 +18,7 @@ class FetchEvidence(Step[ExpertiseContext]):
     """
 
     async def run(self, ctx: ExpertiseContext) -> None:
-        all_claim_ids = set()
+        all_claim_ids: set = set()
         for finalist in ctx.finalists:
             for score, _relevance in finalist["matched_scores"]:
                 all_claim_ids.update(score.claim_ids or [])

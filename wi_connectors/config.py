@@ -5,10 +5,12 @@ in wi_common, shared with the other services.
 This only covers the service's own host/port/logging plus connector tuning.
 """
 from functools import lru_cache
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from wi_meta import MetaWhatsAppConfig
+
 
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", extra="ignore")
@@ -35,26 +37,23 @@ class AppConfig(BaseSettings):
 
 
 class SyncTuningConfig(BaseSettings):
-    """Every hardcoded number/limit in the actual sync/fetch path
-    (scheduler.py, connectors/base.py, connectors/gmail.py, sync/
-    connections.py, processors/gmail.py) - moved here so each can be
-    tuned per-deployment without a code change. See each field's use site
-    for why its default is what it is.
+    """Every number/limit in the sync and fetch path (core/connector.py,
+    core/sync.py, wi_google/connector.py, wi_google/processor.py), tunable
+    per deployment via SYNC_* env vars without a code change.
     """
 
     model_config = SettingsConfigDict(env_prefix="SYNC_", extra="ignore")
 
-    # How many items within ONE connector's own stream (core/runner.py)
-    # process concurrently, instead of strictly one at a time. Each item
-    # pays for the noise-filter and cleaning LLM calls plus a cold-storage
-    # upload, so overlapping them is what keeps a catch-up fast.
+    # How many items of ONE connector's stream (core/sync.py) are processed
+    # at once. Each pays for the noise-filter and cleaning LLM calls, so
+    # overlapping them keeps a catch-up fast.
     item_concurrency: int = Field(default=4, ge=1)
 
     max_results_per_page: int = Field(default=100, ge=1, le=500)
     batch_size: int = Field(default=50, ge=1)
 
-    # Connector retry policy (connectors/base.py ConnectorConfig, threaded
-    # through to connectors/retry.py's call_with_retry).
+    # Connector retry policy (core/connector.py ConnectorConfig, threaded
+    # through to core/retry.py's call_with_retry).
     rate_limit_per_minute: int = Field(default=100, ge=1)
     max_retries: int = Field(default=3, ge=0)
     retry_backoff_base: float = Field(default=2.0, gt=0)
@@ -66,7 +65,7 @@ class SyncTuningConfig(BaseSettings):
     # (order confirmations, bank alerts) lives in "updates" too.
     exclude_gmail_categories: str = Field(default="promotions,social")
 
-    # LLM-based noise classification (see connectors/gmail.py's
+    # LLM-based noise classification (see wi_google/connector.py's
     # _classify_with_llm) - catches promotional/newsletter/low-value-
     # automated mail that isn't already excluded by category (an OTP or
     # delivery-tracking email rarely lands in Gmail's Promotions tab).
@@ -79,7 +78,7 @@ class SyncTuningConfig(BaseSettings):
     enable_gmail_noise_filter: bool = Field(default=True)
 
     # Below this length, skip the LLM cleaning pass entirely (see
-    # processors/gmail.py's _clean_content) - a short email has little to
+    # wi_google/processor.py's _clean_content) - a short email has little to
     # no boilerplate worth removing, so the extra LLM call would just be
     # latency and cost for no benefit.
     gmail_content_clean_min_chars: int = Field(default=200, ge=0)
