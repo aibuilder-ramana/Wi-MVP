@@ -12,13 +12,14 @@ from typing import Any, Awaitable, Callable, Optional
 
 from sqlalchemy import select
 
-from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import SwiggyConnection, SwiggyConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.security.encryption import TokenEncryption
 from wi_common.security.whatsapp_signing import mint_token
 from wi_common.swiggy import SwiggyOAuthManager
 from wi_common.swiggy.client import call_tool as _mcp_call_tool
+
+from ..config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.helpers._swiggy_connection")
 
@@ -34,7 +35,7 @@ oauth_manager = SwiggyOAuthManager()
 SwiggyCaller = Callable[..., Awaitable[Any]]
 
 
-async def _load_active_connection(user_id: uuid.UUID) -> Optional[SwiggyConnection]:
+async def _load_active_connection(user_id: uuid.UUID) -> SwiggyConnection | None:
     async with db_manager.session() as session:
         result = await session.execute(
             select(SwiggyConnection).where(
@@ -55,7 +56,7 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     logger.warning("swiggy connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
 
-async def _ensure_fresh_access_token(connection: SwiggyConnection) -> Optional[str]:
+async def _ensure_fresh_access_token(connection: SwiggyConnection) -> str | None:
     if connection.access_token_expires_at - _REFRESH_BUFFER > datetime.now(UTC):
         return encryption.decrypt(connection.encrypted_access_token)["access_token"]
 
@@ -76,7 +77,7 @@ async def _ensure_fresh_access_token(connection: SwiggyConnection) -> Optional[s
     return tokens.access_token
 
 
-async def authed_swiggy(user_id: uuid.UUID) -> tuple[Optional[SwiggyCaller], Optional[SwiggyConnection]]:
+async def authed_swiggy(user_id: uuid.UUID) -> tuple[SwiggyCaller | None, SwiggyConnection | None]:
     """Returns (call_tool, connection), or (None, None)/(None, connection)
     if no active connection exists or the token refresh failed -
     callers check for None rather than catching an exception, same
@@ -104,11 +105,11 @@ def _mint_connect_token(user_id: uuid.UUID) -> str:
 
 async def build_connect_link(user_id: uuid.UUID) -> str:
     token = _mint_connect_token(user_id)
-    base_url = get_data_access_settings().app.web_service_url.rstrip("/")
+    base_url = get_settings().app.web_service_url.rstrip("/")
     return f"{base_url}/connect/swiggy/{token}"
 
 
-async def not_connected_message(user_id: uuid.UUID, connection: Optional[SwiggyConnection]) -> str:
+async def not_connected_message(user_id: uuid.UUID, connection: SwiggyConnection | None) -> str:
     """Plain-text connect/reconnect link - unlike Google, there's no
     approved WhatsApp template for this yet (that's a separate Meta
     submission), so this always falls back to the link form of

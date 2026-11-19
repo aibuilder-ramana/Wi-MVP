@@ -26,4 +26,8 @@ for service in "${SERVICES[@]}"; do
   echo "Deploying $service from main $short"
   railway up --service "$service" --environment production --detach -m "main $short" >/dev/null
 done
+# Mark what is now deployed - CI's auto-deploy compares against this tag to
+# spot migrations that still need applying by hand.
+git tag -f production "$local_sha" >/dev/null
+git push --quiet -f origin refs/tags/production
 echo "Queued. Follow progress in Railway; a build older than the database will refuse to start."

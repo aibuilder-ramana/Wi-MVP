@@ -73,6 +73,8 @@ jobs:
     needs: [lint, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to move the `production` tag
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -93,19 +95,21 @@ jobs:
           fi
       # Production migrations are applied by hand before the code that needs
       # them. The schema guard only stops code OLDER than the database, so
-      # newer code would start against the old schema - stop and say so.
-      - name: Refuse pushes that add a database migration
+      # newer code would start against the old schema. The `production` tag
+      # marks the commit last deployed (moved by this job and by
+      # scripts/deploy.sh): refuse if anything since then adds a migration.
+      - name: Refuse if a migration was added since the last deploy
         if: steps.configured.outputs.ok == 'true'
-        env:
-          BEFORE: ${{ github.event.before }}
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            BEFORE="$(git rev-parse HEAD~1)"
+          git fetch --quiet --force origin 'refs/tags/production:refs/tags/production' || true
+          if ! base="$(git rev-parse -q --verify 'refs/tags/production^{commit}')"; then
+            echo "::error::No 'production' tag - cannot tell what is deployed. Deploy once with: make deploy"
+            exit 1
           fi
-          added="$(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- wi_common/db/migrations/versions)"
+          added="$(git diff --name-only --diff-filter=A "$base" HEAD -- wi_common/db/migrations/versions)"
           if [ -n "$added" ]; then
-            echo "::error::This push adds a migration: $added"
-            echo "::error::Run the migration on production, then deploy by hand with: make deploy"
+            echo "::error::Migration(s) added since the last deploy (${base:0:7}): $added"
+            echo "::error::Apply them on production, then deploy by hand with: make deploy"
             exit 1
           fi
       - name: Install Railway CLI
@@ -119,3 +123,8 @@ jobs:
             echo "Deploying $service from main $short"
             railway up --service "$service" --environment production --detach -m "main $short (CI)"
           done
+      - name: Mark this commit as deployed
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          git tag -f production HEAD
+          git push -f origin refs/tags/production

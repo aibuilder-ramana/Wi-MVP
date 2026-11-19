@@ -10,10 +10,9 @@ both get overwritten after every refresh.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy import String
 
 from .base import Base, TimestampMixin
 from .enums import SwiggyConnectionStatus

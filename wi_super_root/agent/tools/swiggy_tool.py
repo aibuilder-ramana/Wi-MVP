@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
@@ -89,7 +90,7 @@ def _not_enabled(config: RunnableConfig) -> bool:
     return not get_data_access_settings().feature_flags.swiggy_enabled_for(from_number)
 
 
-async def _default_address(call_tool) -> tuple[Optional[str], Optional[str]]:
+async def _default_address(call_tool) -> tuple[str | None, str | None]:
     result = await call_tool("food", "get_addresses", {})
     data = _unwrap(result)
     addresses = data.get("addresses", [])
@@ -104,7 +105,7 @@ async def _default_address(call_tool) -> tuple[Optional[str], Optional[str]]:
 
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
-async def search_food(query: str, config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+async def search_food(query: str, config: RunnableConfig) -> tuple[str, dict | None]:
     """Search Swiggy for restaurants or dishes matching a free-text query
     (e.g. "biryani", "healthy under 250"). Returns open restaurants and/or
     matching dishes with their ids, for get_food_menu/add_to_food_cart to
@@ -146,7 +147,7 @@ async def search_food(query: str, config: RunnableConfig) -> Tuple[str, Optional
 
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
-async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> tuple[str, dict | None]:
     """Get a restaurant's menu (in-stock items with their menu_item_id and
     price) - call this after search_food to see what's actually orderable
     before add_to_food_cart.
@@ -167,7 +168,7 @@ async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str
     restaurant = data.get("restaurant", {})
     lines = [f"{restaurant.get('name', restaurant_id)} - {'OPEN' if restaurant.get('isOpen') else 'CLOSED'}"]
 
-    def _item_line(item: dict) -> Optional[str]:
+    def _item_line(item: dict) -> str | None:
         if not item.get("inStock", True):
             return None
         return f"  {item.get('name')} (menu_item_id: {item.get('id')}) - ₹{item.get('price', '?')}"
@@ -186,8 +187,8 @@ async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
 async def add_to_food_cart(
-    restaurant_id: str, restaurant_name: str, items: List[Dict[str, Any]], config: RunnableConfig,
-) -> Tuple[str, Optional[dict]]:
+    restaurant_id: str, restaurant_name: str, items: list[dict[str, Any]], config: RunnableConfig,
+) -> tuple[str, dict | None]:
     """Add items to the real Swiggy cart for this restaurant - no money is
     spent by this call, only draft_place_food_order/confirm_place_food_order
     do that. `items` is a list of {"menu_item_id": str, "quantity": int}
@@ -269,7 +270,7 @@ async def draft_place_food_order(config: RunnableConfig) -> str:
 
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
-async def confirm_place_food_order(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+async def confirm_place_food_order(config: RunnableConfig) -> tuple[str, dict | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, place it, go ahead) to a food order you just drafted with
     draft_place_food_order. Actually places the real order - not
@@ -280,11 +281,11 @@ async def confirm_place_food_order(config: RunnableConfig) -> Tuple[str, Optiona
         return "Food ordering isn't turned on for this number yet.", None
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "food order", "calendar event", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         call_tool, connection = await authed_swiggy(user_id)
         if call_tool is None:
@@ -317,11 +318,11 @@ async def cancel_place_food_order(config: RunnableConfig) -> str:
         return "Food ordering isn't turned on for this number yet."
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "food order", "calendar event", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the order was not placed."
@@ -329,7 +330,7 @@ async def cancel_place_food_order(config: RunnableConfig) -> str:
 
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
-async def track_my_food_order(config: RunnableConfig, order_id: Optional[str] = None) -> Tuple[str, Optional[dict]]:
+async def track_my_food_order(config: RunnableConfig, order_id: str | None = None) -> tuple[str, dict | None]:
     """Track the status of a placed Swiggy order. Omit order_id to see
     all currently-active orders."""
     if _not_enabled(config):
