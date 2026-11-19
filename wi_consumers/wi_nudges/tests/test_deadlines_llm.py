@@ -14,7 +14,6 @@ from wi_nudges.deadlines import detect, intake, llm
 from .deadline_helpers import add_email, rows
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
 CFG = NudgesConfig()
 
 

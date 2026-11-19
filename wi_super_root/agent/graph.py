@@ -85,7 +85,8 @@ _PENDING_ANCHOR = "as a dead end."
 def build_system_prompt(include_nudges: bool) -> str:
     if not include_nudges:
         return _BASE_PROMPT
-    assert _SEARCH_BULLET in _BASE_PROMPT and _PENDING_ANCHOR in _BASE_PROMPT
+    if _SEARCH_BULLET not in _BASE_PROMPT or _PENDING_ANCHOR not in _BASE_PROMPT:
+        raise RuntimeError("nudges prompt anchors missing from the base system prompt")
     prompt = _BASE_PROMPT.replace(_SEARCH_BULLET, _NUDGES_BULLET + _SEARCH_BULLET, 1)
     return prompt.replace(_PENDING_ANCHOR, _PENDING_ANCHOR + _NUDGES_PENDING_NOTE, 1)
 

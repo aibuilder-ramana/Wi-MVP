@@ -38,7 +38,6 @@ def _candidate(candidate_id: str, topical_hits: int = 1) -> CandidateSignals:
     )
 
 
-@pytest.mark.asyncio
 async def test_ranker_rejects_unknown_and_duplicate_candidate_ids():
     candidates = [_candidate("a@example.com"), _candidate("b@example.com")]
     client = FakeClient(
@@ -64,7 +63,6 @@ async def test_ranker_rejects_unknown_and_duplicate_candidate_ids():
     ]
 
 
-@pytest.mark.asyncio
 async def test_ranker_honors_max_results():
     candidates = [_candidate("a@example.com"), _candidate("b@example.com")]
     client = FakeClient(
@@ -90,12 +88,10 @@ class FailingClient:
         raise RuntimeError("provider down")
 
 
-@pytest.mark.asyncio
 async def test_no_candidates_needs_no_call():
     assert await rank_candidates([], "anything", None, 3, client=FailingClient()) == []
 
 
-@pytest.mark.asyncio
 async def test_a_failed_call_falls_back_to_topical_candidates_only():
     topical, other = _candidate("a@example.com", topical_hits=2), _candidate("b@example.com", topical_hits=0)
     ranked = await rank_candidates([topical, other], "seed fundraising", None, 3, client=FailingClient())
@@ -104,7 +100,6 @@ async def test_a_failed_call_falls_back_to_topical_candidates_only():
     ]}]
 
 
-@pytest.mark.asyncio
 async def test_the_fallback_without_keywords_lists_everyone_up_to_the_limit():
     one = _candidate("a@example.com", topical_hits=0)
     one.interaction_count = 1
@@ -113,7 +108,6 @@ async def test_the_fallback_without_keywords_lists_everyone_up_to_the_limit():
     assert ranked == [{"candidate_id": "a@example.com", "reasons": ["You have 1 recorded interaction with them"]}]
 
 
-@pytest.mark.asyncio
 async def test_matches_without_usable_reasons_are_dropped_and_reasons_are_capped():
     client = FakeClient({"matches": [
         {"candidate_id": "a@example.com", "reasons": ["  ", ""]},
@@ -124,7 +118,6 @@ async def test_matches_without_usable_reasons_are_dropped_and_reasons_are_capped
     assert ranked == [{"candidate_id": "b@example.com", "reasons": ["one", "two", "three"]}]
 
 
-@pytest.mark.asyncio
 async def test_the_prompt_carries_only_the_email_domain_and_evidence(monkeypatch):
     seen = {}
 

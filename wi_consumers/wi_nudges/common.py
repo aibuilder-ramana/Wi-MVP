@@ -63,7 +63,7 @@ async def list_reply(
     following "cancel 3" resolves against exactly what was shown."""
     cfg = get_config()
     shown = rows[: presentation.MAX_LIST_ITEMS]
-    items = [{"title": n.title, "line": line_for(o, n, ctx)} for o, n in shown]
+    items: list[presentation.ListItem] = [{"title": n.title, "line": line_for(o, n, ctx)} for o, n in shown]
     if shown:
         repo.add_snapshot(session, ctx.user_id, "list", [
             {"n": index, "occurrence_id": str(o.id), "version": o.version}
@@ -89,7 +89,7 @@ _STOPWORDS = frozenset(
 _THAT = frozenset({"it", "that", "this", "this one", "that one", "the last one", "last one", "the reminder", "that reminder"})
 
 
-def _tokens(text: str) -> set:
+def _tokens(text: str) -> set[str]:
     return {t for t in re.findall(r"[a-z0-9']+", (text or "").lower()) if t not in _STOPWORDS and len(t) > 1}
 
 

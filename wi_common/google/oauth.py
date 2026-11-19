@@ -295,7 +295,7 @@ class GoogleOAuthManager:
             creds = Credentials(
                 token=None,
                 refresh_token=refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=self.settings.google.client_id,
                 client_secret=self.settings.google.client_secret,
                 scopes=scopes,
@@ -322,7 +322,7 @@ class GoogleOAuthManager:
         return Credentials(
             token=access_token,
             refresh_token=self.encryption.decrypt(connection.encrypted_refresh_token)['refresh_token'],
-            token_uri="https://oauth2.googleapis.com/token",
+            token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
             client_id=self.settings.google.client_id,
             client_secret=self.settings.google.client_secret,
             scopes=connection.granted_scopes

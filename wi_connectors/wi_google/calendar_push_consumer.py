@@ -8,6 +8,7 @@ channel if it is close to expiring.
 import asyncio
 import logging
 import uuid
+from typing import Any
 
 from wi_connectors.core.kafka import consume
 from wi_connectors.core.sync import sync_user
@@ -30,7 +31,7 @@ async def run_calendar_push_sync(user_id: uuid.UUID) -> None:
         logger.exception("calendar channel renewal after push sync failed user=%s", user_id)
 
 
-async def _handle(payload: dict) -> None:
+async def _handle(payload: dict[str, Any]) -> None:
     await run_calendar_push_sync(uuid.UUID(payload["user_id"]))
 
 

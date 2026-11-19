@@ -141,5 +141,5 @@ Respond with a single JSON object, no markdown code fences, no prose outside it,
 - "headline": the direct answer in one short line - easy to scan on a phone screen. If the question asks for a total, sum, or count and the relevant facts/entities contain the numbers needed, compute it yourself and state the result plainly here (e.g. "You spent ₹1,240 this month, across 3 orders."). Never invent a specific (amount, date, name) that isn't given. If none of the context actually answers the question, set this to exactly: {NOT_FOUND_SENTINEL}
 - "bullets": short supporting detail items (multiple orders, multiple transactions, a breakdown by category) - only include this when there's more than one item to break out. Empty list ([]) when a single fact already says it plainly in the headline and there's nothing further to list, or when "headline" is {NOT_FOUND_SENTINEL}.
 - "caveat": a short note when what you have may be incomplete (see the partial-information guidance above) or a wrong-direction fact had to be left out - null when there's nothing to caveat.
-"""
+"""  # noqa: S608 - an LLM prompt that mentions "select", not SQL
 

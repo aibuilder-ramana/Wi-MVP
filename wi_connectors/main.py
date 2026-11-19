@@ -18,6 +18,7 @@ step - never created on boot.
 """
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -43,7 +44,7 @@ settings = get_settings()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-ingestion")
     # Each task gets log_task_exception's done-callback so a crash is logged
     # immediately instead of silently swallowed until shutdown.
@@ -77,7 +78,7 @@ app.include_router(google_router)
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "unhandled exception", exc_info=exc,
         extra={"path": request.url.path, "method": request.method},

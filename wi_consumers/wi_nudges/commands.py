@@ -14,12 +14,12 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Awaitable, Callable, List, Optional
+from typing import Any, Awaitable, Callable, List, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Nudge, NudgeState, OccurrenceState, PendingActionStatus
+from wi_common.db.models import Nudge, NudgeState, OccurrenceState, PendingActionStatus, PendingAgentAction
 
 from . import parser_fallback, payloads, presentation, time_rules
 from . import repository as repo
@@ -81,7 +81,7 @@ def _derive_title(request: str) -> str:
     return presentation.clean_title(text)
 
 
-def _resolved_to_dict(resolved: Resolved) -> dict:
+def _resolved_to_dict(resolved: Resolved) -> dict[str, Any]:
     return {
         "due_local": resolved.due_local.isoformat() if resolved.due_local else None,
         "tz": resolved.tz,
@@ -91,7 +91,7 @@ def _resolved_to_dict(resolved: Resolved) -> dict:
     }
 
 
-def _resolved_from_dict(data: dict) -> Resolved:
+def _resolved_from_dict(data: dict[str, Any]) -> Resolved:
     due_local = datetime.fromisoformat(data["due_local"])
     return Resolved(
         due_local=due_local, due_utc=localize(due_local, ZoneInfo(data["tz"])), tz=data["tz"],
@@ -107,7 +107,7 @@ def _short_when(local: datetime) -> str:
 
 
 async def _ask(
-    session: AsyncSession, ctx: NudgeContext, kind: str, payload: dict, text: str, status: NudgeStatus,
+    session: AsyncSession, ctx: NudgeContext, kind: str, payload: dict[str, Any], text: str, status: NudgeStatus,
     buttons_for: Callable[[str], list[ButtonSpec]] | None = None,
 ) -> NudgeReply:
     """Parks a question: persists the pending action (superseding an older
@@ -121,7 +121,7 @@ async def _ask(
     return reply(status, text, buttons, pending_id=pending.id)
 
 
-def _buttons_for_pending(pending) -> list[ButtonSpec]:
+def _buttons_for_pending(pending: PendingAgentAction) -> list[ButtonSpec]:
     """Rebuilds a pending question's buttons (when a typed reply is
     ambiguous and the question is asked again)."""
     pid = str(pending.id)
@@ -256,14 +256,16 @@ async def create(
 
     # 4. Create.
     due_utc = resolved.due_utc
-    assert due_utc is not None and resolved.due_local is not None
+    if due_utc is None or resolved.due_local is None:
+        raise RuntimeError("resolver returned no due time without asking for clarification")
     if due_utc <= ctx.now:
         return reply(S.NEEDS_CLARIFICATION, "That time has already passed - when should I remind you instead?")
     nudge = await repo.create_nudge(
         session, ctx.user_id, title, command.kind, tz_name, resolved.recurrence, resolved.ends_on,
     )
     occurrence = await repo.create_occurrence(session, nudge, resolved.due_local, due_utc)
-    assert occurrence is not None
+    if occurrence is None:
+        raise RuntimeError("create_occurrence returned no row for a new nudge")
     repo.audit(session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state)
     set_focus(session, ctx, occurrence)
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None
@@ -493,7 +495,7 @@ def describe_rule(nudge: Nudge) -> str:
     return describe(nudge.recurrence)
 
 
-async def _apply_cancel(session: AsyncSession, ctx: NudgeContext, pending, scope: str) -> NudgeReply:
+async def _apply_cancel(session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, scope: str) -> NudgeReply:
     items = pending.payload["items"]
     cancelled: list[uuid.UUID] = []
     title = ""
@@ -770,7 +772,7 @@ async def settings(
                  "What would you like to change - your time zone, whether reminders show their text, or turn reminders off/on?")
 
 
-async def _latest_pending_create(session: AsyncSession, ctx: NudgeContext, awaiting: str):
+async def _latest_pending_create(session: AsyncSession, ctx: NudgeContext, awaiting: str) -> PendingAgentAction | None:
     for pending in await repo.live_pending(session, ctx.user_id, ctx.now):
         if pending.kind == "nudge_pending_create" and pending.payload.get("awaiting") == awaiting:
             return pending
@@ -810,13 +812,13 @@ def _kind_label(kind: str) -> str:
     }.get(kind, "reminder question")
 
 
-def _needs_choice(pending) -> bool:
+def _needs_choice(pending: PendingAgentAction) -> bool:
     awaiting = pending.payload.get("awaiting")
     return bool(pending.payload.get("awaiting_scope")) or awaiting in ("which_day", "month_end")
 
 
 async def resolve_pending(
-    session: AsyncSession, ctx: NudgeContext, pending, answer: str, llm_complete: LlmComplete,
+    session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str, llm_complete: LlmComplete,
 ) -> NudgeReply:
     """Applies an answer (y / n / 1 / 2) to a parked question. Used for a
     tapped button (the payload names the pending id) and a typed reply."""
@@ -860,7 +862,7 @@ async def resolve_pending(
 
 
 async def _resume_create(
-    session: AsyncSession, ctx: NudgeContext, pending, answer: str, llm_complete: LlmComplete,
+    session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str, llm_complete: LlmComplete,
 ) -> NudgeReply:
     payload = pending.payload
     awaiting = payload.get("awaiting")

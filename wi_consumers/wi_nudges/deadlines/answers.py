@@ -10,7 +10,7 @@ from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import PendingActionStatus, SuggestionDelivery, SuggestionStatus
+from wi_common.db.models import DeadlineSuggestion, PendingActionStatus, PendingAgentAction, SuggestionDelivery, SuggestionStatus
 
 from .. import presentation
 from .. import repository as repo
@@ -43,7 +43,7 @@ _TOGGLE_OFF = re.compile(r"^\W*stop (?:suggesting|asking(?: me)? about) (promise
 _TOGGLE_ON = re.compile(r"^\W*suggest (promises|deadlines) again\W*$", re.I)
 
 
-def classify_toggle(text: str) -> tuple | None:
+def classify_toggle(text: str) -> tuple[str, str] | None:
     """("off"|"on", "commitment"|"deadline") for "stop suggesting promises" / "suggest deadlines again"."""
     for pattern, state in ((_TOGGLE_OFF, "off"), (_TOGGLE_ON, "on")):
         match = pattern.match(text or "")
@@ -70,22 +70,22 @@ def classify_reply(text: str) -> str | None:
     return None
 
 
-def _plan_from_row(row, now: datetime) -> ReminderPlan | None:
+def _plan_from_row(row: DeadlineSuggestion, now: datetime) -> ReminderPlan | None:
     if row.due_date is None or not row.tz:
         return None
     return plan_for(row.kind, row.due_date, now, row.tz, get_config())
 
 
-def _when_text(row, now: datetime) -> str:
+def _when_text(row: DeadlineSuggestion, now: datetime) -> str:
     return presentation.format_when(row.remind_at, row.tz, now) if row.remind_at and row.tz else "then"
 
 
-def _close_pending(pending, status: PendingActionStatus) -> None:
+def _close_pending(pending: PendingAgentAction | None, status: PendingActionStatus) -> None:
     if pending is not None and pending.status == PendingActionStatus.PENDING:
         pending.status = status
 
 
-def _settle_delivery(row) -> None:
+def _settle_delivery(row: DeadlineSuggestion) -> None:
     """Any answer proves the question arrived, whatever the send bookkeeping
     last said (it may still be SENDING if the reply beat the worker's write)."""
     if row.delivery_state in (SuggestionDelivery.SENDING.value, SuggestionDelivery.UNKNOWN.value):
@@ -93,7 +93,7 @@ def _settle_delivery(row) -> None:
         row.claimed_by = row.lease_until = None
 
 
-async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str) -> NudgeReply:
+async def resolve(session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str) -> NudgeReply:
     """`answer` is y | n | d. Safe to repeat: every state answers sensibly."""
     try:
         row = await store.get(session, uuid.UUID(pending.payload["suggestion_id"]), for_update=True)
@@ -170,7 +170,8 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
     if answer != "y":
         return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder or NO to skip it.", None, pending_id=pending.id)
 
-    assert row.due_date is not None and row.tz is not None        # _plan_from_row returned a plan only for these
+    if row.due_date is None or row.tz is None:        # _plan_from_row returned a plan only for these
+        raise RuntimeError("deadline row has a plan but no due date / time zone")
     if row.category == "commitment":
         # Specific by default (the person and the date); private when the text looks like money or
         # health. None = the user's own reminder-privacy setting applies, as for any reminder they typed.
@@ -181,7 +182,8 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
         privacy, source = "private", "deadline_email"
     nudge = await repo.create_nudge(session, ctx.user_id, title, "todo", row.tz, None, None, privacy_mode=privacy, source=source)
     occurrence = await repo.create_occurrence(session, nudge, plan.remind_local, plan.remind_at)
-    assert occurrence is not None
+    if occurrence is None:
+        raise RuntimeError("create_occurrence returned no row for a new nudge")
     repo.audit(
         session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state,
         {"source": source, "suggestion_id": str(row.id)},
@@ -193,7 +195,9 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
     return reply(S.COMPLETED, texts.accepted(plan, zone), None, nudge.id, [occurrence.id])
 
 
-async def _stop_suggesting(session: AsyncSession, ctx: NudgeContext, pending, row) -> NudgeReply:
+async def _stop_suggesting(
+    session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, row: DeadlineSuggestion,
+) -> NudgeReply:
     """"Don't suggest again": this category stays off until the user turns it back on. The open question
     (if this one still is) is closed as declined."""
     await commit_store.set_suppressed(session, ctx.user_id, row.category, True, ctx.now)

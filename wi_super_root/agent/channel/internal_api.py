@@ -156,7 +156,8 @@ async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> 
     """
     national = national_number(phone_number)
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
+        # S608: table names come from the fixed tuple above, never from input.
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})  # noqa: S608
 
 
 async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict[str, object]:

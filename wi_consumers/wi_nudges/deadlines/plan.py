@@ -16,6 +16,8 @@ from datetime import date, datetime, time, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from wi_common.db.models import NudgePreference
+
 from ..config import NudgesConfig
 from ..time_rules import apply_quiet_hours, localize, to_local
 
@@ -83,11 +85,11 @@ def plan_for(kind: str | None, due_date: date, now_utc: datetime, tz_name: str, 
 CONFIRMED_ZONE_SOURCES = ("user",)
 
 
-def zone_is_confirmed(prefs, tz_name: str) -> bool:
+def zone_is_confirmed(prefs: NudgePreference | None, tz_name: str) -> bool:
     return prefs is not None and prefs.timezone == tz_name and prefs.timezone_source in CONFIRMED_ZONE_SOURCES
 
 
-def zone_label(prefs, tz_name: str) -> str | None:
+def zone_label(prefs: NudgePreference | None, tz_name: str) -> str | None:
     """The friendly zone name to show next to a time, or None when the user has confirmed it."""
     from ..time_rules import friendly_tz
     return None if zone_is_confirmed(prefs, tz_name) else friendly_tz(tz_name)

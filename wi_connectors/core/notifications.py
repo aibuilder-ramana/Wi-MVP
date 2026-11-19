@@ -8,6 +8,7 @@ via wi_meta's shared client rather than calling out to another service
 over HTTP just to send one WhatsApp message.
 """
 import logging
+import uuid
 
 from sqlalchemy import select
 
@@ -19,7 +20,7 @@ from wi_meta import MetaWhatsAppClient
 logger = logging.getLogger("wi_connectors.core.notifications")
 
 
-async def notify_reconnect_required(user_id) -> None:
+async def notify_reconnect_required(user_id: uuid.UUID) -> None:
     """Best-effort - a failure here must never break the sync pass that
     triggered it (see connections.py's caller, which only logs on
     exception here, same reasoning as every other notification

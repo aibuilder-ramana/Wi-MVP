@@ -12,8 +12,6 @@ import pytest
 from wi_nudges import delivery, worker
 from wi_nudges.deadlines import sender as dl
 
-pytestmark = pytest.mark.asyncio
-
 
 class FakeDelivery:
     """Stands in for delivery.run_once / apply_pending_status_events /

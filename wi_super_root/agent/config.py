@@ -59,7 +59,7 @@ class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
     env: str = Field(default="development", alias="APP_ENV")
-    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
+    host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8002, alias="PORT")
     # Needed to build a publicly-fetchable image URL for the avatars
     # route, if/when the agent regains carousel support. Empty means that

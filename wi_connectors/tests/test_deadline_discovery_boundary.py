@@ -2,8 +2,6 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import pytest
-
 from wi_connectors.core import persistence
 
 
@@ -15,7 +13,6 @@ class _SessionCM:
         return False
 
 
-@pytest.mark.asyncio
 async def test_first_watch_registration_sets_and_renewal_preserves_discovery_boundary(monkeypatch):
     row = SimpleNamespace(
         extra={}, channel_expiration_at=None, channel_id=None, channel_resource_id=None,

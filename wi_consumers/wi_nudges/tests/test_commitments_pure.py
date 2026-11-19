@@ -229,7 +229,6 @@ def test_anything_else_is_malformed_and_raises(reply):
     assert caught.value.kind == "malformed"
 
 
-@pytest.mark.asyncio
 async def test_a_slow_or_failing_model_raises_never_no_commitment():
     import asyncio
 
@@ -249,7 +248,6 @@ async def test_a_slow_or_failing_model_raises_never_no_commitment():
     assert provider.value.kind == "provider"
 
 
-@pytest.mark.asyncio
 async def test_the_prompt_carries_the_sent_date_weekday_and_zone_and_never_a_forwarded_block():
     seen = []
 

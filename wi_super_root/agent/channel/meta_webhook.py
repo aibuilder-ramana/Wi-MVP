@@ -182,7 +182,8 @@ async def _with_retries(fn: Callable[[], Awaitable[_T]], delays: Sequence[float]
         except Exception:
             last = sys.exc_info()[1]
             logger.warning("webhook handler step failed - will retry", exc_info=True)
-    assert last is not None  # the first attempt (delay 0.0) always runs
+    if last is None:  # the first attempt (delay 0.0) always runs
+        raise RuntimeError("webhook handler retries ended without an error to re-raise")
     raise last
 
 
@@ -230,7 +231,8 @@ async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> 
         raise
     if user is None:
         return
-    assert reply is not None  # resolve() returns a reply whenever it found the user
+    if reply is None:  # resolve() returns a reply whenever it found the user
+        raise RuntimeError("resolve() found the user but returned no reply")
     await touch_nudge_window(user.id)
     await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
     await send_agent_reply(
@@ -412,7 +414,8 @@ async def _handle_possible_deadline_reply(
             message_id=message_id, send_buttons_fn=send_reply_buttons_message,
         )
         return
-    assert user is not None  # resolve() only returns a reply for a found user
+    if user is None:  # resolve() only returns a reply for a found user
+        raise RuntimeError("resolve() returned a reply without a user")
     await touch_nudge_window(user.id)
     await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
     await send_agent_reply(

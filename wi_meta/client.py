@@ -74,6 +74,7 @@ class MetaWhatsAppClient:
             )
             return None
         response.raise_for_status()
+        # The Graph API answers every /messages POST with a JSON object.
         body: dict[str, Any] = response.json()
         return body
 
@@ -115,7 +116,7 @@ class MetaWhatsAppClient:
                 err = (response.json() or {}).get("error") or {}
                 code = err.get("code")
                 message = err.get("message") or message
-            except ValueError:
+            except (ValueError, AttributeError):  # not JSON, or JSON that isn't {"error": {...}}
                 pass
             retryable = response.status_code >= 500 or response.status_code == 429 or code in TRANSIENT_ERROR_CODES
             logger.error(

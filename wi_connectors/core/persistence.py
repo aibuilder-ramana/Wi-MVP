@@ -195,7 +195,7 @@ async def create_sync_job(
         resource_type=resource_type.upper(),
         sync_type=sync_type,
         status="RUNNING",
-        started_at=datetime.utcnow(),
+        started_at=datetime.now(UTC),
     )
     session.add(job)
     await session.flush()
@@ -223,7 +223,7 @@ async def finish_sync_job(
     if job is None:
         return
     job.status = status
-    job.completed_at = datetime.utcnow()
+    job.completed_at = datetime.now(UTC)
     job.records_processed = records_processed
     job.records_created = records_created
     job.records_updated = records_updated
@@ -274,12 +274,14 @@ async def _get_sync_state_row(
     return result.scalar_one_or_none()
 
 
-def _new_sync_state_row(connection_id: uuid.UUID, connector_type: str, **fields) -> ConnectorSyncState:
+def _new_sync_state_row(
+    connection_id: uuid.UUID, connector_type: str, sync_token: str | None = None,
+) -> ConnectorSyncState:
     return ConnectorSyncState(
         connection_id=connection_id,
         connector_type=connector_type,
         resource_key=_resource_key(connector_type),
-        **fields,
+        sync_token=sync_token,
     )
 
 
@@ -322,7 +324,7 @@ async def save_sync_state(
     checkpoint on a partial failure would silently lose whatever didn't
     succeed.
     """
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     sync_token = sync_state.get("last_sync_token")
     sync_status = sync_state.get("sync_status", "ACTIVE")
 

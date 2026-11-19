@@ -12,7 +12,6 @@ def _settings(enabled):
     return SimpleNamespace(feature_flags=SimpleNamespace(personfinder_ingestion_consumer_enabled=enabled))
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("enabled", [False, True])
 async def test_the_consumer_runs_only_when_enabled(monkeypatch, enabled):
     calls = []
@@ -27,7 +26,6 @@ async def test_the_consumer_runs_only_when_enabled(monkeypatch, enabled):
     assert calls == (expected if enabled else [])
 
 
-@pytest.mark.asyncio
 async def test_events_are_logged_without_their_content(caplog):
     caplog.set_level("INFO", logger="wi_personfinder.ingestion_consumer")
     event = SimpleNamespace(id=7, source_type="GMAIL_MESSAGE", user_id=uuid.uuid4())

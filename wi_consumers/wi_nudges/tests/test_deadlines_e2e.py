@@ -18,8 +18,6 @@ from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def live(monkeypatch):
