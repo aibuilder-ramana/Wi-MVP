@@ -36,7 +36,6 @@ from .channel.meta_webhook import router as meta_whatsapp_router
 from .channel.seed_api import router as seed_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
-from .triage import consumer as triage_consumer
 
 configure_logging("wi-super-root")
 init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
@@ -119,18 +118,12 @@ async def lifespan(app: FastAPI):
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
-    # Email triage (feature-flagged, off by default) - agent/triage.
-    stop_triage_consumer = asyncio.Event()
-    triage_consumer_task = asyncio.create_task(triage_consumer.run(stop_triage_consumer))
-    triage_consumer_task.add_done_callback(log_task_exception("wi_triage_consumer"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
     await personfinder_consumer_task
     await rag_consumer_task
     await rag_retention_task
-    stop_triage_consumer.set()
-    await triage_consumer_task
     stop_graph_connect.set()
     await graph_connect_task
     await close_checkpointer()

@@ -25,9 +25,7 @@ Gmail ──push (Pub/Sub, OIDC-verified)──▶ wi-ingestion
         ──▶ Kafka topic ingestion-events (private network, 1-hour retention)
               ├─▶ wi_rag:   extracts facts into the user's knowledge graph
               ├─▶ wi_nudges: suggests a reminder if the mail has a deadline
-              ├─▶ wi_personfinder
-              └─▶ email triage: ignore / notify / respond per received email
-                  (one LLM call; stores ids + the decision only)
+              └─▶ wi_personfinder
 ```
 
 Calendar changes take the same path to the same topic, as `CALENDAR_EVENT`
@@ -61,11 +59,9 @@ no text in Postgres. Specifically:
   example "Electricity bill of ₹1,800 due 16 Nov".
 - **Logs:** they never contain email text. Email addresses and phone numbers
   are masked (`wi_common/utils/pii.py`).
-- **Email triage** (`wi_super_root/agent/triage`): the table `email_triage`
-  holds only Gmail message and thread ids, the decision (ignore / notify /
-  respond), an urgent flag and the receive time - no text, sender or
-  subject. When the user asks what needs attention, sender and subject are
-  read live from Gmail and not stored. Rows are deleted after 14 days.
+- **Email triage** was removed on 2026-11-19. Its `email_triage` table (ids,
+  a decision and an urgent flag only - never text, sender or subject) is no
+  longer written and will be dropped by a migration.
 - **Dead-letter queue:** failed messages are recorded by id and error only,
   never with their content.
 
@@ -90,7 +86,6 @@ extraction and answering. Controls:
 | Email text in the graph | 24 hours, then blanked |
 | Facts extracted from email | Until the user deletes their account |
 | Message and event ids, used to avoid sending the same thing twice | Until the user disconnects and deletes their account |
-| Email triage decisions (ids + ignore/notify/respond + urgent) | 14 days, or until account deletion |
 | Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
 

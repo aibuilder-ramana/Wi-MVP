@@ -557,10 +557,6 @@ class FeatureFlags(BaseSettings):
     # off - no replay, no reprocessing, no gap-filling logic needed.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
-    # Email triage (wi_super_root/agent/triage): one small LLM call per
-    # received email deciding ignore / notify / respond. Off by default;
-    # turning it on resumes from its consumer group's last commit.
-    email_triage_consumer_enabled: bool = Field(default=False)
     # wi_rag's consumer is the only writer of email into the graph (and the
     # most LLM-expensive step: Graphiti extraction). On by default; off
     # pauses graph building only - the 24h graph retention sweep keeps

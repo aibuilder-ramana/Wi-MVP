@@ -1,5 +1,8 @@
-"""One row per received email the triage step has looked at: what the user
-should do about it (ignore / notify / respond) and whether it is urgent.
+"""NOTHING WRITES THIS TABLE ANY MORE: email triage (wi_super_root/agent/triage)
+was removed on 2026-11-19. The model stays only until a migration drops the
+table. It held one row per received email the triage step had looked at:
+what the user should do about it (ignore / notify / respond), and whether
+it was urgent.
 
 Ids and the decision only - never the email's text, sender or subject
 (email content lives only in the 1h Kafka event; see

@@ -37,9 +37,6 @@ packages = [
     "wi_super_root.agent.recommendations",
     "wi_super_root.agent.recommendations.circle",
     "wi_super_root.agent.recommendations.circle.steps",
-    "wi_super_root.agent.triage",
-    "wi_super_root.agent.vendor",
-    "wi_super_root.agent.vendor.executive_ai_assistant",
 ]
 
 [tool.setuptools.package-dir]
