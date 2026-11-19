@@ -247,7 +247,10 @@ async def list_people(
     def sort_key(p: ExpertisePerson):
         relationship = p.relationship or {}
         if sort == "recent":
-            return -(_days_since(relationship.get("last_interaction_at")) or 9999) * -1
+            # Fewest days since contact first (the sort is reversed); no
+            # known contact at all goes last.
+            days = _days_since(relationship.get("last_interaction_at"))
+            return -(days if days is not None else 9999)
         if sort == "expertise":
             top = scores_by_person.get(p.id, [])
             return top[0][0].expertise_score if top else 0.0
