@@ -141,7 +141,7 @@ def _read_tool_data(result: dict, tool_name: str) -> Any:
     return parsed
 
 
-def _first_text(result: dict) -> Optional[str]:
+def _first_text(result: dict) -> str | None:
     for block in result.get("content", []) or []:
         if block.get("type") == "text":
             return block.get("text")

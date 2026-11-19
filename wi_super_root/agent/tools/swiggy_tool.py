@@ -14,11 +14,26 @@ track_food_order each nest; get_restaurant_menu/place_food_order appear
 not to). _unwrap/_cart_fields below tolerate either shape defensively,
 but this needs verifying against one real connected account before
 relying on it for the demo video - see scripts/register_swiggy_client.py.
+
+Every tool is wrapped in _safe(): a first real run hit an unhandled
+exception (the swiggy_connections table missing mid-rollout) that
+propagated out of the tool node entirely, which left that turn's
+AIMessage(tool_calls=[...]) with no matching ToolMessage ever written -
+LangGraph's checkpoint persists that half-finished state, so EVERY
+later turn for that conversation then fails its own history validation
+before even reaching the model, permanently (confirmed live
+2026-11-19; recovered only by clearing that thread's saved checkpoint
+rows directly in Postgres). _safe() exists so any future failure here -
+Swiggy being down, a token refresh glitch, a real bug - turns into an
+ordinary ToolMessage reply instead of a corrupted conversation.
 """
+import functools
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
@@ -26,6 +41,30 @@ from wi_common.db.session import db_manager
 from ..config import get_settings
 from ..helpers._pending_actions import create_pending_action, other_write_kinds, resolve_pending
 from ..helpers._swiggy_connection import authed_swiggy, not_connected_message
+
+logger = logging.getLogger("wi_super_root.agent.tools.swiggy_tool")
+
+_SAFE_MESSAGE = "Sorry, something went wrong talking to Swiggy - please try again in a moment."
+
+
+def _safe(as_artifact: bool = False):
+    """Catches any exception a wrapped tool raises and turns it into a
+    normal reply instead - see this module's own docstring for why that
+    matters here specifically. Applied innermost, under @tool, so
+    @tool's signature/docstring introspection still sees the real
+    function (functools.wraps keeps __wrapped__ pointing at it).
+    """
+    def decorator(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            try:
+                return await fn(*args, **kwargs)
+            except Exception:
+                logger.exception("swiggy tool %s failed", fn.__name__)
+                return (_SAFE_MESSAGE, None) if as_artifact else _SAFE_MESSAGE
+        return wrapper
+    return decorator
+
 
 _KIND = "place_food_order"
 _OTHER_KINDS = other_write_kinds(_KIND)
@@ -51,7 +90,7 @@ def _not_enabled(config: RunnableConfig) -> bool:
     return not get_data_access_settings().feature_flags.swiggy_enabled_for(from_number)
 
 
-async def _default_address(call_tool) -> tuple[Optional[str], Optional[str]]:
+async def _default_address(call_tool) -> tuple[str | None, str | None]:
     result = await call_tool("food", "get_addresses", {})
     data = _unwrap(result)
     addresses = data.get("addresses", [])
@@ -65,7 +104,8 @@ async def _default_address(call_tool) -> tuple[Optional[str], Optional[str]]:
 
 
 @tool(response_format="content_and_artifact")
-async def search_food(query: str, config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+@_safe(as_artifact=True)
+async def search_food(query: str, config: RunnableConfig) -> tuple[str, dict | None]:
     """Search Swiggy for restaurants or dishes matching a free-text query
     (e.g. "biryani", "healthy under 250"). Returns open restaurants and/or
     matching dishes with their ids, for get_food_menu/add_to_food_cart to
@@ -106,7 +146,8 @@ async def search_food(query: str, config: RunnableConfig) -> Tuple[str, Optional
 
 
 @tool(response_format="content_and_artifact")
-async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+@_safe(as_artifact=True)
+async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> tuple[str, dict | None]:
     """Get a restaurant's menu (in-stock items with their menu_item_id and
     price) - call this after search_food to see what's actually orderable
     before add_to_food_cart.
@@ -127,7 +168,7 @@ async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str
     restaurant = data.get("restaurant", {})
     lines = [f"{restaurant.get('name', restaurant_id)} - {'OPEN' if restaurant.get('isOpen') else 'CLOSED'}"]
 
-    def _item_line(item: dict) -> Optional[str]:
+    def _item_line(item: dict) -> str | None:
         if not item.get("inStock", True):
             return None
         return f"  {item.get('name')} (menu_item_id: {item.get('id')}) - ₹{item.get('price', '?')}"
@@ -144,9 +185,10 @@ async def get_food_menu(restaurant_id: str, config: RunnableConfig) -> Tuple[str
 
 
 @tool(response_format="content_and_artifact")
+@_safe(as_artifact=True)
 async def add_to_food_cart(
-    restaurant_id: str, restaurant_name: str, items: List[Dict[str, Any]], config: RunnableConfig,
-) -> Tuple[str, Optional[dict]]:
+    restaurant_id: str, restaurant_name: str, items: list[dict[str, Any]], config: RunnableConfig,
+) -> tuple[str, dict | None]:
     """Add items to the real Swiggy cart for this restaurant - no money is
     spent by this call, only draft_place_food_order/confirm_place_food_order
     do that. `items` is a list of {"menu_item_id": str, "quantity": int}
@@ -178,6 +220,7 @@ async def add_to_food_cart(
 
 
 @tool
+@_safe()
 async def draft_place_food_order(config: RunnableConfig) -> str:
     """Draft placing the current Swiggy cart as a real order. This does
     NOT place it - it only reads the cart, checks it against a safety
@@ -226,7 +269,8 @@ async def draft_place_food_order(config: RunnableConfig) -> str:
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_place_food_order(config: RunnableConfig) -> Tuple[str, Optional[dict]]:
+@_safe(as_artifact=True)
+async def confirm_place_food_order(config: RunnableConfig) -> tuple[str, dict | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, place it, go ahead) to a food order you just drafted with
     draft_place_food_order. Actually places the real order - not
@@ -237,11 +281,11 @@ async def confirm_place_food_order(config: RunnableConfig) -> Tuple[str, Optiona
         return "Food ordering isn't turned on for this number yet.", None
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "food order", "calendar event", "confirm", check_expiry=True,
         )
-        if error:
-            return error, None
+        if isinstance(action, str):
+            return action, None
 
         call_tool, connection = await authed_swiggy(user_id)
         if call_tool is None:
@@ -266,6 +310,7 @@ async def confirm_place_food_order(config: RunnableConfig) -> Tuple[str, Optiona
 
 
 @tool
+@_safe()
 async def cancel_place_food_order(config: RunnableConfig) -> str:
     """Call this when the user declines or cancels a drafted food order
     (no, cancel, don't order it)."""
@@ -273,18 +318,19 @@ async def cancel_place_food_order(config: RunnableConfig) -> str:
         return "Food ordering isn't turned on for this number yet."
     user_id = config["configurable"]["user_id"]
     async with db_manager.session() as session:
-        action, error = await resolve_pending(
+        action = await resolve_pending(
             session, user_id, _KIND, _OTHER_KINDS, "food order", "calendar event", "cancel", check_expiry=False,
         )
-        if error:
-            return error
+        if isinstance(action, str):
+            return action
         action.status = PendingActionStatus.CANCELLED
         await session.commit()
     return "Cancelled - the order was not placed."
 
 
 @tool(response_format="content_and_artifact")
-async def track_my_food_order(config: RunnableConfig, order_id: Optional[str] = None) -> Tuple[str, Optional[dict]]:
+@_safe(as_artifact=True)
+async def track_my_food_order(config: RunnableConfig, order_id: str | None = None) -> tuple[str, dict | None]:
     """Track the status of a placed Swiggy order. Omit order_id to see
     all currently-active orders."""
     if _not_enabled(config):
