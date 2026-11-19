@@ -69,7 +69,7 @@ class EncryptionConfig(BaseSettings):
         return v
 
     @property
-    def keys(self) -> list:
+    def keys(self) -> list[str]:
         return [part.strip() for part in self.key.split(",") if part.strip()]
 
 
@@ -273,7 +273,7 @@ class SecurityConfig(BaseSettings):
     gmail_pubsub_service_account: str = Field(default="", alias="GMAIL_PUBSUB_SERVICE_ACCOUNT")
 
     @property
-    def cors_origins(self) -> list:
+    def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 

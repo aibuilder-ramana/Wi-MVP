@@ -11,9 +11,10 @@ install_http_hardening(app) adds the CORS allowlist and security headers.
 """
 import hmac
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Dict, Optional
 
-from fastapi import Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 
 from wi_common.config import get_settings
 
@@ -87,7 +88,7 @@ SECURITY_HEADERS = {
 }
 
 
-def install_http_hardening(app, *, csp: str | None = None, browser_facing: bool = False) -> None:
+def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_facing: bool = False) -> None:
     """Security headers on every response; for a browser-facing app also
     a CORS allowlist (CORS_ALLOWED_ORIGINS) - never "*" with credentials."""
     headers = dict(SECURITY_HEADERS)
@@ -95,7 +96,7 @@ def install_http_hardening(app, *, csp: str | None = None, browser_facing: bool 
         headers["Content-Security-Policy"] = csp
 
     @app.middleware("http")
-    async def _security_headers(request: Request, call_next):
+    async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         response = await call_next(request)
         for name, value in headers.items():
             response.headers.setdefault(name, value)

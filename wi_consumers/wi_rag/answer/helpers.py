@@ -307,6 +307,10 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     edges_by_uuid = {}
     nodes_by_uuid = {}
     episodes_by_uuid = {}
+    # Communities too: the ranked fallback search returns them, and
+    # dropping them here silently lost their summaries from synthesis
+    # whenever a keyword/date search had also found something.
+    communities_by_uuid = {}
     for results in results_list:
         for edge in results.edges:
             edges_by_uuid[edge.uuid] = edge
@@ -314,10 +318,13 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
             nodes_by_uuid[node.uuid] = node
         for episode in results.episodes:
             episodes_by_uuid[episode.uuid] = episode
+        for community in results.communities:
+            communities_by_uuid[community.uuid] = community
     return SearchResults(
         edges=list(edges_by_uuid.values()),
         nodes=list(nodes_by_uuid.values()),
         episodes=list(episodes_by_uuid.values()),
+        communities=list(communities_by_uuid.values()),
     )
 
 

@@ -26,7 +26,7 @@ from pathlib import Path
 csv.field_size_limit(10 ** 9)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wi_consumers.wi_nudges.deadlines import detect  # noqa: E402
+from wi_consumers.wi_nudges.deadlines import detect
 
 
 def load(path, split):

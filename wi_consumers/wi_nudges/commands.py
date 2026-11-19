@@ -415,14 +415,16 @@ def apply_snooze(
     occurrence, nudge = target.occurrence, target.nudge
     title = presentation.truncate(presentation.clean_title(nudge.title), presentation.MAX_TITLE_IN_REPLY)
     cfg = get_config()
-    if occurrence.state in (OccurrenceState.OPEN.value, OccurrenceState.SNOOZED.value):
-        if max(occurrence.fire_count - 1, 0) >= cfg.max_refires:
-            return reply(
-                S.CONFLICT,
-                f"I've already nudged you about \"{title}\" {cfg.max_refires} extra times. "
-                "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
-                None, nudge.id, [occurrence.id],
-            )
+    if (
+        occurrence.state in (OccurrenceState.OPEN.value, OccurrenceState.SNOOZED.value)
+        and max(occurrence.fire_count - 1, 0) >= cfg.max_refires
+    ):
+        return reply(
+            S.CONFLICT,
+            f"I've already nudged you about \"{title}\" {cfg.max_refires} extra times. "
+            "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
+            None, nudge.id, [occurrence.id],
+        )
     when = presentation.format_when(until_utc, nudge.tz, ctx.now, zone=occurrence.state == OccurrenceState.SCHEDULED.value)
     if occurrence.state == OccurrenceState.SCHEDULED.value:
         reschedule_occurrence(session, occurrence, until_utc.astimezone(ZoneInfo(nudge.tz)).replace(tzinfo=None), until_utc, "user", ctx.now)

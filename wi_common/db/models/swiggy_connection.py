@@ -8,7 +8,7 @@ both tokens are stored here together with the access token's expiry, and
 both get overwritten after every refresh.
 """
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -38,7 +38,7 @@ class SwiggyConnection(Base, TimestampMixin):
         default=SwiggyConnectionStatus.ACTIVE, nullable=False
     )
     connected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow, nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
     last_token_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

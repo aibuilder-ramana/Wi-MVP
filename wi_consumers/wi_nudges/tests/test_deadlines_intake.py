@@ -27,8 +27,6 @@ from .deadline_helpers import (
 )
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def deadlines_on(monkeypatch):

@@ -23,8 +23,6 @@ from .commitment_helpers import EVIDENCE, NO_COMMITMENT, SARAH, add_sent, commit
 from .deadline_helpers import FakeLlm, only_row, rows, update_row
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def live(monkeypatch):

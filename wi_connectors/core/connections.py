@@ -8,13 +8,14 @@ import uuid
 
 from wi_common.config import get_settings
 from wi_common.google import GoogleOAuthManager
+from wi_common.google.oauth import RefreshedGoogleToken
 from wi_connectors.config import get_settings as get_ingestion_settings
 from wi_connectors.core import persistence, sources
 from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.notifications import notify_reconnect_required
 
 # Importing wi_google registers the "gmail" and "calendar" sources.
-from wi_connectors.wi_google import connector as _gmail_connector  # noqa: F401
+from wi_connectors.wi_google import connector as _gmail_connector  # noqa: F401 - imported to register the sources
 
 
 async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, BaseConnector]:
@@ -47,7 +48,7 @@ async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, Base
 
 
 def _connector_config(
-    name: str, connection_id: uuid.UUID, user_id: uuid.UUID, token: dict, scopes: list[str],
+    name: str, connection_id: uuid.UUID, user_id: uuid.UUID, token: RefreshedGoogleToken, scopes: list[str],
 ) -> ConnectorConfig:
     sync = get_ingestion_settings().sync
     return ConnectorConfig(

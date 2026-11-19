@@ -100,7 +100,7 @@ def test_cards_fit_whatsapps_limits_and_link_to_the_expert_page():
     cards.append({"token": "gone", "expert_id": "nobody", "reason": ""})
     built = carousel_cards.build_expert_cards(cards, "https://beta.getwi.app/")
     assert len(built) == len(EXPERTS)
-    for card, expert in zip(built, EXPERTS):
+    for card, expert in zip(built, EXPERTS, strict=True):
         assert len(card["body_text"]) <= 160
         assert expert.name in card["body_text"]
         assert len(card["button_text"]) <= 20

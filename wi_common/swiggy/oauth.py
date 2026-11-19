@@ -22,7 +22,7 @@ import logging
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Optional
+from typing import Any, NotRequired, Optional, TypedDict
 
 import httpx
 
@@ -39,6 +39,15 @@ REGISTER_URL = f"{BASE_URL}/auth/register"
 # since the docs' own token-exchange example granted a wider scope than
 # just what was asked for anyway.
 SCOPE = "mcp:tools mcp:resources mcp:prompts"
+
+
+class _TokenResponse(TypedDict):
+    """The fields of Swiggy's /auth/token JSON response this module reads."""
+
+    access_token: str
+    refresh_token: NotRequired[str]
+    expires_in: NotRequired[int]
+    scope: NotRequired[str]
 
 
 @dataclass
@@ -61,7 +70,7 @@ def generate_state() -> str:
     return secrets.token_urlsafe(32)
 
 
-async def register_client(redirect_uris: list[str], client_name: str = "Wi") -> dict:
+async def register_client(redirect_uris: list[str], client_name: str = "Wi") -> dict[str, Any]:
     """One-time Dynamic Client Registration (RFC 7591) - called only from
     scripts/register_swiggy_client.py, never at request time. Swiggy's
     docs name the endpoint but don't publish the request/response body,
@@ -82,11 +91,12 @@ async def register_client(redirect_uris: list[str], client_name: str = "Wi") -> 
             },
         )
         response.raise_for_status()
-        return response.json()
+        registration: dict[str, Any] = response.json()
+        return registration
 
 
 class SwiggyOAuthManager:
-    def __init__(self):
+    def __init__(self) -> None:
         self.settings = get_settings()
 
     def get_authorization_url(self, redirect_uri: str, state: str) -> tuple[str, str]:
@@ -139,7 +149,7 @@ class SwiggyOAuthManager:
             logger.exception("Swiggy token refresh failed")
             return None
 
-    def _parse_token_response(self, data: dict) -> SwiggyTokens:
+    def _parse_token_response(self, data: _TokenResponse) -> SwiggyTokens:
         # Refresh-token rotation means the response may or may not include
         # a fresh refresh_token - fall back to re-sending the one that was
         # just used (the docs describe it as "currently the same value as

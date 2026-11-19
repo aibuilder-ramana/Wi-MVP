@@ -5,7 +5,7 @@ Deliberately separate from per-product sync state (gmail.py/calendar.py's
 what scopes," not "how far has any one product synced."
 """
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import List, Optional
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint
@@ -51,7 +51,7 @@ class GoogleConnection(Base, TimestampMixin):
     # existing rows still carry real historical data.
     is_demo: Mapped[bool] = mapped_column(default=False, nullable=False)
     connected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=datetime.utcnow, nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
     last_token_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

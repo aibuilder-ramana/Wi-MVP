@@ -30,8 +30,8 @@ def _mask_value(value: Any) -> Any:
     return value
 
 
-def mask_fields(payload: dict) -> dict:
-    out = {}
+def mask_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     for key, value in payload.items():
         if key.lower() in PII_KEYS and value:
             out[key] = _mask_value(str(value)) if key.lower() not in ("name", "sender", "recipients") else "***"

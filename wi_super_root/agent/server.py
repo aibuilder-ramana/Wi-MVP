@@ -14,7 +14,7 @@ and mounts it.
 """
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -60,10 +60,8 @@ async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
             await get_graph_service().initialize()
         except Exception:
             logger.exception("knowledge graph (Neo4j) unreachable - retrying in %ds; graph features unavailable", delay)
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=delay)
-            except TimeoutError:
-                pass
             delay = min(delay * 2, _GRAPH_RETRY_MAX_SECONDS)
             continue
         ready.set()

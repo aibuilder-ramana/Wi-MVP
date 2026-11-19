@@ -109,7 +109,6 @@ def test_the_gateway_client_refuses_without_calling_openai_once_over_budget(ledg
     assert fake.calls == 0
 
 
-@pytest.mark.asyncio
 async def test_embeddings_are_capped_too(ledger, monkeypatch):
     from llm_gateway.clients import embeddings
 
@@ -118,7 +117,6 @@ async def test_embeddings_are_capped_too(ledger, monkeypatch):
         await embeddings.get_embeddings(["hi"], api_key="sk-test")
 
 
-@pytest.mark.asyncio
 async def test_langchain_models_are_refused_once_over_budget(ledger):
     pytest.importorskip("langchain_core")
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -130,7 +128,6 @@ async def test_langchain_models_are_refused_once_over_budget(ledger):
         await model.ainvoke("hello")
 
 
-@pytest.mark.asyncio
 async def test_langchain_usage_is_recorded(ledger):
     from langchain_core.outputs import LLMResult
 
