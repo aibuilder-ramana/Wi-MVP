@@ -65,3 +65,57 @@ jobs:
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests
+
+  # Continuous deployment: every push to main that passes lint and test is
+  # deployed to Railway production - the same `railway up` as scripts/deploy.sh.
+  # A failing check means no deploy, and production keeps the previous build.
+  deploy:
+    needs: [lint, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Skip if not configured
+        id: configured
+        run: |
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "RAILWAY_TOKEN secret is not set - skipping deploy (use make deploy)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Production migrations are applied by hand before the code that needs
+      # them. The schema guard only stops code OLDER than the database, so
+      # newer code would start against the old schema - stop and say so.
+      - name: Refuse pushes that add a database migration
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            BEFORE="$(git rev-parse HEAD~1)"
+          fi
+          added="$(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- wi_common/db/migrations/versions)"
+          if [ -n "$added" ]; then
+            echo "::error::This push adds a migration: $added"
+            echo "::error::Run the migration on production, then deploy by hand with: make deploy"
+            exit 1
+          fi
+      - name: Install Railway CLI
+        if: steps.configured.outputs.ok == 'true'
+        run: npm install -g @railway/cli@5.54.1
+      - name: Deploy all services
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          for service in wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway; do
+            echo "Deploying $service from main $short"
+            railway up --service "$service" --environment production --detach -m "main $short (CI)"
+          done
