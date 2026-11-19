@@ -167,13 +167,6 @@ Required for a safe test run:
     doesn't corrupt Postgres state and doesn't mark the item ingested -
     fails that one item cleanly, leaves it safely resumable on retry.
 
-### Admin/dashboard routes
-48. `/admin/seed-sample-data` + `/admin/undo-seed-sample-data` round-trip:
-    undo removes exactly what seed added, nothing else, even with real
-    unrelated episodes present for the same user.
-49. `/graph/stats`, `/graph/ontology-gaps`, `/graph/reclassify` return
-    sane shapes against a seeded graph.
-
 ## 3. wi_meta (shared client)
 
 50. `send_text_message` builds the exact expected Graph API payload
@@ -328,10 +321,6 @@ test Neo4j, test MinIO) - run these last, and run them least often.
 91. **Full account deletion**: delete an account with real synced data →
     confirm Postgres rows AND graph nodes for that user are gone →
     confirm a second, untouched test user's data is unaffected.
-92. **Ops dashboard reflects reality**: after running #87-#91, confirm
-    `/internal/dashboard`'s summary/ingestion/endpoints tabs show the
-    real `SyncJob`/`QueryEvent`/`OAuthEvent`/`EndpointCheckEvent` rows
-    those flows actually generated.
 93. **Concurrent sync safety**: trigger a manual `/sync/trigger` for a
     user while the scheduler's `run_due_syncs` is also mid-sweep for the
     same user - confirm `sync_lock` prevents a duplicate episode, not

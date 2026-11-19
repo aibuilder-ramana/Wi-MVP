@@ -282,7 +282,7 @@ async def _corroboration_gated_resolve_with_llm(
     # has no reason to know about. Confirmed live (2026-11-02): a release
     # added a `clients` kwarg, and this wrapper's previously-fixed
     # positional-only signature turned every add_episode call into a
-    # TypeError, 500ing /admin/seed-sample-data end to end. Letting
+    # TypeError, 500ing graph writes end to end. Letting
     # _original_resolve_with_llm (captured pre-patch, so it's always
     # whatever's actually installed) see every kwarg the real call site
     # sends it is what keeps this patch from re-breaking on the next

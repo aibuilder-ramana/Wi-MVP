@@ -3,7 +3,6 @@
 Google OAuth client config, the database, and encryption all live in
 wi_common - this only covers the service's own host/port/logging.
 """
-import re
 from functools import lru_cache
 
 from pydantic import Field, model_validator
@@ -121,29 +120,15 @@ class SessionConfig(BaseSettings):
     cookie_domain: str = Field(default="")
 
 
-class InternalDashboardConfig(BaseSettings):
-    """The /internal/dashboard ops page - no real admin-role system, since
-    this is read-only-mostly monitoring for the team, not a feature end
-    users ever see. Two ways in: phone_number, matched against the
-    caller's own signed-in Wi session (auth/session.py) - open the page
-    while already logged in, no token to copy/mistype - or token, a
-    shared secret for non-browser callers (this codebase's own automated
-    admin calls) that have no session cookie to present. Service URLs
-    default to Railway's private-networking hostnames
-    (<service>.railway.internal), the same pattern wi_common.config's
-    IngestionConfig.pipeline_url already uses - no public domain
-    dependency, no extra latency/cost from routing through the edge.
-    """
+class ServiceUrlsConfig(BaseSettings):
+    """Private-network URLs of the other services this one calls (account
+    deletion, ops, and the post-Google-connect calls). Env names keep their
+    historical ADMIN_ prefix (e.g. ADMIN_INGESTION_URL)."""
 
     model_config = SettingsConfigDict(env_prefix="ADMIN_", extra="ignore")
 
-    # Empty by default so the dashboard is refused, not silently open, on
-    # any deployment that hasn't set at least one of these.
-    token: str = Field(default="")
-    phone_number: str = Field(default="", alias="ADMIN_PHONE_NUMBER")
     ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
-    llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")
 
 
 class Settings(BaseSettings):
@@ -158,7 +143,7 @@ class Settings(BaseSettings):
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
-    admin: InternalDashboardConfig = InternalDashboardConfig()
+    admin: ServiceUrlsConfig = ServiceUrlsConfig()
 
     @model_validator(mode="after")
     def _require_real_secrets_outside_dev(self) -> "Settings":

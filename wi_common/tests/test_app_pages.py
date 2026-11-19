@@ -39,12 +39,3 @@ def test_the_consent_link_is_url_encoded():
 def test_a_marker_without_a_value_is_an_error():
     with pytest.raises(KeyError):
         app_ui._fill("google_consent.html")
-
-
-def test_the_admin_dashboard_page_loads_from_its_file():
-    from wi_web_service.api import internal
-
-    page = internal._PAGE
-    assert page.startswith("<!doctype html>") and page.rstrip().endswith("</html>")
-    assert "?token=" not in page                      # the dashboard uses the session, never a URL token
-    assert "/internal/dashboard/summary" in page

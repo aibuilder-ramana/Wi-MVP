@@ -33,7 +33,6 @@ from wi_rag.graph import get_graph_service
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
 from .channel.meta_webhook import router as meta_whatsapp_router
-from .channel.seed_api import router as seed_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
 
@@ -148,7 +147,6 @@ install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
 app.include_router(graph_admin_router)
-app.include_router(seed_router)
 
 
 @app.get("/health")
