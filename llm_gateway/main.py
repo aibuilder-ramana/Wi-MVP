@@ -7,7 +7,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -18,6 +18,7 @@ from .clients.embeddings import get_embeddings
 from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
 from .config import get_settings
 from .logging_config import configure_logging
+from .security import require_service_token
 
 settings = get_settings()
 configure_logging("llm-gateway")
@@ -37,8 +38,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Private-network only (no public domain) and never called from a browser:
-# no CORS.
+# Never called from a browser: no CORS. Every /v1/* route needs the internal
+# service token (security.py) - the service must never be an open proxy to
+# our LLM provider, even if it gets a public domain.
 
 
 @app.exception_handler(Exception)
@@ -96,14 +98,14 @@ async def health_check():
     return {"status": "healthy", "service": "llm-gateway"}
 
 
-@app.get("/v1/models")
+@app.get("/v1/models", dependencies=[Depends(require_service_token)])
 async def list_models():
     cfg = get_settings().llm
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
     return {"data": [{"id": type(client).__name__, "object": "model"}]}
 
 
-@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions", dependencies=[Depends(require_service_token)])
 async def chat_completions(request: ChatCompletionRequest):
     if not request.messages:
         raise HTTPException(status_code=400, detail="messages must not be empty")
@@ -198,7 +200,7 @@ async def _stream_chat_completion(
     yield "data: [DONE]\n\n"
 
 
-@app.post("/v1/embeddings")
+@app.post("/v1/embeddings", dependencies=[Depends(require_service_token)])
 async def create_embeddings(request: EmbeddingsRequest):
     """Real OpenAI embeddings when OPENAI_API_KEY is set, deterministic
     feature-hash fallback otherwise - see clients/embeddings.py.
