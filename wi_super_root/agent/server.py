@@ -19,6 +19,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -151,7 +152,7 @@ app.include_router(graph_admin_router)
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-super-root"}
+    return {"status": "healthy", "service": "wi-super-root", "commit": build_commit()}
 
 
 @app.exception_handler(Exception)

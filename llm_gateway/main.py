@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from llm_gateway.observability import init_error_tracking
 
+from .build_info import build_commit
 from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
 from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
@@ -95,7 +96,7 @@ def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "llm-gateway"}
+    return {"status": "healthy", "service": "llm-gateway", "commit": build_commit()}
 
 
 @app.get("/v1/models", dependencies=[Depends(require_service_token)])

@@ -21,6 +21,10 @@ local_sha="$(git rev-parse HEAD)"; remote_sha="$(git rev-parse origin/main)"
 [ "$local_sha" = "$remote_sha" ] || { echo "Refusing: local main ($local_sha) is not origin/main ($remote_sha). Run: git pull"; exit 1; }
 
 short="${local_sha:0:7}"
+# Each service's /health reports this commit (llm_gateway/build_info.py);
+# removed again after the upload so the checkout stays clean.
+echo "$local_sha" > llm_gateway/BUILD_COMMIT
+trap 'rm -f llm_gateway/BUILD_COMMIT' EXIT
 for service in "${SERVICES[@]}"; do
   case " ${ALL[*]} " in *" $service "*) ;; *) echo "Unknown service: $service"; exit 1;; esac
   echo "Deploying $service from main $short"
@@ -30,4 +34,5 @@ done
 # spot migrations that still need applying by hand.
 git tag -f production "$local_sha" >/dev/null
 git push --quiet -f origin refs/tags/production
+echo "Queued. Check it went live with: SMOKE_EXPECTED_COMMIT=$local_sha python -m pytest smoke -q"
 echo "Queued. Follow progress in Railway; a build older than the database will refuse to start."
