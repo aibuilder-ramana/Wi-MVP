@@ -220,7 +220,7 @@ async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monke
     from wi_common.db.models import NudgePreference
     async with db.session() as session:
         await session.execute(update(NudgePreference).where(NudgePreference.user_id == user_id).values(
-            last_inbound_at=NOW - timedelta(days=3), timezone_source="calendar"))
+            last_inbound_at=NOW - timedelta(days=3)))
     fake = FakeSender()
     await dl.run_once(fake, "w1", NOW)
     assert fake.calls == [] and (await only_row(db)).status == "PENDING"
