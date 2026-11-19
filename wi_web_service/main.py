@@ -1,6 +1,7 @@
 """Wi Web Service - Google sign-in and read-only Gmail/Calendar consent."""
 import logging
 import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
@@ -44,7 +45,7 @@ logger = logging.getLogger("wi_web_service")
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-web-service")
     yield
 
@@ -76,7 +77,9 @@ def _client_ip(request: Request) -> str:
 
 
 @app.middleware("http")
-async def _limit_public_endpoints(request: Request, call_next):
+async def _limit_public_endpoints(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     if request.url.path.startswith(_PUBLIC_PREFIXES):
         key = f"ip:{_client_ip(request)}"
         if not await check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
@@ -85,7 +88,7 @@ async def _limit_public_endpoints(request: Request, call_next):
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     """FastAPI's default behavior for an uncaught exception is to log a
     plain traceback and return a bare 500 - fine for debugging locally, but
     in production that traceback only reaches `railway logs`, unstructured
@@ -125,13 +128,13 @@ SWIGGY_PKCE_VERIFIER_COOKIE = "swiggy_oauth_pkce_verifier"
 SWIGGY_USER_ID_COOKIE = "swiggy_oauth_user_id"
 
 
-@app.get("/health")
-async def health_check():
+@app.get("/health", response_model=None)
+async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
-@app.get("/")
-async def landing_page(request: Request):
+@app.get("/", response_model=None)
+async def landing_page(request: Request) -> RedirectResponse:
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
     return RedirectResponse("/login")
@@ -175,8 +178,8 @@ def _redirect_to_google_consent(
     return response
 
 
-@app.get("/connect/whatsapp/{token}", response_class=HTMLResponse)
-async def connect_from_whatsapp(token: str):
+@app.get("/connect/whatsapp/{token}", response_class=HTMLResponse, response_model=None)
+async def connect_from_whatsapp(token: str) -> HTMLResponse | RedirectResponse:
     """Verifies a stateless, signed connect token minted by wi_super_root's
     onboarding flow (see wi_common.security.whatsapp_signing) and sent
     to the user as a clickable link from WhatsApp - issues a real session
@@ -213,12 +216,12 @@ async def connect_from_whatsapp(token: str):
     return redirect_response
 
 
-@app.get("/connect/google", response_class=HTMLResponse)
+@app.get("/connect/google", response_class=HTMLResponse, response_model=None)
 async def google_consent_disclosure(
     request: Request,
     sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
     user: User = CurrentUser,
-):
+) -> str:
     """Wi's own in-context disclosure, shown before Google's own consent
     screen - Google requires this: a privacy-policy link alone isn't
     sufficient disclosure, and leaving Google's dialog isn't the same as
@@ -229,12 +232,12 @@ async def google_consent_disclosure(
     return app_ui.render_google_consent_page(sources)
 
 
-@app.get("/api/connectors/google/connect")
+@app.get("/api/connectors/google/connect", response_model=None)
 async def connect_google_from_workspace(
     request: Request,
     sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
     user: User = CurrentUser,
-):
+) -> RedirectResponse:
     """Redirects to Google's consent screen, forcing the resulting
     connection onto this session's real user - `sources` is a
     comma-separated subset of gmail/calendar (e.g. "gmail" to connect only
@@ -245,14 +248,14 @@ async def connect_google_from_workspace(
     return _redirect_to_google_consent(sources, onboarding_user_id=user.id)
 
 
-@app.get("/auth/callback", response_class=HTMLResponse)
+@app.get("/auth/callback", response_class=HTMLResponse, response_model=None)
 async def google_callback(
     request: Request,
     background_tasks: BackgroundTasks,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
-):
+) -> HTMLResponse | RedirectResponse:
     if error:
         return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
     if not code or not state:
@@ -318,8 +321,8 @@ def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
     return response
 
 
-@app.get("/connect/swiggy/{token}", response_class=HTMLResponse)
-async def connect_swiggy_from_whatsapp(token: str):
+@app.get("/connect/swiggy/{token}", response_class=HTMLResponse, response_model=None)
+async def connect_swiggy_from_whatsapp(token: str) -> HTMLResponse | RedirectResponse:
     """Stateless WhatsApp-first entry point for connecting Swiggy, same
     pattern as /connect/whatsapp/{token} for Google - a signed token
     minted by _swiggy_connection.py's not_connected_message, proving
@@ -337,14 +340,16 @@ async def connect_swiggy_from_whatsapp(token: str):
     return redirect_response
 
 
-@app.get("/api/connectors/swiggy/connect")
-async def connect_swiggy_from_workspace(request: Request, user: User = CurrentUser):
+@app.get("/api/connectors/swiggy/connect", response_model=None)
+async def connect_swiggy_from_workspace(request: Request, user: User = CurrentUser) -> RedirectResponse:
     """Redirects to Swiggy's consent screen for the signed-in session user."""
     return _redirect_to_swiggy_consent(user.id)
 
 
-@app.get("/auth/swiggy/callback", response_class=HTMLResponse)
-async def swiggy_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
+@app.get("/auth/swiggy/callback", response_class=HTMLResponse, response_model=None)
+async def swiggy_callback(
+    request: Request, code: str | None = None, state: str | None = None, error: str | None = None,
+) -> HTMLResponse | RedirectResponse:
     if error:
         return HTMLResponse(ui.render_error_page(f"Swiggy returned an error: {error}"), status_code=400)
     if not code or not state:
@@ -394,8 +399,8 @@ class OTPRequestBody(BaseModel):
     invite_code: str | None = None
 
 
-@app.post("/auth/otp/request")
-async def request_otp(body: OTPRequestBody, request: Request):
+@app.post("/auth/otp/request", response_model=None)
+async def request_otp(body: OTPRequestBody, request: Request) -> dict[str, str]:
     """Always returns the same generic response regardless of whether this
     phone number belongs to an existing account - this IS the login
     mechanism (find_or_create happens on verify, not here), so there's
@@ -426,8 +431,8 @@ class OTPVerifyBody(BaseModel):
     invite_code: str | None = None
 
 
-@app.post("/auth/otp/verify")
-async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response):
+@app.post("/auth/otp/verify", response_model=None)
+async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response) -> dict[str, str | None]:
     try:
         await otp.verify_otp(body.phone_number, body.code)
     except otp.OTPRateLimited as error:
@@ -452,8 +457,8 @@ async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: 
     return {"status": "signed_in", "name": name}
 
 
-@app.post("/auth/logout")
-async def logout(response: Response):
+@app.post("/auth/logout", response_model=None)
+async def logout(response: Response) -> dict[str, str]:
     clear_session_cookie(response)
     return {"status": "signed_out"}
 
@@ -467,8 +472,8 @@ async def logout(response: Response):
 # below, which also back main.py's own JSON API for non-browser callers) -
 # the address bar never changes between the phone and code steps.
 # --------------------------------------------------------------------------
-@app.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request):
+@app.get("/login", response_class=HTMLResponse, response_model=None)
+async def login_page(request: Request) -> RedirectResponse | str:
     # The real bug behind "I have to log in again every time I visit" -
     # the session cookie was valid the whole time (verified directly:
     # correct max-age, secure/httponly/samesite, JWT encode/decode all
@@ -481,8 +486,8 @@ async def login_page(request: Request):
     return app_ui.render_login_page()
 
 
-@app.get("/settings")
-async def settings_page(request: Request):
+@app.get("/settings", response_model=None)
+async def settings_page(request: Request) -> RedirectResponse | HTMLResponse:
     """Checked server-side, not just by app_ui.py's client-side loadMe()
     401-redirect - that alone would still hand the full page shell to an
     unauthenticated request. No session cookie means straight to /login
@@ -493,29 +498,29 @@ async def settings_page(request: Request):
     return HTMLResponse(app_ui.render_settings_page())
 
 
-@app.get("/workspace")
-async def workspace_page(request: Request):
+@app.get("/workspace", response_model=None)
+async def workspace_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_workspace_page())
 
 
-@app.get("/circle")
-async def circle_page(request: Request):
+@app.get("/circle", response_model=None)
+async def circle_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_circle_page())
 
 
-@app.get("/invite")
-async def invite_page(request: Request):
+@app.get("/invite", response_model=None)
+async def invite_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_invite_page())
 
 
-@app.get("/usage")
-async def usage_page(request: Request):
+@app.get("/usage", response_model=None)
+async def usage_page(request: Request) -> RedirectResponse | HTMLResponse:
     if await get_signed_in_user_or_none(request) is None:
         return RedirectResponse("/login")
     return HTMLResponse(app_ui.render_usage_page())

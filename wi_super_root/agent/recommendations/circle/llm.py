@@ -4,6 +4,7 @@ stays self-contained (see the module's own docstring for why it's kept
 separate from the answer pipeline).
 """
 import asyncio
+from typing import Any
 
 from llm_gateway.clients import LLMClient, build_client
 
@@ -16,7 +17,7 @@ def _fast_client() -> LLMClient:
 
 
 async def complete(
-    system_prompt: str, user_prompt: str, max_tokens: int, response_format: dict | None = None,
+    system_prompt: str, user_prompt: str, max_tokens: int, response_format: dict[str, Any] | None = None,
 ) -> str:
     client = _fast_client()
     temperature = get_settings().query.llm_temperature

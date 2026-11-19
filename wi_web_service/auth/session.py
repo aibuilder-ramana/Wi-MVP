@@ -13,6 +13,7 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from jwt import PyJWTError
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -64,7 +65,7 @@ def _decode_user_id(token: str) -> uuid.UUID:
     return uuid.UUID(subject)
 
 
-async def signed_in_row(session, user: User) -> User:
+async def signed_in_row(session: AsyncSession, user: User) -> User:
     """The signed-in user's row, re-read in this session for an update.
     Missing only if the account was deleted mid-request: treated as
     signed out."""

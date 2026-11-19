@@ -26,11 +26,13 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timezone
-from typing import List, Optional
+from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
 from wi_common.config import get_settings as get_data_access_settings
@@ -91,7 +93,10 @@ def build_system_prompt(include_nudges: bool) -> str:
 
 logger = logging.getLogger("wi_super_root.agent.graph")
 
-_graphs: dict = {}
+# What create_react_agent builds (its own return type).
+AgentGraph = CompiledStateGraph[Any, None, Any, Any]
+
+_graphs: dict[bool, AgentGraph] = {}
 
 
 def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: str | None = None) -> str:
@@ -122,16 +127,16 @@ def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: 
     )
 
 
-def _prompt_with_date(include_nudges: bool):
+def _prompt_with_date(include_nudges: bool) -> Callable[[AgentState], list[AnyMessage]]:
     base = build_system_prompt(include_nudges)
 
-    def prompt(state):
+    def prompt(state: AgentState) -> list[AnyMessage]:
         return [SystemMessage(content=with_current_date(base, tz_name=state.get("timezone")))] + list(state["messages"])
 
     return prompt
 
 
-def build_agent_graph(include_nudges: bool = False):
+def build_agent_graph(include_nudges: bool = False) -> AgentGraph:
     """include_nudges=False is the agent exactly as it was before reminders
     existed (same tools, same prompt). True adds manage_nudges and its
     prompt text - used only for numbers allowed to use reminders."""
@@ -142,13 +147,13 @@ def build_agent_graph(include_nudges: bool = False):
     )
 
 
-def get_agent_graph(include_nudges: bool = False):
+def get_agent_graph(include_nudges: bool = False) -> AgentGraph:
     if include_nudges not in _graphs:
         _graphs[include_nudges] = build_agent_graph(include_nudges)
     return _graphs[include_nudges]
 
 
-def _text_of(content) -> str:
+def _text_of(content: object) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):  # provider content blocks
@@ -159,7 +164,7 @@ def _text_of(content) -> str:
 _VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND}
 
 
-def reply_from_result(result: dict) -> AgentReply:
+def reply_from_result(result: dict[str, Any]) -> AgentReply:
     """Turns a finished graph run into what gets sent. A reply a tool
     produced as an artifact (manage_nudges, career_context's connect-
     prompt branch) is used VERBATIM, in order, from this turn only - the
@@ -173,7 +178,7 @@ def reply_from_result(result: dict) -> AgentReply:
     reliable enough to stop it). With no such artifact anywhere in this
     turn, it's the model's final message, as before.
     """
-    messages: list = result["messages"]
+    messages: list[BaseMessage] = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False

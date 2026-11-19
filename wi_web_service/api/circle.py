@@ -10,6 +10,7 @@ flagged account, which shares the one demo template account's real data
 instead of seeing its own empty network.
 """
 import logging
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -35,15 +36,15 @@ router = APIRouter(prefix="/api/circle", tags=["circle"])
 logger = logging.getLogger("wi_web_service")
 
 
-@router.get("/overview")
-async def get_overview(user: User = CurrentUser):
+@router.get("/overview", response_model=None)
+async def get_overview(user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         return await build_overview(session, effective_user_id)
 
 
-@router.get("/topic/{topic_id}/best")
-async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser):
+@router.get("/topic/{topic_id}/best", response_model=None)
+async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser) -> dict[str, Any]:
     """Backs the "Best people to ask about X" strip shown once a topic is
     scoped from search - the same rank_people_for_topic/ask_rows the
     natural-language /ask endpoint uses, just for a topic already resolved
@@ -67,7 +68,7 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
         }
 
 
-@router.get("/people")
+@router.get("/people", response_model=None)
 async def get_people(
     user: User = CurrentUser,
     circle: str | None = None,
@@ -77,7 +78,7 @@ async def get_people(
     sort: str = "tie",
     limit: int = 40,
     offset: int = 0,
-):
+) -> dict[str, Any]:
     if circle and circle not in CIRCLE_META:
         raise HTTPException(status_code=400, detail=f"circle must be one of {list(CIRCLE_META)}")
     async with db_manager.session() as session:
@@ -88,8 +89,8 @@ async def get_people(
         )
 
 
-@router.get("/search")
-async def search(q: str = "", user: User = CurrentUser):
+@router.get("/search", response_model=None)
+async def search(q: str = "", user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         groups = await circle_search.search_suggestions(session, effective_user_id, q)
@@ -100,8 +101,8 @@ class AskRequest(BaseModel):
     question: str
 
 
-@router.post("/ask")
-async def ask(body: AskRequest, user: User = CurrentUser):
+@router.post("/ask", response_model=None)
+async def ask(body: AskRequest, user: User = CurrentUser) -> dict[str, Any]:
     """The natural-language path: LLM topic resolution (step02's technique)
     against this user's own topic catalog, then the same structured
     retrieve+rerank the WhatsApp pipeline uses - never the LLM for scoring
@@ -146,8 +147,8 @@ async def ask(body: AskRequest, user: User = CurrentUser):
         }
 
 
-@router.get("/person/{person_id}")
-async def get_person(person_id: str, user: User = CurrentUser):
+@router.get("/person/{person_id}", response_model=None)
+async def get_person(person_id: str, user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         detail = await person_detail(session, effective_user_id, person_id)
@@ -160,8 +161,8 @@ class SetCircleRequest(BaseModel):
     circle: str
 
 
-@router.post("/person/{person_id}/circle")
-async def set_circle(person_id: str, body: SetCircleRequest, user: User = CurrentUser):
+@router.post("/person/{person_id}/circle", response_model=None)
+async def set_circle(person_id: str, body: SetCircleRequest, user: User = CurrentUser) -> dict[str, Any] | None:
     if body.circle not in CIRCLE_META:
         raise HTTPException(status_code=400, detail=f"circle must be one of {list(CIRCLE_META)}")
     async with db_manager.session() as session:
@@ -179,8 +180,10 @@ class DisputeRequest(BaseModel):
     disputed: bool
 
 
-@router.post("/person/{person_id}/topic/{topic_id}/dispute")
-async def dispute_topic(person_id: str, topic_id: str, body: DisputeRequest, user: User = CurrentUser):
+@router.post("/person/{person_id}/topic/{topic_id}/dispute", response_model=None)
+async def dispute_topic(
+    person_id: str, topic_id: str, body: DisputeRequest, user: User = CurrentUser,
+) -> dict[str, Any] | None:
     """Flips ExpertiseClaim.status between "active" and "disputed" for
     every claim backing this person's rolled-up score on this topic - the
     precomputed score row itself is left untouched (see

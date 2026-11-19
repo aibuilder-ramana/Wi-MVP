@@ -33,6 +33,10 @@ jobs:
         run: mypy --strict llm_gateway wi_common
       - name: mypy --strict (wi_connectors, wi_nudges, wi_personfinder)
         run: mypy --strict wi_connectors wi_consumers/wi_nudges wi_consumers/wi_personfinder
+      # Strict flags come from their mypy.ini section (every package is now
+      # in a strict section).
+      - name: mypy strict (wi_web_service, wi_super_root, wi_rag, wi_meta)
+        run: mypy --warn-redundant-casts --warn-unused-configs wi_web_service wi_super_root wi_consumers/wi_rag wi_meta
       - name: mypy (every other package that is clean - keep it that way)
         run: |
           for package in wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag wi_consumers/wi_personfinder wi_super_root wi_web_service; do

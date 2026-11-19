@@ -19,7 +19,7 @@ async def find_people(
     config: RunnableConfig,
     conversation_context: dict[str, Any] | None = None,
     max_results: int = 3,
-) -> dict:
+) -> dict[str, Any]:
     """Find and rank real people already observed in the user's authorized
     Gmail or Calendar network who may help with a goal, decision,
     introduction, or request for experience. Use when the user asks who

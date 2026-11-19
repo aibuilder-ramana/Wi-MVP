@@ -8,6 +8,7 @@ rather than picking a suggestion.
 import re
 import uuid
 from datetime import UTC, datetime, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,7 +43,7 @@ def _days_since(iso_ts: str | None) -> int:
     return (datetime.now(UTC) - then).days
 
 
-async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict]:
+async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict[str, Any]]:
     q = query.strip().lower()
     people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
     people = list(people_result.scalars().all())
@@ -64,7 +65,7 @@ async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: s
                           "sub": f"{unsorted_count} people"})
         return [{"title": "TRY", "items": items}]
 
-    groups: list[dict] = []
+    groups: list[dict[str, Any]] = []
     stripped = _STRIP_RE.sub("", q).rstrip("?").strip()
 
     topics_result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.user_id == user_id))
