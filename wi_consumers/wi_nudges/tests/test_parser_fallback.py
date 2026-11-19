@@ -12,7 +12,6 @@ from wi_nudges import parser_fallback
 
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
 TZ = "America/Los_Angeles"            # NOW is Thu 2026-10-29 15:00 local
 
 

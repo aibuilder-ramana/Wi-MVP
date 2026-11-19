@@ -11,8 +11,6 @@ from wi_nudges.deadlines import eligibility
 
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 async def add_connection(session, user_id, email="me@example.com", connected_at=NOW - timedelta(days=1),
                          status=GoogleConnectionStatus.ACTIVE, started=None):

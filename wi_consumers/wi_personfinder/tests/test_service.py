@@ -61,3 +61,21 @@ async def test_service_assembles_only_ranked_real_candidate(monkeypatch):
     assert result.matches[0].display_name == "Jane Smith"
     assert result.matches[0].relationship.frequency == "high"
     assert result.matches[0].evidence[0].reference_id == "thread-123"
+
+
+async def test_service_reports_no_match_when_ranking_selects_nobody(monkeypatch):
+    candidate = CandidateSignals(candidate_id="a@example.com", display_name="A", email="a@example.com")
+
+    async def candidates(*args, **kwargs):
+        return [candidate]
+
+    rankings = [[], [{"candidate_id": "invented@example.com", "reasons": ["made up"]}]]
+
+    async def ranking(*args, **kwargs):
+        return rankings.pop(0)
+
+    monkeypatch.setattr(service_module, "retrieve_candidate_signals", candidates)
+    monkeypatch.setattr(service_module, "rank_candidates", ranking)
+    for _ in range(2):   # nothing ranked, then only an id that was never a candidate
+        result = await service_module.find_people(uuid.uuid4(), FindPeopleRequest(request="Who?"))
+        assert result.status == "no_match" and result.matches == []

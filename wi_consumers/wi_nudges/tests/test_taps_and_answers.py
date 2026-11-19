@@ -12,7 +12,6 @@ from wi_nudges.schemas import NudgeStatus
 
 from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences, only_occurrence
 
-pytestmark = pytest.mark.asyncio
 S = NudgeStatus
 WEEKLY = {"freq": "weekly", "interval": 1, "byday": [4]}
 
