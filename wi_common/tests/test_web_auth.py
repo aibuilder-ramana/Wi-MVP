@@ -266,8 +266,8 @@ def google(monkeypatch):
         watch=AsyncMock(), notify=AsyncMock(),
     )
     monkeypatch.setattr(main.oauth, "complete_connection", fake.complete)
-    monkeypatch.setattr(main, "_register_gmail_watch", fake.watch)
-    monkeypatch.setattr(main, "_notify_google_connected", fake.notify)
+    monkeypatch.setattr(main, "register_gmail_watch", fake.watch)
+    monkeypatch.setattr(main, "notify_google_connected", fake.notify)
     monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     return fake
 
