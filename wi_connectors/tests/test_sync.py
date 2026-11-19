@@ -218,9 +218,21 @@ async def test_a_failure_fetching_items_ends_the_sync_as_failed(monkeypatch, _pa
 
 # --- sync_user: connect, lock, outcome per source ----------------------------------
 
+def _lock(acquired: bool):
+    """Stands in for core/lock.py's Postgres advisory lock."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def fake(_user_id, _name):
+        yield acquired
+
+    return fake
+
+
 async def test_sync_user_runs_each_source_and_reports_its_connection(monkeypatch):
     gmail, calendar = _fake_connector(), _fake_connector()
     monkeypatch.setattr(sync_module, "connect", AsyncMock(return_value={"gmail": gmail, "calendar": calendar}))
+    monkeypatch.setattr(sync_module, "sync_lock", _lock(True))
     gmail.fetch_new_items_since_checkpoint = lambda: _AsyncItemIterator([])
     calendar.fetch_new_items_since_checkpoint = lambda: _AsyncItemIterator([])
     _concurrency(monkeypatch)
@@ -233,15 +245,9 @@ async def test_sync_user_runs_each_source_and_reports_its_connection(monkeypatch
 
 
 async def test_sync_user_skips_a_source_already_syncing(monkeypatch):
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def busy(_user_id, _name):
-        yield False
-
     connector = _fake_connector()
     monkeypatch.setattr(sync_module, "connect", AsyncMock(return_value={"gmail": connector}))
-    monkeypatch.setattr(sync_module, "sync_lock", busy)
+    monkeypatch.setattr(sync_module, "sync_lock", _lock(False))
     ran = AsyncMock()
     monkeypatch.setattr(sync_module, "sync_connector", ran)
 
