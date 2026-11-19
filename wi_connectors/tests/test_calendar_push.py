@@ -1,7 +1,7 @@
 """Calendar push: the event text, the syncToken sync, the webhook, and the
 channel lifecycle. Google, Kafka and the database are all faked."""
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest

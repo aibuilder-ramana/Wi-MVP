@@ -6,13 +6,11 @@ import hmac
 import json
 import logging
 import uuid
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token, verify_pubsub_push
-from wi_common.utils.phone import find_user_by_phone
 from wi_connectors.core import persistence
 from wi_connectors.core.kafka import publish
 
@@ -138,19 +136,6 @@ async def register_gmail_watch(user_id: str):
     first connect each also queues its initial catch-up sync."""
     result = await watch.register_watch(uuid.UUID(user_id))
     result["calendar"] = await _register_calendar(uuid.UUID(user_id))
-    return result
-
-
-@router.post("/push/gmail/watch-by-phone/{phone_number}", dependencies=[Depends(require_service_token)])
-async def register_gmail_watch_by_phone(phone_number: str):
-    """Same, keyed by WhatsApp phone number - for manual testing/ops."""
-    async with db_manager.session() as session:
-        user = await find_user_by_phone(session, phone_number)
-        if user is None:
-            return {"status": "no_such_user"}
-        user_id = user.id
-    result = await watch.register_watch(user_id)
-    result["calendar"] = await _register_calendar(user_id)
     return result
 
 

@@ -5,7 +5,6 @@ persists the encrypted refresh token) and its last sync checkpoint before
 it's usable - this is where both get resolved.
 """
 import uuid
-from typing import Dict, List
 
 from wi_common.config import get_settings
 from wi_common.db.models import GoogleConnection

@@ -18,7 +18,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any
 
 from wi_common.db.models import IngestionItemEvent
 from wi_common.db.session import db_manager

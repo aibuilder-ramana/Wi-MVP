@@ -9,14 +9,9 @@ Everything shared - the per-item pipeline (core/steps.py), the sync loop
 import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime
-from enum import Enum
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
+from typing import Any, AsyncIterator
 
 from wi_connectors.config import get_settings
-
-
-class ConnectorType(str, Enum):
-    GMAIL = "gmail"
 
 
 class SyncStateTracker:

@@ -12,8 +12,8 @@ renew_watch_if_expiring runs after each push-triggered sync instead.
 """
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, Dict
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from wi_common.google import GoogleOAuthManager
 from wi_connectors.config import get_settings

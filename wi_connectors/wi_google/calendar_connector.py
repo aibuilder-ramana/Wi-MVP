@@ -10,8 +10,8 @@ what changed since (new, edited, and cancelled/deleted events). Every one
 of them is passed on; core/steps.py skips any whose text didn't change.
 """
 import logging
-from datetime import UTC, datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Dict, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any, AsyncIterator
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials

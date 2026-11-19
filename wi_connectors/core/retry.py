@@ -15,7 +15,7 @@ import logging
 import os
 import random
 import time
-from typing import Callable, Optional, TypeVar
+from typing import Callable, TypeVar
 
 from googleapiclient.errors import HttpError
 

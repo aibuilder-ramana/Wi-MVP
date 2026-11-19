@@ -10,7 +10,7 @@ regex extraction" rule this codebase already follows elsewhere for
 field extraction).
 """
 import logging
-from typing import Any, List, Optional
+from typing import Any
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage

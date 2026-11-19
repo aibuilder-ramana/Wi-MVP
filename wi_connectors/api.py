@@ -1,7 +1,6 @@
-"""Connector-agnostic HTTP routes: health and sync-job control. Each
+"""Connector-agnostic HTTP routes: health and sync cancellation. Each
 connector's own routes live in its package (e.g. wi_google/api.py)."""
 import uuid
-from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -36,23 +35,3 @@ async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None):
     }
 
 
-@router.get("/sync/status/{user_id}", dependencies=[Depends(require_service_token)])
-async def get_sync_status(user_id: str):
-    """The most recent sync job per connector for this user (ops dashboard)."""
-    jobs = await persistence.get_latest_sync_jobs(uuid.UUID(user_id))
-    latest_by_resource: dict[str, Any] = {}
-    for job in jobs:
-        if job.resource_type in latest_by_resource:
-            continue
-        latest_by_resource[job.resource_type] = {
-            "job_id": str(job.id),
-            "sync_type": job.sync_type,
-            "status": job.status,
-            "started_at": job.started_at.isoformat() if job.started_at else None,
-            "completed_at": job.completed_at.isoformat() if job.completed_at else None,
-            "records_processed": job.records_processed,
-            "records_created": job.records_created,
-            "records_updated": job.records_updated,
-            "error_message": job.error_message,
-        }
-    return {"user_id": user_id, "connectors": latest_by_resource}

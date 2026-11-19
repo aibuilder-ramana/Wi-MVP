@@ -42,7 +42,7 @@ Do these in this order.
 4. **Migrate.** Run `alembic upgrade head`, which applies `c5f2a7e9d1b3`.
 5. **Deploy** all four services, plus llm-gateway, from main.
 6. **Verify.**
-   - With no token, `/internal/*` and `/sync/status/*` return 401.
+   - With no token, `/internal/*` and `/sync/cancel/*` return 401.
    - Pushes are reaching wi-ingestion.
    - A test email produces a nudge.
 7. **Remove leftovers.**

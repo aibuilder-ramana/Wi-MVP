@@ -6,7 +6,7 @@ so it is just written out as text. Nothing in the text changes when only
 Google's own bookkeeping changes (etag, `updated`), so an event re-sent
 with no real change has the same content hash and is not emitted again.
 """
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from bs4 import BeautifulSoup
 
