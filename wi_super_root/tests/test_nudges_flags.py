@@ -36,8 +36,14 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # added - replies, free time and invite answers, every write still
 # shown to the user and confirmed first; and again 2026-11-18 for
 # set_timezone - the user's own time zone, used to read "4pm"; and
-# about_me - what Wi has on file about the user, from their own row).
-ORIGINAL_AGENT_PROMPT_SHA256 = "e52ad2155f2e133a53626b250c377701b7cc84b5585bcbda7cfe0343ccdde16e"
+# about_me - what Wi has on file about the user, from their own row; and
+# 2026-11-19, when search_food/get_food_menu/add_to_food_cart and the
+# draft/confirm/cancel_place_food_order trio plus track_my_food_order
+# were added for real Swiggy ordering - off by default everywhere via
+# FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
+# BASE_TOOLS the same way personfinder's find_people is: the tool itself
+# checks the flag/allowlist, not this list).
+ORIGINAL_AGENT_PROMPT_SHA256 = "3fdc2e1aa652002a9d840502cd8f15a7569046e23e0b52ed34c241d0c2b1fc50"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
@@ -48,6 +54,9 @@ ORIGINAL_TOOL_NAMES = [
     "draft_reply_email", "find_free_slots",
     "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
     "set_timezone", "about_me",
+    "search_food", "get_food_menu", "add_to_food_cart",
+    "draft_place_food_order", "confirm_place_food_order", "cancel_place_food_order",
+    "track_my_food_order",
 ]
 
 

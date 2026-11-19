@@ -28,6 +28,15 @@ from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
+from .swiggy_tool import (
+    add_to_food_cart,
+    cancel_place_food_order,
+    confirm_place_food_order,
+    draft_place_food_order,
+    get_food_menu,
+    search_food,
+    track_my_food_order,
+)
 from .timezone_tool import set_timezone
 
 # The old recommend_people tool remains removed: it wrapped synthetic
@@ -77,6 +86,13 @@ BASE_TOOLS = [
     cancel_respond_to_invite,
     set_timezone,
     about_me,
+    search_food,
+    get_food_menu,
+    add_to_food_cart,
+    draft_place_food_order,
+    confirm_place_food_order,
+    cancel_place_food_order,
+    track_my_food_order,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).

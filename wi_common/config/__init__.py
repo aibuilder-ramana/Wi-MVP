@@ -81,6 +81,20 @@ class GoogleConfig(BaseSettings):
     redirect_uri: str = Field(default="http://localhost:8003/auth/callback")
 
 
+class SwiggyConfig(BaseSettings):
+    """Builders Club MCP client identity - client_id comes from the
+    one-time Dynamic Client Registration done by
+    scripts/register_swiggy_client.py, not minted per-request. No
+    client_secret field: the registered client uses
+    token_endpoint_auth_method "none" (a PKCE public client), so none is
+    needed - see wi_common/swiggy/oauth.py.
+    """
+    model_config = SettingsConfigDict(env_prefix="SWIGGY_", env_file=_ENV_FILE, extra="ignore")
+
+    client_id: str = Field(default="")
+    redirect_uri: str = Field(default="http://localhost:8003/auth/swiggy/callback")
+
+
 class GraphitiConfig(BaseSettings):
     """Tuning for GraphService's own retrieval calls (graphiti/service.py,
     graphiti/reranker.py) - not Neo4j connection settings, which live in
@@ -343,6 +357,24 @@ class FeatureFlags(BaseSettings):
         allowlist = {national_number(p) for p in self.personfinder_phone_allowlist.split(",") if p.strip()}
         return not allowlist or normalized_target in allowlist
 
+    # Swiggy food ordering (Builders Club MCP) is a brand-new capability
+    # that spends real money on the user's real Swiggy account the moment
+    # confirm_place_food_order is called - default-off and allowlistable
+    # independently of the rest of the agent, same reasoning and same
+    # shape as personfinder_enabled above, until it's been exercised for
+    # real on a small, known cohort first.
+    swiggy_connectors_enabled: bool = Field(default=False)
+    swiggy_phone_allowlist: str = Field(default="")
+
+    def swiggy_enabled_for(self, phone_number: str) -> bool:
+        if not self.swiggy_connectors_enabled:
+            return False
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.swiggy_phone_allowlist.split(",") if p.strip()}
+        return not allowlist or normalized_target in allowlist
+
     # Nudges (typed reminders) has THREE independent switches, all default-off
     # or inert so a build containing it behaves exactly like the old build
     # until they are turned on:
@@ -551,6 +583,7 @@ class Settings(BaseSettings):
     kafka: KafkaConfig = KafkaConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
+    swiggy: SwiggyConfig = SwiggyConfig()
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()
