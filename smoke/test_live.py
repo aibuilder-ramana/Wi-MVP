@@ -1,0 +1,88 @@
+"""What every deploy must keep true. See conftest.py for how these run."""
+import uuid
+
+import pytest
+
+from .conftest import SERVICE_NAMES, URLS
+
+_ANY_USER = str(uuid.uuid4())
+
+
+# --- 1. every service is up -------------------------------------------------------
+
+@pytest.mark.parametrize("name", sorted(URLS))
+def test_service_is_healthy(http, name):
+    response = http.get(f"{URLS[name]}/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "healthy" and body["service"] == SERVICE_NAMES[name]
+
+
+# --- 2. the website works for a signed-out visitor ----------------------------------
+
+def test_login_page_loads(http):
+    response = http.get(f"{URLS['web']}/login")
+    assert response.status_code == 200 and "text/html" in response.headers["content-type"]
+
+
+@pytest.mark.parametrize("path", ["/", "/settings", "/workspace"])
+def test_signed_in_pages_send_a_visitor_to_login(http, path):
+    response = http.get(f"{URLS['web']}{path}")
+    assert response.status_code in (302, 303, 307)
+    assert response.headers["location"].endswith("/login")
+
+
+def test_security_headers_are_set(http):
+    headers = http.get(f"{URLS['web']}/login").headers
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["x-frame-options"] == "DENY"
+    assert "max-age=" in headers["strict-transport-security"]
+    assert "default-src" in headers["content-security-policy"]
+
+
+# --- 3. nothing internal answers without the service token ----------------------------
+
+_PROTECTED = [
+    ("ingestion", "POST", f"/sync/cancel/{_ANY_USER}"),
+    ("ingestion", "POST", f"/push/gmail/watch/{_ANY_USER}"),
+    ("ingestion", "POST", f"/push/gmail/stop/{_ANY_USER}"),
+    ("super_root", "POST", "/internal/google-connected"),
+    ("super_root", "DELETE", f"/internal/users/{_ANY_USER}/graph"),
+    # Not a phone number: even with auth broken this could never match an account.
+    ("web", "DELETE", "/internal/ops/accounts/by-phone/not-a-phone"),
+    ("llm_gateway", "GET", "/v1/models"),
+    ("llm_gateway", "POST", "/v1/chat/completions"),
+    ("llm_gateway", "POST", "/v1/embeddings"),
+]
+
+
+@pytest.mark.parametrize(("name", "method", "path"), _PROTECTED, ids=[f"{n}{p}" for n, _, p in _PROTECTED])
+def test_internal_routes_refuse_anonymous_callers(http, name, method, path):
+    response = http.request(method, f"{URLS[name]}{path}", json={})
+    assert response.status_code in (401, 403), f"{method} {path} answered {response.status_code}"
+
+
+# --- 4. webhooks refuse anything Google or Meta didn't sign ---------------------------
+
+def test_gmail_webhook_refuses_an_unsigned_push(http):
+    response = http.post(f"{URLS['ingestion']}/webhooks/gmail-pubsub", json={"message": {"data": "e30="}})
+    assert response.status_code in (401, 403)
+
+
+def test_calendar_webhook_ignores_an_unknown_channel(http):
+    """Also proves wi-ingestion can reach its database (it looks the channel up)."""
+    response = http.post(f"{URLS['ingestion']}/webhooks/google-calendar", headers={"x-goog-channel-id": f"smoke-{_ANY_USER}"})
+    assert response.status_code == 200 and response.json() == {"status": "ignored"}
+
+
+def test_whatsapp_webhook_refuses_a_bad_signature(http):
+    # Empty body: even if signature checks were off, there is nothing to process.
+    response = http.post(f"{URLS['super_root']}/webhooks/whatsapp-meta", content=b"{}",
+                         headers={"content-type": "application/json", "x-hub-signature-256": "sha256=0"})
+    assert response.status_code == 403
+
+
+def test_whatsapp_webhook_handshake_refuses_a_wrong_verify_token(http):
+    response = http.get(f"{URLS['super_root']}/webhooks/whatsapp-meta",
+                        params={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "x"})
+    assert response.status_code == 403

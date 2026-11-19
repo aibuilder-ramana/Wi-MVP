@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
@@ -128,7 +129,7 @@ SWIGGY_USER_ID_COOKIE = "swiggy_oauth_user_id"
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "service": "wi-web-service"}
+    return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
 @app.get("/")
