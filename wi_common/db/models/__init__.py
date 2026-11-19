@@ -14,6 +14,7 @@ from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
     SourceType,
+    SwiggyConnectionStatus,
     SyncJobStatus,
     SyncJobType,
     SyncStatus,
@@ -57,6 +58,7 @@ from .operational import (
     QueryEvent,
     SyncJob,
 )
+from .swiggy_connection import SwiggyConnection
 from .sync_state import ConnectorSyncState
 from .topic_alias import TopicAlias
 from .topic_link import TopicLink
@@ -65,9 +67,9 @@ from .waitlist import WaitlistEntry
 
 __all__ = [
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
-    "UserStatus", "GoogleConnectionStatus", "SyncStatus",
+    "UserStatus", "GoogleConnectionStatus", "SwiggyConnectionStatus", "SyncStatus",
     "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
-    "User", "GoogleConnection", "ConnectorSyncState",
+    "User", "GoogleConnection", "SwiggyConnection", "ConnectorSyncState",
     "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
     "SyncJob", "QueryEvent", "IngestionItemEvent",
     "ExpertRecommendation", "LLMDailySpend", "WaitlistEntry",

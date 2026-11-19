@@ -30,7 +30,7 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .auth import invites, oauth, otp
+from .auth import invites, oauth, otp, swiggy_oauth
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.rate_limit import check_and_increment
 from .auth.session import CurrentUser, clear_session_cookie, get_signed_in_user_or_none, issue_session_cookie
@@ -120,6 +120,10 @@ PKCE_VERIFIER_COOKIE = "oauth_pkce_verifier"
 # same short-lived, httponly pattern as the OAuth cookies above, just
 # living slightly longer since it's set one step earlier in the flow.
 ONBOARDING_USER_ID_COOKIE = "wi_onboarding_user_id"
+
+SWIGGY_STATE_COOKIE = "swiggy_oauth_state"
+SWIGGY_PKCE_VERIFIER_COOKIE = "swiggy_oauth_pkce_verifier"
+SWIGGY_USER_ID_COOKIE = "swiggy_oauth_user_id"
 
 
 @app.get("/health")
@@ -291,6 +295,79 @@ async def google_callback(
     # a session, so this is normally true - the one gap is the session
     # cookie expiring during the round trip to Google and back, in which
     # case there's nowhere useful to land but /login.
+    if await get_signed_in_user_or_none(request) is not None:
+        return RedirectResponse("/workspace", status_code=303)
+    return RedirectResponse("/login", status_code=303)
+
+
+def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
+    """Same shape as _redirect_to_google_consent, trimmed: Swiggy has no
+    multi-source list and no Wi-side disclosure page requirement."""
+    settings = get_data_access_settings()
+    state = swiggy_oauth.generate_state()
+    try:
+        authorization_url, code_verifier = swiggy_oauth.build_authorization_url(
+            settings.swiggy.redirect_uri, state
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    response = RedirectResponse(authorization_url)
+    response.set_cookie(SWIGGY_STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(SWIGGY_PKCE_VERIFIER_COOKIE, code_verifier, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(SWIGGY_USER_ID_COOKIE, str(user_id), max_age=600, httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/connect/swiggy/{token}", response_class=HTMLResponse)
+async def connect_swiggy_from_whatsapp(token: str):
+    """Stateless WhatsApp-first entry point for connecting Swiggy, same
+    pattern as /connect/whatsapp/{token} for Google - a signed token
+    minted by _swiggy_connection.py's not_connected_message, proving
+    which Wi user this is without a database lookup."""
+    user_id = verify_whatsapp_token("connect_swiggy", token)
+    if user_id is None:
+        return HTMLResponse(
+            ui.render_error_page(
+                "This link has expired - ask Wi to connect Swiggy again for a new one."
+            ),
+            status_code=400,
+        )
+    redirect_response = _redirect_to_swiggy_consent(user_id)
+    issue_session_cookie(redirect_response, user_id)
+    return redirect_response
+
+
+@app.get("/api/connectors/swiggy/connect")
+async def connect_swiggy_from_workspace(request: Request, user: User = CurrentUser):
+    """Redirects to Swiggy's consent screen for the signed-in session user."""
+    return _redirect_to_swiggy_consent(user.id)
+
+
+@app.get("/auth/swiggy/callback", response_class=HTMLResponse)
+async def swiggy_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None):
+    if error:
+        return HTMLResponse(ui.render_error_page(f"Swiggy returned an error: {error}"), status_code=400)
+    if not code or not state:
+        return HTMLResponse(ui.render_error_page("Missing code or state"), status_code=400)
+
+    expected_state = request.cookies.get(SWIGGY_STATE_COOKIE)
+    if not expected_state or state != expected_state:
+        return HTMLResponse(ui.render_error_page("Invalid or expired OAuth state"), status_code=400)
+
+    code_verifier = request.cookies.get(SWIGGY_PKCE_VERIFIER_COOKIE)
+    user_id_raw = request.cookies.get(SWIGGY_USER_ID_COOKIE)
+    if not code_verifier or not user_id_raw:
+        return HTMLResponse(ui.render_error_page("Missing PKCE verifier or user"), status_code=400)
+
+    settings = get_data_access_settings()
+    try:
+        await swiggy_oauth.complete_connection(
+            code, settings.swiggy.redirect_uri, code_verifier, uuid.UUID(user_id_raw),
+        )
+    except ValueError as error:
+        return HTMLResponse(ui.render_error_page(str(error)), status_code=400)
+
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace", status_code=303)
     return RedirectResponse("/login", status_code=303)
