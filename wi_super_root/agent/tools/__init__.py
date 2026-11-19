@@ -98,13 +98,4 @@ BASE_TOOLS = [
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
 NUDGE_TOOLS = [manage_nudges]
 
-# Inbox triage (agent/triage, triage_tool.emails_needing_attention) is not
-# registered as an agent tool right now - it produced a hallucinated answer
-# live (a user asked how to turn it on; nothing tells the model that isn't
-# user-controllable, so it invented unrelated Gmail/Outlook settings
-# advice). The consumer, DB table and vendored classifier are untouched,
-# just not reachable from the agent - re-add emails_needing_attention here
-# once that's addressed.
-TRIAGE_TOOLS: list = []
-
-ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS + TRIAGE_TOOLS
+ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS
