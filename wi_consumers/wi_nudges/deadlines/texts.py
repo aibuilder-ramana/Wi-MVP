@@ -134,7 +134,7 @@ REPLACED = "That question is out of date - I've seen a newer email about it, so 
 EXPIRED = "That question has expired - if you still want a reminder, just ask me."
 
 
-def template_params(kind: str | None, due: date, plan: ReminderPlan, zone: str | None = None) -> list:
+def template_params(kind: str | None, due: date, plan: ReminderPlan, zone: str | None = None) -> list[str]:
     return [what(kind, due), when(plan, zone)]
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any
+from typing import Any, TypedDict
 
 from llm_gateway.clients import LLMClient, build_client
 from wi_common.config import get_settings
@@ -14,6 +14,13 @@ from .prompts import RANK_PEOPLE_SYSTEM_PROMPT
 from .signals import CandidateSignals, request_keywords
 
 logger = logging.getLogger("wi_personfinder.ranking")
+
+
+class RankedMatch(TypedDict):
+    """One ranked candidate: which one, and up to 3 reasons why."""
+
+    candidate_id: str
+    reasons: list[str]
 
 _RANK_RESPONSE_FORMAT = {
     "type": "json_schema",
@@ -76,9 +83,9 @@ def _candidate_payload(candidate: CandidateSignals) -> dict[str, Any]:
 def _fallback_rank(
     candidates: list[CandidateSignals],
     request: str,
-    conversation_context: dict | None,
+    conversation_context: dict[str, Any] | None,
     max_results: int,
-) -> list[dict]:
+) -> list[RankedMatch]:
     """Conservative fallback for provider failure or malformed output."""
     has_keywords = bool(request_keywords(request, conversation_context))
     eligible = [
@@ -86,7 +93,7 @@ def _fallback_rank(
     ]
     if not has_keywords:
         eligible = candidates
-    matches = []
+    matches: list[RankedMatch] = []
     for candidate in eligible[:max_results]:
         reasons = []
         if candidate.topical_hit_count:
@@ -104,11 +111,11 @@ def _fallback_rank(
 async def rank_candidates(
     candidates: list[CandidateSignals],
     request: str,
-    conversation_context: dict | None,
+    conversation_context: dict[str, Any] | None,
     max_results: int,
     *,
     client: LLMClient | None = None,
-) -> list[dict]:
+) -> list[RankedMatch]:
     if not candidates:
         return []
 
@@ -133,8 +140,8 @@ async def rank_candidates(
         )
         parsed = json.loads(raw)
         by_id = {candidate.candidate_id: candidate for candidate in candidates}
-        seen = set()
-        ranked = []
+        seen: set[str] = set()
+        ranked: list[RankedMatch] = []
         for item in parsed.get("matches", []):
             candidate_id = str(item.get("candidate_id") or "")
             if candidate_id not in by_id or candidate_id in seen:

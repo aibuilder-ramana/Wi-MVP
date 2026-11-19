@@ -16,6 +16,7 @@ this consumer does the real work, decoupled from that HTTP request:
 import asyncio
 import logging
 import uuid
+from typing import Any
 
 from wi_connectors.core.kafka import consume
 from wi_connectors.core.sync import sync_user
@@ -46,7 +47,7 @@ async def run_gmail_push_sync(user_id: uuid.UUID) -> None:
         logger.exception("calendar channel renewal after gmail sync failed user=%s", user_id)
 
 
-async def _handle(payload: dict) -> None:
+async def _handle(payload: dict[str, Any]) -> None:
     await run_gmail_push_sync(uuid.UUID(payload["user_id"]))
 
 

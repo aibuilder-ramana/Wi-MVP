@@ -198,7 +198,7 @@ def _norm(text: str) -> str:
 
 
 def validate(
-    items: list[_Commitment], headers: dict, body: str, authored: str, sent: date, cfg: NudgesConfig,
+    items: list[_Commitment], headers: dict[str, str], body: str, authored: str, sent: date, cfg: NudgesConfig,
 ) -> Accepted | str:
     """An Accepted promise, or the reason it was dropped (the funnel outcome name)."""
     mine = [c for c in items if c.promiser == "me" and not c.is_request]

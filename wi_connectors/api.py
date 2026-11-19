@@ -1,6 +1,7 @@
 """Connector-agnostic HTTP routes: health and sync cancellation. Each
 connector's own routes live in its package (e.g. wi_google/api.py)."""
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -17,12 +18,12 @@ class CancelSyncRequest(BaseModel):
 
 
 @router.get("/health")
-async def health_check():
+async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-connectors", "commit": build_commit()}
 
 
 @router.post("/sync/cancel/{user_id}", dependencies=[Depends(require_service_token)])
-async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None):
+async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None) -> dict[str, Any]:
     """Asks whichever sync(s) are RUNNING for this user (optionally only
     some connector types) to stop. Sets cancel_requested on the sync_jobs
     row(s); core/sync.py checks it between items and stops pulling new

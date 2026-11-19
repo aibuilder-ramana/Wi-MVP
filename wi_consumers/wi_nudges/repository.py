@@ -9,8 +9,8 @@ or confirmation, not arbitrate a race).
 """
 import uuid
 from collections import Counter
-from datetime import datetime, timedelta
-from typing import List, Optional, Tuple
+from datetime import date, datetime, timedelta
+from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -36,6 +36,7 @@ from wi_common.db.models import (
 from wi_common.utils.timezones import e164
 
 from .config import get_config
+from .recurrence import RecurrenceRule
 from .state_machine import FIREABLE, LIVE
 from .time_rules import phone_timezone, valid_timezone
 
@@ -130,7 +131,7 @@ async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> str | Non
 
 async def create_nudge(
     session: AsyncSession, user_id: uuid.UUID, title: str, kind: str, tz: str,
-    recurrence: dict | None, ends_on, privacy_mode: str | None = None, source: str = "typed",
+    recurrence: RecurrenceRule | None, ends_on: date | None, privacy_mode: str | None = None, source: str = "typed",
 ) -> Nudge:
     nudge = Nudge(
         user_id=user_id, title=title, kind=kind, tz=tz, recurrence=recurrence, ends_on=ends_on,
@@ -294,8 +295,9 @@ async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Nu
 # -------------------------------------------------------- audit / operations
 
 def audit(
-    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str, nudge_id=None, occurrence_id=None,
-    before: str | None = None, after: str | None = None, detail: dict | None = None,
+    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str,
+    nudge_id: uuid.UUID | None = None, occurrence_id: uuid.UUID | None = None,
+    before: str | None = None, after: str | None = None, detail: dict[str, Any] | None = None,
 ) -> None:
     session.add(NudgeAuditEvent(
         user_id=user_id, nudge_id=nudge_id, occurrence_id=occurrence_id, event=event, actor=actor,
@@ -315,7 +317,7 @@ async def get_operation(
 
 
 def add_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str, result: dict,
+    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str, result: dict[str, Any],
 ) -> None:
     session.add(NudgeOperation(
         user_id=user_id, inbound_message_id=inbound_message_id, operation_kind=kind,
@@ -326,7 +328,7 @@ def add_operation(
 # ----------------------------------------------------------------- snapshots
 
 def add_snapshot(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list[dict[str, Any]], expires_at: datetime,
 ) -> None:
     session.add(NudgeListSnapshot(user_id=user_id, kind=kind, items=items, expires_at=expires_at))
 
@@ -345,7 +347,7 @@ async def latest_snapshot(
 # ----------------------------------------------------------- pending actions
 
 def add_pending(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict[str, Any], expires_at: datetime,
 ) -> PendingAgentAction:
     pending = PendingAgentAction(
         id=uuid.uuid4(), user_id=user_id, kind=kind, payload=payload,

@@ -39,7 +39,9 @@ async def _calendar_connection(user_id: uuid.UUID) -> GoogleConnection | None:
     return next((c for c in connections if CONNECTOR_TYPE in sources.names_for_scopes(c.granted_scopes)), None)
 
 
-async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: GoogleConnection):
+async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: GoogleConnection) -> Any:
+    """The Calendar API client (an untyped googleapiclient Resource), or
+    None when the grant can no longer be refreshed."""
     token_data = await oauth_manager.refresh_access_token(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
     )
@@ -48,7 +50,7 @@ async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: Googl
     return oauth_manager.build_service(connection, token_data["access_token"], "calendar", "v3")
 
 
-async def _stop_channel(service, channel_id: str, resource_id: str | None) -> None:
+async def _stop_channel(service: Any, channel_id: str, resource_id: str | None) -> None:
     if not resource_id:
         return
     try:

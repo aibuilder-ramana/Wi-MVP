@@ -3,13 +3,14 @@ never commit - the caller owns the transaction, as in repository.py.
 """
 import uuid
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import and_, delete, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import Executable
 
 from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, Nudge, SuggestionDelivery, SuggestionStatus
 
@@ -42,7 +43,7 @@ async def get_by_source(session: AsyncSession, user_id: uuid.UUID, source_id: uu
     )).scalar_one_or_none()
 
 
-async def insert(session: AsyncSession, **fields) -> DeadlineSuggestion | None:
+async def insert(session: AsyncSession, **fields: Any) -> DeadlineSuggestion | None:
     """Adds a row; None if (user, source) already has one - a Kafka
     redelivery that raced past the earlier check loses the unique
     constraint here instead of creating a second suggestion."""
@@ -183,7 +184,7 @@ async def due_for_expiry(session: AsyncSession, now: datetime) -> list[DeadlineS
     )).scalars().all())
 
 
-async def _run(session: AsyncSession, statement) -> CursorResult:
+async def _run(session: AsyncSession, statement: Executable) -> CursorResult[Any]:
     return await session.execute(statement)   # type: ignore[return-value]  # DML always returns a CursorResult
 
 

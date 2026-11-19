@@ -11,7 +11,7 @@ read independently per deployment), this client just doesn't know or
 care which service is holding it.
 """
 import logging
-from typing import List, Optional, TypedDict
+from typing import Any, List, Optional, TypedDict
 
 import httpx
 
@@ -51,7 +51,7 @@ class MetaWhatsAppClient:
     def _graph_url(self, path: str) -> str:
         return f"https://graph.facebook.com/{self._config.api_version}/{self._config.phone_number_id}/{path}"
 
-    def _post(self, payload: dict) -> dict | None:
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         """POSTs to the business phone number's /messages endpoint. Returns
         the parsed JSON body, or None if the send failed or credentials
         aren't configured (callers that chain sends just skip waiting on a
@@ -74,9 +74,11 @@ class MetaWhatsAppClient:
             )
             return None
         response.raise_for_status()
-        return response.json()
+        # The Graph API answers every /messages POST with a JSON object.
+        body: dict[str, Any] = response.json()
+        return body
 
-    def _post_for_wamid(self, payload: dict) -> str | None:
+    def _post_for_wamid(self, payload: dict[str, Any]) -> str | None:
         """Like _post, but extracts the sent message's own wamid from the
         response ({"messages": [{"id": "wamid...."}]}, the standard Graph API
         send-response shape).
@@ -87,7 +89,7 @@ class MetaWhatsAppClient:
         messages = response.get("messages") or []
         return messages[0]["id"] if messages else None
 
-    def _post_checked(self, payload: dict) -> SendResult:
+    def _post_checked(self, payload: dict[str, Any]) -> SendResult:
         """Like _post, but never returns None or raises for a send failure
         - every outcome is Sent, Rejected (definitely not delivered) or
         Unknown (may have been delivered). A connect-phase failure is
@@ -178,7 +180,7 @@ class MetaWhatsAppClient:
         buttons in order. A tap arrives as message.type == "button" with
         button.payload / button.text (NOT interactive.button_reply).
         """
-        components: list = []
+        components: list[dict[str, Any]] = []
         if body_params:
             components.append({
                 "type": "body",
@@ -199,14 +201,14 @@ class MetaWhatsAppClient:
         })
 
     def send_carousel_template(
-        self, to_number: str, name: str, language: str, cards: list[dict], body_params: list[str] | None = None,
+        self, to_number: str, name: str, language: str, cards: list[dict[str, Any]], body_params: list[str] | None = None,
     ) -> SendResult:
         """An approved media-card carousel template (MARKETING). Each card
         is {"image_url", "body_params", "url_param"}: the header image, the
         card body's {{1}}.. values, and the suffix for the card's single URL
         button. Meta requires exactly as many cards as the template was
         created with."""
-        components: list = []
+        components: list[dict[str, Any]] = []
         if body_params:
             components.append({"type": "body", "parameters": [{"type": "text", "text": t} for t in body_params]})
         components.append({

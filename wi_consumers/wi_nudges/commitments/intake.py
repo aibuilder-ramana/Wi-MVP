@@ -11,13 +11,14 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
+    DeadlineSuggestion,
     GoogleConnection,
     GoogleConnectionStatus,
     IngestionDocument,
@@ -27,11 +28,13 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
+from wi_common.events.log import ConsumedEvent, ContentHandler
 
 from .. import repository as repo
-from ..config import get_config
+from ..config import NudgesConfig, get_config
 from ..deadlines import eligibility
 from ..deadlines import store as dl_store
+from ..deadlines.detect import ExtractionError, LlmComplete
 from ..deadlines.intake import _received_at
 from ..deadlines.plan import plan_reminder
 from ..time_rules import localize, to_local
@@ -40,19 +43,18 @@ from . import detect, people, store, texts
 logger = logging.getLogger("wi_nudges.commitments.intake")
 
 S = SuggestionStatus
-LlmComplete = detect.LlmComplete
 
 # Outcomes that say nothing about promises (most mail is simply not ours to read).
 _UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "not_sent_mail", "suppressed_category")
 
 
 async def handle(
-    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
+    event: ConsumedEvent, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
     try:
         outcome = await _handle(event, content, llm_complete, model_name, now)
-    except detect.ExtractionError as error:
+    except ExtractionError as error:
         await _count(now, f"extract_failed:{error.kind}")
         logger.error("commitment extraction failed event_id=%s user_id=%s kind=%s", event.id, event.user_id, error.kind)
         raise
@@ -73,17 +75,17 @@ async def _count(now: datetime, outcome: str) -> None:
         logger.warning("could not count commitment outcome %s", outcome, exc_info=True)
 
 
-def _thread_key(thread_id: str | None, due) -> str:
+def _thread_key(thread_id: str | None, due: date) -> str:
     return hashlib.sha1(f"{thread_id or ''}|{due.isoformat()}".encode(), usedforsecurity=False).hexdigest()[:40]
 
 
 @dataclass
 class _Ready:
     """What the read-only gates established, for the model call and the write."""
-    headers: dict
+    headers: dict[str, str]
     body: str
     authored: str
-    recipients: list
+    recipients: list[people.Person]
     received: datetime
     tz_name: str
     sent_day: date
@@ -91,7 +93,7 @@ class _Ready:
     thread_id: str | None
 
 
-async def _gates(event, content: str, now: datetime, cfg) -> str | _Ready:
+async def _gates(event: ConsumedEvent, content: str, now: datetime, cfg: NudgesConfig) -> str | _Ready:
     """The gates that only read (plus marking earlier promises followed up,
     which writes): an outcome string to stop with, or what the rest needs."""
     async with db_manager.session() as session:
@@ -159,8 +161,11 @@ async def _gates(event, content: str, now: datetime, cfg) -> str | _Ready:
     return _Ready(headers, body, authored, recipients, received, tz_name, sent_day, header_text, thread_id)
 
 
-def _found(event, result, ready: _Ready, model_name: str) -> tuple[dict, str | None]:
-    """The suggestion row's fields, and the counterparty's display name."""
+def _found(
+    event: ConsumedEvent, result: detect.Accepted, ready: _Ready, model_name: str,
+) -> tuple[dict[str, Any], str | None]:
+    """The suggestion row's fields (DeadlineSuggestion keyword arguments),
+    and the counterparty's display name."""
     person = people.pick_recipient(result.recipient_hint, ready.recipients)
     counterparty = (person.name if person else None)
     subject = (ready.headers.get("subject") or "").strip()[:300] or None
@@ -179,13 +184,16 @@ def _found(event, result, ready: _Ready, model_name: str) -> tuple[dict, str | N
     return found, counterparty
 
 
-async def _write(event, ready: _Ready, found: dict, counterparty: str | None, due, now: datetime, cfg) -> str:
+async def _write(
+    event: ConsumedEvent, ready: _Ready, found: dict[str, Any], counterparty: str | None, due: date, now: datetime,
+    cfg: NudgesConfig,
+) -> str:
     """Stores the suggestion - or a suppressed/expired row explaining why not."""
     thread_id, tz_name = ready.thread_id, ready.tz_name
     async with db_manager.session() as session:
         if await dl_store.get_by_source(session, event.user_id, event.source_id) is not None:
             return "duplicate_event"
-        replaced = []
+        replaced: list[DeadlineSuggestion] = []
         if thread_id:
             for row in await store.thread_rows(session, event.user_id, thread_id):
                 if row.due_date == due:
@@ -223,7 +231,7 @@ async def _write(event, ready: _Ready, found: dict, counterparty: str | None, du
         return "stored"
 
 
-async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
+async def _handle(event: ConsumedEvent, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
     cfg = get_config()
     if event.source_type != SourceType.GMAIL_MESSAGE.value:
         return "not_gmail"
@@ -242,8 +250,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
 
 def make_handler(
     llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
-) -> Callable[[object, str], Awaitable[None]]:
+) -> ContentHandler:
     """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
-    async def handler(event, content: str) -> None:
+    async def handler(event: ConsumedEvent, content: str) -> None:
         await handle(event, content, llm_complete, model_name, clock() if clock else None)
     return handler
