@@ -73,7 +73,7 @@ jobs:
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
-          wi_super_root/tests
+          wi_super_root/tests tests_e2e
 
   # Continuous deployment: every push to main that passes lint and test is
   # deployed to Railway production - the same `railway up` as scripts/deploy.sh.
