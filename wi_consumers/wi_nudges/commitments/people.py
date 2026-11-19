@@ -107,7 +107,4 @@ def is_auto_reply(headers: dict[str, str], body: str) -> bool:
 
 def is_quoted_line(text: str, evidence: str) -> bool:
     """True when the evidence sits on a line that starts with `>`."""
-    for line in (text or "").splitlines():
-        if evidence in line and line.lstrip().startswith(">"):
-            return True
-    return False
+    return any(evidence in line and line.lstrip().startswith(">") for line in (text or "").splitlines())

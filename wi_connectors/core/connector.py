@@ -135,7 +135,7 @@ class BaseConnector(ABC):
         # Load connector-specific config
         self._load_connector_config()
     
-    def _load_connector_config(self):
+    def _load_connector_config(self):  # noqa: B027 - optional hook, subclasses override only if needed
         """Load connector-specific configuration from config."""
         # Override in subclass for connector-specific config
         pass
@@ -171,5 +171,5 @@ class BaseConnector(ABC):
         await self.authenticate()
         return self
     
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
+    async def __aexit__(self, exc_type, exc_val, exc_tb):  # noqa: B027 - no-op default, subclasses may close clients
         pass

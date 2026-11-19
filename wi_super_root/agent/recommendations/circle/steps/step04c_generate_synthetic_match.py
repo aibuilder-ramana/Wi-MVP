@@ -83,7 +83,7 @@ _SYNTHETIC_MATCH_RESPONSE_FORMAT = {
 
 def _slugify_topic_id(label: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", label.strip().lower()).strip("_")
-    return f"topic_{slug}" or f"topic_{uuid.uuid4().hex[:8]}"
+    return f"topic_{slug}" if slug else f"topic_{uuid.uuid4().hex[:8]}"
 
 
 class GenerateSyntheticMatch(Step[ExpertiseContext]):
