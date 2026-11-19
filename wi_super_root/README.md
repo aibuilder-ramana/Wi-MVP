@@ -145,9 +145,7 @@ compute the real answer inside that window, `whatsapp_webhook`
    the original webhook.
 
 Every attempt - success, failure, or "this number isn't linked to a Wi
-account" - gets logged as a `QueryEvent` row (`_record_query_event`), which
-is what powers the "WhatsApp queries" section of the internal monitoring
-dashboard (`wi_web_service`'s `/internal/dashboard`).
+account" - gets logged as a `QueryEvent` row (`_record_query_event`).
 
 ## Configuration
 
