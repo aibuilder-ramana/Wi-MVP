@@ -3,7 +3,7 @@ let currentPhone = '';
 let currentWaitlistPhone = '';
 let resendTimer = null;
 
-// [name, ISO 3166-1 alpha-2, E.164 calling code] - the flag is derived from
+// [name, ISO 3166-1 alpha-2, E.164 calling code] - each flag is built out of
 // the ISO code (two regional-indicator codepoints) rather than stored as an
 // emoji literal, so this table is just data, not 195 hand-typed glyphs.
 const COUNTRIES = [

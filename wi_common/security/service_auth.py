@@ -85,6 +85,8 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
+    # Our responses are only ever loaded by our own pages.
+    "Cross-Origin-Resource-Policy": "same-origin",
 }
 
 
@@ -94,12 +96,20 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
     headers = dict(SECURITY_HEADERS)
     if csp:
         headers["Content-Security-Policy"] = csp
+    if browser_facing:
+        # Cross-origin isolation without breaking the few cross-origin images
+        # we show (Google profile pictures): they load, just without cookies.
+        headers["Cross-Origin-Embedder-Policy"] = "credentialless"
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         response = await call_next(request)
         for name, value in headers.items():
             response.headers.setdefault(name, value)
+        # Pages and API answers can carry personal data: never cache them.
+        # Static assets (fonts, images, css) keep the server's caching.
+        if not request.url.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     if browser_facing:

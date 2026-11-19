@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings as get_data_access_settings
@@ -55,6 +56,7 @@ app = FastAPI(
     description="Google sign-in, read-only Gmail/Calendar consent, ingestion triggers",
     version="0.1.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 
 # CORS only for CORS_ALLOWED_ORIGINS (getwi.app), never "*" with
@@ -435,6 +437,8 @@ class OTPVerifyBody(BaseModel):
 async def verify_otp_and_login(body: OTPVerifyBody, request: Request, response: Response) -> dict[str, str | None]:
     try:
         await otp.verify_otp(body.phone_number, body.code)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Please enter a valid phone number.") from error
     except otp.OTPRateLimited as error:
         raise HTTPException(status_code=429, detail=str(error)) from error
     except otp.OTPInvalid as error:

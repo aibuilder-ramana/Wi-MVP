@@ -85,9 +85,7 @@ async def expert_pay(token: str) -> JSONResponse | dict[str, object]:
 # ---------------------------------------------------------------- rendering
 
 _STYLE = """
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<link href="/static/fonts/fonts.css" rel="stylesheet">
 <style>
   :root {
     --ink: #0f2436; --ink-2: #4b5a66; --muted: #8a949c; --line: rgba(15,36,54,.1);

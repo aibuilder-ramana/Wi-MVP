@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.observability import init_error_tracking
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
@@ -68,6 +69,7 @@ app = FastAPI(
     description="Every data source Wi connects to, publishing to Kafka",
     version="0.1.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 
 # No browser ever calls this service: no CORS at all, just the headers.

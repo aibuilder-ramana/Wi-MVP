@@ -14,13 +14,14 @@ from pydantic import BaseModel
 
 from llm_gateway.observability import init_error_tracking
 
+from .api_docs import api_docs_kwargs
 from .build_info import build_commit
 from .clients import LLMClient, build_client
 from .clients.embeddings import get_embeddings
 from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
 from .config import get_settings
 from .logging_config import configure_logging
-from .security import require_service_token
+from .security import install_security_headers, require_service_token
 
 settings = get_settings()
 configure_logging("llm-gateway")
@@ -38,7 +39,9 @@ app = FastAPI(
     description="Chat completions + embeddings gateway for Wi services",
     version="0.1.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
+install_security_headers(app)
 
 # Never called from a browser: no CORS. Every /v1/* route needs the internal
 # service token (security.py) - the service must never be an open proxy to

@@ -31,7 +31,7 @@ _SCRIPT_TAG = re.compile(r"<script(?=[\s>])(?![^>]*\bnonce=)", re.IGNORECASE)
 HANDLER_SHIM = r"""
 (function () {
   // focus/blur and mouseenter/mouseleave do not bubble: they are caught via
-  // focusin/focusout and mouseover/mouseout, and run only where they apply.
+  // focusin/focusout and mouseover/mouseout, scoped to the target element.
   var TYPES = {click: 'click', change: 'change', input: 'input', keydown: 'keydown', mousedown: 'mousedown',
                focusin: 'focus', focusout: 'blur', mouseover: 'mouseenter', mouseout: 'mouseleave'};
   function split(text, sep) {
@@ -98,8 +98,8 @@ def build_csp(nonce: str = "") -> str:
     return (
         "default-src 'self'; "
         f"script-src {scripts}; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com; "
+        "style-src 'self' 'unsafe-inline'; "
+        "font-src 'self'; "
         "img-src 'self' data: https://*.googleusercontent.com; "
         "connect-src 'self' https://ipwho.is; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
