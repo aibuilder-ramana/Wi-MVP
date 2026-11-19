@@ -139,7 +139,7 @@ async def extract_topics(user_id: uuid.UUID, content: str) -> list[ExtractedTopi
         return []
 
 
-async def record_topic_links(
+async def record_topic_links(  # noqa: PLR0913 - one item's identity plus its topics; tests call it positionally
     user_id: uuid.UUID,
     connection_id: uuid.UUID,
     connector_type: str,

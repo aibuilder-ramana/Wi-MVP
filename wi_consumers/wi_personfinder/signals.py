@@ -215,7 +215,15 @@ def _evidence_sort_key(
     return matched, timestamp
 
 
-def _add_interaction(
+@dataclass(frozen=True)
+class _Matching:
+    """What every interaction is scored against: the request's keywords and
+    the user's own addresses (never a candidate)."""
+    keywords: set[str]
+    own_emails: set[str]
+
+
+def _add_interaction(  # noqa: PLR0913 - keyword-only; tests call it by these names
     candidates: dict[str, CandidateSignals],
     *,
     email: str,
@@ -256,6 +264,73 @@ def _add_interaction(
         candidate.evidence.append(evidence)
 
 
+def _gmail_interaction(message: Any, thread: Any) -> tuple[EvidenceSignal, dict[str, str | None]]:
+    """One Gmail message as evidence, and its participants {email: name or None}.
+
+    message/thread are the (message, thread) ORM row pairs retrieve_candidate_signals
+    used to read; those models are gone (see the module docstring), so Any."""
+    subject = message.subject or thread.subject or "(no subject)"
+    snippet = thread.snippet or ""
+    evidence = EvidenceSignal(
+        source_type="gmail",
+        # The snippet/search text below belongs to the Gmail thread,
+        # not necessarily this individual message. Point provenance
+        # at that exact source object instead of pretending a
+        # message-level id supports thread-level text.
+        reference_id=thread.google_thread_id,
+        observed_at=message.internal_date,
+        summary=f"Email subject: {subject}",
+        searchable_text=f"{subject} {snippet}",
+    )
+    participants: dict[str, str | None] = {
+        _normalise_email(participant_email): None
+        for participant_email in [
+            *(message.recipients or []),
+            *(message.cc or []),
+            *(message.bcc or []),
+        ]
+        if _normalise_email(participant_email)
+    }
+    sender_email = _normalise_email(message.sender_email)
+    if sender_email:
+        participants[sender_email] = message.sender_name
+    return evidence, participants
+
+
+def _calendar_interaction(event: Any) -> tuple[EvidenceSignal, dict[str, str | None]]:
+    """One calendar event as evidence, and its participants {email: name or None}."""
+    evidence = EvidenceSignal(
+        source_type="calendar",
+        reference_id=event.google_event_id,
+        observed_at=event.start_time,
+        summary=f"Calendar event: {event.title or '(untitled event)'}",
+        searchable_text=f"{event.title or ''} {event.location or ''}",
+    )
+    participants: dict[str, str | None] = {}
+    organizer_email = _normalise_email(event.organizer_email)
+    if organizer_email:
+        participants[organizer_email] = None
+    for attendee in event.attendees or []:
+        if not isinstance(attendee, dict):
+            continue
+        attendee_email = _normalise_email(attendee.get("email"))
+        if attendee_email:
+            participants[attendee_email] = attendee.get("name") or participants.get(
+                attendee_email
+            )
+    return evidence, participants
+
+
+def _add_all(
+    candidates: dict[str, CandidateSignals], evidence: EvidenceSignal, participants: dict[str, str | None], matching: _Matching,
+) -> None:
+    for participant_email, participant_name in participants.items():
+        _add_interaction(
+            candidates, email=participant_email, name=participant_name, evidence=evidence,
+            keywords=matching.keywords, own_emails=matching.own_emails,
+        )
+
+
 async def retrieve_candidate_signals(
     user_id: uuid.UUID,
     request: str,
@@ -287,71 +362,11 @@ async def retrieve_candidate_signals(
     gmail_rows: list[tuple[Any, Any]] = []
     calendar_rows: list[Any] = []
 
+    matching = _Matching(keywords, own_emails)
     for message, thread in gmail_rows:
-        subject = message.subject or thread.subject or "(no subject)"
-        snippet = thread.snippet or ""
-        evidence = EvidenceSignal(
-            source_type="gmail",
-            # The snippet/search text below belongs to the Gmail thread,
-            # not necessarily this individual message. Point provenance
-            # at that exact source object instead of pretending a
-            # message-level id supports thread-level text.
-            reference_id=thread.google_thread_id,
-            observed_at=message.internal_date,
-            summary=f"Email subject: {subject}",
-            searchable_text=f"{subject} {snippet}",
-        )
-        participants = {
-            _normalise_email(participant_email): None
-            for participant_email in [
-                *(message.recipients or []),
-                *(message.cc or []),
-                *(message.bcc or []),
-            ]
-            if _normalise_email(participant_email)
-        }
-        sender_email = _normalise_email(message.sender_email)
-        if sender_email:
-            participants[sender_email] = message.sender_name
-        for participant_email, participant_name in participants.items():
-            _add_interaction(
-                candidates,
-                email=participant_email,
-                name=participant_name,
-                evidence=evidence,
-                keywords=keywords,
-                own_emails=own_emails,
-            )
-
+        _add_all(candidates, *_gmail_interaction(message, thread), matching)
     for event in calendar_rows:
-        evidence = EvidenceSignal(
-            source_type="calendar",
-            reference_id=event.google_event_id,
-            observed_at=event.start_time,
-            summary=f"Calendar event: {event.title or '(untitled event)'}",
-            searchable_text=f"{event.title or ''} {event.location or ''}",
-        )
-        participants = {}
-        organizer_email = _normalise_email(event.organizer_email)
-        if organizer_email:
-            participants[organizer_email] = None
-        for attendee in event.attendees or []:
-            if not isinstance(attendee, dict):
-                continue
-            attendee_email = _normalise_email(attendee.get("email"))
-            if attendee_email:
-                participants[attendee_email] = attendee.get("name") or participants.get(
-                    attendee_email
-                )
-        for participant_email, participant_name in participants.items():
-            _add_interaction(
-                candidates,
-                email=participant_email,
-                name=participant_name,
-                evidence=evidence,
-                keywords=keywords,
-                own_emails=own_emails,
-            )
+        _add_all(candidates, *_calendar_interaction(event), matching)
 
     for candidate in candidates.values():
         candidate.evidence.sort(

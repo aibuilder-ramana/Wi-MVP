@@ -68,8 +68,8 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
         }
 
 
-@router.get("/people", response_model=None)
-async def get_people(
+@router.get("/people")
+async def get_people(  # noqa: PLR0913 - FastAPI route: each parameter is a query-string field
     user: User = CurrentUser,
     circle: str | None = None,
     topic: str | None = None,

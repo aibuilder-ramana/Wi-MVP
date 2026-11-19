@@ -67,7 +67,7 @@ class SyncStateTracker:
 class ConnectorConfig:
     """Configuration for a connector loaded from config."""
     
-    def __init__(
+    def __init__(  # noqa: PLR0913 - a config value object; every field is passed by name
         self,
         connector_type: str,
         connection_id: uuid.UUID,

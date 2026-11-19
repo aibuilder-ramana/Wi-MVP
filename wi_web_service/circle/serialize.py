@@ -6,6 +6,7 @@ here is LLM-phrased narrative; see constants.py's PREDICATE_PHRASE comment
 for why.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
 from typing import Any
 
@@ -200,22 +201,21 @@ def _person_summary(p: ExpertisePerson, on_wi_ids: set[str], top_scores: list[La
     }
 
 
-async def list_people(
-    session: AsyncSession,
-    user_id: uuid.UUID,
-    *,
-    circle: str | None = None,
-    topic_id: str | None = None,
-    filter_key: str | None = None,
-    query: str | None = None,
-    sort: str = "tie",
-    limit: int = 40,
-    offset: int = 0,
-) -> JSONObject:
-    people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
-    people = list(people_result.scalars().all())
-    on_wi_ids = await _on_wi_ids(session, people)
+@dataclass(frozen=True)
+class PeopleQuery:
+    """Which people the list shows (circle, topic, filter, free text), in
+    which order, and which page of them."""
+    circle: str | None = None
+    topic_id: str | None = None
+    filter_key: str | None = None
+    query: str | None = None
+    sort: str = "tie"
+    limit: int = 40
+    offset: int = 0
 
+
+async def _scores_by_person(session: AsyncSession, user_id: uuid.UUID) -> dict[str, list[LabelledScore]]:
+    """Each person's undisputed topic scores with the topic label, best first."""
     scores_result = await session.execute(
         select(ExpertisePersonTopicScore, ExpertiseTopic.label)
         .join(ExpertiseTopic, ExpertiseTopic.id == ExpertisePersonTopicScore.topic_id)
@@ -229,43 +229,70 @@ async def list_people(
         scores_by_person.setdefault(score.person_id, []).append((score, label))
     for pid in scores_by_person:
         scores_by_person[pid].sort(key=lambda pair: pair[0].expertise_score, reverse=True)
+    return scores_by_person
 
-    q = (query or "").strip().lower()
 
-    def matches(p: ExpertisePerson) -> bool:
-        relationship = p.relationship or {}
-        if circle and circle_for_person(relationship, p.circle_override) != circle:
-            return False
-        if topic_id and not any(s.topic_id == topic_id for s, _ in scores_by_person.get(p.id, [])):
-            return False
-        if filter_key == "dormant" and (_days_since(relationship.get("last_interaction_at")) or 0) <= 180:
-            return False
-        if filter_key == "active" and (_days_since(relationship.get("last_interaction_at")) or 9999) > 30:
-            return False
-        if filter_key == "onwi" and p.id not in on_wi_ids:
-            return False
-        if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():  # noqa: SIM103 - keeps the filter chain uniform
-            return False
-        return True
+def _filter_matches(filter_key: str | None, p: ExpertisePerson, on_wi_ids: set[str]) -> bool:
+    relationship = p.relationship or {}
+    if filter_key == "dormant" and (_days_since(relationship.get("last_interaction_at")) or 0) <= 180:
+        return False
+    if filter_key == "active" and (_days_since(relationship.get("last_interaction_at")) or 9999) > 30:
+        return False
+    return not (filter_key == "onwi" and p.id not in on_wi_ids)
 
-    filtered = [p for p in people if matches(p)]
 
-    def sort_key(p: ExpertisePerson) -> float:
-        relationship = p.relationship or {}
-        if sort == "recent":
-            # Fewest days since contact first (the sort is reversed); no
-            # known contact at all goes last.
-            days = _days_since(relationship.get("last_interaction_at"))
-            return -(days if days is not None else 9999)
-        if sort == "expertise":
-            top = scores_by_person.get(p.id, [])
-            return top[0][0].expertise_score if top else 0.0
-        strength: float = relationship.get("relationship_strength", 0.0)
-        return strength
+def _matches(
+    p: ExpertisePerson, wanted: PeopleQuery, scores_by_person: dict[str, list[LabelledScore]], on_wi_ids: set[str],
+) -> bool:
+    relationship = p.relationship or {}
+    q = (wanted.query or "").strip().lower()
+    if wanted.circle and circle_for_person(relationship, p.circle_override) != wanted.circle:
+        return False
+    if wanted.topic_id and not any(s.topic_id == wanted.topic_id for s, _ in scores_by_person.get(p.id, [])):
+        return False
+    if not _filter_matches(wanted.filter_key, p, on_wi_ids):
+        return False
+    if q and q not in p.name.lower() and q not in RELATIONSHIP_TYPE_LABEL.get(relationship.get("type") or "", "").lower():  # noqa: SIM103 - keeps the filter chain uniform
+        return False
+    return True
 
-    filtered.sort(key=sort_key, reverse=True)
+
+def _sort_key(sort: str, p: ExpertisePerson, scores_by_person: dict[str, list[LabelledScore]]) -> float:
+    relationship = p.relationship or {}
+    if sort == "recent":
+        # Fewest days since contact first (the sort is reversed); no
+        # known contact at all goes last.
+        days = _days_since(relationship.get("last_interaction_at"))
+        return -(days if days is not None else 9999)
+    if sort == "expertise":
+        top = scores_by_person.get(p.id, [])
+        return top[0][0].expertise_score if top else 0.0
+    strength: float = relationship.get("relationship_strength", 0.0)
+    return strength
+
+
+async def list_people(  # noqa: PLR0913 - keyword-only list options (the API's query string); tests pass them by name
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    circle: str | None = None,
+    topic_id: str | None = None,
+    filter_key: str | None = None,
+    query: str | None = None,
+    sort: str = "tie",
+    limit: int = 40,
+    offset: int = 0,
+) -> JSONObject:
+    wanted = PeopleQuery(circle, topic_id, filter_key, query, sort, limit, offset)
+    people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
+    people = list(people_result.scalars().all())
+    on_wi_ids = await _on_wi_ids(session, people)
+    scores_by_person = await _scores_by_person(session, user_id)
+
+    filtered = [p for p in people if _matches(p, wanted, scores_by_person, on_wi_ids)]
+    filtered.sort(key=lambda p: _sort_key(wanted.sort, p, scores_by_person), reverse=True)
     total = len(filtered)
-    page = filtered[offset:offset + limit]
+    page = filtered[wanted.offset:wanted.offset + wanted.limit]
 
     return {
         "total": total,

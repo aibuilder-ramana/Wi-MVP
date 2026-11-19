@@ -132,7 +132,7 @@ async def get_ingestion_document(
     return result.scalar_one_or_none()
 
 
-async def upsert_ingestion_document(
+async def upsert_ingestion_document(  # noqa: PLR0913 - the row's identity columns; tests stub this exact signature
     session: AsyncSession,
     user_id: uuid.UUID,
     connector_type: str,
@@ -210,7 +210,7 @@ async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
     return bool(job and job.cancel_requested)
 
 
-async def finish_sync_job(
+async def finish_sync_job(  # noqa: PLR0913 - the SyncJob's closing columns; tests assert on these positional args
     session: AsyncSession,
     job_id: uuid.UUID,
     status: str,
@@ -339,7 +339,7 @@ async def save_sync_state(
         row.last_successful_sync_at = now
 
 
-async def save_watch_channel(
+async def save_watch_channel(  # noqa: PLR0913 - optional channel fields passed by keyword; tests stub them as **kwargs
     connection_id: uuid.UUID,
     connector_type: str,
     expiration_at: datetime | None = None,

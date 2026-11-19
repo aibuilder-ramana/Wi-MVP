@@ -40,6 +40,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, NotRequired, Optional, Protocol, Sequence, TypedDict
 from uuid import UUID
 
@@ -107,6 +108,9 @@ class _ConsumerRecord(Protocol):
 
     @property
     def key(self) -> bytes | None: ...
+
+    @property
+    def value(self) -> bytes: ...
 
 
 class ConsumedEvent:
@@ -220,7 +224,7 @@ async def publish_json(topic: str, *, key: str, payload: dict[str, Any]) -> None
     await producer.send_and_wait(topic, value=json.dumps(payload).encode("utf-8"), key=key.encode("utf-8"))
 
 
-async def emit_event(
+async def emit_event(  # noqa: PLR0913 - keyword-only row columns, passed by name by every connector
     session: AsyncSession,
     *,
     user_id: UUID,
@@ -308,7 +312,29 @@ async def run_outbox_relay_loop(
                 await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
 
 
-async def _dead_letter_undecodable(
+@dataclass
+class _ConsumerRun:
+    """What one run_kafka_consumer_loop call passes to each step: where to
+    dead-letter, how many attempts a message gets, which source types it
+    reads, the per-message attempt counts (keyed (partition, offset)), and
+    the currently connected consumer."""
+    producer: AIOKafkaProducer
+    consumer_name: str
+    process_fn: ProcessFn
+    dlq_topic: str
+    max_attempts: int
+    source_type_set: set[str] | None
+    attempt_counts: dict[tuple[int, int], int] = field(default_factory=dict)
+    consumer: AIOKafkaConsumer | None = None
+
+    def connected(self) -> AIOKafkaConsumer:
+        """The consumer run_kafka_consumer_loop connected before any step runs."""
+        if self.consumer is None:
+            raise RuntimeError(f"consumer={self.consumer_name} used before it connected")
+        return self.consumer
+
+
+async def _dead_letter_undecodable(  # noqa: PLR0913 - tests call this exact signature
     producer: AIOKafkaProducer, dlq_topic: str, consumer_name: str,
     tp: _TopicPartition, message: _ConsumerRecord, exc: Exception,
 ) -> None:
@@ -323,7 +349,110 @@ async def _dead_letter_undecodable(
         logger.exception("consumer=%s could not dead-letter undecodable message", consumer_name)
 
 
-async def run_kafka_consumer_loop(
+async def _connect(topic: str, consumer_name: str) -> AIOKafkaConsumer | None:
+    """A started consumer for `topic`, or None (after logging) when the broker is unreachable."""
+    try:
+        consumer = AIOKafkaConsumer(
+            topic,
+            bootstrap_servers=get_settings().kafka.bootstrap_servers,
+            group_id=consumer_name,
+            enable_auto_commit=False,
+        )
+        await consumer.start()
+    except Exception:
+        logger.exception("consumer=%s failed to connect to broker, retrying", consumer_name)
+        return None
+    return consumer
+
+
+async def _retry_or_dead_letter(
+    run: _ConsumerRun, tp: _TopicPartition, message: _ConsumerRecord, safe: dict[str, Any], exc: Exception,
+) -> bool:
+    """After a failed process_fn: rewind to retry, or dead-letter and commit
+    forward. Returns False when the partition must stop here for this batch."""
+    consumer, consumer_name, max_attempts = run.connected(), run.consumer_name, run.max_attempts
+    msg_key = (tp.partition, message.offset)
+    attempts = run.attempt_counts.get(msg_key, 0) + 1
+    run.attempt_counts[msg_key] = attempts
+    if attempts < max_attempts:
+        logger.warning(
+            "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
+            consumer_name, safe, attempts, max_attempts, exc, exc_info=exc,
+        )
+        await asyncio.sleep(min(2 ** attempts, 30))
+        consumer.seek(tp, message.offset)
+        return False
+    try:
+        await run.producer.send_and_wait(
+            run.dlq_topic,
+            value=json.dumps({"error": repr(exc), "event": safe}).encode("utf-8"),
+            key=message.key,
+        )
+    except Exception:
+        logger.exception(
+            "consumer=%s payload=%s failed to DLQ after %d attempts - "
+            "not committing, will retry",
+            consumer_name, safe, attempts,
+        )
+        consumer.seek(tp, message.offset)
+        return False
+    logger.critical(
+        "consumer=%s dead-lettering payload=%s after %d attempts: %r",
+        consumer_name, safe, attempts, exc, exc_info=exc,
+    )
+    run.attempt_counts.pop(msg_key, None)
+    await consumer.commit({tp: message.offset + 1})
+    return True
+
+
+async def _handle_message(run: _ConsumerRun, tp: _TopicPartition, message: _ConsumerRecord) -> bool:
+    """Decodes, filters and processes one message, committing past it when
+    done with it. Returns False when the rest of this partition's batch must wait."""
+    consumer = run.connected()
+    try:
+        payload = json.loads(message.value)
+        if not isinstance(payload, dict):
+            raise ValueError("payload is not a JSON object")
+    except ValueError as exc:
+        # A message that can never be processed: dead-letter
+        # where it was (never its bytes - they may hold
+        # email content) and move on, instead of crashing
+        # this consumer on every restart.
+        await _dead_letter_undecodable(run.producer, run.dlq_topic, run.consumer_name, tp, message, exc)
+        await consumer.commit({tp: message.offset + 1})
+        return True
+    safe = _without_content(payload)
+
+    if run.source_type_set is not None and payload.get("source_type") not in run.source_type_set:
+        await consumer.commit({tp: message.offset + 1})
+        return True
+
+    try:
+        await run.process_fn(payload)
+        run.attempt_counts.pop((tp.partition, message.offset), None)
+        await consumer.commit({tp: message.offset + 1})
+    except Exception as exc:  # noqa: BLE001 - _retry_or_dead_letter logs it with exc_info
+        return await _retry_or_dead_letter(run, tp, message, safe, exc)
+    return True
+
+
+async def _receive(run: _ConsumerRun, stop: asyncio.Event | None) -> None:
+    """Polls and handles batches until `stop` is set or the broker connection fails."""
+    consumer = run.connected()
+    while stop is None or not stop.is_set():
+        try:
+            batches = await consumer.getmany(timeout_ms=1000)
+        except Exception:
+            logger.exception("consumer=%s broker error while receiving, reconnecting", run.consumer_name)
+            return
+
+        for tp, messages in batches.items():
+            for message in messages:
+                if not await _handle_message(run, tp, message):
+                    break
+
+
+async def run_kafka_consumer_loop(  # noqa: PLR0913 - public API; options are keyword-only and every consumer passes them by name
     topic: str,
     consumer_name: str,
     process_fn: ProcessFn,
@@ -359,87 +488,18 @@ async def run_kafka_consumer_loop(
     have their own retry/DLQ path above) and backs off/resumes - a
     transient Redpanda restart shouldn't permanently kill a consumer.
     """
-    producer = await _get_producer()
-    source_type_set = set(source_types) if source_types is not None else None
-    attempt_counts: dict[tuple[int, int], int] = {}
+    run = _ConsumerRun(
+        producer=await _get_producer(), consumer_name=consumer_name, process_fn=process_fn, dlq_topic=dlq_topic,
+        max_attempts=max_attempts, source_type_set=set(source_types) if source_types is not None else None,
+    )
 
     while stop is None or not stop.is_set():
-        try:
-            consumer = AIOKafkaConsumer(
-                topic,
-                bootstrap_servers=get_settings().kafka.bootstrap_servers,
-                group_id=consumer_name,
-                enable_auto_commit=False,
-            )
-            await consumer.start()
-        except Exception:
-            logger.exception("consumer=%s failed to connect to broker, retrying", consumer_name)
+        consumer = await _connect(topic, consumer_name)
+        if consumer is None:
             await asyncio.sleep(5.0)
             continue
-
+        run.consumer = consumer
         try:
-            while stop is None or not stop.is_set():
-                try:
-                    batches = await consumer.getmany(timeout_ms=1000)
-                except Exception:
-                    logger.exception("consumer=%s broker error while receiving, reconnecting", consumer_name)
-                    break
-
-                for tp, messages in batches.items():
-                    for message in messages:
-                        try:
-                            payload = json.loads(message.value)
-                            if not isinstance(payload, dict):
-                                raise ValueError("payload is not a JSON object")
-                        except ValueError as exc:
-                            # A message that can never be processed: dead-letter
-                            # where it was (never its bytes - they may hold
-                            # email content) and move on, instead of crashing
-                            # this consumer on every restart.
-                            await _dead_letter_undecodable(producer, dlq_topic, consumer_name, tp, message, exc)
-                            await consumer.commit({tp: message.offset + 1})
-                            continue
-                        safe = _without_content(payload)
-                        msg_key = (tp.partition, message.offset)
-
-                        if source_type_set is not None and payload.get("source_type") not in source_type_set:
-                            await consumer.commit({tp: message.offset + 1})
-                            continue
-
-                        try:
-                            await process_fn(payload)
-                            attempt_counts.pop(msg_key, None)
-                            await consumer.commit({tp: message.offset + 1})
-                        except Exception as exc:
-                            attempts = attempt_counts.get(msg_key, 0) + 1
-                            attempt_counts[msg_key] = attempts
-                            if attempts < max_attempts:
-                                logger.warning(
-                                    "consumer=%s payload=%s failed (attempt %d/%d), will retry: %r",
-                                    consumer_name, safe, attempts, max_attempts, exc, exc_info=exc,
-                                )
-                                await asyncio.sleep(min(2 ** attempts, 30))
-                                consumer.seek(tp, message.offset)
-                                break
-                            try:
-                                await producer.send_and_wait(
-                                    dlq_topic,
-                                    value=json.dumps({"error": repr(exc), "event": safe}).encode("utf-8"),
-                                    key=message.key,
-                                )
-                            except Exception:
-                                logger.exception(
-                                    "consumer=%s payload=%s failed to DLQ after %d attempts - "
-                                    "not committing, will retry",
-                                    consumer_name, safe, attempts,
-                                )
-                                consumer.seek(tp, message.offset)
-                                break
-                            logger.critical(
-                                "consumer=%s dead-lettering payload=%s after %d attempts: %r",
-                                consumer_name, safe, attempts, exc, exc_info=exc,
-                            )
-                            attempt_counts.pop(msg_key, None)
-                            await consumer.commit({tp: message.offset + 1})
+            await _receive(run, stop)
         finally:
             await consumer.stop()

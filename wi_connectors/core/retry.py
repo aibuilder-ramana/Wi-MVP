@@ -122,7 +122,7 @@ def _project_rate_limiter_for(service: str) -> RateLimiter:
     return _project_rate_limiters[service]
 
 
-async def call_with_retry(
+async def call_with_retry(  # noqa: PLR0913 - keyword-only retry policy, passed by name by each connector
     fn: Callable[[], T],
     *,
     max_retries: int,

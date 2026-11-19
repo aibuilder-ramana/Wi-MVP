@@ -64,6 +64,32 @@ class SwiggyDomainError(Exception):
     retried."""
 
 
+def _status_wants_retry(response: httpx.Response, tool_name: str, can_retry: bool) -> bool:
+    """Raises for a classified HTTP failure; True for a transient 5xx that may be retried."""
+    if response.status_code == 401:
+        raise SwiggyAuthError(f"{tool_name}: access token rejected")
+    if response.status_code == 400:
+        raise SwiggyBadInputError(f"{tool_name}: {response.text}")
+    if response.status_code in _RETRYABLE_STATUS:
+        if not can_retry:
+            response.raise_for_status()
+        return True
+    response.raise_for_status()
+    return False
+
+
+def _raise_unless_retryable(error: dict[str, Any], tool_name: str, can_retry: bool) -> None:
+    """A JSON-RPC error: auth (-32001) and domain errors raise; an internal
+    error (-32603) returns so the call is retried, while retries remain."""
+    code = error.get("code")
+    message = error.get("message", str(error))
+    if code == -32001:
+        raise SwiggyAuthError(f"{tool_name}: {message}")
+    if code == -32603 and can_retry:
+        return
+    raise SwiggyDomainError(f"{tool_name}: {message}")
+
+
 async def call_tool(
     server: str, tool_name: str, arguments: dict[str, Any], access_token: str, *, retryable: bool = True,
 ) -> Any:
@@ -93,41 +119,24 @@ async def call_tool(
 
     attempt = 0
     while True:
+        can_retry = retryable and attempt < _MAX_RETRIES
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(url, json=body, headers=headers)
         except httpx.HTTPError:
-            if not retryable or attempt >= _MAX_RETRIES:
+            if not can_retry:
                 raise
             await _backoff(attempt)
             attempt += 1
             continue
 
-        if response.status_code == 401:
-            raise SwiggyAuthError(f"{tool_name}: access token rejected")
-        if response.status_code == 400:
-            raise SwiggyBadInputError(f"{tool_name}: {response.text}")
-        if response.status_code in _RETRYABLE_STATUS:
-            if not retryable or attempt >= _MAX_RETRIES:
-                response.raise_for_status()
-            await _backoff(attempt)
-            attempt += 1
-            continue
-        response.raise_for_status()
-
-        envelope = response.json()
-        if "error" in envelope:
-            code = envelope["error"].get("code")
-            message = envelope["error"].get("message", str(envelope["error"]))
-            if code == -32001:
-                raise SwiggyAuthError(f"{tool_name}: {message}")
-            if code == -32603 and retryable and attempt < _MAX_RETRIES:
-                await _backoff(attempt)
-                attempt += 1
-                continue
-            raise SwiggyDomainError(f"{tool_name}: {message}")
-
-        return _read_tool_data(envelope.get("result", {}), tool_name)
+        if not _status_wants_retry(response, tool_name, can_retry):
+            envelope = response.json()
+            if "error" not in envelope:
+                return _read_tool_data(envelope.get("result", {}), tool_name)
+            _raise_unless_retryable(envelope["error"], tool_name, can_retry)
+        await _backoff(attempt)
+        attempt += 1
 
 
 def _read_tool_data(result: _ToolResult, tool_name: str) -> Any:

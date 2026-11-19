@@ -136,7 +136,7 @@ class GraphService:
             await self._graphiti.build_indices_and_constraints()
             self._initialized = True
 
-    async def add_episode(
+    async def add_episode(  # noqa: PLR0913 - mirrors Graphiti.add_episode; 20+ callers pass these by name
         self,
         user_id: uuid.UUID,
         name: str,

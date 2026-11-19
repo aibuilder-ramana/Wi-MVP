@@ -9,6 +9,7 @@ or confirmation, not arbitrate a race).
 """
 import uuid
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, List, Optional, Tuple
 
@@ -129,7 +130,7 @@ async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> str | Non
 
 # --------------------------------------------------------------- nudges
 
-async def create_nudge(
+async def create_nudge(  # noqa: PLR0913 - the new row's columns; test helpers call it positionally
     session: AsyncSession, user_id: uuid.UUID, title: str, kind: str, tz: str,
     recurrence: RecurrenceRule | None, ends_on: date | None, privacy_mode: str | None = None, source: str = "typed",
 ) -> Nudge:
@@ -294,7 +295,7 @@ async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Nu
 
 # -------------------------------------------------------- audit / operations
 
-def audit(
+def audit(  # noqa: PLR0913 - one audit row's columns; 20+ call sites pass them positionally
     session: AsyncSession, user_id: uuid.UUID, event: str, actor: str,
     nudge_id: uuid.UUID | None = None, occurrence_id: uuid.UUID | None = None,
     before: str | None = None, after: str | None = None, detail: dict[str, Any] | None = None,
@@ -305,23 +306,29 @@ def audit(
     ))
 
 
-async def get_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str,
-) -> NudgeOperation | None:
+@dataclass(frozen=True)
+class OperationKey:
+    """Identifies one idempotent operation: whose, from which inbound message,
+    what kind, and the command's own key."""
+    user_id: uuid.UUID
+    inbound_message_id: str
+    kind: str
+    command_key: str
+
+
+async def get_operation(session: AsyncSession, key: OperationKey) -> NudgeOperation | None:
     return (await session.execute(
         select(NudgeOperation).where(
-            NudgeOperation.user_id == user_id, NudgeOperation.inbound_message_id == inbound_message_id,
-            NudgeOperation.operation_kind == kind, NudgeOperation.command_key == command_key,
+            NudgeOperation.user_id == key.user_id, NudgeOperation.inbound_message_id == key.inbound_message_id,
+            NudgeOperation.operation_kind == key.kind, NudgeOperation.command_key == key.command_key,
         )
     )).scalar_one_or_none()
 
 
-def add_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str, result: dict[str, Any],
-) -> None:
+def add_operation(session: AsyncSession, key: OperationKey, result: dict[str, Any]) -> None:
     session.add(NudgeOperation(
-        user_id=user_id, inbound_message_id=inbound_message_id, operation_kind=kind,
-        command_key=command_key, result=result,
+        user_id=key.user_id, inbound_message_id=key.inbound_message_id, operation_kind=key.kind,
+        command_key=key.command_key, result=result,
     ))
 
 

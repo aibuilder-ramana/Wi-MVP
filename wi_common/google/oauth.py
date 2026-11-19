@@ -35,7 +35,7 @@ logger = logging.getLogger("wi_common.google.oauth")
 class GoogleCredentials:
     """Wrapper for Google OAuth credentials."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - mirrors google.oauth2 Credentials' fields, passed by name
         self,
         # None until the credentials have been refreshed at least once.
         access_token: str | None,

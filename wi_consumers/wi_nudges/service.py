@@ -62,13 +62,12 @@ async def _idempotent(
     for _ in range(_MAX_TRIES):
         try:
             async with db_manager.session() as session:
-                stored = await repo.get_operation(session, ctx.user_id, ctx.inbound_message_id, kind, key)
+                operation = repo.OperationKey(ctx.user_id, ctx.inbound_message_id, kind, key)
+                stored = await repo.get_operation(session, operation)
                 if stored is not None:
                     return NudgeReply.model_validate(stored.result)
                 result = await run(session)
-                repo.add_operation(
-                    session, ctx.user_id, ctx.inbound_message_id, kind, key, result.model_dump(mode="json"),
-                )
+                repo.add_operation(session, operation, result.model_dump(mode="json"))
                 return result
         except IntegrityError as error:
             # A concurrent duplicate committed first; loop and read its result.
@@ -86,7 +85,7 @@ async def handle_command(
     )
 
 
-async def handle_tap(
+async def handle_tap(  # noqa: PLR0913 - entry point the webhook and tests call; now/llm_complete are optional test seams
     user_id: uuid.UUID, from_number: str, raw_payload: str, wamid: str | None,
     now: datetime | None = None, llm_complete: LlmComplete = None,
 ) -> NudgeReply:
@@ -108,7 +107,7 @@ def is_deadline_reply_candidate(text: str) -> bool:
     return deadline_answers.classify_reply(text) is not None or deadline_answers.classify_toggle(text) is not None
 
 
-async def handle_deadline_reply(
+async def handle_deadline_reply(  # noqa: PLR0913 - entry point the webhook and tests call; now/llm_complete are optional test seams
     user_id: uuid.UUID, from_number: str, text: str, wamid: str | None,
     now: datetime | None = None, llm_complete: LlmComplete = None,
 ) -> NudgeReply | None:
@@ -136,7 +135,7 @@ async def handle_deadline_reply(
     key = hashlib.sha1(f"deadline_reply:{answer}".encode(), usedforsecurity=False).hexdigest()[:24]
     async with db_manager.session() as session:
         if wamid is not None:                    # a redelivered message replays its first answer
-            stored = await repo.get_operation(session, user_id, wamid, "deadline_reply", key)
+            stored = await repo.get_operation(session, repo.OperationKey(user_id, wamid, "deadline_reply", key))
             if stored is not None:
                 return NudgeReply.model_validate(stored.result)
         live = await repo.live_pending(session, user_id, now)

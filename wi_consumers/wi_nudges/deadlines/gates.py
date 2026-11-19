@@ -216,7 +216,7 @@ def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") ->
     return "suspected_phishing" if (sum(infra) >= 2 or (any(infra) and pushy)) else None
 
 
-def before_model(
+def before_model(  # noqa: PLR0913 - metadata of one email; tests call it positionally
     content: str, labels: Iterable[str] | None, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
 ) -> str | None:
     """The checks that read only the email's own metadata and wording and need no model.

@@ -265,7 +265,7 @@ async def _flushed_add_episode(self: Any, *args: Any, **kwargs: Any) -> Any:
     return result
 
 
-async def _corroboration_gated_resolve_with_llm(
+async def _corroboration_gated_resolve_with_llm(  # noqa: PLR0913 - replaces graphiti's function of the same signature
     llm_client: Any,
     extracted_nodes: list[EntityNode],
     indexes: Any,

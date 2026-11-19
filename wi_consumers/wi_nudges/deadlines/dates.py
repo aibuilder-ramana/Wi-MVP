@@ -161,20 +161,12 @@ def _month_end(day: date) -> date:
     return first_next - timedelta(days=1)
 
 
-def relative_matches(text: str, reference: date) -> list[tuple[int, int, date, str | None]]:
-    """[(start, end, date, assumed)] for every day or period named relative to `reference` (the email's own
-    date). `assumed` is None when the phrase pins a day exactly, else the phrase the date was ASSUMED from.
+_Match = tuple[int, int, date, str | None]
 
-    Exact:   "next week monday" / "next monday" / "monday next week" = that weekday of the NEXT Monday-to-Sunday
-             week; "this friday" / "by friday" / "on friday" / "due friday" = the next such day, today included;
-             "tomorrow"; "the day after tomorrow"; "in 5 days" / "within 2 weeks" / "3 days from now"
-             (business days skip weekends).
-    Assumed: a vague period resolves to its EARLIEST sensible day, so a reminder is never late:
-             "next week" = its Monday; "this week" / "end of the week" = this Friday (today if that has passed);
-             "end of the month" / "this month" = the last day of the month; "next month" = its 1st;
-             "end of next month" = its last day."""
-    found: list[tuple[int, int, date, str | None]] = []
-    text = text or ""
+
+def _weekday_matches(text: str, reference: date) -> list[_Match]:
+    """"next monday" / "monday next week" / "this friday" / "by friday"."""
+    found: list[_Match] = []
     for match in _REL_WEEKDAY.finditer(text):
         name = (match.group("wd") or match.group("wd2") or "").lower()
         weekday = _WEEKDAY_NUM.get(name)
@@ -185,8 +177,12 @@ def relative_matches(text: str, reference: date) -> list[tuple[int, int, date, s
         else:
             day = reference + timedelta(days=(weekday - reference.weekday()) % 7)
         found.append((match.start(), match.end(), day, None))
-    for match in _REL_DAY.finditer(text):
-        found.append((match.start(), match.end(), reference + timedelta(days=2 if match.group("after") else 1), None))
+    return found
+
+
+def _in_n_matches(text: str, reference: date) -> list[_Match]:
+    """"in 5 days" / "within 2 weeks" / "3 business days from now"."""
+    found: list[_Match] = []
     for match in _IN_N.finditer(text):
         raw = match.group("n") or match.group("n2")
         count = int(raw) if raw.isdigit() else _NUMBER_WORDS.get(raw.lower())
@@ -198,22 +194,46 @@ def relative_matches(text: str, reference: date) -> list[tuple[int, int, date, s
         else:
             day = reference + timedelta(days=count * (7 if unit.startswith("week") else 1))
         found.append((match.start(), match.end(), day, None))
+    return found
 
+
+def _add_assumed(found: list[_Match], text: str, reference: date) -> None:
+    """Vague periods, each read as its earliest sensible day, where no exact phrase already sits."""
     def taken(a: int, b: int) -> bool:
         return any(not (b <= x or a >= y) for x, y, _d, _s in found)
 
-    def add_assumed(pattern: re.Pattern[str], day: date) -> None:
+    friday = reference - timedelta(days=reference.weekday()) + timedelta(days=4)
+    for pattern, day in (
+        (_END_NEXT_MONTH, _month_end(_month_end(reference) + timedelta(days=1))),
+        (_END_MONTH, _month_end(reference)),
+        (_NEXT_MONTH, _month_end(reference) + timedelta(days=1)),
+        (_NEXT_WEEK, _next_iso_week(reference, 0)),
+        (_THIS_WEEK, max(friday, reference)),
+    ):
         for match in pattern.finditer(text):
             if not taken(match.start(), match.end()):
                 phrase = " ".join(match.group(0).split()).lower()
                 found.append((match.start(), match.end(), day, re.sub(r"^(?:(?:by|due|before|within)\s+)?(?:the\s+)?", "", phrase)))
 
-    friday = reference - timedelta(days=reference.weekday()) + timedelta(days=4)
-    add_assumed(_END_NEXT_MONTH, _month_end(_month_end(reference) + timedelta(days=1)))
-    add_assumed(_END_MONTH, _month_end(reference))
-    add_assumed(_NEXT_MONTH, _month_end(reference) + timedelta(days=1))
-    add_assumed(_NEXT_WEEK, _next_iso_week(reference, 0))
-    add_assumed(_THIS_WEEK, max(friday, reference))
+
+def relative_matches(text: str, reference: date) -> list[_Match]:
+    """[(start, end, date, assumed)] for every day or period named relative to `reference` (the email's own
+    date). `assumed` is None when the phrase pins a day exactly, else the phrase the date was ASSUMED from.
+
+    Exact:   "next week monday" / "next monday" / "monday next week" = that weekday of the NEXT Monday-to-Sunday
+             week; "this friday" / "by friday" / "on friday" / "due friday" = the next such day, today included;
+             "tomorrow"; "the day after tomorrow"; "in 5 days" / "within 2 weeks" / "3 days from now"
+             (business days skip weekends).
+    Assumed: a vague period resolves to its EARLIEST sensible day, so a reminder is never late:
+             "next week" = its Monday; "this week" / "end of the week" = this Friday (today if that has passed);
+             "end of the month" / "this month" = the last day of the month; "next month" = its 1st;
+             "end of next month" = its last day."""
+    text = text or ""
+    found = _weekday_matches(text, reference)
+    for match in _REL_DAY.finditer(text):
+        found.append((match.start(), match.end(), reference + timedelta(days=2 if match.group("after") else 1), None))
+    found.extend(_in_n_matches(text, reference))
+    _add_assumed(found, text, reference)
     return sorted(found)
 
 
@@ -227,6 +247,24 @@ def relative_dates(text: str, reference: date) -> set[date]:
     return {m[2] for m in relative_matches(text, reference)}
 
 
+def _add_date(found: Found, reference: date, year: int | None, month: int, day: int) -> None:
+    candidate = _make(year, month, day) if year else _infer_year(month, day, reference)
+    if candidate is not None:
+        found.dates.add(candidate)
+
+
+def _add_numeric(found: Found, text: str, reference: date) -> None:
+    """"12/03" style dates: kept only when just one reading is possible."""
+    for match in _NUMERIC.finditer(text):
+        a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
+        if a > 12 and b <= 12:            # day/month: only one reading is possible
+            _add_date(found, reference, year, b, a)
+        elif (b > 12 and a <= 12) or (a == b and a <= 12):          # month/day, or the same either way
+            _add_date(found, reference, year, a, b)
+        elif a <= 12 and b <= 12:         # 03/04: March 4th or April 3rd - never guessed
+            found.ambiguous = True
+
+
 def find_dates(text: str, reference: date, relative: bool = False) -> Found:
     """Every date written in `text`. `reference` (the email's own date) fills in a missing year
     and, with `relative=True`, anchors days named relative to it ("next week monday")."""
@@ -235,26 +273,14 @@ def find_dates(text: str, reference: date, relative: bool = False) -> Found:
         found.dates |= relative_dates(text, reference)
     text = text or ""
 
-    def add(year: int | None, month: int, day: int) -> None:
-        candidate = _make(year, month, day) if year else _infer_year(month, day, reference)
-        if candidate is not None:
-            found.dates.add(candidate)
-
     for match in _ISO.finditer(text):
-        add(int(match["year"]), int(match["month"]), int(match["day"]))
+        _add_date(found, reference, int(match["year"]), int(match["month"]), int(match["day"]))
     for pattern in (_MONTH_DAY, _DAY_MONTH):
         for match in pattern.finditer(text):
             month = _MONTHS.get(match["mon"].lower())
             if month is not None:
-                add(_year(match["year"]), month, int(match["day"]))
-    for match in _NUMERIC.finditer(text):
-        a, b, year = int(match["a"]), int(match["b"]), _year(match["year"])
-        if a > 12 and b <= 12:            # day/month: only one reading is possible
-            add(year, b, a)
-        elif (b > 12 and a <= 12) or (a == b and a <= 12):          # month/day, or the same either way
-            add(year, a, b)
-        elif a <= 12 and b <= 12:         # 03/04: March 4th or April 3rd - never guessed
-            found.ambiguous = True
+                _add_date(found, reference, _year(match["year"]), month, int(match["day"]))
+    _add_numeric(found, text, reference)
     return found
 
 
@@ -429,9 +455,16 @@ def _token_reading(evidence: str, convention: str, reference: date) -> date | No
     return _make(year, month, day) if year else _infer_year(month, day, reference)
 
 
-def resolves_ambiguity(
-    evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: str | None = None,
-) -> tuple[str, date, date | None] | None:
+@dataclass(frozen=True)
+class NumericReading:
+    """How to read a numeric date: against which day ("today" for the email),
+    how far ahead a reading may fall, and the date convention ("dmy"/"mdy") if known."""
+    reference: date
+    horizon_days: int = 120
+    convention: str | None = None
+
+
+def resolves_ambiguity(evidence: str, content: str, due: date, how_to_read: NumericReading) -> tuple[str, date, date | None] | None:
     """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
     None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
     (how, date, alternative):
@@ -441,6 +474,7 @@ def resolves_ambiguity(
                             place when known) picks one. The question says how the date was written.
       ("choose", d1, d2)    both upcoming and nothing separates them: the user is asked which (d1 < d2)
     The model's own pick (`due`) only has to be one of the readings; it never decides between them."""
+    reference, horizon_days, convention = how_to_read.reference, how_to_read.horizon_days, how_to_read.convention
     readings = ambiguous_readings(evidence, reference)
     if due not in readings or not reads_as_obligation(evidence):
         return None

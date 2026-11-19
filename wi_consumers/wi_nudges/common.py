@@ -26,7 +26,7 @@ class Target:
     nudge: Nudge
 
 
-def reply(
+def reply(  # noqa: PLR0913 - the reply's fields; 280+ call sites pass them positionally
     status: NudgeStatus, text: str, buttons: Sequence[ButtonSpec] | None = None,
     nudge_id: uuid.UUID | None = None, occurrence_ids: Sequence[uuid.UUID] | None = None,
     pending_id: uuid.UUID | None = None,
@@ -114,57 +114,51 @@ def _parse_number(text: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-async def resolve_target(
-    session: AsyncSession, ctx: NudgeContext, target_text: str | None, scope: str = "unspecified",
-    allow_all: bool = False, for_update: bool = True,
-) -> Target | list[Target] | NudgeReply:
-    """Returns the occurrence(s) the user means, or a NudgeReply that asks
-    / explains instead. A numbered reference whose occurrence changed
-    since the list was shown is refused (CONFLICT) and the current list
-    sent, never acted on."""
-    text = (target_text or "").strip()
+async def _by_number(session: AsyncSession, ctx: NudgeContext, number: int) -> Target | NudgeReply:
+    """"cancel 3": the third line of the list last shown, if it has not changed since."""
+    snapshot = await repo.latest_snapshot(session, ctx.user_id, "list", ctx.now)
+    item = next((i for i in (snapshot.items if snapshot else []) if i["n"] == number), None)
+    if item is None:
+        live = await repo.live_occurrences(session, ctx.user_id)
+        return await list_reply(
+            session, ctx, live,
+            lead="I'm not sure which reminder you mean by that number - here's your current list:" if snapshot is None
+            else f"There's no number {number} on the list I sent - here it is again:",
+            status=NudgeStatus.NEEDS_CLARIFICATION,
+        )
+    found = await repo.get_occurrence(session, uuid.UUID(item["occurrence_id"]), for_update=True)
+    if found is None or found[0].version != item["version"] or found[0].state not in LIVE:
+        live = await repo.live_occurrences(session, ctx.user_id)
+        return await list_reply(
+            session, ctx, live, lead="That list has changed since I sent it - here's the current one:",
+            status=NudgeStatus.CONFLICT,
+        )
+    return Target(*found)
 
-    number = _parse_number(text)
-    if number is not None:
-        snapshot = await repo.latest_snapshot(session, ctx.user_id, "list", ctx.now)
-        item = next((i for i in (snapshot.items if snapshot else []) if i["n"] == number), None)
-        if item is None:
-            live = await repo.live_occurrences(session, ctx.user_id)
-            return await list_reply(
-                session, ctx, live,
-                lead="I'm not sure which reminder you mean by that number - here's your current list:" if snapshot is None
-                else f"There's no number {number} on the list I sent - here it is again:",
-                status=NudgeStatus.NEEDS_CLARIFICATION,
-            )
-        found = await repo.get_occurrence(session, uuid.UUID(item["occurrence_id"]), for_update=for_update)
-        if found is None or found[0].version != item["version"] or found[0].state not in LIVE:
-            live = await repo.live_occurrences(session, ctx.user_id)
-            return await list_reply(
-                session, ctx, live, lead="That list has changed since I sent it - here's the current one:",
-                status=NudgeStatus.CONFLICT,
-            )
-        return Target(*found)
 
-    live = await repo.live_occurrences(session, ctx.user_id)
+async def _by_focus(
+    session: AsyncSession, ctx: NudgeContext, live: list[tuple[NudgeOccurrence, Nudge]],
+) -> Target | NudgeReply:
+    """"it" / "that one": the reminder in focus, else the only open (or only live) one, else ask."""
+    focus = await repo.latest_snapshot(session, ctx.user_id, "focus", ctx.now)
+    if focus and focus.items:
+        found = await repo.get_occurrence(session, uuid.UUID(focus.items[0]["occurrence_id"]), for_update=True)
+        if found:
+            return Target(*found)
+    opens = [(o, n) for o, n in live if o.state == OccurrenceState.OPEN.value]
+    if len(opens) == 1:
+        return Target(*opens[0])
+    if len(live) == 1:
+        return Target(*live[0])
+    if not live:
+        return reply(NudgeStatus.NOT_FOUND, "You don't have any open reminders.")
+    return await list_reply(session, ctx, live, lead="Which one do you mean?", status=NudgeStatus.NEEDS_CLARIFICATION)
 
-    if allow_all and (scope == "all" or text.lower() in {"all", "all of them", "everything", "all reminders"}):
-        return [Target(o, n) for o, n in live]
 
-    if not text or text.lower() in _THAT:
-        focus = await repo.latest_snapshot(session, ctx.user_id, "focus", ctx.now)
-        if focus and focus.items:
-            found = await repo.get_occurrence(session, uuid.UUID(focus.items[0]["occurrence_id"]), for_update=for_update)
-            if found:
-                return Target(*found)
-        opens = [(o, n) for o, n in live if o.state == OccurrenceState.OPEN.value]
-        if len(opens) == 1:
-            return Target(*opens[0])
-        if len(live) == 1:
-            return Target(*live[0])
-        if not live:
-            return reply(NudgeStatus.NOT_FOUND, "You don't have any open reminders.")
-        return await list_reply(session, ctx, live, lead="Which one do you mean?", status=NudgeStatus.NEEDS_CLARIFICATION)
-
+async def _by_title(
+    session: AsyncSession, ctx: NudgeContext, text: str, live: list[tuple[NudgeOccurrence, Nudge]],
+) -> Target | NudgeReply:
+    """The one reminder whose title best matches `text`, or a short list to choose from."""
     matches = rank_matches(text, live)
     if not matches:
         return await list_reply(
@@ -177,3 +171,27 @@ async def resolve_target(
         session, ctx, [(o, n) for _s, o, n in matches[:3]], lead="Which one did you mean?",
         status=NudgeStatus.NEEDS_CLARIFICATION,
     )
+
+
+async def resolve_target(
+    session: AsyncSession, ctx: NudgeContext, target_text: str | None, scope: str = "unspecified",
+    allow_all: bool = False,
+) -> Target | list[Target] | NudgeReply:
+    """Returns the occurrence(s) the user means, or a NudgeReply that asks
+    / explains instead. A numbered reference whose occurrence changed
+    since the list was shown is refused (CONFLICT) and the current list
+    sent, never acted on. The occurrence found is locked for update."""
+    text = (target_text or "").strip()
+
+    number = _parse_number(text)
+    if number is not None:
+        return await _by_number(session, ctx, number)
+
+    live = await repo.live_occurrences(session, ctx.user_id)
+
+    if allow_all and (scope == "all" or text.lower() in {"all", "all of them", "everything", "all reminders"}):
+        return [Target(o, n) for o, n in live]
+
+    if not text or text.lower() in _THAT:
+        return await _by_focus(session, ctx, live)
+    return await _by_title(session, ctx, text, live)

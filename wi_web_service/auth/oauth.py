@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-from wi_common.google import GoogleOAuthManager
+from wi_common.google import GoogleOAuthManager, GoogleProfile
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
 
@@ -98,8 +98,7 @@ async def complete_connection(
             session, profile.email, profile.name, profile.picture, onboarding_user_id,
         )
         connection, is_new = await _upsert_connection(
-            session, user.id, profile.subject_id, profile.email,
-            profile.name, encrypted_refresh_token, token_data["scopes"],
+            session, user.id, profile, encrypted_refresh_token, token_data["scopes"],
         )
         await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
         await session.flush()
@@ -177,12 +176,13 @@ async def _find_or_create_user(
 async def _upsert_connection(
     session: AsyncSession,
     user_id: uuid.UUID,
-    google_subject_id: str,
-    google_email: str,
-    display_name: str | None,
+    profile: GoogleProfile,
     encrypted_refresh_token: str,
     granted_scopes: list[str],
 ) -> tuple[GoogleConnection, bool]:
+    """The user's GoogleConnection for this Google account (`profile`: its
+    stable subject_id, email and name), created or refreshed; and whether it is new."""
+    google_subject_id, google_email, display_name = profile.subject_id, profile.email, profile.name
     # Gmail addresses are case-insensitive.  Persist one canonical form so a
     # Pub/Sub emailAddress can always map back to the connection.
     google_email = google_email.strip().casefold()

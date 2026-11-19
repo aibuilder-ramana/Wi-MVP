@@ -37,7 +37,14 @@ ignore = [
 # S (flake8-bandit): runtime checks raise, never assert (python -O strips
 # asserts); false positives carry "# noqa: S1xx - why" (bandit's own
 # "# nosec" stays alongside, security.yml still runs bandit).
-extend-select = ["RET", "DTZ", "S"]
+# --- Complexity limits -----------------------------------------------------------
+# C901: no function over cyclomatic complexity 10 (see [lint.mccabe]).
+# PLR0915: no function over 50 statements.
+# PLR0913: no function over 5 arguments (see [lint.pylint]); pass a small
+# dataclass instead. Signatures fixed from outside (FastAPI routes, LangChain
+# @tool schemas, entry points tests call positionally) carry a targeted
+# "# noqa: PLR0913 - why".
+extend-select = ["RET", "DTZ", "S", "C90", "PLR0913", "PLR0915"]
 extend-ignore = [
     # "compute inside the session block, return after it commits" reads
     # clearer than returning from inside the transaction.
@@ -47,11 +54,12 @@ extend-ignore = [
 [lint.per-file-ignores]
 # Tests may catch broadly to assert on failures.
 "**/tests/**" = ["BLE001"]
-# Stage 2: tests assert, use fake secrets, and build naive local wall-clock
-# times on purpose (the nudges code works in the user's local time).
-"**/tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007"]
+# Tests assert, use fake secrets, build naive local wall-clock times on
+# purpose (the nudges code works in the user's local time), and their fakes
+# mimic whole external APIs (so neither complexity limit fits them).
+"**/tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007", "C901", "PLR0913"]
 "smoke/**/*.py" = ["S101"]
-"tests_e2e/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007", "BLE001"]
+"tests_e2e/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007", "BLE001", "C901", "PLR0913"]
 
 [lint.isort]
 # Wi's own packages, so imports sort the same way in every directory.
@@ -59,3 +67,10 @@ known-first-party = [
     "wi_common", "wi_connectors", "wi_consumers", "wi_super_root", "wi_web_service",
     "llm_gateway", "wi_meta", "wi_nudges", "wi_rag", "wi_personfinder",
 ]
+
+# --- Complexity limits (quality/complexity-limit) ---------------------------
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 5

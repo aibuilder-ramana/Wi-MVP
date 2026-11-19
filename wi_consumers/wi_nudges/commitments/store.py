@@ -4,6 +4,7 @@ reminder for this" check. Shared queries stay in ../deadlines/store.py. Like
 that module, functions take an open session and never commit.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Iterable, List, Optional
 
@@ -87,14 +88,20 @@ async def withdraw(session: AsyncSession, row: DeadlineSuggestion, reason: str, 
     row.version += 1
 
 
-async def mark_followed_up(
-    session: AsyncSession, user_id: uuid.UUID, thread_id: str, recipient_addresses: Iterable[str], this_source: uuid.UUID,
-    now: datetime,
-) -> int:
+@dataclass(frozen=True)
+class FollowUp:
+    """A later message the user sent: its Gmail thread, who it went to, and its own source id."""
+    thread_id: str
+    recipient_addresses: Iterable[str]
+    source_id: uuid.UUID
+
+
+async def mark_followed_up(session: AsyncSession, user_id: uuid.UUID, follow_up: FollowUp, now: datetime) -> int:
     """A later sent message in the same thread to the same person is cheap evidence the promise is
     being kept: an UNASKED suggestion for it is withdrawn. One that was already asked, or accepted,
     is left alone (a message is not proof the work was done)."""
-    addresses = {a.lower() for a in recipient_addresses}
+    thread_id, this_source = follow_up.thread_id, follow_up.source_id
+    addresses = {a.lower() for a in follow_up.recipient_addresses}
     if not addresses:
         return 0
     rows = (await session.execute(
@@ -113,11 +120,11 @@ async def mark_followed_up(
 
 
 async def already_tracked(
-    session: AsyncSession, user_id: uuid.UUID, counterparty: str | None, due: date, tz_utc_start: datetime,
-    tz_utc_end: datetime,
+    session: AsyncSession, user_id: uuid.UUID, counterparty: str | None, due: date, span: tuple[datetime, datetime],
 ) -> bool:
     """The user already has an open reminder that names this person and falls on the promised day (or
-    the day before it). Heuristic and conservative; [start, end) is that span in UTC."""
+    the day before it). Heuristic and conservative; span = [start, end) of those days in UTC."""
+    tz_utc_start, tz_utc_end = span
     if not counterparty or len(counterparty.strip()) < 3:
         return False
     first = counterparty.strip().split()[0]
