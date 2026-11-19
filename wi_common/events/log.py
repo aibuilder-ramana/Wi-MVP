@@ -39,7 +39,7 @@ Topics (created explicitly, not auto-create - see scripts/create_kafka_topics.sh
 import asyncio
 import json
 import logging
-from typing import Any, Awaitable, Callable, Optional, Sequence
+from typing import Any, Awaitable, Callable, NotRequired, Optional, Protocol, Sequence, TypedDict
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
@@ -67,32 +67,65 @@ _RELAY_CURSOR_NAME = "__kafka_relay__"
 # {user_id, history_id, received_at}, no content/source_type at all).
 # with_content below layers the IngestionEvent-specific shape on top,
 # for the topics that actually need it.
-ProcessFn = Callable[[dict], Awaitable[None]]
+ProcessFn = Callable[[dict[str, Any]], Awaitable[None]]
 # What the three ingestion_consumer.py packages actually implement: given
 # a reconstructed event and its content (taken from the Kafka message), do
 # whatever that package does with it. Kept attribute-style (event.id, not
 # event["id"]) to match their existing, unchanged _handle signatures.
-ContentHandler = Callable[[Any, str], Awaitable[None]]
+ContentHandler = Callable[["ConsumedEvent", str], Awaitable[None]]
 
 
-class _ConsumedEvent:
+class IngestionEventMessage(TypedDict):
+    """The JSON body of one ingestion-events message (see _event_to_json).
+    content and metadata are absent only on events published before
+    content moved into the message."""
+
+    id: int
+    user_id: str
+    source_type: str
+    source_id: str
+    content_hash: str
+    created_at: str
+    content: NotRequired[str]
+    metadata: NotRequired[dict[str, Any]]
+
+
+class _TopicPartition(Protocol):
+    """The part of aiokafka's TopicPartition read here (aiokafka has no
+    type information of its own)."""
+
+    @property
+    def partition(self) -> int: ...
+
+
+class _ConsumerRecord(Protocol):
+    """The part of aiokafka's ConsumerRecord read here."""
+
+    @property
+    def offset(self) -> int: ...
+
+    @property
+    def key(self) -> bytes | None: ...
+
+
+class ConsumedEvent:
     """Reconstructs just enough of IngestionEvent's shape from a Kafka
     message's JSON body for a ContentHandler to use - consumers never got
     a real ORM row anyway (the whole point of decoupling them from
     Postgres), only ever read these same fields off it.
     """
-    def __init__(self, payload: dict):
-        self.id = payload["id"]
+    def __init__(self, payload: dict[str, Any]):
+        self.id: int = payload["id"]
         self.user_id = UUID(payload["user_id"])
-        self.source_type = payload["source_type"]
+        self.source_type: str = payload["source_type"]
         self.source_id = UUID(payload["source_id"])
-        self.content_hash = payload["content_hash"]
+        self.content_hash: str = payload["content_hash"]
         # The item's metadata (sender, recipients, subject, labels, ...),
         # carried only in the event; the IngestionDocument keeps just ids.
-        self.metadata = payload.get("metadata") or {}
+        self.metadata: dict[str, Any] = payload.get("metadata") or {}
 
 
-def _without_content(payload: dict) -> dict:
+def _without_content(payload: dict[str, Any]) -> dict[str, Any]:
     """The payload safe to log or dead-letter: everything except the
     email's text and metadata."""
     return {key: value for key, value in payload.items() if key not in ("content", "metadata")}
@@ -104,8 +137,8 @@ def with_content(handler: ContentHandler) -> ProcessFn:
     consumer passes its handler through this, so the IngestionEvent
     reconstruction happens in exactly one place.
     """
-    async def process_fn(payload: dict) -> None:
-        event = _ConsumedEvent(payload)
+    async def process_fn(payload: dict[str, Any]) -> None:
+        event = ConsumedEvent(payload)
         if payload.get("content") is None:
             # Only events published before content moved into the message
             # lack it; their content was in S3, which no longer exists.
@@ -116,7 +149,7 @@ def with_content(handler: ContentHandler) -> ProcessFn:
     return process_fn
 
 
-def log_task_exception(name: str) -> Callable[[asyncio.Task], None]:
+def log_task_exception(name: str) -> Callable[[asyncio.Task[object]], None]:
     """Attach via task.add_done_callback(...) to every background
     consumer/relay task - without this, an exception raised while a
     fire-and-forget asyncio.create_task'd task is running (not yet
@@ -124,7 +157,7 @@ def log_task_exception(name: str) -> Callable[[asyncio.Task], None]:
     awaits the task (e.g. at shutdown), or not at all. Confirmed live gap
     in wi_super_root/agent/server.py's lifespan before this existed.
     """
-    def _cb(task: asyncio.Task) -> None:
+    def _cb(task: asyncio.Task[object]) -> None:
         if task.cancelled():
             return
         exc = task.exception()
@@ -134,7 +167,7 @@ def log_task_exception(name: str) -> Callable[[asyncio.Task], None]:
 
 
 def _event_to_json(event: IngestionEvent) -> bytes:
-    payload = {
+    payload: IngestionEventMessage = {
         "id": event.id,
         "user_id": str(event.user_id),
         "source_type": event.source_type,
@@ -173,7 +206,7 @@ async def _get_producer() -> AIOKafkaProducer:
         return _producer
 
 
-async def publish_json(topic: str, *, key: str, payload: dict) -> None:
+async def publish_json(topic: str, *, key: str, payload: dict[str, Any]) -> None:
     """Publishes an arbitrary JSON payload to any topic, confirmed
     (send_and_wait) before returning - used by callers outside the
     IngestionEvent/ingestion-events flow, e.g. wi_connectors's Pub/Sub
@@ -194,7 +227,7 @@ async def emit_event(
     source_id: UUID,
     content_hash: str,
     content: str | None = None,
-    metadata: dict | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Idempotent: ON CONFLICT DO NOTHING on (source_type, source_id,
     content_hash) - a retry of the same already-committed content never
@@ -276,8 +309,11 @@ async def run_outbox_relay_loop(
                 pass
 
 
-async def _dead_letter_undecodable(producer, dlq_topic, consumer_name, tp, message, exc) -> None:
-    record = {
+async def _dead_letter_undecodable(
+    producer: AIOKafkaProducer, dlq_topic: str, consumer_name: str,
+    tp: _TopicPartition, message: _ConsumerRecord, exc: Exception,
+) -> None:
+    record: dict[str, object] = {
         "error": f"undecodable: {exc!r}", "consumer": consumer_name,
         "topic": getattr(tp, "topic", None), "partition": tp.partition, "offset": message.offset,
     }
@@ -326,7 +362,7 @@ async def run_kafka_consumer_loop(
     """
     producer = await _get_producer()
     source_type_set = set(source_types) if source_types is not None else None
-    attempt_counts: dict = {}
+    attempt_counts: dict[tuple[int, int], int] = {}
 
     while stop is None or not stop.is_set():
         try:

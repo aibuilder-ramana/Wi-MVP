@@ -4,6 +4,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Literal, Optional
 
@@ -28,7 +29,7 @@ logger = logging.getLogger("llm_gateway")
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
@@ -45,7 +46,7 @@ app = FastAPI(
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "unhandled exception", exc_info=exc,
         extra={"path": request.url.path, "method": request.method},
@@ -94,20 +95,20 @@ def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
     return build_client(provider, request.model or "", request.api_key, request.base_url or "")
 
 
-@app.get("/health")
-async def health_check():
+@app.get("/health", response_model=None)
+async def health_check() -> dict[str, object]:
     return {"status": "healthy", "service": "llm-gateway", "commit": build_commit()}
 
 
-@app.get("/v1/models", dependencies=[Depends(require_service_token)])
-async def list_models():
+@app.get("/v1/models", dependencies=[Depends(require_service_token)], response_model=None)
+async def list_models() -> dict[str, object]:
     cfg = get_settings().llm
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
     return {"data": [{"id": type(client).__name__, "object": "model"}]}
 
 
-@app.post("/v1/chat/completions", dependencies=[Depends(require_service_token)])
-async def chat_completions(request: ChatCompletionRequest):
+@app.post("/v1/chat/completions", dependencies=[Depends(require_service_token)], response_model=None)
+async def chat_completions(request: ChatCompletionRequest) -> StreamingResponse | dict[str, object]:
     if not request.messages:
         raise HTTPException(status_code=400, detail="messages must not be empty")
 
@@ -155,7 +156,7 @@ async def _stream_chat_completion(
     prompt: str,
     max_tokens: int,
     model: str | None,
-):
+) -> AsyncIterator[str]:
     """Bridges complete_stream()'s sync on_delta callback into an SSE stream.
 
     complete_stream runs in a worker thread; each delta is handed back to the
@@ -164,7 +165,8 @@ async def _stream_chat_completion(
     the same queue, so neither can be confused with a real text delta.
     """
     loop = asyncio.get_event_loop()
-    queue: asyncio.Queue = asyncio.Queue()
+    # Text deltas (str), an Exception from the worker, or the `done` sentinel.
+    queue: asyncio.Queue[object] = asyncio.Queue()
     completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
     model_name = model or type(client).__name__
     done = object()
@@ -201,8 +203,8 @@ async def _stream_chat_completion(
     yield "data: [DONE]\n\n"
 
 
-@app.post("/v1/embeddings", dependencies=[Depends(require_service_token)])
-async def create_embeddings(request: EmbeddingsRequest):
+@app.post("/v1/embeddings", dependencies=[Depends(require_service_token)], response_model=None)
+async def create_embeddings(request: EmbeddingsRequest) -> dict[str, object]:
     """Real OpenAI embeddings when OPENAI_API_KEY is set, deterministic
     feature-hash fallback otherwise - see clients/embeddings.py.
 

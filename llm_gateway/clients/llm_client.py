@@ -33,8 +33,8 @@ graph as if it were real email content - are recorded in ARCHITECTURE.md's
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable
+from typing import Any, Protocol
 
 from .. import budget
 
@@ -46,7 +46,7 @@ class LLMClient(ABC):
         system: str,
         user_prompt: str,
         max_tokens: int = 400,
-        response_format: dict | None = None,
+        response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
     ) -> str:
         """Return the assistant's reply text for a single-turn request.
@@ -92,7 +92,7 @@ class OfflineTemplateLLMClient(LLMClient):
         system: str,
         user_prompt: str,
         max_tokens: int = 400,
-        response_format: dict | None = None,
+        response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
     ) -> str:
         return (
@@ -103,7 +103,7 @@ class OfflineTemplateLLMClient(LLMClient):
         )
 
 
-def _fold_response_format_into_system(system: str, response_format: dict | None) -> str:
+def _fold_response_format_into_system(system: str, response_format: dict[str, Any] | None) -> str:
     """Turns an OpenAI-style `response_format` into a plain-language
     instruction for a backend with no native JSON mode (AnthropicLLMClient -
     the Messages API it calls has no response_format param; OpenAIChatLLMClient
@@ -142,7 +142,7 @@ class AnthropicLLMClient(LLMClient):
         system: str,
         user_prompt: str,
         max_tokens: int = 400,
-        response_format: dict | None = None,
+        response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
     ) -> str:
         kwargs: dict[str, Any] = {}
@@ -183,7 +183,7 @@ class OpenAIChatLLMClient(LLMClient):
         system: str,
         user_prompt: str,
         max_tokens: int = 400,
-        response_format: dict | None = None,
+        response_format: dict[str, Any] | None = None,
         temperature: float | None = None,
     ) -> str:
         if _openai_concurrency_semaphore is None:
@@ -196,7 +196,7 @@ class OpenAIChatLLMClient(LLMClient):
         system: str,
         user_prompt: str,
         max_tokens: int,
-        response_format: dict | None,
+        response_format: dict[str, Any] | None,
         temperature: float | None,
     ) -> str:
         kwargs: dict[str, Any] = {}
@@ -249,7 +249,7 @@ _openai_concurrency_semaphore = (
 OPENAI_ZDR_KWARGS: dict[str, Any] = {"store": False}
 
 
-def _allowed_base_urls() -> set:
+def _allowed_base_urls() -> set[str]:
     raw = os.environ.get("LLM_ALLOWED_BASE_URLS", "")
     return {url.strip().rstrip("/") for url in raw.split(",") if url.strip()}
 
@@ -278,7 +278,17 @@ def build_client(provider: str, model: str = "", api_key: str = "", base_url: st
     return OfflineTemplateLLMClient()
 
 
-def split_system_and_prompt(messages) -> tuple[str, str]:
+class ChatTurn(Protocol):
+    """One message in a chat: anything with a role and text content."""
+
+    @property
+    def role(self) -> str: ...
+
+    @property
+    def content(self) -> str: ...
+
+
+def split_system_and_prompt(messages: Iterable[ChatTurn]) -> tuple[str, str]:
     """Collapse a messages list (anything with .role/.content per item -
     Pydantic's ChatMessage in ../main.py, Graphiti's own Message class in
     wi_rag.graph's adapters) into (system, prompt) - the shape

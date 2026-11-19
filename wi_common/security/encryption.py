@@ -23,7 +23,7 @@ def _to_fernet_key(raw_key: str) -> bytes:
 class TokenEncryption:
     """Encrypts/decrypts small JSON-serializable payloads (refresh tokens, etc.)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         keys = get_settings().encryption.keys
         self._fernet = MultiFernet([Fernet(_to_fernet_key(key)) for key in keys])
 
@@ -33,7 +33,8 @@ class TokenEncryption:
 
     def decrypt(self, token: str) -> dict[str, Any]:
         raw = self._fernet.decrypt(token.encode("utf-8"))
-        return json.loads(raw.decode("utf-8"))
+        payload: dict[str, Any] = json.loads(raw.decode("utf-8"))
+        return payload
 
     def rotate(self, token: str) -> str:
         """Re-encrypts a token under the current first key."""
