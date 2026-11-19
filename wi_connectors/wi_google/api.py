@@ -7,6 +7,7 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -22,7 +23,7 @@ router = APIRouter()
 
 
 @router.post("/webhooks/gmail-pubsub")
-async def gmail_pubsub_webhook(request: Request):
+async def gmail_pubsub_webhook(request: Request) -> dict[str, str]:
     """Pub/Sub push target for Gmail's users.watch() notifications. Decodes
     the notification, maps its emailAddress to a user, and queues it on
     Kafka for push_consumer.py - no Gmail API work happens here.
@@ -84,7 +85,7 @@ async def gmail_pubsub_webhook(request: Request):
 
 
 @router.post("/webhooks/google-calendar")
-async def google_calendar_webhook(request: Request):
+async def google_calendar_webhook(request: Request) -> dict[str, str]:
     """Calendar's events.watch() notifications. There is no body: the
     headers say which channel changed. A channel we don't know (an old one
     after renewal, or a disconnected connection) is acked and ignored; a
@@ -119,7 +120,7 @@ async def google_calendar_webhook(request: Request):
     return {"status": "accepted"}
 
 
-async def _register_calendar(user_id: uuid.UUID) -> dict:
+async def _register_calendar(user_id: uuid.UUID) -> dict[str, Any]:
     """Calendar's channel next to Gmail's watch. Its failure never fails
     the Gmail registration: the next Gmail sync retries it."""
     try:
@@ -130,7 +131,7 @@ async def _register_calendar(user_id: uuid.UUID) -> dict:
 
 
 @router.post("/push/gmail/watch/{user_id}", dependencies=[Depends(require_service_token)])
-async def register_gmail_watch(user_id: str):
+async def register_gmail_watch(user_id: str) -> dict[str, Any]:
     """Registers (or re-registers) a user's Gmail watch and Calendar
     channel - called by wi_web_service right after Google connects. On a
     first connect each also queues its initial catch-up sync."""
@@ -140,7 +141,7 @@ async def register_gmail_watch(user_id: str):
 
 
 @router.post("/push/gmail/stop/{connection_id}", dependencies=[Depends(require_service_token)])
-async def stop_gmail_watch(connection_id: str):
+async def stop_gmail_watch(connection_id: str) -> dict[str, Any]:
     """Called by wi_web_service on disconnect and account deletion
     (best-effort), before the grant is revoked: stops the Calendar channel
     and the Gmail watch instead of leaving them to expire."""

@@ -161,7 +161,7 @@ def _month_end(day: date) -> date:
     return first_next - timedelta(days=1)
 
 
-def relative_matches(text: str, reference: date) -> list:
+def relative_matches(text: str, reference: date) -> list[tuple[int, int, date, str | None]]:
     """[(start, end, date, assumed)] for every day or period named relative to `reference` (the email's own
     date). `assumed` is None when the phrase pins a day exactly, else the phrase the date was ASSUMED from.
 
@@ -202,7 +202,7 @@ def relative_matches(text: str, reference: date) -> list:
     def taken(a: int, b: int) -> bool:
         return any(not (b <= x or a >= y) for x, y, _d, _s in found)
 
-    def add_assumed(pattern, day: date) -> None:
+    def add_assumed(pattern: re.Pattern[str], day: date) -> None:
         for match in pattern.finditer(text):
             if not taken(match.start(), match.end()):
                 phrase = " ".join(match.group(0).split()).lower()
@@ -258,10 +258,10 @@ def find_dates(text: str, reference: date, relative: bool = False) -> Found:
     return found
 
 
-def date_spans(text: str, reference: date | None = None) -> list:
+def date_spans(text: str, reference: date | None = None) -> list[tuple[int, int]]:
     """(start, end) of every date-looking stretch of `text`, in order -
     used to pick the parts of a long email worth showing the model."""
-    spans = []
+    spans: list[tuple[int, int]] = []
     for pattern in (_MONTH_DAY, _DAY_MONTH):
         for match in pattern.finditer(text or ""):
             if match["mon"].lower() in _MONTHS:
@@ -273,7 +273,7 @@ def date_spans(text: str, reference: date | None = None) -> list:
     return sorted(spans)
 
 
-def cue_positions(text: str) -> list:
+def cue_positions(text: str) -> list[int]:
     return [match.start() for match in _CUE.finditer(text or "")]
 
 
@@ -431,7 +431,7 @@ def _token_reading(evidence: str, convention: str, reference: date) -> date | No
 
 def resolves_ambiguity(
     evidence: str, content: str, due: date, reference: date, horizon_days: int = 120, convention: str | None = None,
-) -> "tuple | None":
+) -> tuple[str, date, date | None] | None:
     """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
     None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
     (how, date, alternative):
@@ -456,7 +456,7 @@ def resolves_ambiguity(
         return ("pinned", plausible[0], None)
     if len(plausible) == 2:
         chosen = _token_reading(evidence, convention, reference) if convention else None
-        if chosen in plausible:
+        if chosen is not None and chosen in plausible:
             return ("locale", chosen, None)
         return ("choose", plausible[0], plausible[1])
     return None

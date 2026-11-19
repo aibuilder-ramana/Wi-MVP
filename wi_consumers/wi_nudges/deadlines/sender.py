@@ -19,8 +19,8 @@ import logging
 import time as time_module
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, time, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional, Protocol
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional, Protocol, TypedDict
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.models import (
     DeadlineSuggestion,
+    NudgePreference,
     PendingActionStatus,
     PendingAgentAction,
     SuggestionDelivery,
@@ -41,10 +42,10 @@ from .. import delivery, payloads
 from .. import repository as repo
 from ..commitments import store as commit_store
 from ..commitments import texts as commit_texts
-from ..config import get_config
+from ..config import NudgesConfig, get_config
 from ..time_rules import localize, to_local
 from . import eligibility, store, texts
-from .plan import plan_for, zone_is_confirmed, zone_label
+from .plan import ReminderPlan, plan_for, zone_is_confirmed, zone_label
 
 logger = logging.getLogger("wi_nudges.deadlines.sender")
 
@@ -72,6 +73,20 @@ class Sender(Protocol):
     ) -> SendResult: ...
 
 
+class SendPlan(TypedDict):
+    """What _prepare hands to the send step, after committing the claim."""
+
+    id: uuid.UUID
+    channel: str  # "session" | "template"
+    to: str  # digits only
+    body: str
+    pending_id: str
+    params: list[str]
+    category: str
+    sensitive: bool
+    disclose: bool
+
+
 @dataclass
 class SendStats:
     considered: int = 0
@@ -89,7 +104,7 @@ def _utcnow() -> datetime:
 
 
 _HOLD_LOG_EVERY = 600.0
-_hold_logged: dict[tuple, float] = {}
+_hold_logged: dict[tuple[uuid.UUID, str], float] = {}
 
 
 def _hold(stats: SendStats, row: DeadlineSuggestion, reason: str, detail: str = "") -> None:
@@ -123,7 +138,10 @@ def _back_to_waiting(row: DeadlineSuggestion) -> None:
 
 # ------------------------------------------------------------------ claim
 
-async def _may_ask(session, row, user, prefs, user_id: uuid.UUID, now: datetime, stats: SendStats, cfg) -> bool:
+async def _may_ask(
+    session: AsyncSession, row: DeadlineSuggestion, user: User | None, prefs: NudgePreference,
+    user_id: uuid.UUID, now: datetime, stats: SendStats, cfg: NudgesConfig,
+) -> bool:
     """Whether this suggestion may be asked at all. When not, the row is
     held (stays PENDING) or closed, and False is returned."""
     if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
@@ -165,7 +183,10 @@ async def _may_ask(session, row, user, prefs, user_id: uuid.UUID, now: datetime,
     return True
 
 
-async def _good_time(session, row, prefs, user_id: uuid.UUID, tz_name: str, now: datetime, stats: SendStats, cfg) -> bool:
+async def _good_time(
+    session: AsyncSession, row: DeadlineSuggestion, prefs: NudgePreference, user_id: uuid.UUID, tz_name: str,
+    now: datetime, stats: SendStats, cfg: NudgesConfig,
+) -> bool:
     """Whether now is a good moment to ask: inside send hours, no other open
     question, not mid-conversation, under the daily cap. When not, the row
     is held and False is returned."""
@@ -196,7 +217,10 @@ async def _good_time(session, row, prefs, user_id: uuid.UUID, tz_name: str, now:
     return True
 
 
-async def _compose(session, row, prefs, user_id: uuid.UUID, due, plan, tz_name: str, cfg) -> tuple[str, list, bool, bool]:
+async def _compose(
+    session: AsyncSession, row: DeadlineSuggestion, prefs: NudgePreference, user_id: uuid.UUID, due: date,
+    plan: ReminderPlan, tz_name: str, cfg: NudgesConfig,
+) -> tuple[str, list[str], bool, bool]:
     """(question, template params, templates usable, disclose) for this row."""
     zone = zone_label(prefs, tz_name)
     commitment = row.category == COMMITMENT
@@ -223,7 +247,7 @@ async def _compose(session, row, prefs, user_id: uuid.UUID, due, plan, tz_name: 
     return question, params, templates_ok, disclose
 
 
-async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> dict | None:
+async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str, now: datetime, stats: SendStats) -> SendPlan | None:
     """Step 1-2. Returns the send plan after COMMITTING the claim, or None
     (the row stays PENDING and waits, or was closed)."""
     cfg = get_config()
@@ -283,7 +307,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
         row.last_attempt_at, row.expires_at = now, expires_at
         row.pending_action_id, row.remind_at = pending.id, plan.remind_at
         row.version += 1
-        plan_out = {
+        plan_out: SendPlan = {
             "id": row.id, "channel": channel, "to": "".join(c for c in user.phone_number if c.isdigit()),
             "body": question, "pending_id": str(pending.id), "params": params, "category": row.category,
             "sensitive": row.sensitive, "disclose": disclose,
@@ -291,7 +315,7 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
     return plan_out
 
 
-def _send(sender: Sender, plan: dict) -> SendResult:
+def _send(sender: Sender, plan: SendPlan) -> SendResult:
     cfg = get_config()
     try:
         if plan["channel"] == "session":
@@ -479,7 +503,7 @@ async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) 
     go out only with the deadlines and send switches on (off = shadow mode)
     and delivery not paused."""
     stats = SendStats()
-    clock = (lambda: now) if now is not None else _utcnow
+    clock: Callable[[], datetime] = (lambda: now) if now is not None else _utcnow
     flags = get_settings().feature_flags
     if not flags.nudges_plumbing_enabled:
         return stats

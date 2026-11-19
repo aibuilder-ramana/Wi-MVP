@@ -58,7 +58,7 @@ def normalize_amount(raw: str | None) -> str | None:
     return f"{currency} {number}" if currency else number
 
 
-def _split_amount(norm: str | None):
+def _split_amount(norm: str | None) -> tuple[str | None, str | None]:
     if norm is None:
         return None, None
     parts = norm.split()
