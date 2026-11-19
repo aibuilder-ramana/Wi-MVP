@@ -366,7 +366,7 @@ EDGE_TYPES: dict[str, type[BaseModel]] = {
     "HAS_CONDITION": HasCondition,
 }
 
-EDGE_TYPE_MAP: dict[tuple[str, str], list] = {
+EDGE_TYPE_MAP: dict[tuple[str, str], list[str]] = {
     ("Person", "Organization"): ["EMPLOYED_BY", "RESIGNED_FROM", "APPOINTED_AS", "REQUESTED", "PAID"],
     ("Organization", "Person"): ["NOTIFIED"],
     ("Person", "Event"): ["ATTENDS", "ORGANIZED"],
@@ -445,8 +445,10 @@ EDGE_TIERS: dict[str, str] = {
     "HAS_CONDITION": "domain",
 }
 
-assert set(ENTITY_TIERS) == set(ENTITY_TYPES), "every entity type needs a tier classification"
-assert set(EDGE_TIERS) == set(EDGE_TYPES), "every edge type needs a tier classification"
+if set(ENTITY_TIERS) != set(ENTITY_TYPES):
+    raise RuntimeError("every entity type needs a tier classification")
+if set(EDGE_TIERS) != set(EDGE_TYPES):
+    raise RuntimeError("every edge type needs a tier classification")
 
 # Whether an edge type represents a single current-state value (a new fact
 # with a different target correctly supersedes the old one - e.g. an office
@@ -487,9 +489,8 @@ EDGE_INVALIDATION_MODE: dict[str, str] = {
     "TAKES": "repeatable",
     "HAS_CONDITION": "repeatable",
 }
-assert set(EDGE_INVALIDATION_MODE) == set(EDGE_TYPES), (
-    "every edge type needs an invalidation-mode classification"
-)
+if set(EDGE_INVALIDATION_MODE) != set(EDGE_TYPES):
+    raise RuntimeError("every edge type needs an invalidation-mode classification")
 
 # Passed as add_episode's custom_extraction_instructions (a real, supported
 # graphiti_core parameter that was simply never wired up before) - each line

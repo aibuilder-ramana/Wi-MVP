@@ -72,7 +72,8 @@ async def _idempotent(
         except IntegrityError as error:
             # A concurrent duplicate committed first; loop and read its result.
             last_error = error
-    assert last_error is not None
+    if last_error is None:
+        raise RuntimeError("idempotent command loop ended without a result or an error")
     raise last_error
 
 

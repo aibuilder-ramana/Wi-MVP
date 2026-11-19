@@ -121,7 +121,7 @@ def stratified_sample(rows, per_group, seed=7):
     groups = collections.defaultdict(list)
     for row in rows:
         groups[(row["intent"], row["locale"])].append(row)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 - reproducible eval sampling, not security
     sample = []
     for _, members in sorted(groups.items()):
         sample.extend(rng.sample(members, min(per_group, len(members))))

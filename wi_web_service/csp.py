@@ -18,8 +18,9 @@ part of this change).
 """
 import re
 import secrets
+from collections.abc import AsyncIterator
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -119,12 +120,15 @@ def harden_html(html: str, nonce: str) -> str:
 
 
 class StrictCSPMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         if not response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Content-Security-Policy"] = NON_HTML_CSP
             return response
-        body = b"".join([chunk async for chunk in response.body_iterator])
+        # call_next returns starlette's private _StreamingResponse, typed
+        # as a plain Response; it always carries body_iterator.
+        body_iterator: AsyncIterator[bytes] = response.body_iterator  # type: ignore[attr-defined]
+        body = b"".join([chunk async for chunk in body_iterator])
         nonce = secrets.token_urlsafe(18)
         html = harden_html(body.decode("utf-8"), nonce)
         hardened = Response(content=html, status_code=response.status_code, media_type="text/html; charset=utf-8")

@@ -20,7 +20,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, AsyncIterator
 
 from wi_common.db.models import IngestionItemEvent
 from wi_common.db.session import db_manager
@@ -78,7 +78,7 @@ class _Tally:
 
 
 async def sync_connector(
-    user_id: uuid.UUID, connector: BaseConnector, name: str, items, sync_type: str = "INCREMENTAL",
+    user_id: uuid.UUID, connector: BaseConnector, name: str, items: AsyncIterator[Any], sync_type: str = "INCREMENTAL",
 ) -> dict[str, Any]:
     """Steps 3-5 for one connector: SyncJob, process every item, finish.
 
@@ -100,7 +100,7 @@ async def sync_connector(
         "updated": tally.updated,
         "errors": tally.errors,
         "cancelled": cancelled,
-        "last_sync": datetime.now(UTC).replace(tzinfo=None).isoformat(),
+        "last_sync": datetime.now(UTC).isoformat(),
     }
 
 
@@ -114,7 +114,7 @@ async def _process_all(items, tally: _Tally, run: _Job) -> bool:
     # single-threaded and no update awaits between read and write.
     job_id, name = run.job_id, run.name
     semaphore = asyncio.Semaphore(get_settings().sync.item_concurrency)
-    in_flight: set[asyncio.Task] = set()
+    in_flight: set[asyncio.Task[None]] = set()
     iterator = items.__aiter__()
     cancelled = False
 
@@ -141,7 +141,7 @@ async def _process_all(items, tally: _Tally, run: _Job) -> bool:
 
         tally.processed += 1  # every item examined, success or not
 
-        async def _run(item=raw_item) -> None:
+        async def _run(item: Any = raw_item) -> None:
             try:
                 await _process_one(item, tally, run)
             finally:

@@ -21,7 +21,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple
+from typing import List, Tuple, TypedDict
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -51,7 +51,12 @@ _SYSTEM_PROMPT_TEMPLATE = (
 # re-run) - caching for a few minutes avoids one graph query per item
 # during a batch sync without needing to thread a shared value through
 # the per-item pipeline context.
-_category_cache: dict = {"categories": [], "fetched_at": 0.0}
+class _CategoryCache(TypedDict):
+    categories: list[str]
+    fetched_at: float  # time.monotonic()
+
+
+_category_cache: _CategoryCache = {"categories": [], "fetched_at": 0.0}
 _CACHE_TTL_SECONDS = 300
 
 # NOTE on topic-name consistency, 2026-10: this extractor used to be

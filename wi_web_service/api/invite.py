@@ -20,7 +20,7 @@ class InviteResponse(BaseModel):
 
 
 @router.get("", response_model=InviteResponse)
-async def get_my_invite(user: User = CurrentUser):
+async def get_my_invite(user: User = CurrentUser) -> InviteResponse:
     async with db_manager.session() as session:
         result = await session.execute(
             select(func.count()).select_from(User).where(User.invited_by_id == user.id)

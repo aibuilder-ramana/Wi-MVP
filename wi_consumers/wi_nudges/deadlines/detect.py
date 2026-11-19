@@ -159,7 +159,7 @@ def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: date | None 
         return header + "\n\n" + body[:limit - len(header) - 2]
     ranked = sorted(spans, key=lambda s: (not any(abs(c - s[0]) <= 200 for c in cues), s[0]))
     budget = limit - len(header) - 2
-    chosen: list[tuple] = []
+    chosen: list[tuple[int, int]] = []
     for start, end in ranked:
         window = (max(start - WINDOW_CHARS, 0), min(end + WINDOW_CHARS, len(body)))
         merged = [w for w in chosen if w[1] < window[0] or w[0] > window[1]]
@@ -442,6 +442,6 @@ def validate(  # noqa: PLR0913 - public entry point; tests and intake call it po
     )
 
 
-def _clip(value, limit: int) -> str | None:
+def _clip(value: object, limit: int) -> str | None:
     text = re.sub(r"\s+", " ", str(value)).strip() if value not in (None, "") else ""
     return text[:limit] or None

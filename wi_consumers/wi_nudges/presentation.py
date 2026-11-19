@@ -5,12 +5,12 @@ Pure functions - no I/O.
 """
 import re
 import unicodedata
-from datetime import datetime
-from typing import Iterable, List, Optional
+from datetime import date, datetime
+from typing import Iterable, List, Optional, TypedDict
 from zoneinfo import ZoneInfo
 
 from . import payloads
-from .recurrence import describe
+from .recurrence import RecurrenceRule, describe
 from .schemas import ButtonSpec
 
 MAX_LIST_ITEMS = 5
@@ -64,7 +64,7 @@ def tz_abbreviation(local_dt: datetime) -> str:
     return local_dt.tzname() or ""
 
 
-def format_date(day) -> str:
+def format_date(day: date) -> str:
     return f"{_WEEKDAYS[day.weekday()]} {_MONTHS[day.month - 1]} {day.day}"
 
 
@@ -173,7 +173,14 @@ def created_text(  # noqa: PLR0913 - one message's slots; tests call it position
     return text
 
 
-def list_text(items: list[dict], total: int) -> str:
+class ListItem(TypedDict):
+    """One reminder in a list reply, already rendered."""
+
+    title: str
+    line: str
+
+
+def list_text(items: list[ListItem], total: int) -> str:
     """items: {"title", "line"} already ordered; at most MAX_LIST_ITEMS."""
     if not items:
         return "You have no open reminders. Tell me what to remind you about and when."

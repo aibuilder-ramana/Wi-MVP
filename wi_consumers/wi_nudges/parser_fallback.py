@@ -45,7 +45,9 @@ async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: L
         local = data.get("local")
         if not local:
             return None
-        due_local = datetime.strptime(local, "%Y-%m-%dT%H:%M")
+        # Deliberately naive: a wall-clock time in the user's zone, compared to the
+        # equally naive now_local and localized to UTC by localize() below.
+        due_local = datetime.strptime(local, "%Y-%m-%dT%H:%M")  # noqa: DTZ007
         if due_local <= now_local or due_local > now_local + timedelta(days=366 * 5):
             return None
         recurrence = data.get("recurrence")
@@ -57,11 +59,10 @@ async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: L
             if rule_needs_month_end_policy(recurrence):
                 recurrence["month_end"] = "last_day"
         ends_on = date.fromisoformat(data["ends_on"]) if data.get("ends_on") else None
-        resolved = Resolved(
+        return Resolved(
             due_local=due_local, due_utc=localize(due_local, tz), tz=tz_name,
             recurrence=recurrence, ends_on=ends_on, explicit_time=True, confirm=True,
         )
-        return resolved
     except Exception:
         logger.warning("llm fallback parse failed", exc_info=True)
         return None

@@ -8,6 +8,7 @@ rather than picking a suggestion.
 import re
 import uuid
 from datetime import UTC, datetime, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession

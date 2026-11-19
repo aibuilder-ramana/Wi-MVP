@@ -10,7 +10,7 @@ class AppConfig(BaseSettings):
 
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
+    host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8000, alias="PORT")
 
 

@@ -10,7 +10,7 @@ confirmation, not an in-memory handoff or a LangGraph interrupt).
 import base64
 from email.mime.text import MIMEText
 from email.utils import getaddresses
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -27,7 +27,7 @@ _OTHER_KINDS = other_write_kinds(_KIND)
 
 
 @tool(response_format="content_and_artifact")
-async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict | None]:
+async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Lists whatever is literally sitting in the inbox right now, by
     subject/sender/date only, with no filter of any kind. Use ONLY for
     "what's in my inbox" / "list my latest emails" style requests with
@@ -55,7 +55,7 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tu
 
 
 @tool(response_format="content_and_artifact")
-async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> tuple[str, dict | None]:
+async def search_emails(query: str, config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Finds specific emails matching a sender, topic, or date, live from
     Gmail directly - no knowledge graph or pre-ingested data involved, so
     results are always current even for an account that's never been
@@ -118,7 +118,7 @@ def _addresses(*values: str) -> list[str]:
     return [addr.strip().lower() for _, addr in getaddresses([v for v in values if v]) if addr.strip()]
 
 
-def build_reply(headers: dict[str, str], thread_id: str, own_email: str, body: str, reply_all: bool) -> dict:
+def build_reply(headers: dict[str, str], thread_id: str, own_email: str, body: str, reply_all: bool) -> dict[str, str]:
     """The send_email payload for a reply to the message whose headers are
     given: goes back to Reply-To (else From), keeps the thread (threadId +
     In-Reply-To/References, so it shows as a reply on both sides) and, for
@@ -140,7 +140,7 @@ def build_reply(headers: dict[str, str], thread_id: str, own_email: str, body: s
     }
 
 
-def build_message(payload: dict) -> dict:
+def build_message(payload: dict[str, Any]) -> dict[str, str]:
     """The Gmail messages.send body for a send_email payload - a new email,
     or a reply when the payload carries a thread."""
     mime = MIMEText(payload["body"])
@@ -160,7 +160,7 @@ def build_message(payload: dict) -> dict:
 @tool(response_format="content_and_artifact")
 async def draft_reply_email(
     email_query: str, body: str, config: RunnableConfig, reply_all: bool = False,
-) -> tuple[str, dict | None]:
+) -> tuple[str, dict[str, Any] | None]:
     """Draft a REPLY to an email the user received, inside that email's
     thread. This does NOT send it - it shows the user exactly what would
     be sent and asks them to confirm. Use this, not draft_send_email,
@@ -200,7 +200,7 @@ async def draft_reply_email(
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_send_email(config: RunnableConfig) -> tuple[str, dict | None]:
+async def confirm_send_email(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, send it, go ahead) to an email you just drafted with
     draft_send_email or draft_reply_email. Actually sends the real email.

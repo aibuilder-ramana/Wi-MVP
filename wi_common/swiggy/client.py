@@ -173,4 +173,4 @@ def _first_text(result: _ToolResult) -> str | None:
 
 async def _backoff(attempt: int) -> None:
     delay = min(_BASE_BACKOFF_SECONDS * (2 ** attempt), _MAX_BACKOFF_SECONDS)
-    await asyncio.sleep(delay * (0.5 + random.random() / 2))
+    await asyncio.sleep(delay * (0.5 + random.random() / 2))  # noqa: S311 - backoff jitter, not security

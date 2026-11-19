@@ -29,7 +29,7 @@ _OTHER_RSVP_KINDS = other_write_kinds(_RSVP_KIND)
 
 
 @tool(response_format="content_and_artifact")
-async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict | None]:
+async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> tuple[str, dict[str, Any] | None]:
     """Get the user's upcoming calendar events directly from Google
     Calendar, live - use for "what's on my calendar" style questions about
     the near future.
@@ -90,7 +90,7 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_create_event(config: RunnableConfig) -> tuple[str, dict | None]:
+async def confirm_create_event(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, create it, go ahead) to an event you just drafted with
     draft_create_event. Actually creates the real calendar event.
@@ -140,7 +140,7 @@ async def cancel_create_event(config: RunnableConfig) -> str:
     return "Cancelled - the event was not created."
 
 
-async def _find_single_event(service: Any, query: str) -> dict | str:
+async def _find_single_event(service: Any, query: str) -> dict[str, Any] | str:
     """Looks up upcoming events matching free text (summary, location,
     attendees - whatever Calendar's own `q` search matches), the same
     live lookup get_upcoming_events does, restricted to one event.
@@ -152,7 +152,7 @@ async def _find_single_event(service: Any, query: str) -> dict | str:
         calendarId="primary", q=query, timeMin=now, maxResults=5,
         singleEvents=True, orderBy="startTime",
     ).execute()
-    items = results.get("items", [])
+    items: list[dict[str, Any]] = results.get("items", [])
     if not items:
         return f"Couldn't find an upcoming event matching \"{query}\". Try get_upcoming_events to see what's there."
     if len(items) > 1:
@@ -160,7 +160,7 @@ async def _find_single_event(service: Any, query: str) -> dict | str:
     return items[0]
 
 
-def same_day_at(event: dict, hhmm: str) -> tuple[str, str] | None:
+def same_day_at(event: dict[str, Any], hhmm: str) -> tuple[str, str] | None:
     """(start, end) ISO strings for the event moved to hhmm on its OWN date,
     in its own offset, keeping its length. None for an all-day event or a
     bad time."""
@@ -174,12 +174,14 @@ def same_day_at(event: dict, hhmm: str) -> tuple[str, str] | None:
     return new_start.isoformat(), (new_start + (end - start)).isoformat()
 
 
-def _event_start(event: dict) -> str:
-    return event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
+def _event_start(event: dict[str, Any]) -> str:
+    start: str = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
+    return start
 
 
-def _event_end(event: dict) -> str:
-    return event.get("end", {}).get("dateTime", event.get("end", {}).get("date", "?"))
+def _event_end(event: dict[str, Any]) -> str:
+    end: str = event.get("end", {}).get("dateTime", event.get("end", {}).get("date", "?"))
+    return end
 
 
 def _offset_error(new_start_iso: str | None, new_end_iso: str | None) -> str | None:
@@ -218,7 +220,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     new_end_iso: str | None = None,
     new_location: str | None = None,
     new_start_time: str | None = None,
-) -> tuple[str, dict | None]:
+) -> tuple[str, dict[str, Any] | None]:
     """Draft a change to an EXISTING calendar event already on the user's
     calendar - reschedule, rename, move location, or any combination.
     This does NOT change it yet - it looks the event up and asks the
@@ -278,7 +280,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_update_event(config: RunnableConfig) -> tuple[str, dict | None]:
+async def confirm_update_event(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, update it, go ahead) to a change you just drafted with
     draft_update_event. Actually applies the change to the real calendar
@@ -333,7 +335,7 @@ async def cancel_update_event(config: RunnableConfig) -> str:
 
 
 @tool(response_format="content_and_artifact")
-async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[str, dict | None]:
+async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Draft the deletion of an EXISTING calendar event already on the
     user's calendar. This does NOT delete it yet - it looks the event up
     and asks the user to confirm. event_query is free text identifying
@@ -364,7 +366,7 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_delete_event(config: RunnableConfig) -> tuple[str, dict | None]:
+async def confirm_delete_event(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, delete it, go ahead) to a deletion you just drafted with
     draft_delete_event. Actually deletes the real calendar event.
@@ -421,7 +423,7 @@ def _parse_dt(value: str) -> datetime | None:
         return None
 
 
-def busy_intervals(events: list[dict], tz: ZoneInfo) -> list[tuple[datetime, datetime]]:
+def busy_intervals(events: list[dict[str, Any]], tz: ZoneInfo) -> list[tuple[datetime, datetime]]:
     """The time each event blocks, as aware datetimes. An all-day event
     that isn't marked free (e.g. out of office) blocks its whole days."""
     busy = []
@@ -494,7 +496,7 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
     duration_minutes: int = 30,
     day_start_hour: int = 9,
     day_end_hour: int = 18,
-) -> tuple[str, dict | None]:
+) -> tuple[str, dict[str, Any] | None]:
     """Find when the user is free, from their own Google Calendar - for
     "when am I free tomorrow", "find me an hour this week", "when could I
     meet Ravi on Thursday". Read-only: it books nothing. Only the user's
@@ -559,7 +561,7 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
 _RESPONSE_WORDS = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}
 
 
-def with_own_response(attendees: list[dict], response: str) -> list[dict] | None:
+def with_own_response(attendees: list[dict[str, Any]], response: str) -> list[dict[str, Any]] | None:
     """The attendee list with the user's own entry set to `response`, or
     None when the user isn't on it."""
     if not any(a.get("self") for a in attendees):
@@ -570,7 +572,7 @@ def with_own_response(attendees: list[dict], response: str) -> list[dict] | None
 @tool(response_format="content_and_artifact")
 async def draft_respond_to_invite(
     event_query: str, response: Literal["accepted", "declined", "tentative"], config: RunnableConfig,
-) -> tuple[str, dict | None]:
+) -> tuple[str, dict[str, Any] | None]:
     """Draft the user's answer to a calendar invite someone else sent -
     accept, decline, or maybe (tentative). This does NOT answer yet - it
     looks the invite up and asks the user to confirm. event_query is free
@@ -602,7 +604,7 @@ async def draft_respond_to_invite(
 
 
 @tool(response_format="content_and_artifact")
-async def confirm_respond_to_invite(config: RunnableConfig) -> tuple[str, dict | None]:
+async def confirm_respond_to_invite(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user's message is an affirmative reply (yes,
     confirm, go ahead) to an invite answer you just drafted with
     draft_respond_to_invite. Actually sends the answer to the organizer.

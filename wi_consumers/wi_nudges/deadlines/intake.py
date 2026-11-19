@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timezone
 from email.utils import parseaddr
-from typing import Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from sqlalchemy import select
 
@@ -24,10 +24,11 @@ from wi_common.db.models import (
     User,
 )
 from wi_common.db.session import db_manager
+from wi_common.events.log import ConsumedEvent, ContentHandler
 
 from .. import repository as repo
 from ..commitments import store as commit_store
-from ..config import get_config
+from ..config import NudgesConfig, get_config
 from ..time_rules import to_local
 from . import dates, detect, eligibility, fingerprint, gates, store, texts
 from .plan import plan_for
@@ -59,7 +60,7 @@ _UNCOUNTED = ("not_gmail", "flag_off", "not_opted_in", "suppressed_category")
 
 
 async def handle(
-    event, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
+    event: ConsumedEvent, content: str, llm_complete: LlmComplete, model_name: str = "", now: datetime | None = None,
 ) -> str:
     now = now or datetime.now(UTC)
     try:
@@ -96,7 +97,8 @@ class _Ready:
     user_convention: str | None
     thread_id: str | None
     domain: str | None
-    identity: dict
+    # The DeadlineSuggestion keyword arguments every row for this email shares.
+    identity: dict[str, Any]
 
 
 async def _user_and_prefs(session, event) -> str | tuple:
@@ -214,7 +216,7 @@ async def _gates(event, content: str, model_name: str, now: datetime, cfg) -> st
     )
 
 
-def _after_model(result, ready: _Ready, now: datetime, cfg) -> str | None:
+def _after_model(result: detect.Extraction, ready: _Ready, now: datetime, cfg: NudgesConfig) -> str | None:
     """Checks on what the model found: an outcome string to stop with, or None."""
     if result.already_handled:
         return "already_handled"
@@ -229,7 +231,7 @@ def _after_model(result, ready: _Ready, now: datetime, cfg) -> str | None:
     return None
 
 
-async def _write(event, result, ready: _Ready, now: datetime, cfg) -> str:
+async def _write(event: ConsumedEvent, result: detect.Extraction, ready: _Ready, now: datetime, cfg: NudgesConfig) -> str:
     """Stores the suggestion - or a suppressed/expired row explaining why not."""
     amount_norm = fingerprint.normalize_amount(result.amount)
     account_ref = fingerprint.normalize_account_ref(result.account_ref)
@@ -269,7 +271,7 @@ async def _write(event, result, ready: _Ready, now: datetime, cfg) -> str:
         return "stored" if row is not None else "duplicate_event"
 
 
-async def _handle(event, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
+async def _handle(event: ConsumedEvent, content: str, llm_complete: LlmComplete, model_name: str, now: datetime) -> str:
     cfg = get_config()
     if event.source_type != SourceType.GMAIL_MESSAGE.value:
         return "not_gmail"
@@ -293,8 +295,8 @@ async def _handle(event, content: str, llm_complete: LlmComplete, model_name: st
 
 def make_handler(
     llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
-) -> Callable[[object, str], Awaitable[None]]:
+) -> ContentHandler:
     """The ContentHandler the Kafka consumer loop calls. `clock` pins "now" for tests."""
-    async def handler(event, content: str) -> None:
+    async def handler(event: ConsumedEvent, content: str) -> None:
         await handle(event, content, llm_complete, model_name, clock() if clock else None)
     return handler

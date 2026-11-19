@@ -19,7 +19,7 @@ would wrongly imply it's part of the agent's own toolkit.
 from typing import Any, Dict, List
 from urllib.parse import quote
 
-from wi_common.experts import avatar_url, get_expert
+from wi_common.experts import Expert, avatar_url, get_expert
 
 from ..helpers.meta_tool import CarouselCard
 
@@ -70,7 +70,7 @@ def build_circle_cards(finalists: list[dict[str, Any]], question: str) -> list[C
     return cards
 
 
-def _expert_card_text(expert, reason: str, max_length: int = 160) -> str:
+def _expert_card_text(expert: Expert, reason: str, max_length: int = 160) -> str:
     """Name, title, rating and price, then why they fit. Meta's hard limit
     on card body text is 160 characters, so the reason is cut to fit."""
     head = (

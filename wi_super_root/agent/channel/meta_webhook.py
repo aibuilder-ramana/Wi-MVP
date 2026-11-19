@@ -22,9 +22,10 @@ import logging
 import re
 import sys
 from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypeVar
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -35,6 +36,7 @@ from wi_common.db.session import db_manager
 from wi_common.experts import get_expert
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_meta import Sent
+from wi_nudges import NudgeReply
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone
@@ -93,8 +95,8 @@ def _plumbing_on() -> bool:
 # short-lived, process-local state) - only needs to cover Meta's own
 # redelivery window (seconds, not hours), not survive a restart.
 _MAX_RECENT_MESSAGE_IDS = 2000
-_recent_message_ids: deque = deque()
-_recent_message_ids_set: set = set()
+_recent_message_ids: deque[str] = deque()
+_recent_message_ids_set: set[str] = set()
 
 
 def _already_processed(message_id: str) -> bool:
@@ -110,8 +112,8 @@ def _already_processed(message_id: str) -> bool:
     return False
 
 
-@router.get("/webhooks/whatsapp-meta")
-async def verify_webhook(request: Request):
+@router.get("/webhooks/whatsapp-meta", response_model=None)
+async def verify_webhook(request: Request) -> PlainTextResponse:
     """Meta's one-time handshake when you save the webhook URL in the App
     Dashboard - echoes hub.challenge back only if hub.verify_token
     matches META_WHATSAPP_WEBHOOK_VERIFY_TOKEN.
@@ -136,8 +138,8 @@ async def _verify_meta_signature(request: Request, raw_body: bytes) -> None:
         raise HTTPException(status_code=403, detail="Invalid webhook signature")
 
 
-@router.post("/webhooks/whatsapp-meta")
-async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
+@router.post("/webhooks/whatsapp-meta", response_model=None)
+async def receive_webhook(request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
     raw_body = await request.body()
     await _verify_meta_signature(request, raw_body)
     payload = await request.json()
@@ -165,10 +167,14 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks):
     return {"status": "received"}
 
 
-async def _with_retries(fn, delays=_RETRY_DELAYS):
+_T = TypeVar("_T")
+
+
+async def _with_retries(fn: Callable[[], Awaitable[_T]], delays: Sequence[float] = _RETRY_DELAYS) -> _T:
     """Runs `fn`, retrying after each delay on any exception (a transient
     database error is the realistic cause); re-raises the last one. Only for
     idempotent work."""
+    last: BaseException | None = None
     for delay in (0.0, *delays):
         if delay:
             await asyncio.sleep(delay)
@@ -177,6 +183,8 @@ async def _with_retries(fn, delays=_RETRY_DELAYS):
         except Exception:
             last = sys.exc_info()[1]
             logger.warning("webhook handler step failed - will retry", exc_info=True)
+    if last is None:  # the first attempt (delay 0.0) always runs
+        raise RuntimeError("webhook handler retries ended without an error to re-raise")
     raise last
 
 
@@ -207,7 +215,7 @@ async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> 
     this message's id). If it still fails the user is told - a silent
     failure would look like a dead button - and the error is re-raised so
     the inbound message is recorded FAILED and a redelivery is processed."""
-    async def resolve():
+    async def resolve() -> tuple[User | None, NudgeReply | None]:
         user = await get_user_by_phone(from_number)
         if user is None:
             return None, None
@@ -224,6 +232,8 @@ async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> 
         raise
     if user is None:
         return
+    if reply is None:  # resolve() returns a reply whenever it found the user
+        raise RuntimeError("resolve() found the user but returned no reply")
     await touch_nudge_window(user.id)
     await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
     await send_agent_reply(
@@ -251,7 +261,7 @@ async def _fail(message_id: str) -> None:
         logger.error("failed to mark inbound message failed", exc_info=True, extra={"message_id": message_id})
 
 
-async def _run_and_finish(wamid: str, fn, *args, **kwargs) -> None:
+async def _run_and_finish(wamid: str, fn: Callable[..., Awaitable[None]], *args: Any, **kwargs: Any) -> None:
     """Runs a background handler. DONE only if it succeeded; if it raised,
     the message is recorded FAILED (and the error propagates to be logged),
     so a redelivery is reprocessed rather than suppressed as finished.
@@ -265,7 +275,10 @@ async def _run_and_finish(wamid: str, fn, *args, **kwargs) -> None:
     await _finish(wamid)
 
 
-def _schedule(background_tasks: BackgroundTasks, plumbing: bool, wamid: str, fn, /, *args, **kwargs) -> None:
+def _schedule(
+    background_tasks: BackgroundTasks, plumbing: bool, wamid: str, fn: Callable[..., Awaitable[None]], /,
+    *args: Any, **kwargs: Any,
+) -> None:
     """Queues a background handler. With the plumbing on it is wrapped so
     the inbound message is recorded DONE/FAILED; off, it is queued bare, as
     it was before Nudges. (`wamid` and the positional-only marker keep this
@@ -386,7 +399,7 @@ async def _handle_possible_deadline_reply(
     """A bare yes / no / details: answers an open deadline suggestion if
     there is one, otherwise forwards the message to the agent exactly as
     any other message would be."""
-    async def resolve():
+    async def resolve() -> tuple[User | None, NudgeReply | None]:
         user = await get_user_by_phone(from_number)
         if user is None:
             return None, None
@@ -402,6 +415,8 @@ async def _handle_possible_deadline_reply(
             message_id=message_id, send_buttons_fn=send_reply_buttons_message,
         )
         return
+    if user is None:  # resolve() only returns a reply for a found user
+        raise RuntimeError("resolve() returned a reply without a user")
     await touch_nudge_window(user.id)
     await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
     await send_agent_reply(

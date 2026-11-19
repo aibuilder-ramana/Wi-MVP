@@ -10,6 +10,7 @@ lock the moment that connection drops, so there's no stale-lock
 bookkeeping to get wrong (unlike a manual "sync in progress" status column,
 which can get stuck forever if a process dies while holding it).
 """
+import uuid
 import zlib
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -19,7 +20,7 @@ from sqlalchemy import text
 from wi_common.db.session import db_manager
 
 
-def _lock_key(user_id, connector_type: str) -> int:
+def _lock_key(user_id: uuid.UUID, connector_type: str) -> int:
     """pg_advisory_lock takes one bigint key - fold (user_id, connector_type)
     into one via crc32. A false-positive collision (two different
     connections hashing to the same key) would only ever cause an
@@ -30,7 +31,7 @@ def _lock_key(user_id, connector_type: str) -> int:
 
 
 @asynccontextmanager
-async def sync_lock(user_id, connector_type: str) -> AsyncIterator[bool]:
+async def sync_lock(user_id: uuid.UUID, connector_type: str) -> AsyncIterator[bool]:
     """Non-blocking: yields True if the lock was acquired (caller should
     proceed with the sync), False if another sync for this exact
     (user, connector_type) is already in flight (caller should skip this

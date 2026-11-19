@@ -8,6 +8,7 @@ for why.
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +31,12 @@ from .constants import (
     RELATIONSHIP_TYPE_LABEL,
     circle_for_person,
 )
-from .ranking import disputed_claim_ids, score_is_disputed
+from .ranking import RankedPerson, disputed_claim_ids, score_is_disputed
+
+# A JSON object returned as-is by api/circle.py and read by app_ui.py's page.
+JSONObject = dict[str, Any]
+# A person's topic score and that topic's label.
+LabelledScore = tuple[ExpertisePersonTopicScore, str]
 
 
 def _days_since(iso_ts: str | None) -> int | None:
@@ -89,7 +95,7 @@ async def _on_wi_ids(session: AsyncSession, people: list[ExpertisePerson]) -> se
     return {p.id for p in people if p.email and p.email in real_emails}
 
 
-async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> dict:
+async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> JSONObject:
     people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
     people = list(people_result.scalars().all())
     on_wi_ids = await _on_wi_ids(session, people)
@@ -110,7 +116,7 @@ async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> dict:
     for p in people:
         by_circle[circle_for_person(p.relationship or {}, p.circle_override)].append(p)
 
-    circles = []
+    circles: list[JSONObject] = []
     for key in CIRCLE_ORDER:
         members = by_circle[key]
         topic_counts: dict[str, int] = {}
@@ -169,7 +175,7 @@ async def build_overview(session: AsyncSession, user_id: uuid.UUID) -> dict:
     }
 
 
-def _person_summary(p: ExpertisePerson, on_wi_ids: set[str], top_scores: list[tuple]) -> dict:
+def _person_summary(p: ExpertisePerson, on_wi_ids: set[str], top_scores: list[LabelledScore]) -> JSONObject:
     relationship = p.relationship or {}
     circle = circle_for_person(relationship, p.circle_override)
     days = _days_since(relationship.get("last_interaction_at"))
@@ -216,7 +222,7 @@ async def _scores_by_person(session: AsyncSession, user_id: uuid.UUID) -> dict[s
         .where(ExpertisePersonTopicScore.user_id == user_id)
     )
     disputed = await disputed_claim_ids(session, user_id)
-    scores_by_person: dict[str, list[tuple]] = {}
+    scores_by_person: dict[str, list[LabelledScore]] = {}
     for score, label in scores_result.all():
         if score_is_disputed(score, disputed):
             continue
@@ -305,7 +311,7 @@ async def _claim_sentence(session: AsyncSession, person_name: str, topic_label: 
     return f"{first_name} {phrase} {topic_label}{when}.", best.confidence
 
 
-async def _evidence_for_claims(session: AsyncSession, claim_ids: list[str], limit: int = 4) -> list[dict]:
+async def _evidence_for_claims(session: AsyncSession, claim_ids: list[str], limit: int = 4) -> list[JSONObject]:
     if not claim_ids:
         return []
     result = await session.execute(
@@ -315,8 +321,8 @@ async def _evidence_for_claims(session: AsyncSession, claim_ids: list[str], limi
         .order_by(ExpertiseClaimEvidence.evidence_strength.desc(), ExpertiseSourceObject.occurred_at.desc())
     )
     rows = result.all()
-    seen_sources = set()
-    out = []
+    seen_sources: set[str] = set()
+    out: list[JSONObject] = []
     for evidence, source in rows:
         if source.id in seen_sources:
             continue
@@ -333,7 +339,7 @@ async def _evidence_for_claims(session: AsyncSession, claim_ids: list[str], limi
     return out
 
 
-async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: str) -> dict | None:
+async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: str) -> JSONObject | None:
     person = await session.get(ExpertisePerson, person_id)
     if person is None or person.user_id != user_id:
         return None
@@ -348,7 +354,7 @@ async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: st
         .where(ExpertisePersonTopicScore.user_id == user_id, ExpertisePersonTopicScore.person_id == person_id)
         .order_by(ExpertisePersonTopicScore.expertise_score.desc())
     )
-    topics = []
+    topics: list[JSONObject] = []
     for score, label in scores_result.all():
         is_disputed = score_is_disputed(score, disputed)
         sentence, confidence = ("", 0.0) if is_disputed else await _claim_sentence(
@@ -374,7 +380,7 @@ async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: st
         })
 
     known_ids = person.known_person_ids or []
-    knows = []
+    knows: list[JSONObject] = []
     if known_ids:
         result = await session.execute(
             select(ExpertisePerson).where(ExpertisePerson.id.in_(known_ids), ExpertisePerson.user_id == user_id)
@@ -404,13 +410,13 @@ async def person_detail(session: AsyncSession, user_id: uuid.UUID, person_id: st
     }
 
 
-def ask_rows(entries: list[dict], topic_label_by_id: dict[str, str], limit: int = 8) -> list[dict]:
+def ask_rows(entries: list[RankedPerson], topic_label_by_id: dict[str, str], limit: int = 8) -> list[JSONObject]:
     """Formats rank_people_for_topics' output for the "ask" search panel -
     a factual, evidence-grounded reason line built straight from the
     reranker's own inputs, not an LLM-phrased narrative (see constants.py's
     PREDICATE_PHRASE comment for why that distinction matters here).
     """
-    rows = []
+    rows: list[JSONObject] = []
     for i, entry in enumerate(entries[:limit]):
         person = entry["person"]
         best_score = entry["best_score"]

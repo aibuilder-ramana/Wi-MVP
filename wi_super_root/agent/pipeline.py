@@ -33,6 +33,7 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
@@ -41,6 +42,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import QueryEvent
 from wi_common.db.session import db_manager
+from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 
@@ -85,7 +87,19 @@ def _split_into_chunks(text: str, max_chunks: int) -> list[str]:
     return paragraphs
 
 
-async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -> None:
+# The channel's senders, injected by the webhook (meta_webhook.py passes
+# Meta's). Senders run in a worker thread and return the sent message's id,
+# or None when the send failed.
+SendText = Callable[[str, str], str | None]  # (to_number, text)
+SendButtons = Callable[[str, str, list[ReplyButton]], str | None]  # (to_number, text, buttons)
+ConfirmDelivery = Callable[[str | None], Awaitable[None]]  # (wamid)
+# (to_number, the recommendation's raw finalists/candidates, the question)
+SendCarousel = Callable[[str, list[dict[str, Any]], str], Awaitable[None]]
+
+
+async def _send_chunked(
+    send_fn: SendText, from_number: str, text: str, confirm_fn: ConfirmDelivery | None = None,
+) -> None:
     """Sends text as up to _MAX_ANSWER_CHUNKS separate messages instead of
     one wall of text. confirm_fn is optional (meta_webhook.py doesn't pass
     one today - no delivery-status wiring yet) - when given, each chunk's
@@ -105,7 +119,8 @@ async def _send_chunked(send_fn, from_number: str, text: str, confirm_fn=None) -
 
 
 async def send_agent_reply(
-    send_fn, send_buttons_fn, from_number: str, reply: AgentReply, confirm_fn=None,
+    send_fn: SendText, send_buttons_fn: SendButtons | None, from_number: str, reply: AgentReply,
+    confirm_fn: ConfirmDelivery | None = None,
 ) -> None:
     """Sends an AgentReply. A message with buttons goes out whole as one
     interactive message (never chunked); plain text is chunked as before.
@@ -124,7 +139,7 @@ async def send_agent_reply(
             await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
 
 
-async def send_pending_nudge_disclosures(user_id, from_number: str, send_fn) -> None:
+async def send_pending_nudge_disclosures(user_id: uuid.UUID, from_number: str, send_fn: SendText) -> None:
     """Before handling a user's new message, tell them about any reminder
     that failed to deliver (once each) - they must not find out by
     silence. Never blocks the message that triggered it."""
@@ -140,7 +155,7 @@ async def send_pending_nudge_disclosures(user_id, from_number: str, send_fn) -> 
         logger.error("failed to disclose undelivered reminders", exc_info=True, extra={"from_number": from_number})
 
 
-async def touch_nudge_window(user_id) -> None:
+async def touch_nudge_window(user_id: uuid.UUID) -> None:
     """Records this inbound message as the start of the 24h WhatsApp
     window (free-form reminder buttons are only allowed inside it)."""
     try:
@@ -176,7 +191,7 @@ class _Outcome:
 
 async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; tests call and stub this exact signature
     from_number: str, body: str, status: str, duration_ms: int, error_message: str | None,
-    user_id=None,
+    user_id: uuid.UUID | None = None,
 ) -> None:
     """Feeds the internal monitoring dashboard - the only place a
     WhatsApp question's outcome and timing get recorded. A failure here
@@ -196,7 +211,7 @@ async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; t
         logger.error("failed to record query_event", exc_info=True)
 
 
-async def _last_tool_message(user_id: uuid.UUID):
+async def _last_tool_message(user_id: uuid.UUID) -> tuple[str | None, Any]:
     """The name/artifact of the last tool THIS turn called, or (None,
     None) if this turn's reply was plain text with no tool call at all.
     Walking back from the end of the checkpoint's message list, the

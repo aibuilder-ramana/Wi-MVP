@@ -284,10 +284,10 @@ def find_dates(text: str, reference: date, relative: bool = False) -> Found:
     return found
 
 
-def date_spans(text: str, reference: date | None = None) -> list:
+def date_spans(text: str, reference: date | None = None) -> list[tuple[int, int]]:
     """(start, end) of every date-looking stretch of `text`, in order -
     used to pick the parts of a long email worth showing the model."""
-    spans = []
+    spans: list[tuple[int, int]] = []
     for pattern in (_MONTH_DAY, _DAY_MONTH):
         for match in pattern.finditer(text or ""):
             if match["mon"].lower() in _MONTHS:
@@ -299,7 +299,7 @@ def date_spans(text: str, reference: date | None = None) -> list:
     return sorted(spans)
 
 
-def cue_positions(text: str) -> list:
+def cue_positions(text: str) -> list[int]:
     return [match.start() for match in _CUE.finditer(text or "")]
 
 
@@ -490,7 +490,7 @@ def resolves_ambiguity(evidence: str, content: str, due: date, how_to_read: Nume
         return ("pinned", plausible[0], None)
     if len(plausible) == 2:
         chosen = _token_reading(evidence, convention, reference) if convention else None
-        if chosen in plausible:
+        if chosen is not None and chosen in plausible:
             return ("locale", chosen, None)
         return ("choose", plausible[0], plausible[1])
     return None

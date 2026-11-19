@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
@@ -266,7 +267,7 @@ async def extract_comparison_periods(
         return None
 
 
-async def expand_keywords_with_aliases(user_id, keywords: list[str]) -> list[str]:
+async def expand_keywords_with_aliases(user_id: uuid.UUID, keywords: list[str]) -> list[str]:
     """Expands each keyword to every other real topic name confirmed
     (see wi_consumers/wi_rag/wi_rag_testing/expertise_demo_data/scripts/normalize_topic_names.py) to be the
     same real subject - read-time only, never changes what's stored
@@ -290,7 +291,7 @@ async def expand_keywords_with_aliases(user_id, keywords: list[str]) -> list[str
     if not rows:
         return keywords
 
-    clusters: dict = {}
+    clusters: dict[str, set[str]] = {}
     for canonical, alias in rows:
         clusters.setdefault(canonical, set()).update([canonical, alias])
 

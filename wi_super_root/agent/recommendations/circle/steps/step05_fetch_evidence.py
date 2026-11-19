@@ -18,7 +18,7 @@ class FetchEvidence(Step[ExpertiseContext]):
     """
 
     async def run(self, ctx: ExpertiseContext) -> None:
-        all_claim_ids: set = set()
+        all_claim_ids: set[str] = set()
         for finalist in ctx.finalists:
             for score, _relevance in finalist["matched_scores"]:
                 all_claim_ids.update(score.claim_ids or [])
@@ -35,7 +35,7 @@ class FetchEvidence(Step[ExpertiseContext]):
             )
             rows = result.all()
 
-        evidence_by_claim: dict = {}
+        evidence_by_claim: dict[str, list[tuple[ExpertiseClaimEvidence, ExpertiseSourceObject]]] = {}
         for evidence, source in rows:
             evidence_by_claim.setdefault(evidence.claim_id, []).append((evidence, source))
 

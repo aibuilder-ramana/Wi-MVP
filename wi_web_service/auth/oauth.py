@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timezone
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
@@ -106,7 +107,7 @@ async def complete_connection(
     return connection, is_new
 
 
-async def _disconnect_other_demo_connections(session, user_id: uuid.UUID, keep_connection_id: uuid.UUID) -> None:
+async def _disconnect_other_demo_connections(session: AsyncSession, user_id: uuid.UUID, keep_connection_id: uuid.UUID) -> None:
     """A demo connection is a placeholder/preview, never a real data
     source - connecting any real Google account always supersedes it,
     even though multiple REAL connections are allowed to coexist (a
@@ -131,7 +132,7 @@ async def _disconnect_other_demo_connections(session, user_id: uuid.UUID, keep_c
 
 
 async def _find_or_create_user(
-    session, email: str, name: str | None, picture: str | None,
+    session: AsyncSession, email: str, name: str | None, picture: str | None,
     onboarding_user_id: uuid.UUID | None = None,
 ) -> User:
     if onboarding_user_id is not None:

@@ -20,7 +20,7 @@ from wi_common.config import get_settings
 
 logger = logging.getLogger("wi_common.security.service_auth")
 
-SERVICE_TOKEN_HEADER = "X-Service-Token"
+SERVICE_TOKEN_HEADER = "X-Service-Token"  # noqa: S105 - a header name, not a secret
 
 
 def _is_development() -> bool:

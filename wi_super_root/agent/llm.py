@@ -5,6 +5,7 @@ single-turn text-only complete()). See AgentConfig's docstring for why
 this runs its own config namespace from LLMConfig.
 """
 from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 
 from llm_gateway.budget import BudgetCallback
@@ -12,14 +13,21 @@ from llm_gateway.budget import BudgetCallback
 from .config import get_settings
 
 
-def build_chat_model():
+def build_chat_model() -> BaseChatModel:
     cfg = get_settings().agent
     if cfg.provider == "anthropic":
-        return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key, callbacks=[BudgetCallback()])
+        # call-arg: ChatAnthropic's synthesized __init__ only knows the field
+        # aliases (model_name=, not model=) and marks timeout/stop required;
+        # at runtime model= populates by name and both default to None.
+        # arg-type: api_key is typed SecretStr; pydantic converts the str.
+        return ChatAnthropic(  # type: ignore[call-arg]
+            model=cfg.model, api_key=cfg.anthropic_api_key, callbacks=[BudgetCallback()],  # type: ignore[arg-type]
+        )
     # ZDR: never stored at OpenAI, plain chat completions (not the Responses
     # API, which keeps conversation state server-side). BudgetCallback
     # applies the daily LLM spend cap (llm_gateway/budget.py).
     return ChatOpenAI(
-        model=cfg.model, api_key=cfg.openai_api_key, store=False, use_responses_api=False,
+        # arg-type: api_key is typed SecretStr; pydantic converts the str.
+        model=cfg.model, api_key=cfg.openai_api_key, store=False, use_responses_api=False,  # type: ignore[arg-type]
         callbacks=[BudgetCallback()],
     )

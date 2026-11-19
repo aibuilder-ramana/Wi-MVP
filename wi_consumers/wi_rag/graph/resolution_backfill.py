@@ -23,7 +23,7 @@ called in a loop over every user.
 """
 import logging
 import uuid
-from typing import Dict, List
+from typing import Dict, List, NotRequired, TypedDict
 
 from wi_rag.graph import get_graph_service
 from wi_rag.graph.service import group_id_for_user
@@ -52,7 +52,26 @@ _CORROBORATION_PROPERTY = {
 }
 
 
-async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> list[dict]:
+class DuplicateGroup(TypedDict):
+    value: str
+    names: list[str]
+    canonical_uuid: str
+    duplicate_uuids: list[str]
+
+
+class BackfillFailure(TypedDict):
+    error: str
+    value: NotRequired[str]  # absent when the whole label's run crashed
+
+
+class BackfillResult(TypedDict):
+    label: str
+    groups_merged: int
+    nodes_merged: int
+    failed: list[BackfillFailure]
+
+
+async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> list[DuplicateGroup]:
     """Dry-run: every group of >=2 nodes of this label sharing the same
     non-empty corroborating value within this one user's own group_id,
     with a canonical (earliest-created) node chosen per group. Never
@@ -78,7 +97,7 @@ async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> list[dict]:
         group_id=group_id,
     )
 
-    groups = []
+    groups: list[DuplicateGroup] = []
     for r in records:
         uuids, created_ats, names = r["uuids"], r["created_ats"], r["names"]
         order = sorted(range(len(uuids)), key=lambda i: str(created_ats[i] or ""))
@@ -91,7 +110,7 @@ async def find_duplicate_groups(user_id: uuid.UUID, label: str) -> list[dict]:
     return groups
 
 
-async def run_backfill(user_id: uuid.UUID, label: str) -> dict:
+async def run_backfill(user_id: uuid.UUID, label: str) -> BackfillResult:
     """Merges every duplicate group find_duplicate_groups finds for this
     label, via apoc.refactor.mergeNodes with properties="discard" (keeps
     the canonical/earliest node's own properties - including its uuid -
@@ -108,7 +127,7 @@ async def run_backfill(user_id: uuid.UUID, label: str) -> dict:
 
     groups = await find_duplicate_groups(user_id, label)
     merged_count = 0
-    failed = []
+    failed: list[BackfillFailure] = []
     for group in groups:
         try:
             await gs._graphiti.driver.execute_query(
@@ -138,13 +157,13 @@ async def run_backfill(user_id: uuid.UUID, label: str) -> dict:
     }
 
 
-async def run_backfill_all_labels(user_id: uuid.UUID) -> dict:
+async def run_backfill_all_labels(user_id: uuid.UUID) -> dict[str, BackfillResult]:
     """Runs run_backfill for every label with a known corroboration
     property. Never raises - a failure here must never take down the
     sync pipeline it's piggybacking on; logs and returns per-label error
     info instead (same "additive, never a hard dependency" principle as
     wi_connectors/sync/steps.py's ExtractTopics step)."""
-    results: dict[str, dict] = {}
+    results: dict[str, BackfillResult] = {}
     for label in _CORROBORATION_PROPERTY:
         try:
             results[label] = await run_backfill(user_id, label)

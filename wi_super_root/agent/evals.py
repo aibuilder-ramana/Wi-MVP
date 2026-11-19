@@ -20,7 +20,7 @@ Run: python3 -m wi_super_root.agent.evals
 import asyncio
 import uuid
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
@@ -174,7 +174,7 @@ CASES: list[EvalCase] = [
 ]
 
 
-async def _run_turn(turn: Turn) -> dict:
+async def _run_turn(turn: Turn) -> dict[str, Any]:
     graph = get_agent_graph(include_nudges=True)   # the nudge_* cases need the reminder tool
     # A fresh thread_id per turn - the graph now requires one (checkpointer
     # is always attached, see graph.py), and this suite's own design
@@ -249,7 +249,7 @@ async def _reset_nudges() -> None:
             PendingAgentAction.user_id == USER_ID, PendingAgentAction.kind.like("nudge_%")))
 
 
-async def run_evals() -> list[dict]:
+async def run_evals() -> list[dict[str, Any]]:
     await _reset_pending_actions()
     await _reset_nudges()
     report = []
@@ -262,7 +262,7 @@ async def run_evals() -> list[dict]:
     return report
 
 
-def print_report(report: list[dict]) -> None:
+def print_report(report: list[dict[str, Any]]) -> None:
     passed_count = sum(1 for r in report if r["passed"])
     for r in report:
         status = "PASS" if r["passed"] else "FAIL"

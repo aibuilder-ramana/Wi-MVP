@@ -24,7 +24,7 @@ between domains now, not the logic.
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,7 +68,7 @@ def other_write_kinds(own_kind: str) -> list[str]:
     return [kind for kind in WRITE_KINDS if kind != own_kind]
 
 
-def nudge_kinds_in_play() -> tuple:
+def nudge_kinds_in_play() -> tuple[str, ...]:
     """Reminder questions take part in the arbitration only when the Nudges
     plumbing is on - off, the email/calendar confirm queries are exactly what
     they were before reminders existed."""
@@ -122,7 +122,7 @@ def _resolve_pending(
 
 
 async def find_pending_action(
-    session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
+    session: AsyncSession, user_id: uuid.UUID, own_kind: str, other_kinds: list[str],
 ) -> tuple[PendingAgentAction | None, bool]:
     """Returns (action, is_ambiguous) - see _resolve_pending for the
     actual decision. Status filtering happens here in SQL (cheap, index-
@@ -139,7 +139,7 @@ async def find_pending_action(
     return _resolve_pending(result.scalars().all(), datetime.now(UTC))
 
 
-async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, ttl_minutes: int) -> None:
+async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict[str, Any], ttl_minutes: int) -> None:
     """Persists a freshly-drafted write action awaiting confirmation -
     shared by draft_send_email/draft_create_event, which differ only in
     `kind`/`payload`.
@@ -186,7 +186,7 @@ async def resolve_pending(  # noqa: PLR0913 - shared by 12 confirm/cancel tools;
     return action
 
 
-async def _live_labels(session: AsyncSession, user_id, kinds: list[str]) -> str:
+async def _live_labels(session: AsyncSession, user_id: uuid.UUID, kinds: list[str]) -> str:
     """"the calendar event draft or the reminder question" - the labels of
     what is actually pending, for the ambiguity message."""
     result = await session.execute(

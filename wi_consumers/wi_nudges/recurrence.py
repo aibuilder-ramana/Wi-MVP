@@ -13,13 +13,16 @@ A rule is the storable dict held in Nudge.recurrence:
 """
 import calendar
 from datetime import date, datetime, time, timedelta
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
+
+# The storable rule dict described above (JSONB on Nudge.recurrence).
+RecurrenceRule = dict[str, Any]
 
 _DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 _MAX_STEPS = 400  # safety bound - a valid rule always yields within a few cycles
 
 
-def rule_needs_month_end_policy(rule: dict) -> bool:
+def rule_needs_month_end_policy(rule: RecurrenceRule) -> bool:
     """A monthly rule on the 29th-31st must say what to do in shorter months."""
     return (
         rule.get("freq") == "monthly"
@@ -33,7 +36,7 @@ def _days_in_month(year: int, month: int) -> int:
     return calendar.monthrange(year, month)[1]
 
 
-def _add_months(year: int, month: int, count: int) -> tuple:
+def _add_months(year: int, month: int, count: int) -> tuple[int, int]:
     index = year * 12 + (month - 1) + count
     return index // 12, index % 12 + 1
 
@@ -89,7 +92,7 @@ def _dates(rule: dict, anchor: date) -> Iterator[date]:
 
 
 def first_on_or_after(
-    rule: dict, start_floor: datetime, clock_time: time, strictly_after: datetime,
+    rule: RecurrenceRule, start_floor: datetime, clock_time: time, strictly_after: datetime,
 ) -> datetime | None:
     """The first occurrence at `clock_time` on/after start_floor's date and
     strictly later than `strictly_after`."""
@@ -100,7 +103,7 @@ def first_on_or_after(
     return None
 
 
-def next_after(rule: dict, previous_due_local: datetime, ends_on: date | None = None) -> datetime | None:
+def next_after(rule: RecurrenceRule, previous_due_local: datetime, ends_on: date | None = None) -> datetime | None:
     """The occurrence after `previous_due_local`, same wall-clock time of
     day, or None once the series has run past ends_on."""
     clock_time = previous_due_local.time()
@@ -114,7 +117,7 @@ def next_after(rule: dict, previous_due_local: datetime, ends_on: date | None = 
     return None
 
 
-def describe(rule: dict | None) -> str:
+def describe(rule: RecurrenceRule | None) -> str:
     if not rule:
         return ""
     interval = int(rule.get("interval", 1))

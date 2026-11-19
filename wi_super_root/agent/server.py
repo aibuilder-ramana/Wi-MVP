@@ -14,6 +14,7 @@ and mounts it.
 """
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
@@ -69,7 +70,9 @@ async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
         return
 
 
-async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> None:
+async def _when_graph_ready(
+    ready: asyncio.Event, stop: asyncio.Event, run: Callable[[asyncio.Event], Awaitable[None]],
+) -> None:
     """Starts `run(stop)` once the graph is connected, or never if stopping first."""
     waiting = asyncio.create_task(ready.wait())
     stopping = asyncio.create_task(stop.wait())
@@ -81,7 +84,7 @@ async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> N
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-super-root")
     graph_ready = asyncio.Event()
     stop_graph_connect = asyncio.Event()
@@ -148,13 +151,13 @@ app.include_router(internal_router)
 app.include_router(graph_admin_router)
 
 
-@app.get("/health")
-async def health_check():
+@app.get("/health", response_model=None)
+async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-super-root", "commit": build_commit()}
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "unhandled exception", exc_info=exc,
         extra={"path": request.url.path, "method": request.method},

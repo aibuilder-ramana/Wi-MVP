@@ -20,7 +20,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Callable, List, Optional, Protocol, Sequence, Tuple
+from typing import Callable, List, NotRequired, Optional, Protocol, Sequence, Tuple, TypedDict
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.models import Nudge, NudgeDeliveryAttempt, NudgeOccurrence, NudgePreference, NudgeStatusEvent
 from wi_common.db.session import db_manager
-from wi_meta import Rejected, SendResult, Sent, Unknown
+from wi_meta import Rejected, ReplyButton, SendResult, Sent, Unknown
 
 from . import presentation
 from . import repository as repo
@@ -48,7 +48,7 @@ _RANK = {"sent": 1, "delivered": 2, "read": 3}
 
 
 class Sender(Protocol):
-    def send_reply_buttons(self, to_number: str, body: str, buttons: list) -> SendResult: ...
+    def send_reply_buttons(self, to_number: str, body: str, buttons: list[ReplyButton]) -> SendResult: ...
     def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
     def send_template(
         self, to_number: str, name: str, language: str, body_params: list[str], button_payloads: list[str] | None = None,
@@ -58,6 +58,21 @@ class Sender(Protocol):
 # A reminder fired more than this long after it was due is worth a warning
 # (the worker is behind, or a send is stuck).
 LAG_WARNING_SECONDS = 60
+
+
+class SendPlan(TypedDict):
+    """What _prepare decided for one claimed occurrence. outcome "silent" /
+    "not_delivered" carry nothing else; "send" carries the rest, plus body
+    (session channel) or params (template channel)."""
+
+    outcome: str
+    attempt_id: NotRequired[uuid.UUID]
+    channel: NotRequired[str]
+    template: NotRequired[str | None]
+    to: NotRequired[str]
+    buttons: NotRequired[list[ButtonSpec]]
+    body: NotRequired[str]
+    params: NotRequired[list[str]]
 
 
 @dataclass
@@ -73,11 +88,11 @@ class RunStats:
 
 # ---------------------------------------------------------------- decisions
 
-def _last_fire_attempt_no(attempts: Sequence) -> int:
+def _last_fire_attempt_no(attempts: Sequence[NudgeDeliveryAttempt]) -> int:
     return max((a.attempt_no for a in attempts if a.state in ("SENT", "UNKNOWN")), default=0)
 
 
-def rejections_in_cycle(attempts: Sequence) -> int:
+def rejections_in_cycle(attempts: Sequence[NudgeDeliveryAttempt]) -> int:
     """Retryable rejections since the last attempt that actually fired -
     window-closed rejections don't count (they switch channel, not retry)."""
     last_fire = _last_fire_attempt_no(attempts)
@@ -102,7 +117,7 @@ def session_window_open(prefs: NudgePreference, now: datetime, window_rejected: 
 
 
 def choose_channel(
-    prefs: NudgePreference, now: datetime, attempts: Sequence, kind: str,
+    prefs: NudgePreference, now: datetime, attempts: Sequence[NudgeDeliveryAttempt], kind: str,
 ) -> tuple[str | None, str | None]:
     """session (free-form buttons) inside the 24h window, an approved
     template outside it, or (None, None) when neither is possible."""
@@ -225,7 +240,7 @@ async def claim(now: datetime, worker_id: str, lags: list[float] | None = None) 
 
 async def _prepare(
     session: AsyncSession, occurrence_id: uuid.UUID, worker_id: str, now: datetime,
-) -> dict | None:
+) -> SendPlan | None:
     """Decides what to send for one claimed occurrence and commits the
     attempt as SENDING. Returns the send plan, or None when there is
     nothing to send (already handled, or resolved without a send)."""
@@ -262,7 +277,7 @@ async def _prepare(
     attempt = repo.new_attempt(session, occurrence.id, len(attempts) + 1, channel, template)
     attempt.state = "SENDING"
     await session.flush()
-    plan = {
+    plan: SendPlan = {
         "outcome": "send", "attempt_id": attempt.id, "channel": channel, "template": template,
         "to": _digits(phone), "buttons": buttons,
     }
@@ -274,12 +289,15 @@ async def _prepare(
     return plan
 
 
-def _send(sender: Sender, plan: dict) -> SendResult:
+def _send(sender: Sender, plan: SendPlan) -> SendResult:
     try:
         if plan["channel"] == "session":
             return sender.send_reply_buttons(plan["to"], plan["body"], [{"id": b.id, "title": b.title} for b in plan["buttons"]])
         cfg = get_config()
-        return sender.send_template(plan["to"], plan["template"], cfg.template_language, plan["params"], [b.id for b in plan["buttons"]])
+        template = plan["template"]
+        if template is None:       # choose_channel always names one for "template"
+            raise ValueError("template channel without a template name")
+        return sender.send_template(plan["to"], template, cfg.template_language, plan["params"], [b.id for b in plan["buttons"]])
     except ValueError as error:           # our own pre-send validation: never reached Meta
         return Rejected(None, "invalid_message", str(error)[:200], False)
     except Exception as error:            # unexpected: we cannot tell whether it went out

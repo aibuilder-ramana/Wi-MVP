@@ -15,9 +15,14 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401 - re-export (moved)
+# Moved to wi_common; re-exported here under the same names (explicit
+# `as` so the re-export survives implicit_reexport = False).
+from wi_common.utils.timezones import _PHONE_CODES as _PHONE_CODES  # noqa: F401
+from wi_common.utils.timezones import _PHONE_ZONES as _PHONE_ZONES  # noqa: F401
+from wi_common.utils.timezones import phone_timezone as phone_timezone
+from wi_common.utils.timezones import valid_timezone as valid_timezone
 
-from .recurrence import first_on_or_after, rule_needs_month_end_policy
+from .recurrence import RecurrenceRule, first_on_or_after, rule_needs_month_end_policy
 
 DEFAULT_HOUR = 9
 QUIET_START_HOUR = 22   # 10 PM
@@ -88,7 +93,7 @@ class Resolved:
     due_local: datetime | None = None      # naive wall-clock in `tz`
     due_utc: datetime | None = None
     tz: str = "UTC"
-    recurrence: dict | None = None
+    recurrence: RecurrenceRule | None = None
     ends_on: date | None = None
     assumptions: list[str] = field(default_factory=list)
     explicit_time: bool = False
@@ -198,7 +203,7 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _remove(text: str, match: "re.Match") -> str:
+def _remove(text: str, match: re.Match[str]) -> str:
     return (text[:match.start()] + " " + text[match.end():]).strip()
 
 
@@ -215,12 +220,12 @@ def _parse_weekdays(chunk: str) -> list[int]:
     return sorted(found)
 
 
-def _extract_recurrence(text: str) -> tuple[dict | None, str]:
+def _extract_recurrence(text: str) -> tuple[RecurrenceRule | None, str]:
     """Pulls a recurrence phrase out of `text`. Returns (rule, remaining).
     The rule is the storable dict (see recurrence.py); month_day/byday may
     stay None when the phrase leaves them to the first due date.
     """
-    rule: dict | None = None
+    rule: RecurrenceRule | None = None
 
     m = re.search(rf"\bevery\s+(other\s+)?((?:{_WD}(?:\s*(?:,|and|&)?\s*)?)+)", text)
     if m:
@@ -254,7 +259,7 @@ def _extract_recurrence(text: str) -> tuple[dict | None, str]:
     return None, text
 
 
-def _extract_month_day(text: str, rule: dict) -> tuple[dict, str]:
+def _extract_month_day(text: str, rule: RecurrenceRule) -> tuple[RecurrenceRule, str]:
     """For a monthly rule: "on the 15th" / "on the last day"."""
     # An explicit day number wins - "on the 31st, use the last day" is the
     # 31st with a month-end policy, not "the last day of every month".
@@ -269,7 +274,7 @@ def _extract_month_day(text: str, rule: dict) -> tuple[dict, str]:
     return rule, text
 
 
-def _extract_month_end_policy(text: str, rule: dict) -> tuple[dict, str]:
+def _extract_month_end_policy(text: str, rule: RecurrenceRule) -> tuple[RecurrenceRule, str]:
     if rule.get("freq") != "monthly" or not isinstance(rule.get("month_day"), int) or rule["month_day"] < 29:
         return rule, text
     if re.search(r"\bskip\b", text):

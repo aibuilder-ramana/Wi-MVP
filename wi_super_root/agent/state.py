@@ -2,13 +2,14 @@
 import uuid
 from typing import Annotated, Optional
 
+from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 from langgraph.managed import RemainingSteps
 from typing_extensions import NotRequired, TypedDict
 
 
 class AgentState(TypedDict):
-    messages: Annotated[list, add_messages]
+    messages: Annotated[list[AnyMessage], add_messages]
     # create_react_agent's own recursion-budget tracking - required on any
     # custom state_schema passed to it (confirmed live: omitting this
     # raises "Missing required key(s) {'remaining_steps'} in

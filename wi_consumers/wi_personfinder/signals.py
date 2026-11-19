@@ -115,7 +115,7 @@ def _flatten_context(value: Any) -> Iterable[str]:
 
 
 def request_keywords(
-    request: str, conversation_context: dict | None = None
+    request: str, conversation_context: dict[str, Any] | None = None
 ) -> set[str]:
     context = " ".join(_flatten_context(conversation_context or {}))
     tokens = _TOKEN_RE.findall(f"{request} {context}".lower())
@@ -331,7 +331,7 @@ def _add_all(
 async def retrieve_candidate_signals(
     user_id: uuid.UUID,
     request: str,
-    conversation_context: dict | None = None,
+    conversation_context: dict[str, Any] | None = None,
 ) -> list[CandidateSignals]:
     """Return a bounded best-first candidate list, fully tenant-scoped."""
     keywords = request_keywords(request, conversation_context)
@@ -353,8 +353,11 @@ async def retrieve_candidate_signals(
     # docstring. connection_ids/own_emails above are kept (still cheap,
     # still correct) so the real fix only has to add data back in, not
     # also re-derive this part.
-    gmail_rows: list = []
-    calendar_rows: list = []
+    # (message, thread) ORM row pairs and calendar event rows once there
+    # are interaction tables again; those models are gone, so nothing to
+    # name yet.
+    gmail_rows: list[tuple[Any, Any]] = []
+    calendar_rows: list[Any] = []
 
     matching = _Matching(keywords, own_emails)
     for message, thread in gmail_rows:

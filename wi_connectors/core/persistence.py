@@ -274,12 +274,14 @@ async def _get_sync_state_row(
     return result.scalar_one_or_none()
 
 
-def _new_sync_state_row(connection_id: uuid.UUID, connector_type: str, **fields) -> ConnectorSyncState:
+def _new_sync_state_row(
+    connection_id: uuid.UUID, connector_type: str, sync_token: str | None = None,
+) -> ConnectorSyncState:
     return ConnectorSyncState(
         connection_id=connection_id,
         connector_type=connector_type,
         resource_key=_resource_key(connector_type),
-        **fields,
+        sync_token=sync_token,
     )
 
 
