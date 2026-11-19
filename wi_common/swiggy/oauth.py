@@ -122,7 +122,7 @@ class SwiggyOAuthManager:
             response.raise_for_status()
             return self._parse_token_response(response.json())
 
-    async def refresh_access_token(self, refresh_token: str) -> Optional[SwiggyTokens]:
+    async def refresh_access_token(self, refresh_token: str) -> SwiggyTokens | None:
         """None on failure (invalid_grant means the refresh token was
         already used/rotated or revoked - the caller must treat this the
         same as GoogleConnection's REAUTH_REQUIRED, not retry blindly)."""
