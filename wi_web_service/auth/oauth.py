@@ -97,8 +97,7 @@ async def complete_connection(
             session, profile.email, profile.name, profile.picture, onboarding_user_id,
         )
         connection, is_new = await _upsert_connection(
-            session, user.id, profile.subject_id, profile.email,
-            profile.name, encrypted_refresh_token, token_data["scopes"],
+            session, user.id, profile, encrypted_refresh_token, token_data["scopes"],
         )
         await _disconnect_other_demo_connections(session, user.id, keep_connection_id=connection.id)
         await session.flush()
@@ -176,12 +175,13 @@ async def _find_or_create_user(
 async def _upsert_connection(
     session,
     user_id,
-    google_subject_id: str,
-    google_email: str,
-    display_name: str | None,
+    profile,
     encrypted_refresh_token: str,
     granted_scopes: list[str],
 ) -> tuple[GoogleConnection, bool]:
+    """The user's GoogleConnection for this Google account (`profile`: its
+    stable subject_id, email and name), created or refreshed; and whether it is new."""
+    google_subject_id, google_email, display_name = profile.subject_id, profile.email, profile.name
     # Gmail addresses are case-insensitive.  Persist one canonical form so a
     # Pub/Sub emailAddress can always map back to the connection.
     google_email = google_email.strip().casefold()

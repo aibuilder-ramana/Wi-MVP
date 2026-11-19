@@ -155,7 +155,7 @@ async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict, tt
         await session.commit()
 
 
-async def resolve_pending(
+async def resolve_pending(  # noqa: PLR0913 - shared by 12 confirm/cancel tools; tests call and stub this exact signature
     session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
     own_label: str, other_label: str, verb: str, check_expiry: bool,
 ) -> PendingAgentAction | str:

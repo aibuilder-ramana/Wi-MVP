@@ -2,6 +2,7 @@
 the delivery worker: closing, snoozing, reopening, and keeping a
 recurring series supplied with its next occurrence.
 """
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -25,12 +26,19 @@ def _reset_delivery(occurrence: NudgeOccurrence) -> None:
     occurrence.lease_until = None
 
 
-def close_occurrence(
-    session: AsyncSession, occurrence: NudgeOccurrence, event: Event, actor: str, now: datetime,
-    reason: str | None = None,
-) -> str:
+@dataclass(frozen=True)
+class Closing:
+    """How an occurrence is being closed: the event (Done / Got it / Skip /
+    Cancel), who closed it, and why (shown in the audit and undo)."""
+    event: Event
+    actor: str
+    reason: str | None = None
+
+
+def close_occurrence(session: AsyncSession, occurrence: NudgeOccurrence, closing: Closing, now: datetime) -> str:
     """Moves an occurrence to its closed state (Done / Got it / skipped or
     cancelled) and opens its undo window. Returns the new state."""
+    event, actor, reason = closing.event, closing.actor, closing.reason
     before = occurrence.state
     occurrence.previous_state = before
     occurrence.state = apply(before, event)
@@ -64,7 +72,6 @@ def snooze_occurrence(
 
 def reschedule_occurrence(
     session: AsyncSession, occurrence: NudgeOccurrence, due_local: datetime, due_utc: datetime, actor: str,
-    now: datetime,
 ) -> None:
     """A new due time: back to SCHEDULED with a fresh delivery cycle."""
     before = occurrence.state

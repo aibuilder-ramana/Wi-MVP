@@ -52,7 +52,7 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
 
 
 @tool
-async def draft_create_event(
+async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     summary: str,
     start_iso: str,
     end_iso: str,
@@ -182,8 +182,35 @@ def _event_end(event: dict) -> str:
     return event.get("end", {}).get("dateTime", event.get("end", {}).get("date", "?"))
 
 
+def _offset_error(new_start_iso: str | None, new_end_iso: str | None) -> str | None:
+    """Why a given new start/end is unusable (not ISO 8601, or no UTC offset), else None."""
+    for value, label in ((new_start_iso, "new_start_iso"), (new_end_iso, "new_end_iso")):
+        if value is None:
+            continue
+        try:
+            has_offset = datetime.fromisoformat(value).tzinfo is not None
+        except ValueError:
+            return f"{label} must be a valid ISO 8601 datetime."
+        if not has_offset:
+            return f"{label} must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user."
+    return None
+
+
+def _changes_text(new_summary: str | None, new_start_iso: str | None, new_end_iso: str | None, new_location: str | None) -> str:
+    change_lines = []
+    if new_summary:
+        change_lines.append(f"title to \"{new_summary}\"")
+    if new_start_iso:
+        change_lines.append(f"start to {new_start_iso}")
+    if new_end_iso:
+        change_lines.append(f"end to {new_end_iso}")
+    if new_location:
+        change_lines.append(f"location to \"{new_location}\"")
+    return ", ".join(change_lines) if change_lines else "no changes given - ask the user what to change"
+
+
 @tool(response_format="content_and_artifact")
-async def draft_update_event(
+async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     event_query: str,
     config: RunnableConfig,
     new_summary: str | None = None,
@@ -214,15 +241,9 @@ async def draft_update_event(
     confirmed in their very next message.
     """
     user_id = config["configurable"]["user_id"]
-    for value, label in ((new_start_iso, "new_start_iso"), (new_end_iso, "new_end_iso")):
-        if value is None:
-            continue
-        try:
-            has_offset = datetime.fromisoformat(value).tzinfo is not None
-        except ValueError:
-            return f"{label} must be a valid ISO 8601 datetime.", None
-        if not has_offset:
-            return f"{label} must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
+    offset_error = _offset_error(new_start_iso, new_end_iso)
+    if offset_error:
+        return offset_error, None
 
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
@@ -249,16 +270,7 @@ async def draft_update_event(
             "end_iso": new_end_iso, "location": new_location,
         },
     }, ttl)
-    change_lines = []
-    if new_summary:
-        change_lines.append(f"title to \"{new_summary}\"")
-    if new_start_iso:
-        change_lines.append(f"start to {new_start_iso}")
-    if new_end_iso:
-        change_lines.append(f"end to {new_end_iso}")
-    if new_location:
-        change_lines.append(f"location to \"{new_location}\"")
-    changes_text = ", ".join(change_lines) if change_lines else "no changes given - ask the user what to change"
+    changes_text = _changes_text(new_summary, new_start_iso, new_end_iso, new_location)
     return (
         f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. "
         f"Change {changes_text}.\nReply 'yes' to update it, or tell me what to change."
@@ -434,7 +446,7 @@ def busy_intervals(events: list[dict], tz: ZoneInfo) -> list[tuple[datetime, dat
     return sorted(busy)
 
 
-def free_windows(
+def free_windows(  # noqa: PLR0913 - busy list plus one day's working-hours window; tests call it positionally
     busy: list[tuple[datetime, datetime]], first_day: date, last_day: date, tz: ZoneInfo,
     day_start: int, day_end: int, duration: timedelta, now: datetime,
 ) -> list[tuple[datetime, datetime]]:
@@ -475,7 +487,7 @@ def format_windows(windows: list[tuple[datetime, datetime]], tz_name: str) -> st
 
 
 @tool(response_format="content_and_artifact")
-async def find_free_slots(
+async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     start_date: str,
     end_date: str,
     config: RunnableConfig,

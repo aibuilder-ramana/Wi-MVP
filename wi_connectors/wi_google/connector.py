@@ -184,11 +184,28 @@ class GmailConnector(BaseConnector):
 
         history_id = self.sync_state.last_sync_token
 
-        if not history_id:
+        added = await self._added_since(history_id) if history_id else None
+        if added is None:
             async for msg in self._catch_up_and_reset_checkpoint():
                 yield msg
             return
+        message_ids, latest_history_id = added
 
+        already_ingested = await self._already_ingested_ids(message_ids)
+        for msg_id in message_ids:
+            if msg_id in already_ingested:
+                continue
+            raw_data = await self._fetch_message(msg_id)
+            if raw_data:
+                yield raw_data
+
+        if latest_history_id:
+            self.sync_state.update_sync_token(latest_history_id)
+
+    async def _added_since(self, history_id: str) -> tuple[list[str], str | None] | None:
+        """The wanted message ids added since `history_id` (every page) and
+        the newest historyId seen - or None when Gmail says the historyId is
+        too old/invalid, so the caller must catch up instead."""
         message_ids: list[str] = []
         latest_history_id = None
         page_token = None
@@ -211,38 +228,29 @@ class GmailConnector(BaseConnector):
                         "gmail history expired for connection=%s - catching up last %d day(s)",
                         self.config.connection_id, self.catchup_days,
                     )
-                    async for msg in self._catch_up_and_reset_checkpoint():
-                        yield msg
-                    return
+                    return None
                 # A genuine failure (rate limit exhausted, permission error,
                 # etc.) - propagate so sync_connector marks this attempt
                 # failed and leaves the checkpoint untouched, instead of
                 # silently degrading to a partial fallback fetch.
                 raise
 
-            for record in history.get('history', []):
-                for added in record.get('messagesAdded', []):
-                    message = added['message']
-                    if message['id'] not in message_ids and self._wanted_labels(message.get('labelIds', [])):
-                        message_ids.append(message['id'])
+            self._collect_added(history, message_ids)
             latest_history_id = history.get('historyId', latest_history_id)
             # Every page has to be read before the checkpoint moves -
             # advancing it after only the first page would skip the rest
             # for good.
             page_token = history.get('nextPageToken')
             if not page_token:
-                break
+                return message_ids, latest_history_id
 
-        already_ingested = await self._already_ingested_ids(message_ids)
-        for msg_id in message_ids:
-            if msg_id in already_ingested:
-                continue
-            raw_data = await self._fetch_message(msg_id)
-            if raw_data:
-                yield raw_data
-
-        if latest_history_id:
-            self.sync_state.update_sync_token(latest_history_id)
+    def _collect_added(self, history: dict, message_ids: list[str]) -> None:
+        """Appends one history page's added, wanted messages (each id once, in order)."""
+        for record in history.get('history', []):
+            for added in record.get('messagesAdded', []):
+                message = added['message']
+                if message['id'] not in message_ids and self._wanted_labels(message.get('labelIds', [])):
+                    message_ids.append(message['id'])
 
     def _wanted_labels(self, label_ids: list[str]) -> bool:
         """history.list has no search query, so the same exclusions the

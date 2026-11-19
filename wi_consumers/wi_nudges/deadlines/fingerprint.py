@@ -98,7 +98,7 @@ def _accounts(a: str | None, b: str | None) -> str:
     return "match" if a == b else "conflict"
 
 
-def same_deadline(
+def same_deadline(  # noqa: PLR0913 - compares two bills field by field; tests call it positionally
     domain_a: str | None, due_a: date | None, amount_a: str | None, account_a: str | None,
     domain_b: str | None, due_b: date | None, amount_b: str | None, account_b: str | None,
     same_thread: bool = False,

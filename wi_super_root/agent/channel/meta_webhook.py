@@ -22,6 +22,7 @@ import logging
 import re
 import sys
 from collections import deque
+from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -430,11 +431,106 @@ async def _handle_possible_link_code(
     )
 
 
-async def _handle_message(message: dict, contacts: list[dict[str, Any]], background_tasks: BackgroundTasks) -> None:
-    from_number = message.get("from", "")
-    message_id = message.get("id", "")
+@dataclass(frozen=True)
+class _Delivery:
+    """One inbound webhook message, as the routing steps below need it."""
+    message: dict
+    contacts: list[dict[str, Any]]
+    background_tasks: BackgroundTasks
+    plumbing: bool
 
-    plumbing = _plumbing_on()
+    @property
+    def from_number(self) -> str:
+        return self.message.get("from", "")
+
+    @property
+    def message_id(self) -> str:
+        return self.message.get("id", "")
+
+    def schedule_agent_answer(self, query: str) -> None:
+        """Answers `query` through the agent, in the background."""
+        from_number, message_id = self.from_number, self.message_id
+        _schedule(
+            self.background_tasks, self.plumbing, message_id, _answer_via_agent, from_number, query, send_text_message,
+            send_carousel_fn=_send_recommendation_carousel,
+            send_expert_carousel_fn=_send_expert_carousel,
+            profile_name=_profile_name_for(from_number, self.contacts),
+            message_id=message_id, send_buttons_fn=send_reply_buttons_message,
+        )
+
+
+async def _first_delivery(message_id: str, from_number: str, plumbing: bool) -> bool:
+    """False for a redelivery of a message already handled. With the plumbing on
+    this is durable (inbound_messages); off, the original in-memory guard."""
+    if plumbing:
+        try:
+            return await inbound.claim_inbound(message_id, from_number)
+        except Exception:
+            logger.error("durable duplicate check failed - using the in-memory guard", exc_info=True)
+    return not _already_processed(message_id)
+
+
+async def _handle_tap(delivery: _Delivery) -> None:
+    """Two shapes of the same thing: a session reply-button tap
+    (interactive.button_reply.id) and a template quick-reply tap
+    (button.payload). Routed by payload prefix, before the model."""
+    message_id = delivery.message_id
+    tap = inbound.normalize_tap(delivery.message)
+    if tap is not None and delivery.plumbing and nudge_payloads.is_nudge_payload(tap.payload):
+        _schedule(
+            delivery.background_tasks, delivery.plumbing, message_id, _handle_nudge_tap,
+            delivery.from_number, tap.payload, message_id,
+        )
+    elif tap is not None and tap.payload.startswith("welcome_action:"):
+        # A wi_welcome_v1 quick-reply tap ("Set a reminder" etc.) -
+        # not a special action of its own, just routed through the
+        # exact same path a typed message would take. Uses the
+        # payload's own mapped query (WELCOME_BUTTON_QUERIES), not
+        # the button's raw display text - confirmed live (2026-11-01)
+        # that "Emails to act on" alone gave the model nothing
+        # concrete to translate into a real tool call; falls back to
+        # the display text only if the payload isn't recognized
+        # (shouldn't normally happen).
+        delivery.schedule_agent_answer(WELCOME_BUTTON_QUERIES.get(tap.payload, tap.title))
+    else:
+        await _finish(message_id)
+
+
+async def _handle_text(delivery: _Delivery, body: str) -> None:
+    """A typed message: a link code, a deadline answer, or a question for the agent."""
+    from_number, message_id, plumbing = delivery.from_number, delivery.message_id, delivery.plumbing
+    link_token_match = _LINK_TOKEN_RE.search(body)
+    if link_token_match:
+        # Likely a demo.getwi.app linking message ("Hi Wi, connect my
+        # account <token>") - _handle_possible_link_code falls back to the
+        # normal agent reply if the token doesn't actually verify, so an
+        # ordinary message that happens to contain something token-shaped
+        # is never silently dropped.
+        _schedule(
+            delivery.background_tasks, plumbing, message_id, _handle_possible_link_code,
+            from_number, body, link_token_match.group(1), _profile_name_for(from_number, delivery.contacts), message_id,
+        )
+        return
+
+    logger.info(
+        "meta whatsapp message received",
+        extra={"from_number": from_number, "body_preview": body[:80]},
+    )
+    if plumbing and nudges_service.is_deadline_reply_candidate(body):
+        # A bare yes/no/details may answer a deadline suggestion Wi sent from
+        # the worker (the agent's thread never saw that question). Resolved
+        # first; anything else falls through to the agent unchanged.
+        _schedule(
+            delivery.background_tasks, plumbing, message_id, _handle_possible_deadline_reply, from_number, body,
+            _profile_name_for(from_number, delivery.contacts), message_id,
+        )
+        return
+    delivery.schedule_agent_answer(body)
+
+
+async def _handle_message(message: dict, contacts: list[dict[str, Any]], background_tasks: BackgroundTasks) -> None:
+    delivery = _Delivery(message, contacts, background_tasks, _plumbing_on())
+    from_number, message_id, plumbing = delivery.from_number, delivery.message_id, delivery.plumbing
 
     # Meta redelivers a webhook call it didn't get a fast 2xx for - see
     # _already_processed's own docstring. With the plumbing on this is
@@ -442,18 +538,9 @@ async def _handle_message(message: dict, contacts: list[dict[str, Any]], backgro
     # redelivery act twice. Off, it is the original in-memory guard. Checked
     # before anything else (including the typing-indicator ack below) so a
     # retried delivery is a true no-op.
-    if message_id:
-        if plumbing:
-            try:
-                first_time = await inbound.claim_inbound(message_id, from_number)
-            except Exception:
-                logger.error("durable duplicate check failed - using the in-memory guard", exc_info=True)
-                first_time = not _already_processed(message_id)
-        else:
-            first_time = not _already_processed(message_id)
-        if not first_time:
-            logger.info("duplicate webhook delivery ignored", extra={"from_number": from_number, "message_id": message_id})
-            return
+    if message_id and not await _first_delivery(message_id, from_number, plumbing):
+        logger.info("duplicate webhook delivery ignored", extra={"from_number": from_number, "message_id": message_id})
+        return
 
     # Marks the inbound message read and shows WhatsApp's native
     # "typing..." under Wi's name immediately - every branch below
@@ -470,32 +557,7 @@ async def _handle_message(message: dict, contacts: list[dict[str, Any]], backgro
     message_type = message.get("type")
 
     if message_type in ("interactive", "button"):
-        # Two shapes of the same thing: a session reply-button tap
-        # (interactive.button_reply.id) and a template quick-reply tap
-        # (button.payload). Routed by payload prefix, before the model.
-        tap = inbound.normalize_tap(message)
-        if tap is not None and plumbing and nudge_payloads.is_nudge_payload(tap.payload):
-            _schedule(background_tasks, plumbing, message_id, _handle_nudge_tap, from_number, tap.payload, message_id)
-        elif tap is not None and tap.payload.startswith("welcome_action:"):
-            # A wi_welcome_v1 quick-reply tap ("Set a reminder" etc.) -
-            # not a special action of its own, just routed through the
-            # exact same path a typed message would take. Uses the
-            # payload's own mapped query (WELCOME_BUTTON_QUERIES), not
-            # the button's raw display text - confirmed live (2026-11-01)
-            # that "Emails to act on" alone gave the model nothing
-            # concrete to translate into a real tool call; falls back to
-            # the display text only if the payload isn't recognized
-            # (shouldn't normally happen).
-            query = WELCOME_BUTTON_QUERIES.get(tap.payload, tap.title)
-            _schedule(
-                background_tasks, plumbing, message_id, _answer_via_agent, from_number, query, send_text_message,
-                send_carousel_fn=_send_recommendation_carousel,
-                send_expert_carousel_fn=_send_expert_carousel,
-                profile_name=_profile_name_for(from_number, contacts),
-                message_id=message_id, send_buttons_fn=send_reply_buttons_message,
-            )
-        else:
-            await _finish(message_id)
+        await _handle_tap(delivery)
         return
 
     if message_type != "text":
@@ -505,37 +567,4 @@ async def _handle_message(message: dict, contacts: list[dict[str, Any]], backgro
     if not from_number or not body:
         await _finish(message_id)
         return
-
-    link_token_match = _LINK_TOKEN_RE.search(body)
-    if link_token_match:
-        # Likely a demo.getwi.app linking message ("Hi Wi, connect my
-        # account <token>") - _handle_possible_link_code falls back to the
-        # normal agent reply if the token doesn't actually verify, so an
-        # ordinary message that happens to contain something token-shaped
-        # is never silently dropped.
-        _schedule(
-            background_tasks, plumbing, message_id, _handle_possible_link_code,
-            from_number, body, link_token_match.group(1), _profile_name_for(from_number, contacts), message_id,
-        )
-        return
-
-    logger.info(
-        "meta whatsapp message received",
-        extra={"from_number": from_number, "body_preview": body[:80]},
-    )
-    if plumbing and nudges_service.is_deadline_reply_candidate(body):
-        # A bare yes/no/details may answer a deadline suggestion Wi sent from
-        # the worker (the agent's thread never saw that question). Resolved
-        # first; anything else falls through to the agent unchanged.
-        _schedule(
-            background_tasks, plumbing, message_id, _handle_possible_deadline_reply, from_number, body,
-            _profile_name_for(from_number, contacts), message_id,
-        )
-        return
-    _schedule(
-        background_tasks, plumbing, message_id, _answer_via_agent, from_number, body, send_text_message,
-        send_carousel_fn=_send_recommendation_carousel,
-        send_expert_carousel_fn=_send_expert_carousel,
-        profile_name=_profile_name_for(from_number, contacts),
-        message_id=message_id, send_buttons_fn=send_reply_buttons_message,
-    )
+    await _handle_text(delivery, body)

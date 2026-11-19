@@ -360,11 +360,8 @@ def _bare_hour(hour: int) -> tuple[int, str]:
     return hour, "AM"
 
 
-def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]:
-    """Returns (date, kind, remaining). kind: relative | weekday | next_week
-    | weekend | absolute | dom, or "invalid" (with date None) for a date
-    that doesn't exist, e.g. "february 30". Weekday phrases carry their own roll-forward
-    rule: bare/"this" -> upcoming, "next" -> the following calendar week."""
+def _relative_date(text: str, today: date) -> tuple[date, str, str] | None:
+    """today / tonight / tomorrow / the day after / next week / this weekend."""
     m = re.search(r"\bday after tomorrow\b", text)
     if m:
         return today + timedelta(days=2), "relative", _remove(text, m)
@@ -382,7 +379,11 @@ def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]
     m = re.search(r"\bthis\s+weekend\b", text)
     if m:
         return today + timedelta(days=(5 - today.weekday()) % 7), "weekend", _remove(text, m)
+    return None
 
+
+def _absolute_date(text: str, today: date) -> tuple[date | None, str, str] | None:
+    """"12 March", "March 12th, 2027", "3/12" - kind "invalid" (date None) for one that doesn't exist."""
     m = re.search(rf"\b(?:on\s+)?(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MON})\b(?:\s+(\d{{4}}))?", text)
     if m and 1 <= int(m.group(1)) <= 31:
         value = _absolute(today, _MONTHS[m.group(2)], int(m.group(1)), m.group(3))
@@ -398,7 +399,11 @@ def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]
             year = "20" + year
         value = _absolute(today, int(m.group(1)), int(m.group(2)), year)
         return value, ("absolute" if value else "invalid"), _remove(text, m)
+    return None
 
+
+def _weekday_or_dom_date(text: str, today: date) -> tuple[date, str, str] | None:
+    """"(this|next) Friday", or "the 12th"."""
     m = re.search(rf"\b(?:(next|this)\s+)?({_WD})\b", text)
     if m:
         wd = _WEEKDAYS[m.group(2)]
@@ -414,6 +419,19 @@ def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]
         dom = int(m.group(1) or m.group(2))
         if 1 <= dom <= 31:
             return _next_day_of_month(today, dom), "dom", _remove(text, m)
+    return None
+
+
+def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]:
+    """Returns (date, kind, remaining). kind: relative | weekday | next_week
+    | weekend | absolute | dom, or "invalid" (with date None) for a date
+    that doesn't exist, e.g. "february 30". Weekday phrases carry their own roll-forward
+    rule: bare/"this" -> upcoming, "next" -> the following calendar week.
+    The readers are tried in this order; the first that matches wins."""
+    for reader in (_relative_date, _absolute_date, _weekday_or_dom_date):
+        found = reader(text, today)
+        if found is not None:
+            return found
     return None, None, text
 
 
@@ -444,6 +462,123 @@ def _next_day_of_month(today: date, dom: int) -> date:
 
 # ------------------------------------------------------------------ resolve
 
+_UNPARSED = "I couldn't work out when you mean - try something like \"in 5 minutes\", \"tomorrow at 3pm\" or \"Friday morning\"."
+
+_PART_WORDS = (("tonight", PART_OF_DAY["night"]), ("this morning", PART_OF_DAY["morning"]),
+               ("this afternoon", PART_OF_DAY["afternoon"]), ("this evening", PART_OF_DAY["evening"]),
+               ("morning", PART_OF_DAY["morning"]), ("afternoon", PART_OF_DAY["afternoon"]),
+               ("evening", PART_OF_DAY["evening"]), ("night", PART_OF_DAY["night"]))
+
+
+@dataclass(frozen=True)
+class _Moment:
+    """The reminder time as parsed so far, read against the user's local now."""
+    now_local: datetime
+    clock_time: time
+    date_value: date | None
+    date_kind: str | None
+
+
+def _extract_schedule(text: str, today: date) -> tuple[dict | None, date | None, str]:
+    """The recurrence rule (with its end date and month-day details), if any."""
+    rule, text = _extract_recurrence(text)
+    ends_on: date | None = None
+    if rule is not None:
+        ends_on, text = _extract_until(text, today)
+        if rule["freq"] == "monthly":
+            rule, text = _extract_month_day(text, rule)
+            rule, text = _extract_month_end_policy(text, rule)
+    return rule, ends_on, text
+
+
+def _part_of_day(text: str) -> tuple[int, int] | None:
+    for word, hm in _PART_WORDS:
+        if re.search(rf"\b{word}\b", text):
+            return hm
+    return None
+
+
+def _has_leftover_words(text: str) -> bool:
+    """Words remain that none of the readers understood."""
+    text = re.sub(r"\b(?:this\s+)?(?:morning|afternoon|evening|night)\b|\b(?:today|tonight)\b", " ", text)
+    return bool([w for w in re.findall(r"[a-z0-9']+", text) if w not in _FILLER])
+
+
+def _clock_time(clock: tuple[int, int] | None, bare: bool, part: tuple[int, int] | None, result: Resolved) -> time:
+    """Time of day: explicit clock beats a part-of-day word beats the 9 AM default."""
+    if clock is not None:
+        hour, minute = clock
+        if bare:
+            hour, note = _bare_hour(hour)
+            if note:
+                result.assumptions.append(f"assuming {note}")
+        result.explicit_time = True
+    elif part is not None:
+        hour, minute = part
+    else:
+        hour, minute = DEFAULT_HOUR, 0
+        result.assumptions.append("9:00 AM by default")
+    return time(hour % 24, minute)
+
+
+def _ask_which_day(moment: _Moment, result: Resolved) -> Resolved:
+    """Midnight-4 AM with no day given: offer tonight and tomorrow night."""
+    first = datetime.combine(moment.now_local.date(), moment.clock_time)
+    if first <= moment.now_local:
+        first += timedelta(days=1)
+    second = first + timedelta(days=1)
+    result.needs = "which_day"
+    result.candidates = [first, second]
+    result.question = "Which day do you mean?"
+    return result
+
+
+def _first_recurring(rule: dict, ends_on: date | None, moment: _Moment, result: Resolved) -> datetime | None:
+    """The first occurrence of a recurring reminder; None when `result` now
+    carries a question instead (month-end policy, or a schedule already over)."""
+    today = moment.now_local.date()
+    rule.setdefault("interval", 1)
+    if rule["freq"] == "weekly" and not rule.get("byday"):
+        anchor_day = moment.date_value or today
+        rule["byday"] = [anchor_day.weekday()]
+    if rule["freq"] == "monthly" and "month_day" not in rule:
+        rule["month_day"] = (moment.date_value or today).day
+    if rule_needs_month_end_policy(rule):
+        result.needs = "month_end"
+        result.question = (f"Some months don't have a {rule['month_day']}th. "
+                           "Should I use the last day of those months, or skip them?")
+        result.recurrence = rule
+        return None
+    start_floor = datetime.combine(moment.date_value, moment.clock_time) if moment.date_value else moment.now_local
+    first_due = first_on_or_after(rule, start_floor, moment.clock_time, strictly_after=moment.now_local)
+    if first_due is None or (ends_on and first_due.date() > ends_on):
+        result.needs, result.question = "past", "That schedule has already ended - give me a later end date."
+        return None
+    result.recurrence, result.ends_on = rule, ends_on
+    return first_due
+
+
+def _first_one_off(moment: _Moment, result: Resolved) -> datetime | None:
+    """When a one-off reminder fires; None when `result` now says it is already past."""
+    now_local, clock_time, date_value = moment.now_local, moment.clock_time, moment.date_value
+    if date_value is None:
+        date_value = now_local.date()
+        if datetime.combine(date_value, clock_time) <= now_local:
+            date_value += timedelta(days=1)
+            result.assumptions.append("next time that comes around")
+    due_local = datetime.combine(date_value, clock_time)
+    if due_local <= now_local and moment.date_kind in ("weekday", "weekend"):
+        # "friday at 9am" said on Friday afternoon means next Friday.
+        due_local += timedelta(days=7)
+    elif due_local <= now_local and moment.date_kind == "dom":
+        due_local = datetime.combine(_next_day_of_month(date_value + timedelta(days=1), date_value.day), clock_time)
+    if due_local <= now_local:
+        result.needs = "past"
+        result.question = "That time has already passed - when should I remind you instead?"
+        return None
+    return due_local
+
+
 def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
     tz = ZoneInfo(tz_name)
     now_local = now_utc.astimezone(tz).replace(tzinfo=None, second=0, microsecond=0)
@@ -454,13 +589,7 @@ def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
         result.needs, result.question = "unparsed", "When should I remind you?"
         return result
 
-    rule, text = _extract_recurrence(text)
-    ends_on: date | None = None
-    if rule is not None:
-        ends_on, text = _extract_until(text, today)
-        if rule["freq"] == "monthly":
-            rule, text = _extract_month_day(text, rule)
-            rule, text = _extract_month_end_policy(text, rule)
+    rule, ends_on, text = _extract_schedule(text, today)
 
     delta, day_scale, text = _extract_duration(text) if rule is None else (None, False, text)
     if delta is not None and not day_scale:
@@ -478,88 +607,25 @@ def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
     if delta is not None and day_scale:
         date_value, date_kind = today + delta, "relative"
 
-    part = None
-    for word, hm in (("tonight", PART_OF_DAY["night"]), ("this morning", PART_OF_DAY["morning"]),
-                     ("this afternoon", PART_OF_DAY["afternoon"]), ("this evening", PART_OF_DAY["evening"]),
-                     ("morning", PART_OF_DAY["morning"]), ("afternoon", PART_OF_DAY["afternoon"]),
-                     ("evening", PART_OF_DAY["evening"]), ("night", PART_OF_DAY["night"])):
-        if re.search(rf"\b{word}\b", text):
-            part = hm
-            break
-
-    text = re.sub(r"\b(?:this\s+)?(?:morning|afternoon|evening|night)\b|\b(?:today|tonight)\b", " ", text)
-    if [w for w in re.findall(r"[a-z0-9']+", text) if w not in _FILLER]:
+    part = _part_of_day(text)
+    if _has_leftover_words(text):
         result.needs = "unparsed"
-        result.question = "I couldn't work out when you mean - try something like \"in 5 minutes\", \"tomorrow at 3pm\" or \"Friday morning\"."
+        result.question = _UNPARSED
         return result
 
     if clock is None and part is None and date_value is None and rule is None:
-        result.needs, result.question = "unparsed", "I couldn't work out when you mean - try something like \"in 5 minutes\", \"tomorrow at 3pm\" or \"Friday morning\"."
+        result.needs, result.question = "unparsed", _UNPARSED
         return result
 
-    # Time of day: explicit clock beats a part-of-day word beats the 9 AM default.
-    if clock is not None:
-        hour, minute = clock
-        if bare:
-            hour, note = _bare_hour(hour)
-            if note:
-                result.assumptions.append(f"assuming {note}")
-        result.explicit_time = True
-    elif part is not None:
-        hour, minute = part
-    else:
-        hour, minute = DEFAULT_HOUR, 0
-        result.assumptions.append("9:00 AM by default")
-    clock_time = time(hour % 24, minute)
+    moment = _Moment(now_local, _clock_time(clock, bare, part, result), date_value, date_kind)
 
     # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night?
-    if (clock is not None and clock_time.hour < LATE_NIGHT_END_HOUR and date_value is None and rule is None):
-        first = datetime.combine(today, clock_time)
-        if first <= now_local:
-            first += timedelta(days=1)
-        second = first + timedelta(days=1)
-        result.needs = "which_day"
-        result.candidates = [first, second]
-        result.question = "Which day do you mean?"
+    if (clock is not None and moment.clock_time.hour < LATE_NIGHT_END_HOUR and date_value is None and rule is None):
+        return _ask_which_day(moment, result)
+
+    first_due = _first_recurring(rule, ends_on, moment, result) if rule is not None else _first_one_off(moment, result)
+    if first_due is None:
         return result
-
-    if rule is not None:
-        rule.setdefault("interval", 1)
-        if rule["freq"] == "weekly" and not rule.get("byday"):
-            anchor_day = date_value or today
-            rule["byday"] = [anchor_day.weekday()]
-        if rule["freq"] == "monthly" and "month_day" not in rule:
-            rule["month_day"] = (date_value or today).day
-        if rule_needs_month_end_policy(rule):
-            result.needs = "month_end"
-            result.question = (f"Some months don't have a {rule['month_day']}th. "
-                               "Should I use the last day of those months, or skip them?")
-            result.recurrence = rule
-            return result
-        start_floor = datetime.combine(date_value, clock_time) if date_value else now_local
-        first_due = first_on_or_after(rule, start_floor, clock_time, strictly_after=now_local)
-        if first_due is None or (ends_on and first_due.date() > ends_on):
-            result.needs, result.question = "past", "That schedule has already ended - give me a later end date."
-            return result
-        result.recurrence, result.ends_on = rule, ends_on
-        due_local = first_due
-    else:
-        if date_value is None:
-            date_value = today
-            if datetime.combine(date_value, clock_time) <= now_local:
-                date_value += timedelta(days=1)
-                result.assumptions.append("next time that comes around")
-        due_local = datetime.combine(date_value, clock_time)
-        if due_local <= now_local and date_kind in ("weekday", "weekend"):
-            # "friday at 9am" said on Friday afternoon means next Friday.
-            due_local += timedelta(days=7)
-        elif due_local <= now_local and date_kind == "dom":
-            due_local = datetime.combine(_next_day_of_month(date_value + timedelta(days=1), date_value.day), clock_time)
-        if due_local <= now_local:
-            result.needs = "past"
-            result.question = "That time has already passed - when should I remind you instead?"
-            return result
-
-    result.due_local = due_local
-    result.due_utc = localize(due_local, tz)
+    result.due_local = first_due
+    result.due_utc = localize(first_due, tz)
     return result

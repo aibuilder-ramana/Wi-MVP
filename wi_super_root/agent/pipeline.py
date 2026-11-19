@@ -33,7 +33,8 @@ import asyncio
 import logging
 import time
 import uuid
-from typing import List, Optional
+from dataclasses import dataclass, field
+from typing import Any, List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
@@ -148,7 +149,32 @@ async def touch_nudge_window(user_id) -> None:
         logger.error("failed to record inbound for the nudge window", exc_info=True)
 
 
-async def _record_agent_event(
+@dataclass(frozen=True)
+class _Turn:
+    """One inbound question and the channel's senders for its answer."""
+    from_number: str
+    body: str
+    send_fn: Any
+    profile_name: str | None = None
+    message_id: str | None = None
+    send_carousel_fn: Any = None
+    send_expert_carousel_fn: Any = None
+
+
+@dataclass
+class _Outcome:
+    """What answering a turn produced: the status recorded for monitoring,
+    the answer (and the agent's full reply, when it ran), and any demo
+    carousels to send after it."""
+    status: str = "SUCCESS"
+    answer: str = ""
+    user_id: Any = None
+    error_message: str | None = None
+    agent_reply: AgentReply | None = None
+    carousel_sends: list = field(default_factory=list)  # [(kind, raw_data)] - sent after the main text answer, demo-only
+
+
+async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; tests call and stub this exact signature
     from_number: str, body: str, status: str, duration_ms: int, error_message: str | None,
     user_id=None,
 ) -> None:
@@ -210,7 +236,118 @@ async def _previous_human_message(user_id: uuid.UUID) -> str | None:
     return None
 
 
-async def _answer_via_agent(
+async def _recommendation_query(turn: _Turn, user, outcome: _Outcome) -> str | None:
+    """What to recommend against this turn, or None to skip the carousel.
+    After connect_linkedin, the earlier question is replayed through the agent."""
+    last_tool_name, last_tool_artifact = await _last_tool_message(user.id)
+    # career_context just sent the LinkedIn connect prompt
+    # (nothing was on file) - there's nothing to recommend
+    # against yet, so skip the carousel this turn entirely
+    # (confirmed live 2026-11-05: showing one here, before
+    # the user has connected anything, looked premature).
+    skip_recommendation = (
+        last_tool_name == "career_context"
+        and isinstance(last_tool_artifact, dict)
+        and last_tool_artifact.get("kind") == LINKEDIN_ARTIFACT_KIND
+    )
+    # NOT also checking artifact["text"] here (confirmed
+    # live 2026-11-05 as the actual bug): text is EMPTY on
+    # the common success path (the real template already
+    # covered it - see send_linkedin_connect_prompt's own
+    # "" convention) and non-empty only on the plain-text
+    # fallback - both outcomes equally mean "nothing
+    # connected yet, don't recommend," so gating on kind
+    # alone is correct; requiring truthy text too made
+    # this only ever fire on the rare fallback case.
+    recommendation_query = turn.body
+    if last_tool_name == "connect_linkedin":
+        previous_question = await _previous_human_message(user.id)
+        if previous_question:
+            # Mirrors the Google connect flow's own replay
+            # (channel/internal_api.py's google_connected) -
+            # just synchronous here, since LinkedIn connects
+            # entirely in-band with no separate OAuth-
+            # callback HTTP call to hang a replay off of.
+            outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, previous_question)
+            outcome.answer = outcome.agent_reply.text
+            recommendation_query = previous_question
+        else:
+            skip_recommendation = True  # nothing to replay against
+    return None if skip_recommendation else recommendation_query
+
+
+async def _queue_demo_carousels(turn: _Turn, user, outcome: _Outcome) -> None:
+    """Additive only - a whitelisted number's own real answer
+    from the real agent is untouched; this just tacks the
+    demo Circle "people you might ask" carousel onto it,
+    sourced from the shared demo template graph (see
+    circle/demo.py's resolve_circle_user_id on the
+    wi_web_service side for the same allowlist check)."""
+    recommendation_query = await _recommendation_query(turn, user, outcome)
+    if recommendation_query is None:
+        return
+    for rec in await compute_demo_recommendation(user.id, recommendation_query):
+        if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
+            outcome.carousel_sends.append(("circle", rec.finalists))
+        elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
+            outcome.carousel_sends.append(("expert", rec.candidates))
+        # No text-only fallback - a recommendation that
+        # isn't carousel-worthy is just skipped rather
+        # than blending demo-sourced text into a real
+        # answer.
+
+
+async def _answer_signed_in(turn: _Turn, user, flags, outcome: _Outcome) -> None:
+    # Every signed-in account always goes through the real
+    # agent now (2026-11-02: removed the branch that routed
+    # GoogleConnection.is_demo accounts to wi_demo's synthetic
+    # pipeline instead - demo.getwi.app no longer clones a
+    # Google account, so that branch had no remaining accounts
+    # to protect; see api/workspace.py's removed
+    # _clone_demo_connection in wi_web_service for the
+    # cleanup). Nudges, Gmail, Calendar - everything real,
+    # unconditionally.
+    outcome.user_id = user.id
+    if flags.nudges_plumbing_enabled:
+        await touch_nudge_window(user.id)
+        await send_pending_nudge_disclosures(user.id, turn.from_number, turn.send_fn)
+    outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
+    outcome.answer = outcome.agent_reply.text
+    if flags.is_demo_phone(user.phone_number):
+        await _queue_demo_carousels(turn, user, outcome)
+
+
+async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
+    """Fills `outcome`: the agent is off, the number is not linked, a pre-signup chat, or the real agent."""
+    from_number = turn.from_number
+    if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
+        outcome.status = "AGENT_DISABLED"
+        outcome.answer = NOT_YET_AVAILABLE_MESSAGE
+        return
+    user = await get_user_by_phone(from_number)
+    flags = get_data_access_settings().feature_flags
+    if user is not None:
+        await _answer_signed_in(turn, user, flags, outcome)
+    elif not flags.whatsapp_onboarding_enabled_for(from_number):
+        outcome.status = "NOT_LINKED"
+        outcome.answer = not_linked_message()
+    else:
+        outcome.status = "PRESIGNUP"
+        outcome.answer = await handle_presignup(from_number, turn.body, turn.profile_name)
+
+
+async def _send_carousels(turn: _Turn, outcome: _Outcome) -> None:
+    for kind, raw_data in outcome.carousel_sends:
+        try:
+            if kind == "circle":
+                await turn.send_carousel_fn(turn.from_number, raw_data, turn.body)
+            else:
+                await turn.send_expert_carousel_fn(turn.from_number, raw_data, turn.body)
+        except Exception:
+            logger.error("carousel send failed", exc_info=True, extra={"from_number": turn.from_number, "kind": kind})
+
+
+async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside
     from_number: str, body: str, send_fn, confirm_delivery_fn=None,
     send_carousel_fn=None, send_expert_carousel_fn=None, profile_name: str | None = None,
     message_id: str | None = None, send_buttons_fn=None,
@@ -221,113 +358,25 @@ async def _answer_via_agent(
     without them, this function behaves exactly as before. The
     recommendations (agent/recommendations/: Circle and Wi Expert) are
     tacked onto the real agent answer, additively, for a user whose phone
-    is on FeatureFlags.demo_phone_allowlist (see the real branch below).
+    is on FeatureFlags.demo_phone_allowlist (see _queue_demo_carousels).
     """
     start = time.monotonic()
-    user_id = None
-    status = "SUCCESS"
-    error_message = None
-    carousel_sends: list = []  # [(kind, raw_data)] - sent after the main text answer, demo-only
-    agent_reply: AgentReply | None = None
+    turn = _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn)
+    outcome = _Outcome()
     try:
-        if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
-            status = "AGENT_DISABLED"
-            answer = NOT_YET_AVAILABLE_MESSAGE
-        else:
-            user = await get_user_by_phone(from_number)
-            flags = get_data_access_settings().feature_flags
-            if user is None:
-                if not flags.whatsapp_onboarding_enabled_for(from_number):
-                    status = "NOT_LINKED"
-                    answer = not_linked_message()
-                else:
-                    status = "PRESIGNUP"
-                    answer = await handle_presignup(from_number, body, profile_name)
-            else:
-                # Every signed-in account always goes through the real
-                # agent now (2026-11-02: removed the branch that routed
-                # GoogleConnection.is_demo accounts to wi_demo's synthetic
-                # pipeline instead - demo.getwi.app no longer clones a
-                # Google account, so that branch had no remaining accounts
-                # to protect; see api/workspace.py's removed
-                # _clone_demo_connection in wi_web_service for the
-                # cleanup). Nudges, Gmail, Calendar - everything real,
-                # unconditionally.
-                user_id = user.id
-                if flags.nudges_plumbing_enabled:
-                    await touch_nudge_window(user.id)
-                    await send_pending_nudge_disclosures(user.id, from_number, send_fn)
-                agent_reply = await ainvoke_agent(user.id, from_number, body, inbound_message_id=message_id)
-                answer = agent_reply.text
-
-                if flags.is_demo_phone(user.phone_number):
-                    last_tool_name, last_tool_artifact = await _last_tool_message(user.id)
-                    # career_context just sent the LinkedIn connect prompt
-                    # (nothing was on file) - there's nothing to recommend
-                    # against yet, so skip the carousel this turn entirely
-                    # (confirmed live 2026-11-05: showing one here, before
-                    # the user has connected anything, looked premature).
-                    skip_recommendation = (
-                        last_tool_name == "career_context"
-                        and isinstance(last_tool_artifact, dict)
-                        and last_tool_artifact.get("kind") == LINKEDIN_ARTIFACT_KIND
-                    )
-                    # NOT also checking artifact["text"] here (confirmed
-                    # live 2026-11-05 as the actual bug): text is EMPTY on
-                    # the common success path (the real template already
-                    # covered it - see send_linkedin_connect_prompt's own
-                    # "" convention) and non-empty only on the plain-text
-                    # fallback - both outcomes equally mean "nothing
-                    # connected yet, don't recommend," so gating on kind
-                    # alone is correct; requiring truthy text too made
-                    # this only ever fire on the rare fallback case.
-                    recommendation_query = body
-                    if last_tool_name == "connect_linkedin":
-                        previous_question = await _previous_human_message(user.id)
-                        if previous_question:
-                            # Mirrors the Google connect flow's own replay
-                            # (channel/internal_api.py's google_connected) -
-                            # just synchronous here, since LinkedIn connects
-                            # entirely in-band with no separate OAuth-
-                            # callback HTTP call to hang a replay off of.
-                            agent_reply = await ainvoke_agent(user.id, from_number, previous_question)
-                            answer = agent_reply.text
-                            recommendation_query = previous_question
-                        else:
-                            skip_recommendation = True  # nothing to replay against
-
-                    # Additive only - a whitelisted number's own real answer
-                    # from the real agent is untouched; this just tacks the
-                    # demo Circle "people you might ask" carousel onto it,
-                    # sourced from the shared demo template graph (see
-                    # circle/demo.py's resolve_circle_user_id on the
-                    # wi_web_service side for the same allowlist check).
-                    if not skip_recommendation:
-                        for rec in await compute_demo_recommendation(user.id, recommendation_query):
-                            if send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
-                                carousel_sends.append(("circle", rec.finalists))
-                            elif send_expert_carousel_fn is not None and rec.kind == "expert":
-                                carousel_sends.append(("expert", rec.candidates))
-                            # No text-only fallback - a recommendation that
-                            # isn't carousel-worthy is just skipped rather
-                            # than blending demo-sourced text into a real
-                            # answer.
+        await _produce_answer(turn, outcome)
     except Exception as error:
-        status = "FAILED"
-        error_message = f"{type(error).__name__}: {error}"
+        outcome.status = "FAILED"
+        outcome.error_message = f"{type(error).__name__}: {error}"
         logger.error("agent pipeline failed", exc_info=True, extra={"from_number": from_number})
-        answer = SOMETHING_WENT_WRONG
+        outcome.answer = SOMETHING_WENT_WRONG
 
     duration_ms = int((time.monotonic() - start) * 1000)
-    await _record_agent_event(from_number, body, status, duration_ms, error_message, user_id=user_id)
-    if agent_reply is None or status != "SUCCESS":
-        agent_reply = AgentReply.from_text(answer)
+    await _record_agent_event(
+        from_number, body, outcome.status, duration_ms, outcome.error_message, user_id=outcome.user_id,
+    )
+    agent_reply = outcome.agent_reply
+    if agent_reply is None or outcome.status != "SUCCESS":
+        agent_reply = AgentReply.from_text(outcome.answer)
     await send_agent_reply(send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_delivery_fn)
-    for kind, raw_data in carousel_sends:
-        try:
-            if kind == "circle":
-                await send_carousel_fn(from_number, raw_data, body)
-            else:
-                await send_expert_carousel_fn(from_number, raw_data, body)
-        except Exception:
-            logger.error("carousel send failed", exc_info=True, extra={"from_number": from_number, "kind": kind})
+    await _send_carousels(turn, outcome)

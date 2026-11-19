@@ -572,7 +572,52 @@ _STRUCTURED_ANSWER_RESPONSE_FORMAT = {
 }
 
 
-async def synthesize_grounded_answer(
+def _numbered_section(label: str, items: list[str]) -> str | None:
+    if not items:
+        return None
+    numbered = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(items))
+    return f"{label}:\n{numbered}"
+
+
+async def _first_grounded_answer(
+    client, system_prompt: str, prompt: str, sources: tuple[list[str], list[str], list[str], list[str]], query_settings,
+) -> str | None:
+    """Up to synthesize_max_attempts tries for a well-formed answer that names
+    no one absent from `sources` (facts, entities, messages, communities)."""
+    for _ in range(query_settings.synthesize_max_attempts):
+        result = await asyncio.to_thread(
+            client.complete,
+            system_prompt,
+            prompt,
+            query_settings.synthesize_max_tokens,
+            _STRUCTURED_ANSWER_RESPONSE_FORMAT,
+            query_settings.llm_temperature,
+        )
+        result = result.strip()
+        if not result:
+            continue
+        formatted = _format_structured_answer(result)
+        if not formatted:
+            continue
+        ungrounded = _find_ungrounded_names(formatted, *sources)
+        if not ungrounded:
+            return formatted
+        # Not logging the actual flagged word(s) - they can be a real
+        # third-party person's name (found via security audit,
+        # 2026-09: personal data landing in application logs). The
+        # count is enough to see the check is firing without writing
+        # anyone's name to a log stream.
+        logger.warning(
+            "synthesize_grounded_answer: %d possible fabricated name(s), retrying",
+            len(ungrounded),
+        )
+    # Every attempt still had a suspected fabrication - a confident
+    # wrong name is worse than no answer, so this falls through to
+    # NotFoundFallback's honest message rather than risk shipping one.
+    return None
+
+
+async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the grounding tests pass these retrieval lists by name
     question: str,
     facts: list[str],
     entities: list[str],
@@ -590,19 +635,14 @@ async def synthesize_grounded_answer(
         # same to the user.
         return completeness_caveat
 
-    sections = []
-    if facts:
-        numbered = "\n".join(f"{i + 1}. {fact}" for i, fact in enumerate(facts))
-        sections.append(f"Facts:\n{numbered}")
-    if entities:
-        numbered = "\n".join(f"{i + 1}. {entity}" for i, entity in enumerate(entities))
-        sections.append(f"Entities:\n{numbered}")
-    if messages:
-        numbered = "\n".join(f"{i + 1}. {message}" for i, message in enumerate(messages))
-        sections.append(f"Messages:\n{numbered}")
-    if communities:
-        numbered = "\n".join(f"{i + 1}. {community}" for i, community in enumerate(communities))
-        sections.append(f"Communities:\n{numbered}")
+    sections = [
+        section for section in (
+            _numbered_section("Facts", facts),
+            _numbered_section("Entities", entities),
+            _numbered_section("Messages", messages),
+            _numbered_section("Communities", communities),
+        ) if section
+    ]
     if completeness_caveat:
         sections.append(f"Data completeness note:\n{completeness_caveat}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
@@ -610,37 +650,9 @@ async def synthesize_grounded_answer(
     query_settings = get_settings().query
     try:
         client = _default_client()
-        for _ in range(query_settings.synthesize_max_attempts):
-            result = await asyncio.to_thread(
-                client.complete,
-                system_prompt,
-                prompt,
-                query_settings.synthesize_max_tokens,
-                _STRUCTURED_ANSWER_RESPONSE_FORMAT,
-                query_settings.llm_temperature,
-            )
-            result = result.strip()
-            if not result:
-                continue
-            formatted = _format_structured_answer(result)
-            if not formatted:
-                continue
-            ungrounded = _find_ungrounded_names(formatted, facts, entities, messages, communities)
-            if not ungrounded:
-                return formatted
-            # Not logging the actual flagged word(s) - they can be a real
-            # third-party person's name (found via security audit,
-            # 2026-09: personal data landing in application logs). The
-            # count is enough to see the check is firing without writing
-            # anyone's name to a log stream.
-            logger.warning(
-                "synthesize_grounded_answer: %d possible fabricated name(s), retrying",
-                len(ungrounded),
-            )
-        # Every attempt still had a suspected fabrication - a confident
-        # wrong name is worse than no answer, so this falls through to
-        # NotFoundFallback's honest message rather than risk shipping one.
-        return None
+        return await _first_grounded_answer(
+            client, system_prompt, prompt, (facts, entities, messages, communities), query_settings,
+        )
     except Exception:
         # None, not a message string - the old fallback here dumped the
         # raw retrieved facts/entities/messages verbatim, which for a

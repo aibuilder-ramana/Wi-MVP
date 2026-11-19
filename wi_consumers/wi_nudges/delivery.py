@@ -131,11 +131,25 @@ async def delivery_enabled(session: AsyncSession) -> bool:
 
 async def mark_fired(
     session: AsyncSession, occurrence: NudgeOccurrence, nudge: Nudge, now: datetime,
-    not_delivered_reason: str | None = None, count_fire: bool = True,
+    not_delivered_reason: str | None = None,
 ) -> None:
     """The occurrence has fired (delivered, or attempted-and-failed): it is
     OPEN until the user acts. Earlier unanswered occurrences of the same
     series become MISSED and the series' next occurrence is queued."""
+    await _fire(session, (occurrence, nudge), now, not_delivered_reason, count_fire=True)
+
+
+async def mark_fired_uncounted(session: AsyncSession, occurrence: NudgeOccurrence, nudge: Nudge, now: datetime) -> None:
+    """mark_fired for a reminder that was never sent (the user turned
+    proactive messages off): it opens without counting as a fire."""
+    await _fire(session, (occurrence, nudge), now, None, count_fire=False)
+
+
+async def _fire(
+    session: AsyncSession, found: tuple[NudgeOccurrence, Nudge], now: datetime,
+    not_delivered_reason: str | None, count_fire: bool,
+) -> None:
+    occurrence, nudge = found
     if occurrence.state not in FIREABLE:
         # The user closed or moved it while the send was in flight - the
         # attempt is still recorded by the caller, but there is nothing
@@ -227,7 +241,7 @@ async def _prepare(
     if not repo.reminders_on(prefs):
         # Global opt-out blocks every proactive send; the reminder stays
         # open and visible in the list.
-        await mark_fired(session, occurrence, nudge, now, count_fire=False)
+        await mark_fired_uncounted(session, occurrence, nudge, now)
         return {"outcome": "silent"}
     phone = await repo.get_user_phone(session, occurrence.user_id)
     if not phone:
@@ -434,7 +448,7 @@ async def apply_status(
     async with db_manager.session() as session:
         attempt = await repo.attempt_by_wamid(session, wamid)
         if attempt is None:
-            return await _apply_suggestion_status(session, wamid, status, timestamp, error_code, error_message)
+            return await _apply_suggestion_status(session, StatusEvent(wamid, status, timestamp, error_code, error_message))
         if status == "failed":
             if attempt.wa_status in ("delivered", "read"):
                 return True
@@ -461,10 +475,17 @@ async def apply_status(
 _last_lookup_warning = float("-inf")
 
 
-async def _apply_suggestion_status(
-    session: AsyncSession, wamid: str, status: str, timestamp: datetime | None,
-    error_code: str | None, error_message: str | None,
-) -> bool:
+@dataclass(frozen=True)
+class StatusEvent:
+    """One Meta delivery-status event for a message Wi sent."""
+    wamid: str
+    status: str
+    timestamp: datetime | None
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+async def _apply_suggestion_status(session: AsyncSession, event: StatusEvent) -> bool:
     """A message id that is not a reminder may be a deadline suggestion's.
     Always checked (a question already in flight must be reconciled even after
     the feature is switched off), but isolated in a savepoint so a database
@@ -473,7 +494,7 @@ async def _apply_suggestion_status(
 
     try:
         async with session.begin_nested():
-            return await deadline_sender.apply_status(session, wamid, status, timestamp, error_code, error_message)
+            return await deadline_sender.apply_status(session, event)
     except DBAPIError:
         # Most likely the migration has not run yet. Every delivery status of every
         # message comes through here, so say it once a minute, without a traceback.

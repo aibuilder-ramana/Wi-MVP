@@ -38,7 +38,7 @@ def _artifact(reply: NudgeReply) -> dict:
 
 
 @tool(response_format="content_and_artifact", return_direct=True)
-async def manage_nudges(
+async def manage_nudges(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     action: Literal[
         "create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause", "resume", "undo",
         "settings", "confirm", "decline", "unknown",

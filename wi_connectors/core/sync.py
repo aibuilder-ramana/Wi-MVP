@@ -59,6 +59,15 @@ async def _sync_locked(user_id: uuid.UUID, name: str, connector: BaseConnector) 
     return {**outcome, "connection_id": connector.config.connection_id}
 
 
+@dataclass(frozen=True)
+class _Job:
+    """The sync run every per-item step records against."""
+    job_id: uuid.UUID
+    user_id: uuid.UUID
+    connection_id: uuid.UUID
+    name: str
+
+
 @dataclass
 class _Tally:
     processed: int = 0
@@ -82,8 +91,9 @@ async def sync_connector(
         job = await persistence.create_sync_job(session, user_id, connection_id, name, sync_type)
 
     tally = _Tally()
-    cancelled = await _process_all(items, tally, job.id, user_id, connection_id, name)
-    await _finish(connector, connection_id, name, job.id, tally, cancelled)
+    run = _Job(job.id, user_id, connection_id, name)
+    cancelled = await _process_all(items, tally, run)
+    await _finish(connector, run, tally, cancelled)
     return {
         "processed": tally.processed,
         "created": tally.created,
@@ -94,9 +104,7 @@ async def sync_connector(
     }
 
 
-async def _process_all(
-    items, tally: _Tally, job_id: uuid.UUID, user_id: uuid.UUID, connection_id: uuid.UUID, name: str,
-) -> bool:
+async def _process_all(items, tally: _Tally, run: _Job) -> bool:
     """Pulls items one by one, processing up to item_concurrency at once.
     Stops early if the job is cancelled (returns True) or fetching fails."""
     # Only this loop calls __anext__ (an async generator must not be iterated
@@ -104,6 +112,7 @@ async def _process_all(
     # item, so at most item_concurrency items are fetched-but-unfinished.
     # The tally's ints are safe to update from the tasks: asyncio is
     # single-threaded and no update awaits between read and write.
+    job_id, name = run.job_id, run.name
     semaphore = asyncio.Semaphore(get_settings().sync.item_concurrency)
     in_flight: set[asyncio.Task] = set()
     iterator = items.__aiter__()
@@ -134,7 +143,7 @@ async def _process_all(
 
         async def _run(item=raw_item) -> None:
             try:
-                await _process_one(item, tally, job_id, user_id, connection_id, name)
+                await _process_one(item, tally, run)
             finally:
                 semaphore.release()
 
@@ -147,10 +156,9 @@ async def _process_all(
     return cancelled
 
 
-async def _process_one(
-    raw_item: Any, tally: _Tally, job_id: uuid.UUID, user_id: uuid.UUID, connection_id: uuid.UUID, name: str,
-) -> None:
+async def _process_one(raw_item: Any, tally: _Tally, run: _Job) -> None:
     """One item: skipped, ingested, or failed - and logged either way."""
+    job_id, user_id, connection_id, name = run.job_id, run.user_id, run.connection_id, run.name
     started = time.monotonic()
     fallback_title = str(raw_item.get("id")) if isinstance(raw_item, dict) else None
 
@@ -177,11 +185,9 @@ async def _process_one(
     await _log_item(job_id, user_id, name, result.get("title"), "SUCCESS", started, None)
 
 
-async def _finish(
-    connector: BaseConnector, connection_id: uuid.UUID, name: str,
-    job_id: uuid.UUID, tally: _Tally, cancelled: bool,
-) -> None:
+async def _finish(connector: BaseConnector, run: _Job, tally: _Tally, cancelled: bool) -> None:
     """Move the checkpoint only after a clean pass, then close the SyncJob."""
+    connection_id, name, job_id = run.connection_id, run.name, run.job_id
     if cancelled:
         status = "CANCELLED"  # checkpoint stays put; not an error
     elif tally.errors == 0:
@@ -198,7 +204,7 @@ async def _finish(
         )
 
 
-async def _log_item(
+async def _log_item(  # noqa: PLR0913 - one IngestionItemEvent row's fields; tests stub this exact signature
     job_id: uuid.UUID, user_id: uuid.UUID, name: str, title: str | None,
     status: str, started: float, error: str | None,
 ) -> None:

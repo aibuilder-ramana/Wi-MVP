@@ -123,9 +123,24 @@ def _back_to_waiting(row: DeadlineSuggestion) -> None:
 
 # ------------------------------------------------------------------ claim
 
-async def _may_ask(session, row, user, prefs, user_id: uuid.UUID, now: datetime, stats: SendStats, cfg) -> bool:
+@dataclass(frozen=True)
+class _Claim:
+    """One suggestion being claimed for sending, with what every check on it reads."""
+    session: AsyncSession
+    row: DeadlineSuggestion
+    prefs: Any
+    user_id: uuid.UUID
+    now: datetime
+    stats: SendStats
+    cfg: Any
+
+
+async def _may_ask(claim: _Claim, user) -> bool:
     """Whether this suggestion may be asked at all. When not, the row is
     held (stays PENDING) or closed, and False is returned."""
+    session, row, prefs, user_id, now, stats, cfg = (
+        claim.session, claim.row, claim.prefs, claim.user_id, claim.now, claim.stats, claim.cfg,
+    )
     if user is None or not user.phone_number or not _enabled_for(row.category, user.phone_number):
         _hold(stats, row, "not_enabled_for_user", "flags or allowlist")
         return False
@@ -165,10 +180,13 @@ async def _may_ask(session, row, user, prefs, user_id: uuid.UUID, now: datetime,
     return True
 
 
-async def _good_time(session, row, prefs, user_id: uuid.UUID, tz_name: str, now: datetime, stats: SendStats, cfg) -> bool:
+async def _good_time(claim: _Claim, tz_name: str) -> bool:
     """Whether now is a good moment to ask: inside send hours, no other open
     question, not mid-conversation, under the daily cap. When not, the row
     is held and False is returned."""
+    session, row, prefs, user_id, now, stats, cfg = (
+        claim.session, claim.row, claim.prefs, claim.user_id, claim.now, claim.stats, claim.cfg,
+    )
     local = to_local(now, tz_name)
     confirmed = zone_is_confirmed(prefs, tz_name)
     start_hour, end_hour = (
@@ -196,8 +214,9 @@ async def _good_time(session, row, prefs, user_id: uuid.UUID, tz_name: str, now:
     return True
 
 
-async def _compose(session, row, prefs, user_id: uuid.UUID, due, plan, tz_name: str, cfg) -> tuple[str, list, bool, bool]:
+async def _compose(claim: _Claim, due, plan, tz_name: str) -> tuple[str, list, bool, bool]:
     """(question, template params, templates usable, disclose) for this row."""
+    session, row, prefs, user_id, cfg = claim.session, claim.row, claim.prefs, claim.user_id, claim.cfg
     zone = zone_label(prefs, tz_name)
     commitment = row.category == COMMITMENT
     disclose = commitment and await commit_store.needs_disclosure(session, user_id, COMMITMENT)
@@ -242,7 +261,8 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
 
         user = await session.get(User, user_id)
         prefs = await repo.get_or_create_preferences(session, user_id)
-        if not await _may_ask(session, row, user, prefs, user_id, now, stats, cfg):
+        claim = _Claim(session, row, prefs, user_id, now, stats, cfg)
+        if not await _may_ask(claim, user):
             return None
         assert user is not None and user.phone_number      # _may_ask held the row otherwise
 
@@ -254,14 +274,14 @@ async def _prepare(suggestion_id: uuid.UUID, user_id: uuid.UUID, worker_id: str,
             stats.expired += 1
             return None
 
-        if not await _good_time(session, row, prefs, user_id, tz_name, now, stats, cfg):
+        if not await _good_time(claim, tz_name):
             return None
 
         window_rejected = (
             row.last_error_code in delivery.WINDOW_CLOSED_CODES
             and (prefs.last_inbound_at is None or (row.last_attempt_at is not None and prefs.last_inbound_at <= row.last_attempt_at))
         )
-        question, params, templates_ok, disclose = await _compose(session, row, prefs, user_id, due, plan, tz_name, cfg)
+        question, params, templates_ok, disclose = await _compose(claim, due, plan, tz_name)
         if delivery.session_window_open(prefs, now, window_rejected):
             channel = "session"
         elif templates_ok:
@@ -433,17 +453,15 @@ async def expire(now: datetime) -> int:
 _STATUS_RANK = {"sent": 1, "delivered": 2, "read": 3}
 
 
-async def apply_status(
-    session: AsyncSession, wamid: str, status: str, timestamp: datetime | None,
-    error_code: str | None, error_message: str | None,
-) -> bool:
+async def apply_status(session: AsyncSession, event: delivery.StatusEvent) -> bool:
     """A Meta delivery status for a suggestion's message. Monotonic, like
     reminders: sent < delivered < read, and a `failed` that arrives after
     `delivered`/`read` changes nothing. A failure for a question the user has
     not answered means it did not reach them, so it is cancelled and either
     waits for the window or fails for good. Returns False for a wamid that
     isn't a suggestion's."""
-    row = await store.by_wamid(session, wamid)
+    status, error_code = event.status, event.error_code
+    row = await store.by_wamid(session, event.wamid)
     if row is None:
         return False
     row = await store.get(session, row.id, for_update=True)
@@ -462,7 +480,7 @@ async def apply_status(
         return True                      # already answered, or already closed: it did arrive
     row.wa_status = "failed"
     row.last_error_code = str(error_code) if error_code else "meta_failed"
-    row.last_error_message = error_message
+    row.last_error_message = event.error_message
     _cancel_pending(session, await _pending_for(session, row))
     if row.last_error_code in delivery.WINDOW_CLOSED_CODES:
         _back_to_waiting(row)

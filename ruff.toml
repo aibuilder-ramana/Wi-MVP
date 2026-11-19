@@ -29,9 +29,21 @@ ignore = [
     "SIM905",
 ]
 
+# --- Complexity limits (quality/complexity-limit) ---------------------------
+# C901: no function over cyclomatic complexity 10 (see [lint.mccabe]).
+# PLR0915: no function over 50 statements.
+# PLR0913: no function over 5 arguments (see [lint.pylint]); pass a small
+# dataclass instead. Signatures fixed from outside (FastAPI routes, LangChain
+# @tool schemas, entry points tests call positionally) carry a targeted
+# "# noqa: PLR0913 - why".
+extend-select = ["C90", "PLR0913", "PLR0915"]
+
 [lint.per-file-ignores]
 # Tests may catch broadly to assert on failures.
 "**/tests/**" = ["BLE001"]
+# Complexity limits: test fakes mimic whole external APIs and pytest
+# fixtures arrive as arguments, so neither limit fits test code.
+"**/tests/**/*.py" = ["C901", "PLR0913"]
 
 [lint.isort]
 # Wi's own packages, so imports sort the same way in every directory.
@@ -39,3 +51,10 @@ known-first-party = [
     "wi_common", "wi_connectors", "wi_consumers", "wi_super_root", "wi_web_service",
     "llm_gateway", "wi_meta", "wi_nudges", "wi_rag", "wi_personfinder",
 ]
+
+# --- Complexity limits (quality/complexity-limit) ---------------------------
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 5

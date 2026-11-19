@@ -38,43 +38,54 @@ def _add_months(year: int, month: int, count: int) -> tuple:
     return index // 12, index % 12 + 1
 
 
+def _daily_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+    for step in range(_MAX_STEPS):
+        yield anchor + timedelta(days=interval * step)
+
+
+def _weekly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+    byday = sorted(rule.get("byday") or [anchor.weekday()])
+    week_start = anchor - timedelta(days=anchor.weekday())
+    for cycle in range(_MAX_STEPS):
+        base = week_start + timedelta(weeks=interval * cycle)
+        for weekday in byday:
+            candidate = base + timedelta(days=weekday)
+            if candidate >= anchor:
+                yield candidate
+
+
+def _monthly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+    month_day = rule.get("month_day", anchor.day)
+    policy = rule.get("month_end", "last_day")
+    year, month = anchor.year, anchor.month
+    for cycle in range(_MAX_STEPS):
+        y, m = _add_months(year, month, interval * cycle)
+        last = _days_in_month(y, m)
+        if month_day == "last":
+            day = last
+        elif month_day <= last:
+            day = month_day
+        elif policy == "skip":
+            continue
+        else:
+            day = last
+        candidate = date(y, m, day)
+        if candidate >= anchor:
+            yield candidate
+
+
+_BY_FREQ = {"daily": _daily_dates, "weekly": _weekly_dates, "monthly": _monthly_dates}
+
+
 def _dates(rule: dict, anchor: date) -> Iterator[date]:
     """Candidate dates in ascending order, the cycle anchored at `anchor`
     (the first cycle includes `anchor` itself if it matches)."""
     interval = max(1, int(rule.get("interval", 1)))
     freq = rule["freq"]
-    if freq == "daily":
-        for step in range(_MAX_STEPS):
-            yield anchor + timedelta(days=interval * step)
-    elif freq == "weekly":
-        byday = sorted(rule.get("byday") or [anchor.weekday()])
-        week_start = anchor - timedelta(days=anchor.weekday())
-        for cycle in range(_MAX_STEPS):
-            base = week_start + timedelta(weeks=interval * cycle)
-            for weekday in byday:
-                candidate = base + timedelta(days=weekday)
-                if candidate >= anchor:
-                    yield candidate
-    elif freq == "monthly":
-        month_day = rule.get("month_day", anchor.day)
-        policy = rule.get("month_end", "last_day")
-        year, month = anchor.year, anchor.month
-        for cycle in range(_MAX_STEPS):
-            y, m = _add_months(year, month, interval * cycle)
-            last = _days_in_month(y, m)
-            if month_day == "last":
-                day = last
-            elif month_day <= last:
-                day = month_day
-            elif policy == "skip":
-                continue
-            else:
-                day = last
-            candidate = date(y, m, day)
-            if candidate >= anchor:
-                yield candidate
-    else:
+    by_freq = _BY_FREQ.get(freq)
+    if by_freq is None:
         raise ValueError(f"unknown recurrence freq {freq!r}")
+    yield from by_freq(rule, anchor, interval)
 
 
 def first_on_or_after(
