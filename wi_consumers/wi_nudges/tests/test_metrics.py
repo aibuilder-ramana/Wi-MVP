@@ -8,8 +8,6 @@ from wi_nudges import metrics
 
 from .helpers import at, make_nudge
 
-pytestmark = pytest.mark.asyncio
-
 
 async def test_the_cli_prints_json_for_the_requested_window_and_closes_the_db(db, make_user, monkeypatch, capsys):
     user_id, _ = await make_user()

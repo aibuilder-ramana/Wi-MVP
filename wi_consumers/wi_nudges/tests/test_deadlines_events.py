@@ -11,7 +11,7 @@ from wi_nudges.deadlines.plan import plan_for, plan_urgent
 
 from .deadline_helpers import FakeLlm, add_email, email_text, only_row, rows
 from .helpers import NOW
-from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401  (fixture re-export)
+from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401 - pytest fixtures, used by name
 
 CFG = NudgesConfig()
 REF = date(2026, 10, 29)

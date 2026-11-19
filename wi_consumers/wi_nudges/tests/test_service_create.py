@@ -12,7 +12,6 @@ from wi_nudges.schemas import NudgeStatus
 
 from .helpers import NOW, cmd, ctx, occurrences, only_occurrence
 
-pytestmark = pytest.mark.asyncio
 S = NudgeStatus
 
 

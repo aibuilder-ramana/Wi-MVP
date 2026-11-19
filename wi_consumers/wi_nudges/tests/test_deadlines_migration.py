@@ -6,14 +6,12 @@ import glob
 import importlib.util
 import os
 
-import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import inspect, text
 
 from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, SuggestionPreference
 
-pytestmark = pytest.mark.asyncio
 _VERSIONS = os.path.join(os.path.dirname(__file__), "..", "..", "..", "wi_common", "db", "migrations", "versions")
 MIGRATION = glob.glob(os.path.join(_VERSIONS, "*_add_deadline_suggestions.py"))
 COMMITMENTS = glob.glob(os.path.join(_VERSIONS, "*_add_commitment_suggestions.py"))

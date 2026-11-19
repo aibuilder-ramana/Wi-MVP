@@ -159,7 +159,6 @@ def test_interactions_accumulate_per_person_and_skip_self_and_robots():
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
 async def test_retrieval_is_tenant_scoped_and_returns_nothing_until_rebuilt(monkeypatch):
     """The interaction tables were dropped (see the module docstring), so

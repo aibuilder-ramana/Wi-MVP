@@ -20,7 +20,8 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
-          pip install ruff mypy types-psycopg2
+          # Same versions as .pre-commit-config.yaml - bump both together.
+          pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
             -e wi_super_root -e wi_web_service
@@ -65,9 +66,10 @@ jobs:
             -e wi_super_root -e wi_web_service
       # Coverage of product code (.coveragerc). The floor only ever goes UP:
       # raise it when coverage rises, never lower it to make a PR pass.
+      # pytest.ini turns warnings raised from our own code into failures.
       - name: pytest (coverage must stay at or above the floor)
         run: >-
-          pytest -p no:warnings -q
+          pytest -q
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests

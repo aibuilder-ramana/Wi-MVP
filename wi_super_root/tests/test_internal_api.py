@@ -11,8 +11,6 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_super_root.agent.channel import internal_api as api
 from wi_super_root.agent.reply import AgentReply, OutboundMessage
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def replay(monkeypatch):

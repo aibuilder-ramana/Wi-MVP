@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401  (moved; same names)
+from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401 - re-export (moved)
 
 from .recurrence import first_on_or_after, rule_needs_month_end_policy
 

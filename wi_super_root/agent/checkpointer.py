@@ -45,7 +45,7 @@ async def init_checkpointer() -> AsyncPostgresSaver:
     await _pool.open()
     # The saver opens its own dict_row cursors, so a plain pool works at
     # runtime; its type hint only accepts pools declared with dict rows.
-    _checkpointer = AsyncPostgresSaver(_pool)  # type: ignore[arg-type]
+    _checkpointer = AsyncPostgresSaver(_pool)  # type: ignore[arg-type]  # pool rows are not dict_row-typed, see above
     await _checkpointer.setup()
     logger.info("checkpointer initialized")
     return _checkpointer

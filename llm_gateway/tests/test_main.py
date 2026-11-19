@@ -72,9 +72,9 @@ def test_openai_requests_are_never_stored(monkeypatch):
 
 # --- auth: /v1/* needs the internal service token, /health doesn't ---------------
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from llm_gateway.main import app  # noqa: E402
+from llm_gateway.main import app
 
 _V1 = [("get", "/v1/models", None),
        ("post", "/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),
