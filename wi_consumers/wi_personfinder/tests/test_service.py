@@ -1,14 +1,11 @@
 import uuid
 from datetime import UTC, datetime
 
-import pytest
-
 import wi_personfinder.service as service_module
 from wi_personfinder.schemas import FindPeopleRequest
 from wi_personfinder.signals import CandidateSignals, EvidenceSignal
 
 
-@pytest.mark.asyncio
 async def test_service_returns_no_data_when_no_real_participants(monkeypatch):
     async def no_candidates(*args, **kwargs):
         return []
@@ -21,7 +18,6 @@ async def test_service_returns_no_data_when_no_real_participants(monkeypatch):
     assert result.matches == []
 
 
-@pytest.mark.asyncio
 async def test_service_assembles_only_ranked_real_candidate(monkeypatch):
     observed_at = datetime(2026, 10, 2, tzinfo=UTC)
     candidate = CandidateSignals(

@@ -14,7 +14,7 @@ from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.notifications import notify_reconnect_required
 
 # Importing wi_google registers the "gmail" and "calendar" sources.
-from wi_connectors.wi_google import connector as _gmail_connector  # noqa: F401
+from wi_connectors.wi_google import connector as _gmail_connector  # noqa: F401 - imported to register the sources
 
 
 async def connect(user_id: uuid.UUID, source_names: list[str]) -> dict[str, BaseConnector]:

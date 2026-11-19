@@ -37,7 +37,6 @@ class _FakeHttp:
         return self._answer("DELETE", url)
 
 
-@pytest.mark.asyncio
 async def test_revocation_posts_the_refresh_token_to_google(monkeypatch):
     calls = []
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttp(calls))
@@ -46,7 +45,6 @@ async def test_revocation_posts_the_refresh_token_to_google(monkeypatch):
     assert calls == [("POST", oauth.GOOGLE_REVOKE_URL)]
 
 
-@pytest.mark.asyncio
 async def test_an_already_revoked_token_counts_as_revoked(monkeypatch):
     calls = []
     fake = _FakeHttp(calls, {oauth.GOOGLE_REVOKE_URL: (400, '{"error": "invalid_token"}')})
@@ -86,7 +84,6 @@ def deletion(monkeypatch):
     return module, calls, connection
 
 
-@pytest.mark.asyncio
 async def test_account_deletion_stops_the_watch_revokes_then_deletes_everything(deletion, monkeypatch):
     module, calls, connection = deletion
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttp(calls))
@@ -97,7 +94,6 @@ async def test_account_deletion_stops_the_watch_revokes_then_deletes_everything(
     assert connection.encrypted_refresh_token == "" and connection.status == module.GoogleConnectionStatus.DISCONNECTED
 
 
-@pytest.mark.asyncio
 async def test_account_deletion_fails_loudly_when_the_rest_cannot_be_deleted(deletion, monkeypatch):
     module, calls, _ = deletion
     monkeypatch.setattr(httpx, "AsyncClient", _FakeHttp(calls, fail="/internal/users/"))

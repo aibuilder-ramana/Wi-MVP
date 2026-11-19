@@ -93,7 +93,6 @@ async def test_falls_back_to_created_at_without_internal_date(monkeypatch, graph
     assert kwargs["name"] == "Untitled"
 
 
-@pytest.mark.asyncio
 async def test_the_consumer_does_not_start_when_disabled(monkeypatch):
     from wi_common.config import get_settings
 

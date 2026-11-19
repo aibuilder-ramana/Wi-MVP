@@ -1,8 +1,6 @@
 import json
 from datetime import UTC, datetime
 
-import pytest
-
 from wi_personfinder.ranking import rank_candidates
 from wi_personfinder.signals import CandidateSignals, EvidenceSignal
 
@@ -36,7 +34,6 @@ def _candidate(candidate_id: str, topical_hits: int = 1) -> CandidateSignals:
     )
 
 
-@pytest.mark.asyncio
 async def test_ranker_rejects_unknown_and_duplicate_candidate_ids():
     candidates = [_candidate("a@example.com"), _candidate("b@example.com")]
     client = FakeClient(
@@ -62,7 +59,6 @@ async def test_ranker_rejects_unknown_and_duplicate_candidate_ids():
     ]
 
 
-@pytest.mark.asyncio
 async def test_ranker_honors_max_results():
     candidates = [_candidate("a@example.com"), _candidate("b@example.com")]
     client = FakeClient(

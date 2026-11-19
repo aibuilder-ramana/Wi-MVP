@@ -6,7 +6,7 @@ time (core/ingest.py), checkpoints (core/persistence.py), Kafka
 """
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, AsyncIterator
 
 from wi_connectors.config import get_settings
@@ -30,7 +30,7 @@ class SyncStateTracker:
     def update_sync_token(self, token: str):
         """Update the sync token for incremental sync."""
         self.last_sync_token = token
-        self.last_sync_at = datetime.utcnow()
+        self.last_sync_at = datetime.now(UTC).replace(tzinfo=None)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for persistence."""
@@ -164,7 +164,7 @@ class BaseConnector(ABC):
         return {
             **self.sync_state.to_dict(),
             "connector_type": self.connector_type,
-            "updated_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.now(UTC).replace(tzinfo=None).isoformat(),
         }
     
     async def __aenter__(self):

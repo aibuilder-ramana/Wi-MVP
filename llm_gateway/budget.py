@@ -162,7 +162,7 @@ def record_usage(model: str, input_tokens: int, output_tokens: int = 0) -> float
 try:
     from langchain_core.callbacks import AsyncCallbackHandler
 except ImportError:  # llm_gateway is also used where LangChain isn't installed
-    AsyncCallbackHandler = object  # type: ignore[assignment,misc]
+    AsyncCallbackHandler = object  # type: ignore[assignment,misc]  # fallback base class when LangChain is absent
 
 
 class BudgetCallback(AsyncCallbackHandler):

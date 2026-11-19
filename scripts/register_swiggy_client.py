@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from wi_common.swiggy.oauth import register_client  # noqa: E402
+from wi_common.swiggy.oauth import register_client
 
 
 async def main() -> None:
