@@ -17,8 +17,7 @@ from typing import Any
 
 from wi_common.google import GoogleOAuthManager
 from wi_connectors.config import get_settings
-from wi_connectors.core import persistence
-from wi_connectors.core.google_connections import connector_types_for_connection
+from wi_connectors.core import persistence, sources
 from wi_connectors.core.kafka import publish
 
 from . import GMAIL_PUSH_TOPIC
@@ -33,7 +32,7 @@ async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
 
     connections = await persistence.get_active_connections_for_user(user_id)
     connection = next(
-        (c for c in connections if "gmail" in connector_types_for_connection(c)), None,
+        (c for c in connections if "gmail" in sources.names_for_scopes(c.granted_scopes)), None,
     )
     if connection is None:
         return {"status": "no_gmail_connection"}

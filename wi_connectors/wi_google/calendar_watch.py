@@ -21,8 +21,7 @@ from typing import Any
 from wi_common.db.models import GoogleConnection
 from wi_common.google import GoogleOAuthManager
 from wi_connectors.config import get_settings
-from wi_connectors.core import persistence
-from wi_connectors.core.google_connections import connector_types_for_connection
+from wi_connectors.core import persistence, sources
 from wi_connectors.core.kafka import publish
 
 from . import CALENDAR_PUSH_TOPIC
@@ -37,7 +36,7 @@ _RENEW_WHEN_EXPIRING_WITHIN = timedelta(days=2)
 
 async def _calendar_connection(user_id: uuid.UUID) -> GoogleConnection | None:
     connections = await persistence.get_active_connections_for_user(user_id)
-    return next((c for c in connections if CONNECTOR_TYPE in connector_types_for_connection(c)), None)
+    return next((c for c in connections if CONNECTOR_TYPE in sources.names_for_scopes(c.granted_scopes)), None)
 
 
 async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: GoogleConnection):

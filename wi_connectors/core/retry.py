@@ -140,7 +140,7 @@ async def call_with_retry(
     underlying HttpError once retries are exhausted, or immediately for a
     non-retryable error - callers must let that propagate rather than
     swallowing it, since the sync's checkpoint/failure accounting depends
-    on it actually surfacing (see sync/runner.py).
+    on it actually surfacing (see core/sync.py).
 
     `service` selects which project-wide limiter this call counts against
     (e.g. a connector's own CONNECTOR_TYPE, "gmail"/"calendar") - Gmail and

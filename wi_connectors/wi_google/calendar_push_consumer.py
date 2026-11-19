@@ -10,7 +10,7 @@ import logging
 import uuid
 
 from wi_connectors.core.kafka import consume
-from wi_connectors.core.pipeline import IngestionPipeline
+from wi_connectors.core.sync import sync_user
 
 from . import CALENDAR_PUSH_CONSUMER_GROUP, CALENDAR_PUSH_TOPIC, calendar_watch
 
@@ -19,10 +19,7 @@ logger = logging.getLogger("wi_connectors.wi_google.calendar_push_consumer")
 
 async def run_calendar_push_sync(user_id: uuid.UUID) -> None:
     try:
-        pipeline = IngestionPipeline()
-        connections = await pipeline.load_active_connections(user_id)
-        await pipeline.initialize_connectors(user_id, connections)
-        result = await pipeline.run_incremental_sync(user_id, connector_types=["calendar"])
+        result = await sync_user(user_id, ["calendar"])
         logger.info("push-triggered calendar sync finished user=%s result=%s", user_id, result)
     except Exception:
         logger.exception("push-triggered calendar sync crashed user=%s", user_id)

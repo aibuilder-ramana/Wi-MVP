@@ -1,6 +1,6 @@
 """What wi_connectors keeps on the IngestionDocument row versus what it
 sends to consumers inside the ingestion event."""
-from wi_connectors.core.steps import MAX_EVENT_CONTENT_BYTES, event_content, stored_metadata
+from wi_connectors.core.ingest import MAX_EVENT_CONTENT_BYTES, event_content, stored_metadata
 
 
 def test_only_ids_are_kept_on_the_document_row():

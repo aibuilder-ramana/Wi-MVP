@@ -59,17 +59,10 @@ def gmail_source_id(connection_id: uuid.UUID, google_message_id: str) -> uuid.UU
     return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"gmail:{connection_id}:{google_message_id}")
 
 
-async def resolve_gmail_source(
+def gmail_identity(
     connection_id: uuid.UUID, raw_data: dict[str, Any],
 ) -> tuple[uuid.UUID, datetime]:
-    """No DB write any more - see this module's docstring. Returns
-    (source_id, reference_time); registered as the gmail connector's
-    persist_fn (see connectors/gmail.py), called by
-    sync/steps.py's PersistSourceRow. Still async, with nothing to await,
-    purely so that call site doesn't need to know this connector type
-    happens not to need the database - a future connector's persist_fn
-    might.
-    """
+    """The gmail source's identify(): (document id, received time) - no DB call."""
     return gmail_source_id(connection_id, raw_data["id"]), datetime.fromisoformat(raw_data["internal_date"])
 
 
@@ -98,10 +91,10 @@ def calendar_source_id(connection_id: uuid.UUID, google_event_id: str) -> uuid.U
     return uuid.uuid5(_SOURCE_ID_NAMESPACE, f"calendar:{connection_id}:{google_event_id}")
 
 
-async def resolve_calendar_source(
+def calendar_identity(
     connection_id: uuid.UUID, raw_event: dict[str, Any],
 ) -> tuple[uuid.UUID, datetime]:
-    """The calendar connector's persist_fn: one IngestionDocument per event
+    """The calendar source's identify(): one IngestionDocument per event
     (an edit is a new version of it), timed by Google's `updated`."""
     updated = raw_event.get("updated")
     try:
@@ -126,8 +119,8 @@ async def get_ingestion_document(
 ) -> IngestionDocument | None:
     """Read-only lookup by (source_type, source_id) - no writes, so it's
     safe to call without holding any external call behind it (see
-    wi_connectors/sync/runner.py, which uses this to decide whether an item
-    needs any more work before doing the slow LLM calls).
+    core/ingest.py, which uses it to skip an item already recorded with
+    the same content).
     """
     source_type = _SOURCE_TYPE_BY_CONNECTOR[connector_type]
     result = await session.execute(
@@ -210,9 +203,8 @@ async def create_sync_job(
 
 
 async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
-    """Cheap poll for SyncRunner.sync_connector's item loop - see
-    wi_connectors/main.py's POST /sync/cancel/{user_id} (via
-    request_sync_cancellation below), the only writer of this flag.
+    """Cheap poll from core/sync.py's item loop. The only writer of this flag
+    is POST /sync/cancel/{user_id} (api.py, via request_sync_cancellation).
     """
     job = await session.get(SyncJob, job_id)
     return bool(job and job.cancel_requested)
@@ -242,7 +234,7 @@ async def request_sync_cancellation(
     user_id: uuid.UUID, connector_types: list[str] | None = None,
 ) -> list[tuple[uuid.UUID, str]]:
     """Sets cancel_requested on every RUNNING sync_jobs row for this user
-    (optionally scoped to connector_types) - SyncRunner.sync_connector
+    (optionally scoped to connector_types) - core/sync.py
     polls is_cancel_requested between items and stops pulling new ones
     once it sees it, letting already-dispatched items finish. Not
     instant: a job only actually finalizes as CANCELLED once the runner
@@ -326,7 +318,7 @@ async def save_sync_state(
     """Persist sync state so the next incremental run resumes from here.
 
     Only call this after a fully successful pass - see
-    wi_connectors/sync/runner.py's sync_connector for why advancing the
+    core/sync.py's _finish: advancing the
     checkpoint on a partial failure would silently lose whatever didn't
     succeed.
     """
@@ -445,8 +437,7 @@ async def mark_sync_attempt_failed(
 # --- 5. Google connections ---------------------------------------------------
 
 async def get_active_connections_for_user(user_id: uuid.UUID) -> list[GoogleConnection]:
-    """One user's active Google connections, ready for
-    wi_connectors.core.google_connections.initialize_connectors."""
+    """One user's active Google connections (core/connections.py)."""
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -517,7 +508,7 @@ async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
 async def update_earliest_reference_time(
     session: AsyncSession, connection_id: uuid.UUID, connector_type: str, reference_time: datetime | None,
 ) -> None:
-    """Keeps GoogleConnection.earliest_gmail_at as a running minimum - called from sync/steps.py's RecordIngestionDocument
+    """Keeps GoogleConnection.earliest_gmail_at as a running minimum - called from core/ingest.py
     once per newly-recorded document. See wi_rag.answer's
     CheckDataCompleteness, the only reader - this
     replaced a live MIN() scan over gmail_messages/calendar_events once
