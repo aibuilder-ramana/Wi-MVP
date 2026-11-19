@@ -115,7 +115,7 @@ async def chat_completions(request: ChatCompletionRequest):
     try:
         client = _resolve_client(request)
     except DisallowedLLMEndpoint as error:
-        raise HTTPException(status_code=400, detail=str(error))
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     if request.stream:
         return StreamingResponse(

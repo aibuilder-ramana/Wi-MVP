@@ -72,7 +72,7 @@ def _truncate_for_embedding(text: str) -> str:
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = sum(x * x for x in a) ** 0.5
     norm_b = sum(y * y for y in b) ** 0.5
     if norm_a == 0 or norm_b == 0:
@@ -431,18 +431,18 @@ class GraphService:
         episode_embeddings = rest[: len(episode_passages)]
 
         filtered_edges = [
-            edge for edge, embedding in zip(edges, edge_embeddings)
+            edge for edge, embedding in zip(edges, edge_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         filtered_nodes = [
-            node for node, embedding in zip(nodes, node_embeddings)
+            node for node, embedding in zip(nodes, node_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         episode_top_k = get_settings().graphiti.keyword_search_episode_top_k
         scored_episodes = sorted(
             (
                 (_cosine_similarity(question_embedding, embedding), episode)
-                for episode, embedding in zip(episodes, episode_embeddings)
+                for episode, embedding in zip(episodes, episode_embeddings, strict=False)
             ),
             key=lambda item: item[0],
             reverse=True,
@@ -468,7 +468,7 @@ class GraphService:
         )
         return {
             entity_uuid: [ep.name for ep in episodes]
-            for entity_uuid, episodes in zip(entity_uuids, results)
+            for entity_uuid, episodes in zip(entity_uuids, results, strict=True)
         }
 
     async def delete_user(self, user_id: uuid.UUID) -> None:

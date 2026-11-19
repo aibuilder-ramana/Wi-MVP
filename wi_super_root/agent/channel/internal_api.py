@@ -192,7 +192,7 @@ async def delete_account(user_id: str) -> dict:
     try:
         uid = uuid.UUID(user_id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="invalid user_id")
+        raise HTTPException(status_code=400, detail="invalid user_id") from None
     async with db_manager.session() as session:
         user = await session.get(User, uid)
     return await delete_account_everywhere(user, None)

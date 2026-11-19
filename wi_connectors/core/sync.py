@@ -42,7 +42,7 @@ async def sync_user(user_id: uuid.UUID, source_names: list[str]) -> dict[str, di
     outcomes = await asyncio.gather(*(
         _sync_locked(user_id, name, connector) for name, connector in connectors.items()
     ))
-    return dict(zip(connectors, outcomes))
+    return dict(zip(connectors, outcomes, strict=True))
 
 
 async def _sync_locked(user_id: uuid.UUID, name: str, connector: BaseConnector) -> dict[str, Any]:
