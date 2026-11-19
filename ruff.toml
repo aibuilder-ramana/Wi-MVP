@@ -51,6 +51,7 @@ extend-ignore = [
 # times on purpose (the nudges code works in the user's local time).
 "**/tests/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007"]
 "smoke/**/*.py" = ["S101"]
+"tests_e2e/**/*.py" = ["S101", "S105", "S106", "S107", "S311", "DTZ001", "DTZ007", "BLE001"]
 
 [lint.isort]
 # Wi's own packages, so imports sort the same way in every directory.

@@ -19,8 +19,11 @@ models (the WhatsApp agent, the LinkedIn extractor).
 import logging
 import os
 import threading
-from datetime import UTC, datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, date, datetime, timezone
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from psycopg2.extensions import connection as PgConnection
 
 logger = logging.getLogger("llm_gateway.budget")
 
@@ -77,7 +80,7 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
 # --------------------------------------------------------------- storage
 
 _lock = threading.Lock()
-_conn = None
+_conn: "PgConnection | None" = None
 
 
 def _database_url() -> str:
@@ -85,7 +88,7 @@ def _database_url() -> str:
     return url.replace("postgresql+asyncpg://", "postgresql://").replace("postgresql+psycopg2://", "postgresql://")
 
 
-def _connection():
+def _connection() -> "PgConnection":
     global _conn
     if _conn is None or _conn.closed:
         import psycopg2
@@ -95,7 +98,7 @@ def _connection():
     return _conn
 
 
-def _execute(sql: str, params: tuple) -> tuple | None:
+def _execute(sql: str, params: tuple[object, ...]) -> tuple[Any, ...] | None:
     """Runs one statement on this process's shared connection, reconnecting
     once if it has dropped."""
     global _conn
@@ -112,7 +115,7 @@ def _execute(sql: str, params: tuple) -> tuple | None:
     return None
 
 
-def _today():
+def _today() -> date:
     return datetime.now(UTC).date()
 
 
@@ -162,7 +165,7 @@ def record_usage(model: str, input_tokens: int, output_tokens: int = 0) -> float
 try:
     from langchain_core.callbacks import AsyncCallbackHandler
 except ImportError:  # llm_gateway is also used where LangChain isn't installed
-    AsyncCallbackHandler = object  # type: ignore[assignment,misc]
+    AsyncCallbackHandler = object  # type: ignore[assignment,misc]  # fallback base class when LangChain is absent
 
 
 class BudgetCallback(AsyncCallbackHandler):

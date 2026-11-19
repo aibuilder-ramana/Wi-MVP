@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401  (moved; same names)
+from wi_common.utils.timezones import _PHONE_CODES, _PHONE_ZONES, phone_timezone, valid_timezone  # noqa: F401 - re-export (moved)
 
 from .recurrence import first_on_or_after, rule_needs_month_end_policy
 
@@ -362,7 +362,8 @@ def _bare_hour(hour: int) -> tuple[int, str]:
 
 def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]:
     """Returns (date, kind, remaining). kind: relative | weekday | next_week
-    | weekend | absolute | dom. Weekday phrases carry their own roll-forward
+    | weekend | absolute | dom, or "invalid" (with date None) for a date
+    that doesn't exist, e.g. "february 30". Weekday phrases carry their own roll-forward
     rule: bare/"this" -> upcoming, "next" -> the following calendar week."""
     m = re.search(r"\bday after tomorrow\b", text)
     if m:
@@ -384,16 +385,19 @@ def _extract_date(text: str, today: date) -> tuple[date | None, str | None, str]
 
     m = re.search(rf"\b(?:on\s+)?(?:the\s+)?(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MON})\b(?:\s+(\d{{4}}))?", text)
     if m and 1 <= int(m.group(1)) <= 31:
-        return _absolute(today, _MONTHS[m.group(2)], int(m.group(1)), m.group(3)), "absolute", _remove(text, m)
+        value = _absolute(today, _MONTHS[m.group(2)], int(m.group(1)), m.group(3))
+        return value, ("absolute" if value else "invalid"), _remove(text, m)
     m = re.search(rf"\b(?:on\s+)?({_MON})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?", text)
     if m and 1 <= int(m.group(2)) <= 31:
-        return _absolute(today, _MONTHS[m.group(1)], int(m.group(2)), m.group(3)), "absolute", _remove(text, m)
+        value = _absolute(today, _MONTHS[m.group(1)], int(m.group(2)), m.group(3))
+        return value, ("absolute" if value else "invalid"), _remove(text, m)
     m = re.search(r"\b(?:on\s+)?(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b", text)
     if m and 1 <= int(m.group(1)) <= 12 and 1 <= int(m.group(2)) <= 31:
         year = m.group(3)
         if year and len(year) == 2:
             year = "20" + year
-        return _absolute(today, int(m.group(1)), int(m.group(2)), year), "absolute", _remove(text, m)
+        value = _absolute(today, int(m.group(1)), int(m.group(2)), year)
+        return value, ("absolute" if value else "invalid"), _remove(text, m)
 
     m = re.search(rf"\b(?:(next|this)\s+)?({_WD})\b", text)
     if m:
@@ -467,6 +471,10 @@ def resolve(when_text: str, now_utc: datetime, tz_name: str) -> Resolved:
 
     clock, bare, _note, text = _extract_time(text)
     date_value, date_kind, text = _extract_date(text, today)
+    if date_kind == "invalid":
+        # "february 30" must never quietly become "the next 9 AM".
+        result.needs, result.question = "unparsed", "That date doesn't exist - which day did you mean?"
+        return result
     if delta is not None and day_scale:
         date_value, date_kind = today + delta, "relative"
 

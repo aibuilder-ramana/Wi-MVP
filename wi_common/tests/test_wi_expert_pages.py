@@ -8,11 +8,11 @@ import pytest
 
 pytest.importorskip("wi_web_service")
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from wi_common.db.models import ExpertRecommendation  # noqa: E402
-from wi_web_service import expert as pages  # noqa: E402
+from wi_common.db.models import ExpertRecommendation
+from wi_web_service import expert as pages
 
 
 @pytest.fixture

@@ -41,6 +41,9 @@ make migrate                # Alembic (wi_common/db/migrations)
 make services                # all services
 ```
 
+Before your first commit, run `pip install pre-commit && pre-commit install` so every commit
+runs the same ruff and mypy checks as CI (`.pre-commit-config.yaml`).
+
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full design rationale and
 **[docs/LANGGRAPH_AGENT_PLAN.md](docs/LANGGRAPH_AGENT_PLAN.md)** for the agent's tool-by-tool
 design, kept in one place rather than scattered per-service notes.

@@ -18,8 +18,6 @@ from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, bill, deadline_json, email_text, only_row, rows, update_row
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def send_window(monkeypatch):

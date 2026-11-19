@@ -7,7 +7,7 @@ import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
 
 # Google returns every scope a user has EVER granted this app, not just
 # the ones this specific request asked for - so a user who granted
@@ -37,7 +37,8 @@ class GoogleCredentials:
 
     def __init__(
         self,
-        access_token: str,
+        # None until the credentials have been refreshed at least once.
+        access_token: str | None,
         refresh_token: str,
         token_uri: str,
         client_id: str,
@@ -86,6 +87,39 @@ class GoogleProfile:
     email_verified: bool
     name: str | None = None
     picture: str | None = None
+
+
+class ExchangedGoogleTokens(TypedDict):
+    """What exchange_code_for_tokens returns: the fresh grant plus who
+    granted it."""
+
+    access_token: str | None
+    refresh_token: str | None
+    token_uri: str | None
+    # Flow always sets the scopes it was built with.
+    scopes: list[str]
+    expiry: str | None  # ISO 8601
+    profile: GoogleProfile
+
+
+class RefreshedGoogleToken(TypedDict):
+    """What refresh_access_token returns on success."""
+
+    access_token: str
+    # google-auth keeps the refresh token it was given when Google's
+    # refresh response doesn't include a new one, so this is always set.
+    refresh_token: str
+    expiry: str | None  # ISO 8601
+
+
+class _GoogleClientConfig(TypedDict):
+    """The "web" entry of a Google OAuth client-secrets file."""
+
+    client_id: str
+    client_secret: str
+    auth_uri: str
+    token_uri: str
+    redirect_uris: list[str]
 
 
 class GoogleOAuthManager:
@@ -152,11 +186,11 @@ class GoogleOAuthManager:
         ],
     }
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.settings = get_settings()
         self.encryption = TokenEncryption()
 
-    def _client_config(self, redirect_uri: str) -> dict:
+    def _client_config(self, redirect_uri: str) -> dict[str, _GoogleClientConfig]:
         return {
             "web": {
                 "client_id": self.settings.google.client_id,
@@ -206,7 +240,7 @@ class GoogleOAuthManager:
         redirect_uri: str,
         scopes: list[str],
         code_verifier: str | None = None,
-    ) -> dict:
+    ) -> ExchangedGoogleTokens:
         """Exchange an authorization code for tokens plus the caller's identity.
 
         code_verifier must be the same value get_authorization_url()
@@ -253,7 +287,7 @@ class GoogleOAuthManager:
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
         scopes: list[str],
-    ) -> dict | None:
+    ) -> RefreshedGoogleToken | None:
         """Refresh access token using the connection's own granted scopes."""
         try:
             refresh_token = self.encryption.decrypt(encrypted_refresh_token)['refresh_token']
@@ -270,7 +304,8 @@ class GoogleOAuthManager:
             creds.refresh(Request())
 
             return {
-                'access_token': creds.token,
+                # A refresh() that returned without raising always sets token.
+                'access_token': cast(str, creds.token),
                 'refresh_token': creds.refresh_token,
                 'expiry': creds.expiry.isoformat() if creds.expiry else None
             }
@@ -293,8 +328,8 @@ class GoogleOAuthManager:
             scopes=connection.granted_scopes
         )
 
-    def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str):
-        """Build Google API service."""
+    def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str) -> Any:
+        """Build Google API service (a googleapiclient Resource - untyped, so Any)."""
         creds = self.get_credentials(connection, access_token)
         return build(service_name, version, credentials=creds)
 

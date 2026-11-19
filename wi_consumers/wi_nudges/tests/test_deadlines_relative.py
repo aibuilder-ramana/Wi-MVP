@@ -11,9 +11,8 @@ from wi_nudges.deadlines import dates, detect
 
 from .deadline_helpers import FakeLlm, add_email, email_text, only_row
 from .helpers import NOW
-from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401  (fixture re-export)
+from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401 - pytest fixtures, used by name
 
-pytestmark = pytest.mark.asyncio
 CFG = NudgesConfig()
 THU = date(2026, 10, 29)            # a Thursday
 GOURAV = "your electricity bill of 1800 is pending and due date is next week monday."

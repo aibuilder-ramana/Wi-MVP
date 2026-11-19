@@ -22,7 +22,7 @@ class JsonFormatter(logging.Formatter):
         self.service = service
 
     def format(self, record: logging.LogRecord) -> str:
-        payload = {
+        payload: dict[str, object] = {
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "service": self.service,
@@ -41,10 +41,10 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
 _PHONE = re.compile(r"(?:(?<![\w/])\+|%2[Bb])\d[\d \-]{6,16}(\d{4})\b")
 
 
-def _mask(payload: dict) -> dict:
+def _mask(payload: dict[str, object]) -> dict[str, object]:
     """Same masking as wi_common.utils.pii (this package can't import it):
     no email addresses or phone numbers in logs, never prompt text."""
-    out = {}
+    out: dict[str, object] = {}
     for key, value in payload.items():
         if isinstance(value, str):
             value = _EMAIL.sub(lambda m: f"***@{m.group(1)}", value)

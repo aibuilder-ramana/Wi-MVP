@@ -9,7 +9,7 @@ never needs an enum-type migration.
 import enum
 import uuid
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from sqlalchemy import (
     Boolean,
@@ -103,7 +103,7 @@ class Nudge(Base, UUIDMixin, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(8), default=NudgeKind.TODO.value, nullable=False)
     # {"freq": "daily|weekly|monthly", "interval": 1, "byday": [0-6], "month_day": 1-31,
     #  "month_end": "last_day|skip"}; null for a one-time nudge.
-    recurrence: Mapped[dict | None] = mapped_column(nullable=True)
+    recurrence: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # IANA zone the wall-clock time is anchored to.
     tz: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -172,7 +172,7 @@ class NudgeOperation(Base, UUIDMixin):
     inbound_message_id: Mapped[str] = mapped_column(String(128), nullable=False)
     operation_kind: Mapped[str] = mapped_column(String(32), nullable=False)
     command_key: Mapped[str] = mapped_column(String(64), nullable=False)
-    result: Mapped[dict] = mapped_column(nullable=False)
+    result: Mapped[dict[str, Any]] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
@@ -226,7 +226,7 @@ class NudgeAuditEvent(Base, UUIDMixin):
     actor: Mapped[str] = mapped_column(String(12), nullable=False)          # user | worker | system
     before_state: Mapped[str | None] = mapped_column(String(14), nullable=True)
     after_state: Mapped[str | None] = mapped_column(String(14), nullable=True)
-    detail: Mapped[dict | None] = mapped_column(nullable=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False
     )
@@ -249,7 +249,7 @@ class NudgeListSnapshot(Base, UUIDMixin):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
-    items: Mapped[list] = mapped_column(nullable=False)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()"), nullable=False

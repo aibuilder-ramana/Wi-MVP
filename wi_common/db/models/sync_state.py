@@ -13,7 +13,7 @@ from," a SyncJob is "what happened on one attempt."
 """
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -46,7 +46,7 @@ class ConnectorSyncState(Base, UUIDMixin, TimestampMixin):
     last_successful_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
     last_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    extra: Mapped[dict] = mapped_column(default=dict, server_default=text("'{}'::jsonb"), nullable=False)
+    extra: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default=text("'{}'::jsonb"), nullable=False)
 
     __table_args__ = (
         UniqueConstraint("connection_id", "connector_type", "resource_key", name="uq_connector_sync_state"),
