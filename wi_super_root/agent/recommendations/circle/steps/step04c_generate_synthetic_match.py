@@ -83,6 +83,8 @@ _SYNTHETIC_MATCH_RESPONSE_FORMAT = {
 
 def _slugify_topic_id(label: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", label.strip().lower()).strip("_")
+    # A label with no ASCII letters/digits (e.g. Hindi) slugs to "" - fall
+    # back to a random id rather than "topic_", which every such label would share.
     return f"topic_{slug}" if slug else f"topic_{uuid.uuid4().hex[:8]}"
 
 
@@ -136,6 +138,11 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
                 if kind not in _PREDICATE_FOR_KIND or not person_field or not reason:
                     continue
                 use_existing = mode == "EXISTING" and person_field in roster_ids
+                if mode == "EXISTING" and not use_existing:
+                    # EXISTING carries an id, not a name - one the roster
+                    # doesn't have is hallucinated and would otherwise
+                    # create a person literally named "per_00042".
+                    continue
                 if not use_existing and ("|" in person_field or person_field in roster_ids):
                     # A malformed reply can echo back a raw "id | name"
                     # roster line, or a bare existing id under mode NEW -
