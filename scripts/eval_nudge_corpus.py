@@ -26,7 +26,7 @@ from pathlib import Path
 csv.field_size_limit(10 ** 9)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wi_consumers.wi_nudges.deadlines import detect  # noqa: E402
+from wi_consumers.wi_nudges.deadlines import detect
 
 
 def load(path, split):
@@ -121,7 +121,7 @@ def stratified_sample(rows, per_group, seed=7):
     groups = collections.defaultdict(list)
     for row in rows:
         groups[(row["intent"], row["locale"])].append(row)
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 - reproducible eval sampling, not security
     sample = []
     for _, members in sorted(groups.items()):
         sample.extend(rng.sample(members, min(per_group, len(members))))

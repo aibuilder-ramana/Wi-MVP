@@ -11,6 +11,7 @@ Runs inside wi_super_root's process next to the ingestion consumer, which
 already holds the GraphService.
 """
 import asyncio
+import contextlib
 import logging
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional
@@ -38,7 +39,5 @@ async def run(stop: asyncio.Event | None = None) -> None:
                 logger.info("gmail retention: purged content of %d graph episodes", purged)
         except Exception:
             logger.exception("graph retention sweep failed")
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=interval)
-        except TimeoutError:
-            pass

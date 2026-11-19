@@ -23,7 +23,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from wi_super_root.agent.channel import expert_template  # noqa: E402
+from wi_super_root.agent.channel import expert_template
 
 GRAPH = "https://graph.facebook.com/v24.0"
 DEFAULT_IMAGE = ROOT / "wi_web_service" / "static" / "experts" / "priya-raman.png"

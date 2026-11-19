@@ -154,7 +154,8 @@ async def _delete_presignup_thread(session, phone_number: str) -> None:
     """
     national = national_number(phone_number)
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
+        # S608: table names come from the fixed tuple above, never from input.
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})  # noqa: S608
 
 
 async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict:
@@ -192,7 +193,7 @@ async def delete_account(user_id: str) -> dict:
     try:
         uid = uuid.UUID(user_id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="invalid user_id")
+        raise HTTPException(status_code=400, detail="invalid user_id") from None
     async with db_manager.session() as session:
         user = await session.get(User, uid)
     return await delete_account_everywhere(user, None)

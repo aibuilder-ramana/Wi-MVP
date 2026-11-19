@@ -1,10 +1,9 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
 import logging
-import re
 import uuid
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -50,13 +49,12 @@ async def _empty() -> list:
 async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
     import openai
 
-    for attempt in range(attempts):
+    for _ in range(attempts - 1):
         try:
             return await coro_fn()
         except openai.RateLimitError:
-            if attempt == attempts - 1:
-                raise
             await asyncio.sleep(60)
+    return await coro_fn()
 
 
 # Conservative char cap for text sent to embedding - the embedding model's
@@ -72,7 +70,7 @@ def _truncate_for_embedding(text: str) -> str:
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     norm_a = sum(x * x for x in a) ** 0.5
     norm_b = sum(y * y for y in b) ** 0.5
     if norm_a == 0 or norm_b == 0:
@@ -82,21 +80,6 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
 
 def group_id_for_user(user_id: uuid.UUID | str) -> str:
     return f"user-{user_id}"
-
-
-# Matches wi_super_root/query/structured/events.py's own _START_TIME_RE
-# exactly - every calendar episode's content includes this line verbatim
-# (see wi_connectors/processors/calendar.py: f"Start: {start_time}").
-# Duplicated rather than imported since wi_super_root is a separate
-# service with no shared import path for this.
-_START_TIME_RE = re.compile(r"^Start:\s*(.+)$", re.MULTILINE)
-
-
-def _normalize_start_time(raw: str) -> str:
-    try:
-        return datetime.fromisoformat(raw.strip()).isoformat()
-    except ValueError:
-        return raw.strip()
 
 
 class GraphService:
@@ -218,16 +201,6 @@ class GraphService:
             except Exception:
                 logger.warning("setting entity source failed", exc_info=True)
         return result
-
-    async def build_communities(self, group_ids: list[str] | None = None) -> dict[str, int]:
-        """Full community rebuild. Nothing calls this on a schedule any
-        more (wi_connectors has no cron); update_communities=True on add_episode
-        above keeps communities incrementally current between rebuilds via
-        label propagation, but Graphiti's own docs say that drifts from
-        optimal grouping over time and recommend a periodic full rebuild.
-        """
-        nodes, edges = await self._graphiti.build_communities(group_ids=group_ids)
-        return {"communities": len(nodes), "community_edges": len(edges)}
 
     async def search(
         self,
@@ -431,18 +404,18 @@ class GraphService:
         episode_embeddings = rest[: len(episode_passages)]
 
         filtered_edges = [
-            edge for edge, embedding in zip(edges, edge_embeddings)
+            edge for edge, embedding in zip(edges, edge_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         filtered_nodes = [
-            node for node, embedding in zip(nodes, node_embeddings)
+            node for node, embedding in zip(nodes, node_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         episode_top_k = get_settings().graphiti.keyword_search_episode_top_k
         scored_episodes = sorted(
             (
                 (_cosine_similarity(question_embedding, embedding), episode)
-                for episode, embedding in zip(episodes, episode_embeddings)
+                for episode, embedding in zip(episodes, episode_embeddings, strict=False)
             ),
             key=lambda item: item[0],
             reverse=True,
@@ -468,7 +441,7 @@ class GraphService:
         )
         return {
             entity_uuid: [ep.name for ep in episodes]
-            for entity_uuid, episodes in zip(entity_uuids, results)
+            for entity_uuid, episodes in zip(entity_uuids, results, strict=True)
         }
 
     async def delete_user(self, user_id: uuid.UUID) -> None:
@@ -502,71 +475,6 @@ class GraphService:
             purged += count
             if count < batch_size:
                 return purged
-
-    async def delete_episodes_before(self, user_id: uuid.UUID, cutoff: datetime) -> dict[str, int]:
-        group_id = group_id_for_user(user_id)
-        episode_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (ep:Episodic {group_id: $group_id})
-            WHERE ep.valid_at < $cutoff
-            WITH ep, ep.uuid AS uuid
-            DETACH DELETE ep
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-            cutoff=cutoff,
-        )
-        orphan_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity {group_id: $group_id})
-            WHERE NOT (:Episodic)-[:MENTIONS]->(n)
-            WITH n, n.uuid AS uuid
-            DETACH DELETE n
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-        )
-        return {
-            "episodes_deleted": episode_result[0]["deleted"],
-            "orphaned_entities_deleted": orphan_result[0]["deleted"],
-        }
-
-    async def delete_episodes_by_source_description(
-        self, user_id: uuid.UUID, source_description: str,
-    ) -> dict[str, int]:
-        """Same shape as delete_episodes_before, filtered by exact
-        source_description instead of a time cutoff - for undoing a
-        specific batch of episodes (e.g. synthetic test data tagged with
-        its own source_description) without touching anything else in the
-        user's graph, including entities/edges genuinely shared with real
-        episodes (only orphaned ones - no remaining real episode mentions
-        them - are cleaned up).
-        """
-        group_id = group_id_for_user(user_id)
-        episode_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (ep:Episodic {group_id: $group_id, source_description: $source_description})
-            WITH ep, ep.uuid AS uuid
-            DETACH DELETE ep
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-            source_description=source_description,
-        )
-        orphan_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity {group_id: $group_id})
-            WHERE NOT (:Episodic)-[:MENTIONS]->(n)
-            WITH n, n.uuid AS uuid
-            DETACH DELETE n
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-        )
-        return {
-            "episodes_deleted": episode_result[0]["deleted"],
-            "orphaned_entities_deleted": orphan_result[0]["deleted"],
-        }
 
     async def known_topic_categories(self, user_id: uuid.UUID) -> list[str]:
         """Every distinct Topic.category value this user's graph currently

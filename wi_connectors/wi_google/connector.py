@@ -1,5 +1,6 @@
 """Gmail connector implementation with generic sync tracking."""
 import asyncio
+import functools
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -187,7 +188,7 @@ class GmailConnector(BaseConnector):
             self._credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=google_config.client_id,
                 client_secret=google_config.client_secret,
                 scopes=self.config.scopes
@@ -226,12 +227,7 @@ class GmailConnector(BaseConnector):
         while True:
             try:
                 history = await self._call_google_api(
-                    lambda: self._service.users().history().list(
-                        userId='me',
-                        startHistoryId=history_id,
-                        historyTypes=['messageAdded'],
-                        pageToken=page_token,
-                    ).execute(),
+                    functools.partial(self._history_page, history_id, page_token),
                     "gmail history.list",
                 )
             except HttpError as e:
@@ -275,6 +271,27 @@ class GmailConnector(BaseConnector):
         if latest_history_id:
             self.sync_state.update_sync_token(latest_history_id)
 
+    def _history_page(self, history_id: str, page_token: str | None) -> dict[str, Any]:
+        """One users.history.list page (blocking; run via _call_google_api)."""
+        page: dict[str, Any] = self._service.users().history().list(
+            userId='me',
+            startHistoryId=history_id,
+            historyTypes=['messageAdded'],
+            pageToken=page_token,
+        ).execute()
+        return page
+
+    def _messages_page(self, query: str, page_token: str | None) -> dict[str, Any]:
+        """One users.messages.list page for the catch-up window (blocking)."""
+        page: dict[str, Any] = self._service.users().messages().list(
+            userId='me',
+            q=query,
+            maxResults=self.max_results_per_page,
+            labelIds=['INBOX'] if not self.include_spam_trash else None,
+            pageToken=page_token,
+        ).execute()
+        return page
+
     def _wanted_labels(self, label_ids: list[str]) -> bool:
         """history.list has no search query, so the same exclusions the
         messages.list paths apply via their query (spam/trash, excluded
@@ -314,13 +331,7 @@ class GmailConnector(BaseConnector):
         page_token: str | None = None
         while True:
             results = await self._call_google_api(
-                lambda: self._service.users().messages().list(
-                    userId='me',
-                    q=query,
-                    maxResults=self.max_results_per_page,
-                    labelIds=['INBOX'] if not self.include_spam_trash else None,
-                    pageToken=page_token,
-                ).execute(),
+                functools.partial(self._messages_page, query, page_token),
                 "gmail messages.list (catch-up)",
             )
 

@@ -15,7 +15,6 @@ from wi_nudges.config import get_config
 from .conftest import FakeSender
 from .helpers import NOW, at, get_occurrence_row, make_nudge, occurrences, set_occurrence
 
-pytestmark = pytest.mark.asyncio
 DUE = at(minutes=-1)
 
 

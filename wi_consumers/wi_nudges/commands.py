@@ -256,14 +256,16 @@ async def create(
 
     # 4. Create.
     due_utc = resolved.due_utc
-    assert due_utc is not None and resolved.due_local is not None
+    if due_utc is None or resolved.due_local is None:
+        raise RuntimeError("resolver returned no due time without asking for clarification")
     if due_utc <= ctx.now:
         return reply(S.NEEDS_CLARIFICATION, "That time has already passed - when should I remind you instead?")
     nudge = await repo.create_nudge(
         session, ctx.user_id, title, command.kind, tz_name, resolved.recurrence, resolved.ends_on,
     )
     occurrence = await repo.create_occurrence(session, nudge, resolved.due_local, due_utc)
-    assert occurrence is not None
+    if occurrence is None:
+        raise RuntimeError("create_occurrence returned no row for a new nudge")
     repo.audit(session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state)
     set_focus(session, ctx, occurrence)
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None
@@ -415,14 +417,16 @@ def apply_snooze(
     occurrence, nudge = target.occurrence, target.nudge
     title = presentation.truncate(presentation.clean_title(nudge.title), presentation.MAX_TITLE_IN_REPLY)
     cfg = get_config()
-    if occurrence.state in (OccurrenceState.OPEN.value, OccurrenceState.SNOOZED.value):
-        if max(occurrence.fire_count - 1, 0) >= cfg.max_refires:
-            return reply(
-                S.CONFLICT,
-                f"I've already nudged you about \"{title}\" {cfg.max_refires} extra times. "
-                "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
-                None, nudge.id, [occurrence.id],
-            )
+    if (
+        occurrence.state in (OccurrenceState.OPEN.value, OccurrenceState.SNOOZED.value)
+        and max(occurrence.fire_count - 1, 0) >= cfg.max_refires
+    ):
+        return reply(
+            S.CONFLICT,
+            f"I've already nudged you about \"{title}\" {cfg.max_refires} extra times. "
+            "I'll leave it open - tell me a new time (\"move it to Friday 9am\") or say \"done\".",
+            None, nudge.id, [occurrence.id],
+        )
     when = presentation.format_when(until_utc, nudge.tz, ctx.now, zone=occurrence.state == OccurrenceState.SCHEDULED.value)
     if occurrence.state == OccurrenceState.SCHEDULED.value:
         reschedule_occurrence(session, occurrence, until_utc.astimezone(ZoneInfo(nudge.tz)).replace(tzinfo=None), until_utc, "user", ctx.now)

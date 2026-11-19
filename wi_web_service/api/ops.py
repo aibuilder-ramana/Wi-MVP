@@ -51,7 +51,7 @@ async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
         for user_id in user_ids:
             for table in tables:
                 count = (await session.execute(
-                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # nosec B608 - names from information_schema
+                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # noqa: S608  # nosec B608 - names from information_schema
                     {"u": str(user_id)},
                 )).scalar()
                 if count:
@@ -79,7 +79,7 @@ async def delete_account_by_phone(phone_number: str) -> dict:
             await delete_account(user_id)
         except AccountDeletionFailed as error:
             logger.error("ops account deletion failed", extra={"user_id": str(user_id)})
-            raise HTTPException(status_code=503, detail=f"deletion failed, safe to retry: {error}")
+            raise HTTPException(status_code=503, detail=f"deletion failed, safe to retry: {error}") from error
 
     # The pre-signup WhatsApp thread exists even without an account.
     super_root_url = get_settings().admin.super_root_url

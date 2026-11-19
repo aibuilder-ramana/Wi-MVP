@@ -2,6 +2,7 @@
 import asyncio
 import json
 import re
+import types
 import typing
 from enum import Enum
 from typing import Any
@@ -40,7 +41,9 @@ def _example_value(annotation: object) -> object:
     if origin in (list, list):
         args = typing.get_args(annotation)
         return [_example_value(args[0])] if args else ["value"]
-    if origin is typing.Union:
+    # types.UnionType too: on Python 3.11 (production) `str | None` has that
+    # origin, not typing.Union, so PEP 604 optionals fell through to "value".
+    if origin in (typing.Union, types.UnionType):
         members = [a for a in typing.get_args(annotation) if a is not type(None)]
         return _example_value(members[0]) if members else None
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):

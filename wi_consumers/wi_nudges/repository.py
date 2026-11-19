@@ -85,7 +85,8 @@ async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -
             pg_insert(NudgePreference).values(user_id=user_id, privacy_mode="detailed").on_conflict_do_nothing()
         )
         prefs = await session.get(NudgePreference, user_id, populate_existing=True)
-    assert prefs is not None
+    if prefs is None:
+        raise RuntimeError("nudge preferences row missing right after insert")
     return prefs
 
 

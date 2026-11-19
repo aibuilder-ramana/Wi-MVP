@@ -14,7 +14,7 @@ class AppConfig(BaseSettings):
 
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
+    host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8003, alias="PORT")
     # Total active-account ceiling for signup (see auth/invites.py) - a
     # config value rather than hardcoded like the initial cohort, since
@@ -87,8 +87,8 @@ class RedisConfig(BaseSettings):
     url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
 
 
-_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"
-_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"
+_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"  # noqa: S105 - dev placeholder; production refuses to start with it
+_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"  # noqa: S105 - dev placeholder; production refuses to start with it
 
 
 class SessionConfig(BaseSettings):

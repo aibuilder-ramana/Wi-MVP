@@ -170,7 +170,8 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending: PendingAgen
     if answer != "y":
         return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder or NO to skip it.", None, pending_id=pending.id)
 
-    assert row.due_date is not None and row.tz is not None        # _plan_from_row returned a plan only for these
+    if row.due_date is None or row.tz is None:        # _plan_from_row returned a plan only for these
+        raise RuntimeError("deadline row has a plan but no due date / time zone")
     if row.category == "commitment":
         # Specific by default (the person and the date); private when the text looks like money or
         # health. None = the user's own reminder-privacy setting applies, as for any reminder they typed.
@@ -181,7 +182,8 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending: PendingAgen
         privacy, source = "private", "deadline_email"
     nudge = await repo.create_nudge(session, ctx.user_id, title, "todo", row.tz, None, None, privacy_mode=privacy, source=source)
     occurrence = await repo.create_occurrence(session, nudge, plan.remind_local, plan.remind_at)
-    assert occurrence is not None
+    if occurrence is None:
+        raise RuntimeError("create_occurrence returned no row for a new nudge")
     repo.audit(
         session, ctx.user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state,
         {"source": source, "suggestion_id": str(row.id)},
