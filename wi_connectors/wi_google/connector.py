@@ -271,7 +271,7 @@ class GmailConnector(BaseConnector):
             if not page_token:
                 return message_ids, latest_history_id
 
-    def _collect_added(self, history: dict, message_ids: list[str]) -> None:
+    def _collect_added(self, history: dict[str, Any], message_ids: list[str]) -> None:
         """Appends one history page's added, wanted messages (each id once, in order)."""
         for record in history.get('history', []):
             for added in record.get('messagesAdded', []):

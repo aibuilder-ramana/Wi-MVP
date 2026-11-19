@@ -296,8 +296,9 @@ async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Nu
 # -------------------------------------------------------- audit / operations
 
 def audit(  # noqa: PLR0913 - one audit row's columns; 20+ call sites pass them positionally
-    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str, nudge_id=None, occurrence_id=None,
-    before: str | None = None, after: str | None = None, detail: dict | None = None,
+    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str,
+    nudge_id: uuid.UUID | None = None, occurrence_id: uuid.UUID | None = None,
+    before: str | None = None, after: str | None = None, detail: dict[str, Any] | None = None,
 ) -> None:
     session.add(NudgeAuditEvent(
         user_id=user_id, nudge_id=nudge_id, occurrence_id=occurrence_id, event=event, actor=actor,
@@ -324,7 +325,7 @@ async def get_operation(session: AsyncSession, key: OperationKey) -> NudgeOperat
     )).scalar_one_or_none()
 
 
-def add_operation(session: AsyncSession, key: OperationKey, result: dict) -> None:
+def add_operation(session: AsyncSession, key: OperationKey, result: dict[str, Any]) -> None:
     session.add(NudgeOperation(
         user_id=key.user_id, inbound_message_id=key.inbound_message_id, operation_kind=key.kind,
         command_key=key.command_key, result=result,

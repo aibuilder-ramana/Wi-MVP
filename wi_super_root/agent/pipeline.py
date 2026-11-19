@@ -39,8 +39,9 @@ from typing import Any, List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 
+from wi_common.config import FeatureFlags
 from wi_common.config import get_settings as get_data_access_settings
-from wi_common.db.models import QueryEvent
+from wi_common.db.models import QueryEvent, User
 from wi_common.db.session import db_manager
 from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
@@ -169,11 +170,11 @@ class _Turn:
     """One inbound question and the channel's senders for its answer."""
     from_number: str
     body: str
-    send_fn: Any
+    send_fn: SendText
     profile_name: str | None = None
     message_id: str | None = None
-    send_carousel_fn: Any = None
-    send_expert_carousel_fn: Any = None
+    send_carousel_fn: SendCarousel | None = None
+    send_expert_carousel_fn: SendCarousel | None = None
 
 
 @dataclass
@@ -183,10 +184,11 @@ class _Outcome:
     carousels to send after it."""
     status: str = "SUCCESS"
     answer: str = ""
-    user_id: Any = None
+    user_id: uuid.UUID | None = None
     error_message: str | None = None
     agent_reply: AgentReply | None = None
-    carousel_sends: list = field(default_factory=list)  # [(kind, raw_data)] - sent after the main text answer, demo-only
+    # [(kind, sender, raw_data)] - sent after the main text answer, demo-only
+    carousel_sends: list[tuple[str, SendCarousel, list[dict[str, Any]]]] = field(default_factory=list)
 
 
 async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; tests call and stub this exact signature
@@ -251,7 +253,7 @@ async def _previous_human_message(user_id: uuid.UUID) -> str | None:
     return None
 
 
-async def _recommendation_query(turn: _Turn, user, outcome: _Outcome) -> str | None:
+async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> str | None:
     """What to recommend against this turn, or None to skip the carousel.
     After connect_linkedin, the earlier question is replayed through the agent."""
     last_tool_name, last_tool_artifact = await _last_tool_message(user.id)
@@ -291,7 +293,7 @@ async def _recommendation_query(turn: _Turn, user, outcome: _Outcome) -> str | N
     return None if skip_recommendation else recommendation_query
 
 
-async def _queue_demo_carousels(turn: _Turn, user, outcome: _Outcome) -> None:
+async def _queue_demo_carousels(turn: _Turn, user: User, outcome: _Outcome) -> None:
     """Additive only - a whitelisted number's own real answer
     from the real agent is untouched; this just tacks the
     demo Circle "people you might ask" carousel onto it,
@@ -303,16 +305,16 @@ async def _queue_demo_carousels(turn: _Turn, user, outcome: _Outcome) -> None:
         return
     for rec in await compute_demo_recommendation(user.id, recommendation_query):
         if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
-            outcome.carousel_sends.append(("circle", rec.finalists))
+            outcome.carousel_sends.append(("circle", turn.send_carousel_fn, rec.finalists))
         elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
-            outcome.carousel_sends.append(("expert", rec.candidates))
+            outcome.carousel_sends.append(("expert", turn.send_expert_carousel_fn, rec.candidates))
         # No text-only fallback - a recommendation that
         # isn't carousel-worthy is just skipped rather
         # than blending demo-sourced text into a real
         # answer.
 
 
-async def _answer_signed_in(turn: _Turn, user, flags, outcome: _Outcome) -> None:
+async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcome: _Outcome) -> None:
     # Every signed-in account always goes through the real
     # agent now (2026-11-02: removed the branch that routed
     # GoogleConnection.is_demo accounts to wi_demo's synthetic
@@ -352,20 +354,17 @@ async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
 
 
 async def _send_carousels(turn: _Turn, outcome: _Outcome) -> None:
-    for kind, raw_data in outcome.carousel_sends:
+    for kind, send_carousel, raw_data in outcome.carousel_sends:
         try:
-            if kind == "circle":
-                await turn.send_carousel_fn(turn.from_number, raw_data, turn.body)
-            else:
-                await turn.send_expert_carousel_fn(turn.from_number, raw_data, turn.body)
+            await send_carousel(turn.from_number, raw_data, turn.body)
         except Exception:
             logger.error("carousel send failed", exc_info=True, extra={"from_number": turn.from_number, "kind": kind})
 
 
 async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside
-    from_number: str, body: str, send_fn, confirm_delivery_fn=None,
-    send_carousel_fn=None, send_expert_carousel_fn=None, profile_name: str | None = None,
-    message_id: str | None = None, send_buttons_fn=None,
+    from_number: str, body: str, send_fn: SendText, confirm_delivery_fn: ConfirmDelivery | None = None,
+    send_carousel_fn: SendCarousel | None = None, send_expert_carousel_fn: SendCarousel | None = None,
+    profile_name: str | None = None, message_id: str | None = None, send_buttons_fn: SendButtons | None = None,
 ) -> None:
     """send_carousel_fn/send_expert_carousel_fn are optional, injected the
     same way send_fn is (see module docstring's channel-agnostic goal) -

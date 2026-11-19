@@ -143,14 +143,14 @@ class _Claim:
     """One suggestion being claimed for sending, with what every check on it reads."""
     session: AsyncSession
     row: DeadlineSuggestion
-    prefs: Any
+    prefs: NudgePreference
     user_id: uuid.UUID
     now: datetime
     stats: SendStats
-    cfg: Any
+    cfg: NudgesConfig
 
 
-async def _may_ask(claim: _Claim, user) -> bool:
+async def _may_ask(claim: _Claim, user: User | None) -> bool:
     """Whether this suggestion may be asked at all. When not, the row is
     held (stays PENDING) or closed, and False is returned."""
     session, row, prefs, user_id, now, stats, cfg = (
@@ -229,7 +229,7 @@ async def _good_time(claim: _Claim, tz_name: str) -> bool:
     return True
 
 
-async def _compose(claim: _Claim, due, plan, tz_name: str) -> tuple[str, list, bool, bool]:
+async def _compose(claim: _Claim, due: date, plan: ReminderPlan, tz_name: str) -> tuple[str, list[str], bool, bool]:
     """(question, template params, templates usable, disclose) for this row."""
     session, row, prefs, user_id, cfg = claim.session, claim.row, claim.prefs, claim.user_id, claim.cfg
     zone = zone_label(prefs, tz_name)

@@ -449,18 +449,20 @@ async def _handle_possible_link_code(
 @dataclass(frozen=True)
 class _Delivery:
     """One inbound webhook message, as the routing steps below need it."""
-    message: dict
+    message: dict[str, Any]
     contacts: list[dict[str, Any]]
     background_tasks: BackgroundTasks
     plumbing: bool
 
     @property
     def from_number(self) -> str:
-        return self.message.get("from", "")
+        from_number: str = self.message.get("from", "")
+        return from_number
 
     @property
     def message_id(self) -> str:
-        return self.message.get("id", "")
+        message_id: str = self.message.get("id", "")
+        return message_id
 
     def schedule_agent_answer(self, query: str) -> None:
         """Answers `query` through the agent, in the background."""
@@ -543,7 +545,7 @@ async def _handle_text(delivery: _Delivery, body: str) -> None:
     delivery.schedule_agent_answer(body)
 
 
-async def _handle_message(message: dict, contacts: list[dict[str, Any]], background_tasks: BackgroundTasks) -> None:
+async def _handle_message(message: dict[str, Any], contacts: list[dict[str, Any]], background_tasks: BackgroundTasks) -> None:
     delivery = _Delivery(message, contacts, background_tasks, _plumbing_on())
     from_number, message_id, plumbing = delivery.from_number, delivery.message_id, delivery.plumbing
 

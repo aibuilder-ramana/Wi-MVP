@@ -5,12 +5,20 @@ the pending action together - nothing is patched up afterwards.
 """
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import DeadlineSuggestion, PendingActionStatus, PendingAgentAction, SuggestionDelivery, SuggestionStatus
+from wi_common.db.models import (
+    DeadlineSuggestion,
+    Nudge,
+    NudgeOccurrence,
+    PendingActionStatus,
+    PendingAgentAction,
+    SuggestionDelivery,
+    SuggestionStatus,
+)
 
 from .. import presentation
 from .. import repository as repo
@@ -93,20 +101,22 @@ def _settle_delivery(row: DeadlineSuggestion) -> None:
         row.claimed_by = row.lease_until = None
 
 
-async def _load_row(session: AsyncSession, pending):
+async def _load_row(session: AsyncSession, pending: PendingAgentAction) -> DeadlineSuggestion | None:
     try:
         return await store.get(session, uuid.UUID(pending.payload["suggestion_id"]), for_update=True)
     except (KeyError, ValueError):
         return None
 
 
-def _expire(row, pending, now: datetime, code: str) -> None:
+def _expire(row: DeadlineSuggestion, pending: PendingAgentAction, now: datetime, code: str) -> None:
     row.status, row.answered_at, row.last_error_code = SS.EXPIRED.value, now, code
     row.version += 1
     _close_pending(pending, PendingActionStatus.EXPIRED)
 
 
-def _settled_reply(row, answer: str, ctx: NudgeContext, pending) -> NudgeReply | None:
+def _settled_reply(
+    row: DeadlineSuggestion, answer: str, ctx: NudgeContext, pending: PendingAgentAction,
+) -> NudgeReply | None:
     """The reply when the suggestion is no longer open (replaced, answered, expired), else None."""
     if row.status == SS.SUPPRESSED.value and row.suppressed_reason in ("replaced", "followed_up"):
         return reply(S.NOT_FOUND, texts.REPLACED)
@@ -127,7 +137,7 @@ def _settled_reply(row, answer: str, ctx: NudgeContext, pending) -> NudgeReply |
     return None
 
 
-def _settle_choice(row, answer: str, pending) -> tuple[str, NudgeReply | None]:
+def _settle_choice(row: DeadlineSuggestion, answer: str, pending: PendingAgentAction) -> tuple[str, NudgeReply | None]:
     """An email whose numeric date could be read two ways was asked as "1 or 2" (see
     texts.choose_question): "1"/"2" settles the date and counts as yes. Returns the
     answer to carry on with, or a reply to stop with."""
@@ -147,12 +157,15 @@ def _settle_choice(row, answer: str, pending) -> tuple[str, NudgeReply | None]:
     return answer, None
 
 
-def _details_reply(row, plan: ReminderPlan, zone: str | None, pending) -> NudgeReply:
-    """The full details; the question stays open (the user still has to say yes or no)."""
+def _details_reply(
+    row: DeadlineSuggestion, due: date, plan: ReminderPlan, zone: str | None, pending: PendingAgentAction,
+) -> NudgeReply:
+    """The full details; the question stays open (the user still has to say yes or no).
+    `due` is row.due_date, already checked to be set."""
     if row.category == "commitment":
         body = commit_texts.details(
             received=row.email_received_at, tz=row.tz, counterparty=row.counterparty_display, subject=row.subject,
-            evidence=row.evidence, due_expression=row.due_expression, due=row.due_date, plan=plan, zone=zone,
+            evidence=row.evidence, due_expression=row.due_expression, due=due, plan=plan, zone=zone,
         )
     else:
         body = texts.details(row.sender_display or row.sender_domain, row.email_received_at, row.evidence, plan, zone)
@@ -162,7 +175,9 @@ def _details_reply(row, plan: ReminderPlan, zone: str | None, pending) -> NudgeR
     )
 
 
-async def _create_reminder(session: AsyncSession, ctx: NudgeContext, row, plan: ReminderPlan):
+async def _create_reminder(
+    session: AsyncSession, ctx: NudgeContext, row: DeadlineSuggestion, plan: ReminderPlan,
+) -> tuple[Nudge, NudgeOccurrence]:
     """The reminder for an accepted suggestion (nudge + first occurrence, audited and focused)."""
     if row.due_date is None or row.tz is None:  # _plan_from_row returned a plan only for these
         raise RuntimeError("deadline row has a plan but no due date / time zone")
@@ -186,7 +201,7 @@ async def _create_reminder(session: AsyncSession, ctx: NudgeContext, row, plan: 
     return nudge, occurrence
 
 
-async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str) -> NudgeReply:
+async def resolve(session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str) -> NudgeReply:
     """`answer` is y | n | d. Safe to repeat: every state answers sensibly."""
     row = await _load_row(session, pending)
     if row is None or row.user_id != ctx.user_id:
@@ -217,7 +232,7 @@ async def resolve(session: AsyncSession, ctx: NudgeContext, pending, answer: str
     zone = zone_label(await repo.get_preferences(session, ctx.user_id), row.tz or "")
 
     if answer == "d":
-        return _details_reply(row, plan, zone, pending)
+        return _details_reply(row, row.due_date, plan, zone, pending)
     if answer != "y":
         return reply(S.NEEDS_CLARIFICATION, "Reply YES for a reminder or NO to skip it.", None, pending_id=pending.id)
 

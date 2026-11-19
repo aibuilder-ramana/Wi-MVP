@@ -155,7 +155,7 @@ def template_params(title: str, privacy_mode: str) -> list[str]:
 # ----------------------------------------------------------- reply texts
 
 def created_text(  # noqa: PLR0913 - one message's slots; tests call it positionally
-    title: str, due_text: str, recurrence: dict | None, assumptions: Iterable[str],
+    title: str, due_text: str, recurrence: RecurrenceRule | None, assumptions: Iterable[str],
     timezone_note: str | None = None, ends_text: str | None = None,
 ) -> str:
     title = truncate(clean_title(title), MAX_TITLE_IN_REPLY)

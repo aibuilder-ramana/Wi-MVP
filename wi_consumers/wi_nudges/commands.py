@@ -19,7 +19,15 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Nudge, NudgeState, OccurrenceState, PendingActionStatus, PendingAgentAction
+from wi_common.db.models import (
+    Nudge,
+    NudgeOccurrence,
+    NudgePreference,
+    NudgeState,
+    OccurrenceState,
+    PendingActionStatus,
+    PendingAgentAction,
+)
 
 from . import parser_fallback, payloads, presentation, time_rules
 from . import repository as repo
@@ -113,7 +121,7 @@ class _Question:
     with it, the text and status of the reply, and how to build its buttons
     once the pending id exists."""
     kind: str
-    payload: dict
+    payload: dict[str, Any]
     text: str
     status: NudgeStatus
     buttons_for: Callable[[str], list[ButtonSpec]] | None = None
@@ -180,12 +188,12 @@ class _Draft:
     tz_name: str = ""
 
     @property
-    def command_dump(self) -> dict:
+    def command_dump(self) -> dict[str, Any]:
         return self.command.model_dump()
 
     def question(
         self, awaiting: str, text: str, status: NudgeStatus,
-        buttons_for: Callable[[str], list[ButtonSpec]] | None = None, extra: dict | None = None,
+        buttons_for: Callable[[str], list[ButtonSpec]] | None = None, extra: dict[str, Any] | None = None,
     ) -> _Question:
         """A pending-create question that resumes this draft once answered."""
         payload = {"awaiting": awaiting, "command": self.command_dump, "summary": f"set a reminder: {self.title}"}
@@ -194,7 +202,9 @@ class _Draft:
         return _Question("nudge_pending_create", payload, text, status, buttons_for)
 
 
-async def _pick_timezone(session: AsyncSession, ctx: NudgeContext, prefs, explicit_tz: str | None) -> tuple[str | None, str | None]:
+async def _pick_timezone(
+    session: AsyncSession, ctx: NudgeContext, prefs: NudgePreference, explicit_tz: str | None,
+) -> tuple[str | None, str | None]:
     """Timezone: stored preference > Calendar (disclosed) > explicit in the
     request > ask. The explicit zone in a request applies to that reminder;
     it only becomes the stored preference if none exists. Returns (zone, note);
@@ -618,8 +628,8 @@ async def pause(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand)
 
 
 async def _choose_paused(
-    session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, paused: list,
-) -> list | NudgeReply:
+    session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, paused: list[tuple[NudgeOccurrence, Nudge]],
+) -> list[tuple[NudgeOccurrence, Nudge]] | NudgeReply:
     """The paused occurrences the user means ("all", the only one, or by title), or a reply that asks."""
     text = (command.target_text or "").strip()
     if command.scope == "all" or text.lower() in {"all", "all of them", "everything"}:
@@ -636,7 +646,7 @@ async def _choose_paused(
     return [(o, n) for _s, o, n in matches if n.id == top_nudge]
 
 
-def _resume_occurrence(session: AsyncSession, ctx: NudgeContext, nudge: Nudge, occurrence) -> str:
+def _resume_occurrence(session: AsyncSession, ctx: NudgeContext, nudge: Nudge, occurrence: NudgeOccurrence) -> str:
     """Turns one paused occurrence back on - or, if its time passed, back to open. Returns its note."""
     before = occurrence.state
     occurrence.state = apply_event(before, Event.RESUME)
@@ -888,12 +898,12 @@ def _needs_choice(pending: PendingAgentAction) -> bool:
     return bool(pending.payload.get("awaiting_scope")) or awaiting in ("which_day", "month_end")
 
 
-def _ask_again(pending, fallback: str) -> NudgeReply:
+def _ask_again(pending: PendingAgentAction, fallback: str) -> NudgeReply:
     """The parked question again, with its buttons, when the answer did not fit it."""
     return reply(S.NEEDS_CLARIFICATION, pending.payload.get("question", fallback), _buttons_for_pending(pending), pending_id=pending.id)
 
 
-async def _answer_cancel(session: AsyncSession, ctx: NudgeContext, pending, answer: str) -> NudgeReply:
+async def _answer_cancel(session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str) -> NudgeReply:
     """An answer to "cancel it?" (and, for a series, "this one or all future?")."""
     if answer == "n":
         pending.status = PendingActionStatus.CANCELLED
@@ -907,7 +917,7 @@ async def _answer_cancel(session: AsyncSession, ctx: NudgeContext, pending, answ
 
 
 async def _answer_modify_series(
-    session: AsyncSession, ctx: NudgeContext, pending, answer: str, llm_complete: LlmComplete,
+    session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str, llm_complete: LlmComplete,
 ) -> NudgeReply:
     """An answer to "change just this one, or all future ones?"."""
     payload = pending.payload

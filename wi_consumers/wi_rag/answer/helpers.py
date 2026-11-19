@@ -19,7 +19,7 @@ from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
 from wi_rag.graph.ontology import ENTITY_TYPES
 
-from .config import get_settings
+from .config import QueryConfig, get_settings
 from .prompts import (
     CLASSIFY_SYSTEM_PROMPT,
     EXTRACT_TOPIC_SYSTEM_PROMPT,
@@ -581,7 +581,11 @@ def _numbered_section(label: str, items: list[str]) -> str | None:
 
 
 async def _first_grounded_answer(
-    client, system_prompt: str, prompt: str, sources: tuple[list[str], list[str], list[str], list[str]], query_settings,
+    client: LLMClient,
+    system_prompt: str,
+    prompt: str,
+    sources: tuple[list[str], list[str], list[str], list[str]],
+    query_settings: QueryConfig,
 ) -> str | None:
     """Up to synthesize_max_attempts tries for a well-formed answer that names
     no one absent from `sources` (facts, entities, messages, communities)."""

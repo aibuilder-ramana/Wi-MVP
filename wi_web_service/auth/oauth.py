@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-from wi_common.google import GoogleOAuthManager
+from wi_common.google import GoogleOAuthManager, GoogleProfile
 from wi_common.security.encryption import TokenEncryption
 from wi_common.utils.phone import generate_unique_invite_code
 
@@ -174,9 +174,9 @@ async def _find_or_create_user(
 
 
 async def _upsert_connection(
-    session,
-    user_id,
-    profile,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    profile: GoogleProfile,
     encrypted_refresh_token: str,
     granted_scopes: list[str],
 ) -> tuple[GoogleConnection, bool]:

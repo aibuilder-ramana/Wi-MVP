@@ -224,7 +224,7 @@ def _flag_refusal(item: _Commitment) -> str | None:
     return None
 
 
-def _evidence_refusal(evidence: str, headers: dict, body: str, authored: str) -> str | None:
+def _evidence_refusal(evidence: str, headers: dict[str, str], body: str, authored: str) -> str | None:
     """The quote must be the user's own firm, first-person words."""
     if not evidence or len(evidence) > MAX_EVIDENCE:
         return "bad_evidence"
@@ -261,7 +261,7 @@ def _date_refusal(item: _Commitment, resolved: when.Resolved, sent: date, cfg: N
 
 
 def validate(  # noqa: PLR0913 - entry point intake and tests call positionally
-    items: list[_Commitment], headers: dict, body: str, authored: str, sent: date, cfg: NudgesConfig,
+    items: list[_Commitment], headers: dict[str, str], body: str, authored: str, sent: date, cfg: NudgesConfig,
 ) -> Accepted | str:
     """An Accepted promise, or the reason it was dropped (the funnel outcome name)."""
     item = _pick_item(items)

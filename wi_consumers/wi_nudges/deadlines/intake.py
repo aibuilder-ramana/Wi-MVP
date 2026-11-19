@@ -7,17 +7,20 @@ Returns the outcome name (also logged, ids only) - the tests assert on it,
 and the log line is what a shadow-week review counts.
 """
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timezone
 from email.utils import parseaddr
 from typing import Any, Awaitable, Callable, Optional
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
     GoogleConnection,
     IngestionDocument,
+    NudgePreference,
     SourceType,
     SuggestionDelivery,
     SuggestionStatus,
@@ -101,7 +104,9 @@ class _Ready:
     identity: dict[str, Any]
 
 
-async def _user_and_prefs(session, event) -> str | tuple:
+async def _user_and_prefs(
+    session: AsyncSession, event: ConsumedEvent,
+) -> str | tuple[User, NudgePreference | None]:
     """The user and their preferences, or why their mail is not read for deadlines."""
     user = await session.get(User, event.user_id)
     if user is None or not get_settings().feature_flags.nudges_deadlines_enabled_for(user.phone_number or ""):
@@ -114,7 +119,7 @@ async def _user_and_prefs(session, event) -> str | tuple:
     return user, prefs
 
 
-async def matching_document(session, event) -> str | IngestionDocument:
+async def matching_document(session: AsyncSession, event: ConsumedEvent) -> str | IngestionDocument:
     """The stored document row the event is about, or why it does not match."""
     doc = (await session.execute(
         select(IngestionDocument).where(
@@ -128,7 +133,7 @@ async def matching_document(session, event) -> str | IngestionDocument:
     return doc
 
 
-async def _from_self(session, user_id, sender: str, labels: list) -> bool:
+async def _from_self(session: AsyncSession, user_id: uuid.UUID, sender: str, labels: list[str]) -> bool:
     """SENT mail, or (with no labels) mail from one of the user's own addresses."""
     if "SENT" in labels:
         return True
@@ -140,7 +145,9 @@ async def _from_self(session, user_id, sender: str, labels: list) -> bool:
     return fingerprint.sender_address(sender) in {e.lower() for e in own}
 
 
-async def timing_refusal(session, doc: IngestionDocument, received: datetime, now: datetime, max_age_days: int) -> str | None:
+async def timing_refusal(
+    session: AsyncSession, doc: IngestionDocument, received: datetime, now: datetime, max_age_days: int,
+) -> str | None:
     """Mail from before discovery started, or older than `max_age_days`."""
     if not await eligibility.received_after_discovery_started(session, doc, received):
         return "before_discovery"
@@ -149,7 +156,7 @@ async def timing_refusal(session, doc: IngestionDocument, received: datetime, no
     return None
 
 
-def _content_refusal(content: str, meta: dict, received: datetime, cfg) -> str | None:
+def _content_refusal(content: str, meta: dict[str, Any], received: datetime, cfg: NudgesConfig) -> str | None:
     """The free checks on the email's own words, before any model call."""
     if not detect.looks_like_deadline(content, received.date()):
         return "no_keywords"
@@ -160,7 +167,9 @@ def _content_refusal(content: str, meta: dict, received: datetime, cfg) -> str |
     ) or None
 
 
-def _identity(event, meta: dict, received: datetime, model_name: str, tz_name: str) -> dict:
+def _identity(
+    event: ConsumedEvent, meta: dict[str, Any], received: datetime, model_name: str, tz_name: str,
+) -> dict[str, Any]:
     """The fields every row written for this email carries."""
     sender = meta.get("sender") or ""
     return {
@@ -171,7 +180,7 @@ def _identity(event, meta: dict, received: datetime, model_name: str, tz_name: s
     }
 
 
-async def _gates(event, content: str, model_name: str, now: datetime, cfg) -> str | _Ready:
+async def _gates(event: ConsumedEvent, content: str, model_name: str, now: datetime, cfg: NudgesConfig) -> str | _Ready:
     """The gates that only read: an outcome string to stop with, or what the
     rest of the intake needs."""
     async with db_manager.session() as session:

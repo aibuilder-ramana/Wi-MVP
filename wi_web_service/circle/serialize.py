@@ -214,7 +214,7 @@ class PeopleQuery:
     offset: int = 0
 
 
-async def _scores_by_person(session: AsyncSession, user_id: uuid.UUID) -> dict[str, list[tuple]]:
+async def _scores_by_person(session: AsyncSession, user_id: uuid.UUID) -> dict[str, list[LabelledScore]]:
     """Each person's undisputed topic scores with the topic label, best first."""
     scores_result = await session.execute(
         select(ExpertisePersonTopicScore, ExpertiseTopic.label)
@@ -232,7 +232,7 @@ async def _scores_by_person(session: AsyncSession, user_id: uuid.UUID) -> dict[s
     return scores_by_person
 
 
-def _filter_matches(filter_key: str | None, p: ExpertisePerson, on_wi_ids: set) -> bool:
+def _filter_matches(filter_key: str | None, p: ExpertisePerson, on_wi_ids: set[str]) -> bool:
     relationship = p.relationship or {}
     if filter_key == "dormant" and (_days_since(relationship.get("last_interaction_at")) or 0) <= 180:
         return False
@@ -241,7 +241,9 @@ def _filter_matches(filter_key: str | None, p: ExpertisePerson, on_wi_ids: set) 
     return not (filter_key == "onwi" and p.id not in on_wi_ids)
 
 
-def _matches(p: ExpertisePerson, wanted: PeopleQuery, scores_by_person: dict, on_wi_ids: set) -> bool:
+def _matches(
+    p: ExpertisePerson, wanted: PeopleQuery, scores_by_person: dict[str, list[LabelledScore]], on_wi_ids: set[str],
+) -> bool:
     relationship = p.relationship or {}
     q = (wanted.query or "").strip().lower()
     if wanted.circle and circle_for_person(relationship, p.circle_override) != wanted.circle:
@@ -255,7 +257,7 @@ def _matches(p: ExpertisePerson, wanted: PeopleQuery, scores_by_person: dict, on
     return True
 
 
-def _sort_key(sort: str, p: ExpertisePerson, scores_by_person: dict):
+def _sort_key(sort: str, p: ExpertisePerson, scores_by_person: dict[str, list[LabelledScore]]) -> float:
     relationship = p.relationship or {}
     if sort == "recent":
         # Fewest days since contact first (the sort is reversed); no
@@ -265,7 +267,8 @@ def _sort_key(sort: str, p: ExpertisePerson, scores_by_person: dict):
     if sort == "expertise":
         top = scores_by_person.get(p.id, [])
         return top[0][0].expertise_score if top else 0.0
-    return relationship.get("relationship_strength", 0.0)
+    strength: float = relationship.get("relationship_strength", 0.0)
+    return strength
 
 
 async def list_people(  # noqa: PLR0913 - keyword-only list options (the API's query string); tests pass them by name
@@ -279,7 +282,7 @@ async def list_people(  # noqa: PLR0913 - keyword-only list options (the API's q
     sort: str = "tie",
     limit: int = 40,
     offset: int = 0,
-) -> dict:
+) -> JSONObject:
     wanted = PeopleQuery(circle, topic_id, filter_key, query, sort, limit, offset)
     people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
     people = list(people_result.scalars().all())

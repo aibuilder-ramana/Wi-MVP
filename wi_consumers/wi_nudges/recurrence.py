@@ -41,12 +41,12 @@ def _add_months(year: int, month: int, count: int) -> tuple[int, int]:
     return index // 12, index % 12 + 1
 
 
-def _daily_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+def _daily_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
     for step in range(_MAX_STEPS):
         yield anchor + timedelta(days=interval * step)
 
 
-def _weekly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+def _weekly_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
     byday = sorted(rule.get("byday") or [anchor.weekday()])
     week_start = anchor - timedelta(days=anchor.weekday())
     for cycle in range(_MAX_STEPS):
@@ -57,7 +57,7 @@ def _weekly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
                 yield candidate
 
 
-def _monthly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
+def _monthly_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
     month_day = rule.get("month_day", anchor.day)
     policy = rule.get("month_end", "last_day")
     year, month = anchor.year, anchor.month
@@ -80,7 +80,7 @@ def _monthly_dates(rule: dict, anchor: date, interval: int) -> Iterator[date]:
 _BY_FREQ = {"daily": _daily_dates, "weekly": _weekly_dates, "monthly": _monthly_dates}
 
 
-def _dates(rule: dict, anchor: date) -> Iterator[date]:
+def _dates(rule: RecurrenceRule, anchor: date) -> Iterator[date]:
     """Candidate dates in ascending order, the cycle anchored at `anchor`
     (the first cycle includes `anchor` itself if it matches)."""
     interval = max(1, int(rule.get("interval", 1)))

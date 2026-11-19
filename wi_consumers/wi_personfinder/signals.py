@@ -264,8 +264,11 @@ def _add_interaction(  # noqa: PLR0913 - keyword-only; tests call it by these na
         candidate.evidence.append(evidence)
 
 
-def _gmail_interaction(message, thread) -> tuple[EvidenceSignal, dict]:
-    """One Gmail message as evidence, and its participants {email: name or None}."""
+def _gmail_interaction(message: Any, thread: Any) -> tuple[EvidenceSignal, dict[str, str | None]]:
+    """One Gmail message as evidence, and its participants {email: name or None}.
+
+    message/thread are the (message, thread) ORM row pairs retrieve_candidate_signals
+    used to read; those models are gone (see the module docstring), so Any."""
     subject = message.subject or thread.subject or "(no subject)"
     snippet = thread.snippet or ""
     evidence = EvidenceSignal(
@@ -279,7 +282,7 @@ def _gmail_interaction(message, thread) -> tuple[EvidenceSignal, dict]:
         summary=f"Email subject: {subject}",
         searchable_text=f"{subject} {snippet}",
     )
-    participants = {
+    participants: dict[str, str | None] = {
         _normalise_email(participant_email): None
         for participant_email in [
             *(message.recipients or []),
@@ -294,7 +297,7 @@ def _gmail_interaction(message, thread) -> tuple[EvidenceSignal, dict]:
     return evidence, participants
 
 
-def _calendar_interaction(event) -> tuple[EvidenceSignal, dict]:
+def _calendar_interaction(event: Any) -> tuple[EvidenceSignal, dict[str, str | None]]:
     """One calendar event as evidence, and its participants {email: name or None}."""
     evidence = EvidenceSignal(
         source_type="calendar",
@@ -303,7 +306,7 @@ def _calendar_interaction(event) -> tuple[EvidenceSignal, dict]:
         summary=f"Calendar event: {event.title or '(untitled event)'}",
         searchable_text=f"{event.title or ''} {event.location or ''}",
     )
-    participants: dict = {}
+    participants: dict[str, str | None] = {}
     organizer_email = _normalise_email(event.organizer_email)
     if organizer_email:
         participants[organizer_email] = None
@@ -319,7 +322,7 @@ def _calendar_interaction(event) -> tuple[EvidenceSignal, dict]:
 
 
 def _add_all(
-    candidates: dict[str, CandidateSignals], evidence: EvidenceSignal, participants: dict, matching: _Matching,
+    candidates: dict[str, CandidateSignals], evidence: EvidenceSignal, participants: dict[str, str | None], matching: _Matching,
 ) -> None:
     for participant_email, participant_name in participants.items():
         _add_interaction(

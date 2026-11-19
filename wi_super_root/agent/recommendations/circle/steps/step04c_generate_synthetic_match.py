@@ -4,10 +4,11 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
-from typing import Any
+from typing import Any, TypedDict
 
-from sqlalchemy import select
+from sqlalchemy import Row, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import (
     ExpertiseClaim,
@@ -93,13 +94,21 @@ def _slugify_topic_id(label: str) -> str:
 @dataclass(frozen=True)
 class _TopicWrite:
     """Where each generated person's evidence is written: whose network, which topic, and when."""
-    user_id: Any
+    user_id: uuid.UUID
     topic_id: str
     topic_label: str
     now: datetime
 
 
-async def _load_roster(user_id) -> list:
+class _UsablePerson(TypedDict):
+    """One validated person from the model's reply (see _usable_people)."""
+    use_existing: bool
+    person_field: str  # an ExpertisePerson id when use_existing, else a name
+    kind: str  # a _PREDICATE_FOR_KIND key
+    reason: str
+
+
+async def _load_roster(user_id: uuid.UUID) -> list[Row[tuple[str, str]]]:
     """The most recently created people in the network, (id, name), for the prompt."""
     async with db_manager.session() as session:
         return list((await session.execute(
@@ -110,10 +119,10 @@ async def _load_roster(user_id) -> list:
         )).all())
 
 
-def _usable_people(data: dict, roster_ids: set) -> list[dict]:
+def _usable_people(data: dict[str, Any], roster_ids: set[str]) -> list[_UsablePerson]:
     """The model's people, validated and deduplicated by name (at most _TARGET_PEOPLE)."""
-    people = []
-    seen_names = set()
+    people: list[_UsablePerson] = []
+    seen_names: set[str] = set()
     for entry in data.get("people", [])[:_TARGET_PEOPLE]:
         mode = entry.get("mode", "").strip().upper()
         person_field = entry.get("person", "").strip()
@@ -146,7 +155,7 @@ def _usable_people(data: dict, roster_ids: set) -> list[dict]:
     return people
 
 
-async def _create_topic(session, user_id, topic_label: str, data: dict) -> str:
+async def _create_topic(session: AsyncSession, user_id: uuid.UUID, topic_label: str, data: dict[str, Any]) -> str:
     """A new topic for `topic_label` (or the one a concurrent request just created); its id."""
     topic_id = _slugify_topic_id(topic_label)
     aliases = [a.strip() for a in data.get("topic_aliases", []) if a.strip()]
@@ -180,7 +189,7 @@ async def _create_topic(session, user_id, topic_label: str, data: dict) -> str:
     return topic_id
 
 
-async def _resolve_topic(session, ctx: ExpertiseContext, data: dict) -> tuple[str, str] | None:
+async def _resolve_topic(session: AsyncSession, ctx: ExpertiseContext, data: dict[str, Any]) -> tuple[str, str] | None:
     """(topic_id, topic_label) to file the people under, or None (logged) when there is none.
 
     Reuse the already-resolved topic when one exists (a real
@@ -212,7 +221,7 @@ async def _resolve_topic(session, ctx: ExpertiseContext, data: dict) -> tuple[st
     return topic_id, topic_label
 
 
-async def _person_for(session, user_id, entry: dict):
+async def _person_for(session: AsyncSession, user_id: uuid.UUID, entry: _UsablePerson) -> ExpertisePerson | None:
     """The existing person the entry names, an existing person of the same
     name, or a new one; None when an EXISTING id is not found."""
     if entry["use_existing"]:
@@ -258,7 +267,9 @@ async def _person_for(session, user_id, entry: dict):
     return person
 
 
-async def _write_evidence(session, target: _TopicWrite, person, entry: dict) -> ExpertisePersonTopicScore:
+async def _write_evidence(
+    session: AsyncSession, target: _TopicWrite, person: ExpertisePerson, entry: _UsablePerson,
+) -> ExpertisePersonTopicScore:
     """The source, claim, evidence and topic score that make `person` an expert on the topic."""
     user_id, topic_id, now = target.user_id, target.topic_id, target.now
     claim_id = f"claim_live_{uuid.uuid4().hex[:12]}"

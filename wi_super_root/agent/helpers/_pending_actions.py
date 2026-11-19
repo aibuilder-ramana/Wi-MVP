@@ -156,7 +156,7 @@ async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict[str
 
 
 async def resolve_pending(  # noqa: PLR0913 - shared by 12 confirm/cancel tools; tests call and stub this exact signature
-    session: AsyncSession, user_id, own_kind: str, other_kinds: list[str],
+    session: AsyncSession, user_id: uuid.UUID, own_kind: str, other_kinds: list[str],
     own_label: str, other_label: str, verb: str, check_expiry: bool,
 ) -> PendingAgentAction | str:
     """The ambiguous/missing/wrong-kind/expired decision tree shared by

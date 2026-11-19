@@ -325,7 +325,13 @@ class _ConsumerRun:
     max_attempts: int
     source_type_set: set[str] | None
     attempt_counts: dict[tuple[int, int], int] = field(default_factory=dict)
-    consumer: Any = None
+    consumer: AIOKafkaConsumer | None = None
+
+    def connected(self) -> AIOKafkaConsumer:
+        """The consumer run_kafka_consumer_loop connected before any step runs."""
+        if self.consumer is None:
+            raise RuntimeError(f"consumer={self.consumer_name} used before it connected")
+        return self.consumer
 
 
 async def _dead_letter_undecodable(  # noqa: PLR0913 - tests call this exact signature
@@ -364,7 +370,7 @@ async def _retry_or_dead_letter(
 ) -> bool:
     """After a failed process_fn: rewind to retry, or dead-letter and commit
     forward. Returns False when the partition must stop here for this batch."""
-    consumer, consumer_name, max_attempts = run.consumer, run.consumer_name, run.max_attempts
+    consumer, consumer_name, max_attempts = run.connected(), run.consumer_name, run.max_attempts
     msg_key = (tp.partition, message.offset)
     attempts = run.attempt_counts.get(msg_key, 0) + 1
     run.attempt_counts[msg_key] = attempts
@@ -402,7 +408,7 @@ async def _retry_or_dead_letter(
 async def _handle_message(run: _ConsumerRun, tp: _TopicPartition, message: _ConsumerRecord) -> bool:
     """Decodes, filters and processes one message, committing past it when
     done with it. Returns False when the rest of this partition's batch must wait."""
-    consumer = run.consumer
+    consumer = run.connected()
     try:
         payload = json.loads(message.value)
         if not isinstance(payload, dict):
@@ -432,7 +438,7 @@ async def _handle_message(run: _ConsumerRun, tp: _TopicPartition, message: _Cons
 
 async def _receive(run: _ConsumerRun, stop: asyncio.Event | None) -> None:
     """Polls and handles batches until `stop` is set or the broker connection fails."""
-    consumer = run.consumer
+    consumer = run.connected()
     while stop is None or not stop.is_set():
         try:
             batches = await consumer.getmany(timeout_ms=1000)

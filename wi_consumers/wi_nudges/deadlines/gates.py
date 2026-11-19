@@ -217,7 +217,7 @@ def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") ->
 
 
 def before_model(  # noqa: PLR0913 - metadata of one email; tests call it positionally
-    content: str, labels, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
+    content: str, labels: Iterable[str] | None, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
 ) -> str | None:
     """The checks that read only the email's own metadata and wording and need no model.
     `content` should already be `top_level(content)`. `sender`, `reply_to` and `auth` (the

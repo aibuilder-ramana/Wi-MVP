@@ -484,7 +484,7 @@ class _Moment:
     date_kind: str | None
 
 
-def _extract_schedule(text: str, today: date) -> tuple[dict | None, date | None, str]:
+def _extract_schedule(text: str, today: date) -> tuple[RecurrenceRule | None, date | None, str]:
     """The recurrence rule (with its end date and month-day details), if any."""
     rule, text = _extract_recurrence(text)
     ends_on: date | None = None
@@ -538,7 +538,7 @@ def _ask_which_day(moment: _Moment, result: Resolved) -> Resolved:
     return result
 
 
-def _first_recurring(rule: dict, ends_on: date | None, moment: _Moment, result: Resolved) -> datetime | None:
+def _first_recurring(rule: RecurrenceRule, ends_on: date | None, moment: _Moment, result: Resolved) -> datetime | None:
     """The first occurrence of a recurring reminder; None when `result` now
     carries a question instead (month-end policy, or a schedule already over)."""
     today = moment.now_local.date()

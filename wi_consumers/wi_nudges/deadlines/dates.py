@@ -216,7 +216,7 @@ def _add_assumed(found: list[_Match], text: str, reference: date) -> None:
                 found.append((match.start(), match.end(), day, re.sub(r"^(?:(?:by|due|before|within)\s+)?(?:the\s+)?", "", phrase)))
 
 
-def relative_matches(text: str, reference: date) -> list:
+def relative_matches(text: str, reference: date) -> list[_Match]:
     """[(start, end, date, assumed)] for every day or period named relative to `reference` (the email's own
     date). `assumed` is None when the phrase pins a day exactly, else the phrase the date was ASSUMED from.
 
@@ -464,7 +464,7 @@ class NumericReading:
     convention: str | None = None
 
 
-def resolves_ambiguity(evidence: str, content: str, due: date, how_to_read: NumericReading) -> "tuple | None":
+def resolves_ambiguity(evidence: str, content: str, due: date, how_to_read: NumericReading) -> tuple[str, date, date | None] | None:
     """How an ambiguous numeric date in `evidence` ("03/11/2026": March 11 or November 3) is settled.
     None when `due` is not one of its readings (or it is not an obligation sentence). Otherwise
     (how, date, alternative):

@@ -43,15 +43,15 @@ def _days_since(iso_ts: str | None) -> int:
     return (datetime.now(UTC) - then).days
 
 
-def _circle_count(people: list, key: str) -> int:
+def _circle_count(people: list[ExpertisePerson], key: str) -> int:
     return sum(1 for p in people if circle_for_person(p.relationship or {}, p.circle_override) == key)
 
 
-def _quiet_days(person) -> int:
+def _quiet_days(person: ExpertisePerson) -> int:
     return _days_since((person.relationship or {}).get("last_interaction_at"))
 
 
-def _try_suggestions(people: list) -> list[dict]:
+def _try_suggestions(people: list[ExpertisePerson]) -> list[dict[str, Any]]:
     """What the empty search box suggests."""
     dormant_count = sum(1 for p in people if _quiet_days(p) > 180)
     items = [
@@ -67,7 +67,7 @@ def _try_suggestions(people: list) -> list[dict]:
     return [{"title": "TRY", "items": items}]
 
 
-def _topic_group(topics: list, stripped: str) -> dict | None:
+def _topic_group(topics: list[ExpertiseTopic], stripped: str) -> dict[str, Any] | None:
     topic_hits = [
         t for t in topics
         if stripped and (
@@ -86,7 +86,7 @@ def _topic_group(topics: list, stripped: str) -> dict | None:
     }
 
 
-def _circle_group(people: list, q: str) -> dict | None:
+def _circle_group(people: list[ExpertisePerson], q: str) -> dict[str, Any] | None:
     group_hits: list[str] = []
     for word, key in _GROUP_WORDS.items():
         if (word in q or (len(q) >= 3 and word.startswith(q))) and key not in group_hits:
@@ -103,8 +103,8 @@ def _circle_group(people: list, q: str) -> dict | None:
     }
 
 
-def _filter_group(people: list, q: str) -> dict | None:
-    filter_hits = []
+def _filter_group(people: list[ExpertisePerson], q: str) -> dict[str, Any] | None:
+    filter_hits: list[tuple[str, str]] = []
     if _DORMANT_RE.search(q):
         filter_hits.append(("dormant", "No contact in 6+ months"))
     if _ACTIVE_RE.search(q):
@@ -124,7 +124,7 @@ def _filter_group(people: list, q: str) -> dict | None:
     }
 
 
-def _people_group(people: list, q: str) -> dict | None:
+def _people_group(people: list[ExpertisePerson], q: str) -> dict[str, Any] | None:
     person_hits = [
         p for p in people
         if q in p.name.lower() or q in RELATIONSHIP_TYPE_LABEL.get((p.relationship or {}).get("type") or "", "").lower()
@@ -142,7 +142,7 @@ def _people_group(people: list, q: str) -> dict | None:
     }
 
 
-async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict]:
+async def search_suggestions(session: AsyncSession, user_id: uuid.UUID, query: str) -> list[dict[str, Any]]:
     q = query.strip().lower()
     people_result = await session.execute(select(ExpertisePerson).where(ExpertisePerson.user_id == user_id))
     people = list(people_result.scalars().all())

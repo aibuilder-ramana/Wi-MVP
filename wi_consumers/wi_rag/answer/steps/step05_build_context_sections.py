@@ -1,5 +1,8 @@
 from typing import List
 
+from graphiti_core.edges import EntityEdge
+from graphiti_core.nodes import EntityNode
+
 from wi_common.pipeline import Step
 from wi_rag.graph import get_graph_service
 
@@ -54,7 +57,7 @@ class BuildContextSections(Step[QueryContext]):
         ]
 
 
-def _annotated_fact(edge, episode_names: dict) -> str:
+def _annotated_fact(edge: EntityEdge, episode_names: dict[str, str]) -> str:
     """The fact, with its sources, date and typed attributes in brackets."""
     fact = edge.fact
     annotations = []
@@ -77,10 +80,10 @@ def _annotated_fact(edge, episode_names: dict) -> str:
     return fact
 
 
-def _facts(edges, episode_names: dict) -> list[str]:
+def _facts(edges: list[EntityEdge], episode_names: dict[str, str]) -> list[str]:
     """Each still-valid fact once, annotated."""
     facts: list[str] = []
-    seen = set()
+    seen: set[str] = set()
     for edge in edges:
         if edge.invalid_at is not None or edge.fact in seen:
             continue
@@ -89,10 +92,10 @@ def _facts(edges, episode_names: dict) -> list[str]:
     return facts
 
 
-def _entities(nodes, entity_episode_names: dict) -> list[str]:
+def _entities(nodes: list[EntityNode], entity_episode_names: dict[str, list[str]]) -> list[str]:
     """Each summarised entity once (by name), with its sources."""
     entities: list[str] = []
-    seen_entities = set()
+    seen_entities: set[str] = set()
     for node in nodes:
         if not node.summary or node.name in seen_entities:
             continue

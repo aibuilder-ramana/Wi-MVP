@@ -9,12 +9,14 @@ deadline_intake_stats with a `cm:` prefix) - the tests assert on it.
 """
 import hashlib
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings
 from wi_common.db.models import (
@@ -22,6 +24,7 @@ from wi_common.db.models import (
     GoogleConnection,
     GoogleConnectionStatus,
     IngestionDocument,
+    NudgePreference,
     SourceType,
     SuggestionDelivery,
     SuggestionStatus,
@@ -93,7 +96,9 @@ class _Ready:
     thread_id: str | None
 
 
-async def _user_and_prefs(session, event) -> str | tuple:
+async def _user_and_prefs(
+    session: AsyncSession, event: ConsumedEvent,
+) -> str | tuple[User, NudgePreference | None]:
     """The user and their preferences, or why their mail is not read for promises."""
     user = await session.get(User, event.user_id)
     if user is None or not get_settings().feature_flags.nudges_commitments_enabled_for(user.phone_number or ""):
@@ -106,7 +111,9 @@ async def _user_and_prefs(session, event) -> str | tuple:
     return user, prefs
 
 
-async def _matching_source(session, event) -> str | tuple:
+async def _matching_source(
+    session: AsyncSession, event: ConsumedEvent,
+) -> str | tuple[IngestionDocument, list[GoogleConnection]]:
     """The document row and the user's Google connections, or why they do not match."""
     doc = await matching_document(session, event)
     if isinstance(doc, str):
@@ -120,12 +127,14 @@ async def _matching_source(session, event) -> str | tuple:
     return doc, connections
 
 
-def _sent_by_me(meta: dict, headers: dict, own: list) -> bool:
+def _sent_by_me(meta: dict[str, Any], headers: dict[str, str], own: list[str]) -> bool:
     labels = meta.get("labels") or []
     return "SENT" in labels or (not labels and people.sender_address(headers) in {e.lower() for e in own})
 
 
-async def _mark_followed_up(session, event, thread_id: str, recipients: list, now: datetime) -> None:
+async def _mark_followed_up(
+    session: AsyncSession, event: ConsumedEvent, thread_id: str, recipients: list[people.Person], now: datetime,
+) -> None:
     """A new mail to the same people in the thread follows up the earlier promises."""
     withdrawn = await store.mark_followed_up(
         session, event.user_id, store.FollowUp(thread_id, [p.address for p in recipients], event.source_id), now,
@@ -134,7 +143,7 @@ async def _mark_followed_up(session, event, thread_id: str, recipients: list, no
         logger.info("commitment suggestions followed up user_id=%s count=%d", event.user_id, withdrawn)
 
 
-async def _gates(event, content: str, now: datetime, cfg) -> str | _Ready:
+async def _gates(event: ConsumedEvent, content: str, now: datetime, cfg: NudgesConfig) -> str | _Ready:
     """The gates that only read (plus marking earlier promises followed up,
     which writes): an outcome string to stop with, or what the rest needs."""
     async with db_manager.session() as session:
@@ -182,12 +191,12 @@ async def _gates(event, content: str, now: datetime, cfg) -> str | _Ready:
 @dataclass(frozen=True)
 class _Found:
     """The suggestion row to store, who it is to, and the day it is due."""
-    row: dict
+    row: dict[str, Any]  # DeadlineSuggestion column values, splatted into dl_store.insert
     counterparty: str | None
     due: date
 
 
-def _found(event, result, ready: _Ready, model_name: str) -> _Found:
+def _found(event: ConsumedEvent, result: detect.Accepted, ready: _Ready, model_name: str) -> _Found:
     """The suggestion row's fields, the counterparty's display name, and the due day."""
     person = people.pick_recipient(result.recipient_hint, ready.recipients)
     counterparty = (person.name if person else None)
@@ -207,10 +216,12 @@ def _found(event, result, ready: _Ready, model_name: str) -> _Found:
     return _Found(found, counterparty, result.resolved.due)
 
 
-async def _thread_conflict(session, event, thread_id: str | None, found: _Found) -> str | list:
+async def _thread_conflict(
+    session: AsyncSession, event: ConsumedEvent, thread_id: str | None, found: _Found,
+) -> str | list[DeadlineSuggestion]:
     """Earlier suggestions in the same thread: an outcome (after storing a suppressed
     row) when one blocks this suggestion, else the open ones it replaces."""
-    replaced: list = []
+    replaced: list[DeadlineSuggestion] = []
     if not thread_id:
         return replaced
     for row in await store.thread_rows(session, event.user_id, thread_id):
@@ -230,7 +241,7 @@ async def _thread_conflict(session, event, thread_id: str | None, found: _Found)
     return replaced
 
 
-async def _write(event, ready: _Ready, found: _Found, now: datetime, cfg) -> str:
+async def _write(event: ConsumedEvent, ready: _Ready, found: _Found, now: datetime, cfg: NudgesConfig) -> str:
     """Stores the suggestion - or a suppressed/expired row explaining why not."""
     due, tz_name = found.due, ready.tz_name
     async with db_manager.session() as session:

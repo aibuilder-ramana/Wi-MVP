@@ -104,7 +104,7 @@ async def sync_connector(
     }
 
 
-async def _process_all(items, tally: _Tally, run: _Job) -> bool:
+async def _process_all(items: AsyncIterator[Any], tally: _Tally, run: _Job) -> bool:
     """Pulls items one by one, processing up to item_concurrency at once.
     Stops early if the job is cancelled (returns True) or fetching fails."""
     # Only this loop calls __anext__ (an async generator must not be iterated

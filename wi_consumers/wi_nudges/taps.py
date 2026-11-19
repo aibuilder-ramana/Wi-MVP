@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import OccurrenceState
+from wi_common.db.models import Nudge, OccurrenceState
 
 from . import commands, payloads, presentation
 from . import repository as repo
@@ -36,7 +36,7 @@ async def _confirm(session: AsyncSession, ctx: NudgeContext, payload: payloads.P
     return await commands.resolve_pending(session, ctx, pending, payload.arg or "y", llm_complete)
 
 
-def _reply_title(nudge) -> str:
+def _reply_title(nudge: Nudge) -> str:
     return presentation.truncate(presentation.clean_title(nudge.title), presentation.MAX_TITLE_IN_REPLY)
 
 
