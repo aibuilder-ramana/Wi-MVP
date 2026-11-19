@@ -15,7 +15,7 @@ also juggling everything else the agent does.
 import asyncio
 import logging
 
-from llm_gateway.clients import build_client
+from llm_gateway.clients import LLMClient, build_client
 from wi_common.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
@@ -47,7 +47,7 @@ def _system_prompt() -> str:
 
 
 
-def _fast_client():
+def _fast_client() -> LLMClient:
     cfg = get_settings().agent
     model = cfg.fast_model or cfg.model
     api_key = cfg.anthropic_api_key if cfg.provider == "anthropic" else cfg.openai_api_key

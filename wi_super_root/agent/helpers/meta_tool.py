@@ -10,8 +10,9 @@ config - the actual Graph API request-building (text, typing indicator,
 carousels) lives there now, not duplicated here.
 """
 import logging
+from typing import Any
 
-from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton, Sent
+from wi_meta import CarouselCard, CarouselReplyCard, MetaWhatsAppClient, ReplyButton, SendResult, Sent
 
 from ..config import get_settings
 
@@ -45,7 +46,7 @@ def send_carousel_message(to_number: str, body_text: str, cards: list[CarouselCa
     return _client.send_carousel_message(to_number, body_text, cards)
 
 
-def send_carousel_template(to_number: str, name: str, language: str, cards: list[dict]):
+def send_carousel_template(to_number: str, name: str, language: str, cards: list[dict[str, Any]]) -> SendResult:
     """An approved carousel template (see wi_meta's send_carousel_template).
     Returns the SendResult so the caller can fall back when it isn't Sent."""
     return _client.send_carousel_template(to_number, name, language, cards)

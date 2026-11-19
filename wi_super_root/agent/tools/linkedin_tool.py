@@ -8,6 +8,7 @@ tools don't need LinkedIn data today, only the model's own judgment that
 a question is career-related triggers this.
 """
 import re
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -40,7 +41,7 @@ LINKEDIN_ARTIFACT_KIND = "linkedin_connect_prompt"
 
 
 @tool(response_format="content_and_artifact")
-async def career_context(config: RunnableConfig) -> tuple:
+async def career_context(config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user asks a career/profession-related question
     about THEIR OWN background (work history, job search, resume,
     professional advice for themselves) before answering it - not when

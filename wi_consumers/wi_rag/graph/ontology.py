@@ -366,7 +366,7 @@ EDGE_TYPES: dict[str, type[BaseModel]] = {
     "HAS_CONDITION": HasCondition,
 }
 
-EDGE_TYPE_MAP: dict[tuple[str, str], list] = {
+EDGE_TYPE_MAP: dict[tuple[str, str], list[str]] = {
     ("Person", "Organization"): ["EMPLOYED_BY", "RESIGNED_FROM", "APPOINTED_AS", "REQUESTED", "PAID"],
     ("Organization", "Person"): ["NOTIFIED"],
     ("Person", "Event"): ["ATTENDS", "ORGANIZED"],

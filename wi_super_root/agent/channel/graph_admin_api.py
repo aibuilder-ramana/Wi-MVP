@@ -16,8 +16,8 @@ from wi_rag.graph import get_graph_service
 router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
 
 
-@router.delete("/users/{user_id}/graph")
-async def delete_user_graph(user_id: str):
+@router.delete("/users/{user_id}/graph", response_model=None)
+async def delete_user_graph(user_id: str) -> dict[str, str]:
     """Wipes every episode/entity/edge/community this user has in Neo4j -
     called by wi_web_service's account deletion (wi_web_service has no
     Neo4j access of its own)."""

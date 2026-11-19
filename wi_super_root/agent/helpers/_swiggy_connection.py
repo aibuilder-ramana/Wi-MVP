@@ -58,7 +58,8 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
 
 async def _ensure_fresh_access_token(connection: SwiggyConnection) -> str | None:
     if connection.access_token_expires_at - _REFRESH_BUFFER > datetime.now(UTC):
-        return encryption.decrypt(connection.encrypted_access_token)["access_token"]
+        access_token: str = encryption.decrypt(connection.encrypted_access_token)["access_token"]
+        return access_token
 
     refresh_token = encryption.decrypt(connection.encrypted_refresh_token)["refresh_token"]
     tokens = await oauth_manager.refresh_access_token(refresh_token)
@@ -93,7 +94,7 @@ async def authed_swiggy(user_id: uuid.UUID) -> tuple[SwiggyCaller | None, Swiggy
     if access_token is None:
         return None, connection
 
-    async def call_tool(server: str, tool_name: str, arguments: dict, retryable: bool = True) -> Any:
+    async def call_tool(server: str, tool_name: str, arguments: dict[str, Any], retryable: bool = True) -> Any:
         return await _mcp_call_tool(server, tool_name, arguments, access_token, retryable=retryable)
 
     return call_tool, connection

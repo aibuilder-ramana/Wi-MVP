@@ -44,7 +44,7 @@ class MeResponse(BaseModel):
 
 
 @router.get("", response_model=MeResponse)
-async def get_me(user: User = CurrentUser):
+async def get_me(user: User = CurrentUser) -> MeResponse:
     if not user.timezone:
         # Nothing stored yet (an older account): take the phone's country
         # code now and save it, so the page and Wi agree from here on.
@@ -75,7 +75,7 @@ def check_timezone(zone: str | None) -> None:
 
 
 @router.patch("", response_model=MeResponse)
-async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
+async def update_me(body: UpdateMeRequest, user: User = CurrentUser) -> MeResponse:
     check_timezone(body.timezone)
     async with db_manager.session() as session:
         db_user = await signed_in_row(session, user)
@@ -90,8 +90,8 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser):
     return result
 
 
-@router.delete("")
-async def delete_account(response: Response, user: User = CurrentUser):
+@router.delete("", response_model=None)
+async def delete_account(response: Response, user: User = CurrentUser) -> dict[str, str]:
     """Deletes everything: revokes Google access and stops the Gmail watch,
     then the conversation history, the graph and every database row (see
     account_deletion.py). A failure returns 503 so the user can retry."""

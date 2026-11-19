@@ -74,5 +74,8 @@ async def _target_safe_resolve_extracted_edge(
 
 
 edge_operations.resolve_extracted_edge = _target_safe_resolve_extracted_edge
-_graphiti_module.resolve_extracted_edge = _target_safe_resolve_extracted_edge
-_bulk_utils_module.resolve_extracted_edge = _target_safe_resolve_extracted_edge
+# setattr: these two modules only import resolve_extracted_edge (no explicit
+# re-export), but their own copied bindings are what need replacing; plain
+# attribute assignment is a mypy attr-defined error.
+setattr(_graphiti_module, "resolve_extracted_edge", _target_safe_resolve_extracted_edge)  # noqa: B010 - see comment above
+setattr(_bulk_utils_module, "resolve_extracted_edge", _target_safe_resolve_extracted_edge)  # noqa: B010 - see comment above

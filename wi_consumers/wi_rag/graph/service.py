@@ -2,8 +2,9 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeVar
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -32,7 +33,11 @@ from .reranker import GatewayRerankerClient
 logger = logging.getLogger(__name__)
 
 
-async def _empty() -> list:
+_T = TypeVar("_T")
+
+
+async def _empty() -> list[Any]:
+    """Stands in for a get_by_uuids(...) call that has nothing to fetch."""
     return []
 
 
@@ -46,7 +51,7 @@ async def _empty() -> list:
 # already-draining case, not a bucket that's fully spent. attempts=3 (2
 # minutes of retry budget) still lost 5/200 episodes to throttling that
 # stayed saturated longer than that - raised to 6 (5 minutes of budget).
-async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
+async def _retry_on_rate_limit(coro_fn: Callable[[], Awaitable[_T]], *, attempts: int = 6) -> _T:
     import openai
 
     for attempt in range(attempts):
@@ -56,6 +61,7 @@ async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
             if attempt == attempts - 1:
                 raise
             await asyncio.sleep(60)
+    raise AssertionError("unreachable: the last attempt returns or raises")
 
 
 # Conservative char cap for text sent to embedding - the embedding model's
@@ -72,8 +78,10 @@ def _truncate_for_embedding(text: str) -> str:
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b, strict=False))
-    norm_a = sum(x * x for x in a) ** 0.5
-    norm_b = sum(y * y for y in b) ** 0.5
+    # float ** float is typed Any (a negative base gives a complex);
+    # both bases here are sums of squares.
+    norm_a: float = sum(x * x for x in a) ** 0.5
+    norm_b: float = sum(y * y for y in b) ** 0.5
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
@@ -84,7 +92,7 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
 
 
 class GraphService:
-    def __init__(self):
+    def __init__(self) -> None:
         settings = get_settings()
 
         driver = Neo4jDriver(

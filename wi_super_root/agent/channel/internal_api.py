@@ -16,12 +16,14 @@ Also the account-deletion endpoint (DELETE /internal/users/{user_id}).
 """
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -47,7 +49,7 @@ class GoogleConnectedRequest(BaseModel):
     user_id: str
 
 
-def question_awaiting_connection(messages) -> str | None:
+def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
     """The question to replay, or None. Pure, so it can be tested without a graph.
 
     A question is replayed ONLY if the turn it started ended in the IMPLICIT connect
@@ -94,8 +96,8 @@ async def _last_human_message(user_id: uuid.UUID) -> str | None:
     return question_awaiting_connection(messages)
 
 
-@router.post("/google-connected")
-async def google_connected(body: GoogleConnectedRequest) -> dict:
+@router.post("/google-connected", response_model=dict)
+async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
     user_id = uuid.UUID(body.user_id)
     try:
         # Google just connected: use the calendar's own time zone, unless
@@ -138,7 +140,7 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     return {"notified": True, "replayed": True}
 
 
-async def _delete_presignup_thread(session, phone_number: str) -> None:
+async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
     """Deletes the LangGraph thread presignup_graph keys by raw phone
     digits (thread_id=from_number, see onboarding/__init__.py's
     handle_presignup) - a different key space from the main agent's own
@@ -157,7 +159,7 @@ async def _delete_presignup_thread(session, phone_number: str) -> None:
         await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
 
 
-async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict:
+async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict[str, object]:
     """Removes every trace of an account, in an order where a failure
     leaves something retryable: both LangGraph threads (the phone-keyed
     presignup one and the user_id one - neither has an FK to users), the
@@ -186,8 +188,8 @@ async def delete_account_everywhere(user: User | None, phone_number: str | None)
     return {"status": "ok", "had_account": True}
 
 
-@router.delete("/users/{user_id}")
-async def delete_account(user_id: str) -> dict:
+@router.delete("/users/{user_id}", response_model=dict)
+async def delete_account(user_id: str) -> dict[str, object]:
     """Full account deletion - wi_web_service's DELETE /api/me calls this."""
     try:
         uid = uuid.UUID(user_id)
@@ -198,8 +200,8 @@ async def delete_account(user_id: str) -> dict:
     return await delete_account_everywhere(user, None)
 
 
-@router.delete("/users/by-phone/{phone_number}")
-async def delete_account_by_phone(phone_number: str) -> dict:
+@router.delete("/users/by-phone/{phone_number}", response_model=dict)
+async def delete_account_by_phone(phone_number: str) -> dict[str, object]:
     """Ops: the same full deletion, by phone number (a deletion request
     that arrives over WhatsApp or email)."""
     async with db_manager.session() as session:

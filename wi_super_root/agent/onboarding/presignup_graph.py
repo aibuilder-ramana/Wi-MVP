@@ -19,14 +19,17 @@ inline, the moment (if ever) a tool actually needs it.
 """
 import asyncio
 import logging
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional
 
+from langchain_core.messages import AnyMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.graph.message import add_messages
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.prebuilt import create_react_agent
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import NotRequired, TypedDict
 
 from wi_common.config import get_settings as get_data_access_settings
@@ -80,13 +83,13 @@ class PresignupState(TypedDict):
     actually creates the row), so reusing a schema with a required
     user_id field would be wrong here, not just unused.
     """
-    messages: Annotated[list, add_messages]
+    messages: Annotated[list[AnyMessage], add_messages]
     remaining_steps: NotRequired[RemainingSteps]
     from_number: str
     profile_name: str | None
 
 
-async def _signup_cap_reached(session) -> bool:
+async def _signup_cap_reached(session: AsyncSession) -> bool:
     return await count_active_users(session) >= get_data_access_settings().app.max_users
 
 
@@ -165,17 +168,20 @@ async def confirm_signup(config: RunnableConfig) -> str:
 
 PRESIGNUP_TOOLS = [confirm_signup]
 
-_presignup_graph = None
+# What create_react_agent builds (its own return type).
+PresignupGraph = CompiledStateGraph[Any, None, Any, Any]
+
+_presignup_graph: PresignupGraph | None = None
 
 
-def build_presignup_graph():
+def build_presignup_graph() -> PresignupGraph:
     return create_react_agent(
         build_chat_model(), PRESIGNUP_TOOLS, state_schema=PresignupState,
         prompt=_SYSTEM_PROMPT, checkpointer=get_checkpointer(),
     )
 
 
-def get_presignup_graph():
+def get_presignup_graph() -> PresignupGraph:
     global _presignup_graph
     if _presignup_graph is None:
         _presignup_graph = build_presignup_graph()

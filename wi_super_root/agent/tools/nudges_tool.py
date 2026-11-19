@@ -10,7 +10,7 @@ graph.ainvoke_agent reads it from the ToolMessage artifact.
 import asyncio
 import logging
 from datetime import UTC, datetime, timezone
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
@@ -33,7 +33,7 @@ async def _llm_complete(system: str, user: str) -> str:
     return await asyncio.to_thread(_fast_client().complete, system, user, 300, None, 0.0)
 
 
-def _artifact(reply: NudgeReply) -> dict:
+def _artifact(reply: NudgeReply) -> dict[str, Any]:
     return {"kind": NUDGE_ARTIFACT_KIND, **reply.model_dump(mode="json")}
 
 
@@ -50,7 +50,7 @@ async def manage_nudges(
     when_text: str | None = None,
     target_text: str | None = None,
     scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
-) -> tuple[str, dict]:
+) -> tuple[str, dict[str, Any]]:
     """Create and manage the user's reminders ("nudges") that Wi sends them
     on WhatsApp. Use for "remind me to...", "nudge me...", "don't let me
     forget...", and for managing existing reminders: list them, move,
