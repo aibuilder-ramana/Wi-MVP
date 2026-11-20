@@ -105,6 +105,8 @@ async def main() -> None:
     from wi_common.utils.logging import configure_logging
     configure_logging("wi-nudges-worker", level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
     init_error_tracking("wi-nudges-worker")  # Sentry - off until SENTRY_DSN is set
+    from wi_common.telemetry import init_telemetry, shutdown_telemetry
+    init_telemetry("wi-nudges-worker")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -125,6 +127,7 @@ async def main() -> None:
     finally:
         await db_manager.close()
         logger.info("nudges worker stopped", extra={"worker_id": worker_id})
+        shutdown_telemetry()
 
 
 if __name__ == "__main__":

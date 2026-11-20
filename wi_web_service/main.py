@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.schema_guard import ensure_code_matches_database
@@ -48,6 +49,7 @@ from .expert import router as expert_router
 
 configure_logging("wi-web-service")
 init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
+init_telemetry("wi-web-service")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_web_service")
 
 
@@ -70,6 +72,7 @@ app = FastAPI(
 # from StrictCSPMiddleware (csp.py): scripts only with a per-response nonce,
 # no 'unsafe-inline'.
 install_http_hardening(app, browser_facing=True)
+instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 app.add_middleware(StrictCSPMiddleware)
 
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,

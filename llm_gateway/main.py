@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.telemetry import init_telemetry, instrument_app
 
 from .api_docs import api_docs_kwargs
 from .build_info import build_commit
@@ -26,6 +27,7 @@ from .security import install_security_headers, require_service_token
 settings = get_settings()
 configure_logging("llm-gateway")
 init_error_tracking("llm-gateway")  # Sentry - off until SENTRY_DSN is set
+init_telemetry("llm-gateway")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("llm_gateway")
 
 
@@ -42,6 +44,7 @@ app = FastAPI(
     **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 install_security_headers(app)
+instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
 # Never called from a browser: no CORS. Every /v1/* route needs the internal
 # service token (security.py) - the service must never be an open proxy to
