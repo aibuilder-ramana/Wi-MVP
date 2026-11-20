@@ -150,6 +150,9 @@ which covers any task that could not be created.
 
 - **Scheduling:** `wi_nudges/scheduling.py` hooks every committed change that sets a reminder's
   `next_fire_at` and creates its task (`wi_nudges/cloud_tasks.py`), wherever in the code the time was set.
+- **Startup backfill:** in Cloud Tasks mode, the worker creates tasks for every reminder still to
+  fire each time it starts. That covers reminders scheduled before the switch and any task that went
+  missing. Task names make repeats harmless.
 - **Firing:** `delivery.fire_occurrence` uses the same claim-once path as the worker. A task that is
   duplicated, stale (the reminder was moved, snoozed or done) or racing the sweep sends nothing extra.
 - **Google Cloud** (project `wi-connector-508319`):

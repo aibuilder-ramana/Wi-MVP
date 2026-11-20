@@ -108,6 +108,30 @@ def uninstall() -> None:
     _installed = False
 
 
+async def backfill() -> int:
+    """Creates a task for every reminder already scheduled. The worker runs
+    this at startup in Cloud Tasks mode: it covers reminders scheduled
+    before the switch and any task Google lost. Task names are per
+    (occurrence, fire time), so a repeat run creates nothing twice.
+    Returns how many were sent to Google."""
+    from sqlalchemy import select
+
+    from wi_common.db.session import db_manager
+
+    from .cloud_tasks import schedule_fire
+
+    async with db_manager.session() as session:
+        rows = (await session.execute(
+            select(NudgeOccurrence.id, NudgeOccurrence.next_fire_at).where(
+                NudgeOccurrence.next_fire_at.is_not(None), NudgeOccurrence.state.in_(FIREABLE),
+            )
+        )).all()
+    for occurrence_id, fire_at in rows:
+        await schedule_fire(occurrence_id, fire_at)
+    logger.info("cloud tasks backfill done", extra={"reminders": len(rows)})
+    return len(rows)
+
+
 async def drain() -> None:
     """Waits for task creation already started (tests, clean shutdown)."""
     while _in_flight:

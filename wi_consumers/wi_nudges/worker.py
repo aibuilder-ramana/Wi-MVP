@@ -128,6 +128,11 @@ async def main() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("nudges worker starting", extra={"worker_id": worker_id})
     await ensure_code_matches_database("wi-nudges-worker")
+    if get_config().cloud_tasks_enabled:
+        try:
+            await scheduling.backfill()   # tasks for reminders scheduled before this start
+        except Exception:
+            logger.error("cloud tasks backfill failed; the sweep still sends every due reminder", exc_info=True)
     try:
         sender = MetaWhatsAppClient(MetaWhatsAppConfig())
         await asyncio.gather(

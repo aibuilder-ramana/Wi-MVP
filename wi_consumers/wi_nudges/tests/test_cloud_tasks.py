@@ -203,3 +203,14 @@ async def test_a_reminder_being_sent_by_the_sweep_is_not_sent_again_by_its_task(
         await session.execute(update(NudgeOccurrence).where(NudgeOccurrence.id == occ).values(
             claimed_by="sweeper", lease_until=NOW + timedelta(seconds=90)))
     assert await delivery.fire_occurrence(FakeSender(), occ, NOW) == "not_due"
+
+
+async def test_the_startup_backfill_schedules_every_reminder_still_to_fire(db, make_user, cloud):
+    user_id, _ = await make_user()
+    scheduling.uninstall()                                   # reminders made before Cloud Tasks was on
+    _, later = await make_nudge(db, user_id, "later", due=at(hours=3))
+    _, fired = await make_nudge(db, user_id, "fired", due=at(minutes=-1))
+    await delivery.run_once(FakeSender(), "w1", NOW)        # fired is OPEN now: nothing left to fire
+    cloud.clear()
+    assert await scheduling.backfill() == 1
+    assert cloud == [(later, at(hours=3))]
