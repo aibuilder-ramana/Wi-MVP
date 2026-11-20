@@ -1,0 +1,58 @@
+# Every link between signals: a log line's trace_id opens the trace in Tempo,
+# and a trace opens its logs in Loki. Postgres is a read-only role that can
+# see only llm_usage and llm_daily_spend (see observability/README.md).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: ${PROMETHEUS_URL}
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: ${LOKI_URL}
+    editable: false
+    jsonData:
+      derivedFields:
+        - name: Trace
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: tempo
+          url: "$${__value.raw}"
+          urlDisplayLabel: Open trace
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: ${TEMPO_URL}
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        filterByTraceID: true
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+      nodeGraph:
+        enabled: true
+
+  - name: Wi Postgres (usage, read-only)
+    uid: wi-postgres
+    type: grafana-postgresql-datasource
+    url: ${GRAFANA_PG_HOST}
+    user: ${GRAFANA_PG_USER}
+    editable: false
+    jsonData:
+      database: ${GRAFANA_PG_DATABASE}
+      sslmode: ${GRAFANA_PG_SSLMODE}
+      postgresVersion: 1500
+      maxOpenConns: 2
+    secureJsonData:
+      password: ${GRAFANA_PG_PASSWORD}

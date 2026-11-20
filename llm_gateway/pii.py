@@ -4,6 +4,10 @@ Email addresses keep their domain (`***@acme.com`), phone numbers keep their
 last 4 digits (`+********2536`). Values of keys that are personal data by
 name (phone_number, email, ...) are masked whatever their shape. UUIDs and
 other ids are left alone - they are how a log line is traced.
+
+Query strings are cut from every URL and request path in the text
+(`/auth/callback?<redacted>`): they carry OAuth codes, state tokens and
+search terms, and request lines (uvicorn's access log, httpx) include them.
 """
 import re
 from typing import Any
@@ -12,6 +16,9 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
 # "+91..." and its URL-encoded form "%2B91..." (phone numbers in request paths).
 _PHONE = re.compile(r"(?:(?<![\w/])\+|%2[Bb])\d[\d \-]{6,16}(\d{4})\b")
 _WA_ID = re.compile(r"\b(whatsapp:)?\+?\d{7,11}(\d{4})\b(?![\-:])")
+# A URL (scheme://host/path) or an absolute path at a word boundary, then "?query".
+_QUERY = re.compile(r"((?:\b[a-zA-Z][a-zA-Z0-9+.\-]*://|(?<![\w/.:?=&%-])/)[^\s?#\"'<>]*)\?[^\s#\"'<>]+")
+QUERY_REDACTED = "?<redacted>"
 PII_KEYS = frozenset({
     "phone", "phone_number", "from_number", "to_number", "wa_id", "email", "google_email",
     "email_address", "emailaddress", "sender", "recipients", "name", "icloud_email",
@@ -19,6 +26,7 @@ PII_KEYS = frozenset({
 
 
 def mask_text(text: str) -> str:
+    text = _QUERY.sub(lambda m: m.group(1) + QUERY_REDACTED, text)
     text = _EMAIL.sub(lambda m: f"***@{m.group(1)}", text)
     return _PHONE.sub(lambda m: f"+********{m.group(1)}", text)
 
