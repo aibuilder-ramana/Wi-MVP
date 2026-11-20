@@ -14,10 +14,12 @@ import importlib
 import importlib.util
 import logging
 import os
+from collections.abc import Iterable
 from typing import Any
 
 from opentelemetry import metrics, trace
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.metrics import CallbackOptions, Observation
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor, LogRecordExporter
 from opentelemetry.sdk.metrics import MeterProvider
@@ -33,6 +35,19 @@ from ._redaction import RedactingLogRecordProcessor, RedactingSpanExporter
 logger = logging.getLogger("llm_gateway.telemetry")
 
 _state: dict[str, Any] = {}
+
+
+def _heartbeat(_options: CallbackOptions) -> Iterable[Observation]:
+    yield Observation(1)
+
+
+def register_heartbeat() -> None:
+    """wi.process.up = 1 on every export, from startup. A service that has
+    done nothing yet (no requests, no reminders due) still reports, so
+    "a service stopped reporting" means it stopped, not that it was idle."""
+    metrics.get_meter("wi.process").create_observable_gauge(
+        "wi.process.up", callbacks=[_heartbeat], unit="1", description="1 while the process is running",
+    )
 
 
 def export_enabled() -> bool:
@@ -118,6 +133,7 @@ def init_telemetry(service: str) -> None:
     span_exporter, metric_exporter, log_exporter = _otlp_exporters()
     trace.set_tracer_provider(build_tracer_provider(resource, span_exporter))
     metrics.set_meter_provider(build_meter_provider(resource, PeriodicExportingMetricReader(metric_exporter)))
+    register_heartbeat()
 
     logger_provider = build_logger_provider(resource, log_exporter)
     handler = LoggingHandler(level=logging.INFO, logger_provider=logger_provider)
