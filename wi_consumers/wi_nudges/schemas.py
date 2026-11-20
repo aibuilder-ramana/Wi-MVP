@@ -57,7 +57,7 @@ class NudgeCommand(BaseModel):
     action: Action
     request: str
     title: str | None = None
-    kind: Literal["todo", "event"] = "todo"
+    kind: Literal["todo", "event", "task"] = "todo"
     when_text: str | None = None
     target_text: str | None = None
     scope: Scope = "unspecified"

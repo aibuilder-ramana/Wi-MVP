@@ -278,7 +278,7 @@ async def _store_reminder(
     ends_text = presentation.format_date(resolved.ends_on) if resolved.ends_on else None
     text = presentation.created_text(
         draft.title, presentation.format_when(due_utc, draft.tz_name, ctx.now), resolved.recurrence,
-        resolved.assumptions, note, ends_text,
+        resolved.assumptions, note, ends_text, kind=draft.command.kind,
     )
     return reply(S.COMPLETED, text, nudge_id=nudge.id, occurrence_ids=[occurrence.id])
 
