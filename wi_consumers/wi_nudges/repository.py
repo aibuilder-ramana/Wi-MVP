@@ -413,19 +413,28 @@ async def set_runtime_flag(session: AsyncSession, key: str, value: bool) -> None
     ))
 
 
-async def claim_due(
+async def claim_due(  # noqa: PLR0913 - the claim's filters, passed by name
     session: AsyncSession, now: datetime, worker_id: str, lease_seconds: int, limit: int,
+    *, due_before: datetime | None = None, occurrence_id: uuid.UUID | None = None,
 ) -> list[NudgeOccurrence]:
     """Claims due occurrences for this worker: FOR UPDATE SKIP LOCKED so two
     workers never take the same row, a lease so a crashed claim is
     reclaimable, and an attempt row (CLAIMED) written in the same
-    transaction."""
+    transaction.
+
+    due_before (default: now) limits the claim to occurrences due by then -
+    the sweep uses it to leave the last minutes to their Cloud Tasks.
+    occurrence_id claims just that one, if it is due (a Cloud Task firing)."""
+    filters = [
+        NudgeOccurrence.next_fire_at.is_not(None), NudgeOccurrence.next_fire_at <= (due_before or now),
+        NudgeOccurrence.state.in_(FIREABLE),
+        or_(NudgeOccurrence.lease_until.is_(None), NudgeOccurrence.lease_until < now),
+    ]
+    if occurrence_id is not None:
+        filters.append(NudgeOccurrence.id == occurrence_id)
     rows = list((await session.execute(
-        select(NudgeOccurrence).where(
-            NudgeOccurrence.next_fire_at.is_not(None), NudgeOccurrence.next_fire_at <= now,
-            NudgeOccurrence.state.in_(FIREABLE),
-            or_(NudgeOccurrence.lease_until.is_(None), NudgeOccurrence.lease_until < now),
-        ).order_by(NudgeOccurrence.next_fire_at).limit(limit).with_for_update(skip_locked=True)
+        select(NudgeOccurrence).where(*filters)
+        .order_by(NudgeOccurrence.next_fire_at).limit(limit).with_for_update(skip_locked=True)
     )).scalars().all())
     for occurrence in rows:
         occurrence.claimed_by = worker_id
