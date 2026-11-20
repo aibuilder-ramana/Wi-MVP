@@ -132,3 +132,12 @@ def test_nothing_is_exported_without_an_endpoint(monkeypatch: pytest.MonkeyPatch
 def test_endpoint_turns_export_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector.internal:4318")
     assert telemetry.export_enabled()
+
+
+def test_every_process_reports_a_heartbeat_from_startup() -> None:
+    """So an idle service (no requests yet) is still seen as running."""
+    from llm_gateway.telemetry import testing
+
+    testing.start_metrics()
+    _setup.register_heartbeat()
+    assert testing.metric_value("wi.process.up") >= 1
