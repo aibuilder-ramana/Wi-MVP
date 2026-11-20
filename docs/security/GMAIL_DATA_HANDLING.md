@@ -59,9 +59,9 @@ no text in Postgres. Specifically:
   example "Electricity bill of ₹1,800 due 16 Nov".
 - **Logs:** they never contain email text. Email addresses and phone numbers
   are masked (`wi_common/utils/pii.py`).
-- **Email triage** was removed on 2026-11-19. Its `email_triage` table (ids,
-  a decision and an urgent flag only - never text, sender or subject) is no
-  longer written and will be dropped by a migration.
+- **Email triage** was removed on 2026-11-19; its `email_triage` table (ids,
+  a decision and an urgent flag only - never text, sender or subject) was
+  dropped on 2026-11-20.
 - **Dead-letter queue:** failed messages are recorded by id and error only,
   never with their content.
 
