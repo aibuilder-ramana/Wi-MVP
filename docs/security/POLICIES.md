@@ -70,8 +70,18 @@ confirm each one before the assessment.
   within 30 days, using the authenticated deletion endpoint.
 - **Logs:** they contain no email content, and emails and phone numbers are
   masked.
+- **LLM usage records:** per user, day, feature and model, only token counts
+  and estimated cost, never prompt or reply text. The user id stays inside
+  Wi and is never sent to the LLM provider. Deleted with the account.
 - **Log retention:** fixed by Railway plan (Hobby 7 days, Pro 30 days), so
   never more than 30 days. Nothing to configure.
+- **Telemetry (self-hosted, `observability/`):**
+  - Logs in Loki are kept 14 days, traces in Tempo 7 days and metrics in
+    Prometheus 15 days.
+  - All of it stays in our Railway project.
+  - Emails, phone numbers and URL query strings are removed before anything
+    is sent, and no message text is recorded.
+  - Grafana is the only public part, behind its own login.
 
 ## 5. Incident response
 

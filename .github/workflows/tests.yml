@@ -5,10 +5,18 @@ name: tests
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
 
 permissions:
   contents: read
+
+# A new push to a PR cancels that PR's previous run (only the latest commit
+# matters). Pushes to main are never cancelled: each one may deploy.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -18,20 +26,26 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "**/pyproject.toml"
       - name: Install
         run: |
-          pip install ruff mypy
+          # Same versions as .pre-commit-config.yaml - bump both together.
+          pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
             -e wi_super_root -e wi_web_service
       - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
         run: ruff check .
-      - name: mypy (every package that is clean - keep it that way)
-        run: |
-          for package in wi_common llm_gateway wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag wi_consumers/wi_personfinder wi_super_root wi_web_service; do
-            echo "== $package"
-            mypy "$package" --ignore-missing-imports --exclude 'tests|migrations|wi_rag_testing'
-          done
+      # mypy.ini (repo root) holds the settings; every package is strict.
+      - name: mypy --strict (llm_gateway, wi_common)
+        run: mypy --strict llm_gateway wi_common
+      - name: mypy --strict (wi_connectors, wi_nudges, wi_personfinder)
+        run: mypy --strict wi_connectors wi_consumers/wi_nudges wi_consumers/wi_personfinder
+      # Strict flags come from their mypy.ini section (every package is now
+      # in a strict section).
+      - name: mypy strict (wi_web_service, wi_super_root, wi_rag, wi_meta)
+        run: mypy --warn-redundant-casts --warn-unused-configs wi_web_service wi_super_root wi_consumers/wi_rag wi_meta
 
   test:
     runs-on: ubuntu-latest
@@ -61,13 +75,14 @@ jobs:
             -e wi_super_root -e wi_web_service
       # Coverage of product code (.coveragerc). The floor only ever goes UP:
       # raise it when coverage rises, never lower it to make a PR pass.
+      # pytest.ini turns warnings raised from our own code into failures.
       - name: pytest (coverage must stay at or above the floor)
         run: >-
-          pytest -p no:warnings -q
+          pytest -q
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
-          wi_super_root/tests
+          wi_super_root/tests tests_e2e
 
   # Continuous deployment: every push to main that passes lint and test is
   # deployed to Railway production - the same `railway up` as scripts/deploy.sh.

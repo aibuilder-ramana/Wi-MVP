@@ -15,16 +15,27 @@ dependencies = [
     "tenacity>=8.2.0",
     # Error tracking; only active when SENTRY_DSN is set (observability.py).
     "sentry-sdk>=2.10.0",
+    # Traces, metrics and logs over OTLP; export only when
+    # OTEL_EXPORTER_OTLP_ENDPOINT is set (telemetry/).
+    "opentelemetry-api>=1.45.0",
+    "opentelemetry-sdk>=1.45.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.0",
+    "opentelemetry-instrumentation-fastapi>=0.66b0",
+    "opentelemetry-instrumentation-httpx>=0.66b0",
+    "opentelemetry-instrumentation-asyncpg>=0.66b0",
+    "opentelemetry-instrumentation-aiokafka>=0.66b0",
+    "opentelemetry-instrumentation-logging>=0.66b0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0", "types-psycopg2"]
 
 [tool.setuptools]
 packages = [
     "llm_gateway",
     "llm_gateway.clients",
     "llm_gateway.config",
+    "llm_gateway.telemetry",
 ]
 
 [tool.setuptools.package-dir]

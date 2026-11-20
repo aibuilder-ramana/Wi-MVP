@@ -35,7 +35,12 @@ from sqlalchemy import select
 from wi_common.config import get_settings
 from wi_common.db.models import IngestionDocument, SourceType
 from wi_common.db.session import db_manager
-from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
+from wi_common.events.log import (
+    INGESTION_EVENTS_TOPIC,
+    ConsumedEvent,
+    run_kafka_consumer_loop,
+    with_content,
+)
 from wi_rag.graph import get_graph_service
 
 from .topics import extract_topics, record_topic_links
@@ -67,7 +72,7 @@ def _reference_time(document: IngestionDocument) -> datetime:
     return created if created.tzinfo else created.replace(tzinfo=UTC)
 
 
-async def _load_document(event) -> IngestionDocument | None:
+async def _load_document(event: ConsumedEvent) -> IngestionDocument | None:
     async with db_manager.session() as session:
         result = await session.execute(
             select(IngestionDocument).where(
@@ -78,7 +83,7 @@ async def _load_document(event) -> IngestionDocument | None:
         return result.scalars().first()
 
 
-async def _mark_graphed(document_id, content_hash: str, episode_uuid: str) -> None:
+async def _mark_graphed(document_id: uuid.UUID, content_hash: str, episode_uuid: str) -> None:
     """Record the episode only if the document still holds the content we
     just graphed - if a newer version landed meanwhile, its own event will
     graph (and mark) that one."""
@@ -88,7 +93,7 @@ async def _mark_graphed(document_id, content_hash: str, episode_uuid: str) -> No
             document.graphiti_episode_uuid = episode_uuid
 
 
-async def _handle(event, content: str) -> None:
+async def _handle(event: ConsumedEvent, content: str) -> None:
     connector_type = _CONNECTOR_TYPE_BY_SOURCE_TYPE.get(event.source_type)
     if connector_type is None:
         return
@@ -123,7 +128,7 @@ async def _handle(event, content: str) -> None:
     await _record_topics(event, document, connector_type, content)
 
 
-async def _record_topics(event, document: IngestionDocument, connector_type: str, content: str) -> None:
+async def _record_topics(event: ConsumedEvent, document: IngestionDocument, connector_type: str, content: str) -> None:
     """Best-effort: a topic miss or DB hiccup never fails the event (the
     graph write above is what matters). Needs the connection id and Gmail
     message id that wi_connectors writes into doc_metadata; documents

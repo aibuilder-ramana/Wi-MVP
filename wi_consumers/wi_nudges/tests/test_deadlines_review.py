@@ -12,11 +12,10 @@ from wi_nudges.deadlines import sender as dl
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, email_text, only_row, rows
 from .helpers import NOW
-from .test_deadlines_answers import live, nudges, occurrences_of, typed  # noqa: F401  (fixture re-export)
+from .test_deadlines_answers import live, nudges, occurrences_of, typed  # noqa: F401 - pytest fixtures, used by name
 from .test_deadlines_events import answer, validated
-from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401
+from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401 - pytest fixtures, used by name
 
-pytestmark = pytest.mark.asyncio
 REF = date(2026, 10, 29)
 CFG = NudgesConfig()
 

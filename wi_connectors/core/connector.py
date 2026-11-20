@@ -6,8 +6,9 @@ time (core/ingest.py), checkpoints (core/persistence.py), Kafka
 """
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime
-from typing import Any, AsyncIterator
+from datetime import UTC, datetime
+from types import TracebackType
+from typing import Any, AsyncIterator, Self
 
 from wi_connectors.config import get_settings
 
@@ -15,7 +16,7 @@ from wi_connectors.config import get_settings
 class SyncStateTracker:
     """Tracks sync state for a connector including last fetch time and range."""
     
-    def __init__(self):
+    def __init__(self) -> None:
         self.last_fetch_at: datetime | None = None
         self.last_fetch_range_start: datetime | None = None
         self.last_fetch_range_end: datetime | None = None
@@ -27,10 +28,10 @@ class SyncStateTracker:
         self.total_records_fetched: int = 0
         self.total_records_processed: int = 0
     
-    def update_sync_token(self, token: str):
+    def update_sync_token(self, token: str) -> None:
         """Update the sync token for incremental sync."""
         self.last_sync_token = token
-        self.last_sync_at = datetime.utcnow()
+        self.last_sync_at = datetime.now(UTC)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for persistence."""
@@ -66,7 +67,7 @@ class SyncStateTracker:
 class ConnectorConfig:
     """Configuration for a connector loaded from config."""
     
-    def __init__(
+    def __init__(  # noqa: PLR0913 - a config value object; every field is passed by name
         self,
         connector_type: str,
         connection_id: uuid.UUID,
@@ -135,7 +136,7 @@ class BaseConnector(ABC):
         # Load connector-specific config
         self._load_connector_config()
     
-    def _load_connector_config(self):
+    def _load_connector_config(self) -> None:  # noqa: B027 - optional hook, subclasses override only if needed
         """Load connector-specific configuration from config."""
         # Override in subclass for connector-specific config
         pass
@@ -164,12 +165,17 @@ class BaseConnector(ABC):
         return {
             **self.sync_state.to_dict(),
             "connector_type": self.connector_type,
-            "updated_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         }
     
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         await self.authenticate()
         return self
     
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
+    async def __aexit__(  # noqa: B027 - no-op default, subclasses may close clients
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         pass

@@ -2,8 +2,9 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeVar
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -16,6 +17,7 @@ from graphiti_core.search.search_filters import SearchFilters
 from neo4j import AsyncGraphDatabase
 
 from llm_gateway.clients import get_embeddings
+from llm_gateway.usage import Feature, LLMUsage, usage_scope
 from wi_common.config import get_settings
 
 from . import (
@@ -32,7 +34,11 @@ from .reranker import GatewayRerankerClient
 logger = logging.getLogger(__name__)
 
 
-async def _empty() -> list:
+_T = TypeVar("_T")
+
+
+async def _empty() -> list[Any]:
+    """Stands in for a get_by_uuids(...) call that has nothing to fetch."""
     return []
 
 
@@ -46,16 +52,15 @@ async def _empty() -> list:
 # already-draining case, not a bucket that's fully spent. attempts=3 (2
 # minutes of retry budget) still lost 5/200 episodes to throttling that
 # stayed saturated longer than that - raised to 6 (5 minutes of budget).
-async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
+async def _retry_on_rate_limit(coro_fn: Callable[[], Awaitable[_T]], *, attempts: int = 6) -> _T:
     import openai
 
-    for attempt in range(attempts):
+    for _ in range(attempts - 1):
         try:
             return await coro_fn()
         except openai.RateLimitError:
-            if attempt == attempts - 1:
-                raise
             await asyncio.sleep(60)
+    return await coro_fn()
 
 
 # Conservative char cap for text sent to embedding - the embedding model's
@@ -71,9 +76,11 @@ def _truncate_for_embedding(text: str) -> str:
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    norm_a = sum(x * x for x in a) ** 0.5
-    norm_b = sum(y * y for y in b) ** 0.5
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
+    # float ** float is typed Any (a negative base gives a complex);
+    # both bases here are sums of squares.
+    norm_a: float = sum(x * x for x in a) ** 0.5
+    norm_b: float = sum(y * y for y in b) ** 0.5
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
@@ -84,7 +91,7 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
 
 
 class GraphService:
-    def __init__(self):
+    def __init__(self) -> None:
         settings = get_settings()
 
         driver = Neo4jDriver(
@@ -130,7 +137,7 @@ class GraphService:
             await self._graphiti.build_indices_and_constraints()
             self._initialized = True
 
-    async def add_episode(
+    async def add_episode(  # noqa: PLR0913 - mirrors Graphiti.add_episode; 20+ callers pass these by name
         self,
         user_id: uuid.UUID,
         name: str,
@@ -139,6 +146,23 @@ class GraphService:
         reference_time: datetime,
         source: EpisodeType = EpisodeType.text,
         connector_type: str | None = None,
+    ) -> AddEpisodeResults:
+        # Graphiti makes the extraction/dedup/embedding calls itself; the
+        # scope attributes every one of them to this user.
+        with usage_scope(LLMUsage(Feature.GRAPH_INGEST, user_id)):
+            return await self._add_episode(
+                user_id, name, episode_body, source_description, reference_time, source, connector_type,
+            )
+
+    async def _add_episode(  # noqa: PLR0913 - add_episode's arguments, positionally
+        self,
+        user_id: uuid.UUID,
+        name: str,
+        episode_body: str,
+        source_description: str,
+        reference_time: datetime,
+        source: EpisodeType,
+        connector_type: str | None,
     ) -> AddEpisodeResults:
         group_id = group_id_for_user(user_id)
         result = await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
@@ -213,12 +237,13 @@ class GraphService:
         config = COMBINED_HYBRID_SEARCH_CROSS_ENCODER.model_copy(deep=True)
         config.limit = num_results
         search_filter = SearchFilters(node_labels=node_labels) if node_labels else None
-        return await self._graphiti.search_(
-            query=query,
-            config=config,
-            group_ids=[group_id_for_user(user_id)],
-            search_filter=search_filter,
-        )
+        with usage_scope(LLMUsage(Feature.GRAPH_SEARCH, user_id)):  # Graphiti's own embedding/rerank calls
+            return await self._graphiti.search_(
+                query=query,
+                config=config,
+                group_ids=[group_id_for_user(user_id)],
+                search_filter=search_filter,
+            )
 
     async def search_by_keyword(
         self,
@@ -287,7 +312,7 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def search_by_date_range(
         self,
@@ -374,7 +399,7 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def _filter_by_relevance(
         self,
@@ -382,6 +407,8 @@ class GraphService:
         edges: list[EntityEdge],
         nodes: list[EntityNode],
         episodes: list[EpisodicNode],
+        *,
+        user_id: uuid.UUID,
     ) -> SearchResults:
         min_similarity = get_settings().graphiti.keyword_search_min_cosine_similarity
 
@@ -398,6 +425,7 @@ class GraphService:
         all_embeddings, _ = await get_embeddings(
             [question, *edge_passages, *node_passages, *episode_passages],
             llm_cfg.embedding_api_key, llm_cfg.embedding_model,
+            usage=LLMUsage(Feature.GRAPH_SEARCH, user_id),
         )
         question_embedding, rest = all_embeddings[0], all_embeddings[1:]
         edge_embeddings, rest = rest[: len(edge_passages)], rest[len(edge_passages) :]
@@ -405,18 +433,18 @@ class GraphService:
         episode_embeddings = rest[: len(episode_passages)]
 
         filtered_edges = [
-            edge for edge, embedding in zip(edges, edge_embeddings)
+            edge for edge, embedding in zip(edges, edge_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         filtered_nodes = [
-            node for node, embedding in zip(nodes, node_embeddings)
+            node for node, embedding in zip(nodes, node_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         episode_top_k = get_settings().graphiti.keyword_search_episode_top_k
         scored_episodes = sorted(
             (
                 (_cosine_similarity(question_embedding, embedding), episode)
-                for episode, embedding in zip(episodes, episode_embeddings)
+                for episode, embedding in zip(episodes, episode_embeddings, strict=False)
             ),
             key=lambda item: item[0],
             reverse=True,
@@ -442,7 +470,7 @@ class GraphService:
         )
         return {
             entity_uuid: [ep.name for ep in episodes]
-            for entity_uuid, episodes in zip(entity_uuids, results)
+            for entity_uuid, episodes in zip(entity_uuids, results, strict=True)
         }
 
     async def delete_user(self, user_id: uuid.UUID) -> None:

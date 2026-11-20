@@ -86,3 +86,12 @@ def test_whatsapp_webhook_handshake_refuses_a_wrong_verify_token(http):
     response = http.get(f"{URLS['super_root']}/webhooks/whatsapp-meta",
                         params={"hub.mode": "subscribe", "hub.verify_token": "wrong", "hub.challenge": "x"})
     assert response.status_code == 403
+
+
+# --- 5. no API map published -------------------------------------------------------
+
+@pytest.mark.parametrize("name", sorted(URLS))
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_api_docs_are_not_published(http, name, path):
+    """They'd hand anyone a full map of every route (CASA / ZAP finding)."""
+    assert http.get(f"{URLS[name]}{path}").status_code == 404

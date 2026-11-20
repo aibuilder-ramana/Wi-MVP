@@ -9,10 +9,12 @@ ranking below are plain SQL + arithmetic, per the doc's explicit stance.
 """
 import logging
 import uuid
+from typing import TypedDict
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import (
     ExpertiseClaim,
     ExpertisePerson,
@@ -39,6 +41,29 @@ from .prompts import TOPIC_RESOLUTION_SYSTEM_PROMPT
 logger = logging.getLogger("wi_web_service.circle.ranking")
 
 
+class ResolvedTopic(TypedDict):
+    topic_id: str
+    weight: float  # 0.0-1.0
+
+
+# One topic score a person matched on, with that topic's relevance weight.
+MatchedScore = tuple[ExpertisePersonTopicScore, float]
+
+
+class _PersonMatches(TypedDict):
+    person: ExpertisePerson
+    matched_scores: list[MatchedScore]
+
+
+class RankedPerson(TypedDict):
+    """One rank_people_for_topics result (ask_rows formats these)."""
+
+    person: ExpertisePerson
+    overall_score: float
+    best_score: ExpertisePersonTopicScore
+    matched_scores: list[MatchedScore]
+
+
 async def load_topic_catalog(session: AsyncSession, user_id: uuid.UUID) -> list[ExpertiseTopic]:
     result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.user_id == user_id))
     return list(result.scalars().all())
@@ -46,7 +71,7 @@ async def load_topic_catalog(session: AsyncSession, user_id: uuid.UUID) -> list[
 
 async def resolve_topics_for_question(
     session: AsyncSession, user_id: uuid.UUID, question: str,
-) -> list[dict]:
+) -> list[ResolvedTopic]:
     """Same call/parse shape as step02_resolve_topics.py: LLM against the
     full catalog (small - dozens of topics), never against the person/claim
     tables. Returns [] (not an error) on any resolution failure, so the
@@ -60,6 +85,7 @@ async def resolve_topics_for_question(
     try:
         result_text = await complete(
             TOPIC_RESOLUTION_SYSTEM_PROMPT, f"Topic catalog:\n{catalog}\n\nQuestion: {question}", 300,
+            usage=LLMUsage(Feature.CIRCLE_SEARCH, user_id),
         )
     except Exception:
         logger.warning("topic resolution failed; no topics", exc_info=True)
@@ -70,7 +96,7 @@ async def resolve_topics_for_question(
         return []
 
     valid_ids = {t.id for t in topics}
-    resolved = []
+    resolved: list[ResolvedTopic] = []
     for pair in result_text.split(","):
         pair = pair.strip()
         if "=" not in pair:
@@ -111,7 +137,7 @@ async def rank_people_for_topics(
     topic_weights: dict[str, float],
     *,
     exclude_disputed: bool = True,
-) -> list[dict]:
+) -> list[RankedPerson]:
     """Merges step03_retrieve_candidates.py (structured SQL against the
     precomputed score table, never raw claims) and
     step04_rerank_candidates.py (the weighted formula) into one call, since
@@ -136,7 +162,7 @@ async def rank_people_for_topics(
     )
     rows = result.all()
 
-    by_person: dict[str, dict] = {}
+    by_person: dict[str, _PersonMatches] = {}
     for score, person in rows:
         if exclude_disputed and score_is_disputed(score, disputed):
             continue
@@ -144,7 +170,7 @@ async def rank_people_for_topics(
         entry = by_person.setdefault(person.id, {"person": person, "matched_scores": []})
         entry["matched_scores"].append((score, relevance))
 
-    scored = []
+    scored: list[RankedPerson] = []
     for entry in by_person.values():
         person = entry["person"]
         best_score, best_relevance = max(
@@ -177,5 +203,5 @@ async def rank_people_for_topics(
 
 async def rank_people_for_topic(
     session: AsyncSession, user_id: uuid.UUID, topic_id: str,
-) -> list[dict]:
+) -> list[RankedPerson]:
     return await rank_people_for_topics(session, user_id, {topic_id: 1.0})

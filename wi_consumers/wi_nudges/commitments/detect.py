@@ -11,11 +11,14 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
+
+from llm_gateway.usage import Feature, LLMUsage
 
 from ..config import NudgesConfig
 from ..deadlines.detect import ExtractionError, LlmComplete
@@ -163,14 +166,17 @@ def parse_answer(raw: str) -> list[_Commitment]:
         raise ExtractionError("malformed", "reply does not fit the schema") from error
 
 
-async def extract(
+async def extract(  # noqa: PLR0913 - model-call entry point intake and tests call positionally
     headers_text: str, authored: str, sent: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
+    *, user_id: uuid.UUID,
 ) -> list[_Commitment]:
     """The model's schema-checked list (possibly empty). Raises ExtractionError for a timeout,
     a failed call, or a reply that is not the JSON we asked for."""
     try:
         raw = await asyncio.wait_for(
-            llm_complete(_SYSTEM, user_prompt(headers_text, authored, sent, tz_name)),
+            llm_complete(
+                _SYSTEM, user_prompt(headers_text, authored, sent, tz_name), LLMUsage(Feature.NUDGES_COMMITMENTS, user_id),
+            ),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
     except TimeoutError as error:
@@ -197,16 +203,18 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", normalize_quotes(text) or "").strip().casefold()
 
 
-def validate(
-    items: list[_Commitment], headers: dict, body: str, authored: str, sent: date, cfg: NudgesConfig,
-) -> Accepted | str:
-    """An Accepted promise, or the reason it was dropped (the funnel outcome name)."""
+def _pick_item(items: list[_Commitment]) -> _Commitment | str:
+    """The single item to check, or why there is none."""
     mine = [c for c in items if c.promiser == "me" and not c.is_request]
     if len(mine) > 1:
         return "multiple_commitments"          # never silently picks one
     if not items:
         return "no_commitment"
-    item = mine[0] if mine else items[0]
+    return mine[0] if mine else items[0]
+
+
+def _flag_refusal(item: _Commitment) -> str | None:
+    """The model's own flags that rule the item out."""
     if item.promiser != "me":
         return "not_my_promise"
     if item.is_request:
@@ -219,8 +227,11 @@ def validate(
         return "already_done"
     if item.confidence.lower() != "high":
         return "low_confidence"
+    return None
 
-    evidence = item.evidence.strip()
+
+def _evidence_refusal(evidence: str, headers: dict[str, str], body: str, authored: str) -> str | None:
+    """The quote must be the user's own firm, first-person words."""
     if not evidence or len(evidence) > MAX_EVIDENCE:
         return "bad_evidence"
     if _norm(evidence) not in _norm(authored):
@@ -235,13 +246,11 @@ def validate(
     if _HEDGE.search(normalize_quotes(evidence)):
         # The model said it was firm, the words say otherwise ("I'll try", "if", "once", "might").
         return "hedged" if re.search(r"\b(?:try|hope|hoping|might|maybe|perhaps|probably|possibly)\b", evidence, re.I) else "conditional"
-    expression = item.due_expression.strip()
-    if not expression or _norm(expression) not in _norm(evidence):
-        return "bad_due_expression"
+    return None
 
-    resolved = when.resolve(expression, sent)
-    if isinstance(resolved, str):
-        return resolved
+
+def _date_refusal(item: _Commitment, resolved: when.Resolved, sent: date, cfg: NudgesConfig) -> str | None:
+    """The resolved date must agree with the model's own guess and fall in the horizon."""
     if item.due_date_guess and not resolved.phrase:
         # A second, independent reading must agree on a concrete date. A period phrase ("this week") has no
         # single right answer - the model reads it as the weekend, we use Friday - and the question states
@@ -254,6 +263,30 @@ def validate(
             return "date_disagreement"
     if resolved.due < sent or resolved.due > sent + timedelta(days=cfg.commitment_horizon_days):
         return "out_of_range"
+    return None
+
+
+def validate(  # noqa: PLR0913 - entry point intake and tests call positionally
+    items: list[_Commitment], headers: dict[str, str], body: str, authored: str, sent: date, cfg: NudgesConfig,
+) -> Accepted | str:
+    """An Accepted promise, or the reason it was dropped (the funnel outcome name)."""
+    item = _pick_item(items)
+    if isinstance(item, str):
+        return item
+    evidence = item.evidence.strip()
+    refusal = _flag_refusal(item) or _evidence_refusal(evidence, headers, body, authored)
+    if refusal:
+        return refusal
+    expression = item.due_expression.strip()
+    if not expression or _norm(expression) not in _norm(evidence):
+        return "bad_due_expression"
+
+    resolved = when.resolve(expression, sent)
+    if isinstance(resolved, str):
+        return resolved
+    refusal = _date_refusal(item, resolved, sent, cfg)
+    if refusal:
+        return refusal
     return Accepted(evidence, expression, resolved, (item.recipient_hint or "").strip() or None, item.confidence.lower())
 
 

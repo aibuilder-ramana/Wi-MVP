@@ -1,9 +1,8 @@
 """Signed session cookie: a JWT (PyJWT; python-jose was dropped 2026-11-12
 for an unfixed vulnerability) rather than a hand-rolled signing scheme. Stateless by
-design (no server-side session table) - the trade-off is that a session
-can't be revoked early (e.g. before its 30-day expiry) without adding one;
-acceptable for this account-settings surface, worth revisiting if that
-changes.
+design (no server-side session table). Sign-out still ends sessions
+server-side: it stamps users.sessions_revoked_at, and any token issued at or
+before that moment is refused (OWASP ASVS 3.3.1) - on every device.
 """
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
@@ -13,6 +12,7 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Response
 from jwt import PyJWTError
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -52,19 +52,47 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, domain=settings.cookie_domain or None)
 
 
-def _decode_user_id(token: str) -> uuid.UUID:
+def _decode(token: str) -> tuple[uuid.UUID, int]:
+    """(user_id, issued-at epoch seconds) from a valid session token."""
     settings = get_settings().session
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[JWT_ALGORITHM])
     except PyJWTError as error:
         raise HTTPException(status_code=401, detail="Invalid or expired session") from error
     subject = payload.get("sub")
-    if not subject:
+    issued_at = payload.get("iat")
+    if not subject or not isinstance(issued_at, int):
         raise HTTPException(status_code=401, detail="Invalid session")
-    return uuid.UUID(subject)
+    return uuid.UUID(subject), issued_at
 
 
-async def signed_in_row(session, user: User) -> User:
+def _decode_user_id(token: str) -> uuid.UUID:
+    return _decode(token)[0]
+
+
+def _revoked(user: User, issued_at: int) -> bool:
+    """True for a token issued at or before the user's last sign-out."""
+    revoked_at = user.sessions_revoked_at
+    return revoked_at is not None and issued_at <= int(revoked_at.timestamp())
+
+
+async def revoke_sessions(request: Request) -> None:
+    """Sign-out: end every session of the user this cookie belongs to. A
+    missing, invalid or already-revoked cookie is a no-op."""
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        return
+    try:
+        user_id, _issued_at = _decode(token)
+    except HTTPException:
+        return
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+        if user is not None:
+            user.sessions_revoked_at = datetime.now(UTC)
+
+
+async def signed_in_row(session: AsyncSession, user: User) -> User:
     """The signed-in user's row, re-read in this session for an update.
     Missing only if the account was deleted mid-request: treated as
     signed out."""
@@ -84,13 +112,16 @@ async def get_signed_in_user_or_none(request: Request) -> User | None:
     if not token:
         return None
     try:
-        user_id = _decode_user_id(token)
+        user_id, issued_at = _decode(token)
     except HTTPException:
         return None
 
     async with db_manager.session() as session:
         result = await session.execute(select(User).where(User.id == user_id))
-        return result.scalar_one_or_none()
+        user: User | None = result.scalar_one_or_none()
+    if user is None or _revoked(user, issued_at):
+        return None
+    return user
 
 
 async def get_current_user(request: Request) -> User:
@@ -103,13 +134,15 @@ async def get_current_user(request: Request) -> User:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")
-    user_id = _decode_user_id(token)
+    user_id, issued_at = _decode(token)
 
     async with db_manager.session() as session:
         result = await session.execute(select(User).where(User.id == user_id))
         user: User | None = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=401, detail="Session refers to a deleted account")
+    if _revoked(user, issued_at):
+        raise HTTPException(status_code=401, detail="Signed out")
     return user
 
 

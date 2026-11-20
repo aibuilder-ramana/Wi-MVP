@@ -53,7 +53,7 @@ class _Session:
 @pytest.fixture
 def users(monkeypatch):
     """The 'database': {user_id: user}. Starts with one existing user."""
-    table = {USER_ID: SimpleNamespace(id=USER_ID, name="Asha", phone_number=PHONE)}
+    table = {USER_ID: SimpleNamespace(id=USER_ID, name="Asha", phone_number=PHONE, sessions_revoked_at=None)}
 
     @asynccontextmanager
     async def fake_session():
@@ -62,6 +62,12 @@ def users(monkeypatch):
     monkeypatch.setattr(main.db_manager, "session", fake_session)
     monkeypatch.setattr(session.db_manager, "session", fake_session)
     return table
+
+
+@pytest.fixture(autouse=True)
+def session_key(monkeypatch):
+    # A full-length HS256 key (PyJWT warns below 32 bytes; the dev placeholder is shorter).
+    monkeypatch.setattr(get_settings().session, "secret_key", "test-session-key-" + "x" * 32)
 
 
 @pytest.fixture(autouse=True)
@@ -235,7 +241,7 @@ def test_a_valid_session_reaches_signed_in_pages(client, users):
 ])
 def test_a_bad_session_is_treated_as_signed_out(client, users, token):
     if token == "forged":
-        token = _cookie_for(USER_ID, secret="someone-elses-secret")
+        token = _cookie_for(USER_ID, secret="someone-elses-secret-" + "y" * 32)
     elif token == "expired":
         token = _cookie_for(USER_ID, expires_in=timedelta(seconds=-1))
     client.cookies.set(session.SESSION_COOKIE, token)

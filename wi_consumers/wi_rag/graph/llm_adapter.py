@@ -2,6 +2,7 @@
 import asyncio
 import json
 import re
+import types
 import typing
 from enum import Enum
 from typing import Any
@@ -12,6 +13,7 @@ from graphiti_core.prompts.models import Message
 from pydantic import BaseModel
 
 from llm_gateway.clients import build_client, split_system_and_prompt
+from llm_gateway.usage import current_usage
 from wi_common.config import get_settings
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
@@ -40,7 +42,9 @@ def _example_value(annotation: object) -> object:
     if origin in (list, list):
         args = typing.get_args(annotation)
         return [_example_value(args[0])] if args else ["value"]
-    if origin is typing.Union:
+    # types.UnionType too: on Python 3.11 (production) `str | None` has that
+    # origin, not typing.Union, so PEP 604 optionals fell through to "value".
+    if origin in (typing.Union, types.UnionType):
         members = [a for a in typing.get_args(annotation) if a is not type(None)]
         return _example_value(members[0]) if members else None
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
@@ -58,7 +62,9 @@ def _example_value(annotation: object) -> object:
     return "value"
 
 
-def _backfill_missing_list_fields(parsed: dict, response_model: type[BaseModel]) -> dict:
+def _backfill_missing_list_fields(
+    parsed: dict[str, Any], response_model: type[BaseModel]
+) -> dict[str, Any]:
     """A required list field documented "empty list if none" (a common
     pattern across Graphiti's own structured-extraction schemas, e.g.
     EdgeDuplicate.contradicted_facts - confirmed via a real validation
@@ -75,7 +81,7 @@ def _backfill_missing_list_fields(parsed: dict, response_model: type[BaseModel])
     return parsed
 
 
-def _unwrap_schema_fragment_values(parsed: dict) -> dict:
+def _unwrap_schema_fragment_values(parsed: dict[str, Any]) -> dict[str, Any]:
     """A field's value is sometimes a nested object instead of the actual
     scalar value - Neo4j rejects a nested object as a property value
     outright (primitives/arrays only), crashing the whole episode over one
@@ -104,7 +110,7 @@ def _unwrap_schema_fragment_values(parsed: dict) -> dict:
     return parsed
 
 
-def _example_instance(model: type[BaseModel]) -> dict:
+def _example_instance(model: type[BaseModel]) -> dict[str, object]:
     """A concrete filled-in example of `model`, not its JSON Schema.
 
     A raw JSON Schema dump ($defs, "type": "object", "properties") looks
@@ -128,7 +134,7 @@ class GatewaySDKLLMClient(LLMClient):
         response_model: type[BaseModel] | None = None,
         max_tokens: int = 8192,
         model_size: ModelSize = ModelSize.medium,
-    ) -> dict:
+    ) -> dict[str, Any]:
         if response_model is not None:
             example = json.dumps(_example_instance(response_model))
             schema = json.dumps(response_model.model_json_schema())
@@ -144,7 +150,10 @@ class GatewaySDKLLMClient(LLMClient):
 
         system, prompt = split_system_and_prompt(messages)
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.extraction_model or cfg.model, cfg.api_key, cfg.base_url)
+        # Called by Graphiti; usage comes from GraphService's scope.
+        client = build_client(
+            cfg.provider, cfg.extraction_model or cfg.model, cfg.api_key, cfg.base_url, usage=current_usage(),
+        )
 
         # Every LLMClient now accepts response_format uniformly (a client
         # with no native JSON mode folds it into a prompt instruction
@@ -169,7 +178,7 @@ class GatewaySDKLLMClient(LLMClient):
             )
             if not result:
                 raise ValueError("LLM returned an empty response")
-            parsed = json.loads(_strip_code_fences(result))
+            parsed: dict[str, Any] = json.loads(_strip_code_fences(result))
             if response_model is not None and _looks_like_schema_echo(parsed):
                 last_error = "model returned the JSON Schema definition instead of filled-in data"
                 if attempt < 2:

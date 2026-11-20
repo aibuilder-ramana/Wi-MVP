@@ -40,10 +40,10 @@ async def _user_ids_for(national: str) -> list[uuid.UUID]:
         return [row[0] for row in rows]
 
 
-async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
+async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict[str, int]:
     """Every table with a user_id column, plus the WhatsApp threads keyed by
     phone. Empty means nothing is left."""
-    left: dict = {}
+    left: dict[str, int] = {}
     async with db_manager.session() as session:
         tables = [r[0] for r in await session.execute(text(
             "SELECT table_name FROM information_schema.columns WHERE column_name = 'user_id' AND table_schema = 'public'"
@@ -51,7 +51,7 @@ async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
         for user_id in user_ids:
             for table in tables:
                 count = (await session.execute(
-                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # nosec B608 - names from information_schema
+                    text(f'SELECT count(*) FROM "{table}" WHERE user_id::text = :u'),  # noqa: S608  # nosec B608 - names from information_schema
                     {"u": str(user_id)},
                 )).scalar()
                 if count:
@@ -67,8 +67,8 @@ async def _rows_left(user_ids: list[uuid.UUID], national: str) -> dict:
     return left
 
 
-@router.delete("/accounts/by-phone/{phone_number}")
-async def delete_account_by_phone(phone_number: str) -> dict:
+@router.delete("/accounts/by-phone/{phone_number}", response_model=dict)
+async def delete_account_by_phone(phone_number: str) -> dict[str, object]:
     national = national_number(phone_number)
     if len(national) < 7:
         raise HTTPException(status_code=400, detail="not a phone number")
@@ -79,7 +79,7 @@ async def delete_account_by_phone(phone_number: str) -> dict:
             await delete_account(user_id)
         except AccountDeletionFailed as error:
             logger.error("ops account deletion failed", extra={"user_id": str(user_id)})
-            raise HTTPException(status_code=503, detail=f"deletion failed, safe to retry: {error}")
+            raise HTTPException(status_code=503, detail=f"deletion failed, safe to retry: {error}") from error
 
     # The pre-signup WhatsApp thread exists even without an account.
     super_root_url = get_settings().admin.super_root_url

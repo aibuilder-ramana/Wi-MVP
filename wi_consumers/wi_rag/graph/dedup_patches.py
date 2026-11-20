@@ -155,11 +155,11 @@ def _name_unreliable_safe_resolve_with_similarity(
     _original_resolve_with_similarity(extracted_nodes, indexes, state, **kwargs)
 
 
-def _person_corroboration_value(attributes: dict) -> Any:
+def _person_corroboration_value(attributes: dict[str, Any]) -> Any:
     return (attributes or {}).get("email")
 
 
-def _event_corroboration_value(attributes: dict) -> Any:
+def _event_corroboration_value(attributes: dict[str, Any]) -> Any:
     # Only the date portion, not the full timestamp - robust to the LLM
     # normalizing seconds/timezone slightly differently between episodes,
     # while still a real, meaningful check (same calendar day).
@@ -167,15 +167,15 @@ def _event_corroboration_value(attributes: dict) -> Any:
     return start_time[:10] if isinstance(start_time, str) and len(start_time) >= 10 else None
 
 
-def _organization_corroboration_value(attributes: dict) -> Any:
+def _organization_corroboration_value(attributes: dict[str, Any]) -> Any:
     return (attributes or {}).get("domain")
 
 
-def _transaction_corroboration_value(attributes: dict) -> Any:
+def _transaction_corroboration_value(attributes: dict[str, Any]) -> Any:
     return (attributes or {}).get("reference_number")
 
 
-def _shipment_corroboration_value(attributes: dict) -> Any:
+def _shipment_corroboration_value(attributes: dict[str, Any]) -> Any:
     return (attributes or {}).get("tracking_number")
 
 
@@ -188,7 +188,7 @@ _CORROBORATION_BY_LABEL = {
 }
 
 
-def _candidates_by_corroboration_value(indexes: Any) -> dict:
+def _candidates_by_corroboration_value(indexes: Any) -> dict[str, dict[str, EntityNode]]:
     """label -> {lowercased corroboration value -> candidate node}, built
     from the SAME candidate pool the LLM resolution call was just given
     (indexes.existing_nodes) - used by the force-merge check below to ask
@@ -196,9 +196,9 @@ def _candidates_by_corroboration_value(indexes: Any) -> dict:
     confirmed in this episode's text", independent of whatever the LLM
     itself concluded.
     """
-    by_label: dict = {}
+    by_label: dict[str, dict[str, EntityNode]] = {}
     for label, get_value in _CORROBORATION_BY_LABEL.items():
-        value_map: dict = {}
+        value_map: dict[str, EntityNode] = {}
         for candidate in getattr(indexes, "existing_nodes", []):
             if label not in candidate.labels:
                 continue
@@ -265,7 +265,7 @@ async def _flushed_add_episode(self: Any, *args: Any, **kwargs: Any) -> Any:
     return result
 
 
-async def _corroboration_gated_resolve_with_llm(
+async def _corroboration_gated_resolve_with_llm(  # noqa: PLR0913 - replaces graphiti's function of the same signature
     llm_client: Any,
     extracted_nodes: list[EntityNode],
     indexes: Any,
@@ -380,6 +380,9 @@ async def _corroboration_gated_resolve_with_llm(
                 )
 
 
-node_operations._resolve_with_similarity = _name_unreliable_safe_resolve_with_similarity
+# setattr: node_operations only imports _resolve_with_similarity from
+# dedup_helpers (no explicit re-export), but its own binding is the one to
+# replace; plain attribute assignment is a mypy attr-defined error.
+setattr(node_operations, "_resolve_with_similarity", _name_unreliable_safe_resolve_with_similarity)  # noqa: B010 - see comment above
 node_operations._resolve_with_llm = _corroboration_gated_resolve_with_llm
 graphiti_core.Graphiti.add_episode = _flushed_add_episode  # type: ignore[method-assign]  # deliberate patch, see module docstring

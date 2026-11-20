@@ -60,6 +60,8 @@ from collections import defaultdict
 from typing import Optional
 
 from llm_gateway.clients import build_client
+
+from llm_gateway.usage import Feature, LLMUsage
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from wi_common.config import get_settings
@@ -198,7 +200,7 @@ async def main(user_id: uuid.UUID):
         return
 
     cfg = get_settings().llm
-    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.INTERNAL_SCRIPT))
 
     # --- Call 1: propose candidate groups ---
     propose_result = await asyncio.to_thread(

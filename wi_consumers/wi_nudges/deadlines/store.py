@@ -2,14 +2,16 @@
 never commit - the caller owns the transaction, as in repository.py.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import and_, delete, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import Executable
 
 from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, Nudge, SuggestionDelivery, SuggestionStatus
 
@@ -42,7 +44,7 @@ async def get_by_source(session: AsyncSession, user_id: uuid.UUID, source_id: uu
     )).scalar_one_or_none()
 
 
-async def insert(session: AsyncSession, **fields) -> DeadlineSuggestion | None:
+async def insert(session: AsyncSession, **fields: Any) -> DeadlineSuggestion | None:
     """Adds a row; None if (user, source) already has one - a Kafka
     redelivery that raced past the earlier check loses the unique
     constraint here instead of creating a second suggestion."""
@@ -56,13 +58,24 @@ async def insert(session: AsyncSession, **fields) -> DeadlineSuggestion | None:
     return row
 
 
-async def find_same_deadline(
-    session: AsyncSession, user_id: uuid.UUID, domain: str | None, due: date, amount_norm: str | None,
-    account_ref: str | None, thread_id: str | None = None,
-) -> DeadlineSuggestion | None:
+@dataclass(frozen=True)
+class BillKey:
+    """What identifies one bill across emails: whose it is, the sender's
+    domain, the normalised amount and account, and the Gmail thread."""
+    user_id: uuid.UUID
+    domain: str | None
+    amount_norm: str | None
+    account_ref: str | None
+    thread_id: str | None = None
+
+
+async def find_same_deadline(session: AsyncSession, bill: BillKey, due: date) -> DeadlineSuggestion | None:
     """The existing suggestion for the same deadline (see
     fingerprint.same_deadline). Checked against every suggestion for this
     sender and due day, whatever its state, until the deadline passes."""
+    user_id, domain, amount_norm, account_ref, thread_id = (
+        bill.user_id, bill.domain, bill.amount_norm, bill.account_ref, bill.thread_id,
+    )
     if domain is None:
         return None
     rows = (await session.execute(
@@ -81,13 +94,15 @@ async def find_same_deadline(
 
 
 async def find_same_event(
-    session: AsyncSession, user_id: uuid.UUID, domain: str | None, kind: str, amount_norm: str | None,
-    account_ref: str | None, thread_id: str | None, now: datetime, window_days: int,
+    session: AsyncSession, bill: BillKey, kind: str, now: datetime, window_days: int,
 ) -> DeadlineSuggestion | None:
     """An act-now event (overdue / failed / due today) the user was already asked about, or
     already has a reminder for. Repeats of the same notice must not become new questions:
     the same sender and kind within `window_days` with a matching amount or account (or the
     same Gmail thread), or ANY still-pending reminder the user accepted for that same bill."""
+    user_id, domain, amount_norm, account_ref, thread_id = (
+        bill.user_id, bill.domain, bill.amount_norm, bill.account_ref, bill.thread_id,
+    )
     if domain is None:
         return None
     rows = (await session.execute(
@@ -183,7 +198,7 @@ async def due_for_expiry(session: AsyncSession, now: datetime) -> list[DeadlineS
     )).scalars().all())
 
 
-async def _run(session: AsyncSession, statement) -> CursorResult:
+async def _run(session: AsyncSession, statement: Executable) -> CursorResult[Any]:
     return await session.execute(statement)   # type: ignore[return-value]  # DML always returns a CursorResult
 
 

@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import select
 
 from wi_common.db.models import ExpertisePerson, ExpertisePersonTopicScore
@@ -43,7 +45,7 @@ class RetrieveCandidates(Step[ExpertiseContext]):
             )
             rows = result.all()
 
-        by_person: dict = {}
+        by_person: dict[str, dict[str, Any]] = {}
         for score, person in rows:
             relevance = topic_weight.get(score.topic_id, 0.0)
             weighted = relevance * score.expertise_score

@@ -55,7 +55,7 @@ def test_an_unapproved_base_url_is_refused_so_user_data_never_leaves_approved_en
 def test_openai_requests_are_never_stored(monkeypatch):
     from llm_gateway.clients.llm_client import OpenAIChatLLMClient as Client
 
-    client = Client(model="gpt-4o-mini", api_key="k")
+    client = Client(model="gpt-4o-mini", api_key="k", usage=LLMUsage(Feature.GATEWAY_API))
     sent = {}
 
     class _Completions:
@@ -72,9 +72,10 @@ def test_openai_requests_are_never_stored(monkeypatch):
 
 # --- auth: /v1/* needs the internal service token, /health doesn't ---------------
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from llm_gateway.main import app  # noqa: E402
+from llm_gateway.main import app
+from llm_gateway.usage import Feature, LLMUsage
 
 _V1 = [("get", "/v1/models", None),
        ("post", "/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),

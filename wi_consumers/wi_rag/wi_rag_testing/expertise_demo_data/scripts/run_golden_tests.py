@@ -61,10 +61,11 @@ _JUDGE_SYSTEM_PROMPT = (
 
 async def _judge(question: str, expected: dict, pass_criteria: str, answers: list) -> dict:
     from llm_gateway.clients import build_client
+    from llm_gateway.usage import Feature, LLMUsage
     from wi_rag.answer.config import get_settings
 
     cfg = get_settings().llm
-    client = build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+    client = build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.INTERNAL_SCRIPT))
     prompt = (
         f"Question asked: {question}\n\n"
         f"Expected facts: {json.dumps(expected)}\n\n"

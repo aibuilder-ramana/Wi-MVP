@@ -2,10 +2,11 @@
 durable duplicate-delivery protection, delivery-status parsing, and
 normalising both kinds of button tap into one shape.
 """
+import contextlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import and_, or_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -80,7 +81,7 @@ class StatusEvent:
     error_message: str | None
 
 
-def parse_statuses(value: dict) -> list[StatusEvent]:
+def parse_statuses(value: dict[str, Any]) -> list[StatusEvent]:
     """Delivery-status events from a webhook `value` (value["statuses"])."""
     events = []
     for raw in value.get("statuses", []) or []:
@@ -88,10 +89,8 @@ def parse_statuses(value: dict) -> list[StatusEvent]:
         if not wamid or not status:
             continue
         timestamp = None
-        try:
+        with contextlib.suppress(KeyError, ValueError, TypeError):
             timestamp = datetime.fromtimestamp(int(raw["timestamp"]), tz=UTC)
-        except (KeyError, ValueError, TypeError):
-            pass
         errors = raw.get("errors") or []
         first = errors[0] if errors else {}
         code = first.get("code")
@@ -111,7 +110,7 @@ class InboundTap:
     title: str
 
 
-def normalize_tap(message: dict) -> InboundTap | None:
+def normalize_tap(message: dict[str, Any]) -> InboundTap | None:
     """A button tap in either shape Meta delivers it:
       - template quick reply: message.type == "button",
         message.button.{payload, text}

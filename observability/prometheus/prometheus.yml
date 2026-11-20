@@ -1,0 +1,11 @@
+# Prometheus receives every metric by remote write from the collector, so
+# it scrapes nothing but itself. Retention (15 days) and the write receiver
+# are command-line flags in the Dockerfile.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

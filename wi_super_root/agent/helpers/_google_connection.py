@@ -151,7 +151,7 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     return None
 
 
-async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection | None) -> tuple[str, dict]:
+async def not_connected_message(user_id: uuid.UUID, connection: GoogleConnection | None) -> tuple[str, dict[str, Any]]:
     """Shared reply for every tool's `service is None` case - a real,
     clickable one-click connect/reconnect prompt (same mechanism as
     WhatsApp-first onboarding's connect step), not a dead sentence.

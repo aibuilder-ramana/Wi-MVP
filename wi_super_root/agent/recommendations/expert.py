@@ -17,8 +17,10 @@ import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 
-from llm_gateway.clients import build_client
+from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import ExpertRecommendation
 from wi_common.db.session import db_manager
 from wi_common.experts import EXPERTS, get_expert
@@ -34,9 +36,9 @@ LINK_TTL = timedelta(hours=24)
 _MAX_REASON_CHARS = 140
 
 
-def _fast_client():
+def _fast_client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
 _PICK_RESPONSE_FORMAT = {
@@ -83,11 +85,11 @@ Otherwise return {MIN_EXPERTS} or {MAX_EXPERTS} experts, most relevant first: th
 Reply with JSON only."""
 
 
-async def pick_experts(question: str) -> list[tuple[str, str]]:
+async def pick_experts(question: str, *, user_id: uuid.UUID) -> list[tuple[str, str]]:
     """[(expert_id, reason)], best first. Empty when the message doesn't call
     for an expert, or when the LLM call fails."""
     try:
-        client = _fast_client()
+        client = _fast_client(LLMUsage(Feature.EXPERT_MATCH, user_id))
         raw = await asyncio.to_thread(client.complete, _system_prompt(), question, 400, _PICK_RESPONSE_FORMAT, 0.0)
         picks = json.loads(raw).get("experts") or []
     except Exception:
@@ -105,7 +107,7 @@ async def pick_experts(question: str) -> list[tuple[str, str]]:
     return chosen
 
 
-async def save_recommendations(user_id: uuid.UUID, question: str, picks: list[tuple[str, str]]) -> list[dict]:
+async def save_recommendations(user_id: uuid.UUID, question: str, picks: list[tuple[str, str]]) -> list[dict[str, Any]]:
     """One ExpertRecommendation row per pick. Returns the card data the
     WhatsApp side needs: [{"token", "expert_id", "reason"}]."""
     expires_at = datetime.now(UTC) + LINK_TTL
@@ -120,7 +122,7 @@ async def save_recommendations(user_id: uuid.UUID, question: str, picks: list[tu
 
 
 async def get_expert_result(user_id: uuid.UUID, question: str) -> RecommendationResult:
-    picks = await pick_experts(question)
+    picks = await pick_experts(question, user_id=user_id)
     if not picks:
         return RecommendationResult()
     cards = await save_recommendations(user_id, question, picks)

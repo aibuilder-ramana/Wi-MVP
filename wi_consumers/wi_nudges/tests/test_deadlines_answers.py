@@ -18,7 +18,6 @@ from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, update_row
 from .helpers import NOW, get_occurrence_row
 
-pytestmark = pytest.mark.asyncio
 ANSWERS = ["yes", "Yes", "YES!", "yeah", "ok", "okay.", "sure", "yes please", "go ahead", "no", "No.", "nope",
            "no thanks", "not now", "details", "Details?", "why", "what is this", "what's this about", "more info"]
 

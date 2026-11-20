@@ -22,7 +22,7 @@ class _SessionCM:
 
 
 class _Processor:
-    async def process(self, raw_item):
+    async def process(self, raw_item, *, user_id):
         return {"content": _CONTENT, "title": "Invoice", "metadata": {"sender": "example.test", "message_id": raw_item["id"]}}
 
 

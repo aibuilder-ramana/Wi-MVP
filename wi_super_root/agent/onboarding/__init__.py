@@ -20,6 +20,8 @@ needed" pattern used everywhere else in this codebase.
 """
 from typing import Optional
 
+from langchain_core.messages import BaseMessage
+
 from .presignup_graph import get_presignup_graph
 
 
@@ -36,7 +38,11 @@ async def handle_presignup(from_number: str, body: str, profile_name: str | None
     # welcome template itself - a model asked to relay "" verbatim isn't
     # guaranteed to produce a truly empty message back). Walking the
     # messages for the last ToolMessage sidesteps that entirely.
-    for message in reversed(result["messages"]):
+    # .text, not .content: content is a list of blocks when the provider
+    # returns more than one (Anthropic text + tool_use); .text is the same
+    # string whenever content already is one.
+    messages: list[BaseMessage] = result["messages"]
+    for message in reversed(messages):
         if getattr(message, "type", None) == "tool":
-            return message.content
-    return result["messages"][-1].content
+            return message.text
+    return messages[-1].text

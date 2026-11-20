@@ -122,7 +122,7 @@ def _project_rate_limiter_for(service: str) -> RateLimiter:
     return _project_rate_limiters[service]
 
 
-async def call_with_retry(
+async def call_with_retry(  # noqa: PLR0913 - keyword-only retry policy, passed by name by each connector
     fn: Callable[[], T],
     *,
     max_retries: int,
@@ -159,7 +159,7 @@ async def call_with_retry(
             backoff = min(backoff_base ** attempt, max_backoff)
             # Jitter avoids many users' connectors retrying in lockstep
             # after a shared, project-wide quota trip.
-            backoff += random.uniform(0, backoff * 0.1)
+            backoff += random.uniform(0, backoff * 0.1)  # noqa: S311 - backoff jitter, not security
             status = e.resp.status if e.resp else "?"
             logger.warning(
                 "%s: retryable error (%s), retrying in %.1fs (attempt %d/%d)",

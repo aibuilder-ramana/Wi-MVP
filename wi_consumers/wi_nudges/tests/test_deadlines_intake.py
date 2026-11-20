@@ -27,8 +27,6 @@ from .deadline_helpers import (
 )
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.fixture
 def deadlines_on(monkeypatch):
@@ -483,7 +481,7 @@ async def test_the_model_call_is_bounded_and_a_timeout_raises_so_the_consumer_re
     user_id, _ = await setup(db, make_user, deadlines_on)
     monkeypatch.setattr(get_config(), "deadline_extractor_timeout_seconds", 0.05)
 
-    async def never(system, user):
+    async def never(system, user, usage):
         await asyncio.sleep(5)
 
     event = await add_email(db, user_id)

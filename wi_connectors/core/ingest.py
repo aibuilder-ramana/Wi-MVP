@@ -28,7 +28,7 @@ STORED_METADATA_KEYS = ("connector_type", "connection_id", "message_id", "thread
 MAX_EVENT_CONTENT_BYTES = 512 * 1024
 
 
-def stored_metadata(metadata: dict) -> dict:
+def stored_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in metadata.items() if key in STORED_METADATA_KEYS}
 
 
@@ -50,7 +50,7 @@ async def ingest_item(
     source = sources.get(source_name)
 
     # 1. clean
-    processed = await source.processor.process(raw_item)
+    processed = await source.processor.process(raw_item, user_id=user_id)
     content = processed.get("content", "")
     content_hash = hash_content(content)
     title = processed.get("title")

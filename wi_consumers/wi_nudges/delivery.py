@@ -20,7 +20,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Callable, List, Optional, Protocol, Sequence, Tuple
+from typing import Callable, List, NotRequired, Optional, Protocol, Sequence, Tuple, TypedDict
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -30,9 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.models import Nudge, NudgeDeliveryAttempt, NudgeOccurrence, NudgePreference, NudgeStatusEvent
 from wi_common.db.session import db_manager
-from wi_meta import Rejected, SendResult, Sent, Unknown
+from wi_meta import Rejected, ReplyButton, SendResult, Sent, Unknown
 
-from . import presentation
+from . import presentation, telemetry
 from . import repository as repo
 from .config import get_config
 from .lifecycle import ensure_next_occurrence
@@ -48,7 +48,7 @@ _RANK = {"sent": 1, "delivered": 2, "read": 3}
 
 
 class Sender(Protocol):
-    def send_reply_buttons(self, to_number: str, body: str, buttons: list) -> SendResult: ...
+    def send_reply_buttons(self, to_number: str, body: str, buttons: list[ReplyButton]) -> SendResult: ...
     def send_text_checked(self, to_number: str, body: str) -> SendResult: ...
     def send_template(
         self, to_number: str, name: str, language: str, body_params: list[str], button_payloads: list[str] | None = None,
@@ -58,6 +58,24 @@ class Sender(Protocol):
 # A reminder fired more than this long after it was due is worth a warning
 # (the worker is behind, or a send is stuck).
 LAG_WARNING_SECONDS = 60
+
+
+class SendPlan(TypedDict):
+    """What _prepare decided for one claimed occurrence. outcome "silent" /
+    "not_delivered" carry nothing else; "send" carries the rest, plus body
+    (session channel) or params (template channel)."""
+
+    outcome: str
+    attempt_id: NotRequired[uuid.UUID]
+    channel: NotRequired[str]
+    template: NotRequired[str | None]
+    to: NotRequired[str]
+    buttons: NotRequired[list[ButtonSpec]]
+    body: NotRequired[str]
+    params: NotRequired[list[str]]
+    # channel "agent" (a scheduled task): who it is for and what to ask.
+    user_id: NotRequired[str]
+    prompt: NotRequired[str]
 
 
 @dataclass
@@ -73,11 +91,11 @@ class RunStats:
 
 # ---------------------------------------------------------------- decisions
 
-def _last_fire_attempt_no(attempts: Sequence) -> int:
+def _last_fire_attempt_no(attempts: Sequence[NudgeDeliveryAttempt]) -> int:
     return max((a.attempt_no for a in attempts if a.state in ("SENT", "UNKNOWN")), default=0)
 
 
-def rejections_in_cycle(attempts: Sequence) -> int:
+def rejections_in_cycle(attempts: Sequence[NudgeDeliveryAttempt]) -> int:
     """Retryable rejections since the last attempt that actually fired -
     window-closed rejections don't count (they switch channel, not retry)."""
     last_fire = _last_fire_attempt_no(attempts)
@@ -102,7 +120,7 @@ def session_window_open(prefs: NudgePreference, now: datetime, window_rejected: 
 
 
 def choose_channel(
-    prefs: NudgePreference, now: datetime, attempts: Sequence, kind: str,
+    prefs: NudgePreference, now: datetime, attempts: Sequence[NudgeDeliveryAttempt], kind: str,
 ) -> tuple[str | None, str | None]:
     """session (free-form buttons) inside the 24h window, an approved
     template outside it, or (None, None) when neither is possible."""
@@ -131,11 +149,25 @@ async def delivery_enabled(session: AsyncSession) -> bool:
 
 async def mark_fired(
     session: AsyncSession, occurrence: NudgeOccurrence, nudge: Nudge, now: datetime,
-    not_delivered_reason: str | None = None, count_fire: bool = True,
+    not_delivered_reason: str | None = None,
 ) -> None:
     """The occurrence has fired (delivered, or attempted-and-failed): it is
     OPEN until the user acts. Earlier unanswered occurrences of the same
     series become MISSED and the series' next occurrence is queued."""
+    await _fire(session, (occurrence, nudge), now, not_delivered_reason, count_fire=True)
+
+
+async def mark_fired_uncounted(session: AsyncSession, occurrence: NudgeOccurrence, nudge: Nudge, now: datetime) -> None:
+    """mark_fired for a reminder that was never sent (the user turned
+    proactive messages off): it opens without counting as a fire."""
+    await _fire(session, (occurrence, nudge), now, None, count_fire=False)
+
+
+async def _fire(
+    session: AsyncSession, found: tuple[NudgeOccurrence, Nudge], now: datetime,
+    not_delivered_reason: str | None, count_fire: bool,
+) -> None:
+    occurrence, nudge = found
     if occurrence.state not in FIREABLE:
         # The user closed or moved it while the send was in flight - the
         # attempt is still recorded by the caller, but there is nothing
@@ -197,21 +229,30 @@ async def reap(now: datetime) -> int:
     return reaped
 
 
-async def claim(now: datetime, worker_id: str, lags: list[float] | None = None) -> list[uuid.UUID]:
-    """Claims due occurrences. If `lags` is given, each claimed
-    occurrence's lateness (seconds past its scheduled fire time) is
-    appended to it."""
+async def claim(
+    now: datetime, worker_id: str, lags: list[float] | None = None, *,
+    due_before: datetime | None = None, occurrence_id: uuid.UUID | None = None,
+) -> list[uuid.UUID]:
+    """Claims due occurrences (see repository.claim_due for due_before and
+    occurrence_id). If `lags` is given, each claimed occurrence's lateness
+    (seconds past its scheduled fire time) is appended to it."""
     cfg = get_config()
     async with db_manager.session() as session:
-        rows = await repo.claim_due(session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size)
+        rows = await repo.claim_due(
+            session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size,
+            due_before=due_before, occurrence_id=occurrence_id,
+        )
+        late = [max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at]
+        for seconds in late:
+            telemetry.lateness.record(seconds)
         if lags is not None:
-            lags.extend(max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at)
+            lags.extend(late)
         return [o.id for o in rows]
 
 
 async def _prepare(
     session: AsyncSession, occurrence_id: uuid.UUID, worker_id: str, now: datetime,
-) -> dict | None:
+) -> SendPlan | None:
     """Decides what to send for one claimed occurrence and commits the
     attempt as SENDING. Returns the send plan, or None when there is
     nothing to send (already handled, or resolved without a send)."""
@@ -227,7 +268,7 @@ async def _prepare(
     if not repo.reminders_on(prefs):
         # Global opt-out blocks every proactive send; the reminder stays
         # open and visible in the list.
-        await mark_fired(session, occurrence, nudge, now, count_fire=False)
+        await mark_fired_uncounted(session, occurrence, nudge, now)
         return {"outcome": "silent"}
     phone = await repo.get_user_phone(session, occurrence.user_id)
     if not phone:
@@ -248,11 +289,15 @@ async def _prepare(
     attempt = repo.new_attempt(session, occurrence.id, len(attempts) + 1, channel, template)
     attempt.state = "SENDING"
     await session.flush()
-    plan = {
+    plan: SendPlan = {
         "outcome": "send", "attempt_id": attempt.id, "channel": channel, "template": template,
         "to": _digits(phone), "buttons": buttons,
     }
-    if channel == "session":
+    if channel == "session" and nudge.kind == "task":
+        # A scheduled task: wi-super-root runs the agent with the task's
+        # text and sends the answer itself.
+        plan["channel"], plan["user_id"], plan["prompt"] = "agent", str(occurrence.user_id), nudge.title
+    elif channel == "session":
         plan["body"] = presentation.reminder_body(nudge.title, nudge.kind, privacy, due_text, refire or late)
     else:
         params = presentation.template_params(nudge.title, privacy)
@@ -260,12 +305,44 @@ async def _prepare(
     return plan
 
 
-def _send(sender: Sender, plan: dict) -> SendResult:
+def run_agent_task(plan: SendPlan) -> SendResult:
+    """Asks wi-super-root to run the agent for a scheduled task and send
+    the answer. Same promises as a message send: a clear refusal is
+    Rejected; anything uncertain (timeout, 5xx - the answer may have gone
+    out) is Unknown, which is never blindly retried."""
+    import httpx
+
+    from wi_common.security.service_auth import service_headers
+
+    cfg = get_config()
     try:
+        response = httpx.post(
+            f"{cfg.super_root_url}/internal/agent/run",
+            json={"user_id": plan["user_id"], "prompt": plan["prompt"], "run_id": str(plan["attempt_id"])},
+            headers=service_headers(), timeout=cfg.agent_task_timeout_seconds,
+        )
+    except httpx.TimeoutException:
+        return Unknown("agent_timeout")
+    except httpx.HTTPError as error:       # never connected: nothing ran
+        return Rejected(None, "agent_unreachable", str(error)[:200], True)
+    if response.status_code == 200:
+        return Sent(response.json().get("wamid") or f"agent:{plan['attempt_id']}")
+    if 400 <= response.status_code < 500:
+        return Rejected(response.status_code, "agent_rejected", response.text[:200], False)
+    return Unknown(f"agent_http_{response.status_code}")
+
+
+def _send(sender: Sender, plan: SendPlan) -> SendResult:
+    try:
+        if plan["channel"] == "agent":
+            return run_agent_task(plan)
         if plan["channel"] == "session":
             return sender.send_reply_buttons(plan["to"], plan["body"], [{"id": b.id, "title": b.title} for b in plan["buttons"]])
         cfg = get_config()
-        return sender.send_template(plan["to"], plan["template"], cfg.template_language, plan["params"], [b.id for b in plan["buttons"]])
+        template = plan["template"]
+        if template is None:       # choose_channel always names one for "template"
+            raise ValueError("template channel without a template name")
+        return sender.send_template(plan["to"], template, cfg.template_language, plan["params"], [b.id for b in plan["buttons"]])
     except ValueError as error:           # our own pre-send validation: never reached Meta
         return Rejected(None, "invalid_message", str(error)[:200], False)
     except Exception as error:            # unexpected: we cannot tell whether it went out
@@ -335,7 +412,9 @@ async def _record_with_retry(
             continue
         if outcome:
             setattr(stats, outcome, getattr(stats, outcome) + 1)
+            telemetry.sends.add(1, {"outcome": outcome})
         return
+    telemetry.sends.add(1, {"outcome": "unrecorded"})
     # Still unrecorded: the attempt stays SENDING, so the reaper will flag
     # it "unknown" when its lease expires. The wamid is logged so a person
     # can reconcile it.
@@ -364,8 +443,13 @@ async def deliver_one(
     await _record_with_retry(occurrence_id, plan["attempt_id"], result, clock, stats)
 
 
-async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) -> RunStats:
+async def run_once(
+    sender: Sender, worker_id: str, now: datetime | None = None, *, grace_seconds: float = 0.0,
+) -> RunStats:
     """One worker pass. Skips everything while delivery is paused.
+
+    grace_seconds > 0 makes it a sweep (Cloud Tasks mode): only reminders
+    due more than that long ago are claimed, the rest belong to their tasks.
 
     `now` pins the clock for tests; in production every timestamp is read
     fresh when it is written, so a long pass doesn't skew fired_at or the
@@ -382,7 +466,8 @@ async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) 
             return stats
     stats.reaped = await reap(pass_start)
     lags: list[float] = []
-    ids = await claim(pass_start, worker_id, lags)
+    due_before = pass_start - timedelta(seconds=grace_seconds) if grace_seconds else None
+    ids = await claim(pass_start, worker_id, lags, due_before=due_before)
     stats.claimed = len(ids)
     if lags:
         stats.max_lag_seconds = max(lags)
@@ -405,6 +490,34 @@ async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) 
 
     await asyncio.gather(*(one(occurrence_id) for occurrence_id in ids))
     return stats
+
+
+async def fire_occurrence(sender: Sender, occurrence_id: uuid.UUID, now: datetime | None = None) -> str:
+    """A Cloud Task says this occurrence is due: send it if it really is.
+
+    Same claim-once path as the worker, so a duplicate or stale task (moved,
+    snoozed, already sent, being sent by the sweep) changes nothing.
+    Returns the outcome for the response and the wi.nudges.fires metric:
+    "paused", "not_due", or delivery's own "sent" / "retried" /
+    "not_delivered" / "silent". Raises on an unexpected error so Cloud
+    Tasks retries; the claim's lease keeps a retry from sending twice."""
+    clock: Callable[[], datetime] = (lambda: now) if now is not None else _utcnow
+    async with db_manager.session() as session:
+        if not await delivery_enabled(session):
+            outcome = "paused"            # stays due; the sweep sends it after the pause
+            telemetry.fires.add(1, {"outcome": outcome})
+            return outcome
+    worker_id = f"cloud-task:{occurrence_id.hex[:12]}"
+    ids = await claim(clock(), worker_id, occurrence_id=occurrence_id)
+    if not ids:
+        outcome = "not_due"
+        telemetry.fires.add(1, {"outcome": outcome})
+        return outcome
+    stats = RunStats()
+    await deliver_one(sender, occurrence_id, worker_id, clock, stats)
+    outcome = next((name for name in ("sent", "retried", "not_delivered") if getattr(stats, name)), "silent")
+    telemetry.fires.add(1, {"outcome": outcome})
+    return outcome
 
 
 async def repair_series(now: datetime | None = None) -> int:
@@ -434,7 +547,7 @@ async def apply_status(
     async with db_manager.session() as session:
         attempt = await repo.attempt_by_wamid(session, wamid)
         if attempt is None:
-            return await _apply_suggestion_status(session, wamid, status, timestamp, error_code, error_message)
+            return await _apply_suggestion_status(session, StatusEvent(wamid, status, timestamp, error_code, error_message))
         if status == "failed":
             if attempt.wa_status in ("delivered", "read"):
                 return True
@@ -461,10 +574,17 @@ async def apply_status(
 _last_lookup_warning = float("-inf")
 
 
-async def _apply_suggestion_status(
-    session: AsyncSession, wamid: str, status: str, timestamp: datetime | None,
-    error_code: str | None, error_message: str | None,
-) -> bool:
+@dataclass(frozen=True)
+class StatusEvent:
+    """One Meta delivery-status event for a message Wi sent."""
+    wamid: str
+    status: str
+    timestamp: datetime | None
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+async def _apply_suggestion_status(session: AsyncSession, event: StatusEvent) -> bool:
     """A message id that is not a reminder may be a deadline suggestion's.
     Always checked (a question already in flight must be reconciled even after
     the feature is switched off), but isolated in a savepoint so a database
@@ -473,7 +593,7 @@ async def _apply_suggestion_status(
 
     try:
         async with session.begin_nested():
-            return await deadline_sender.apply_status(session, wamid, status, timestamp, error_code, error_message)
+            return await deadline_sender.apply_status(session, event)
     except DBAPIError:
         # Most likely the migration has not run yet. Every delivery status of every
         # message comes through here, so say it once a minute, without a traceback.

@@ -12,6 +12,8 @@ from wi_super_root.agent.channel import carousel_cards
 from wi_super_root.agent.channel import meta_webhook as hook
 from wi_super_root.agent.recommendations import expert as expert_rec
 
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 
 class _FakeLLM:
     def __init__(self, reply=None, error=None):
@@ -25,7 +27,7 @@ class _FakeLLM:
 
 
 def _use_llm(monkeypatch, llm):
-    monkeypatch.setattr(expert_rec, "_fast_client", lambda: llm)
+    monkeypatch.setattr(expert_rec, "_fast_client", lambda usage: llm)
 
 
 async def test_picks_keep_known_experts_in_order_without_duplicates(monkeypatch):
@@ -38,7 +40,7 @@ async def test_picks_keep_known_experts_in_order_without_duplicates(monkeypatch)
         {"id": "ravi-iyer", "reason": "Plans finances"},
         {"id": "sara-cohen", "reason": "one too many"},
     ]}))
-    picks = await expert_rec.pick_experts("how do I raise a seed round?")
+    picks = await expert_rec.pick_experts("how do I raise a seed round?", user_id=TEST_USER)
     assert [p[0] for p in picks] == ["priya-raman", "mei-lin", "ravi-iyer"]
     assert picks[0][1] == "Raised seed rounds like yours"
     assert len(picks[1][1]) == 140
@@ -46,20 +48,20 @@ async def test_picks_keep_known_experts_in_order_without_duplicates(monkeypatch)
 
 async def test_small_talk_gets_no_experts(monkeypatch):
     _use_llm(monkeypatch, _FakeLLM({"experts": []}))
-    assert await expert_rec.pick_experts("hi") == []
+    assert await expert_rec.pick_experts("hi", user_id=TEST_USER) == []
     result = await expert_rec.get_expert_result(uuid.uuid4(), "hi")
     assert result.addendum == "" and result.candidates == []
 
 
 async def test_an_llm_failure_means_no_experts(monkeypatch):
     _use_llm(monkeypatch, _FakeLLM(error=RuntimeError("429")))
-    assert await expert_rec.pick_experts("help with my taxes") == []
+    assert await expert_rec.pick_experts("help with my taxes", user_id=TEST_USER) == []
 
 
 async def test_the_llm_can_only_choose_ids_from_the_pool(monkeypatch):
     llm = _FakeLLM({"experts": []})
     _use_llm(monkeypatch, llm)
-    await expert_rec.pick_experts("help with my visa")
+    await expert_rec.pick_experts("help with my visa", user_id=TEST_USER)
     schema = llm.calls[0][2]["json_schema"]["schema"]
     assert schema["properties"]["experts"]["items"]["properties"]["id"]["enum"] == [e.id for e in EXPERTS]
 
@@ -100,7 +102,7 @@ def test_cards_fit_whatsapps_limits_and_link_to_the_expert_page():
     cards.append({"token": "gone", "expert_id": "nobody", "reason": ""})
     built = carousel_cards.build_expert_cards(cards, "https://beta.getwi.app/")
     assert len(built) == len(EXPERTS)
-    for card, expert in zip(built, EXPERTS):
+    for card, expert in zip(built, EXPERTS, strict=True):
         assert len(card["body_text"]) <= 160
         assert expert.name in card["body_text"]
         assert len(card["button_text"]) <= 20

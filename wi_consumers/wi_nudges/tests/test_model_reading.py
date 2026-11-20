@@ -12,14 +12,15 @@ from wi_nudges.schemas import NudgeStatus
 
 from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences
 
-pytestmark = pytest.mark.asyncio
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 S = NudgeStatus
 
 
 def model(answer: str):
     calls = []
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         calls.append(user)
         return answer
 
@@ -37,7 +38,7 @@ async def command(user_id, phone, action, llm, **kw):
 @pytest.mark.parametrize("phrase", ["another 5 mins", "today in another 5 mins", "today after 5 mins", "5 more minutes"])
 async def test_a_duration_in_any_wording_is_added_to_now_by_code(phrase):
     llm = model('{"in_minutes": 5, "local": null, "recurrence": null, "ends_on": null}')
-    resolved = await parser_fallback.parse(phrase, NOW, "America/Los_Angeles", llm)
+    resolved = await parser_fallback.parse(phrase, NOW, "America/Los_Angeles", llm, user_id=TEST_USER)
     assert resolved.due_utc == NOW + timedelta(minutes=5)           # code's clock, not the model's
     assert resolved.confirm is False and resolved.explicit_time is True
 
@@ -45,12 +46,12 @@ async def test_a_duration_in_any_wording_is_added_to_now_by_code(phrase):
 @pytest.mark.parametrize("minutes", [0, -5, 10_081, "soon", True])
 async def test_an_implausible_duration_is_not_trusted(minutes):
     llm = model('{"in_minutes": %s, "local": null}' % (str(minutes).lower() if minutes is not True else "true"))
-    assert await parser_fallback.parse("x", NOW, "America/Los_Angeles", llm) is None
+    assert await parser_fallback.parse("x", NOW, "America/Los_Angeles", llm, user_id=TEST_USER) is None
 
 
 async def test_a_model_read_date_still_needs_confirmation():
     llm = model('{"in_minutes": null, "local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}')
-    resolved = await parser_fallback.parse("the thursday after next", NOW, "America/Los_Angeles", llm)
+    resolved = await parser_fallback.parse("the thursday after next", NOW, "America/Los_Angeles", llm, user_id=TEST_USER)
     assert resolved.confirm is True
 
 

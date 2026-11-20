@@ -5,10 +5,13 @@ real content loss with no error or log. Now: skip cleaning above a max
 char threshold entirely, and size max_tokens proportionally to input
 otherwise.
 """
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from wi_connectors.wi_google import processor as gmail_module
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
 
 def _settings(min_chars=200, max_chars=20000, max_tokens_ceiling=4000):
@@ -27,7 +30,7 @@ async def test_short_text_skips_cleaning_without_calling_the_llm(monkeypatch):
     monkeypatch.setattr(gmail_module, "build_client", lambda *a, **k: fake_client)
 
     text = "short email"
-    result = await gmail_module._clean_content(text)
+    result = await gmail_module._clean_content(text, user_id=TEST_USER)
 
     assert result == text
     fake_client.complete.assert_not_called()
@@ -39,7 +42,7 @@ async def test_oversized_text_skips_cleaning_instead_of_risking_truncation(monke
     monkeypatch.setattr(gmail_module, "build_client", lambda *a, **k: fake_client)
 
     text = "x" * 500  # over the 100-char max
-    result = await gmail_module._clean_content(text)
+    result = await gmail_module._clean_content(text, user_id=TEST_USER)
 
     assert result == text
     fake_client.complete.assert_not_called()
@@ -62,7 +65,7 @@ async def test_normal_text_sizes_max_tokens_proportionally_to_input(monkeypatch)
     monkeypatch.setattr(gmail_module.asyncio, "to_thread", _fake_to_thread)
 
     text = "word " * 500  # 2500 chars, well within min/max bounds
-    result = await gmail_module._clean_content(text)
+    result = await gmail_module._clean_content(text, user_id=TEST_USER)
 
     assert result == "cleaned text"
     # Proportional to input (2500 chars // 3 + 200 = ~1033), not the old
@@ -85,6 +88,6 @@ async def test_max_tokens_never_exceeds_the_configured_ceiling(monkeypatch):
     monkeypatch.setattr(gmail_module.asyncio, "to_thread", _fake_to_thread)
 
     text = "word " * 5000  # large enough that the proportional estimate would exceed the ceiling
-    await gmail_module._clean_content(text)
+    await gmail_module._clean_content(text, user_id=TEST_USER)
 
     assert captured["max_tokens"] == 500

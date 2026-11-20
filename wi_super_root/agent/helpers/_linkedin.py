@@ -8,7 +8,7 @@ Google's per-user signed link), so there's no token to mint.
 import asyncio
 import logging
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -33,7 +33,7 @@ async def get_stored_linkedin_context(user_id: uuid.UUID) -> str | None:
     return linkedin_summary(user.linkedin_profile or {})
 
 
-def linkedin_summary(data: dict) -> str | None:
+def linkedin_summary(data: dict[str, Any]) -> str | None:
     """The stored LinkedIn JSON as plain lines the model can read."""
     lines = []
     if data.get("name"):
@@ -89,7 +89,7 @@ def linkedin_connect_fallback_text() -> str:
 async def store_linkedin_profile(user_id: uuid.UUID, linkedin_url: str) -> LinkedInProfile:
     """Looks up and saves in one call, onto the user's own row (most
     recent lookup wins, not a history log)."""
-    profile = await lookup_linkedin_profile(linkedin_url)
+    profile = await lookup_linkedin_profile(linkedin_url, user_id=user_id)
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
         if user is None:

@@ -26,7 +26,7 @@ def _google_services(scopes: list[str]) -> str:
     return ", ".join(names) or "no data access"
 
 
-def describe_user(user: User, connections: list[GoogleConnection], tz_name, tz_source: str) -> str:
+def describe_user(user: User, connections: list[GoogleConnection], tz_name: str | None, tz_source: str) -> str:
     lines = ["What Wi has on file about this user:"]
     if user.name:
         lines.append(f"Name: {user.name}")

@@ -7,14 +7,15 @@ drift call to call.
 import asyncio
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 
-def _fast_client() -> LLMClient:
+def _fast_client(usage: LLMUsage) -> LLMClient:
     cfg = get_data_access_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-async def complete(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
-    client = _fast_client()
+async def complete(system_prompt: str, user_prompt: str, max_tokens: int, *, usage: LLMUsage) -> str:
+    client = _fast_client(usage)
     return await asyncio.to_thread(client.complete, system_prompt, user_prompt, max_tokens, None, 0.0)

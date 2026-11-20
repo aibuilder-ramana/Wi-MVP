@@ -18,12 +18,15 @@ step - never created on boot.
 """
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import install_http_hardening
@@ -37,13 +40,14 @@ from wi_connectors.wi_google.api import router as google_router
 
 configure_logging("wi-connectors")
 init_error_tracking("wi-ingestion")  # Sentry - off until SENTRY_DSN is set
+init_telemetry("wi-ingestion")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_connectors")
 
 settings = get_settings()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-ingestion")
     # Each task gets log_task_exception's done-callback so a crash is logged
     # immediately instead of silently swallowed until shutdown.
@@ -67,17 +71,19 @@ app = FastAPI(
     description="Every data source Wi connects to, publishing to Kafka",
     version="0.1.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 
 # No browser ever calls this service: no CORS at all, just the headers.
 install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
+instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
 app.include_router(core_router)
 app.include_router(google_router)
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "unhandled exception", exc_info=exc,
         extra={"path": request.url.path, "method": request.method},

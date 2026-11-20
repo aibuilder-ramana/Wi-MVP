@@ -1,0 +1,28 @@
+# Local copies of the CI lint job (.github/workflows/tests.yml), run on each
+# commit. Set up once with: pip install pre-commit && pre-commit install
+# Keep the versions here equal to the ones pinned in tests.yml.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.3
+    hooks:
+      # Same rules as CI's `ruff check .` (ruff.toml), on the staged files.
+      - id: ruff-check
+
+  - repo: local
+    hooks:
+      # CI's mypy command, run only for the packages a commit touches. The
+      # hook's own environment has none of our dependencies installed, so
+      # third-party imports are treated as Any - fast, and anything it
+      # reports CI will report too.
+      - id: mypy
+        name: mypy (packages with staged changes)
+        language: python
+        additional_dependencies: ["mypy==2.4.1"]
+        types: [python]
+        require_serial: true
+        entry: >-
+          bash -c 'for p in wi_common llm_gateway wi_connectors wi_consumers/wi_nudges wi_consumers/wi_rag
+          wi_consumers/wi_personfinder wi_super_root wi_web_service; do
+          if printf "%s\n" "$@" | grep -q "^$p/"; then
+          mypy "$p" --ignore-missing-imports --exclude "tests|migrations|wi_rag_testing" || exit 1;
+          fi; done' --

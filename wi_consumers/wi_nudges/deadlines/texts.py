@@ -73,7 +73,7 @@ def parse_alt(raw: str | None) -> date | None:
         return None
 
 
-def choose_question(
+def choose_question(  # noqa: PLR0913 - one message's slots; tests call it positionally
     kind: str | None, written: str | None, first: date, second: date,
     sender: str | None = None, amount: str | None = None,
 ) -> str:
@@ -97,7 +97,7 @@ def details_choose(sender: str | None, received: datetime | None, evidence: str 
 CHOOSE_AGAIN = "Which date is it? Reply 1 for the earlier one, 2 for the later one, or NO to skip."
 
 
-def question(
+def question(  # noqa: PLR0913 - one message's slots; tests call it positionally
     kind: str | None, due: date, plan: ReminderPlan, zone: str | None = None, written: str | None = None,
     sender: str | None = None, amount: str | None = None,
 ) -> str:
@@ -134,7 +134,7 @@ REPLACED = "That question is out of date - I've seen a newer email about it, so 
 EXPIRED = "That question has expired - if you still want a reminder, just ask me."
 
 
-def template_params(kind: str | None, due: date, plan: ReminderPlan, zone: str | None = None) -> list:
+def template_params(kind: str | None, due: date, plan: ReminderPlan, zone: str | None = None) -> list[str]:
     return [what(kind, due), when(plan, zone)]
 
 

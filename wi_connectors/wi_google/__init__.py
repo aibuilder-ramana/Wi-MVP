@@ -35,4 +35,4 @@ CALENDAR_PUSH_TOPIC = "calendar-push-notifications"
 CALENDAR_PUSH_CONSUMER_GROUP = "wi_connectors_calendar_push"
 
 # Importing these registers the "gmail" and "calendar" sources (core/sources.py).
-from . import calendar_connector, connector  # noqa: E402,F401
+from . import calendar_connector, connector  # noqa: F401 - imported to register the sources

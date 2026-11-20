@@ -67,7 +67,7 @@ class WorkspaceResponse(BaseModel):
 
 
 @router.get("/workspace", response_model=WorkspaceResponse)
-async def get_workspace(request: Request, user: User = CurrentUser):
+async def get_workspace(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -136,7 +136,7 @@ class ContactChannelRequest(BaseModel):
 
 
 @router.patch("/workspace/contact-channel", response_model=WorkspaceResponse)
-async def set_contact_channel(request: Request, body: ContactChannelRequest, user: User = CurrentUser):
+async def set_contact_channel(request: Request, body: ContactChannelRequest, user: User = CurrentUser) -> WorkspaceResponse:
     if body.reply_channel not in REPLY_CHANNELS:
         raise HTTPException(
             status_code=400, detail=f"reply_channel must be one of {REPLY_CHANNELS}"
@@ -149,7 +149,7 @@ async def set_contact_channel(request: Request, body: ContactChannelRequest, use
 
 
 @router.post("/connectors/google/disconnect", response_model=WorkspaceResponse)
-async def disconnect_google(request: Request, user: User = CurrentUser):
+async def disconnect_google(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
@@ -178,7 +178,7 @@ async def disconnect_google(request: Request, user: User = CurrentUser):
 
 
 @router.post("/connectors/sms/connect", response_model=WorkspaceResponse)
-async def connect_sms(request: Request, user: User = CurrentUser):
+async def connect_sms(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     """No real SMS integration exists (there's no carrier/aggregator
     account behind this, unlike Google's real OAuth or WhatsApp's real
     Meta Business number) - this just flips a stored preference so the
@@ -194,7 +194,7 @@ async def connect_sms(request: Request, user: User = CurrentUser):
 
 
 @router.post("/connectors/sms/disconnect", response_model=WorkspaceResponse)
-async def disconnect_sms(request: Request, user: User = CurrentUser):
+async def disconnect_sms(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     async with db_manager.session() as session:
         db_user = await signed_in_row(session, user)
         db_user.preferences = {**(db_user.preferences or {}), "sms_connected": False}
@@ -203,7 +203,7 @@ async def disconnect_sms(request: Request, user: User = CurrentUser):
 
 
 @router.post("/connectors/linkedin/connect", response_model=WorkspaceResponse)
-async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user: User = CurrentUser):
+async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     """Pasting a LinkedIn link directly on the website - same lookup+
     persist work as WhatsApp's connect_linkedin tool (wi_super_root/
     agent/tools/linkedin_tool.py's call to store_linkedin_profile),
@@ -218,7 +218,7 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     normalized = _normalize_linkedin_url(body.linkedin_url)
     if normalized is None:
         raise HTTPException(status_code=400, detail="That doesn't look like a LinkedIn profile link")
-    profile = await lookup_linkedin_profile(normalized)
+    profile = await lookup_linkedin_profile(normalized, user_id=user.id)
     if not profile.found:
         raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
     async with db_manager.session() as session:
@@ -232,7 +232,7 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
 
 
 @router.post("/connectors/linkedin/disconnect", response_model=WorkspaceResponse)
-async def disconnect_linkedin(request: Request, user: User = CurrentUser):
+async def disconnect_linkedin(request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     """Mirrors the shape of disconnect_google/disconnect_sms above (same
     generic app_ui.py disconnectConnector(key) call, just a different
     key) - there's no live connection to flip a status on here, so this

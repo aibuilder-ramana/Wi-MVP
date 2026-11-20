@@ -1,5 +1,6 @@
 import logging
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
@@ -29,7 +30,7 @@ class SuggestExternalFallback(Step[ExpertiseContext]):
         if ctx.finalists:
             return
         try:
-            result = await complete(SUGGEST_EXTERNAL_FALLBACK_SYSTEM_PROMPT, ctx.question, 80)
+            result = await complete(SUGGEST_EXTERNAL_FALLBACK_SYSTEM_PROMPT, ctx.question, 80, usage=LLMUsage(Feature.CIRCLE_SEARCH, ctx.user_id))
             ctx.addendum = result.strip()
             ctx.addendum_kind = "external_fallback"
         except Exception:

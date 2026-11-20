@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 import random
-from typing import Any, Optional
+from typing import Any, Optional, TypedDict
 
 import httpx
 
@@ -33,6 +33,20 @@ _BASE_BACKOFF_SECONDS = 0.5
 _MAX_BACKOFF_SECONDS = 8.0
 
 
+class _ContentBlock(TypedDict, total=False):
+    type: str
+    text: str
+
+
+class _ToolResult(TypedDict, total=False):
+    """The MCP tools/call `result` object - only the fields read here."""
+
+    isError: bool
+    # Whatever JSON the tool returns (a dict or a list) - tool-specific.
+    structuredContent: Any
+    content: list[_ContentBlock]
+
+
 class SwiggyAuthError(Exception):
     """401 or JSON-RPC -32001 - the access token is missing/expired.
     Caller should refresh and retry once; a second failure means the
@@ -50,8 +64,34 @@ class SwiggyDomainError(Exception):
     retried."""
 
 
+def _status_wants_retry(response: httpx.Response, tool_name: str, can_retry: bool) -> bool:
+    """Raises for a classified HTTP failure; True for a transient 5xx that may be retried."""
+    if response.status_code == 401:
+        raise SwiggyAuthError(f"{tool_name}: access token rejected")
+    if response.status_code == 400:
+        raise SwiggyBadInputError(f"{tool_name}: {response.text}")
+    if response.status_code in _RETRYABLE_STATUS:
+        if not can_retry:
+            response.raise_for_status()
+        return True
+    response.raise_for_status()
+    return False
+
+
+def _raise_unless_retryable(error: dict[str, Any], tool_name: str, can_retry: bool) -> None:
+    """A JSON-RPC error: auth (-32001) and domain errors raise; an internal
+    error (-32603) returns so the call is retried, while retries remain."""
+    code = error.get("code")
+    message = error.get("message", str(error))
+    if code == -32001:
+        raise SwiggyAuthError(f"{tool_name}: {message}")
+    if code == -32603 and can_retry:
+        return
+    raise SwiggyDomainError(f"{tool_name}: {message}")
+
+
 async def call_tool(
-    server: str, tool_name: str, arguments: dict, access_token: str, *, retryable: bool = True,
+    server: str, tool_name: str, arguments: dict[str, Any], access_token: str, *, retryable: bool = True,
 ) -> Any:
     """Calls one MCP tool and returns its parsed payload (the dict/list
     `structuredContent` carries, or the parsed first text block).
@@ -79,44 +119,27 @@ async def call_tool(
 
     attempt = 0
     while True:
+        can_retry = retryable and attempt < _MAX_RETRIES
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 response = await client.post(url, json=body, headers=headers)
         except httpx.HTTPError:
-            if not retryable or attempt >= _MAX_RETRIES:
+            if not can_retry:
                 raise
             await _backoff(attempt)
             attempt += 1
             continue
 
-        if response.status_code == 401:
-            raise SwiggyAuthError(f"{tool_name}: access token rejected")
-        if response.status_code == 400:
-            raise SwiggyBadInputError(f"{tool_name}: {response.text}")
-        if response.status_code in _RETRYABLE_STATUS:
-            if not retryable or attempt >= _MAX_RETRIES:
-                response.raise_for_status()
-            await _backoff(attempt)
-            attempt += 1
-            continue
-        response.raise_for_status()
-
-        envelope = response.json()
-        if "error" in envelope:
-            code = envelope["error"].get("code")
-            message = envelope["error"].get("message", str(envelope["error"]))
-            if code == -32001:
-                raise SwiggyAuthError(f"{tool_name}: {message}")
-            if code == -32603 and retryable and attempt < _MAX_RETRIES:
-                await _backoff(attempt)
-                attempt += 1
-                continue
-            raise SwiggyDomainError(f"{tool_name}: {message}")
-
-        return _read_tool_data(envelope.get("result", {}), tool_name)
+        if not _status_wants_retry(response, tool_name, can_retry):
+            envelope = response.json()
+            if "error" not in envelope:
+                return _read_tool_data(envelope.get("result", {}), tool_name)
+            _raise_unless_retryable(envelope["error"], tool_name, can_retry)
+        await _backoff(attempt)
+        attempt += 1
 
 
-def _read_tool_data(result: dict, tool_name: str) -> Any:
+def _read_tool_data(result: _ToolResult, tool_name: str) -> Any:
     if result.get("isError"):
         message = _first_text(result) or f"{tool_name} failed"
         raise SwiggyDomainError(message)
@@ -141,7 +164,7 @@ def _read_tool_data(result: dict, tool_name: str) -> Any:
     return parsed
 
 
-def _first_text(result: dict) -> str | None:
+def _first_text(result: _ToolResult) -> str | None:
     for block in result.get("content", []) or []:
         if block.get("type") == "text":
             return block.get("text")
@@ -150,4 +173,4 @@ def _first_text(result: dict) -> str | None:
 
 async def _backoff(attempt: int) -> None:
     delay = min(_BASE_BACKOFF_SECONDS * (2 ** attempt), _MAX_BACKOFF_SECONDS)
-    await asyncio.sleep(delay * (0.5 + random.random() / 2))
+    await asyncio.sleep(delay * (0.5 + random.random() / 2))  # noqa: S311 - backoff jitter, not security

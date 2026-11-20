@@ -9,8 +9,9 @@ or confirmation, not arbitrate a race).
 """
 import uuid
 from collections import Counter
-from datetime import datetime, timedelta
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -36,6 +37,7 @@ from wi_common.db.models import (
 from wi_common.utils.timezones import e164
 
 from .config import get_config
+from .recurrence import RecurrenceRule
 from .state_machine import FIREABLE, LIVE
 from .time_rules import phone_timezone, valid_timezone
 
@@ -84,7 +86,8 @@ async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -
             pg_insert(NudgePreference).values(user_id=user_id, privacy_mode="detailed").on_conflict_do_nothing()
         )
         prefs = await session.get(NudgePreference, user_id, populate_existing=True)
-    assert prefs is not None
+    if prefs is None:
+        raise RuntimeError("nudge preferences row missing right after insert")
     return prefs
 
 
@@ -127,9 +130,9 @@ async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> str | Non
 
 # --------------------------------------------------------------- nudges
 
-async def create_nudge(
+async def create_nudge(  # noqa: PLR0913 - the new row's columns; test helpers call it positionally
     session: AsyncSession, user_id: uuid.UUID, title: str, kind: str, tz: str,
-    recurrence: dict | None, ends_on, privacy_mode: str | None = None, source: str = "typed",
+    recurrence: RecurrenceRule | None, ends_on: date | None, privacy_mode: str | None = None, source: str = "typed",
 ) -> Nudge:
     nudge = Nudge(
         user_id=user_id, title=title, kind=kind, tz=tz, recurrence=recurrence, ends_on=ends_on,
@@ -292,9 +295,10 @@ async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Nu
 
 # -------------------------------------------------------- audit / operations
 
-def audit(
-    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str, nudge_id=None, occurrence_id=None,
-    before: str | None = None, after: str | None = None, detail: dict | None = None,
+def audit(  # noqa: PLR0913 - one audit row's columns; 20+ call sites pass them positionally
+    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str,
+    nudge_id: uuid.UUID | None = None, occurrence_id: uuid.UUID | None = None,
+    before: str | None = None, after: str | None = None, detail: dict[str, Any] | None = None,
 ) -> None:
     session.add(NudgeAuditEvent(
         user_id=user_id, nudge_id=nudge_id, occurrence_id=occurrence_id, event=event, actor=actor,
@@ -302,30 +306,36 @@ def audit(
     ))
 
 
-async def get_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str,
-) -> NudgeOperation | None:
+@dataclass(frozen=True)
+class OperationKey:
+    """Identifies one idempotent operation: whose, from which inbound message,
+    what kind, and the command's own key."""
+    user_id: uuid.UUID
+    inbound_message_id: str
+    kind: str
+    command_key: str
+
+
+async def get_operation(session: AsyncSession, key: OperationKey) -> NudgeOperation | None:
     return (await session.execute(
         select(NudgeOperation).where(
-            NudgeOperation.user_id == user_id, NudgeOperation.inbound_message_id == inbound_message_id,
-            NudgeOperation.operation_kind == kind, NudgeOperation.command_key == command_key,
+            NudgeOperation.user_id == key.user_id, NudgeOperation.inbound_message_id == key.inbound_message_id,
+            NudgeOperation.operation_kind == key.kind, NudgeOperation.command_key == key.command_key,
         )
     )).scalar_one_or_none()
 
 
-def add_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str, result: dict,
-) -> None:
+def add_operation(session: AsyncSession, key: OperationKey, result: dict[str, Any]) -> None:
     session.add(NudgeOperation(
-        user_id=user_id, inbound_message_id=inbound_message_id, operation_kind=kind,
-        command_key=command_key, result=result,
+        user_id=key.user_id, inbound_message_id=key.inbound_message_id, operation_kind=key.kind,
+        command_key=key.command_key, result=result,
     ))
 
 
 # ----------------------------------------------------------------- snapshots
 
 def add_snapshot(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list[dict[str, Any]], expires_at: datetime,
 ) -> None:
     session.add(NudgeListSnapshot(user_id=user_id, kind=kind, items=items, expires_at=expires_at))
 
@@ -344,7 +354,7 @@ async def latest_snapshot(
 # ----------------------------------------------------------- pending actions
 
 def add_pending(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict[str, Any], expires_at: datetime,
 ) -> PendingAgentAction:
     pending = PendingAgentAction(
         id=uuid.uuid4(), user_id=user_id, kind=kind, payload=payload,
@@ -403,19 +413,28 @@ async def set_runtime_flag(session: AsyncSession, key: str, value: bool) -> None
     ))
 
 
-async def claim_due(
+async def claim_due(  # noqa: PLR0913 - the claim's filters, passed by name
     session: AsyncSession, now: datetime, worker_id: str, lease_seconds: int, limit: int,
+    *, due_before: datetime | None = None, occurrence_id: uuid.UUID | None = None,
 ) -> list[NudgeOccurrence]:
     """Claims due occurrences for this worker: FOR UPDATE SKIP LOCKED so two
     workers never take the same row, a lease so a crashed claim is
     reclaimable, and an attempt row (CLAIMED) written in the same
-    transaction."""
+    transaction.
+
+    due_before (default: now) limits the claim to occurrences due by then -
+    the sweep uses it to leave the last minutes to their Cloud Tasks.
+    occurrence_id claims just that one, if it is due (a Cloud Task firing)."""
+    filters = [
+        NudgeOccurrence.next_fire_at.is_not(None), NudgeOccurrence.next_fire_at <= (due_before or now),
+        NudgeOccurrence.state.in_(FIREABLE),
+        or_(NudgeOccurrence.lease_until.is_(None), NudgeOccurrence.lease_until < now),
+    ]
+    if occurrence_id is not None:
+        filters.append(NudgeOccurrence.id == occurrence_id)
     rows = list((await session.execute(
-        select(NudgeOccurrence).where(
-            NudgeOccurrence.next_fire_at.is_not(None), NudgeOccurrence.next_fire_at <= now,
-            NudgeOccurrence.state.in_(FIREABLE),
-            or_(NudgeOccurrence.lease_until.is_(None), NudgeOccurrence.lease_until < now),
-        ).order_by(NudgeOccurrence.next_fire_at).limit(limit).with_for_update(skip_locked=True)
+        select(NudgeOccurrence).where(*filters)
+        .order_by(NudgeOccurrence.next_fire_at).limit(limit).with_for_update(skip_locked=True)
     )).scalars().all())
     for occurrence in rows:
         occurrence.claimed_by = worker_id

@@ -16,12 +16,14 @@ Also the account-deletion endpoint (DELETE /internal/users/{user_id}).
 """
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -47,7 +49,22 @@ class GoogleConnectedRequest(BaseModel):
     user_id: str
 
 
-def question_awaiting_connection(messages) -> str | None:
+class AgentRunRequest(BaseModel):
+    user_id: str
+    prompt: str
+    run_id: str
+
+
+# Prepended to a scheduled task's text so the agent knows nobody is waiting
+# to answer a question right now, and that writes still need a "yes".
+SCHEDULED_TASK_NOTE = (
+    "[Scheduled task the user set up earlier - do it now and reply with the result. Don't ask "
+    "follow-up questions. If it needs an email sent or a calendar change, only draft it so the user "
+    "can confirm.]"
+)
+
+
+def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
     """The question to replay, or None. Pure, so it can be tested without a graph.
 
     A question is replayed ONLY if the turn it started ended in the IMPLICIT connect
@@ -94,8 +111,25 @@ async def _last_human_message(user_id: uuid.UUID) -> str | None:
     return question_awaiting_connection(messages)
 
 
-@router.post("/google-connected")
-async def google_connected(body: GoogleConnectedRequest) -> dict:
+@router.post("/agent/run", response_model=dict)
+async def run_agent_task(body: AgentRunRequest) -> dict[str, str]:
+    """A scheduled task coming due (kind "task"): run the agent with the
+    task's text, as if the user had just sent it, and send the answer on
+    WhatsApp. The caller never retries a call that may have run (timeouts
+    and 5xx are treated as unknown), so this isn't repeated."""
+    user_id = uuid.UUID(body.user_id)
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        raise HTTPException(status_code=404, detail="no WhatsApp number for this user")
+    logger.info("running scheduled task", extra={"user_id": str(user_id), "run_id": body.run_id})
+    reply = await ainvoke_agent(user_id, user.phone_number, f"{SCHEDULED_TASK_NOTE} {body.prompt}")
+    await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
+    return {"status": "sent", "run_id": body.run_id}
+
+
+@router.post("/google-connected", response_model=dict)
+async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
     user_id = uuid.UUID(body.user_id)
     try:
         # Google just connected: use the calendar's own time zone, unless
@@ -138,7 +172,7 @@ async def google_connected(body: GoogleConnectedRequest) -> dict:
     return {"notified": True, "replayed": True}
 
 
-async def _delete_presignup_thread(session, phone_number: str) -> None:
+async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
     """Deletes the LangGraph thread presignup_graph keys by raw phone
     digits (thread_id=from_number, see onboarding/__init__.py's
     handle_presignup) - a different key space from the main agent's own
@@ -154,10 +188,11 @@ async def _delete_presignup_thread(session, phone_number: str) -> None:
     """
     national = national_number(phone_number)
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
-        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})
+        # S608: table names come from the fixed tuple above, never from input.
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})  # noqa: S608
 
 
-async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict:
+async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict[str, object]:
     """Removes every trace of an account, in an order where a failure
     leaves something retryable: both LangGraph threads (the phone-keyed
     presignup one and the user_id one - neither has an FK to users), the
@@ -186,20 +221,20 @@ async def delete_account_everywhere(user: User | None, phone_number: str | None)
     return {"status": "ok", "had_account": True}
 
 
-@router.delete("/users/{user_id}")
-async def delete_account(user_id: str) -> dict:
+@router.delete("/users/{user_id}", response_model=dict)
+async def delete_account(user_id: str) -> dict[str, object]:
     """Full account deletion - wi_web_service's DELETE /api/me calls this."""
     try:
         uid = uuid.UUID(user_id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="invalid user_id")
+        raise HTTPException(status_code=400, detail="invalid user_id") from None
     async with db_manager.session() as session:
         user = await session.get(User, uid)
     return await delete_account_everywhere(user, None)
 
 
-@router.delete("/users/by-phone/{phone_number}")
-async def delete_account_by_phone(phone_number: str) -> dict:
+@router.delete("/users/by-phone/{phone_number}", response_model=dict)
+async def delete_account_by_phone(phone_number: str) -> dict[str, object]:
     """Ops: the same full deletion, by phone number (a deletion request
     that arrives over WhatsApp or email)."""
     async with db_manager.session() as session:

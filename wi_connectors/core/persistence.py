@@ -132,7 +132,7 @@ async def get_ingestion_document(
     return result.scalar_one_or_none()
 
 
-async def upsert_ingestion_document(
+async def upsert_ingestion_document(  # noqa: PLR0913 - the row's identity columns; tests stub this exact signature
     session: AsyncSession,
     user_id: uuid.UUID,
     connector_type: str,
@@ -195,7 +195,7 @@ async def create_sync_job(
         resource_type=resource_type.upper(),
         sync_type=sync_type,
         status="RUNNING",
-        started_at=datetime.utcnow(),
+        started_at=datetime.now(UTC),
     )
     session.add(job)
     await session.flush()
@@ -210,7 +210,7 @@ async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
     return bool(job and job.cancel_requested)
 
 
-async def finish_sync_job(
+async def finish_sync_job(  # noqa: PLR0913 - the SyncJob's closing columns; tests assert on these positional args
     session: AsyncSession,
     job_id: uuid.UUID,
     status: str,
@@ -223,7 +223,7 @@ async def finish_sync_job(
     if job is None:
         return
     job.status = status
-    job.completed_at = datetime.utcnow()
+    job.completed_at = datetime.now(UTC)
     job.records_processed = records_processed
     job.records_created = records_created
     job.records_updated = records_updated
@@ -274,12 +274,14 @@ async def _get_sync_state_row(
     return result.scalar_one_or_none()
 
 
-def _new_sync_state_row(connection_id: uuid.UUID, connector_type: str, **fields) -> ConnectorSyncState:
+def _new_sync_state_row(
+    connection_id: uuid.UUID, connector_type: str, sync_token: str | None = None,
+) -> ConnectorSyncState:
     return ConnectorSyncState(
         connection_id=connection_id,
         connector_type=connector_type,
         resource_key=_resource_key(connector_type),
-        **fields,
+        sync_token=sync_token,
     )
 
 
@@ -322,7 +324,7 @@ async def save_sync_state(
     checkpoint on a partial failure would silently lose whatever didn't
     succeed.
     """
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     sync_token = sync_state.get("last_sync_token")
     sync_status = sync_state.get("sync_status", "ACTIVE")
 
@@ -337,7 +339,7 @@ async def save_sync_state(
         row.last_successful_sync_at = now
 
 
-async def save_watch_channel(
+async def save_watch_channel(  # noqa: PLR0913 - optional channel fields passed by keyword; tests stub them as **kwargs
     connection_id: uuid.UUID,
     connector_type: str,
     expiration_at: datetime | None = None,

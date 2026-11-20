@@ -44,8 +44,8 @@ def chat_url(expert: Expert, question: str) -> str:
     return f"https://wa.me/{DEMO_CONTACT_NUMBER}?text={quote(text)}"
 
 
-@router.get("/{token}", response_class=HTMLResponse)
-async def expert_page(token: str):
+@router.get("/{token}", response_class=HTMLResponse, response_model=None)
+async def expert_page(token: str) -> HTMLResponse:
     rec = await _load(token)
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
@@ -55,8 +55,8 @@ async def expert_page(token: str):
     return HTMLResponse(render_profile(rec, expert))
 
 
-@router.get("/{token}/answer", response_class=HTMLResponse)
-async def expert_answer_page(token: str):
+@router.get("/{token}/answer", response_class=HTMLResponse, response_model=None)
+async def expert_answer_page(token: str) -> HTMLResponse:
     rec = await _load(token)
     if rec is None:
         return HTMLResponse(render_not_found(), status_code=404)
@@ -66,8 +66,8 @@ async def expert_answer_page(token: str):
     return HTMLResponse(render_answer(rec, expert, twin_answer(expert, rec.question)))
 
 
-@router.post("/{token}/pay")
-async def expert_pay(token: str):
+@router.post("/{token}/pay", response_model=None)
+async def expert_pay(token: str) -> JSONResponse | dict[str, object]:
     rec = await _load(token)
     if rec is None:
         return JSONResponse(status_code=404, content={"detail": "This link has expired."})
@@ -85,9 +85,7 @@ async def expert_pay(token: str):
 # ---------------------------------------------------------------- rendering
 
 _STYLE = """
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<link href="/static/fonts/fonts.css" rel="stylesheet">
 <style>
   :root {
     --ink: #0f2436; --ink-2: #4b5a66; --muted: #8a949c; --line: rgba(15,36,54,.1);

@@ -1,0 +1,264 @@
+# Wi's alert rules. Each is one PromQL query (A) and a threshold on it (B).
+# Metric names are the OpenTelemetry names as Prometheus stores them: dots
+# become underscores, counters end in _total, seconds histograms in
+# _seconds. Every rule's summary says what to look at first.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: wi-availability
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-http-5xx
+        title: HTTP 5xx above 2%
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service_name }} is failing more than 2% of requests"
+          description: "Open the Wi Overview dashboard, then the service's logs in Loki filtered to level=ERROR."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+                / sum by (service_name) (rate(http_server_request_duration_seconds_count[5m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.02]}}]
+
+      - uid: wi-service-silent
+        title: A service stopped reporting
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.job }} has sent no telemetry for 5 minutes"
+          description: "It may be down or restarting. Check its deployment in Railway."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # target_info names a service by job="wi/<service.name>".
+              expr: >-
+                group by (job) (target_info{job=~"wi/.+"} offset 20m)
+                unless group by (job) (target_info{job=~"wi/.+"})
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+  - orgId: 1
+    name: wi-llm
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-llm-budget-80
+        title: LLM budget 80% used
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "Today's LLM spend has passed 80% of the daily budget"
+          description: "See LLM usage → cost by feature and top users. At 100% every LLM call is refused until midnight UTC."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max(wi_llm_budget{kind="spent"}) / max(wi_llm_budget{kind="limit"})
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.8]}}]
+
+      - uid: wi-llm-budget-refusing
+        title: LLM budget is refusing calls
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "The daily LLM budget is used up; AI features are refusing calls"
+          description: "Raise LLM_DAILY_BUDGET_USD in Railway if the spend is expected, otherwise find the feature in LLM usage."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(wi_llm_budget_refused_total[10m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+  - orgId: 1
+    name: wi-pipeline
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-kafka-lag
+        title: Kafka backlog growing
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "{{ $labels.consumer }} is more than 100 messages behind"
+          description: "Check the consumer's logs for errors or slow processing (Ingestion dashboard)."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum by (consumer) (wi_kafka_consumer_lag)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [100]}}]
+
+      - uid: wi-kafka-dead-letters
+        title: Messages dead-lettered
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "{{ $labels.consumer }} dead-lettered messages in the last 15 minutes"
+          description: "Search Loki for 'dead-lettering' in that consumer's service; each line names the event id."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum by (consumer) (increase(wi_kafka_consumed_total{outcome=~"dead_lettered|undecodable"}[15m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+      - uid: wi-sync-failing
+        title: Syncs failing
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "More than 2 {{ $labels.source }} syncs failed in 30 minutes"
+          description: "Ingestion dashboard → failed items; logs carry the connector's error."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 2400, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum by (source) (increase(wi_sync_runs_total{status="FAILED"}[30m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [2]}}]
+
+  - orgId: 1
+    name: wi-nudges
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-nudges-not-delivered
+        title: Reminders not delivered
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "Reminders failed to deliver in the last 15 minutes"
+          description: "Agent & Nudges dashboard → send outcomes. 'unrecorded' means Meta may have sent it but the result was not saved."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: sum(increase(wi_nudges_sends_total{outcome=~"not_delivered|unrecorded"}[15m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+      - uid: wi-nudges-late
+        title: Reminders running late
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "95% of reminders are going out more than 2 minutes late"
+          description: "Check wi-nudges-worker is running and its database queries (Agent & Nudges dashboard)."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: histogram_quantile(0.95, sum by (le) (rate(wi_nudges_lateness_seconds_bucket[10m])))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [120]}}]

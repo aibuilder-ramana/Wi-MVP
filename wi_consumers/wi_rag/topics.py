@@ -21,11 +21,12 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple
+from typing import List, Tuple, TypedDict
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from llm_gateway.clients import build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 from wi_common.db.models import TopicLink
 from wi_common.db.session import db_manager
@@ -51,7 +52,12 @@ _SYSTEM_PROMPT_TEMPLATE = (
 # re-run) - caching for a few minutes avoids one graph query per item
 # during a batch sync without needing to thread a shared value through
 # the per-item pipeline context.
-_category_cache: dict = {"categories": [], "fetched_at": 0.0}
+class _CategoryCache(TypedDict):
+    categories: list[str]
+    fetched_at: float  # time.monotonic()
+
+
+_category_cache: _CategoryCache = {"categories": [], "fetched_at": 0.0}
 _CACHE_TTL_SECONDS = 300
 
 # NOTE on topic-name consistency, 2026-10: this extractor used to be
@@ -105,7 +111,9 @@ async def extract_topics(user_id: uuid.UUID, content: str) -> list[ExtractedTopi
             return []
 
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.RAG_TOPICS, user_id),
+        )
         system_prompt = _SYSTEM_PROMPT_TEMPLATE.format(categories=", ".join(categories))
         result = await asyncio.to_thread(
             client.complete, system_prompt, content, 300, {"type": "json_object"}, 0.0,
@@ -134,7 +142,7 @@ async def extract_topics(user_id: uuid.UUID, content: str) -> list[ExtractedTopi
         return []
 
 
-async def record_topic_links(
+async def record_topic_links(  # noqa: PLR0913 - one item's identity plus its topics; tests call it positionally
     user_id: uuid.UUID,
     connection_id: uuid.UUID,
     connector_type: str,

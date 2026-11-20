@@ -8,10 +8,10 @@ import pytest
 
 pytest.importorskip("wi_web_service")
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from wi_web_service.api import ops  # noqa: E402
+from wi_web_service.api import ops
 
 TOKEN = "t" * 40
 

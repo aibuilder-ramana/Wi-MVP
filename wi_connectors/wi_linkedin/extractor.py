@@ -10,14 +10,17 @@ regex extraction" rule this codebase already follows elsewhere for
 field extraction).
 """
 import logging
-from typing import Any
+import uuid
+from typing import Any, TypedDict
 
 from langchain_anthropic import ChatAnthropic
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from llm_gateway.budget import BudgetCallback
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 logger = logging.getLogger("wi_connectors.wi_linkedin.extractor")
@@ -62,35 +65,62 @@ class _Extraction(BaseModel):
     )
 
 
-_EMPTY_RESULT: dict[str, Any] = {
+class ExtractedFields(TypedDict):
+    """What extract_fields returns - _Extraction flattened to plain data
+    (service.py builds the public LinkedInProfile from it)."""
+
+    name: str | None
+    headline: str | None
+    location: str | None
+    work_experience: list[dict[str, Any]]  # _WorkExperience.model_dump()
+    education: list[dict[str, Any]]  # _Education.model_dump()
+    skills: list[str]
+    summary: str | None
+
+
+_EMPTY_RESULT: ExtractedFields = {
     "name": None, "headline": None, "location": None,
     "work_experience": [], "education": [], "skills": [], "summary": None,
 }
 
 
-def _build_model():
+def _build_model(user_id: uuid.UUID) -> BaseChatModel:
     cfg = get_data_access_settings().llm
+    budget = BudgetCallback(LLMUsage(Feature.LINKEDIN_EXTRACT, user_id))
     if cfg.provider == "anthropic":
-        return ChatAnthropic(model=cfg.model, api_key=cfg.anthropic_api_key, temperature=0.0, callbacks=[BudgetCallback()])
+        # Passed as a dict: ChatAnthropic's pydantic-generated __init__
+        # signature names its fields by alias (model_name, ...) and marks
+        # several defaulted ones (timeout, stop) required, so the documented
+        # `model=` call cannot be checked statically.
+        anthropic_kwargs: dict[str, Any] = {
+            "model": cfg.model, "api_key": cfg.anthropic_api_key, "temperature": 0.0,
+            "callbacks": [budget],
+        }
+        return ChatAnthropic(**anthropic_kwargs)
     # ZDR: never stored at OpenAI (see llm_gateway's OPENAI_ZDR_KWARGS).
     return ChatOpenAI(
-        model=cfg.model, api_key=cfg.openai_api_key, temperature=0.0, store=False, use_responses_api=False,
-        callbacks=[BudgetCallback()],
+        model=cfg.model, api_key=SecretStr(cfg.openai_api_key), temperature=0.0, store=False, use_responses_api=False,
+        callbacks=[budget],
     )
 
 
-async def extract_fields(broad_text: str) -> dict:
+async def extract_fields(broad_text: str, *, user_id: uuid.UUID) -> ExtractedFields:
     """Returns the fields above, or _EMPTY_RESULT on any failure - same
     "safe default, never a false value" principle as this codebase's
     other narrow classifiers.
     """
     if not broad_text.strip():
-        return dict(_EMPTY_RESULT)
+        return _EMPTY_RESULT.copy()
     try:
-        model = _build_model().with_structured_output(_Extraction)
-        result: _Extraction = await model.ainvoke(
+        model = _build_model(user_id).with_structured_output(_Extraction)
+        result = await model.ainvoke(
             [SystemMessage(content=_SYSTEM_PROMPT), HumanMessage(content=broad_text)]
         )
+        if not isinstance(result, _Extraction):
+            # with_structured_output(<pydantic class>) returns instances of
+            # that class; anything else is a provider/library failure, and
+            # takes the same safe-empty path as any other below.
+            raise TypeError(f"structured output was {type(result).__name__}, not _Extraction")
         return {
             "name": result.name,
             "headline": result.headline,
@@ -102,4 +132,4 @@ async def extract_fields(broad_text: str) -> dict:
         }
     except Exception:
         logger.error("LinkedIn field extraction failed", exc_info=True)
-        return dict(_EMPTY_RESULT)
+        return _EMPTY_RESULT.copy()

@@ -19,11 +19,12 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, AsyncIterator
 
 from wi_common.db.models import IngestionItemEvent
 from wi_common.db.session import db_manager
+from wi_common.telemetry import get_meter, get_tracer
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence
 from wi_connectors.core.connections import connect
@@ -32,6 +33,16 @@ from wi_connectors.core.ingest import ingest_item
 from wi_connectors.core.lock import sync_lock
 
 logger = logging.getLogger("wi_connectors.core.sync")
+
+_tracer = get_tracer("wi.sync")
+_meter = get_meter("wi.sync")
+# Labels are bounded: source is a registered source name, status one of a
+# few fixed values. Never a user id.
+_items = _meter.create_counter("wi.sync.items", unit="{item}", description="Synced items, by source and status")
+_item_duration = _meter.create_histogram(
+    "wi.sync.item.duration", unit="s", description="Time to clean, store and publish one item",
+)
+_runs = _meter.create_counter("wi.sync.runs", unit="{run}", description="Sync runs, by source and final status")
 
 
 async def sync_user(user_id: uuid.UUID, source_names: list[str]) -> dict[str, dict[str, Any]]:
@@ -42,7 +53,7 @@ async def sync_user(user_id: uuid.UUID, source_names: list[str]) -> dict[str, di
     outcomes = await asyncio.gather(*(
         _sync_locked(user_id, name, connector) for name, connector in connectors.items()
     ))
-    return dict(zip(connectors, outcomes))
+    return dict(zip(connectors, outcomes, strict=True))
 
 
 async def _sync_locked(user_id: uuid.UUID, name: str, connector: BaseConnector) -> dict[str, Any]:
@@ -59,6 +70,15 @@ async def _sync_locked(user_id: uuid.UUID, name: str, connector: BaseConnector) 
     return {**outcome, "connection_id": connector.config.connection_id}
 
 
+@dataclass(frozen=True)
+class _Job:
+    """The sync run every per-item step records against."""
+    job_id: uuid.UUID
+    user_id: uuid.UUID
+    connection_id: uuid.UUID
+    name: str
+
+
 @dataclass
 class _Tally:
     processed: int = 0
@@ -69,7 +89,7 @@ class _Tally:
 
 
 async def sync_connector(
-    user_id: uuid.UUID, connector: BaseConnector, name: str, items, sync_type: str = "INCREMENTAL",
+    user_id: uuid.UUID, connector: BaseConnector, name: str, items: AsyncIterator[Any], sync_type: str = "INCREMENTAL",
 ) -> dict[str, Any]:
     """Steps 3-5 for one connector: SyncJob, process every item, finish.
 
@@ -82,21 +102,26 @@ async def sync_connector(
         job = await persistence.create_sync_job(session, user_id, connection_id, name, sync_type)
 
     tally = _Tally()
-    cancelled = await _process_all(items, tally, job.id, user_id, connection_id, name)
-    await _finish(connector, connection_id, name, job.id, tally, cancelled)
+    run = _Job(job.id, user_id, connection_id, name)
+    with _tracer.start_as_current_span(f"sync {name}") as span:
+        span.set_attribute("wi.source", name)
+        span.set_attribute("wi.sync.type", sync_type)
+        span.set_attribute("wi.user_id", str(user_id))
+        cancelled = await _process_all(items, tally, run)
+        await _finish(connector, run, tally, cancelled)
+        span.set_attribute("wi.sync.processed", tally.processed)
+        span.set_attribute("wi.sync.errors", tally.errors)
     return {
         "processed": tally.processed,
         "created": tally.created,
         "updated": tally.updated,
         "errors": tally.errors,
         "cancelled": cancelled,
-        "last_sync": datetime.utcnow().isoformat(),
+        "last_sync": datetime.now(UTC).isoformat(),
     }
 
 
-async def _process_all(
-    items, tally: _Tally, job_id: uuid.UUID, user_id: uuid.UUID, connection_id: uuid.UUID, name: str,
-) -> bool:
+async def _process_all(items: AsyncIterator[Any], tally: _Tally, run: _Job) -> bool:
     """Pulls items one by one, processing up to item_concurrency at once.
     Stops early if the job is cancelled (returns True) or fetching fails."""
     # Only this loop calls __anext__ (an async generator must not be iterated
@@ -104,8 +129,9 @@ async def _process_all(
     # item, so at most item_concurrency items are fetched-but-unfinished.
     # The tally's ints are safe to update from the tasks: asyncio is
     # single-threaded and no update awaits between read and write.
+    job_id, name = run.job_id, run.name
     semaphore = asyncio.Semaphore(get_settings().sync.item_concurrency)
-    in_flight: set[asyncio.Task] = set()
+    in_flight: set[asyncio.Task[None]] = set()
     iterator = items.__aiter__()
     cancelled = False
 
@@ -132,9 +158,9 @@ async def _process_all(
 
         tally.processed += 1  # every item examined, success or not
 
-        async def _run(item=raw_item) -> None:
+        async def _run(item: Any = raw_item) -> None:
             try:
-                await _process_one(item, tally, job_id, user_id, connection_id, name)
+                await _process_one(item, tally, run)
             finally:
                 semaphore.release()
 
@@ -147,10 +173,9 @@ async def _process_all(
     return cancelled
 
 
-async def _process_one(
-    raw_item: Any, tally: _Tally, job_id: uuid.UUID, user_id: uuid.UUID, connection_id: uuid.UUID, name: str,
-) -> None:
+async def _process_one(raw_item: Any, tally: _Tally, run: _Job) -> None:
     """One item: skipped, ingested, or failed - and logged either way."""
+    job_id, user_id, connection_id, name = run.job_id, run.user_id, run.connection_id, run.name
     started = time.monotonic()
     fallback_title = str(raw_item.get("id")) if isinstance(raw_item, dict) else None
 
@@ -177,11 +202,9 @@ async def _process_one(
     await _log_item(job_id, user_id, name, result.get("title"), "SUCCESS", started, None)
 
 
-async def _finish(
-    connector: BaseConnector, connection_id: uuid.UUID, name: str,
-    job_id: uuid.UUID, tally: _Tally, cancelled: bool,
-) -> None:
+async def _finish(connector: BaseConnector, run: _Job, tally: _Tally, cancelled: bool) -> None:
     """Move the checkpoint only after a clean pass, then close the SyncJob."""
+    connection_id, name, job_id = run.connection_id, run.name, run.job_id
     if cancelled:
         status = "CANCELLED"  # checkpoint stays put; not an error
     elif tally.errors == 0:
@@ -191,6 +214,7 @@ async def _finish(
         await persistence.mark_sync_attempt_failed(connection_id, name, tally.last_error or "unknown error")
         status = "FAILED"
 
+    _runs.add(1, {"source": name, "status": status})
     async with db_manager.session() as session:
         await persistence.finish_sync_job(
             session, job_id, status, tally.processed, tally.created, tally.updated,
@@ -198,11 +222,14 @@ async def _finish(
         )
 
 
-async def _log_item(
+async def _log_item(  # noqa: PLR0913 - one IngestionItemEvent row's fields; tests stub this exact signature
     job_id: uuid.UUID, user_id: uuid.UUID, name: str, title: str | None,
     status: str, started: float, error: str | None,
 ) -> None:
-    """One IngestionItemEvent row per item, for the admin dashboard."""
+    """One IngestionItemEvent row per item, plus the wi.sync.item* metrics."""
+    labels = {"source": name, "status": status}
+    _items.add(1, labels)
+    _item_duration.record(time.monotonic() - started, labels)
     try:
         async with db_manager.session() as session:
             session.add(IngestionItemEvent(

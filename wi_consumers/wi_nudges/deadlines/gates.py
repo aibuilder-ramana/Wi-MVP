@@ -21,6 +21,7 @@ for review (abstain). "review:*" outcomes never reach the user and are counted s
 can be watched.
 """
 import re
+from collections.abc import Iterable
 from datetime import date
 from typing import Optional
 
@@ -36,7 +37,7 @@ _QUOTE_MARKERS = re.compile(
 )
 
 
-def split_header_body(content: str):
+def split_header_body(content: str) -> tuple[str, str]:
     split = content.find("\n\n")
     return (content[:split], content[split + 2:]) if split > 0 else ("", content)
 
@@ -75,7 +76,7 @@ def old_forward(content: str, received: date, max_age_days: int) -> str | None:
     return "old_forward" if (received - max(full)).days > max_age_days else None
 
 
-def bulk_label(labels) -> str | None:
+def bulk_label(labels: Iterable[str] | None) -> str | None:
     return "bulk_mail" if BULK_LABELS & set(labels or ()) else None
 
 
@@ -110,11 +111,11 @@ _QUOTATION = re.compile(r"\b(?:quotation|quote\s+(?:no|number|#)|proforma|pro-fo
                         r"price\s+quote|this\s+(?:quote|estimate)\b)", re.I)
 
 
-def _sentences(text: str):
+def _sentences(text: str) -> list[str]:
     return re.split(r"(?<=[.!?])\s+|\n+", text)
 
 
-def _unhedged(pattern: "re.Pattern", text: str) -> bool:
+def _unhedged(pattern: re.Pattern[str], text: str) -> bool:
     return any(pattern.search(s) and not _HEDGE.search(s) for s in _sentences(text))
 
 
@@ -215,8 +216,8 @@ def phishing(text: str, sender: str = "", reply_to: str = "", auth: str = "") ->
     return "suspected_phishing" if (sum(infra) >= 2 or (any(infra) and pushy)) else None
 
 
-def before_model(
-    content: str, labels, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
+def before_model(  # noqa: PLR0913 - metadata of one email; tests call it positionally
+    content: str, labels: Iterable[str] | None, received: date, max_age_days: int, sender: str = "", reply_to: str = "", auth: str = "",
 ) -> str | None:
     """The checks that read only the email's own metadata and wording and need no model.
     `content` should already be `top_level(content)`. `sender`, `reply_to` and `auth` (the

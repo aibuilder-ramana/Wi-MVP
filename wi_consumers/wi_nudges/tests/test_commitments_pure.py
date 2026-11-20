@@ -1,6 +1,7 @@
 """Commitment detection without a database: cues, recipients, validation (every
 rejection reason), the model's reply shape, sensitivity and wording."""
 import json
+import uuid
 from datetime import UTC, date, datetime, timezone
 
 import pytest
@@ -9,6 +10,8 @@ from wi_nudges.commitments import detect, people, texts
 from wi_nudges.commitments.detect import ExtractionError
 from wi_nudges.config import NudgesConfig
 from wi_nudges.deadlines.plan import ReminderPlan
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
 CFG = NudgesConfig()
 SENT = date(2026, 11, 2)          # Monday
@@ -229,36 +232,34 @@ def test_anything_else_is_malformed_and_raises(reply):
     assert caught.value.kind == "malformed"
 
 
-@pytest.mark.asyncio
 async def test_a_slow_or_failing_model_raises_never_no_commitment():
     import asyncio
 
-    async def slow(system, user):
+    async def slow(system, user, usage):
         await asyncio.sleep(1)
         return "{}"
 
-    async def broken(system, user):
+    async def broken(system, user, usage):
         raise RuntimeError("boom")
 
     cfg = NudgesConfig(deadline_extractor_timeout_seconds=0.05)
     with pytest.raises(ExtractionError) as timeout:
-        await detect.extract("h", "a", SENT, "UTC", slow, cfg)
+        await detect.extract("h", "a", SENT, "UTC", slow, cfg, user_id=TEST_USER)
     assert timeout.value.kind == "timeout"
     with pytest.raises(ExtractionError) as provider:
-        await detect.extract("h", "a", SENT, "UTC", broken, CFG)
+        await detect.extract("h", "a", SENT, "UTC", broken, CFG, user_id=TEST_USER)
     assert provider.value.kind == "provider"
 
 
-@pytest.mark.asyncio
 async def test_the_prompt_carries_the_sent_date_weekday_and_zone_and_never_a_forwarded_block():
     seen = []
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         seen.append(user)
         return json.dumps({"commitments": []})
 
     body = "I'll send it Friday.\n---------- Forwarded message ---------\nsecret forwarded text"
-    await detect.extract("Subject: x\nFrom: a\nTo: b", people.authored_text(body), SENT, "America/New_York", llm, CFG)
+    await detect.extract("Subject: x\nFrom: a\nTo: b", people.authored_text(body), SENT, "America/New_York", llm, CFG, user_id=TEST_USER)
     assert "2026-11-02 (Monday)" in seen[0] and "America/New_York" in seen[0] and "secret forwarded" not in seen[0]
 
 

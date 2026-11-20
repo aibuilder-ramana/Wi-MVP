@@ -43,6 +43,9 @@ class User(Base, UUIDMixin, TimestampMixin):
         default=UserStatus.ACTIVE, nullable=False
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Sign-out ends every session issued before this moment (session JWTs
+    # are otherwise valid until they expire) - see web auth/session.py.
+    sessions_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # The iCloud address used to send/receive iMessage on the user's
     # behalf - distinct from `email` (the account's own identity email,

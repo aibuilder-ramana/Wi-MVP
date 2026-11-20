@@ -10,35 +10,36 @@ graph.ainvoke_agent reads it from the ToolMessage artifact.
 import asyncio
 import logging
 from datetime import UTC, datetime, timezone
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_nudges import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 from wi_nudges.service import handle_command
 
-from ..helpers._confirmation_classifier import _fast_client
+from ..helpers._confirmation_classifier import fast_client
 
 logger = logging.getLogger("wi_super_root.agent.tools.nudges")
 
 NUDGE_ARTIFACT_KIND = "nudge_reply"
 
 
-async def _llm_complete(system: str, user: str) -> str:
+async def _llm_complete(system: str, user: str, usage: LLMUsage) -> str:
     """The narrow structured-parse call wi_nudges may use as a fallback for
     a time phrase its own grammar can't place (always confirmed with the
     user before anything is created)."""
-    return await asyncio.to_thread(_fast_client().complete, system, user, 300, None, 0.0)
+    return await asyncio.to_thread(fast_client(usage).complete, system, user, 300, None, 0.0)
 
 
-def _artifact(reply: NudgeReply) -> dict:
+def _artifact(reply: NudgeReply) -> dict[str, Any]:
     return {"kind": NUDGE_ARTIFACT_KIND, **reply.model_dump(mode="json")}
 
 
 @tool(response_format="content_and_artifact", return_direct=True)
-async def manage_nudges(
+async def manage_nudges(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     action: Literal[
         "create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause", "resume", "undo",
         "settings", "confirm", "decline", "unknown",
@@ -46,11 +47,11 @@ async def manage_nudges(
     request: str,
     config: RunnableConfig,
     title: str | None = None,
-    kind: Literal["todo", "event"] = "todo",
+    kind: Literal["todo", "event", "task"] = "todo",
     when_text: str | None = None,
     target_text: str | None = None,
     scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
-) -> tuple[str, dict]:
+) -> tuple[str, dict[str, Any]]:
     """Create and manage the user's reminders ("nudges") that Wi sends them
     on WhatsApp. Use for "remind me to...", "nudge me...", "don't let me
     forget...", and for managing existing reminders: list them, move,
@@ -63,7 +64,7 @@ async def manage_nudges(
     - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | confirm / decline (the user's typed yes/no to a question THIS tool just asked) | unknown.
     - request: the user's message, verbatim.
     - title: for create/modify - short wording of what to remind about, without the time ("call Mom", "pay rent").
-    - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done").
+    - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done"), "task" when the user wants Wi to DO something at that time and send the result ("every weekday at 8am, tell me what needs my attention", "tomorrow at 9, summarize my unread emails", "every Friday at 5, list my meetings next week") - title is then the request itself WITHOUT the time ("tell me what needs my attention today", "summarize my unread emails"), and the time goes in when_text as usual.
     - when_text: the time phrase exactly as said ("tomorrow at 3", "every Friday at 5pm", "in 2 hours", "Pacific" when answering a time-zone question). Include a stated zone/city ("9am in London").
     - target_text: which existing reminder - the number from a list ("3"), words from its title, or "all". Leave empty for "it"/"that one".
     - scope: "series" for "all future", "occurrence" for "just this one", "all" for everything, else "unspecified".

@@ -3,11 +3,18 @@ passes in and the reply (text + buttons + ids) that comes back out.
 """
 import enum
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
+
+from llm_gateway.usage import LLMUsage
+
+# The model call wi_nudges is given (it never builds a client itself):
+# (system prompt, user prompt, who and what it is for) -> reply text.
+LlmComplete = Callable[[str, str, LLMUsage], Awaitable[str]]
 
 
 class NudgeStatus(str, enum.Enum):
@@ -50,7 +57,7 @@ class NudgeCommand(BaseModel):
     action: Action
     request: str
     title: str | None = None
-    kind: Literal["todo", "event"] = "todo"
+    kind: Literal["todo", "event", "task"] = "todo"
     when_text: str | None = None
     target_text: str | None = None
     scope: Scope = "unspecified"

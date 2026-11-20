@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
@@ -13,12 +14,13 @@ from graphiti_core.search.search_config import SearchResults
 from sqlalchemy import select
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
 from wi_rag.graph.ontology import ENTITY_TYPES
 
-from .config import get_settings
+from .config import QueryConfig, get_settings
 from .prompts import (
     CLASSIFY_SYSTEM_PROMPT,
     EXTRACT_TOPIC_SYSTEM_PROMPT,
@@ -33,22 +35,22 @@ from .prompts import (
 logger = logging.getLogger("wi_super_root")
 
 
-def _default_client() -> LLMClient:
+def _default_client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-def _fast_client() -> LLMClient:
+def _fast_client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-def _search_client() -> LLMClient:
+def _search_client(usage: LLMUsage) -> LLMClient:
     """Only for answer_from_general_knowledge - see LLMConfig.search_model's
     docstring for why this is a model swap, not a provider swap.
     """
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.search_model or cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.search_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
 NOT_FOUND_MESSAGE = (
@@ -61,9 +63,9 @@ UNCLEAR_MESSAGE = "I don't understand the question."
 WRITE_ACTION_MESSAGE = "I don't support write actions as of now."
 
 
-async def classify_message(text: str) -> str:
+async def classify_message(text: str, *, user_id: uuid.UUID) -> str:
     try:
-        client = _fast_client()
+        client = _fast_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -152,10 +154,10 @@ def _capitalized_candidates(question: str) -> list[str]:
     return candidates
 
 
-async def extract_topic_keywords(question: str) -> list[str]:
+async def extract_topic_keywords(question: str, *, user_id: uuid.UUID) -> list[str]:
     keywords: list[str] = []
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -178,9 +180,9 @@ async def extract_topic_keywords(question: str) -> list[str]:
     return keywords
 
 
-async def extract_relevant_entity_types(question: str) -> list[str]:
+async def extract_relevant_entity_types(question: str, *, user_id: uuid.UUID) -> list[str]:
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -199,11 +201,11 @@ async def extract_relevant_entity_types(question: str) -> list[str]:
         return []
 
 
-async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
+async def extract_date_range(question: str, *, user_id: uuid.UUID | None) -> tuple[datetime, datetime] | None:
     try:
         # Full tier, same as synthesis below - query understanding is
         # worth getting right even though it's a narrow extraction task.
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -225,7 +227,7 @@ async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
 
 
 async def extract_comparison_periods(
-    question: str,
+    question: str, *, user_id: uuid.UUID,
 ) -> tuple[tuple[str, datetime, datetime], tuple[str, datetime, datetime]] | None:
     """Detects a question comparing two distinct time periods against each
     other ("this month vs last month") - QueryContext only ever held one
@@ -238,7 +240,7 @@ async def extract_comparison_periods(
     doesn't genuinely compare two periods (at most one range, or none).
     """
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -266,7 +268,7 @@ async def extract_comparison_periods(
         return None
 
 
-async def expand_keywords_with_aliases(user_id, keywords: list[str]) -> list[str]:
+async def expand_keywords_with_aliases(user_id: uuid.UUID, keywords: list[str]) -> list[str]:
     """Expands each keyword to every other real topic name confirmed
     (see wi_consumers/wi_rag/wi_rag_testing/expertise_demo_data/scripts/normalize_topic_names.py) to be the
     same real subject - read-time only, never changes what's stored
@@ -290,7 +292,7 @@ async def expand_keywords_with_aliases(user_id, keywords: list[str]) -> list[str
     if not rows:
         return keywords
 
-    clusters: dict = {}
+    clusters: dict[str, set[str]] = {}
     for canonical, alias in rows:
         clusters.setdefault(canonical, set()).update([canonical, alias])
 
@@ -307,6 +309,10 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     edges_by_uuid = {}
     nodes_by_uuid = {}
     episodes_by_uuid = {}
+    # Communities too: the ranked fallback search returns them, and
+    # dropping them here silently lost their summaries from synthesis
+    # whenever a keyword/date search had also found something.
+    communities_by_uuid = {}
     for results in results_list:
         for edge in results.edges:
             edges_by_uuid[edge.uuid] = edge
@@ -314,14 +320,17 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
             nodes_by_uuid[node.uuid] = node
         for episode in results.episodes:
             episodes_by_uuid[episode.uuid] = episode
+        for community in results.communities:
+            communities_by_uuid[community.uuid] = community
     return SearchResults(
         edges=list(edges_by_uuid.values()),
         nodes=list(nodes_by_uuid.values()),
         episodes=list(episodes_by_uuid.values()),
+        communities=list(communities_by_uuid.values()),
     )
 
 
-async def answer_from_general_knowledge(question: str) -> str:
+async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) -> str:
     """Uses the search-enabled model (see LLMConfig.search_model) instead
     of the plain fast model - lets the model itself decide, per question,
     whether answering well actually requires searching the live web
@@ -332,7 +341,8 @@ async def answer_from_general_knowledge(question: str) -> str:
     fast model when FEATURE_WEB_SEARCH_ENABLED is off - see
     wi_common.config.FeatureFlags.
     """
-    client = _search_client() if get_data_access_settings().feature_flags.web_search_enabled else _fast_client()
+    usage = LLMUsage(Feature.AGENT_GENERAL_KNOWLEDGE, user_id)
+    client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
     result = await asyncio.to_thread(
         client.complete,
         GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
@@ -565,7 +575,56 @@ _STRUCTURED_ANSWER_RESPONSE_FORMAT = {
 }
 
 
-async def synthesize_grounded_answer(
+def _numbered_section(label: str, items: list[str]) -> str | None:
+    if not items:
+        return None
+    numbered = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(items))
+    return f"{label}:\n{numbered}"
+
+
+async def _first_grounded_answer(
+    client: LLMClient,
+    system_prompt: str,
+    prompt: str,
+    sources: tuple[list[str], list[str], list[str], list[str]],
+    query_settings: QueryConfig,
+) -> str | None:
+    """Up to synthesize_max_attempts tries for a well-formed answer that names
+    no one absent from `sources` (facts, entities, messages, communities)."""
+    for _ in range(query_settings.synthesize_max_attempts):
+        result = await asyncio.to_thread(
+            client.complete,
+            system_prompt,
+            prompt,
+            query_settings.synthesize_max_tokens,
+            _STRUCTURED_ANSWER_RESPONSE_FORMAT,
+            query_settings.llm_temperature,
+        )
+        result = result.strip()
+        if not result:
+            continue
+        formatted = _format_structured_answer(result)
+        if not formatted:
+            continue
+        ungrounded = _find_ungrounded_names(formatted, *sources)
+        if not ungrounded:
+            return formatted
+        # Not logging the actual flagged word(s) - they can be a real
+        # third-party person's name (found via security audit,
+        # 2026-09: personal data landing in application logs). The
+        # count is enough to see the check is firing without writing
+        # anyone's name to a log stream.
+        logger.warning(
+            "synthesize_grounded_answer: %d possible fabricated name(s), retrying",
+            len(ungrounded),
+        )
+    # Every attempt still had a suspected fabrication - a confident
+    # wrong name is worse than no answer, so this falls through to
+    # NotFoundFallback's honest message rather than risk shipping one.
+    return None
+
+
+async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the grounding tests pass these retrieval lists by name
     question: str,
     facts: list[str],
     entities: list[str],
@@ -573,6 +632,8 @@ async def synthesize_grounded_answer(
     communities: list[str] | None = None,
     comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
     completeness_caveat: str | None = None,
+    *,
+    user_id: uuid.UUID,
 ) -> str | None:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
@@ -583,57 +644,24 @@ async def synthesize_grounded_answer(
         # same to the user.
         return completeness_caveat
 
-    sections = []
-    if facts:
-        numbered = "\n".join(f"{i + 1}. {fact}" for i, fact in enumerate(facts))
-        sections.append(f"Facts:\n{numbered}")
-    if entities:
-        numbered = "\n".join(f"{i + 1}. {entity}" for i, entity in enumerate(entities))
-        sections.append(f"Entities:\n{numbered}")
-    if messages:
-        numbered = "\n".join(f"{i + 1}. {message}" for i, message in enumerate(messages))
-        sections.append(f"Messages:\n{numbered}")
-    if communities:
-        numbered = "\n".join(f"{i + 1}. {community}" for i, community in enumerate(communities))
-        sections.append(f"Communities:\n{numbered}")
+    sections = [
+        section for section in (
+            _numbered_section("Facts", facts),
+            _numbered_section("Entities", entities),
+            _numbered_section("Messages", messages),
+            _numbered_section("Communities", communities),
+        ) if section
+    ]
     if completeness_caveat:
         sections.append(f"Data completeness note:\n{completeness_caveat}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
     system_prompt = build_synthesize_prompt(comparison_periods=comparison_periods)
     query_settings = get_settings().query
     try:
-        client = _default_client()
-        for _ in range(query_settings.synthesize_max_attempts):
-            result = await asyncio.to_thread(
-                client.complete,
-                system_prompt,
-                prompt,
-                query_settings.synthesize_max_tokens,
-                _STRUCTURED_ANSWER_RESPONSE_FORMAT,
-                query_settings.llm_temperature,
-            )
-            result = result.strip()
-            if not result:
-                continue
-            formatted = _format_structured_answer(result)
-            if not formatted:
-                continue
-            ungrounded = _find_ungrounded_names(formatted, facts, entities, messages, communities)
-            if not ungrounded:
-                return formatted
-            # Not logging the actual flagged word(s) - they can be a real
-            # third-party person's name (found via security audit,
-            # 2026-09: personal data landing in application logs). The
-            # count is enough to see the check is firing without writing
-            # anyone's name to a log stream.
-            logger.warning(
-                "synthesize_grounded_answer: %d possible fabricated name(s), retrying",
-                len(ungrounded),
-            )
-        # Every attempt still had a suspected fabrication - a confident
-        # wrong name is worse than no answer, so this falls through to
-        # NotFoundFallback's honest message rather than risk shipping one.
-        return None
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
+        return await _first_grounded_answer(
+            client, system_prompt, prompt, (facts, entities, messages, communities), query_settings,
+        )
     except Exception:
         # None, not a message string - the old fallback here dumped the
         # raw retrieved facts/entities/messages verbatim, which for a

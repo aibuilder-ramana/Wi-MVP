@@ -1,67 +1,27 @@
-# Security checks on every push and PR (CASA / OWASP ASVS V14):
-# known-vulnerable dependencies, insecure code patterns, committed secrets.
+# Security checks on every push and PR (CASA / OWASP ASVS V14): committed
+# secrets and insecure code patterns, in one job so they cost one runner.
+# Known-vulnerable dependencies are checked by deps-audit.yml (only when
+# dependencies change, plus nightly).
 name: security
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   schedule:
-    - cron: "0 6 * * 1"   # weekly, so new CVEs in unchanged deps are caught
+    - cron: "0 6 * * 1"   # weekly
 
 permissions:
   contents: read
 
+concurrency:
+  group: security-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  dependencies:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [wi_common, wi_connectors, wi_super_root, wi_web_service, llm_gateway, wi_consumers/wi_nudges, wi_consumers/wi_rag, wi_consumers/wi_personfinder, wi_meta]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: pip-audit (third-party dependencies)
-        # Our own packages (wi-common, llm-gateway, ...) are not on PyPI and
-        # are audited through their own entries in this matrix, so they are
-        # left out here. Auditing them by name would resolve to unrelated
-        # public packages that happen to share the name.
-        run: |
-          pip install pip-audit
-          python - "${{ matrix.package }}/pyproject.toml" > requirements-audit.txt <<'PY'
-          import re, sys, tomllib
-          INTERNAL = {"wi-common", "wi-meta", "wi-connectors", "wi-nudges", "wi-rag",
-                      "wi-personfinder", "wi-super-root", "wi-web-service", "llm-gateway"}
-          deps = tomllib.load(open(sys.argv[1], "rb"))["project"].get("dependencies", [])
-          for dep in deps:
-              name = re.split(r"[<>=!~\[; ]", dep, maxsplit=1)[0].strip().lower().replace("_", "-")
-              if name not in INTERNAL:
-                  print(dep)
-          PY
-          # A service with a lockfile is audited at the exact versions it ships.
-          if [ -f "${{ matrix.package }}/requirements.lock" ]; then
-            grep -v '^#' "${{ matrix.package }}/requirements.lock" > requirements-audit.txt
-          fi
-          cat requirements-audit.txt
-          pip-audit --progress-spinner off -r requirements-audit.txt
-
-  static-analysis:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: bandit (medium+ severity and confidence)
-        run: |
-          pip install bandit
-          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta \
-            -x '*/tests/*,*/wi_rag_testing/*' -ll -ii
-
-  secrets:
+  secrets-and-static:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,6 +30,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
+      - name: gitleaks (committed secrets)
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: bandit (medium+ severity and confidence)
+        run: |
+          pip install bandit
+          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta \
+            -x '*/tests/*,*/wi_rag_testing/*' -ll -ii

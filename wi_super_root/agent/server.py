@@ -14,18 +14,22 @@ and mounts it.
 """
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.events.log import log_task_exception
 from wi_common.security.service_auth import install_http_hardening
 from wi_common.utils.logging import configure_logging
+from wi_nudges import scheduling as nudge_scheduling
 from wi_personfinder import ingestion_consumer as personfinder_ingestion_consumer
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
@@ -34,11 +38,13 @@ from wi_rag.graph import get_graph_service
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
 from .channel.meta_webhook import router as meta_whatsapp_router
+from .channel.nudges_fire import router as nudges_fire_router
 from .checkpointer import close_checkpointer, init_checkpointer
 from .config import get_settings
 
 configure_logging("wi-super-root")
 init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
+init_telemetry("wi-super-root")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_super_root")
 
 
@@ -60,10 +66,8 @@ async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
             await get_graph_service().initialize()
         except Exception:
             logger.exception("knowledge graph (Neo4j) unreachable - retrying in %ds; graph features unavailable", delay)
-            try:
+            with suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=delay)
-            except TimeoutError:
-                pass
             delay = min(delay * 2, _GRAPH_RETRY_MAX_SECONDS)
             continue
         ready.set()
@@ -71,7 +75,9 @@ async def _connect_graph(ready: asyncio.Event, stop: asyncio.Event) -> None:
         return
 
 
-async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> None:
+async def _when_graph_ready(
+    ready: asyncio.Event, stop: asyncio.Event, run: Callable[[asyncio.Event], Awaitable[None]],
+) -> None:
     """Starts `run(stop)` once the graph is connected, or never if stopping first."""
     waiting = asyncio.create_task(ready.wait())
     stopping = asyncio.create_task(stop.wait())
@@ -83,8 +89,9 @@ async def _when_graph_ready(ready: asyncio.Event, stop: asyncio.Event, run) -> N
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-super-root")
+    nudge_scheduling.install()  # Cloud Tasks for every reminder fire time set here (no-op until configured)
     graph_ready = asyncio.Event()
     stop_graph_connect = asyncio.Event()
     graph_connect_task = asyncio.create_task(_connect_graph(graph_ready, stop_graph_connect))
@@ -139,24 +146,28 @@ app = FastAPI(
     description="The LangGraph WhatsApp agent",
     version="0.2.0",
     lifespan=lifespan,
+    **api_docs_kwargs(),  # /docs, /redoc, /openapi.json: development only
 )
 
-# Public only for the Meta webhook (signature-checked); everything under
+# Public only for the Meta webhook (signature-checked) and the Cloud Tasks
+# reminder fire endpoint (Google OIDC-checked); everything else under
 # /internal needs the service token. No browser calls this: no CORS.
 install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
+instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
 app.include_router(graph_admin_router)
+app.include_router(nudges_fire_router)
 
 
-@app.get("/health")
-async def health_check():
+@app.get("/health", response_model=None)
+async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-super-root", "commit": build_commit()}
 
 
 @app.exception_handler(Exception)
-async def log_unhandled_exception(request: Request, exc: Exception):
+async def log_unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     logger.error(
         "unhandled exception", exc_info=exc,
         extra={"path": request.url.path, "method": request.method},

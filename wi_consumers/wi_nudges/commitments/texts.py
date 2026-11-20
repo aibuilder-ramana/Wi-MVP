@@ -55,7 +55,7 @@ def _due_clause(due: date, phrase: str | None) -> str:
     return f"{base} (I read “{phrase}” as by that day)." if phrase else f"{base}."
 
 
-def question(
+def question(  # noqa: PLR0913 - keyword-only message slots, filled from one shared dict
     *, sent: date | None, counterparty: str | None, subject: str | None, evidence: str | None, due: date,
     phrase: str | None, plan: ReminderPlan, zone: str | None, sensitive: bool, disclose: bool = False,
 ) -> str:
@@ -72,7 +72,7 @@ def question(
     return text + (DISCLOSURE if disclose else "")
 
 
-def details(
+def details(  # noqa: PLR0913 - keyword-only message slots
     *, received: datetime | None, tz: str | None, counterparty: str | None, subject: str | None,
     evidence: str | None, due_expression: str | None, due: date, plan: ReminderPlan, zone: str | None,
 ) -> str:
@@ -96,7 +96,7 @@ def reminder_title(action: str | None, due: date) -> str:
     return f"{action or 'Follow up'}, due {dl.short_date(due)}"
 
 
-def template_params(
+def template_params(  # noqa: PLR0913 - keyword-only template slots, filled from the same dict as question()
     *, sent: date | None, counterparty: str | None, subject: str | None, evidence: str | None, due: date,
     plan: ReminderPlan, zone: str | None, sensitive: bool,
 ) -> list[str]:
@@ -110,7 +110,7 @@ def template_params(
     ]
 
 
-def why(title: str, counterparty: str | None, received: datetime | None, tz: str | None, evidence: str | None, said_yes: str) -> str:
+def why(title: str, counterparty: str | None, received: datetime | None, tz: str | None, evidence: str | None, said_yes: str) -> str:  # noqa: PLR0913 - one message's slots; tests call it positionally
     local = _local(received, tz)
     to = f" to {presentation.truncate(counterparty, 60)}" if counterparty else ""
     sent = f" on {local:%b} {local.day}" if local else ""
