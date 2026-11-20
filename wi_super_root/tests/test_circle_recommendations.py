@@ -14,6 +14,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import func, select
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -66,7 +67,7 @@ class ScriptedLLM:
             demo=SimpleNamespace(expertise_template_user_id=template_user_id)))
         self.relevant(True)
 
-    async def complete(self, system_prompt, user_prompt, max_tokens, response_format=None):
+    async def complete(self, system_prompt, user_prompt, max_tokens, response_format=None, *, usage):
         self.calls.append((system_prompt, user_prompt))
         answer = self.answers.get(system_prompt)
         if answer is None:
@@ -451,7 +452,9 @@ async def test_the_circle_llm_helper_uses_the_fast_model_and_configured_temperat
         llm=SimpleNamespace(provider="openai", model="big", fast_model="", api_key="k", base_url="u"),
         query=SimpleNamespace(llm_temperature=0.3))
     monkeypatch.setattr(circle_llm, "get_settings", lambda: settings)
-    monkeypatch.setattr(circle_llm, "build_client", lambda *a: built.append(a) or Client())
-    assert await circle_llm.complete("sys", "user", 50, {"type": "json_object"}) == "YES"
+    monkeypatch.setattr(circle_llm, "build_client", lambda *a, **_kwargs: built.append(a) or Client())
+    assert await circle_llm.complete(
+        "sys", "user", 50, {"type": "json_object"}, usage=LLMUsage(Feature.CIRCLE_SEARCH, uuid.uuid4()),
+    ) == "YES"
     assert built == [("openai", "big", "k", "u")]
     assert completed == [("sys", "user", 50, {"type": "json_object"}, 0.3)]

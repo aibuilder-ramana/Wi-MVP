@@ -33,10 +33,31 @@ graph as if it were real email content - are recorded in ARCHITECTURE.md's
 
 import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any, Protocol
 
+from opentelemetry.trace import Span, SpanKind
+
 from .. import budget
+from ..telemetry import get_tracer
+from ..usage import LLMUsage
+
+_tracer = get_tracer("wi.llm")
+
+
+@contextmanager
+def llm_span(operation: str, provider: str, model: str, usage: LLMUsage) -> Iterator[Span]:
+    """One client span per provider call, with OpenTelemetry's gen_ai
+    attributes plus who it was for. No prompt or reply text, ever."""
+    with _tracer.start_as_current_span(f"{operation} {model}", kind=SpanKind.CLIENT) as span:
+        span.set_attribute("gen_ai.operation.name", operation)
+        span.set_attribute("gen_ai.system", provider)
+        span.set_attribute("gen_ai.request.model", model)
+        span.set_attribute("wi.feature", usage.feature.value)
+        if usage.user_id:
+            span.set_attribute("wi.user_id", str(usage.user_id))
+        yield span
 
 
 class LLMClient(ABC):
@@ -131,11 +152,12 @@ def _fold_response_format_into_system(system: str, response_format: dict[str, An
 class AnthropicLLMClient(LLMClient):
     """Calls the real Anthropic Messages API. See skills/claude-api for SDK details."""
 
-    def __init__(self, model: str, api_key: str):
+    def __init__(self, model: str, api_key: str, *, usage: LLMUsage):
         import anthropic
 
         self._client = anthropic.Anthropic(api_key=api_key)
         self._model = model
+        self._usage = usage
 
     def complete(
         self,
@@ -149,16 +171,17 @@ class AnthropicLLMClient(LLMClient):
         if temperature is not None:
             kwargs["temperature"] = temperature
         budget.ensure_within_budget()
-        response = self._client.messages.create(
-            model=self._model,
-            max_tokens=max_tokens,
-            system=_fold_response_format_into_system(system, response_format),
-            messages=[{"role": "user", "content": user_prompt}],
-            **kwargs,
-        )
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            budget.record_usage(self._model, usage.input_tokens, usage.output_tokens)
+        with llm_span("chat", "anthropic", self._model, self._usage):
+            response = self._client.messages.create(
+                model=self._model,
+                max_tokens=max_tokens,
+                system=_fold_response_format_into_system(system, response_format),
+                messages=[{"role": "user", "content": user_prompt}],
+                **kwargs,
+            )
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                budget.record_usage(self._model, usage.input_tokens, usage.output_tokens, usage=self._usage)
         return "".join(block.text for block in response.content if block.type == "text")
 
 
@@ -172,11 +195,12 @@ class OpenAIChatLLMClient(LLMClient):
     just prompted for.
     """
 
-    def __init__(self, model: str, api_key: str, base_url: str | None = None):
+    def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage):
         import openai
 
         self._client = openai.OpenAI(api_key=api_key, base_url=base_url or None)
         self._model = model
+        self._usage = usage
 
     def complete(
         self,
@@ -205,19 +229,23 @@ class OpenAIChatLLMClient(LLMClient):
         if temperature is not None:
             kwargs["temperature"] = temperature
         budget.ensure_within_budget()
-        response = self._client.chat.completions.create(
-            model=self._model,
-            max_tokens=max_tokens,
-            **OPENAI_ZDR_KWARGS,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user_prompt},
-            ],
-            **kwargs,
-        )
-        usage = getattr(response, "usage", None)
-        if usage is not None:
-            budget.record_usage(getattr(response, "model", "") or self._model, usage.prompt_tokens, usage.completion_tokens)
+        with llm_span("chat", "openai", self._model, self._usage):
+            response = self._client.chat.completions.create(
+                model=self._model,
+                max_tokens=max_tokens,
+                **OPENAI_ZDR_KWARGS,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user_prompt},
+                ],
+                **kwargs,
+            )
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                budget.record_usage(
+                    getattr(response, "model", "") or self._model, usage.prompt_tokens, usage.completion_tokens,
+                    usage=self._usage,
+                )
         return response.choices[0].message.content or ""
 
 
@@ -265,16 +293,19 @@ def check_base_url(base_url: str) -> None:
         )
 
 
-def build_client(provider: str, model: str = "", api_key: str = "", base_url: str = "") -> LLMClient:
+def build_client(
+    provider: str, model: str = "", api_key: str = "", base_url: str = "", *, usage: LLMUsage,
+) -> LLMClient:
     """Pure factory - the caller resolves provider/model/api_key from its
-    own config and passes them explicitly. Enforces the ZDR endpoint
-    allowlist above (check_base_url).
+    own config and passes them explicitly, along with who and what the
+    calls are for (usage: see llm_gateway.usage). Enforces the ZDR
+    endpoint allowlist above (check_base_url).
     """
     check_base_url(base_url)
     if provider == "anthropic":
-        return AnthropicLLMClient(model=model, api_key=api_key)
+        return AnthropicLLMClient(model=model, api_key=api_key, usage=usage)
     if provider == "openai":
-        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None)
+        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None, usage=usage)
     return OfflineTemplateLLMClient()
 
 

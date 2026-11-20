@@ -70,6 +70,9 @@ confirm each one before the assessment.
   within 30 days, using the authenticated deletion endpoint.
 - **Logs:** they contain no email content, and emails and phone numbers are
   masked.
+- **LLM usage records:** per user, day, feature and model, only token counts
+  and estimated cost, never prompt or reply text. The user id stays inside
+  Wi and is never sent to the LLM provider. Deleted with the account.
 - **Log retention:** fixed by Railway plan (Hobby 7 days, Pro 30 days), so
   never more than 30 days. Nothing to configure.
 

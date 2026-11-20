@@ -206,6 +206,7 @@ def _one_shot_consumer(messages, stop_event):
     consumer.getmany = getmany
     consumer.commit = AsyncMock()
     consumer.seek = MagicMock()          # aiokafka's seek() is synchronous
+    consumer.assignment = MagicMock(return_value=set())  # so is assignment()
     return consumer, tp
 
 
@@ -295,6 +296,9 @@ class _PositionConsumer:
     def seek(self, tp, offset):
         self.seeks.append((tp.partition, offset))
         self.position[tp] = offset
+
+    def assignment(self):
+        return set()   # no lag reported by this fake
 
     async def commit(self, offsets):
         for tp, offset in offsets.items():

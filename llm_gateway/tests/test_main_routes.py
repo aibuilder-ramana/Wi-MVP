@@ -190,14 +190,14 @@ def test_embeddings_for_a_list_keep_input_order(client):
 def test_embeddings_pass_the_configured_key_and_requested_model(client, monkeypatch, offline_settings):
     seen = {}
 
-    async def fake_get_embeddings(texts, api_key, model):
-        seen.update(texts=texts, api_key=api_key, model=model)
+    async def fake_get_embeddings(texts, api_key, model, *, usage):
+        seen.update(texts=texts, api_key=api_key, model=model, feature=usage.feature)
         return [[0.1, 0.2]], model
 
     monkeypatch.setattr(main, "get_embeddings", fake_get_embeddings)
     response = client.post("/v1/embeddings", json={"input": "x", "model": "text-embedding-3-large"}, headers=AUTH)
     assert response.json()["model"] == "text-embedding-3-large"
-    assert seen == {"texts": ["x"], "api_key": "", "model": "text-embedding-3-large"}
+    assert seen == {"texts": ["x"], "api_key": "", "model": "text-embedding-3-large", "feature": "gateway.api"}
 
 
 def test_an_unexpected_error_is_a_generic_500(client, monkeypatch):

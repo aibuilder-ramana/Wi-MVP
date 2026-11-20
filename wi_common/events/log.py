@@ -40,11 +40,16 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, NotRequired, Optional, Protocol, Sequence, TypedDict
 from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from opentelemetry import propagate, trace
+from opentelemetry.metrics import CallbackOptions, Observation
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from sqlalchemy import func, null, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,8 +57,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.models import IngestionEvent, IngestionEventCursor, IngestionEventFailure
 from wi_common.db.session import db_manager
+from wi_common.telemetry import get_meter, get_tracer
 
 logger = logging.getLogger("wi_common.events.log")
+
+# --- telemetry ----------------------------------------------------------------
+# One CONSUMER span per message, continuing the producer's trace (W3C trace
+# context in the Kafka headers, set by the aiokafka instrumentation). Labels
+# are bounded: consumer and topic are code-defined, outcome is one of
+# _OUTCOMES, partition is the topic's small fixed set.
+_tracer = get_tracer("wi.kafka")
+_meter = get_meter("wi.kafka")
+_OUTCOMES = ("processed", "skipped", "retried", "dead_lettered", "undecodable")
+_consumed = _meter.create_counter("wi.kafka.consumed", unit="{message}", description="Messages handled, by outcome")
+_process_duration = _meter.create_histogram(
+    "wi.kafka.process.duration", unit="s", description="Time to handle one message, by outcome",
+)
+_lag: dict[tuple[str, str, int], int] = {}
+
+
+def _observe_lag(_options: CallbackOptions) -> Iterable[Observation]:
+    for (consumer, topic, partition), lag in list(_lag.items()):
+        yield Observation(lag, {"consumer": consumer, "topic": topic, "partition": partition})
+
+
+_meter.create_observable_gauge(
+    "wi.kafka.consumer.lag", callbacks=[_observe_lag], unit="{message}",
+    description="Messages on the partition not yet handled by this consumer",
+)
 
 DEFAULT_BATCH_SIZE = 200
 DEFAULT_POLL_INTERVAL_SECONDS = 30.0
@@ -405,9 +436,41 @@ async def _retry_or_dead_letter(
     return True
 
 
+def _trace_context(message: _ConsumerRecord) -> Any:
+    """The producer's trace context from the message headers (none for a
+    message produced without one)."""
+    headers = getattr(message, "headers", None) or ()
+    carrier = {key: value.decode("utf-8", "replace") for key, value in headers if isinstance(value, bytes)}
+    return propagate.extract(carrier)
+
+
 async def _handle_message(run: _ConsumerRun, tp: _TopicPartition, message: _ConsumerRecord) -> bool:
     """Decodes, filters and processes one message, committing past it when
-    done with it. Returns False when the rest of this partition's batch must wait."""
+    done with it. Returns False when the rest of this partition's batch must
+    wait. Traced and counted by outcome."""
+    topic = str(getattr(tp, "topic", "") or "")
+    started = time.monotonic()
+    with _tracer.start_as_current_span(
+        f"process {topic}", context=_trace_context(message), kind=SpanKind.CONSUMER,
+    ) as span:
+        span.set_attribute("messaging.system", "kafka")
+        span.set_attribute("messaging.operation.type", "process")
+        span.set_attribute("messaging.destination.name", topic)
+        span.set_attribute("messaging.consumer.group.name", run.consumer_name)
+        span.set_attribute("messaging.destination.partition.id", str(tp.partition))
+        span.set_attribute("messaging.kafka.offset", message.offset)
+        carry_on, outcome = await _handle_decoded(run, tp, message)
+        span.set_attribute("wi.kafka.outcome", outcome)
+        if outcome in ("retried", "dead_lettered", "undecodable"):
+            span.set_status(Status(StatusCode.ERROR, outcome))
+    labels = {"consumer": run.consumer_name, "topic": topic, "outcome": outcome}
+    _consumed.add(1, labels)
+    _process_duration.record(time.monotonic() - started, labels)
+    return carry_on
+
+
+async def _handle_decoded(run: _ConsumerRun, tp: _TopicPartition, message: _ConsumerRecord) -> tuple[bool, str]:
+    """_handle_message's work: (carry on with this partition's batch, outcome)."""
     consumer = run.connected()
     try:
         payload = json.loads(message.value)
@@ -420,20 +483,25 @@ async def _handle_message(run: _ConsumerRun, tp: _TopicPartition, message: _Cons
         # this consumer on every restart.
         await _dead_letter_undecodable(run.producer, run.dlq_topic, run.consumer_name, tp, message, exc)
         await consumer.commit({tp: message.offset + 1})
-        return True
+        return True, "undecodable"
     safe = _without_content(payload)
+    user_id = payload.get("user_id")
+    if user_id:
+        trace.get_current_span().set_attribute("wi.user_id", str(user_id))
 
     if run.source_type_set is not None and payload.get("source_type") not in run.source_type_set:
         await consumer.commit({tp: message.offset + 1})
-        return True
+        return True, "skipped"
 
     try:
         await run.process_fn(payload)
         run.attempt_counts.pop((tp.partition, message.offset), None)
         await consumer.commit({tp: message.offset + 1})
     except Exception as exc:  # noqa: BLE001 - _retry_or_dead_letter logs it with exc_info
-        return await _retry_or_dead_letter(run, tp, message, safe, exc)
-    return True
+        trace.get_current_span().record_exception(exc)
+        dead_lettered = await _retry_or_dead_letter(run, tp, message, safe, exc)
+        return dead_lettered, "dead_lettered" if dead_lettered else "retried"
+    return True, "processed"
 
 
 async def _receive(run: _ConsumerRun, stop: asyncio.Event | None) -> None:
@@ -450,6 +518,22 @@ async def _receive(run: _ConsumerRun, stop: asyncio.Event | None) -> None:
             for message in messages:
                 if not await _handle_message(run, tp, message):
                     break
+        await _record_lag(run, consumer)
+
+
+async def _record_lag(run: _ConsumerRun, consumer: AIOKafkaConsumer) -> None:
+    """Per assigned partition: the broker's high-water mark (known from the
+    last fetch, no extra request) minus this consumer's position. Never
+    allowed to disturb consumption."""
+    try:
+        for tp in consumer.assignment():
+            highwater = consumer.highwater(tp)
+            if highwater is None:
+                continue
+            position = await consumer.position(tp)
+            _lag[(run.consumer_name, tp.topic, tp.partition)] = max(highwater - position, 0)
+    except Exception:
+        logger.debug("consumer=%s could not read its lag", run.consumer_name, exc_info=True)
 
 
 async def run_kafka_consumer_loop(  # noqa: PLR0913 - public API; options are keyword-only and every consumer passes them by name

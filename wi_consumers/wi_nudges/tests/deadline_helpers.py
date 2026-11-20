@@ -64,9 +64,11 @@ class FakeLlm:
         self.answers = list(answers)
         self.default = default if default is not None else deadline_json()
         self.calls: list[tuple] = []
+        self.usages: list = []  # the LLMUsage each call was attributed to
 
-    async def __call__(self, system: str, user: str) -> str:
+    async def __call__(self, system: str, user: str, usage) -> str:
         self.calls.append((system, user))
+        self.usages.append(usage)
         answer = self.answers.pop(0) if self.answers else self.default
         if isinstance(answer, BaseException):
             raise answer

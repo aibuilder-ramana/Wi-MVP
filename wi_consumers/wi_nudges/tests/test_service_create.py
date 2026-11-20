@@ -218,7 +218,7 @@ async def test_recurring_creation_states_the_cadence_and_end(db, make_user):
 async def test_an_llm_reading_is_confirmed_before_anything_is_created(db, make_user):
     user_id, phone = await make_user()
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         return '{"local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}'
 
     ask = await service.handle_command(

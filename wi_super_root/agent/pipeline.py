@@ -47,6 +47,7 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 
+from . import telemetry as agent_telemetry
 from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
 from .recommendations import compute_recommendation as compute_demo_recommendation
@@ -385,7 +386,10 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
         logger.error("agent pipeline failed", exc_info=True, extra={"from_number": from_number})
         outcome.answer = SOMETHING_WENT_WRONG
 
-    duration_ms = int((time.monotonic() - start) * 1000)
+    elapsed = time.monotonic() - start
+    duration_ms = int(elapsed * 1000)
+    agent_telemetry.replies.add(1, {"status": outcome.status})
+    agent_telemetry.reply_duration.record(elapsed, {"status": outcome.status})
     await _record_agent_event(
         from_number, body, outcome.status, duration_ms, outcome.error_message, user_id=outcome.user_id,
     )

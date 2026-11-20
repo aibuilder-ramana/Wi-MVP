@@ -50,7 +50,7 @@ async def ingest_item(
     source = sources.get(source_name)
 
     # 1. clean
-    processed = await source.processor.process(raw_item)
+    processed = await source.processor.process(raw_item, user_id=user_id)
     content = processed.get("content", "")
     content_hash = hash_content(content)
     title = processed.get("title")

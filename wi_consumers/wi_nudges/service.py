@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings
 from wi_common.db.session import db_manager
 
-from . import commands, delivery, payloads, presentation, taps
+from . import commands, delivery, payloads, presentation, schemas, taps
 from . import repository as repo
 from .common import reply
 from .deadlines import answers as deadline_answers
@@ -30,7 +30,7 @@ from .schemas import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 
 logger = logging.getLogger("wi_nudges.service")
 
-LlmComplete = Callable[[str, str], Awaitable[str]] | None
+LlmComplete = schemas.LlmComplete | None
 _MAX_TRIES = 3
 
 

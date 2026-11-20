@@ -14,8 +14,10 @@ also juggling everything else the agent does.
 """
 import asyncio
 import logging
+import uuid
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 from ..config import get_settings
@@ -47,14 +49,16 @@ def _system_prompt() -> str:
 
 
 
-def _fast_client() -> LLMClient:
+def fast_client(usage: LLMUsage) -> LLMClient:
+    """The agent's fast model, for small structured calls (this classifier,
+    the nudges time-phrase fallback)."""
     cfg = get_settings().agent
     model = cfg.fast_model or cfg.model
     api_key = cfg.anthropic_api_key if cfg.provider == "anthropic" else cfg.openai_api_key
-    return build_client(cfg.provider, model, api_key)
+    return build_client(cfg.provider, model, api_key, usage=usage)
 
 
-async def classify_pending_reply(message: str, pending_description: str) -> str:
+async def classify_pending_reply(message: str, pending_description: str, *, user_id: uuid.UUID) -> str:
     """Returns one of _LABELS. Defaults to UNRELATED on any failure - the
     safe default, since graph.py only ACTS on CONFIRM/CANCEL as a strong
     hint and otherwise leaves the main agent's own judgment untouched;
@@ -62,7 +66,7 @@ async def classify_pending_reply(message: str, pending_description: str) -> str:
     pending", never a false CONFIRM/CANCEL.
     """
     try:
-        client = _fast_client()
+        client = fast_client(LLMUsage(Feature.AGENT_CONFIRMATION, user_id))
         user_prompt = f"Pending: {pending_description}\nUser's message: {message!r}"
         result = await asyncio.to_thread(client.complete, _system_prompt(), user_prompt, 10, None, 0.0)
         label = result.strip().upper()

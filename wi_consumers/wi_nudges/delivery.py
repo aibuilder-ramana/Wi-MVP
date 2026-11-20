@@ -32,7 +32,7 @@ from wi_common.db.models import Nudge, NudgeDeliveryAttempt, NudgeOccurrence, Nu
 from wi_common.db.session import db_manager
 from wi_meta import Rejected, ReplyButton, SendResult, Sent, Unknown
 
-from . import presentation
+from . import presentation, telemetry
 from . import repository as repo
 from .config import get_config
 from .lifecycle import ensure_next_occurrence
@@ -233,8 +233,11 @@ async def claim(now: datetime, worker_id: str, lags: list[float] | None = None) 
     cfg = get_config()
     async with db_manager.session() as session:
         rows = await repo.claim_due(session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size)
+        late = [max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at]
+        for seconds in late:
+            telemetry.lateness.record(seconds)
         if lags is not None:
-            lags.extend(max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at)
+            lags.extend(late)
         return [o.id for o in rows]
 
 
@@ -367,7 +370,9 @@ async def _record_with_retry(
             continue
         if outcome:
             setattr(stats, outcome, getattr(stats, outcome) + 1)
+            telemetry.sends.add(1, {"outcome": outcome})
         return
+    telemetry.sends.add(1, {"outcome": "unrecorded"})
     # Still unrecorded: the attempt stays SENDING, so the reaper will flag
     # it "unknown" when its lease expires. The wamid is logged so a person
     # can reconcile it.

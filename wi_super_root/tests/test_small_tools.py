@@ -20,6 +20,8 @@ from wi_super_root.agent.helpers import _confirmation_classifier as classifier
 from wi_super_root.agent.helpers import meta_tool
 from wi_super_root.agent.tools import connector_tool, linkedin_tool, personfinder_tool, search_tool
 
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER, "from_number": "14155550100"}}
 
@@ -161,11 +163,14 @@ async def test_a_personfinder_failure_is_reported_as_unavailable(finder):
 
 
 async def test_web_search_delegates_to_general_knowledge(monkeypatch):
-    async def answer(query):
-        return f"answer to {query}"
+    user_id = uuid.uuid4()
+
+    async def answer(query, *, user_id):
+        return f"answer to {query} for {user_id}"
 
     monkeypatch.setattr(search_tool, "answer_from_general_knowledge", answer)
-    assert await search_tool.search_the_web.coroutine(query="weather") == "answer to weather"
+    config = {"configurable": {"user_id": user_id}}
+    assert await search_tool.search_the_web.coroutine(query="weather", config=config) == f"answer to weather for {user_id}"
 
 
 # --- confirmation classifier ------------------------------------------------------------------------
@@ -181,7 +186,7 @@ def fast_llm(monkeypatch):
                 raise state.reply
             return state.reply
 
-    def build(provider, model, api_key):
+    def build(provider, model, api_key, *, usage):
         state.built.append((provider, model, api_key))
         return Client()
 
@@ -201,14 +206,14 @@ def fast_llm(monkeypatch):
 ])
 async def test_the_classifier_returns_a_known_label_or_unrelated(fast_llm, reply, label):
     fast_llm.reply = reply
-    assert await classifier.classify_pending_reply("book it", "a calendar event 'x'") == label
+    assert await classifier.classify_pending_reply("book it", "a calendar event 'x'", user_id=TEST_USER) == label
 
 
 async def test_the_classifier_uses_the_fast_model_and_mentions_reminders_only_when_on(fast_llm):
-    await classifier.classify_pending_reply("yes", "an email")
+    await classifier.classify_pending_reply("yes", "an email", user_id=TEST_USER)
     fast_llm.nudges = True
     fast_llm.agent.provider, fast_llm.agent.fast_model = "openai", ""
-    await classifier.classify_pending_reply("yes", "a reminder question")
+    await classifier.classify_pending_reply("yes", "a reminder question", user_id=TEST_USER)
     assert fast_llm.built == [("anthropic", "small", "ak"), ("openai", "big", "ok")]
     (first, user, max_tokens, temperature), (second, *_rest) = fast_llm.calls
     assert "reminder" not in first and "reminder" in second

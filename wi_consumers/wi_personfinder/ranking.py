@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from typing import Any, TypedDict
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 
 from .prompts import RANK_PEOPLE_SYSTEM_PROMPT
@@ -50,9 +52,11 @@ _RANK_RESPONSE_FORMAT = {
 }
 
 
-def _client() -> LLMClient:
+def _client(user_id: uuid.UUID) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(
+        cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.PERSONFINDER_RANK, user_id),
+    )
 
 
 def _candidate_payload(candidate: CandidateSignals) -> dict[str, Any]:
@@ -108,12 +112,13 @@ def _fallback_rank(
     return matches
 
 
-async def rank_candidates(
+async def rank_candidates(  # noqa: PLR0913 - user_id and client are keyword-only, passed by name
     candidates: list[CandidateSignals],
     request: str,
     conversation_context: dict[str, Any] | None,
     max_results: int,
     *,
+    user_id: uuid.UUID,
     client: LLMClient | None = None,
 ) -> list[RankedMatch]:
     if not candidates:
@@ -129,7 +134,7 @@ async def rank_candidates(
         default=str,
     )
     try:
-        llm = client or _client()
+        llm = client or _client(user_id)
         raw = await asyncio.to_thread(
             llm.complete,
             RANK_PEOPLE_SYSTEM_PROMPT,

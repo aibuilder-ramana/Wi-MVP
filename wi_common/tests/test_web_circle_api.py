@@ -4,11 +4,13 @@ natural-language ask (LLM topic resolution faked, ranking real), moving a
 person between circles and disputing a topic. Every route needs a session and
 never shows another user's network."""
 import asyncio
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.tests.test_circle_serialize import _world
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
 from wi_web_service.circle import llm, ranking
@@ -323,8 +325,9 @@ async def test_complete_uses_the_configured_fast_client_at_temperature_zero(monk
             return "t-k8s=1.0"
 
     built = []
-    monkeypatch.setattr(llm, "build_client", lambda *a: built.append(a) or FakeClient())
-    assert await llm.complete("system", "user", 300) == "t-k8s=1.0"
+    monkeypatch.setattr(llm, "build_client", lambda *a, **kwargs: built.append((a, kwargs)) or FakeClient())
+    usage = LLMUsage(Feature.CIRCLE_SEARCH, uuid.uuid4())
+    assert await llm.complete("system", "user", 300, usage=usage) == "t-k8s=1.0"
     assert calls == [("system", "user", 300, None, 0.0)]
-    assert len(built) == 1
+    assert len(built) == 1 and built[0][1] == {"usage": usage}
 

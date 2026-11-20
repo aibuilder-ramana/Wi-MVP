@@ -2,6 +2,7 @@
 import asyncio
 import functools
 import logging
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, AsyncIterator, NotRequired, TypedDict
@@ -12,6 +13,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from llm_gateway.clients import build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.session import db_manager
 from wi_connectors.config import get_settings
@@ -70,7 +72,7 @@ _NOISE_CLASSIFY_SYSTEM_PROMPT = (
 )
 
 
-async def _classify_with_llm(subject: str, snippet: str) -> bool:
+async def _classify_with_llm(subject: str, snippet: str, *, user_id: uuid.UUID) -> bool:
     """One direct LLM call per email deciding skip vs. keep - replaces an
     earlier keyword-list-then-confirm design after live data proved the
     keyword step itself unreliable in both directions (missed real noise
@@ -85,7 +87,9 @@ async def _classify_with_llm(subject: str, snippet: str) -> bool:
     """
     try:
         cfg = get_data_access_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.GMAIL_FILTER, user_id),
+        )
         prompt = f"Subject: {subject}\n\n{snippet}"
         result = await asyncio.to_thread(
             client.complete, _NOISE_CLASSIFY_SYSTEM_PROMPT, prompt, 10,
@@ -391,7 +395,9 @@ class GmailConnector(BaseConnector):
             raise
         parsed = self._parse_message(msg)
         if self.enable_noise_filter:
-            is_noise = await _classify_with_llm(parsed.get('subject', ''), parsed.get('snippet', ''))
+            is_noise = await _classify_with_llm(
+                parsed.get('subject', ''), parsed.get('snippet', ''), user_id=self.config.user_id,
+            )
             if is_noise:
                 logger.debug("gmail message %s classified as noise", msg_id)
                 # Tagged, not dropped - process_and_ingest skips the

@@ -88,6 +88,7 @@ extraction and answering. Controls:
 | Message and event ids, used to avoid sending the same thing twice | Until the user disconnects and deletes their account |
 | Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
+| LLM usage per user: day, feature, model, token counts and estimated cost (`llm_usage`, no prompt or reply text) | Until account deletion (rows cascade with the user) |
 
 ## Disconnect and deletion
 

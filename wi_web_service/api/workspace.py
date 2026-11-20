@@ -218,7 +218,7 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     normalized = _normalize_linkedin_url(body.linkedin_url)
     if normalized is None:
         raise HTTPException(status_code=400, detail="That doesn't look like a LinkedIn profile link")
-    profile = await lookup_linkedin_profile(normalized)
+    profile = await lookup_linkedin_profile(normalized, user_id=user.id)
     if not profile.found:
         raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
     async with db_manager.session() as session:

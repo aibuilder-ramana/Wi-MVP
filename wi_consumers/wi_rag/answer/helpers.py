@@ -14,6 +14,7 @@ from graphiti_core.search.search_config import SearchResults
 from sqlalchemy import select
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
@@ -34,22 +35,22 @@ from .prompts import (
 logger = logging.getLogger("wi_super_root")
 
 
-def _default_client() -> LLMClient:
+def _default_client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-def _fast_client() -> LLMClient:
+def _fast_client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-def _search_client() -> LLMClient:
+def _search_client(usage: LLMUsage) -> LLMClient:
     """Only for answer_from_general_knowledge - see LLMConfig.search_model's
     docstring for why this is a model swap, not a provider swap.
     """
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.search_model or cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(cfg.provider, cfg.search_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
 NOT_FOUND_MESSAGE = (
@@ -62,9 +63,9 @@ UNCLEAR_MESSAGE = "I don't understand the question."
 WRITE_ACTION_MESSAGE = "I don't support write actions as of now."
 
 
-async def classify_message(text: str) -> str:
+async def classify_message(text: str, *, user_id: uuid.UUID) -> str:
     try:
-        client = _fast_client()
+        client = _fast_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -153,10 +154,10 @@ def _capitalized_candidates(question: str) -> list[str]:
     return candidates
 
 
-async def extract_topic_keywords(question: str) -> list[str]:
+async def extract_topic_keywords(question: str, *, user_id: uuid.UUID) -> list[str]:
     keywords: list[str] = []
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -179,9 +180,9 @@ async def extract_topic_keywords(question: str) -> list[str]:
     return keywords
 
 
-async def extract_relevant_entity_types(question: str) -> list[str]:
+async def extract_relevant_entity_types(question: str, *, user_id: uuid.UUID) -> list[str]:
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -200,11 +201,11 @@ async def extract_relevant_entity_types(question: str) -> list[str]:
         return []
 
 
-async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
+async def extract_date_range(question: str, *, user_id: uuid.UUID | None) -> tuple[datetime, datetime] | None:
     try:
         # Full tier, same as synthesis below - query understanding is
         # worth getting right even though it's a narrow extraction task.
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -226,7 +227,7 @@ async def extract_date_range(question: str) -> tuple[datetime, datetime] | None:
 
 
 async def extract_comparison_periods(
-    question: str,
+    question: str, *, user_id: uuid.UUID,
 ) -> tuple[tuple[str, datetime, datetime], tuple[str, datetime, datetime]] | None:
     """Detects a question comparing two distinct time periods against each
     other ("this month vs last month") - QueryContext only ever held one
@@ -239,7 +240,7 @@ async def extract_comparison_periods(
     doesn't genuinely compare two periods (at most one range, or none).
     """
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
         result = await asyncio.to_thread(
             client.complete,
@@ -329,7 +330,7 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     )
 
 
-async def answer_from_general_knowledge(question: str) -> str:
+async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) -> str:
     """Uses the search-enabled model (see LLMConfig.search_model) instead
     of the plain fast model - lets the model itself decide, per question,
     whether answering well actually requires searching the live web
@@ -340,7 +341,8 @@ async def answer_from_general_knowledge(question: str) -> str:
     fast model when FEATURE_WEB_SEARCH_ENABLED is off - see
     wi_common.config.FeatureFlags.
     """
-    client = _search_client() if get_data_access_settings().feature_flags.web_search_enabled else _fast_client()
+    usage = LLMUsage(Feature.AGENT_GENERAL_KNOWLEDGE, user_id)
+    client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
     result = await asyncio.to_thread(
         client.complete,
         GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
@@ -630,6 +632,8 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
     communities: list[str] | None = None,
     comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
     completeness_caveat: str | None = None,
+    *,
+    user_id: uuid.UUID,
 ) -> str | None:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
@@ -654,7 +658,7 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
     system_prompt = build_synthesize_prompt(comparison_periods=comparison_periods)
     query_settings = get_settings().query
     try:
-        client = _default_client()
+        client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         return await _first_grounded_answer(
             client, system_prompt, prompt, (facts, entities, messages, communities), query_settings,
         )

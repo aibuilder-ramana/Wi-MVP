@@ -13,6 +13,7 @@ from graphiti_core.prompts.models import Message
 from pydantic import BaseModel
 
 from llm_gateway.clients import build_client, split_system_and_prompt
+from llm_gateway.usage import current_usage
 from wi_common.config import get_settings
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
@@ -149,7 +150,10 @@ class GatewaySDKLLMClient(LLMClient):
 
         system, prompt = split_system_and_prompt(messages)
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.extraction_model or cfg.model, cfg.api_key, cfg.base_url)
+        # Called by Graphiti; usage comes from GraphService's scope.
+        client = build_client(
+            cfg.provider, cfg.extraction_model or cfg.model, cfg.api_key, cfg.base_url, usage=current_usage(),
+        )
 
         # Every LLMClient now accepts response_format uniformly (a client
         # with no native JSON mode folds it into a prompt instruction

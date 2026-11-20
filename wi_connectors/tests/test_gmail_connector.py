@@ -14,6 +14,8 @@ from wi_connectors.core.connector import ConnectorConfig
 from wi_connectors.wi_google import connector as gmail_module
 from wi_connectors.wi_google.connector import GmailConnector
 
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 
 def _b64(text: str) -> str:
     return base64.urlsafe_b64encode(text.encode()).decode()
@@ -87,7 +89,7 @@ class FakeGmail:
 def make(monkeypatch):
     state = SimpleNamespace(recorded=set(), noise=set(), classified=[])
 
-    async def classify(subject, snippet):
+    async def classify(subject, snippet, *, user_id):
         state.classified.append(subject)
         return subject in state.noise
 
@@ -242,15 +244,15 @@ def test_parsing_a_multipart_message(make):
 
 @pytest.mark.parametrize(("answer", "skip"), [("SKIP", True), (" skip.", True), ("KEEP", False), ("maybe", False)])
 async def test_the_classifier_only_skips_on_an_explicit_skip(monkeypatch, answer, skip):
-    monkeypatch.setattr(gmail_module, "build_client", lambda *a: SimpleNamespace(complete=lambda *_: answer))
-    assert await gmail_module._classify_with_llm("s", "x") is skip
+    monkeypatch.setattr(gmail_module, "build_client", lambda *a, **_kwargs: SimpleNamespace(complete=lambda *_: answer))
+    assert await gmail_module._classify_with_llm("s", "x", user_id=TEST_USER) is skip
 
 
 async def test_the_classifier_keeps_mail_when_the_llm_fails(monkeypatch):
     def broken(*_args):
         raise RuntimeError("llm down")
     monkeypatch.setattr(gmail_module, "build_client", broken)
-    assert await gmail_module._classify_with_llm("s", "x") is False
+    assert await gmail_module._classify_with_llm("s", "x", user_id=TEST_USER) is False
 
 
 # --- auth -----------------------------------------------------------------------------

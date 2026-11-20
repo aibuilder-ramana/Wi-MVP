@@ -35,6 +35,8 @@ from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMes
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
+from llm_gateway.budget import usage_metadata
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 from .checkpointer import get_checkpointer
@@ -45,6 +47,7 @@ from .helpers._timezone import resolve_timezone
 from .llm import build_chat_model
 from .reply import AgentReply, OutboundMessage
 from .state import AgentState
+from .telemetry import ToolMetricsCallback
 from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
@@ -216,7 +219,7 @@ async def ainvoke_agent(
     pending_description = await describe_single_pending_action(user_id)
     content = question
     if pending_description is not None:
-        label = await classify_pending_reply(question, pending_description)
+        label = await classify_pending_reply(question, pending_description, user_id=user_id)
         if label in ("CONFIRM", "CANCEL"):
             content = f"[Pending-action classifier: {label}] {question}"
 
@@ -236,7 +239,12 @@ async def ainvoke_agent(
             # Meta's id for this inbound message - tools that must not act
             # twice on a redelivered webhook (manage_nudges) key off it.
             "inbound_message_id": inbound_message_id,
-        }},
+        },
+            # Every model call in this run is attributed to this user
+            # (llm_gateway.budget.BudgetCallback reads it).
+            "metadata": usage_metadata(LLMUsage(Feature.AGENT_REPLY, user_id)),
+            "callbacks": [ToolMetricsCallback()],
+        },
     )
     return reply_from_result(result)
 

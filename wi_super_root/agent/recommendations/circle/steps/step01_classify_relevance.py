@@ -2,6 +2,7 @@ import json
 import logging
 import uuid
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.pipeline import Step
 
 from ...config import get_settings
@@ -69,6 +70,7 @@ class ClassifyRelevance(Step[ExpertiseContext]):
             result = await complete(
                 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT, ctx.question, 150,
                 response_format=_CLASSIFY_RELEVANCE_RESPONSE_FORMAT,
+                usage=LLMUsage(Feature.CIRCLE_SEARCH, ctx.user_id),
             )
             ctx.is_relevant = json.loads(result)["decision"] == "YES"
         except Exception:

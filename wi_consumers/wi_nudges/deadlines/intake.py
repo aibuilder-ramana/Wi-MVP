@@ -30,6 +30,7 @@ from wi_common.db.session import db_manager
 from wi_common.events.log import ConsumedEvent, ContentHandler
 
 from .. import repository as repo
+from .. import telemetry
 from ..commitments import store as commit_store
 from ..config import NudgesConfig, get_config
 from ..time_rules import to_local
@@ -80,6 +81,7 @@ async def handle(
 
 
 async def _count(now: datetime, outcome: str) -> None:
+    telemetry.intake.add(1, {"kind": "deadline", "outcome": outcome[:64]})
     """Never lets bookkeeping break the handler: a missed count is a small
     gap in a funnel, a raised error would retry (and re-bill) the email."""
     try:
@@ -290,7 +292,9 @@ async def _handle(event: ConsumedEvent, content: str, llm_complete: LlmComplete,
     # The one model call, with no transaction held open. A timeout, a failed
     # call or a reply that is not the JSON we asked for RAISES (the consumer
     # retries, then dead-letters) - it is never recorded as "no deadline".
-    raw = await detect.extract(ready.content, ready.received, ready.today, ready.tz_name, llm_complete, cfg)
+    raw = await detect.extract(
+        ready.content, ready.received, ready.today, ready.tz_name, llm_complete, cfg, user_id=event.user_id,
+    )
     if raw is None:
         return "no_deadline"
     result = detect.validate(raw, ready.content, ready.received, cfg, ready.tz_name, ready.sender, ready.user_convention)

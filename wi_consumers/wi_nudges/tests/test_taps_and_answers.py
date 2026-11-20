@@ -116,7 +116,7 @@ async def test_a_typed_yes_to_which_day_asks_again_and_a_typed_no_is_not_an_answ
 async def test_declining_a_model_read_time_creates_nothing(db, make_user):
     user_id, phone = await make_user()
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         return '{"local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}'
 
     ask = await create(user_id, phone, "dentist", "the thursday after next", llm)

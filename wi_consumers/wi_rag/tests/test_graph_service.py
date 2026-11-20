@@ -172,7 +172,7 @@ def stored(graph, monkeypatch):
     monkeypatch.setattr(svc_module.EntityEdge, "get_by_uuids", AsyncMock(return_value=edges))
     monkeypatch.setattr(svc_module.EntityNode, "get_by_uuids", AsyncMock(return_value=nodes))
 
-    async def embeddings(texts, _key, _model):
+    async def embeddings(texts, _key, _model, *, usage):
         return [[1.0, 0.0] if ("invoice" in t.lower() or t == "when is my bill due") else [0.0, 1.0] for t in texts], None
 
     monkeypatch.setattr(svc_module, "get_embeddings", embeddings)
@@ -221,7 +221,7 @@ async def test_date_range_search_with_no_episodes(graph):
 async def test_relevance_filter_with_nothing_to_rank(graph, monkeypatch):
     embeddings = AsyncMock()
     monkeypatch.setattr(svc_module, "get_embeddings", embeddings)
-    result = await graph.service._filter_by_relevance("q", [], [], [])
+    result = await graph.service._filter_by_relevance("q", [], [], [], user_id=uuid.uuid4())
     assert (result.edges, result.nodes, result.episodes) == ([], [], [])
     embeddings.assert_not_awaited()
 

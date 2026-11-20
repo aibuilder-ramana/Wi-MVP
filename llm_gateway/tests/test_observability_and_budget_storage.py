@@ -3,11 +3,16 @@ replaced) and the budget's Postgres plumbing (a fake psycopg2 connection)."""
 import builtins
 import logging
 import sys
+import uuid
 from types import SimpleNamespace
 
 import pytest
 
 from llm_gateway import budget, observability
+from llm_gateway.usage import Feature, LLMUsage
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+TEST_USAGE = LLMUsage(Feature.INTERNAL_SCRIPT, TEST_USER)
 
 # ------------------------------------------------------------ observability
 
@@ -175,13 +180,13 @@ def test_without_a_database_nothing_is_checked_or_stored(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setattr(budget, "_execute", lambda *a: pytest.fail("must not touch the database"))
     budget.ensure_within_budget()
-    assert budget.record_usage("gpt-4o", 1_000_000, 0) == pytest.approx(2.50)
+    assert budget.record_usage("gpt-4o", 1_000_000, 0, usage=TEST_USAGE) == pytest.approx(2.50)
 
 
 def test_a_free_call_is_not_stored(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://x/test")
     monkeypatch.setattr(budget, "_execute", lambda *a: pytest.fail("must not touch the database"))
-    assert budget.record_usage("gpt-4o", 0, 0) == 0.0
+    assert budget.record_usage("gpt-4o", 0, 0, usage=TEST_USAGE) == 0.0
 
 
 def test_crossing_eighty_percent_logs_a_warning_once(monkeypatch, caplog):
@@ -191,7 +196,7 @@ def test_crossing_eighty_percent_logs_a_warning_once(monkeypatch, caplog):
     monkeypatch.setattr(budget, "_execute", lambda sql, params: next(totals))
     with caplog.at_level(logging.WARNING, logger="llm_gateway.budget"):
         for _ in range(3):
-            budget.record_usage("gpt-4o", 200_000, 0)  # $0.50 each
+            budget.record_usage("gpt-4o", 200_000, 0, usage=TEST_USAGE)  # $0.50 each
     assert caplog.text.count("passed 80% of the daily budget") == 1
 
 
@@ -203,7 +208,7 @@ def test_a_failed_usage_write_is_logged_not_raised(monkeypatch, caplog):
 
     monkeypatch.setattr(budget, "_execute", down)
     with caplog.at_level(logging.ERROR, logger="llm_gateway.budget"):
-        assert budget.record_usage("gpt-4o", 1000, 0) > 0
+        assert budget.record_usage("gpt-4o", 1000, 0, usage=TEST_USAGE) > 0
     assert "LLM usage record failed" in caplog.text
 
 
@@ -233,7 +238,8 @@ async def test_budget_callback_checks_on_llm_start_and_skips_empty_usage(monkeyp
     checks, records = [], []
     monkeypatch.setattr(budget, "ensure_within_budget", lambda: checks.append(1))
     monkeypatch.setattr(budget, "record_usage", lambda *a: records.append(a))
-    callback = budget.BudgetCallback()
-    await callback.on_llm_start({}, ["prompt"])
-    await callback.on_llm_end(SimpleNamespace(llm_output={}, generations=[]))
+    callback = budget.BudgetCallback(LLMUsage(Feature.INTERNAL_SCRIPT))
+    run_id = uuid.uuid4()
+    await callback.on_llm_start({}, ["prompt"], run_id=run_id)
+    await callback.on_llm_end(SimpleNamespace(llm_output={}, generations=[]), run_id=run_id)
     assert checks == [1] and records == []

@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Optional
 
+from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings
 
 from .detect import JSON_MODE, ExtractionError
@@ -37,12 +38,12 @@ def config_problem() -> str | None:
     return None
 
 
-async def complete(system: str, user: str) -> str:
+async def complete(system: str, user: str, usage: LLMUsage) -> str:
     problem = config_problem()
     if problem:
         raise ExtractionError("config", problem)
     from llm_gateway.clients import build_client
 
     cfg = get_settings().llm
-    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
     return await asyncio.to_thread(client.complete, system, user, MAX_TOKENS, JSON_MODE, 0.0)

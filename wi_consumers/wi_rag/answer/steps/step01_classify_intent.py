@@ -24,7 +24,7 @@ class ClassifyIntent(Step[QueryContext]):
             # re-deciding here would be redundant, not safer.
             ctx.intent = "PERSONAL_QUESTION"
             return
-        ctx.intent = await classify_message(ctx.question)
+        ctx.intent = await classify_message(ctx.question, user_id=ctx.user_id)
         if ctx.intent == "WRITE_ACTION":
             ctx.answer = WRITE_ACTION_MESSAGE
         elif ctx.intent == "UNCLEAR":

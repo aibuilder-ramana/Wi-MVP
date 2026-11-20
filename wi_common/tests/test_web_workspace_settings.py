@@ -168,7 +168,9 @@ def test_connecting_linkedin_stores_the_profile(signed_in, asha, live_db, monkey
 
     body = signed_in.post("/api/connectors/linkedin/connect", json={"linkedin_url": "linkedin.com/in/asha"}).json()
 
-    lookup.assert_awaited_once_with("https://linkedin.com/in/asha")
+    lookup.assert_awaited_once()
+    assert lookup.await_args.args == ("https://linkedin.com/in/asha",)
+    assert lookup.await_args.kwargs["user_id"] is not None  # attributed to the signed-in user
     linkedin = body["connectors"][1]
     assert linkedin["connected"] is True and linkedin["linkedin_url"] == "https://linkedin.com/in/asha"
     row = live_db.get(User, asha.id)

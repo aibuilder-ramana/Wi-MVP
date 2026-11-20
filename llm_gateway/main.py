@@ -23,6 +23,7 @@ from .clients.llm_client import DisallowedLLMEndpoint, split_system_and_prompt
 from .config import get_settings
 from .logging_config import configure_logging
 from .security import install_security_headers, require_service_token
+from .usage import Feature, LLMUsage
 
 settings = get_settings()
 configure_logging("llm-gateway")
@@ -67,6 +68,9 @@ class ChatMessage(BaseModel):
 
 class ChatCompletionRequest(BaseModel):
     model: str | None = None
+    # The Wi user the call is for: recorded in llm_usage, never sent to
+    # the provider (llm_gateway.usage).
+    user_id: uuid.UUID | None = None
     messages: list[ChatMessage]
     max_tokens: int = 400
     stream: bool = False
@@ -84,6 +88,7 @@ class ChatCompletionRequest(BaseModel):
 
 
 class EmbeddingsRequest(BaseModel):
+    user_id: uuid.UUID | None = None
     input: str | list[str]
     model: str | None = None
 
@@ -93,12 +98,13 @@ def _resolve_client(request: ChatCompletionRequest) -> LLMClient:
     own key - then build a one-off client for just this request. See
     ChatCompletionRequest's docstring for the provider-inference rule.
     """
+    usage = LLMUsage(Feature.GATEWAY_API, request.user_id)
     if not request.api_key:
         cfg = get_settings().llm
-        return build_client(cfg.provider, request.model or cfg.model, cfg.api_key, cfg.base_url)
+        return build_client(cfg.provider, request.model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
     provider = request.provider or ("openai" if request.base_url else "anthropic")
     # build_client refuses a base_url outside LLM_ALLOWED_BASE_URLS (ZDR).
-    return build_client(provider, request.model or "", request.api_key, request.base_url or "")
+    return build_client(provider, request.model or "", request.api_key, request.base_url or "", usage=usage)
 
 
 @app.get("/health", response_model=None)
@@ -109,7 +115,7 @@ async def health_check() -> dict[str, object]:
 @app.get("/v1/models", dependencies=[Depends(require_service_token)], response_model=None)
 async def list_models() -> dict[str, object]:
     cfg = get_settings().llm
-    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.GATEWAY_API))
     return {"data": [{"id": type(client).__name__, "object": "model"}]}
 
 
@@ -221,7 +227,8 @@ async def create_embeddings(request: EmbeddingsRequest) -> dict[str, object]:
     inputs = request.input if isinstance(request.input, list) else [request.input]
     cfg = get_settings().llm
     embeddings, model_used = await get_embeddings(
-        inputs, cfg.embedding_api_key, request.model or cfg.embedding_model
+        inputs, cfg.embedding_api_key, request.model or cfg.embedding_model,
+        usage=LLMUsage(Feature.GATEWAY_API, request.user_id),
     )
     data = [
         {"object": "embedding", "index": i, "embedding": embedding}

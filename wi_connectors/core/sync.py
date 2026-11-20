@@ -24,6 +24,7 @@ from typing import Any, AsyncIterator
 
 from wi_common.db.models import IngestionItemEvent
 from wi_common.db.session import db_manager
+from wi_common.telemetry import get_meter, get_tracer
 from wi_connectors.config import get_settings
 from wi_connectors.core import persistence
 from wi_connectors.core.connections import connect
@@ -32,6 +33,16 @@ from wi_connectors.core.ingest import ingest_item
 from wi_connectors.core.lock import sync_lock
 
 logger = logging.getLogger("wi_connectors.core.sync")
+
+_tracer = get_tracer("wi.sync")
+_meter = get_meter("wi.sync")
+# Labels are bounded: source is a registered source name, status one of a
+# few fixed values. Never a user id.
+_items = _meter.create_counter("wi.sync.items", unit="{item}", description="Synced items, by source and status")
+_item_duration = _meter.create_histogram(
+    "wi.sync.item.duration", unit="s", description="Time to clean, store and publish one item",
+)
+_runs = _meter.create_counter("wi.sync.runs", unit="{run}", description="Sync runs, by source and final status")
 
 
 async def sync_user(user_id: uuid.UUID, source_names: list[str]) -> dict[str, dict[str, Any]]:
@@ -92,8 +103,14 @@ async def sync_connector(
 
     tally = _Tally()
     run = _Job(job.id, user_id, connection_id, name)
-    cancelled = await _process_all(items, tally, run)
-    await _finish(connector, run, tally, cancelled)
+    with _tracer.start_as_current_span(f"sync {name}") as span:
+        span.set_attribute("wi.source", name)
+        span.set_attribute("wi.sync.type", sync_type)
+        span.set_attribute("wi.user_id", str(user_id))
+        cancelled = await _process_all(items, tally, run)
+        await _finish(connector, run, tally, cancelled)
+        span.set_attribute("wi.sync.processed", tally.processed)
+        span.set_attribute("wi.sync.errors", tally.errors)
     return {
         "processed": tally.processed,
         "created": tally.created,
@@ -197,6 +214,7 @@ async def _finish(connector: BaseConnector, run: _Job, tally: _Tally, cancelled:
         await persistence.mark_sync_attempt_failed(connection_id, name, tally.last_error or "unknown error")
         status = "FAILED"
 
+    _runs.add(1, {"source": name, "status": status})
     async with db_manager.session() as session:
         await persistence.finish_sync_job(
             session, job_id, status, tally.processed, tally.created, tally.updated,
@@ -208,7 +226,10 @@ async def _log_item(  # noqa: PLR0913 - one IngestionItemEvent row's fields; tes
     job_id: uuid.UUID, user_id: uuid.UUID, name: str, title: str | None,
     status: str, started: float, error: str | None,
 ) -> None:
-    """One IngestionItemEvent row per item, for the admin dashboard."""
+    """One IngestionItemEvent row per item, plus the wi.sync.item* metrics."""
+    labels = {"source": name, "status": status}
+    _items.add(1, labels)
+    _item_duration.record(time.monotonic() - started, labels)
     try:
         async with db_manager.session() as session:
             session.add(IngestionItemEvent(

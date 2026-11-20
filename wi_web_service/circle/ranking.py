@@ -14,6 +14,7 @@ from typing import TypedDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import (
     ExpertiseClaim,
     ExpertisePerson,
@@ -84,6 +85,7 @@ async def resolve_topics_for_question(
     try:
         result_text = await complete(
             TOPIC_RESOLUTION_SYSTEM_PROMPT, f"Topic catalog:\n{catalog}\n\nQuestion: {question}", 300,
+            usage=LLMUsage(Feature.CIRCLE_SEARCH, user_id),
         )
     except Exception:
         logger.warning("topic resolution failed; no topics", exc_info=True)

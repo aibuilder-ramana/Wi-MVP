@@ -106,6 +106,9 @@ def init_telemetry(service: str) -> None:
     if _state.get("service"):
         return
     _state["service"] = service
+    # Stable HTTP semantic conventions: http.server.request.duration in
+    # seconds, labelled by route template, method and status code.
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
     resource = build_resource(service)
 
     if not export_enabled():

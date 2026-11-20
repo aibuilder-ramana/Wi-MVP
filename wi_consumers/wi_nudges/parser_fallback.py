@@ -8,16 +8,20 @@ it with the user before creating anything.
 import json
 import logging
 import re
+import uuid
 from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable, Optional
 from zoneinfo import ZoneInfo
 
+from llm_gateway.usage import Feature, LLMUsage
+
+from . import schemas
 from .recurrence import rule_needs_month_end_policy
 from .time_rules import Resolved, localize
 
 logger = logging.getLogger("wi_nudges.parser_fallback")
 
-LlmComplete = Callable[[str, str], Awaitable[str]]
+LlmComplete = schemas.LlmComplete
 
 MAX_DURATION_MINUTES = 7 * 24 * 60   # longer spans are dates, so they go through the confirmed "local" path
 
@@ -26,12 +30,14 @@ _SYSTEM = """You convert a reminder time phrase into a structured schedule. You 
 Use "in_minutes" ONLY when the phrase is a plain length of time from now, however it is worded ("in 5 mins", "another 5 minutes", "after an hour", "a couple of hours from now" -> 120, "half an hour" -> 30); never compute a clock time for it. Otherwise "local" is the FIRST time the reminder should fire, in the user's local time, strictly in the future. If a date is given with no time use 09:00. If you cannot determine a time, return {"local": null, "in_minutes": null}."""
 
 
-async def parse(when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete) -> Resolved | None:
+async def parse(
+    when_text: str, now_utc: datetime, tz_name: str, llm_complete: LlmComplete, *, user_id: uuid.UUID,
+) -> Resolved | None:
     tz = ZoneInfo(tz_name)
     now_local = now_utc.astimezone(tz).replace(tzinfo=None, second=0, microsecond=0)
     user = f"Now: {now_local:%Y-%m-%d %H:%M} ({now_local:%A}). Phrase: {when_text!r}"
     try:
-        raw = await llm_complete(_SYSTEM, user)
+        raw = await llm_complete(_SYSTEM, user, LLMUsage(Feature.NUDGES_TIME_PARSING, user_id))
         match = re.search(r"\{.*\}", raw, re.DOTALL)
         data = json.loads(match.group(0)) if match else {}
         minutes = data.get("in_minutes")
