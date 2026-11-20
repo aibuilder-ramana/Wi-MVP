@@ -1,0 +1,65 @@
+# The whole observability stack on one machine, built from the same
+# Dockerfiles Railway uses. For trying changes to configs, dashboards and
+# alert rules before they ship:
+#
+#   docker compose -f observability/docker-compose.yml up -d --build
+#   open http://localhost:3300   (admin / admin)
+#
+# Point a service at it with:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+#   OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
+name: wi-observability
+
+x-collector-env: &collector-env
+  OTEL_INGEST_TOKEN: local-dev-token
+  PROMETHEUS_REMOTE_WRITE_URL: http://prometheus:9090/api/v1/write
+  LOKI_OTLP_URL: http://loki:3100/otlp
+  TEMPO_OTLP_GRPC_ENDPOINT: tempo:4317
+
+services:
+  otel-collector:
+    build: ./collector
+    environment: *collector-env
+    ports: ["4318:4318", "13133:13133"]
+    depends_on: [prometheus, loki, tempo]
+
+  prometheus:
+    build: ./prometheus
+    ports: ["9090:9090"]
+    volumes: ["prometheus-data:/prometheus"]
+
+  loki:
+    build: ./loki
+    ports: ["3100:3100"]
+    volumes: ["loki-data:/loki"]
+
+  tempo:
+    build: ./tempo
+    ports: ["3200:3200"]
+    volumes: ["tempo-data:/var/tempo"]
+
+  grafana:
+    build: ./grafana
+    ports: ["3300:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_COOKIE_SECURE: "false"   # plain http on localhost
+      GF_SERVER_ROOT_URL: http://localhost:3300
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      TEMPO_URL: http://tempo:3200
+      GRAFANA_PG_HOST: ${GRAFANA_PG_HOST:-host.docker.internal:5432}
+      GRAFANA_PG_DATABASE: ${GRAFANA_PG_DATABASE:-wi}
+      GRAFANA_PG_USER: ${GRAFANA_PG_USER:-postgres}
+      GRAFANA_PG_PASSWORD: ${GRAFANA_PG_PASSWORD:-postgres}
+      GRAFANA_PG_SSLMODE: disable
+      ALERT_EMAIL: alerts@example.com
+    volumes: ["grafana-data:/var/lib/grafana"]
+    depends_on: [prometheus, loki, tempo]
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:

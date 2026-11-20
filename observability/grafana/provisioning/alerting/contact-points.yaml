@@ -1,0 +1,21 @@
+# Alerts go by email to ALERT_EMAIL (a team address). Grafana sends through
+# the SMTP server set in its GF_SMTP_* variables (see observability/README.md).
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: wi-email
+    receivers:
+      - uid: wi-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: ${ALERT_EMAIL}
+          singleEmail: true
+
+policies:
+  - orgId: 1
+    receiver: wi-email
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
