@@ -150,7 +150,7 @@ def ensure_within_budget() -> None:
 
 _meter = get_meter("wi.llm")
 _tokens = _meter.create_counter("wi.llm.tokens", unit="{token}", description="LLM tokens, by feature, model and direction")
-_cost = _meter.create_counter("wi.llm.cost", unit="USD", description="Estimated LLM spend, by feature and model")
+_cost = _meter.create_counter("wi.llm.cost", unit="{USD}", description="Estimated LLM spend in US dollars, by feature and model")
 _calls = _meter.create_counter("wi.llm.calls", unit="{call}", description="LLM calls, by feature and model")
 _refused = _meter.create_counter("wi.llm.budget.refused", unit="{call}", description="Calls refused by the daily budget")
 
@@ -165,7 +165,7 @@ def _observe_budget(_options: CallbackOptions) -> Iterable[Observation]:
 
 
 _meter.create_observable_gauge(
-    "wi.llm.budget", callbacks=[_observe_budget], unit="USD", description="Today's LLM spend and the daily limit",
+    "wi.llm.budget", callbacks=[_observe_budget], unit="{USD}", description="Today's LLM spend and the daily limit, in US dollars",
 )
 
 # One statement, so the daily total and the per-user row always agree.

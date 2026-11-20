@@ -47,6 +47,7 @@ from .helpers._timezone import resolve_timezone
 from .llm import build_chat_model
 from .reply import AgentReply, OutboundMessage
 from .state import AgentState
+from .telemetry import ToolMetricsCallback
 from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
@@ -242,6 +243,7 @@ async def ainvoke_agent(
             # Every model call in this run is attributed to this user
             # (llm_gateway.budget.BudgetCallback reads it).
             "metadata": usage_metadata(LLMUsage(Feature.AGENT_REPLY, user_id)),
+            "callbacks": [ToolMetricsCallback()],
         },
     )
     return reply_from_result(result)

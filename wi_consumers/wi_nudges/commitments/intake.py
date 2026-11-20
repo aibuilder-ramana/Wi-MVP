@@ -34,6 +34,7 @@ from wi_common.db.session import db_manager
 from wi_common.events.log import ConsumedEvent, ContentHandler
 
 from .. import repository as repo
+from .. import telemetry
 from ..config import NudgesConfig, get_config
 from ..deadlines import eligibility
 from ..deadlines import store as dl_store
@@ -69,6 +70,7 @@ async def handle(
 
 
 async def _count(now: datetime, outcome: str) -> None:
+    telemetry.intake.add(1, {"kind": "commitment", "outcome": outcome[:64]})
     """Never lets bookkeeping break the handler: a missed count is a small gap in a funnel,
     a raised error would retry (and re-bill) the email."""
     try:
