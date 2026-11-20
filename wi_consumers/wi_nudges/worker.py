@@ -34,26 +34,18 @@ _CONFIG_ALARM_SECONDS = 600
 
 
 async def run_forever(sender: delivery.Sender, stop: asyncio.Event, worker_id: str) -> None:
-    """Polls for due reminders every poll_interval_seconds - or, when Cloud
-    Tasks is configured (each reminder fires from its own task), only
-    sweeps every sweep_interval_seconds for any a task missed, leaving the
-    last sweep_grace_seconds to their tasks."""
+    """The polling sender: claims due reminders every poll_interval_seconds
+    and sends them. Only used WITHOUT Cloud Tasks (local development, or
+    the documented fallback); with Cloud Tasks every reminder is sent by
+    its own task and Cloud Scheduler runs the upkeep (scheduling.reconcile),
+    so main() never starts this loop."""
     cfg = get_config()
-    sweeping = cfg.cloud_tasks_enabled
     last_heartbeat = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
-    last_sweep = float("-inf")
     totals = delivery.RunStats()
     while not stop.is_set():
         stats = None
         try:
-            if not sweeping:
-                stats = await delivery.run_once(sender, worker_id)
-            elif time.monotonic() - last_sweep >= cfg.sweep_interval_seconds:
-                stats = await delivery.run_once(sender, worker_id, grace_seconds=cfg.sweep_grace_seconds)
-                # A full batch means more is overdue: sweep again on the next pass.
-                last_sweep = time.monotonic() if stats.claimed < cfg.claim_batch_size else float("-inf")
-            else:
-                stats = delivery.RunStats()
+            stats = await delivery.run_once(sender, worker_id)
             await delivery.apply_pending_status_events()
             for field in ("claimed", "sent", "retried", "not_delivered", "reaped"):
                 setattr(totals, field, getattr(totals, field) + getattr(stats, field))
@@ -128,15 +120,13 @@ async def main() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     logger.info("nudges worker starting", extra={"worker_id": worker_id})
     await ensure_code_matches_database("wi-nudges-worker")
-    if get_config().cloud_tasks_enabled:
-        try:
-            await scheduling.backfill()   # tasks for reminders scheduled before this start
-        except Exception:
-            logger.error("cloud tasks backfill failed; the sweep still sends every due reminder", exc_info=True)
     try:
         sender = MetaWhatsAppClient(MetaWhatsAppConfig())
+        # With Cloud Tasks this worker sends no reminders at all: each one is
+        # sent by its own task, and Cloud Scheduler runs the upkeep.
+        reminders = [] if get_config().cloud_tasks_enabled else [run_forever(sender, stop, worker_id)]
         await asyncio.gather(
-            run_forever(sender, stop, worker_id),
+            *reminders,
             run_deadlines_forever(sender, stop, worker_id),
             # Same process, same service, no new infrastructure - a
             # feature-flagged no-op (ingestion_consumer.run) until turned

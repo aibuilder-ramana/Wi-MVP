@@ -230,17 +230,15 @@ async def reap(now: datetime) -> int:
 
 
 async def claim(
-    now: datetime, worker_id: str, lags: list[float] | None = None, *,
-    due_before: datetime | None = None, occurrence_id: uuid.UUID | None = None,
+    now: datetime, worker_id: str, lags: list[float] | None = None, *, occurrence_id: uuid.UUID | None = None,
 ) -> list[uuid.UUID]:
-    """Claims due occurrences (see repository.claim_due for due_before and
-    occurrence_id). If `lags` is given, each claimed occurrence's lateness
+    """Claims due occurrences (just occurrence_id, if given and due). If `lags` is given, each claimed occurrence's lateness
     (seconds past its scheduled fire time) is appended to it."""
     cfg = get_config()
     async with db_manager.session() as session:
         rows = await repo.claim_due(
             session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size,
-            due_before=due_before, occurrence_id=occurrence_id,
+            occurrence_id=occurrence_id,
         )
         late = [max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at]
         for seconds in late:
@@ -443,13 +441,8 @@ async def deliver_one(
     await _record_with_retry(occurrence_id, plan["attempt_id"], result, clock, stats)
 
 
-async def run_once(
-    sender: Sender, worker_id: str, now: datetime | None = None, *, grace_seconds: float = 0.0,
-) -> RunStats:
-    """One worker pass. Skips everything while delivery is paused.
-
-    grace_seconds > 0 makes it a sweep (Cloud Tasks mode): only reminders
-    due more than that long ago are claimed, the rest belong to their tasks.
+async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) -> RunStats:
+    """One polling pass (without Cloud Tasks). Skips everything while delivery is paused.
 
     `now` pins the clock for tests; in production every timestamp is read
     fresh when it is written, so a long pass doesn't skew fired_at or the
@@ -466,8 +459,7 @@ async def run_once(
             return stats
     stats.reaped = await reap(pass_start)
     lags: list[float] = []
-    due_before = pass_start - timedelta(seconds=grace_seconds) if grace_seconds else None
-    ids = await claim(pass_start, worker_id, lags, due_before=due_before)
+    ids = await claim(pass_start, worker_id, lags)
     stats.claimed = len(ids)
     if lags:
         stats.max_lag_seconds = max(lags)

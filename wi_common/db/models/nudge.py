@@ -147,6 +147,10 @@ class NudgeOccurrence(Base, UUIDMixin, TimestampMixin):
     closed_reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
     claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Which Google Cloud Task fires next_fire_at: "<version>-<unix seconds>",
+    # the suffix of its task name (wi_nudges.cloud_tasks). NULL until one is
+    # made; the reconcile job creates any task this does not match.
+    cloud_task_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("nudge_id", "due_at", name="uq_nudge_occurrence_due"),

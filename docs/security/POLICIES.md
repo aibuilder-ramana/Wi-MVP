@@ -39,6 +39,12 @@ confirm each one before the assessment.
 - **Service token:** rotate `INTERNAL_SERVICE_TOKEN` yearly and on
   offboarding, by setting the same new value on all four services at once.
 
+- **Google service-account key for reminders (`wi-nudges-tasks`):**
+  - What it can do: create and delete tasks on the two `wi-nudges` Cloud Tasks queues, and sign tokens
+    as itself. No other Google access.
+  - Rotate yearly, or at once if it may have leaked: `scripts/rotate_cloud_tasks_key.sh`. It creates
+    the new key, swaps it into Railway, waits for both services to restart, then deletes the old one.
+
 ## 3. Secure development
 
 - Every change goes through a pull request on GitHub and is reviewed before
