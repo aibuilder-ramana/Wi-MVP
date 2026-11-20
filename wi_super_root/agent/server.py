@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
 from llm_gateway.observability import init_error_tracking
+from llm_gateway.telemetry import init_telemetry, instrument_app
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.events.log import log_task_exception
@@ -41,6 +42,7 @@ from .config import get_settings
 
 configure_logging("wi-super-root")
 init_error_tracking("wi-super-root")  # Sentry - off until SENTRY_DSN is set
+init_telemetry("wi-super-root")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
 logger = logging.getLogger("wi_super_root")
 
 
@@ -147,6 +149,7 @@ app = FastAPI(
 # Public only for the Meta webhook (signature-checked); everything under
 # /internal needs the service token. No browser calls this: no CORS.
 install_http_hardening(app, csp="default-src 'none'; frame-ancestors 'none'")
+instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
