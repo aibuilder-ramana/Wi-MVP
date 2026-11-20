@@ -9,7 +9,6 @@ etc.) resolve normally as long as this module is imported first.
 """
 from .agent_action import PendingActionStatus, PendingAgentAction
 from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
-from .email_triage import EmailTriage, TriageDecision
 from .enums import (
     CalendarEventStatus,
     GoogleConnectionStatus,
@@ -77,7 +76,7 @@ __all__ = [
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
-    "PendingAgentAction", "PendingActionStatus", "EmailTriage", "TriageDecision",
+    "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
