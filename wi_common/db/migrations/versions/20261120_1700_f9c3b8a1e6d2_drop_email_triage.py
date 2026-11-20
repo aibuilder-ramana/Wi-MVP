@@ -3,7 +3,7 @@ triage feature was removed (commit 6c95574) - see
 wi_common/db/models/email_triage.py's docstring before it was deleted.
 
 Revision ID: f9c3b8a1e6d2
-Revises: e4b7c1a9d2f3
+Revises: a7c2e9f4b1d3
 Create Date: 2026-11-20 17:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'f9c3b8a1e6d2'
-down_revision: Union[str, None] = 'e4b7c1a9d2f3'
+down_revision: Union[str, None] = 'a7c2e9f4b1d3'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
