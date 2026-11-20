@@ -23,10 +23,10 @@ class ExtractKeywordsAndDates(Step[QueryContext]):
         if ctx.intent != "PERSONAL_QUESTION":
             return
         keywords, date_range, comparison, entity_types = await asyncio.gather(
-            extract_topic_keywords(ctx.question),
-            extract_date_range(ctx.question),
-            extract_comparison_periods(ctx.question),
-            extract_relevant_entity_types(ctx.question),
+            extract_topic_keywords(ctx.question, user_id=ctx.user_id),
+            extract_date_range(ctx.question, user_id=ctx.user_id),
+            extract_comparison_periods(ctx.question, user_id=ctx.user_id),
+            extract_relevant_entity_types(ctx.question, user_id=ctx.user_id),
         )
         ctx.keywords = keywords
         ctx.entity_types = entity_types

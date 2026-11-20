@@ -26,6 +26,7 @@ from typing import List, Tuple, TypedDict
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from llm_gateway.clients import build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 from wi_common.db.models import TopicLink
 from wi_common.db.session import db_manager
@@ -110,7 +111,9 @@ async def extract_topics(user_id: uuid.UUID, content: str) -> list[ExtractedTopi
             return []
 
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.RAG_TOPICS, user_id),
+        )
         system_prompt = _SYSTEM_PROMPT_TEMPLATE.format(categories=", ".join(categories))
         result = await asyncio.to_thread(
             client.complete, system_prompt, content, 300, {"type": "json_object"}, 0.0,

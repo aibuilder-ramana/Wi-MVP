@@ -10,6 +10,7 @@ regex extraction" rule this codebase already follows elsewhere for
 field extraction).
 """
 import logging
+import uuid
 from typing import Any, TypedDict
 
 from langchain_anthropic import ChatAnthropic
@@ -19,6 +20,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, SecretStr
 
 from llm_gateway.budget import BudgetCallback
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 logger = logging.getLogger("wi_connectors.wi_linkedin.extractor")
@@ -82,8 +84,9 @@ _EMPTY_RESULT: ExtractedFields = {
 }
 
 
-def _build_model() -> BaseChatModel:
+def _build_model(user_id: uuid.UUID) -> BaseChatModel:
     cfg = get_data_access_settings().llm
+    budget = BudgetCallback(LLMUsage(Feature.LINKEDIN_EXTRACT, user_id))
     if cfg.provider == "anthropic":
         # Passed as a dict: ChatAnthropic's pydantic-generated __init__
         # signature names its fields by alias (model_name, ...) and marks
@@ -91,17 +94,17 @@ def _build_model() -> BaseChatModel:
         # `model=` call cannot be checked statically.
         anthropic_kwargs: dict[str, Any] = {
             "model": cfg.model, "api_key": cfg.anthropic_api_key, "temperature": 0.0,
-            "callbacks": [BudgetCallback()],
+            "callbacks": [budget],
         }
         return ChatAnthropic(**anthropic_kwargs)
     # ZDR: never stored at OpenAI (see llm_gateway's OPENAI_ZDR_KWARGS).
     return ChatOpenAI(
         model=cfg.model, api_key=SecretStr(cfg.openai_api_key), temperature=0.0, store=False, use_responses_api=False,
-        callbacks=[BudgetCallback()],
+        callbacks=[budget],
     )
 
 
-async def extract_fields(broad_text: str) -> ExtractedFields:
+async def extract_fields(broad_text: str, *, user_id: uuid.UUID) -> ExtractedFields:
     """Returns the fields above, or _EMPTY_RESULT on any failure - same
     "safe default, never a false value" principle as this codebase's
     other narrow classifiers.
@@ -109,7 +112,7 @@ async def extract_fields(broad_text: str) -> ExtractedFields:
     if not broad_text.strip():
         return _EMPTY_RESULT.copy()
     try:
-        model = _build_model().with_structured_output(_Extraction)
+        model = _build_model(user_id).with_structured_output(_Extraction)
         result = await model.ainvoke(
             [SystemMessage(content=_SYSTEM_PROMPT), HumanMessage(content=broad_text)]
         )

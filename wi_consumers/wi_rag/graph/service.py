@@ -17,6 +17,7 @@ from graphiti_core.search.search_filters import SearchFilters
 from neo4j import AsyncGraphDatabase
 
 from llm_gateway.clients import get_embeddings
+from llm_gateway.usage import Feature, LLMUsage, usage_scope
 from wi_common.config import get_settings
 
 from . import (
@@ -146,6 +147,23 @@ class GraphService:
         source: EpisodeType = EpisodeType.text,
         connector_type: str | None = None,
     ) -> AddEpisodeResults:
+        # Graphiti makes the extraction/dedup/embedding calls itself; the
+        # scope attributes every one of them to this user.
+        with usage_scope(LLMUsage(Feature.GRAPH_INGEST, user_id)):
+            return await self._add_episode(
+                user_id, name, episode_body, source_description, reference_time, source, connector_type,
+            )
+
+    async def _add_episode(  # noqa: PLR0913 - add_episode's arguments, positionally
+        self,
+        user_id: uuid.UUID,
+        name: str,
+        episode_body: str,
+        source_description: str,
+        reference_time: datetime,
+        source: EpisodeType,
+        connector_type: str | None,
+    ) -> AddEpisodeResults:
         group_id = group_id_for_user(user_id)
         result = await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
             name=name,
@@ -219,12 +237,13 @@ class GraphService:
         config = COMBINED_HYBRID_SEARCH_CROSS_ENCODER.model_copy(deep=True)
         config.limit = num_results
         search_filter = SearchFilters(node_labels=node_labels) if node_labels else None
-        return await self._graphiti.search_(
-            query=query,
-            config=config,
-            group_ids=[group_id_for_user(user_id)],
-            search_filter=search_filter,
-        )
+        with usage_scope(LLMUsage(Feature.GRAPH_SEARCH, user_id)):  # Graphiti's own embedding/rerank calls
+            return await self._graphiti.search_(
+                query=query,
+                config=config,
+                group_ids=[group_id_for_user(user_id)],
+                search_filter=search_filter,
+            )
 
     async def search_by_keyword(
         self,
@@ -293,7 +312,7 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def search_by_date_range(
         self,
@@ -380,7 +399,7 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def _filter_by_relevance(
         self,
@@ -388,6 +407,8 @@ class GraphService:
         edges: list[EntityEdge],
         nodes: list[EntityNode],
         episodes: list[EpisodicNode],
+        *,
+        user_id: uuid.UUID,
     ) -> SearchResults:
         min_similarity = get_settings().graphiti.keyword_search_min_cosine_similarity
 
@@ -404,6 +425,7 @@ class GraphService:
         all_embeddings, _ = await get_embeddings(
             [question, *edge_passages, *node_passages, *episode_passages],
             llm_cfg.embedding_api_key, llm_cfg.embedding_model,
+            usage=LLMUsage(Feature.GRAPH_SEARCH, user_id),
         )
         question_embedding, rest = all_embeddings[0], all_embeddings[1:]
         edge_embeddings, rest = rest[: len(edge_passages)], rest[len(edge_passages) :]

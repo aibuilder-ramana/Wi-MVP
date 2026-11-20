@@ -17,12 +17,16 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable, List, Optional
 
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
+from llm_gateway.usage import Feature, LLMUsage
+
+from .. import schemas
 from ..config import NudgesConfig
 from ..time_rules import to_local
 from . import dates, fingerprint
@@ -37,7 +41,7 @@ WINDOW_CHARS = 400
 NEAR_DATE = 120          # how close money / an obligation word must be to a date to count
 JSON_MODE = {"type": "json_object"}
 
-LlmComplete = Callable[[str, str], Awaitable[str]]
+LlmComplete = schemas.LlmComplete
 
 _SYSTEM = """You read one email and decide whether the RECIPIENT now has something to pay or do about money or a deadline. Reply with ONLY a JSON object, nothing else:
 {"deadline": null}
@@ -182,13 +186,16 @@ def build_user_prompt(content: str, received: datetime, today: date, tz_name: st
 
 async def extract(  # noqa: PLR0913 - model-call entry point intake and tests call positionally
     content: str, received: datetime, today: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
+    *, user_id: uuid.UUID,
 ) -> _Deadline | None:
     """The model's checked-for-shape answer: a `_Deadline`, or None for an
     explicit {"deadline": null}. Raises ExtractionError for a timeout, a
     failed call, or a reply that is not the JSON we asked for."""
     try:
         raw = await asyncio.wait_for(
-            llm_complete(_SYSTEM, build_user_prompt(content, received, today, tz_name)),
+            llm_complete(
+                _SYSTEM, build_user_prompt(content, received, today, tz_name), LLMUsage(Feature.NUDGES_DEADLINES, user_id),
+            ),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
     except TimeoutError as error:

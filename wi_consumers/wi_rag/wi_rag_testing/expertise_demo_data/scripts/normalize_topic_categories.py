@@ -21,6 +21,8 @@ import json
 import uuid
 
 from llm_gateway.clients import build_client
+
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 from wi_rag.graph import get_graph_service
 from wi_rag.graph.service import group_id_for_user
@@ -72,7 +74,7 @@ async def main():
         print(f"  {r['name']!r} currently -> {r['category']!r}")
 
     cfg = get_settings().llm
-    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.INTERNAL_SCRIPT))
 
     propose_result = await asyncio.to_thread(
         client.complete, _PROPOSE_TAXONOMY_PROMPT, json.dumps(topics), 500,

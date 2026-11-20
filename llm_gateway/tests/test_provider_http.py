@@ -7,6 +7,7 @@ only the network is fake. SDK retries are off so a 429/5xx surfaces at once.
 Nothing here reaches OpenAI or Anthropic.
 """
 import json
+import uuid
 
 import anthropic
 import httpx
@@ -15,6 +16,10 @@ import pytest
 
 from llm_gateway import budget
 from llm_gateway.clients import embeddings, llm_client
+from llm_gateway.usage import Feature, LLMUsage
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+TEST_USAGE = LLMUsage(Feature.INTERNAL_SCRIPT, TEST_USER)
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +31,7 @@ def usage(monkeypatch):
         recorded["checks"] += 1
 
     monkeypatch.setattr(budget, "ensure_within_budget", check)
-    monkeypatch.setattr(budget, "record_usage", lambda model, i, o=0: recorded["usage"].append((model, i, o)))
+    monkeypatch.setattr(budget, "record_usage", lambda model, i, o=0, *, usage: recorded["usage"].append((model, i, o)))
     return recorded
 
 
@@ -63,7 +68,7 @@ class FakeAPI:
 def _openai_client(respond, model="gpt-4o-mini"):
     mod = _sdk_httpx(openai)
     api = FakeAPI(respond, mod)
-    client = llm_client.OpenAIChatLLMClient(model=model, api_key="sk-test")
+    client = llm_client.OpenAIChatLLMClient(model=model, api_key="sk-test", usage=TEST_USAGE)
     client._client = openai.OpenAI(
         api_key="sk-test", max_retries=0, http_client=mod.Client(transport=mod.MockTransport(api.handler)),
     )
@@ -73,7 +78,7 @@ def _openai_client(respond, model="gpt-4o-mini"):
 def _anthropic_client(respond, model="claude-haiku-4-5"):
     mod = _sdk_httpx(anthropic)
     api = FakeAPI(respond, mod)
-    client = llm_client.AnthropicLLMClient(model=model, api_key="sk-ant-test")
+    client = llm_client.AnthropicLLMClient(model=model, api_key="sk-ant-test", usage=TEST_USAGE)
     client._client = anthropic.Anthropic(
         api_key="sk-ant-test", max_retries=0, http_client=mod.Client(transport=mod.MockTransport(api.handler)),
     )
@@ -262,7 +267,7 @@ async def test_openai_embeddings_are_returned_in_input_order(embeddings_api, usa
         ],
         "usage": {"prompt_tokens": 4, "total_tokens": 4},
     }))
-    vectors, model = await embeddings.get_embeddings(["first", "second"], api_key="sk-test")
+    vectors, model = await embeddings.get_embeddings(["first", "second"], api_key="sk-test", usage=TEST_USAGE)
     assert vectors == [[1.0, 0.0], [0.0, 1.0]]
     assert model == "text-embedding-3-small"
     assert api.last_json["input"] == ["first", "second"]
@@ -274,7 +279,7 @@ async def test_openai_embeddings_are_returned_in_input_order(embeddings_api, usa
 async def test_openai_embeddings_rate_limit_raises(embeddings_api, usage):
     embeddings_api(_error(429, "Rate limit reached"))
     with pytest.raises(openai.RateLimitError):
-        await embeddings.get_embeddings(["x"], api_key="sk-test", model="text-embedding-3-large")
+        await embeddings.get_embeddings(["x"], api_key="sk-test", model="text-embedding-3-large", usage=TEST_USAGE)
     assert usage["usage"] == []
 
 
@@ -282,19 +287,19 @@ async def test_openai_embeddings_rate_limit_raises(embeddings_api, usage):
 async def test_openai_embeddings_bad_key_raises(embeddings_api):
     embeddings_api(_error(401, "Incorrect API key provided"))
     with pytest.raises(openai.AuthenticationError):
-        await embeddings.get_embeddings(["x"], api_key="sk-wrong")
+        await embeddings.get_embeddings(["x"], api_key="sk-wrong", usage=TEST_USAGE)
 
 
 @pytest.mark.asyncio
 async def test_no_texts_means_no_request(embeddings_api):
     api = embeddings_api(lambda request: pytest.fail("must not call OpenAI"))
-    assert await embeddings.get_embeddings([], api_key="sk-test") == ([], "none")
+    assert await embeddings.get_embeddings([], api_key="sk-test", usage=TEST_USAGE) == ([], "none")
     assert api.requests == []
 
 
 @pytest.mark.asyncio
 async def test_without_a_key_the_feature_hash_fallback_is_used():
-    vectors, model = await embeddings.get_embeddings(["Hello, hello world", "!!!"])
+    vectors, model = await embeddings.get_embeddings(["Hello, hello world", "!!!"], usage=TEST_USAGE)
     assert model == "feature-hash-384"
     assert len(vectors[0]) == embeddings.DEFAULT_DIM
     assert sum(v * v for v in vectors[0]) == pytest.approx(1.0)  # unit length

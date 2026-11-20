@@ -318,7 +318,8 @@ async def test_synthesis_passes_the_whole_context(monkeypatch):
     await step06_synthesize_answer.SynthesizeAnswer().run(ctx)
     assert ctx.answer == "answer"
     synthesize.assert_awaited_once_with(ctx.question, ["f"], ["e"], ["m"], ["c"],
-                                        comparison_periods=[("a", NOW, NOW)], completeness_caveat="partial")
+                                        comparison_periods=[("a", NOW, NOW)], completeness_caveat="partial",
+                                        user_id=ctx.user_id)
 
 
 @pytest.mark.parametrize(("intent", "answered"), [("GENERAL_QUESTION", True), ("PERSONAL_QUESTION", False)])

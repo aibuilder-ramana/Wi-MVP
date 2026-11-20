@@ -13,6 +13,7 @@ LLM (noise filter, cleaning, deadline extraction), and the Kafka producer.
 import asyncio
 import base64
 import json
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -35,6 +36,8 @@ from wi_connectors.wi_google import connector as gmail_module
 from wi_connectors.wi_google import processor as processor_module
 
 from .conftest import NOW, RECEIVED
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
 pytestmark = pytest.mark.asyncio
 
@@ -137,8 +140,9 @@ class FakeExtractor:
         self.answer = answer
         self.calls = 0
 
-    async def __call__(self, system: str, user: str) -> str:
+    async def __call__(self, system: str, user: str, usage) -> str:
         self.calls += 1
+        self.usage = usage
         return self.answer
 
 

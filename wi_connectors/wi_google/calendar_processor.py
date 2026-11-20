@@ -6,6 +6,7 @@ so it is just written out as text. Nothing in the text changes when only
 Google's own bookkeeping changes (etag, `updated`), so an event re-sent
 with no real change has the same content hash and is not emitted again.
 """
+import uuid
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -48,7 +49,8 @@ def _description(event: dict[str, Any]) -> str:
 
 
 class CalendarProcessor:
-    async def process(self, event: dict[str, Any]) -> dict[str, Any]:
+    async def process(self, raw_item: dict[str, Any], *, user_id: uuid.UUID) -> dict[str, Any]:
+        event = raw_item  # no LLM call here; user_id is part of the Processor contract
         event_id = event["id"]
         status = event.get("status", "confirmed")
         title = event.get("summary") or "(no title)"

@@ -283,7 +283,7 @@ async def test_storing_a_profile_then_reading_it_back(db, monkeypatch):
 
     user_id = await add_user(db)
 
-    async def lookup(url):
+    async def lookup(url, *, user_id):
         return LinkedInProfile(
             linkedin_url=url, found=True, source="llm_search_v2", raw_snippet="raw",
             name="Asha Rao", headline="PM", work_experience=[{"title": "PM", "company": "Acme", "dates": "2020-"}],
@@ -303,7 +303,7 @@ async def test_storing_a_profile_then_reading_it_back(db, monkeypatch):
 async def test_storing_for_a_missing_user_raises(db, monkeypatch):
     from wi_connectors.wi_linkedin import LinkedInProfile
 
-    async def lookup(url):
+    async def lookup(url, *, user_id):
         return LinkedInProfile(linkedin_url=url, found=False, source="llm_search_v2")
 
     monkeypatch.setattr(linkedin, "lookup_linkedin_profile", lookup)

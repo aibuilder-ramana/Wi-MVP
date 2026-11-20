@@ -10,6 +10,7 @@ from sqlalchemy import Row, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -358,6 +359,7 @@ class GenerateSyntheticMatch(Step[ExpertiseContext]):
             f"Sample of the network:\n{roster_text}\n\nQuestion: {ctx.question}",
             900,
             _SYNTHETIC_MATCH_RESPONSE_FORMAT,
+            usage=LLMUsage(Feature.CIRCLE_SEARCH, ctx.user_id),
         )
         data = json.loads(result)
         people = _usable_people(data, {pid for pid, _ in roster})

@@ -89,7 +89,7 @@ def linkedin_connect_fallback_text() -> str:
 async def store_linkedin_profile(user_id: uuid.UUID, linkedin_url: str) -> LinkedInProfile:
     """Looks up and saves in one call, onto the user's own row (most
     recent lookup wins, not a history log)."""
-    profile = await lookup_linkedin_profile(linkedin_url)
+    profile = await lookup_linkedin_profile(linkedin_url, user_id=user_id)
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
         if user is None:

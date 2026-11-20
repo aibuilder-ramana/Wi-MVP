@@ -7,6 +7,7 @@ from typing import List, Tuple
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 
 from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage, current_usage
 from wi_common.config import get_settings
 
 logger = logging.getLogger("wi_rag.graph.reranker")
@@ -30,7 +31,11 @@ class GatewayRerankerClient(CrossEncoderClient):
         if not passages:
             return []
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        # Called by Graphiti during search; the user comes from GraphService.search's scope.
+        usage = current_usage()
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.RAG_RERANK, usage.user_id),
+        )
         batch_size = get_settings().graphiti.rerank_batch_size
         batches = _chunk(passages, batch_size)
         batch_results = await asyncio.gather(

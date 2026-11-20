@@ -290,7 +290,9 @@ async def _handle(event: ConsumedEvent, content: str, llm_complete: LlmComplete,
     # The one model call, with no transaction held open. A timeout, a failed
     # call or a reply that is not the JSON we asked for RAISES (the consumer
     # retries, then dead-letters) - it is never recorded as "no deadline".
-    raw = await detect.extract(ready.content, ready.received, ready.today, ready.tz_name, llm_complete, cfg)
+    raw = await detect.extract(
+        ready.content, ready.received, ready.today, ready.tz_name, llm_complete, cfg, user_id=event.user_id,
+    )
     if raw is None:
         return "no_deadline"
     result = detect.validate(raw, ready.content, ready.received, cfg, ready.tz_name, ready.sender, ready.user_convention)

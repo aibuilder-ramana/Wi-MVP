@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Nudge, OccurrenceState
 
-from . import commands, payloads, presentation
+from . import commands, payloads, presentation, schemas
 from . import repository as repo
 from .common import Target, reply, set_focus
 from .schemas import NudgeContext, NudgeReply, NudgeStatus
@@ -20,7 +20,7 @@ from .state_machine import Event
 from .time_rules import localize
 
 S = NudgeStatus
-LlmComplete = Callable[[str, str], Awaitable[str]] | None
+LlmComplete = schemas.LlmComplete | None
 _NOT_FOUND = "I can't find that reminder any more."
 _SNOOZABLE = (OccurrenceState.OPEN.value, OccurrenceState.SNOOZED.value, OccurrenceState.SCHEDULED.value)
 

@@ -55,6 +55,7 @@ from .operational import (
     ExpertRecommendation,
     IngestionItemEvent,
     LLMDailySpend,
+    LLMUsageDaily,
     QueryEvent,
     SyncJob,
 )
@@ -72,7 +73,7 @@ __all__ = [
     "User", "GoogleConnection", "SwiggyConnection", "ConnectorSyncState",
     "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
     "SyncJob", "QueryEvent", "IngestionItemEvent",
-    "ExpertRecommendation", "LLMDailySpend", "WaitlistEntry",
+    "ExpertRecommendation", "LLMDailySpend", "LLMUsageDaily", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",

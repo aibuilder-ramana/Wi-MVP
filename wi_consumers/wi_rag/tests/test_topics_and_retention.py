@@ -52,7 +52,7 @@ async def test_an_empty_category_list_is_not_cached(categories):
 def llm(monkeypatch, fake_llm, categories):
     settings = SimpleNamespace(llm=SimpleNamespace(provider="openai", model="m", api_key="test-key", base_url=""))
     monkeypatch.setattr(topics, "get_settings", lambda: settings)
-    monkeypatch.setattr(topics, "build_client", lambda *args: fake_llm)
+    monkeypatch.setattr(topics, "build_client", lambda *args, **_kwargs: fake_llm)
     return fake_llm
 
 

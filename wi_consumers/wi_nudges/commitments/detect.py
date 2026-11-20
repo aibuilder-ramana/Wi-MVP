@@ -11,11 +11,14 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import List, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
+
+from llm_gateway.usage import Feature, LLMUsage
 
 from ..config import NudgesConfig
 from ..deadlines.detect import ExtractionError, LlmComplete
@@ -165,12 +168,15 @@ def parse_answer(raw: str) -> list[_Commitment]:
 
 async def extract(  # noqa: PLR0913 - model-call entry point intake and tests call positionally
     headers_text: str, authored: str, sent: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
+    *, user_id: uuid.UUID,
 ) -> list[_Commitment]:
     """The model's schema-checked list (possibly empty). Raises ExtractionError for a timeout,
     a failed call, or a reply that is not the JSON we asked for."""
     try:
         raw = await asyncio.wait_for(
-            llm_complete(_SYSTEM, user_prompt(headers_text, authored, sent, tz_name)),
+            llm_complete(
+                _SYSTEM, user_prompt(headers_text, authored, sent, tz_name), LLMUsage(Feature.NUDGES_COMMITMENTS, user_id),
+            ),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
     except TimeoutError as error:

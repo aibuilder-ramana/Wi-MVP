@@ -3,6 +3,7 @@ past or years away, an unknown repeat, junk fields, and a malformed reply
 are all refused (None) rather than turned into a reminder; a usable
 repeat is normalised the same way the grammar's would be."""
 import json
+import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,13 +13,15 @@ from wi_nudges import parser_fallback
 
 from .helpers import NOW
 
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 TZ = "America/Los_Angeles"            # NOW is Thu 2026-10-29 15:00 local
 
 
 def model(answer: str):
     calls = []
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         calls.append((system, user))
         return answer
 
@@ -27,12 +30,12 @@ def model(answer: str):
 
 
 async def parse(answer: str):
-    return await parser_fallback.parse("some phrase", NOW, TZ, model(answer))
+    return await parser_fallback.parse("some phrase", NOW, TZ, model(answer), user_id=TEST_USER)
 
 
 async def test_the_model_is_given_the_users_local_now_not_utc():
     llm = model("{}")
-    await parser_fallback.parse("whenever", NOW, TZ, llm)
+    await parser_fallback.parse("whenever", NOW, TZ, llm, user_id=TEST_USER)
     assert "Now: 2026-10-29 15:00 (Thursday)" in llm.calls[0][1]
 
 
@@ -87,13 +90,13 @@ async def test_a_monthly_repeat_on_the_31st_falls_back_to_the_last_day_of_short_
 
 async def test_a_duration_is_rounded_down_to_whole_minutes_from_the_current_minute():
     now = NOW + timedelta(seconds=42)
-    resolved = await parser_fallback.parse("in a bit", now, TZ, model('{"in_minutes": 90.7}'))
+    resolved = await parser_fallback.parse("in a bit", now, TZ, model('{"in_minutes": 90.7}'), user_id=TEST_USER)
     assert resolved.due_utc == NOW + timedelta(minutes=90)
     assert resolved.due_local == datetime(2026, 10, 29, 16, 30)
 
 
 async def test_the_model_failing_outright_is_refused_not_raised():
-    async def broken(system, user):
+    async def broken(system, user, usage):
         raise TimeoutError("gateway timed out")
 
-    assert await parser_fallback.parse("x", NOW, TZ, broken) is None
+    assert await parser_fallback.parse("x", NOW, TZ, broken, user_id=TEST_USER) is None

@@ -13,7 +13,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, UUIDMixin
@@ -147,4 +147,32 @@ class LLMDailySpend(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=0)
     calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class LLMUsageDaily(Base):
+    """LLM/embedding usage per UTC day, user, feature and model - the
+    per-user breakdown behind llm_daily_spend's total. Written by
+    llm_gateway/budget.py in the same statement as llm_daily_spend (raw
+    SQL), read by Grafana. user_id is NULL for work no user triggered;
+    the unique index treats NULLs as equal so those rows aggregate too.
+    Rows go with the user on account deletion (ON DELETE CASCADE)."""
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        Index(
+            "uq_llm_usage_day_user_feature_model", "day", "user_id", "feature", "model",
+            unique=True, postgresql_nulls_not_distinct=True,
+        ),
+        Index("ix_llm_usage_user_id_day", "user_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    feature: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

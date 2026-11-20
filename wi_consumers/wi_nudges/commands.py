@@ -29,7 +29,7 @@ from wi_common.db.models import (
     PendingAgentAction,
 )
 
-from . import parser_fallback, payloads, presentation, time_rules
+from . import parser_fallback, payloads, presentation, schemas, time_rules
 from . import repository as repo
 from .commitments import texts as commitment_texts
 from .common import Target, list_reply, rank_matches, reply, resolve_target, set_focus
@@ -51,7 +51,7 @@ from .state_machine import Event, can_apply, is_noop
 from .state_machine import apply as apply_event
 from .time_rules import Resolved, localize
 
-LlmComplete = Callable[[str, str], Awaitable[str]] | None
+LlmComplete = schemas.LlmComplete | None
 S = NudgeStatus
 
 _OPT_OUT = re.compile(
@@ -243,7 +243,7 @@ async def _settle_time(
             lambda pid: presentation.confirm_buttons(pid, "Last day", "Skip them"),
         ))
     if resolved.needs == "unparsed" and llm_complete is not None and draft.when_text.strip():
-        fallback = await parser_fallback.parse(draft.when_text, ctx.now, tz_name, llm_complete)
+        fallback = await parser_fallback.parse(draft.when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
         if fallback is not None and not fallback.confirm:
             resolved = fallback          # a plain duration: code-computed, stated in full in the reply
         elif fallback is not None and fallback.due_utc is not None:
@@ -452,7 +452,7 @@ async def _read_by_model_if_unparsed(
     asking the user to rephrase; code still does the clock math and the
     reply states the exact time."""
     if resolved.needs == "unparsed" and llm_complete is not None and (when_text or "").strip():
-        fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete)
+        fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
         if fallback is not None and fallback.recurrence is None:
             return fallback
     return resolved

@@ -3,6 +3,7 @@ client (what it sends, how it parses, what it falls back to when the model
 or provider misbehaves), the pure answer-shaping functions, and the alias
 expansion against a disposable Postgres."""
 import json
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -11,9 +12,13 @@ from graphiti_core.edges import EntityEdge
 from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import TopicAlias
 from wi_rag.answer import helpers
 from wi_rag.answer.config import LLMConfig, QueryConfig
+
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+TEST_USAGE = LLMUsage(Feature.RAG_ANSWER, TEST_USER)
 
 NOW = datetime(2026, 11, 1, tzinfo=UTC)
 
@@ -24,7 +29,7 @@ def llm(monkeypatch, fake_llm):
     (never the developer's .env)."""
     built = []
 
-    def build(provider, model, api_key, base_url):
+    def build(provider, model, api_key, base_url, *, usage):
         built.append(model)
         return fake_llm
 
@@ -52,32 +57,32 @@ def llm(monkeypatch, fake_llm):
 @pytest.mark.parametrize("reply", ["WRITE_ACTION", "personal_question", " GENERAL_QUESTION\n", "UNCLEAR"])
 async def test_classify_returns_a_known_label(llm, reply):
     llm.script(reply)
-    assert await helpers.classify_message("hi") == reply.strip().upper()
+    assert await helpers.classify_message("hi", user_id=TEST_USER) == reply.strip().upper()
     assert llm.built == ["fast-model"]   # the cheap tier
     assert llm.calls[0].max_tokens == 10 and llm.calls[0].temperature == 0.0
 
 
 async def test_classify_defaults_an_unknown_label_to_personal(llm):
     llm.script("MAYBE")
-    assert await helpers.classify_message("hi") == "PERSONAL_QUESTION"
+    assert await helpers.classify_message("hi", user_id=TEST_USER) == "PERSONAL_QUESTION"
 
 
 async def test_classify_defaults_to_personal_when_the_provider_fails(llm, caplog):
     llm.script(RuntimeError("provider down"))
-    assert await helpers.classify_message("hi") == "PERSONAL_QUESTION"
+    assert await helpers.classify_message("hi", user_id=TEST_USER) == "PERSONAL_QUESTION"
     assert "classify_message failed" in caplog.text
 
 
 async def test_fast_client_falls_back_to_the_main_model(llm):
     llm.settings.llm.fast_model = ""
     llm.script("UNCLEAR")
-    await helpers.classify_message("hi")
+    await helpers.classify_message("hi", user_id=TEST_USER)
     assert llm.built == ["main-model"]
 
 
 async def test_search_client_falls_back_to_the_main_model(llm):
     llm.settings.llm.search_model = ""
-    helpers._search_client()
+    helpers._search_client(TEST_USAGE)
     assert llm.built == ["main-model"]
 
 
@@ -85,7 +90,7 @@ async def test_search_client_falls_back_to_the_main_model(llm):
 
 async def test_keywords_come_from_the_model_split_on_commas(llm):
     llm.script(" rent , landlord ,, ")
-    assert await helpers.extract_topic_keywords("how much was the rent") == ["rent", "landlord"]
+    assert await helpers.extract_topic_keywords("how much was the rent", user_id=TEST_USER) == ["rent", "landlord"]
     assert llm.built == ["main-model"]
 
 
@@ -93,23 +98,23 @@ async def test_none_means_no_model_keywords_but_capitalized_names_still_count(ll
     llm.script("NONE")
     # "HDFC" and "Zomato" are names the model missed; "How" opens the question,
     # "July" is a calendar word - neither is a keyword.
-    assert await helpers.extract_topic_keywords("How much did HDFC charge for Zomato in July") == ["HDFC", "Zomato"]
+    assert await helpers.extract_topic_keywords("How much did HDFC charge for Zomato in July", user_id=TEST_USER) == ["HDFC", "Zomato"]
 
 
 async def test_capitalized_names_are_not_duplicated_case_insensitively(llm):
     llm.script("hdfc")
-    assert await helpers.extract_topic_keywords("what did HDFC send me") == ["hdfc"]
+    assert await helpers.extract_topic_keywords("what did HDFC send me", user_id=TEST_USER) == ["hdfc"]
 
 
 async def test_a_lone_capitalized_opening_word_is_not_a_keyword_but_a_two_word_name_is(llm):
     llm.script("NONE")
-    assert await helpers.extract_topic_keywords("Compare my bills") == []
-    assert await helpers.extract_topic_keywords("Estate Planning emails?") == ["Estate", "Planning"]
+    assert await helpers.extract_topic_keywords("Compare my bills", user_id=TEST_USER) == []
+    assert await helpers.extract_topic_keywords("Estate Planning emails?", user_id=TEST_USER) == ["Estate", "Planning"]
 
 
 async def test_keyword_extraction_survives_a_provider_failure(llm, caplog):
     llm.script(TimeoutError("slow"))
-    assert await helpers.extract_topic_keywords("what did Netflix charge") == ["Netflix"]
+    assert await helpers.extract_topic_keywords("what did Netflix charge", user_id=TEST_USER) == ["Netflix"]
     assert "topic keyword extraction failed" in caplog.text
 
 
@@ -117,21 +122,21 @@ async def test_keyword_extraction_survives_a_provider_failure(llm, caplog):
 
 async def test_entity_types_keep_only_known_ontology_types(llm):
     llm.script("Transaction, Spaceship, Organization")
-    assert await helpers.extract_relevant_entity_types("q") == ["Transaction", "Organization"]
+    assert await helpers.extract_relevant_entity_types("q", user_id=TEST_USER) == ["Transaction", "Organization"]
     assert "Transaction" in llm.calls[0].system   # the prompt lists the real ontology
 
 
 @pytest.mark.parametrize("reply", ["", "none", RuntimeError("down")])
 async def test_entity_types_are_empty_when_unsure_or_failing(llm, reply):
     llm.script(reply)
-    assert await helpers.extract_relevant_entity_types("q") == []
+    assert await helpers.extract_relevant_entity_types("q", user_id=TEST_USER) == []
 
 
 # --- date ranges --------------------------------------------------------------------
 
 async def test_date_range_is_utc_and_end_inclusive(llm):
     llm.script("2026-07-01, 2026-08-03")
-    assert await helpers.extract_date_range("between July 1 and August 3") == (
+    assert await helpers.extract_date_range("between July 1 and August 3", user_id=TEST_USER) == (
         datetime(2026, 7, 1, tzinfo=UTC), datetime(2026, 8, 4, tzinfo=UTC),
     )
     assert "Today's date is" in llm.calls[0].system
@@ -140,12 +145,12 @@ async def test_date_range_is_utc_and_end_inclusive(llm):
 @pytest.mark.parametrize("reply", ["NONE", "", "2026-07-01", "July, August", "a,b,c", ConnectionError()])
 async def test_date_range_is_none_for_no_range_or_garbage(llm, reply):
     llm.script(reply)
-    assert await helpers.extract_date_range("q") is None
+    assert await helpers.extract_date_range("q", user_id=TEST_USER) is None
 
 
 async def test_comparison_periods_are_parsed_in_question_order(llm):
     llm.script("this month,2026-11-01,2026-11-30,last month,2026-10-01,2026-10-31")
-    assert await helpers.extract_comparison_periods("this month vs last month") == (
+    assert await helpers.extract_comparison_periods("this month vs last month", user_id=TEST_USER) == (
         ("this month", datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC)),
         ("last month", datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 11, 1, tzinfo=UTC)),
     )
@@ -155,7 +160,7 @@ async def test_comparison_periods_are_parsed_in_question_order(llm):
 @pytest.mark.parametrize("reply", ["NONE", "", "a,2026-01-01,2026-01-02", "a,b,c,d,e,f", ValueError()])
 async def test_comparison_periods_are_none_unless_two_valid_periods(llm, reply):
     llm.script(reply)
-    assert await helpers.extract_comparison_periods("q") is None
+    assert await helpers.extract_comparison_periods("q", user_id=TEST_USER) is None
 
 
 # --- general knowledge --------------------------------------------------------------
@@ -164,7 +169,7 @@ async def test_general_knowledge_uses_the_search_model_when_web_search_is_on(llm
     monkeypatch.setattr(helpers, "get_data_access_settings",
                         lambda: SimpleNamespace(feature_flags=SimpleNamespace(web_search_enabled=True)))
     llm.script("  Paris.  ")
-    assert await helpers.answer_from_general_knowledge("capital of France?") == "Paris."
+    assert await helpers.answer_from_general_knowledge("capital of France?", user_id=TEST_USER) == "Paris."
     assert llm.built == ["search-model"]
     assert llm.calls[0].max_tokens == 300
 
@@ -173,7 +178,7 @@ async def test_general_knowledge_uses_the_fast_model_when_web_search_is_off(llm,
     monkeypatch.setattr(helpers, "get_data_access_settings",
                         lambda: SimpleNamespace(feature_flags=SimpleNamespace(web_search_enabled=False)))
     llm.script("   ")
-    assert await helpers.answer_from_general_knowledge("q") == helpers.NOT_FOUND_MESSAGE
+    assert await helpers.answer_from_general_knowledge("q", user_id=TEST_USER) == helpers.NOT_FOUND_MESSAGE
     assert llm.built == ["fast-model"]
 
 
@@ -288,8 +293,8 @@ def _answer(headline, bullets=(), caveat=None):
 
 
 async def test_synthesis_with_no_context_returns_only_the_completeness_caveat(llm):
-    assert await helpers.synthesize_grounded_answer("q", [], [], []) is None
-    assert await helpers.synthesize_grounded_answer("q", [], [], [], completeness_caveat="still importing") == "still importing"
+    assert await helpers.synthesize_grounded_answer("q", [], [], [], user_id=TEST_USER) is None
+    assert await helpers.synthesize_grounded_answer("q", [], [], [], completeness_caveat="still importing", user_id=TEST_USER) == "still importing"
     assert llm.calls == []
 
 
@@ -298,7 +303,7 @@ async def test_synthesis_sends_numbered_sections_with_strict_json_schema(llm):
     answer = await helpers.synthesize_grounded_answer(
         "uber spend?", ["Paid Uber $12", "Paid Uber $3"], ["Uber: ride company"], ["Receipt: thanks"],
         ["Rides: transport"], completeness_caveat="Only data from 2026-10-01 onward.",
-        comparison_periods=[("this month", datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))],
+        comparison_periods=[("this month", datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))], user_id=TEST_USER
     )
     assert answer == "You paid Uber twice\n• Uber $12\n• Uber $3"
     call = llm.calls[0]
@@ -314,7 +319,7 @@ async def test_synthesis_sends_numbered_sections_with_strict_json_schema(llm):
 async def test_synthesis_retries_empty_malformed_and_fabricated_answers(llm, caplog):
     llm.script("", "garbage", _answer("You met Isabella Phillips"), _answer("You met Priya Shah"))
     llm.settings.query.synthesize_max_attempts = 4
-    answer = await helpers.synthesize_grounded_answer("who?", ["Met Priya Shah"], [], [])
+    answer = await helpers.synthesize_grounded_answer("who?", ["Met Priya Shah"], [], [], user_id=TEST_USER)
     assert answer == "You met Priya Shah"
     assert len(llm.calls) == 4
     assert "1 possible fabricated name" not in caplog.text   # two words were flagged, not one
@@ -323,13 +328,13 @@ async def test_synthesis_retries_empty_malformed_and_fabricated_answers(llm, cap
 
 async def test_synthesis_gives_up_after_the_attempt_budget(llm):
     llm.script(_answer("You met Isabella Phillips"))
-    assert await helpers.synthesize_grounded_answer("who?", ["Met Priya Shah"], [], []) is None
+    assert await helpers.synthesize_grounded_answer("who?", ["Met Priya Shah"], [], [], user_id=TEST_USER) is None
     assert len(llm.calls) == 3
 
 
 async def test_synthesis_returns_none_when_the_provider_fails(llm, caplog):
     llm.script(RuntimeError("boom"))
-    assert await helpers.synthesize_grounded_answer("q", ["fact"], [], []) is None
+    assert await helpers.synthesize_grounded_answer("q", ["fact"], [], [], user_id=TEST_USER) is None
     assert "synthesize_grounded_answer failed" in caplog.text
 
 

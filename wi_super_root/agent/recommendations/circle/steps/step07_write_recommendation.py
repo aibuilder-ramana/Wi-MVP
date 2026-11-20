@@ -1,6 +1,7 @@
 import json
 import logging
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.pipeline import Step
 
 from ..context import ExpertiseContext
@@ -57,6 +58,7 @@ class WriteRecommendation(Step[ExpertiseContext]):
             result = await complete(
                 WRITE_RECOMMENDATION_SYSTEM_PROMPT, json.dumps(ctx.context_pack), 500,
                 _RECOMMENDATION_RESPONSE_FORMAT,
+                usage=LLMUsage(Feature.CIRCLE_SEARCH, ctx.user_id),
             )
             people = json.loads(result).get("people", [])
         except Exception:

@@ -5,6 +5,7 @@ provider."""
 import enum
 import json
 import typing
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,6 +13,7 @@ import pytest
 from graphiti_core.prompts.models import Message
 from pydantic import BaseModel
 
+from llm_gateway.usage import Feature, LLMUsage, usage_scope
 from wi_rag.graph import embedder_adapter, llm_adapter, reranker
 from wi_rag.graph.llm_adapter import GatewaySDKLLMClient
 
@@ -103,7 +105,7 @@ def extraction(monkeypatch, fake_llm):
     built = []
     settings = _llm_settings()
 
-    def build(provider, model, api_key, base_url):
+    def build(provider, model, api_key, base_url, *, usage):
         built.append(model)
         return fake_llm
 
@@ -185,7 +187,7 @@ async def test_non_json_fails(extraction):
 
 @pytest.fixture
 def embeddings(monkeypatch):
-    calls = AsyncMock(side_effect=lambda texts, key, model: ([[float(len(t))] for t in texts], {"tokens": 1}))
+    calls = AsyncMock(side_effect=lambda texts, key, model, *, usage: ([[float(len(t))] for t in texts], {"tokens": 1}))
     monkeypatch.setattr(embedder_adapter, "get_embeddings", calls)
     monkeypatch.setattr(embedder_adapter, "get_settings", _llm_settings)
     return calls
@@ -193,7 +195,15 @@ def embeddings(monkeypatch):
 
 async def test_embed_one_text(embeddings):
     assert await embedder_adapter.GatewaySDKEmbedder().create("abc") == [3.0]
-    embeddings.assert_awaited_once_with(["abc"], "embed-key", "embed-model")
+    embeddings.assert_awaited_once_with(["abc"], "embed-key", "embed-model", usage=LLMUsage(Feature.UNATTRIBUTED))
+
+
+async def test_embeddings_graphiti_makes_are_attributed_to_the_scoped_user(embeddings):
+    """Graphiti calls the embedder itself; GraphService's scope says for whom."""
+    user_id = uuid.uuid4()
+    with usage_scope(LLMUsage(Feature.GRAPH_INGEST, user_id)):
+        await embedder_adapter.GatewaySDKEmbedder().create_batch(["a", "b"])
+    assert embeddings.await_args.kwargs["usage"] == LLMUsage(Feature.GRAPH_INGEST, user_id)
 
 
 async def test_embed_non_text_input_as_its_string_form(embeddings):
@@ -208,7 +218,7 @@ async def test_embed_a_batch(embeddings):
 
 @pytest.fixture
 def rerank(monkeypatch, fake_llm):
-    monkeypatch.setattr(reranker, "build_client", lambda *args: fake_llm)
+    monkeypatch.setattr(reranker, "build_client", lambda *args, **_kwargs: fake_llm)
     monkeypatch.setattr(reranker, "get_settings", _llm_settings)
     return fake_llm
 
