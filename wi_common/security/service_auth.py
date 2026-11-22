@@ -47,11 +47,17 @@ def service_headers() -> dict[str, str]:
     return {SERVICE_TOKEN_HEADER: token} if token else {}
 
 
-def verify_google_oidc(authorization: str | None, *, audience: str, service_account: str, purpose: str) -> bool:
-    """True if `authorization` is "Bearer <token>" for a valid Google-signed
-    OIDC token: signature, expiry, audience and the signing service account
-    (verified email) are all checked. Used for every call Google makes to us
-    (Gmail Pub/Sub push, Cloud Tasks). `purpose` names the caller in logs."""
+def verify_pubsub_push(authorization: str | None) -> bool:
+    """True if the push carries a valid Google-signed OIDC token for our
+    subscription: signature, expiry, audience and the signing service
+    account are all checked. Unconfigured means refused, except in
+    development."""
+    security = get_settings().security
+    if not security.gmail_pubsub_audience or not security.gmail_pubsub_service_account:
+        if _is_development():
+            return True
+        logger.error("gmail pubsub push refused: GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT not set")
+        return False
     if not authorization or not authorization.startswith("Bearer "):
         return False
     from google.auth.exceptions import GoogleAuthError
@@ -60,26 +66,15 @@ def verify_google_oidc(authorization: str | None, *, audience: str, service_acco
 
     try:
         claims = id_token.verify_oauth2_token(
-            authorization.removeprefix("Bearer ").strip(), google_requests.Request(), audience=audience,
+            authorization.removeprefix("Bearer ").strip(), google_requests.Request(),
+            audience=security.gmail_pubsub_audience,
         )
     except (ValueError, GoogleAuthError):     # bad, expired or wrong-audience token; certs unreachable
-        logger.warning("%s refused: invalid OIDC token", purpose)
+        logger.warning("gmail pubsub push refused: invalid OIDC token")
         return False
-    return claims.get("email") == service_account and bool(claims.get("email_verified"))
-
-
-def verify_pubsub_push(authorization: str | None) -> bool:
-    """True if the push carries a valid Google-signed OIDC token for our
-    subscription. Unconfigured means refused, except in development."""
-    security = get_settings().security
-    if not security.gmail_pubsub_audience or not security.gmail_pubsub_service_account:
-        if _is_development():
-            return True
-        logger.error("gmail pubsub push refused: GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT not set")
-        return False
-    return verify_google_oidc(
-        authorization, audience=security.gmail_pubsub_audience,
-        service_account=security.gmail_pubsub_service_account, purpose="gmail pubsub push",
+    return (
+        claims.get("email") == security.gmail_pubsub_service_account
+        and bool(claims.get("email_verified"))
     )
 
 

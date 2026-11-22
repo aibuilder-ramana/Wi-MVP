@@ -229,19 +229,13 @@ async def reap(now: datetime) -> int:
     return reaped
 
 
-async def claim(
-    now: datetime, worker_id: str, lags: list[float] | None = None, *,
-    due_before: datetime | None = None, occurrence_id: uuid.UUID | None = None,
-) -> list[uuid.UUID]:
-    """Claims due occurrences (see repository.claim_due for due_before and
-    occurrence_id). If `lags` is given, each claimed occurrence's lateness
-    (seconds past its scheduled fire time) is appended to it."""
+async def claim(now: datetime, worker_id: str, lags: list[float] | None = None) -> list[uuid.UUID]:
+    """Claims due occurrences. If `lags` is given, each claimed
+    occurrence's lateness (seconds past its scheduled fire time) is
+    appended to it."""
     cfg = get_config()
     async with db_manager.session() as session:
-        rows = await repo.claim_due(
-            session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size,
-            due_before=due_before, occurrence_id=occurrence_id,
-        )
+        rows = await repo.claim_due(session, now, worker_id, cfg.lease_seconds, cfg.claim_batch_size)
         late = [max((now - o.next_fire_at).total_seconds(), 0.0) for o in rows if o.next_fire_at]
         for seconds in late:
             telemetry.lateness.record(seconds)
@@ -443,13 +437,8 @@ async def deliver_one(
     await _record_with_retry(occurrence_id, plan["attempt_id"], result, clock, stats)
 
 
-async def run_once(
-    sender: Sender, worker_id: str, now: datetime | None = None, *, grace_seconds: float = 0.0,
-) -> RunStats:
+async def run_once(sender: Sender, worker_id: str, now: datetime | None = None) -> RunStats:
     """One worker pass. Skips everything while delivery is paused.
-
-    grace_seconds > 0 makes it a sweep (Cloud Tasks mode): only reminders
-    due more than that long ago are claimed, the rest belong to their tasks.
 
     `now` pins the clock for tests; in production every timestamp is read
     fresh when it is written, so a long pass doesn't skew fired_at or the
@@ -466,8 +455,7 @@ async def run_once(
             return stats
     stats.reaped = await reap(pass_start)
     lags: list[float] = []
-    due_before = pass_start - timedelta(seconds=grace_seconds) if grace_seconds else None
-    ids = await claim(pass_start, worker_id, lags, due_before=due_before)
+    ids = await claim(pass_start, worker_id, lags)
     stats.claimed = len(ids)
     if lags:
         stats.max_lag_seconds = max(lags)
@@ -490,34 +478,6 @@ async def run_once(
 
     await asyncio.gather(*(one(occurrence_id) for occurrence_id in ids))
     return stats
-
-
-async def fire_occurrence(sender: Sender, occurrence_id: uuid.UUID, now: datetime | None = None) -> str:
-    """A Cloud Task says this occurrence is due: send it if it really is.
-
-    Same claim-once path as the worker, so a duplicate or stale task (moved,
-    snoozed, already sent, being sent by the sweep) changes nothing.
-    Returns the outcome for the response and the wi.nudges.fires metric:
-    "paused", "not_due", or delivery's own "sent" / "retried" /
-    "not_delivered" / "silent". Raises on an unexpected error so Cloud
-    Tasks retries; the claim's lease keeps a retry from sending twice."""
-    clock: Callable[[], datetime] = (lambda: now) if now is not None else _utcnow
-    async with db_manager.session() as session:
-        if not await delivery_enabled(session):
-            outcome = "paused"            # stays due; the sweep sends it after the pause
-            telemetry.fires.add(1, {"outcome": outcome})
-            return outcome
-    worker_id = f"cloud-task:{occurrence_id.hex[:12]}"
-    ids = await claim(clock(), worker_id, occurrence_id=occurrence_id)
-    if not ids:
-        outcome = "not_due"
-        telemetry.fires.add(1, {"outcome": outcome})
-        return outcome
-    stats = RunStats()
-    await deliver_one(sender, occurrence_id, worker_id, clock, stats)
-    outcome = next((name for name in ("sent", "retried", "not_delivered") if getattr(stats, name)), "silent")
-    telemetry.fires.add(1, {"outcome": outcome})
-    return outcome
 
 
 async def repair_series(now: datetime | None = None) -> int:

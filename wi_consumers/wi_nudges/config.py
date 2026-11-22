@@ -6,7 +6,7 @@ operational knobs only the nudges code reads, all overridable via NUDGES_*.
 from functools import lru_cache
 from typing import List
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,24 +14,6 @@ class NudgesConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NUDGES_", env_file=".env", extra="ignore")
 
     poll_interval_seconds: float = Field(default=20.0, gt=0)
-
-    # --- Google Cloud Tasks (cloud_tasks.py, scheduling.py) --------------
-    # With all four set, each reminder gets a Cloud Task at its exact fire
-    # time that calls wi-super-root's /internal/nudges/fire, and the worker
-    # only sweeps every sweep_interval_seconds for anything a task missed.
-    # Without them the worker polls every poll_interval_seconds, as before.
-    cloud_tasks_queue: str = Field(default="")             # projects/<p>/locations/<l>/queues/<q>
-    cloud_tasks_fire_url: str = Field(default="")          # https://<super-root>/internal/nudges/fire
-    cloud_tasks_invoker: str = Field(default="")           # service account Cloud Tasks signs as
-    cloud_tasks_credentials: SecretStr = Field(default=SecretStr(""))  # that account's JSON key
-    sweep_interval_seconds: float = Field(default=300.0, gt=0)
-    # The sweep leaves anything due in the last sweep_grace_seconds to its task.
-    sweep_grace_seconds: float = Field(default=120.0, ge=0)
-
-    @property
-    def cloud_tasks_enabled(self) -> bool:
-        return all((self.cloud_tasks_queue, self.cloud_tasks_fire_url, self.cloud_tasks_invoker,
-                    self.cloud_tasks_credentials.get_secret_value()))
     # Reminders are on for every allowlisted user unless they said "stop
     # messaging me" (opted_out_at). False restores explicit opt-in: nothing
     # proactive until they create a reminder or say "turn reminders on".

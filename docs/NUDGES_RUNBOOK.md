@@ -139,33 +139,3 @@ tool-docstring change.
 
 `alembic check` currently reports unrelated, pre-existing drift (short links, expertise indexes, defaults); the
 Nudges tables are not among the differences, but it can't yet be used as a clean CI gate.
-
-## 7. Firing with Google Cloud Tasks
-
-Each reminder occurrence gets a Cloud Task due at its exact fire time. At that time, Google calls
-`POST https://<wi-super-root>/internal/nudges/fire` with the occurrence id, signed with an OIDC token.
-The worker no longer polls every few seconds. It only sweeps every `NUDGES_SWEEP_INTERVAL_SECONDS`
-(default 5 minutes) for reminders more than `NUDGES_SWEEP_GRACE_SECONDS` (default 2 minutes) overdue,
-which covers any task that could not be created.
-
-- **Scheduling:** `wi_nudges/scheduling.py` hooks every committed change that sets a reminder's
-  `next_fire_at` and creates its task (`wi_nudges/cloud_tasks.py`), wherever in the code the time was set.
-- **Startup backfill:** in Cloud Tasks mode, the worker creates tasks for every reminder still to
-  fire each time it starts. That covers reminders scheduled before the switch and any task that went
-  missing. Task names make repeats harmless.
-- **Firing:** `delivery.fire_occurrence` uses the same claim-once path as the worker. A task that is
-  duplicated, stale (the reminder was moved, snoozed or done) or racing the sweep sends nothing extra.
-- **Google Cloud** (project `wi-connector-508319`):
-  - queue `wi-nudges` in `europe-west1`: 5 attempts, backoff from 10 seconds to 5 minutes,
-    at most 20 dispatches per second;
-  - service account `wi-nudges-tasks`: can only create and delete tasks on that queue
-    and sign its own OIDC tokens.
-- **Variables** (wi-super-root and wi-nudges-worker): `NUDGES_CLOUD_TASKS_QUEUE`,
-  `NUDGES_CLOUD_TASKS_FIRE_URL`, `NUDGES_CLOUD_TASKS_INVOKER`, `NUDGES_CLOUD_TASKS_CREDENTIALS`
-  (the service account's JSON key, a secret). All four must be set, or nothing changes.
-- **Watching it** (Grafana, Agent & Nudges dashboard):
-  - `wi_nudges_schedules_total{outcome}`: tasks created. `failed` means the sweep sends those, up to 5 minutes late;
-  - `wi_nudges_fires_total{outcome}`: what each task found;
-  - lateness above 120 seconds raises the "Reminders running late" alert.
-- **Rollback:** remove `NUDGES_CLOUD_TASKS_QUEUE` from both services and redeploy. The worker goes back
-  to polling every 20 seconds, and tasks already queued find nothing due.

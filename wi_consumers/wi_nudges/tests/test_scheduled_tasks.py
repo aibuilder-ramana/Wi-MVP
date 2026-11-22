@@ -109,12 +109,12 @@ async def test_outside_the_24h_window_a_task_is_held_like_a_reminder(db, make_us
     assert (await get_occurrence_row(db, occ)).not_delivered_reason == "template_unavailable"
 
 
-async def test_a_cloud_task_runs_a_scheduled_task_once_even_if_delivered_twice(db, make_user, monkeypatch):
-    """The Cloud Tasks path: the fire endpoint's fire_occurrence, not the worker."""
+async def test_a_scheduled_task_runs_once_even_if_two_workers_pass_over_it(db, make_user, monkeypatch):
+    """Claim-once: a redeploy overlap (old and new worker) never runs the agent twice."""
     user_id, _ = await make_user()
     _, occ = await make_nudge(db, user_id, "tell me what needs my attention", due=DUE, kind="task")
     runs = []
     monkeypatch.setattr(delivery, "run_agent_task", lambda plan: runs.append(plan) or Sent("wamid.agent"))
-    assert await delivery.fire_occurrence(FakeSender(), occ, NOW) == "sent"
-    assert await delivery.fire_occurrence(FakeSender(), occ, NOW) == "not_due"
+    await delivery.run_once(FakeSender(), "old-worker", NOW)
+    await delivery.run_once(FakeSender(), "new-worker", NOW)
     assert len(runs) == 1 and runs[0]["prompt"] == "tell me what needs my attention"
