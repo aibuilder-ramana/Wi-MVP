@@ -191,3 +191,45 @@ async def test_the_first_pass_repairs_series_even_on_a_freshly_booted_host(monke
     fake = FakeDelivery(monkeypatch, stop, [delivery.RunStats()])
     await asyncio.wait_for(worker.run_forever(object(), stop, "w"), 2)
     assert fake.repairs == 1
+
+
+# ------------------------------------------------------------------ Cloud Tasks mode
+
+async def test_the_upkeep_loop_reconciles_every_minute_and_survives_a_failure(monkeypatch, caplog):
+    monkeypatch.setattr(worker, "_UPKEEP_SECONDS", 0.01)
+    stop = asyncio.Event()
+    runs = []
+
+    async def reconcile():
+        runs.append(1)
+        if len(runs) == 1:
+            raise RuntimeError("google blip")
+        if len(runs) == 3:
+            stop.set()
+        return {"reaped": 0, "missing": 0, "overdue": 0}
+
+    monkeypatch.setattr(worker.scheduling, "reconcile", reconcile)
+    with caplog.at_level(logging.ERROR, logger="wi_nudges.worker"):
+        await asyncio.wait_for(worker.run_upkeep_forever(stop), 2)
+    assert len(runs) == 3
+    assert "reminder upkeep failed" in caplog.text
+
+
+async def test_with_cloud_tasks_main_runs_the_upkeep_and_never_the_polling_sender(monkeypatch):
+    rec = _Recorder()
+
+    async def polling_sender(sender, stop, worker_id):
+        rec.events.append(("polling-started",))
+
+    async def upkeep(stop):
+        rec.events.append(("upkeep-started",))
+        os.kill(os.getpid(), signal.SIGTERM)
+        await stop.wait()
+
+    _fake_main_deps(monkeypatch, rec, polling_sender)
+    monkeypatch.setattr(worker, "run_upkeep_forever", upkeep)
+    monkeypatch.setattr(type(worker.get_config()), "cloud_tasks_enabled", property(lambda self: True))
+    monkeypatch.setattr(worker.scheduling, "install", lambda: True)
+    await asyncio.wait_for(worker.main(), 5)
+    names = [e[0] for e in rec.events]
+    assert "upkeep-started" in names and "polling-started" not in names

@@ -61,27 +61,3 @@ def test_a_signed_call_fires_that_occurrence(client, configured, monkeypatch):
     assert checked == {"authorization": "Bearer google-signed", "audience": FIRE_URL,
                        "service_account": INVOKER, "occurrence_id": occurrence_id}
 
-
-def test_reconcile_refuses_a_call_without_googles_token(client, configured, monkeypatch):
-    ran = []
-    monkeypatch.setattr(nudges_fire.scheduling, "reconcile", lambda **kw: ran.append(kw))
-    assert client.post("/internal/nudges/reconcile", json={}, headers={"Authorization": "Bearer forged"}).status_code == 401
-    assert ran == []
-
-
-def test_cloud_scheduler_runs_reconcile_with_its_own_audience(client, configured, monkeypatch):
-    audiences = []
-
-    def verify(authorization, *, audience, service_account, purpose):
-        audiences.append(audience)
-        return service_account == INVOKER
-
-    async def reconcile(*, region):
-        return {"reaped": 0, "missing": 2, "overdue": 0, "region_len": len(region)}
-
-    monkeypatch.setattr(nudges_fire, "verify_google_oidc", verify)
-    monkeypatch.setattr(nudges_fire.scheduling, "reconcile", reconcile)
-    response = client.post("/internal/nudges/reconcile", json={"region": "europe-west3"},
-                           headers={"Authorization": "Bearer google-signed"})
-    assert response.status_code == 200 and response.json()["missing"] == 2
-    assert audiences == ["https://wi-super-root.example/internal/nudges/reconcile"]   # not the fire URL

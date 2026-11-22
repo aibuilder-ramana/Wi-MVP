@@ -17,23 +17,18 @@ class NudgesConfig(BaseSettings):
 
     # --- Google Cloud Tasks (cloud_tasks.py, scheduling.py) --------------
     # With all four set, each reminder gets a Cloud Task at its exact fire
-    # time that calls wi-super-root's /internal/nudges/fire, and Cloud
-    # Scheduler calls /internal/nudges/reconcile every minute; the worker
-    # sends no reminders. Without them the worker polls every
+    # time that calls wi-super-root's /internal/nudges/fire, and the worker
+    # runs the upkeep (scheduling.reconcile) every minute but sends no
+    # reminders itself. Without them the worker polls every
     # poll_interval_seconds (local development, or the fallback).
     # Comma-separated, one queue per region: every task is created in each.
     cloud_tasks_queue: str = Field(default="")             # projects/<p>/locations/<l>/queues/<q>[,...]
     cloud_tasks_fire_url: str = Field(default="")          # https://<super-root>/internal/nudges/fire
     cloud_tasks_invoker: str = Field(default="")           # service account Cloud Tasks signs as
     cloud_tasks_credentials: SecretStr = Field(default=SecretStr(""))  # that account's JSON key
-    # Reconcile (Cloud Scheduler) re-creates a task for a reminder overdue by
+    # Reconcile re-creates a task for a reminder overdue by
     # more than this that nobody is sending - its own task was lost.
     sweep_grace_seconds: float = Field(default=90.0, ge=0)
-
-    @property
-    def cloud_tasks_reconcile_url(self) -> str:
-        """Where Cloud Scheduler calls reconcile: next to the fire URL."""
-        return self.cloud_tasks_fire_url.rsplit("/", 1)[0] + "/reconcile" if self.cloud_tasks_fire_url else ""
 
     @property
     def cloud_tasks_enabled(self) -> bool:

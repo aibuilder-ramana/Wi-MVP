@@ -11,8 +11,8 @@ ever sending anything itself (only a Cloud Task firing sends).
    - a rolled-back transaction changes nothing.
    It runs in the background, so a commit never waits on Google.
 
-2. reconcile(), called every minute by Google Cloud Scheduler (two jobs,
-   two regions) through /internal/nudges/reconcile. Never sends:
+2. reconcile(), run every minute by wi-nudges-worker (worker.run_upkeep_forever).
+   Never sends:
    - creates the task for every reminder due within the next 29 days whose
      cloud_task_key does not match its fire time (beyond 29 days Google
      refuses; never made; failed; the process died right after a commit);
@@ -21,8 +21,9 @@ ever sending anything itself (only a Cloud Task firing sends).
      dropped after Google's retries, or super-root was down);
    - takes back expired claims, applies WhatsApp status webhooks that
      arrived early, and repairs a repeating series with no next occurrence.
-   Safe to run twice at once (both regions): task names make every create
-   idempotent.
+   Safe to run twice at once (e.g. two workers during a redeploy): task
+   names make every create idempotent. If the worker is down, reminders
+   whose tasks already exist still fire on time; only the repairs wait.
 
 Installed by wi-super-root at startup when Cloud Tasks is configured
 (NudgesConfig.cloud_tasks_enabled); wi-nudges-worker installs it too, for
@@ -150,12 +151,12 @@ def _expected_key() -> Any:
     return func.concat(cast(NudgeOccurrence.version, String), "-", cast(seconds, String))
 
 
-async def reconcile(now: datetime | None = None, region: str = "unknown") -> dict[str, int]:
+async def reconcile(now: datetime | None = None) -> dict[str, int]:
     """See the module docstring. Returns what it did, for the response and logs."""
     from . import delivery
 
     now = now or datetime.now(UTC)
-    telemetry.reconciles.add(1, {"region": region})
+    telemetry.reconciles.add(1)
     done = {"reaped": await delivery.reap(now), "missing": 0, "overdue": 0}
 
     async with db_manager.session() as session:
@@ -191,8 +192,8 @@ async def reconcile(now: datetime | None = None, region: str = "unknown") -> dic
         if occurrence_id in handled:
             continue
         # Its task is gone (dropped after Google's retries, or super-root
-        # was down): a fresh one due now. One name per minute, so both
-        # regions' reconcile runs make one task between them.
+        # was down): a fresh one due now. One name per minute, so two
+        # reconcile runs in the same minute make one task between them.
         outcome = await cloud_tasks.schedule_fire(occurrence_id, now, f"{version}-r{minute}")
         if outcome != "failed":
             done["overdue"] += 1
@@ -203,7 +204,7 @@ async def reconcile(now: datetime | None = None, region: str = "unknown") -> dic
         if done[kind]:
             telemetry.reconciled.add(done[kind], {"kind": kind})
     if done["missing"] or done["overdue"]:
-        logger.warning("reconcile made cloud tasks", extra={**done, "region": region})
+        logger.warning("reconcile made cloud tasks", extra=done)
     return done
 
 

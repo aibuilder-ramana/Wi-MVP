@@ -243,13 +243,13 @@ async def test_a_reminder_whose_task_was_lost_gets_a_new_one_due_now_and_is_neve
     assert (await get_occurrence_row(db, occ)).state == "SCHEDULED"      # reconcile sent nothing
 
 
-async def test_both_regions_reconciling_in_the_same_minute_make_one_repair_task(db, make_user, google):
+async def test_two_reconcile_runs_in_the_same_minute_make_one_repair_task(db, make_user, google):
     user_id, _ = await make_user()
     await make_nudge(db, user_id, due=at(minutes=-10))
     await scheduling.drain()
     google.scheduled.clear()
-    await scheduling.reconcile(now=NOW, region="europe-west1")
-    await scheduling.reconcile(now=NOW + timedelta(seconds=20), region="europe-west3")
+    await scheduling.reconcile(now=NOW)                                  # e.g. old and new worker mid-redeploy
+    await scheduling.reconcile(now=NOW + timedelta(seconds=20))
     assert len({k for _, _, k in google.scheduled}) == 1        # same name: Google keeps one
 
 

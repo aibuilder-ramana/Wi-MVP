@@ -140,9 +140,9 @@ tool-docstring change.
 `alembic check` currently reports unrelated, pre-existing drift (short links, expertise indexes, defaults); the
 Nudges tables are not among the differences, but it can't yet be used as a clean CI gate.
 
-## 7. Reminders on Google Cloud Tasks and Cloud Scheduler
+## 7. Reminders on Google Cloud Tasks
 
-Nothing in Railway polls for reminders or sends them on a timer. Postgres stays the only store of
+Nothing in Railway sends reminders on a timer: only a Cloud Task firing sends. Postgres stays the only store of
 reminders; Google holds only wake-up calls (an occurrence id and a time).
 
 - **Sending:** each occurrence has a Cloud Task due at its fire time, in **two regions**
@@ -152,13 +152,14 @@ reminders; Google holds only wake-up calls (an occurrence id and a time).
 - **Scheduling:** `wi_nudges/scheduling.py` is a commit hook. Wherever a fire time is set, it creates the
   task in both regions, records it on the row (`nudge_occurrences.cloud_task_key`) and deletes the task
   it replaces.
-- **Upkeep:** Cloud Scheduler job `wi-nudges-reconcile`, every minute, one per region, calls
-  `POST /internal/nudges/reconcile`. It never sends. It:
+- **Upkeep:** wi-nudges-worker runs `scheduling.reconcile` every minute (`worker.run_upkeep_forever`).
+  It never sends. It:
   - creates any task Postgres says should exist and doesn't (reminders entering the 29-day window,
     failed creates, a crash right after a commit);
   - re-creates a task due now for anything overdue that nobody is sending;
   - takes back expired claims, applies early WhatsApp statuses and repairs repeating series.
-- **The worker** sends no reminders in this mode. It runs email intake and deadline suggestions only.
+- **The worker** sends no reminders in this mode. It runs the upkeep, email intake and deadline
+  suggestions. If it is down, reminders whose tasks exist still fire on time; only the repairs wait.
 
 ### Every Cloud Tasks limitation, and how it is handled
 
@@ -172,40 +173,38 @@ reminders; Google holds only wake-up calls (an occurrence id and a time).
 | Old tasks keep firing | The commit hook deletes the replaced task; any survivor finds nothing due |
 | Tasks can't be queried | `cloud_task_key` on the row names the exact task: `occ-<occurrence id hex>-<key>` in each queue |
 | A crash right after a commit leaves no task | Reconcile spots the key mismatch within a minute |
-| Cloud Scheduler is best effort | Reconcile is idempotent, runs every minute, from two regions |
-| One Google region down | Every task and the reconcile job exist in both regions |
+| Upkeep runs twice at once (redeploy overlap) | Reconcile is idempotent: task names dedupe every create |
+| One Google region down | Every task exists in both regions |
 | super-root unreachable at fire time | Google retries for an hour; reconcile re-creates after |
 | Long-lived service-account key | `scripts/rotate_cloud_tasks_key.sh`, run yearly or at once on suspicion (policy: POLICIES.md §2) |
 | Lock-in, local development | Without the variables the worker polls as before: local runs, tests, and the fallback |
-| Cost | Free tier: 1M task operations a month, 3 scheduler jobs (2 used) |
+| Cost | Free tier: 1M task operations a month |
 
 ### Google Cloud (project `wi-connector-508319`)
 
 - **Queues:** `wi-nudges` in `europe-west1` and `europe-west3`. Unlimited attempts for up to 1 h,
   backoff from 10 s to 5 min, 100 dispatches/s, 100 at once.
 - **Service account `wi-nudges-tasks`:** can create and delete tasks on those two queues, and sign
-  OIDC tokens as itself for both the tasks and the scheduler jobs.
-- **Scheduler:** `wi-nudges-reconcile` in each region, `* * * * *` UTC, OIDC audience = the reconcile URL.
+  OIDC tokens as itself for the tasks.
 
 ### Variables (wi-super-root and wi-nudges-worker)
 
 | Variable | Value |
 |---|---|
 | `NUDGES_CLOUD_TASKS_QUEUE` | `projects/wi-connector-508319/locations/europe-west1/queues/wi-nudges,projects/wi-connector-508319/locations/europe-west3/queues/wi-nudges` |
-| `NUDGES_CLOUD_TASKS_FIRE_URL` | `https://wi-super-root-production.up.railway.app/internal/nudges/fire` (reconcile is next to it) |
+| `NUDGES_CLOUD_TASKS_FIRE_URL` | `https://wi-super-root-production.up.railway.app/internal/nudges/fire` |
 | `NUDGES_CLOUD_TASKS_INVOKER` | `wi-nudges-tasks@wi-connector-508319.iam.gserviceaccount.com` |
 | `NUDGES_CLOUD_TASKS_CREDENTIALS` | That account's JSON key (secret; rotate with the script) |
 
 ### Watching it (Grafana, Agent & Nudges)
 
 - `wi_nudges_fires_total{outcome}`: what each task found (`sent`, `not_due` for the other region's task, ...).
-- `wi_nudges_reconciles_total{region}`: should rise by 2 a minute (one per region).
+- `wi_nudges_reconciles_total`: should rise by 1 a minute (the worker's upkeep).
 - `wi_nudges_reconciled_total{kind}`: tasks reconcile had to make. A steady rise means the hook is failing.
 - `wi_nudges_schedules_total{outcome,region}`: task creates per region. `failed` in one region is that region being down.
 
 ### Rollback
 
-1. Pause both scheduler jobs (`gcloud scheduler jobs pause wi-nudges-reconcile --location <region>`).
-2. Remove `NUDGES_CLOUD_TASKS_QUEUE` from both services and redeploy.
+1. Remove `NUDGES_CLOUD_TASKS_QUEUE` from both services and redeploy.
 
 The worker polls again, and any queued task finds nothing due.

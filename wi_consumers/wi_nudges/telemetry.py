@@ -24,7 +24,7 @@ deletes = _meter.create_counter(
     "wi.nudges.task_deletes", unit="{task}", description="Outdated Cloud Tasks deleted: deleted, gone, failed",
 )
 reconciles = _meter.create_counter(
-    "wi.nudges.reconciles", unit="{run}", description="Reconcile runs (Cloud Scheduler), by region",
+    "wi.nudges.reconciles", unit="{run}", description="Reconcile runs (the worker's upkeep, every minute)",
 )
 reconciled = _meter.create_counter(
     "wi.nudges.reconciled", unit="{task}", description="Tasks the reconcile job had to make: missing, overdue",

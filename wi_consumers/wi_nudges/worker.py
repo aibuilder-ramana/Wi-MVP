@@ -1,11 +1,17 @@
-"""The always-on delivery worker - its own Railway service
-(`python -m wi_nudges.worker`). Railway Cron's minimum is 5 minutes with
-drift, so minute-level reminders need a process that polls continuously.
+"""The always-on nudges worker - its own Railway service
+(`python -m wi_nudges.worker`).
 
-Every pass: reap abandoned claims, claim due occurrences, send. Every
-minute it also repairs recurring series missing their next occurrence and
-logs a heartbeat (ids and counts only, never reminder text). SIGTERM
-finishes the current pass and exits, so a redeploy never abandons a
+With Cloud Tasks configured (production) it sends no reminders: each one is
+sent by its own Cloud Task. Instead it runs the upkeep every minute
+(run_upkeep_forever -> scheduling.reconcile), which only makes sure every
+reminder in Postgres has its Cloud Task and does the housekeeping.
+
+Without Cloud Tasks (local development, or the fallback) it polls: every
+pass reaps abandoned claims, claims due occurrences and sends them; every
+minute it also repairs recurring series and logs a heartbeat (ids and
+counts only, never reminder text).
+
+SIGTERM finishes the current pass and exits, so a redeploy never abandons a
 half-sent batch.
 """
 import asyncio
@@ -29,6 +35,7 @@ from .deadlines import sender as deadline_sender
 
 logger = logging.getLogger("wi_nudges.worker")
 _HEARTBEAT_SECONDS = 60
+_UPKEEP_SECONDS = 60
 _PURGE_SECONDS = 6 * 3600
 _CONFIG_ALARM_SECONDS = 600
 
@@ -37,8 +44,7 @@ async def run_forever(sender: delivery.Sender, stop: asyncio.Event, worker_id: s
     """The polling sender: claims due reminders every poll_interval_seconds
     and sends them. Only used WITHOUT Cloud Tasks (local development, or
     the documented fallback); with Cloud Tasks every reminder is sent by
-    its own task and Cloud Scheduler runs the upkeep (scheduling.reconcile),
-    so main() never starts this loop."""
+    its own task and run_upkeep_forever runs instead."""
     cfg = get_config()
     last_heartbeat = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
     totals = delivery.RunStats()
@@ -69,6 +75,21 @@ async def run_forever(sender: delivery.Sender, stop: asyncio.Event, worker_id: s
             continue
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
+
+
+async def run_upkeep_forever(stop: asyncio.Event) -> None:
+    """Cloud Tasks mode: scheduling.reconcile every minute. Never sends - it
+    creates missing or lost Cloud Tasks, takes back expired claims, applies
+    early WhatsApp status webhooks and repairs repeating series. A failed
+    run is logged and the next minute tries again; reminders whose tasks
+    already exist fire on time even while this worker is down."""
+    while not stop.is_set():
+        try:
+            await scheduling.reconcile()
+        except Exception:
+            logger.error("reminder upkeep failed", exc_info=True)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=_UPKEEP_SECONDS)
 
 
 async def run_deadlines_forever(sender: deadline_sender.Sender, stop: asyncio.Event, worker_id: str) -> None:
@@ -123,10 +144,12 @@ async def main() -> None:
     try:
         sender = MetaWhatsAppClient(MetaWhatsAppConfig())
         # With Cloud Tasks this worker sends no reminders at all: each one is
-        # sent by its own task, and Cloud Scheduler runs the upkeep.
-        reminders = [] if get_config().cloud_tasks_enabled else [run_forever(sender, stop, worker_id)]
+        # sent by its own task, and this worker only runs the upkeep.
+        reminders = (
+            run_upkeep_forever(stop) if get_config().cloud_tasks_enabled else run_forever(sender, stop, worker_id)
+        )
         await asyncio.gather(
-            *reminders,
+            reminders,
             run_deadlines_forever(sender, stop, worker_id),
             # Same process, same service, no new infrastructure - a
             # feature-flagged no-op (ingestion_consumer.run) until turned
