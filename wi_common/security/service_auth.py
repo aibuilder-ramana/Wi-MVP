@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import Dict, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
 from wi_common.config import get_settings
 
@@ -90,6 +91,33 @@ SECURITY_HEADERS = {
 }
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def cross_site_refused(request: Request) -> bool:
+    """Anti-CSRF on top of the SameSite=Lax session cookie (CASA 3.1.5): a
+    state-changing request (POST, PATCH, DELETE, ...) a browser sends from
+    another site is refused. Browsers say where a request came from in
+    Sec-Fetch-Site (and Origin); allowed are our own origin, a direct
+    navigation ("none") and the CORS allowlist. Server-to-server callers
+    (webhooks, our own services) send neither header and are unaffected;
+    they have their own authentication. This decides nothing about who
+    the caller is (CASA 6.3.1) - it only refuses a forged browser request."""
+    if request.method in _SAFE_METHODS:
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    origin = request.headers.get("origin")
+    if fetch_site in ("same-origin", "none"):
+        return False
+    if origin:
+        if origin in get_settings().security.cors_origins:
+            return False
+        own_host = request.headers.get("host", "")
+        return origin.split("://", 1)[-1] != own_host
+    # No Origin: only a cross-site browser request says so, via Sec-Fetch-Site.
+    return fetch_site in ("cross-site", "same-site")
+
+
 def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_facing: bool = False) -> None:
     """Security headers on every response; for a browser-facing app also
     a CORS allowlist (CORS_ALLOWED_ORIGINS) - never "*" with credentials."""
@@ -113,6 +141,13 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
         return response
 
     if browser_facing:
+        @app.middleware("http")
+        async def _refuse_cross_site(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+            if cross_site_refused(request):
+                logger.warning("cross-site request refused", extra={"path": request.url.path, "method": request.method})
+                return JSONResponse(status_code=403, content={"detail": "Cross-site request refused"})
+            return await call_next(request)
+
         from fastapi.middleware.cors import CORSMiddleware
 
         app.add_middleware(

@@ -49,6 +49,10 @@ class KafkaConfig(BaseSettings):
     bootstrap_servers: str = Field(default="localhost:9092")
 
 
+# Committed to git: never a real key. TokenEncryption refuses it outside development.
+PLACEHOLDER_ENCRYPTION_KEY = "your-32-byte-encryption-key-here"
+
+
 class EncryptionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
@@ -57,7 +61,7 @@ class EncryptionConfig(BaseSettings):
     # put the new key first, deploy, run scripts/rotate_encryption_key.py,
     # then drop the old key. Store it in the platform's secret store,
     # never in git.
-    key: str = Field(default="your-32-byte-encryption-key-here")
+    key: str = Field(default=PLACEHOLDER_ENCRYPTION_KEY)
     algorithm: str = Field(default="Fernet")
 
     @field_validator("key")

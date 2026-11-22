@@ -11,17 +11,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from wi_web_service import main
-from wi_web_service.auth import otp, rate_limit, session
+from wi_web_service.auth import otp, session
 from wi_web_service.config import get_settings
 
 USER_ID = uuid.uuid4()
-
-
-@pytest.fixture(autouse=True)
-def _fresh_limits():
-    rate_limit._counters.clear()
-    yield
-    rate_limit._counters.clear()
 
 
 @pytest.fixture
@@ -83,7 +76,7 @@ def test_every_oauth_cookie_is_secure(client, monkeypatch):
     monkeypatch.setattr(main.oauth, "build_authorization_url",
                         lambda sources, redirect, state: ("https://accounts.google.test/", "verifier"))
     from wi_common.security.whatsapp_signing import mint_token
-    response = client.get(f"/connect/whatsapp/{mint_token('connect', USER_ID)}", follow_redirects=False)
+    response = client.post("/connect/whatsapp", data={"token": mint_token('connect', USER_ID)}, follow_redirects=False)
     cookies = response.headers.get_list("set-cookie")
     assert len(cookies) >= 5
     assert all("Secure" in c and "HttpOnly" in c for c in cookies), cookies

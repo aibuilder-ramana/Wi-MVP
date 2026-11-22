@@ -20,7 +20,7 @@ from sqlalchemy.pool import NullPool
 
 from wi_common.db.session import db_manager
 from wi_web_service import main
-from wi_web_service.auth import rate_limit, session
+from wi_web_service.auth import session
 from wi_web_service.config import get_settings
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
@@ -100,13 +100,6 @@ def live_db(monkeypatch):
     monkeypatch.setattr(db_manager, "_session_factory", factory)
     yield LiveDb(factory)
     run(engine.dispose())
-
-
-@pytest.fixture(autouse=True)
-def _fresh_rate_limits():
-    rate_limit._counters.clear()
-    yield
-    rate_limit._counters.clear()
 
 
 @pytest.fixture

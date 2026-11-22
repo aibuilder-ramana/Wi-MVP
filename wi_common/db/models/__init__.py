@@ -8,6 +8,7 @@ shares one Base/metadata, so cross-file ForeignKey references ("users.id"
 etc.) resolve normally as long as this module is imported first.
 """
 from .agent_action import PendingActionStatus, PendingAgentAction
+from .auth_state import AuthLoginCode, AuthRateLimit, AuthUsedToken
 from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
 from .enums import (
     CalendarEventStatus,
@@ -66,6 +67,9 @@ from .user import User
 from .waitlist import WaitlistEntry
 
 __all__ = [
+    "AuthLoginCode",
+    "AuthRateLimit",
+    "AuthUsedToken",
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
     "UserStatus", "GoogleConnectionStatus", "SwiggyConnectionStatus", "SyncStatus",
     "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
