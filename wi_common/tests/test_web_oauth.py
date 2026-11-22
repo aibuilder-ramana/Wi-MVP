@@ -237,8 +237,8 @@ def test_connecting_swiggy_twice_keeps_one_encrypted_connection(live_db, swiggy_
 @requires_db
 def test_a_swiggy_round_trip_from_a_whatsapp_link(client, live_db, swiggy_on, swiggy_says):  # noqa: F811
     asha = live_db.user(phone_number="+918000000001")
-    start = client.get(f"/connect/swiggy/{mint_token('connect_swiggy', asha.id)}", follow_redirects=False)
-    assert start.status_code == 307
+    start = client.post("/connect/swiggy", data={"token": mint_token("connect_swiggy", asha.id)}, follow_redirects=False)
+    assert start.status_code == 303
     assert start.cookies[main.SWIGGY_USER_ID_COOKIE] == str(asha.id)
     state = start.cookies[main.SWIGGY_STATE_COOKIE]
 
@@ -284,3 +284,4 @@ def test_a_swiggy_refusal_during_the_exchange_is_a_400_and_signed_out_lands_on_l
 
 def test_an_expired_swiggy_link_is_refused(client):  # noqa: F811
     assert client.get("/connect/swiggy/not-a-token", follow_redirects=False).status_code == 400
+    assert client.post("/connect/swiggy", data={"token": "not-a-token"}, follow_redirects=False).status_code == 400

@@ -104,6 +104,21 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
    Record it in `docs/security/ACCESS_LOG.md`.
 4. **Redeploy the five Wi services** so they pick up the OTLP variables. Telemetry starts flowing within a minute. Check that the Overview dashboard shows "Services reporting: 5".
 5. **Cap the cost.** Set a memory limit of 512 MB on each new service (256 MB for the collector and Grafana), and a usage alert on the Railway workspace.
+6. **Sign in with Google, not a password (CASA 3.3.1: MFA on admin interfaces).** Grafana OSS has no MFA of its own. With these settings, signing in goes through Google, which enforces the account's 2-step verification, and the password form is gone. A second Google account can't get in: `ALLOW_SIGN_UP=false` only admits accounts already in Grafana, matched by email.
+   1. In Google Cloud (APIs & Services, Credentials), create an **OAuth client ID** of type *Web application*. Set the authorised redirect URI to `https://<grafana domain>/login/google`. It needs only the `openid email profile` scopes, which are not sensitive and need no review.
+   2. Set the variables on grafana:
+
+      | Variable | Value |
+      |---|---|
+      | `GF_SECURITY_ADMIN_EMAIL` | the owner's Google account email (the admin user it signs in as) |
+      | `GF_AUTH_GOOGLE_ENABLED` | `true` |
+      | `GF_AUTH_GOOGLE_CLIENT_ID` / `GF_AUTH_GOOGLE_CLIENT_SECRET` | from step 1 |
+      | `GF_AUTH_GOOGLE_ALLOW_SIGN_UP` | `false` |
+      | `GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP` | `true`. This links the Google login to the existing admin by email. That's safe here because Google only returns verified emails and sign-up is off. |
+      | `GF_AUTH_DISABLE_LOGIN_FORM` | `true` |
+      | `GF_AUTH_BASIC_ENABLED` | `false` |
+
+   3. Redeploy grafana and sign in with Google. If you get locked out, remove `GF_AUTH_DISABLE_LOGIN_FORM` for one deploy.
 
 ## Cost
 

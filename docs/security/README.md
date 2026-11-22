@@ -13,7 +13,8 @@ authenticated.
 
 | Endpoint | Service | Protection |
 |---|---|---|
-| beta.getwi.app / demo.getwi.app | wi-web-service | User session (OTP login); CORS allowlist, CSP, HSTS, per-IP rate limit on unauthenticated routes |
+| beta.getwi.app / demo.getwi.app | wi-web-service | User session (single-use WhatsApp code login); cross-site state changes refused; CORS allowlist, CSP, HSTS; per-IP and per-phone rate limits in Postgres |
+| Grafana (`grafana-production-…up.railway.app`) | grafana | Google sign-in only (Google 2-step verification), no password form; see observability/README.md step 6 |
 | `/webhooks/whatsapp-meta` | wi-super-root | Meta `X-Hub-Signature-256` |
 | `/webhooks/gmail-pubsub` | wi-ingestion | Google OIDC token (audience and service account) |
 | `/health` | all | Returns no data |
@@ -50,6 +51,25 @@ Do these in this order.
      email copies stored there before this change.
    - Remove the `S3_*` variables.
    - Run OWASP ZAP against beta.getwi.app.
+
+## Sign-in hardening (CASA ASVS, 2026-11-23)
+
+- **Login codes:** 6 random digits (`secrets`), stored as an HMAC in
+  `auth_login_codes`, valid 5 minutes, deleted on first use or after 5
+  wrong guesses. A new request replaces the previous code.
+- **WhatsApp connect links:** opening one shows a Continue button. The
+  POST uses the token once (recorded in `auth_used_tokens`), so a link
+  preview can't spend it and a copied link can't be replayed.
+- **Rate limits:** stored in `auth_rate_limits`, so they're shared by every
+  replica and kept across redeploys. Keys are HMACs, never the phone
+  number or IP.
+- **Deleting an account** needs a fresh WhatsApp code, not just the session.
+- **CSRF:** on top of the `SameSite=Lax` cookie, a browser POST, PATCH or
+  DELETE from another site is refused (`Sec-Fetch-Site` / `Origin`).
+- **Logs and traces:** one-time tokens in URL paths (`/connect/whatsapp/…`,
+  `/connect/swiggy/…`, `/expert/…`) are redacted in-process and again in the
+  collector.
+- **Placeholder encryption key:** refused outside development.
 
 ## Deleting a user's data
 

@@ -50,6 +50,20 @@ def _page(body: str) -> str:
 </html>"""
 
 
+def render_continue_page(action: str, token: str, title: str, message: str) -> str:
+    """The page a one-time link opens: a button that POSTs the token. A GET
+    never uses the token up, so a link preview or prefetch can't spend it
+    before the person taps it (CASA 1.3.2)."""
+    return _page(f"""
+<h1>{escape(title)}</h1>
+<p>{escape(message)}</p>
+<form method="post" action="{escape(action)}">
+<input type="hidden" name="token" value="{escape(token)}">
+<button class="btn btn-primary" type="submit">Continue</button>
+</form>
+""")
+
+
 def render_error_page(message: str) -> str:
     safe_message = escape(message)
     return _page(f"""

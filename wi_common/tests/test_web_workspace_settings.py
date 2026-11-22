@@ -13,8 +13,9 @@ from sqlalchemy import select
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, WaitlistEntry
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run, sign_in  # noqa: F401 - fixtures
 from wi_connectors.wi_linkedin.schemas import LinkedInProfile
+from wi_meta import Sent
 from wi_web_service.api import account_deletion, google_connected, settings, workspace
-from wi_web_service.auth import session
+from wi_web_service.auth import otp, session
 from wi_web_service.config import get_settings
 
 PHONE = "+918000000001"
@@ -228,11 +229,27 @@ def test_an_unknown_time_zone_changes_nothing(signed_in, asha, live_db):  # noqa
     assert live_db.get(User, asha.id).timezone is None
 
 
+@pytest.fixture
+def whatsapp_codes(monkeypatch):
+    sent = []
+    monkeypatch.setattr(otp._whatsapp_client, "send_otp_template",
+                        lambda to, template, lang, code: sent.append((to, code)) or Sent(wamid="wamid.test"))
+    return sent
+
+
+def _delete_code(signed_in, whatsapp_codes):
+    assert signed_in.post("/api/me/delete-code").status_code == 200
+    to, code = whatsapp_codes[-1]
+    assert "+" + to == PHONE                       # the account's own number, nobody else's
+    return code
+
+
 @requires_db
-def test_deleting_the_account_signs_out(signed_in, asha, monkeypatch):
+def test_deleting_the_account_needs_a_fresh_whatsapp_code_then_signs_out(signed_in, asha, monkeypatch, whatsapp_codes):
     delete = AsyncMock()
     monkeypatch.setattr(account_deletion, "delete_account", delete)
-    response = signed_in.delete("/api/me")
+    code = _delete_code(signed_in, whatsapp_codes)
+    response = signed_in.request("DELETE", "/api/me", json={"code": code})
 
     assert response.status_code == 200 and response.json() == {"status": "deleted"}
     assert f'{session.SESSION_COOKIE}=""' in response.headers["set-cookie"]
@@ -240,10 +257,21 @@ def test_deleting_the_account_signs_out(signed_in, asha, monkeypatch):
 
 
 @requires_db
-def test_a_failed_deletion_is_a_503_and_keeps_the_session(signed_in, monkeypatch):
+@pytest.mark.parametrize("body", [{"code": "000000"}, {}], ids=["wrong-code", "no-code"])
+def test_a_session_alone_cannot_delete_the_account(signed_in, monkeypatch, whatsapp_codes, body):
+    delete = AsyncMock()
+    monkeypatch.setattr(account_deletion, "delete_account", delete)
+    _delete_code(signed_in, whatsapp_codes)
+    response = signed_in.request("DELETE", "/api/me", json=body)
+    assert response.status_code in (401, 422)
+    delete.assert_not_awaited()
+
+
+@requires_db
+def test_a_failed_deletion_is_a_503_and_keeps_the_session(signed_in, monkeypatch, whatsapp_codes):
     monkeypatch.setattr(account_deletion, "delete_account",
                         AsyncMock(side_effect=account_deletion.AccountDeletionFailed("super-root down")))
-    response = signed_in.delete("/api/me")
+    response = signed_in.request("DELETE", "/api/me", json={"code": _delete_code(signed_in, whatsapp_codes)})
     assert response.status_code == 503 and "try again" in response.json()["detail"]
     assert "set-cookie" not in response.headers
 

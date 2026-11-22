@@ -1,40 +1,27 @@
 """Phone-number one-time-code login: generate_and_send_otp + verify_otp are
-the only two entry points main.py's /auth/otp/* routes need.
+the only two entry points main.py's /auth/otp/* routes (and account
+deletion's re-check) need.
 
-Stateless scheme (2026-10, Twilio removed): HMAC(otp_secret_key,
-phone_number + current 5-minute time window), the same idea TOTP
-authenticator apps use. verify_otp recomputes the same value and
-compares - nothing stored, nothing to look up.
+Each code is 6 random digits from `secrets` (CASA 1.3.3), stored only as
+an HMAC in Postgres (auth.store, table auth_login_codes) with a 5-minute
+expiry (1.3.1). It works once: a correct guess deletes it, and so do
+MAX_CODE_ATTEMPTS wrong ones (1.3.2, 1.3.4). Asking again replaces the
+previous code. On top of that, per-phone limits on sends and verifies.
 
-Real delivery (2026-10-26) - the code is sent as a real WhatsApp message
-via the shared wi_meta client (same Meta Business number wi_super_root/
-wi_demo/wi_connectors already send through), not handed back in the API
-response anymore - doing that made the "OTP" purely cosmetic, since
-anyone calling the endpoint could read the code directly without ever
-touching the phone. generate_and_send_otp now returns None on success
-(nothing left for the caller to do with) and raises if the real send
-itself fails, so a WhatsApp outage surfaces as a real error instead of a
-silent fake success.
-
-Sent via the approved wi_otp_v1 AUTHENTICATION template (2026-10-31),
-not a free-form text message - a free-form send only works within an
-open 24h customer-service window (the user messaged Wi recently), which
-a first-time web login has no reason to have. An AUTHENTICATION template
-is deliverable to anyone regardless of that window, same as any
-template. code_expiration_minutes on the template is set to match
-WINDOW_SECONDS below (5 min) - keep them in sync if either changes.
+Sent as a real WhatsApp message through the approved wi_otp_v1
+AUTHENTICATION template (deliverable outside the 24h window), never
+returned in an API response. The template's code_expiration_minutes
+matches CODE_TTL (5 min) - keep them in sync.
 """
 import asyncio
-import hashlib
-import hmac
 import logging
 import secrets
-import time
+from datetime import UTC, datetime, timedelta
 
 from wi_common.utils.phone import normalize_phone_number
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
-from ..config import get_settings
+from . import store
 from .rate_limit import check_and_increment
 
 logger = logging.getLogger("wi_web_service.otp")
@@ -48,11 +35,8 @@ class OTPSendFailed(Exception):
     a "try again" message instead of pretending a code went out."""
 
 CODE_LENGTH = 6
-WINDOW_SECONDS = 5 * 60
-# Also accept the previous window - a code sent right before a window
-# boundary shouldn't fail just because verification happens a few seconds
-# into the next one. Net effective validity: 5-10 minutes, not 5-15.
-WINDOW_LEEWAY = 1
+CODE_TTL = timedelta(minutes=5)
+MAX_CODE_ATTEMPTS = store.MAX_CODE_ATTEMPTS
 
 MAX_SENDS_PER_HOUR = 5
 MAX_VERIFY_ATTEMPTS_PER_HOUR = 10
@@ -66,20 +50,12 @@ class OTPInvalid(Exception):
     """Raised for a wrong or expired code."""
 
 
-def _time_step(window_seconds: int = WINDOW_SECONDS) -> int:
-    return int(time.time() // window_seconds)
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
-def _compute_code(phone_number: str, time_step: int) -> str:
-    secret = get_settings().session.otp_secret_key.encode("utf-8")
-    message = f"{phone_number}:{time_step}".encode()
-    digest = hmac.new(secret, message, hashlib.sha256).digest()
-    # Standard HOTP-style truncation: take the last 4 bytes as an integer,
-    # mod 10**CODE_LENGTH - not a security-sensitive step (the digest
-    # itself is what makes this unforgeable), just how a 32-byte hash
-    # becomes a 6-digit number.
-    number = int.from_bytes(digest[-4:], "big") % (10 ** CODE_LENGTH)
-    return str(number).zfill(CODE_LENGTH)
+def _new_code() -> str:
+    return f"{secrets.randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}"
 
 
 async def generate_and_send_otp(raw_phone_number: str) -> None:
@@ -98,7 +74,8 @@ async def generate_and_send_otp(raw_phone_number: str) -> None:
         logger.info("OTP send rate limit hit for %s", phone_number)
         raise OTPRateLimited("Too many codes requested for this number. Please wait a while and try again.")
 
-    code = _compute_code(phone_number, _time_step())
+    code = _new_code()
+    await store.current().save_code(phone_number, code, _now() + CODE_TTL)
     # Meta's Send API expects digits only, no leading "+" - matches the
     # format every inbound from_number already arrives in throughout this
     # codebase; normalize_phone_number always adds "+" for E.164 storage/
@@ -122,12 +99,9 @@ async def verify_otp(raw_phone_number: str, submitted_code: str) -> None:
         logger.info("OTP verify rate limit hit for %s", phone_number)
         raise OTPRateLimited("Too many incorrect attempts. Please wait a while, or request a new code.")
 
-    submitted = submitted_code.strip()
-    current_step = _time_step()
-    for step in range(current_step, current_step - WINDOW_LEEWAY - 1, -1):
-        expected = _compute_code(phone_number, step)
-        if secrets.compare_digest(expected, submitted):
-            return
+    outcome = await store.current().check_code(phone_number, submitted_code.strip(), _now())
+    if outcome == "ok":
+        return
     # Failed sign-ins are security events (ASVS 7.2.1); the logger masks
     # the phone number (wi_common.utils.pii).
     logger.warning("OTP verify failed for %s", phone_number)

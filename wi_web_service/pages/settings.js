@@ -99,8 +99,22 @@ async function toggleImprove() {
 
 async function deleteAccount() {
   if (!confirm('Permanently delete your account and all associated data? This cannot be undone.')) return;
-  const res = await fetch('/api/me', {method: 'DELETE', credentials: 'include'});
-  if (res.ok) { location.href = '/login'; } else { alert('Could not delete account - try again shortly'); }
+  // A fresh WhatsApp code confirms it is really you (not just a signed-in browser).
+  const sent = await fetch('/api/me/delete-code', {method: 'POST', credentials: 'include'});
+  if (!sent.ok) { alert(await errorText(sent, 'Could not send a confirmation code - try again shortly')); return; }
+  const code = prompt('We sent a 6-digit code to your WhatsApp. Enter it to delete your account:');
+  if (!code) return;
+  const res = await fetch('/api/me', {
+    method: 'DELETE', credentials: 'include',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({code: code.trim()}),
+  });
+  if (res.ok) { location.href = '/login'; } else { alert(await errorText(res, 'Could not delete account - try again shortly')); }
+}
+
+async function errorText(res, fallback) {
+  try { const body = await res.json(); return typeof body.detail === 'string' ? body.detail : fallback; }
+  catch (e) { return fallback; }
 }
 
 loadMe();

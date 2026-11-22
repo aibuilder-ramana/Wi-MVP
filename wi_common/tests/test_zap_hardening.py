@@ -5,15 +5,7 @@ from fastapi.testclient import TestClient
 
 from llm_gateway.main import app as gateway_app
 from wi_web_service import main as web
-from wi_web_service.auth import rate_limit
 from wi_web_service.csp import build_csp
-
-
-@pytest.fixture(autouse=True)
-def _fresh_limits():
-    rate_limit._counters.clear()
-    yield
-    rate_limit._counters.clear()
 
 
 @pytest.fixture

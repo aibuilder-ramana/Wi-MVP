@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -20,6 +20,7 @@ from wi_common.db.models import User
 from wi_common.db.schema_guard import ensure_code_matches_database
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import install_http_hardening
+from wi_common.security.whatsapp_signing import expires_at as whatsapp_token_expires_at
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_common.utils.logging import configure_logging
 from wi_common.utils.phone import find_or_create_user_by_phone, find_user_by_phone, normalize_phone_number
@@ -33,9 +34,8 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .auth import invites, oauth, otp, swiggy_oauth
+from .auth import invites, oauth, otp, rate_limit, store, swiggy_oauth
 from .auth.oauth import AVAILABLE_SOURCES
-from .auth.rate_limit import check_and_increment
 from .auth.session import (
     CurrentUser,
     clear_session_cookie,
@@ -93,7 +93,7 @@ async def _limit_public_endpoints(
 ) -> Response:
     if request.url.path.startswith(_PUBLIC_PREFIXES):
         key = f"ip:{_client_ip(request)}"
-        if not await check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
+        if not await rate_limit.check_and_increment(key, PUBLIC_REQUESTS_PER_MINUTE, 60):
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Please wait a minute."})
     return await call_next(request)
 
@@ -189,38 +189,47 @@ def _redirect_to_google_consent(
     return response
 
 
+async def _use_link_token(purpose: str, token: str) -> uuid.UUID | None:
+    """The user a one-time WhatsApp link signs in, or None if it's invalid,
+    expired or already used. Each link works once (CASA 1.3.2): the first
+    use is recorded until the token would have expired anyway."""
+    user_id = verify_whatsapp_token(purpose, token)
+    expiry = whatsapp_token_expires_at(token)
+    if user_id is None or expiry is None:
+        return None
+    if not await store.current().use_token(f"{purpose}:{token}", expiry):
+        logger.warning("one-time link reused", extra={"purpose": purpose})
+        return None
+    return user_id
+
+
 @app.get("/connect/whatsapp/{token}", response_class=HTMLResponse, response_model=None)
-async def connect_from_whatsapp(token: str) -> HTMLResponse | RedirectResponse:
-    """Verifies a stateless, signed connect token minted by wi_super_root's
-    onboarding flow (see wi_common.security.whatsapp_signing) and sent
-    to the user as a clickable link from WhatsApp - issues a real session
-    cookie for that user_id with NO OTP step (Meta already proved phone
-    ownership by delivering their WhatsApp message in the first place),
-    then redirects straight into the same Google consent flow a
-    website-first signup would reach.
+async def connect_from_whatsapp_page(token: str) -> HTMLResponse:
+    """A signed link minted by wi_super_root's onboarding flow and sent over
+    WhatsApp (wi_common.security.whatsapp_signing). Opening it only shows a
+    Continue button: the token is used by the POST below, so a WhatsApp
+    link preview or a browser prefetch can't spend it."""
+    if verify_whatsapp_token("connect", token) is None:
+        return HTMLResponse(ui.render_error_page(_EXPIRED_CONNECT_LINK), status_code=400)
+    return HTMLResponse(ui.render_continue_page(
+        "/connect/whatsapp", token, "Connect Google to Wi",
+        "Continue to sign in and choose what Wi can read.",
+    ))
 
-    No database lookup (2026-10-26, replacing a WhatsAppConnectToken
-    table) - the signature itself, checked against a short time window,
-    is the whole proof. No single-use enforcement as a result (a token
-    is valid for its whole ~20-30 min window, not just its first click) -
-    an accepted tradeoff since it only ever reaches a real person over an
-    authenticated Meta-verified WhatsApp conversation, not a realistic
-    replay risk.
 
-    Deliberately no CurrentUser dependency, same as /auth/callback - the
-    trust basis here is "possession of a validly-signed, unexpired
-    token," not an existing session.
-    """
-    user_id = verify_whatsapp_token("connect", token)
+_EXPIRED_CONNECT_LINK = "This link has expired or was already used - message Wi on WhatsApp again for a new one."
+
+
+@app.post("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
+async def connect_from_whatsapp(token: str = Form(...)) -> HTMLResponse | RedirectResponse:
+    """Uses the link once: issues a session for that user with no OTP step
+    (Meta already proved phone ownership by delivering the message), then
+    goes straight into the Google consent flow."""
+    user_id = await _use_link_token("connect", token)
     if user_id is None:
-        return HTMLResponse(
-            ui.render_error_page(
-                "This link has expired - message Wi on WhatsApp again for a new one."
-            ),
-            status_code=400,
-        )
-
+        return HTMLResponse(ui.render_error_page(_EXPIRED_CONNECT_LINK), status_code=400)
     redirect_response = _redirect_to_google_consent(",".join(AVAILABLE_SOURCES), onboarding_user_id=user_id)
+    redirect_response.status_code = 303          # POST -> GET at Google
     # Must set the session cookie on THIS SAME response object - setting
     # it on a different Response instance gets silently dropped.
     issue_session_cookie(redirect_response, user_id)
@@ -332,21 +341,26 @@ def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
     return response
 
 
+_EXPIRED_SWIGGY_LINK = "This link has expired or was already used - ask Wi to connect Swiggy again for a new one."
+
+
 @app.get("/connect/swiggy/{token}", response_class=HTMLResponse, response_model=None)
-async def connect_swiggy_from_whatsapp(token: str) -> HTMLResponse | RedirectResponse:
-    """Stateless WhatsApp-first entry point for connecting Swiggy, same
-    pattern as /connect/whatsapp/{token} for Google - a signed token
-    minted by _swiggy_connection.py's not_connected_message, proving
-    which Wi user this is without a database lookup."""
-    user_id = verify_whatsapp_token("connect_swiggy", token)
+async def connect_swiggy_page(token: str) -> HTMLResponse:
+    """Same as /connect/whatsapp/{token}, for connecting Swiggy."""
+    if verify_whatsapp_token("connect_swiggy", token) is None:
+        return HTMLResponse(ui.render_error_page(_EXPIRED_SWIGGY_LINK), status_code=400)
+    return HTMLResponse(ui.render_continue_page(
+        "/connect/swiggy", token, "Connect Swiggy to Wi", "Continue to sign in to Swiggy.",
+    ))
+
+
+@app.post("/connect/swiggy", response_class=HTMLResponse, response_model=None)
+async def connect_swiggy_from_whatsapp(token: str = Form(...)) -> HTMLResponse | RedirectResponse:
+    user_id = await _use_link_token("connect_swiggy", token)
     if user_id is None:
-        return HTMLResponse(
-            ui.render_error_page(
-                "This link has expired - ask Wi to connect Swiggy again for a new one."
-            ),
-            status_code=400,
-        )
+        return HTMLResponse(ui.render_error_page(_EXPIRED_SWIGGY_LINK), status_code=400)
     redirect_response = _redirect_to_swiggy_consent(user_id)
+    redirect_response.status_code = 303
     issue_session_cookie(redirect_response, user_id)
     return redirect_response
 
