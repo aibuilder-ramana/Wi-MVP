@@ -286,8 +286,9 @@ groups:
             model:
               refId: A
               instant: true
+              # Every database plus the WAL, against the 500 MB volume.
               expr: >-
-                sum(postgresql_db_size_bytes) / 500e6
+                (sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 500e6
           - refId: B
             datasourceUid: __expr__
             model:

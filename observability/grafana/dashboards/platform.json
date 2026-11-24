@@ -20,8 +20,8 @@
   "panels": [
     {
       "type": "stat",
-      "title": "Database size",
-      "description": "The volume is 500 MB. The alert fires at 75%; grow the volume in Railway before then.",
+      "title": "On disk (data + WAL)",
+      "description": "Every database plus the write-ahead log, on a 500 MB volume.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -33,7 +33,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(postgresql_db_size_bytes)",
+          "expr": "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes))",
           "legendFormat": ""
         }
       ],
@@ -80,7 +80,7 @@
     {
       "type": "stat",
       "title": "Volume used",
-      "description": "Database files only; WAL adds a little on top.",
+      "description": "Data + WAL against the volume. Railway's figure is ~60 MB higher (system files). The alert fires at 75%: grow the volume in Railway before then.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -92,7 +92,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(postgresql_db_size_bytes) / 500000000",
+          "expr": "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 500000000",
           "legendFormat": ""
         }
       ],
@@ -256,8 +256,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Database size",
-      "description": "",
+      "title": "Disk",
+      "description": "WAL may grow to max_wal_size (1 GB) during heavy writes.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -269,11 +269,20 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (postgresql_database_name) (postgresql_db_size_bytes)",
-          "legendFormat": "{{postgresql_database_name}}"
+          "expr": "sum(postgresql_storage_databases_bytes)",
+          "legendFormat": "all databases"
         },
         {
           "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(postgresql_storage_wal_bytes)",
+          "legendFormat": "write-ahead log (WAL)"
+        },
+        {
+          "refId": "C",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
