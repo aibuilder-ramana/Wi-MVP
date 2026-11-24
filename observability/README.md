@@ -43,12 +43,13 @@ Each folder's Dockerfile pins an exact image version and bakes in its config.
 
 ## Dashboards and alerts
 
-- **Dashboards:** `grafana/build_dashboards.py` writes `grafana/dashboards/*.json`. Edit the Python, run it, and commit both. There are four:
+- **Dashboards:** `grafana/build_dashboards.py` writes `grafana/dashboards/*.json`. Edit the Python, run it, and commit both. There are five:
   - Overview;
   - LLM usage;
   - Ingestion;
-  - Agent & Nudges.
-- **Alerts:** `grafana/provisioning/alerting/rules.yaml` holds 9 rules, emailed to `ALERT_EMAIL`:
+  - Agent & Nudges;
+  - Platform (Postgres: size against the 500 MB volume, connections, load, largest tables, scans, locks).
+- **Alerts:** `grafana/provisioning/alerting/rules.yaml` holds 13 rules, emailed to `ALERT_EMAIL`:
   - HTTP 5xx above 2%;
   - a service stopped reporting;
   - LLM budget 80% used;
@@ -57,7 +58,11 @@ Each folder's Dockerfile pins an exact image version and bakes in its config.
   - dead letters;
   - syncs failing;
   - reminders not delivered;
-  - reminders late.
+  - reminders late;
+  - Postgres volume above 75%;
+  - Postgres connections above 80%;
+  - Postgres deadlocks;
+  - Postgres metrics missing.
 - **Read-only in the UI:** dashboards, data sources and rules are provisioned from files, so changes go through review.
 
 ## Try it locally
@@ -81,6 +86,9 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
    | | `PROMETHEUS_REMOTE_WRITE_URL` | `http://prometheus.railway.internal:9090/api/v1/write` |
    | | `LOKI_OTLP_URL` | `http://loki.railway.internal:3100/otlp` |
    | | `TEMPO_OTLP_GRPC_ENDPOINT` | `tempo.railway.internal:4317` |
+   | | `POSTGRES_MONITOR_ENDPOINT` | `${{Postgres.RAILWAY_PRIVATE_DOMAIN}}:5432` |
+   | | `POSTGRES_MONITOR_DATABASE` | `${{Postgres.PGDATABASE}}` |
+   | | `POSTGRES_MONITOR_USER` / `POSTGRES_MONITOR_PASSWORD` | `wi_pgmon` and its password (step 3) |
    | grafana | `GF_SECURITY_ADMIN_PASSWORD` | new random password (store in the password manager) |
    | | `GF_SERVER_ROOT_URL` | `https://<grafana domain>` |
    | | `PROMETHEUS_URL` / `LOKI_URL` / `TEMPO_URL` | `http://prometheus.railway.internal:9090`, `http://loki.railway.internal:3100`, `http://tempo.railway.internal:3200` |
@@ -101,7 +109,14 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
    GRANT SELECT ON llm_usage, llm_daily_spend TO grafana_ro;
    ```
 
-   Record it in `docs/security/ACCESS_LOG.md`.
+   And the monitoring role the collector reads Postgres statistics as. `pg_monitor` covers statistics views only, never table rows:
+
+   ```sql
+   CREATE ROLE wi_pgmon LOGIN PASSWORD '<password>' IN ROLE pg_monitor;
+   GRANT CONNECT ON DATABASE <database> TO wi_pgmon;
+   ```
+
+   Record both in `docs/security/ACCESS_LOG.md`.
 4. **Redeploy the five Wi services** so they pick up the OTLP variables. Telemetry starts flowing within a minute. Check that the Overview dashboard shows "Services reporting: 5".
 5. **Cap the cost.** Set a memory limit of 512 MB on each new service (256 MB for the collector and Grafana), and a usage alert on the Railway workspace.
 6. **Sign in with Google, not a password (CASA 3.3.1: MFA on admin interfaces).** Grafana OSS has no MFA of its own. With these settings, signing in goes through Google, which enforces the account's 2-step verification, and the password form is gone. A second Google account can't get in: `ALLOW_SIGN_UP=false` only admits accounts already in Grafana, matched by email.

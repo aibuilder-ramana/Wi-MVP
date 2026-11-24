@@ -15,6 +15,12 @@ x-collector-env: &collector-env
   PROMETHEUS_REMOTE_WRITE_URL: http://prometheus:9090/api/v1/write
   LOKI_OTLP_URL: http://loki:3100/otlp
   TEMPO_OTLP_GRPC_ENDPOINT: tempo:4317
+  # Postgres health: point at a local Postgres with a pg_monitor role, or
+  # leave as is (the receiver logs connection errors, everything else works).
+  POSTGRES_MONITOR_ENDPOINT: host.docker.internal:5432
+  POSTGRES_MONITOR_USER: wi_pgmon
+  POSTGRES_MONITOR_PASSWORD: local-dev-only
+  POSTGRES_MONITOR_DATABASE: wi
 
 services:
   otel-collector:

@@ -1,6 +1,7 @@
 # OpenTelemetry Collector: the one place every Wi service sends telemetry.
 #
 #   services --OTLP/HTTP + bearer token--> collector --> Prometheus (metrics)
+#   Postgres statistics views ------------>    ^
 #                                                    --> Loki       (logs)
 #                                                    --> Tempo      (traces)
 #
@@ -23,6 +24,27 @@ receivers:
         endpoint: "[::]:4318"
         auth:
           authenticator: bearertokenauth
+  # Postgres health: connections, size, commits/rollbacks, deadlocks, locks,
+  # cache hits, per-table size and scans. Reads only statistics views, as
+  # the read-only role wi_pgmon (member of pg_monitor) - never a table's rows.
+  postgresql:
+    endpoint: ${env:POSTGRES_MONITOR_ENDPOINT}
+    username: ${env:POSTGRES_MONITOR_USER}
+    password: ${env:POSTGRES_MONITOR_PASSWORD}
+    databases: ["${env:POSTGRES_MONITOR_DATABASE}"]
+    collection_interval: 60s
+    tls:
+      insecure: true   # private network only
+    metrics:
+      postgresql.database.locks: {enabled: true}
+      postgresql.deadlocks: {enabled: true}
+      postgresql.sequential_scans: {enabled: true}
+      postgresql.temp_files: {enabled: true}
+      postgresql.blks_hit: {enabled: true}
+      postgresql.blks_read: {enabled: true}
+      postgresql.tup_inserted: {enabled: true}
+      postgresql.tup_updated: {enabled: true}
+      postgresql.tup_deleted: {enabled: true}
 
 processors:
   memory_limiter:
@@ -80,7 +102,7 @@ service:
       level: warn
   pipelines:
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, postgresql]
       processors: [memory_limiter, batch]
       exporters: [prometheusremotewrite]
     logs:
