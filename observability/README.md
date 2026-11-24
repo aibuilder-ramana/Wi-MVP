@@ -133,7 +133,8 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
       | `GF_AUTH_DISABLE_LOGIN_FORM` | `true` |
       | `GF_AUTH_BASIC_ENABLED` | `false` |
 
-   3. Redeploy grafana and sign in with Google. If you get locked out, remove `GF_AUTH_DISABLE_LOGIN_FORM` for one deploy.
+   3. Grafana's admin user must have that Google email. `GF_SECURITY_ADMIN_EMAIL` only applies when the admin is first created, so change an existing admin's email in Grafana (Administration, Users) or with `PUT /api/users/1`.
+   4. Redeploy grafana and sign in with Google. Turn on `GF_AUTH_DISABLE_LOGIN_FORM` and `GF_AUTH_BASIC_ENABLED=false` only after a Google sign-in has worked. If you get locked out, remove them for one deploy.
 
 ## Cost
 
