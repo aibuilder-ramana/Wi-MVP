@@ -48,7 +48,7 @@ Each folder's Dockerfile pins an exact image version and bakes in its config.
   - LLM usage;
   - Ingestion;
   - Agent & Nudges;
-  - Platform (Postgres: size against the 500 MB volume, connections, load, largest tables, scans, locks).
+  - Platform (Postgres: size against the 5 GB volume, connections, load, largest tables, scans, locks).
 - **Alerts:** `grafana/provisioning/alerting/rules.yaml` holds 13 rules, emailed to `ALERT_EMAIL`:
   - HTTP 5xx above 2%;
   - a service stopped reporting;

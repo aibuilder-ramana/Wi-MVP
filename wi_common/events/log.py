@@ -287,6 +287,46 @@ async def emit_event(  # noqa: PLR0913 - keyword-only row columns, passed by nam
     await session.execute(stmt)
 
 
+_RELAY_MAX_BACKOFF_SECONDS = 60.0
+
+
+async def _relay_once(producer: AIOKafkaProducer) -> None:
+    """One relay pass: publishes the next batch of outbox rows in id order
+    and moves the cursor after each acked send."""
+    async with db_manager.session() as session:
+        cursor_row = await session.get(IngestionEventCursor, _RELAY_CURSOR_NAME)
+        if cursor_row is None:
+            cursor_row = IngestionEventCursor(consumer_name=_RELAY_CURSOR_NAME, last_processed_event_id=0)
+            session.add(cursor_row)
+            await session.flush()
+        cursor = cursor_row.last_processed_event_id
+
+        result = await session.execute(
+            select(IngestionEvent)
+            .where(IngestionEvent.id > cursor)
+            .order_by(IngestionEvent.id)
+            .limit(DEFAULT_BATCH_SIZE)
+        )
+        window = result.scalars().all()
+
+        for event in window:
+            await producer.send_and_wait(
+                INGESTION_EVENTS_TOPIC, value=_event_to_json(event), key=str(event.user_id).encode("utf-8"),
+            )
+            cursor_row.last_processed_event_id = event.id
+            if event.content is not None or event.event_metadata is not None:
+                # Published and acked: Kafka now holds the only copy.
+                await session.execute(
+                    update(IngestionEvent).where(IngestionEvent.id == event.id)
+                    # null(), not None: None on a JSONB column writes the
+                    # JSON literal null instead of clearing it.
+                    .values(content=None, event_metadata=null())
+                    .execution_options(synchronize_session=False)
+                )
+            await session.flush()
+
+
+
 async def run_outbox_relay_loop(
     *, stop: asyncio.Event | None = None, poll_interval_seconds: float = 5.0,
 ) -> None:
@@ -302,45 +342,26 @@ async def run_outbox_relay_loop(
     Started only in wi_connectors's own lifespan - this is the producer
     side, not something any consumer package runs.
     """
-    producer = await _get_producer()
+    failures = 0
     while stop is None or not stop.is_set():
-        async with db_manager.session() as session:
-            cursor_row = await session.get(IngestionEventCursor, _RELAY_CURSOR_NAME)
-            if cursor_row is None:
-                cursor_row = IngestionEventCursor(consumer_name=_RELAY_CURSOR_NAME, last_processed_event_id=0)
-                session.add(cursor_row)
-                await session.flush()
-            cursor = cursor_row.last_processed_event_id
-
-            result = await session.execute(
-                select(IngestionEvent)
-                .where(IngestionEvent.id > cursor)
-                .order_by(IngestionEvent.id)
-                .limit(DEFAULT_BATCH_SIZE)
-            )
-            window = result.scalars().all()
-
-            for event in window:
-                await producer.send_and_wait(
-                    INGESTION_EVENTS_TOPIC, value=_event_to_json(event), key=str(event.user_id).encode("utf-8"),
-                )
-                cursor_row.last_processed_event_id = event.id
-                if event.content is not None or event.event_metadata is not None:
-                    # Published and acked: Kafka now holds the only copy.
-                    await session.execute(
-                        update(IngestionEvent).where(IngestionEvent.id == event.id)
-                        # null(), not None: None on a JSONB column writes the
-                        # JSON literal null instead of clearing it.
-                        .values(content=None, event_metadata=null())
-                        .execution_options(synchronize_session=False)
-                    )
-                await session.flush()
-
+        try:
+            await _relay_once(await _get_producer())
+            failures = 0
+            delay = poll_interval_seconds
+        except Exception:
+            # A dropped database connection (Postgres restarting) or Kafka
+            # being briefly unreachable must never end the relay for good:
+            # unsent rows stay in the outbox and the cursor only moves after
+            # an ack, so trying again later loses and duplicates nothing new.
+            failures += 1
+            delay = min(poll_interval_seconds * 2 ** min(failures, 4), _RELAY_MAX_BACKOFF_SECONDS)
+            logger.error("outbox relay pass failed; retrying in %.0fs", delay, exc_info=True,
+                         extra={"consecutive_failures": failures})
         if stop is None:
-            await asyncio.sleep(poll_interval_seconds)
+            await asyncio.sleep(delay)
         else:
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
+                await asyncio.wait_for(stop.wait(), timeout=delay)
 
 
 @dataclass

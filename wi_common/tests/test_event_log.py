@@ -98,22 +98,54 @@ async def test_relay_loop_advances_cursor_only_after_a_successful_send(monkeypat
     assert cursor_row.last_processed_event_id == 2
 
 
-async def test_relay_loop_does_not_advance_past_a_failed_send(monkeypatch):
+async def test_a_failed_send_keeps_the_cursor_and_the_relay_retries(monkeypatch, caplog):
+    """A failed pass (the broker down, or Postgres restarting) must not end
+    the relay: it logs, waits, and the next pass re-sends what wasn't acked."""
     cursor_row = _FakeCursorRow(last_processed_event_id=0)
     events = [_fake_event(1), _fake_event(2)]
-    producer = AsyncMock()
-    producer.send_and_wait.side_effect = [None, RuntimeError("broker down")]
     stop = __import__("asyncio").Event()
+    cursor_at_failure = []
+    calls = {"n": 0}
 
+    async def _send_and_wait(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            cursor_at_failure.append(cursor_row.last_processed_event_id)
+            raise RuntimeError("broker down")
+        if calls["n"] == 4:
+            stop.set()
+
+    producer = AsyncMock()
+    producer.send_and_wait.side_effect = _send_and_wait
     monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer))
     monkeypatch.setattr(event_log.db_manager, "session", lambda: _fake_session_cm(cursor_row, events))
 
-    with pytest.raises(RuntimeError):
+    with caplog.at_level("ERROR"):
         await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
 
-    # event 1 (the successful send) advanced the cursor; event 2 (the
-    # failed send) must not have - it will be re-sent next pass.
-    assert cursor_row.last_processed_event_id == 1
+    # Event 1 was acked before the failure, event 2 was not: the cursor
+    # stayed at 1. The relay kept going and finished on the next pass.
+    assert cursor_at_failure == [1]
+    assert cursor_row.last_processed_event_id == 2
+    assert "outbox relay pass failed" in caplog.text
+
+
+async def test_the_relay_survives_the_database_going_away(monkeypatch):
+    stop = __import__("asyncio").Event()
+    attempts = {"n": 0}
+    cursor_row = _FakeCursorRow(last_processed_event_id=0)
+
+    def _session():
+        attempts["n"] += 1
+        if attempts["n"] <= 2:
+            raise ConnectionError("connection is closed")      # Postgres restarting
+        stop.set()
+        return _fake_session_cm(cursor_row, [])
+
+    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=AsyncMock()))
+    monkeypatch.setattr(event_log.db_manager, "session", _session)
+    await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
+    assert attempts["n"] == 3
 
 
 async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(monkeypatch):
