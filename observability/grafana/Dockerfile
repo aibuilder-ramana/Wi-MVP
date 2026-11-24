@@ -5,10 +5,14 @@
 FROM grafana/grafana:13.0.12
 COPY provisioning /etc/grafana/provisioning
 COPY dashboards /etc/grafana/dashboards
+# Cookies are SameSite=lax, not strict: Google sign-in returns from
+# accounts.google.com, and a strict cookie (Grafana's OAuth state) isn't sent
+# on that redirect, so every Google login failed with "missing state cookie".
+# Lax still withholds cookies from cross-site POSTs.
 ENV GF_USERS_ALLOW_SIGN_UP=false \
     GF_AUTH_ANONYMOUS_ENABLED=false \
     GF_SECURITY_COOKIE_SECURE=true \
-    GF_SECURITY_COOKIE_SAMESITE=strict \
+    GF_SECURITY_COOKIE_SAMESITE=lax \
     GF_SECURITY_DISABLE_GRAVATAR=true \
     GF_SECURITY_STRICT_TRANSPORT_SECURITY=true \
     GF_SECURITY_CONTENT_SECURITY_POLICY=true \
