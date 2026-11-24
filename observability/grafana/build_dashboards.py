@@ -227,26 +227,32 @@ def agent_and_nudges() -> dict[str, Any]:
 # step with the database-size alert in provisioning/alerting/rules.yaml.
 PG_VOLUME_BYTES = 500 * 1000 ** 2
 MB = 1000 ** 2
+# On the volume: every database plus the WAL (sqlquery/postgres in the
+# collector). Railway's own figure is ~60 MB higher (system files).
+PG_ON_DISK = "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes))"
 
 
 def platform() -> dict[str, Any]:
     """What runs underneath Wi. Today: Postgres, read by the collector's
     postgresql receiver (statistics views only, as wi_pgmon)."""
     return dashboard("wi-platform", "Wi · Platform", "Postgres health: size, connections, load, tables.", [
-        (stat("Database size", "sum(postgresql_db_size_bytes)", "decbytes",
+        (stat("On disk (data + WAL)", PG_ON_DISK, "decbytes",
               [(None, "green"), (0.6 * PG_VOLUME_BYTES, "orange"), (0.75 * PG_VOLUME_BYTES, "red")],
-              f"The volume is {PG_VOLUME_BYTES // MB} MB. The alert fires at 75%; grow the volume in Railway before then."), 6, 4),
-        (stat("Volume used", f"sum(postgresql_db_size_bytes) / {PG_VOLUME_BYTES}", "percentunit",
+              f"Every database plus the write-ahead log, on a {PG_VOLUME_BYTES // MB} MB volume."), 6, 4),
+        (stat("Volume used", f"{PG_ON_DISK} / {PG_VOLUME_BYTES}", "percentunit",
               [(None, "green"), (0.6, "orange"), (0.75, "red")],
-              "Database files only; WAL adds a little on top."), 6, 4),
+              "Data + WAL against the volume. Railway's figure is ~60 MB higher (system files). "
+              "The alert fires at 75%: grow the volume in Railway before then."), 6, 4),
         (stat("Connections used", "sum(postgresql_backends) / max(postgresql_connection_max)", "percentunit",
               [(None, "green"), (0.6, "orange"), (0.8, "red")]), 6, 4),
         (stat("Cache hit ratio", "sum(rate(postgresql_blks_hit_total[15m])) / "
               "(sum(rate(postgresql_blks_hit_total[15m])) + sum(rate(postgresql_blks_read_total[15m])))", "percentunit",
               [(None, "red"), (0.9, "orange"), (0.99, "green")],
               "Reads served from memory. Below 99% for long means Postgres needs more memory."), 6, 4),
-        (timeseries("Database size", ("sum by (postgresql_database_name) (postgresql_db_size_bytes)", "{{postgresql_database_name}}"),
-                    (f"vector({PG_VOLUME_BYTES})", "volume"), unit="decbytes"), 12, 8),
+        (timeseries("Disk", ("sum(postgresql_storage_databases_bytes)", "all databases"),
+                    ("sum(postgresql_storage_wal_bytes)", "write-ahead log (WAL)"),
+                    (f"vector({PG_VOLUME_BYTES})", "volume"), unit="decbytes",
+                    description="WAL may grow to max_wal_size (1 GB) during heavy writes."), 12, 8),
         (timeseries("Connections", ("sum(postgresql_backends)", "open"), ("max(postgresql_connection_max)", "max"),
                     unit="short"), 12, 8),
         (timeseries("Transactions / s", ("sum(rate(postgresql_commits_total[5m]))", "commits"),

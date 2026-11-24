@@ -45,6 +45,20 @@ receivers:
       postgresql.tup_inserted: {enabled: true}
       postgresql.tup_updated: {enabled: true}
       postgresql.tup_deleted: {enabled: true}
+  # What Postgres keeps on its volume: every database plus the write-ahead
+  # log (WAL), which the receiver above doesn't count and which can be as
+  # large as the data. pg_monitor may read both sizes; no rows are read.
+  sqlquery/postgres:
+    driver: postgres
+    datasource: "postgresql://${env:POSTGRES_MONITOR_USER}:${env:POSTGRES_MONITOR_PASSWORD}@${env:POSTGRES_MONITOR_ENDPOINT}/${env:POSTGRES_MONITOR_DATABASE}?sslmode=disable"
+    collection_interval: 60s
+    queries:
+      - sql: >-
+          SELECT (SELECT sum(pg_database_size(datname)) FROM pg_database)::bigint AS databases,
+                 (SELECT coalesce(sum(size), 0) FROM pg_ls_waldir())::bigint AS wal
+        metrics:
+          - {metric_name: postgresql.storage.databases, value_column: databases, unit: By, value_type: int}
+          - {metric_name: postgresql.storage.wal, value_column: wal, unit: By, value_type: int}
 
 processors:
   memory_limiter:
@@ -102,7 +116,7 @@ service:
       level: warn
   pipelines:
     metrics:
-      receivers: [otlp, postgresql]
+      receivers: [otlp, postgresql, sqlquery/postgres]
       processors: [memory_limiter, batch]
       exporters: [prometheusremotewrite]
     logs:
