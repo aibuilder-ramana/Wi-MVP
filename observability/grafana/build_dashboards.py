@@ -223,10 +223,55 @@ def agent_and_nudges() -> dict[str, Any]:
     ])
 
 
+# The Railway Postgres volume (Railway, Postgres service, Volumes). Keep in
+# step with the database-size alert in provisioning/alerting/rules.yaml.
+PG_VOLUME_BYTES = 500 * 1000 ** 2
+MB = 1000 ** 2
+
+
+def platform() -> dict[str, Any]:
+    """What runs underneath Wi. Today: Postgres, read by the collector's
+    postgresql receiver (statistics views only, as wi_pgmon)."""
+    return dashboard("wi-platform", "Wi · Platform", "Postgres health: size, connections, load, tables.", [
+        (stat("Database size", "sum(postgresql_db_size_bytes)", "decbytes",
+              [(None, "green"), (0.6 * PG_VOLUME_BYTES, "orange"), (0.75 * PG_VOLUME_BYTES, "red")],
+              f"The volume is {PG_VOLUME_BYTES // MB} MB. The alert fires at 75%; grow the volume in Railway before then."), 6, 4),
+        (stat("Volume used", f"sum(postgresql_db_size_bytes) / {PG_VOLUME_BYTES}", "percentunit",
+              [(None, "green"), (0.6, "orange"), (0.75, "red")],
+              "Database files only; WAL adds a little on top."), 6, 4),
+        (stat("Connections used", "sum(postgresql_backends) / max(postgresql_connection_max)", "percentunit",
+              [(None, "green"), (0.6, "orange"), (0.8, "red")]), 6, 4),
+        (stat("Cache hit ratio", "sum(rate(postgresql_blks_hit_total[15m])) / "
+              "(sum(rate(postgresql_blks_hit_total[15m])) + sum(rate(postgresql_blks_read_total[15m])))", "percentunit",
+              [(None, "red"), (0.9, "orange"), (0.99, "green")],
+              "Reads served from memory. Below 99% for long means Postgres needs more memory."), 6, 4),
+        (timeseries("Database size", ("sum by (postgresql_database_name) (postgresql_db_size_bytes)", "{{postgresql_database_name}}"),
+                    (f"vector({PG_VOLUME_BYTES})", "volume"), unit="decbytes"), 12, 8),
+        (timeseries("Connections", ("sum(postgresql_backends)", "open"), ("max(postgresql_connection_max)", "max"),
+                    unit="short"), 12, 8),
+        (timeseries("Transactions / s", ("sum(rate(postgresql_commits_total[5m]))", "commits"),
+                    ("sum(rate(postgresql_rollbacks_total[5m]))", "rollbacks"), unit="ops"), 12, 8),
+        (timeseries("Rows written / s", ("sum(rate(postgresql_tup_inserted_total[5m]))", "inserted"),
+                    ("sum(rate(postgresql_tup_updated_total[5m]))", "updated"),
+                    ("sum(rate(postgresql_tup_deleted_total[5m]))", "deleted"), unit="ops", stack=True), 12, 8),
+        (timeseries("Largest tables", ("topk(10, sum by (postgresql_table_name) (postgresql_table_size_bytes))",
+                                       "{{postgresql_table_name}}"), unit="decbytes"), 12, 8),
+        (timeseries("Sequential scans / min (top 10)",
+                    ("topk(10, sum by (postgresql_table_name) (rate(postgresql_sequential_scans_total[10m]) * 60))",
+                     "{{postgresql_table_name}}"),
+                    description="A busy table read top to bottom often is missing an index."), 12, 8),
+        (timeseries("Deadlocks and temp files",
+                    ("sum(increase(postgresql_deadlocks_total[15m]))", "deadlocks / 15 min"),
+                    ("sum(increase(postgresql_temp_files_total[15m]))", "temp files / 15 min"),
+                    description="Temp files mean a query ran out of work_mem and spilled to disk."), 12, 8),
+        (timeseries("Locks by mode", ("sum by (mode) (postgresql_database_locks)", "{{mode}}"), stack=True), 12, 8),
+    ])
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     for name, build in [("overview", overview), ("llm-usage", llm), ("ingestion", ingestion),
-                        ("agent-nudges", agent_and_nudges)]:
+                        ("agent-nudges", agent_and_nudges), ("platform", platform)]:
         (OUT / f"{name}.json").write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
         print(f"wrote {name}.json")
 
