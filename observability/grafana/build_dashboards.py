@@ -225,7 +225,7 @@ def agent_and_nudges() -> dict[str, Any]:
 
 # The Railway Postgres volume (Railway, Postgres service, Volumes). Keep in
 # step with the database-size alert in provisioning/alerting/rules.yaml.
-PG_VOLUME_BYTES = 500 * 1000 ** 2
+PG_VOLUME_BYTES = 5000 * 1000 ** 2
 MB = 1000 ** 2
 # On the volume: every database plus the WAL (sqlquery/postgres in the
 # collector). Railway's own figure is ~60 MB higher (system files).

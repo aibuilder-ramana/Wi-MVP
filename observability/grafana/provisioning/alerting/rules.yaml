@@ -277,7 +277,7 @@ groups:
         execErrState: Error
         labels: {severity: page}
         annotations:
-          summary: "Postgres is using {{ humanizePercentage $values.A.Value }} of its 500 MB volume"
+          summary: "Postgres is using {{ humanizePercentage $values.A.Value }} of its 5 GB volume"
           description: "Grow the Postgres volume in Railway (Postgres, Volumes) before it fills: a full volume stops every write. Largest tables are on the Platform dashboard."
         data:
           - refId: A
@@ -286,9 +286,9 @@ groups:
             model:
               refId: A
               instant: true
-              # Every database plus the WAL, against the 500 MB volume.
+              # Every database plus the WAL, against the 5 GB volume (5000 MB, grown 2026-11-25).
               expr: >-
-                (sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 500e6
+                (sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 5000e6
           - refId: B
             datasourceUid: __expr__
             model:

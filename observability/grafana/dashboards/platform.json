@@ -21,7 +21,7 @@
     {
       "type": "stat",
       "title": "On disk (data + WAL)",
-      "description": "Every database plus the write-ahead log, on a 500 MB volume.",
+      "description": "Every database plus the write-ahead log, on a 5000 MB volume.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -48,11 +48,11 @@
                 "color": "green"
               },
               {
-                "value": 300000000.0,
+                "value": 3000000000.0,
                 "color": "orange"
               },
               {
-                "value": 375000000.0,
+                "value": 3750000000.0,
                 "color": "red"
               }
             ]
@@ -92,7 +92,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 500000000",
+          "expr": "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 5000000000",
           "legendFormat": ""
         }
       ],
@@ -287,7 +287,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "vector(500000000)",
+          "expr": "vector(5000000000)",
           "legendFormat": "volume"
         }
       ],
