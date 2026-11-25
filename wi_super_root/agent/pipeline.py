@@ -12,8 +12,10 @@ a cloned demo credential away from the real agent's live Gmail/Calendar
 tools - with no new account ever getting that cloned connection again,
 the branch had nothing left to protect). The one remaining demo-specific
 behavior is additive, not a branch: a phone number on
-FeatureFlags.demo_phone_allowlist gets the Circle recommendation
-carousel tacked onto its real agent answer - see the real branch below.
+FeatureFlags.demo_phone_allowlist gets Circle and Wi Expert carousels
+after its real agent answer has been sent - see _send_recommendations.
+For those numbers the wi-criticality service can also decide whether the
+carousels are worth computing (criticality_gate.py).
 
 A user with no Google connection is NOT gated here (2026-10-26)
 - they still reach the real agent for anything that doesn't need Google
@@ -34,7 +36,8 @@ import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
@@ -47,6 +50,7 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 
+from . import criticality_context, criticality_gate
 from . import telemetry as agent_telemetry
 from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
@@ -72,6 +76,9 @@ NOT_YET_AVAILABLE_MESSAGE = "This number isn't enabled for the new assistant yet
 # notification pings for the user.
 _MAX_ANSWER_CHUNKS = 3
 _CHUNK_SEND_DELAY_SECONDS = 1.0
+# The thread is read, alongside the agent, for the criticality check's
+# context. Past this the check goes without context.
+_HISTORY_READ_TIMEOUT_SECONDS = 1.0
 
 
 def _split_into_chunks(text: str, max_chunks: int) -> list[str]:
@@ -181,15 +188,21 @@ class _Turn:
 @dataclass
 class _Outcome:
     """What answering a turn produced: the status recorded for monitoring,
-    the answer (and the agent's full reply, when it ran), and any demo
-    carousels to send after it."""
+    the answer (and the agent's full reply, when it ran), and, for a demo
+    number, what to recommend against once the answer has been sent."""
     status: str = "SUCCESS"
     answer: str = ""
     user_id: uuid.UUID | None = None
     error_message: str | None = None
     agent_reply: AgentReply | None = None
-    # [(kind, sender, raw_data)] - sent after the main text answer, demo-only
-    carousel_sends: list[tuple[str, SendCarousel, list[dict[str, Any]]]] = field(default_factory=list)
+    # Demo only. None: no carousels this turn.
+    recommendation_query: str | None = None
+    # Demo only, when the criticality check is on (criticality_gate.py).
+    classification: criticality_gate.Classification | None = None
+
+
+# (kind, sender, raw_data) - one carousel ready to send
+_Carousel = tuple[str, SendCarousel, list[dict[str, Any]]]
 
 
 async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; tests call and stub this exact signature
@@ -214,6 +227,27 @@ async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; t
         logger.error("failed to record query_event", exc_info=True)
 
 
+async def _thread_messages(user_id: uuid.UUID) -> list[Any]:
+    """The account's conversation as the checkpoint has it now."""
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages: list[Any] = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    return messages
+
+
+async def _history_before_turn(user_id: uuid.UUID, turn_started: datetime) -> list[Any]:
+    """The thread as it was before this turn, or [] if it can't be read
+    quickly. The agent may already be adding this turn, so anything added
+    since it started is left out. Never raises: only the criticality check's
+    context depends on it."""
+    try:
+        messages = await asyncio.wait_for(_thread_messages(user_id), _HISTORY_READ_TIMEOUT_SECONDS)
+        return criticality_context.added_before(messages, turn_started)
+    except Exception:
+        logger.warning("could not read the thread for the criticality check", exc_info=True)
+        return []
+
+
 async def _last_tool_message(user_id: uuid.UUID) -> tuple[str | None, Any]:
     """The name/artifact of the last tool THIS turn called, or (None,
     None) if this turn's reply was plain text with no tool call at all.
@@ -223,10 +257,7 @@ async def _last_tool_message(user_id: uuid.UUID) -> tuple[str | None, Any]:
     never containing another HumanMessage partway through, so hitting one
     first means no tool ran.
     """
-    graph = get_agent_graph()
-    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
-    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
-    for message in reversed(messages):
+    for message in reversed(await _thread_messages(user_id)):
         if isinstance(message, HumanMessage):
             return None, None
         if isinstance(message, ToolMessage):
@@ -242,11 +273,8 @@ async def _previous_human_message(user_id: uuid.UUID) -> str | None:
     _last_human_message for Google's connect flow, just read off the live
     checkpoint instead of reasoning about which tool preceded which.
     """
-    graph = get_agent_graph()
-    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
-    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
     human_seen = 0
-    for message in reversed(messages):
+    for message in reversed(await _thread_messages(user_id)):
         if isinstance(message, HumanMessage):
             human_seen += 1
             if human_seen == 2:
@@ -294,27 +322,6 @@ async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> s
     return None if skip_recommendation else recommendation_query
 
 
-async def _queue_demo_carousels(turn: _Turn, user: User, outcome: _Outcome) -> None:
-    """Additive only - a whitelisted number's own real answer
-    from the real agent is untouched; this just tacks the
-    demo Circle "people you might ask" carousel onto it,
-    sourced from the shared demo template graph (see
-    circle/demo.py's resolve_circle_user_id on the
-    wi_web_service side for the same allowlist check)."""
-    recommendation_query = await _recommendation_query(turn, user, outcome)
-    if recommendation_query is None:
-        return
-    for rec in await compute_demo_recommendation(user.id, recommendation_query):
-        if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
-            outcome.carousel_sends.append(("circle", turn.send_carousel_fn, rec.finalists))
-        elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
-            outcome.carousel_sends.append(("expert", turn.send_expert_carousel_fn, rec.candidates))
-        # No text-only fallback - a recommendation that
-        # isn't carousel-worthy is just skipped rather
-        # than blending demo-sourced text into a real
-        # answer.
-
-
 async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcome: _Outcome) -> None:
     # Every signed-in account always goes through the real
     # agent now (2026-11-02: removed the branch that routed
@@ -329,10 +336,19 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
     if flags.nudges_plumbing_enabled:
         await touch_nudge_window(user.id)
         await send_pending_nudge_disclosures(user.id, turn.from_number, turn.send_fn)
+    mode = flags.criticality_mode_for(user.phone_number)
+    if mode != "off":
+        # The read and the call both run alongside the agent; the verdict is
+        # awaited only after the answer is sent.
+        history = _history_before_turn(user.id, datetime.now(UTC))
+        outcome.classification = criticality_gate.start(mode, turn.body, history)
     outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
     outcome.answer = outcome.agent_reply.text
     if flags.is_demo_phone(user.phone_number):
-        await _queue_demo_carousels(turn, user, outcome)
+        # Before sending: a LinkedIn replay replaces the answer.
+        query = outcome.recommendation_query = await _recommendation_query(turn, user, outcome)
+        if outcome.classification is not None and query is not None and query != turn.body:
+            outcome.classification.retarget(query)
 
 
 async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
@@ -354,30 +370,75 @@ async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
         outcome.answer = await handle_presignup(from_number, turn.body, turn.profile_name)
 
 
-async def _send_carousels(turn: _Turn, outcome: _Outcome) -> None:
-    for kind, send_carousel, raw_data in outcome.carousel_sends:
+async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str) -> list[_Carousel]:
+    """Additive only - a whitelisted number's own real answer
+    from the real agent is untouched; this just tacks the
+    demo Circle "people you might ask" and Wi Expert carousels
+    after it, sourced from the shared demo template graph (see
+    circle/demo.py's resolve_circle_user_id on the
+    wi_web_service side for the same allowlist check)."""
+    carousels: list[_Carousel] = []
+    for rec in await compute_demo_recommendation(user_id, query):
+        if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
+            carousels.append(("circle", turn.send_carousel_fn, rec.finalists))
+        elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
+            carousels.append(("expert", turn.send_expert_carousel_fn, rec.candidates))
+        # No text-only fallback - a recommendation that
+        # isn't carousel-worthy is just skipped rather
+        # than blending demo-sourced text into a real
+        # answer.
+    return carousels
+
+
+async def _send_carousels(turn: _Turn, carousels: list[_Carousel], query: str) -> None:
+    for kind, send_carousel, raw_data in carousels:
         try:
-            await send_carousel(turn.from_number, raw_data, turn.body)
+            await send_carousel(turn.from_number, raw_data, query)
         except Exception:
             logger.error("carousel send failed", exc_info=True, extra={"from_number": turn.from_number, "kind": kind})
 
 
-async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside
-    from_number: str, body: str, send_fn: SendText, confirm_delivery_fn: ConfirmDelivery | None = None,
-    send_carousel_fn: SendCarousel | None = None, send_expert_carousel_fn: SendCarousel | None = None,
-    profile_name: str | None = None, message_id: str | None = None, send_buttons_fn: SendButtons | None = None,
+async def _recommend(turn: _Turn, user_id: uuid.UUID, query: str, mode: str) -> set[str]:
+    """Computes and sends the carousels; returns which sources produced one."""
+    started = time.monotonic()
+    carousels = await _compute_carousels(turn, user_id, query)
+    agent_telemetry.recommendation_duration.record(time.monotonic() - started, {"mode": mode})
+    await _send_carousels(turn, carousels, query)
+    return {kind for kind, _, _ in carousels}
+
+
+async def _send_recommendations(turn: _Turn, outcome: _Outcome) -> None:
+    """Demo only, after the answer has gone out. In criticality "gate" mode a
+    confident "not critical" skips the carousels; "shadow" only records what
+    it would have done. A failure here is logged and nothing more: the user
+    already has their answer."""
+    query, user_id = outcome.recommendation_query, outcome.user_id
+    if outcome.status != "SUCCESS" or query is None or user_id is None:
+        return
+    classification = outcome.classification
+    try:
+        if classification is None:
+            await _recommend(turn, user_id, query, "off")
+            return
+        mode = classification.mode
+        verdict = await classification.verdict() if mode == "gate" else None
+        if verdict is not None and verdict.suppresses:
+            criticality_gate.record(mode, verdict, None)
+            return
+        produced = await _recommend(turn, user_id, query, mode)
+        if mode == "shadow":
+            verdict = await classification.verdict()
+        criticality_gate.record(mode, verdict, produced)
+    except Exception:
+        logger.error("recommendations failed", exc_info=True, extra={"from_number": turn.from_number})
+
+
+async def _answer_and_send(
+    turn: _Turn, outcome: _Outcome, send_buttons_fn: SendButtons | None, confirm_fn: ConfirmDelivery | None,
 ) -> None:
-    """send_carousel_fn/send_expert_carousel_fn are optional, injected the
-    same way send_fn is (see module docstring's channel-agnostic goal) -
-    meta_webhook.py passes its own Meta-specific carousel senders;
-    without them, this function behaves exactly as before. The
-    recommendations (agent/recommendations/: Circle and Wi Expert) are
-    tacked onto the real agent answer, additively, for a user whose phone
-    is on FeatureFlags.demo_phone_allowlist (see _queue_demo_carousels).
-    """
+    """Produces the answer, records the turn and sends the reply."""
+    from_number = turn.from_number
     start = time.monotonic()
-    turn = _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn)
-    outcome = _Outcome()
     try:
         await _produce_answer(turn, outcome)
     except Exception as error:
@@ -391,10 +452,32 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
     agent_telemetry.replies.add(1, {"status": outcome.status})
     agent_telemetry.reply_duration.record(elapsed, {"status": outcome.status})
     await _record_agent_event(
-        from_number, body, outcome.status, duration_ms, outcome.error_message, user_id=outcome.user_id,
+        from_number, turn.body, outcome.status, duration_ms, outcome.error_message, user_id=outcome.user_id,
     )
     agent_reply = outcome.agent_reply
     if agent_reply is None or outcome.status != "SUCCESS":
         agent_reply = AgentReply.from_text(outcome.answer)
-    await send_agent_reply(send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_delivery_fn)
-    await _send_carousels(turn, outcome)
+    await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
+
+
+async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside
+    from_number: str, body: str, send_fn: SendText, confirm_delivery_fn: ConfirmDelivery | None = None,
+    send_carousel_fn: SendCarousel | None = None, send_expert_carousel_fn: SendCarousel | None = None,
+    profile_name: str | None = None, message_id: str | None = None, send_buttons_fn: SendButtons | None = None,
+) -> None:
+    """send_carousel_fn/send_expert_carousel_fn are optional, injected the
+    same way send_fn is (see module docstring's channel-agnostic goal) -
+    meta_webhook.py passes its own Meta-specific carousel senders;
+    without them, this function behaves exactly as before. The
+    recommendations (agent/recommendations/: Circle and Wi Expert) are
+    sent after the real agent answer, additively, for a user whose phone
+    is on FeatureFlags.demo_phone_allowlist (see _send_recommendations).
+    """
+    turn = _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn)
+    outcome = _Outcome()
+    try:
+        await _answer_and_send(turn, outcome, send_buttons_fn, confirm_delivery_fn)
+        await _send_recommendations(turn, outcome)
+    finally:
+        if outcome.classification is not None:
+            outcome.classification.cancel()   # a call nothing is waiting for any more

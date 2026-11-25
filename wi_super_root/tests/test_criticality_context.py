@@ -1,0 +1,87 @@
+"""agent/criticality_context.py: what may leave for classification."""
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+from wi_common.config import FeatureFlags
+from wi_super_root.agent import chat_memory, criticality_context
+from wi_super_root.agent.channel.internal_api import SCHEDULED_TASK_NOTE
+from wi_super_root.agent.criticality_context import added_before, earlier_messages, history_before, prompt_for
+
+
+def test_only_the_users_last_two_messages_are_taken_oldest_first():
+    history = [
+        chat_memory.summary_message("prefers mornings", 30),
+        HumanMessage("first"), AIMessage("reply one"),
+        HumanMessage("second"), ToolMessage("email body: secret", name="get_recent_emails", tool_call_id="1"),
+        AIMessage("here is your email"), SystemMessage("internal"),
+        HumanMessage("third"), AIMessage("sure"),
+    ]
+    assert earlier_messages(history) == ["second", "third"]
+    assert earlier_messages([]) == []
+
+
+def test_text_wi_added_is_removed_or_skipped():
+    history = [
+        HumanMessage("real one"),
+        HumanMessage("[Pending-action classifier: CONFIRM] yes send it"),
+        HumanMessage(f"{SCHEDULED_TASK_NOTE} summarise my inbox"),
+        HumanMessage([{"type": "text", "text": "blocks"}]),
+        HumanMessage("https://www.linkedin.com/in/asha"),
+    ]
+    assert earlier_messages(history) == ["real one", "yes send it"]
+
+
+def test_the_scheduled_task_marker_matches_the_note_the_agent_uses():
+    assert SCHEDULED_TASK_NOTE.startswith(criticality_context.SCHEDULED_TASK_PREFIX)
+    assert prompt_for(f"[Pending-action classifier: CANCEL] {SCHEDULED_TASK_NOTE} x") is None
+
+
+@pytest.mark.parametrize("text", [
+    "", "   ", "linkedin.com/in/asha-rao", "https://linkedin.com/in/asha ", "www.example.org/me\nhttp://x.y/z", "👍 http://a.co/b",
+])
+def test_nothing_to_judge(text):
+    assert prompt_for(text) is None
+
+
+def test_a_message_with_words_and_a_link_is_judged_and_long_ones_are_cut():
+    assert prompt_for("is this job right for me? https://example.org/job") is not None
+    assert len(prompt_for("a" * 5000)) == 2000
+    assert len(earlier_messages([HumanMessage("b" * 5000)])[0]) == 500
+
+
+def test_the_history_before_a_replayed_question():
+    history = [HumanMessage("a"), HumanMessage("b"), AIMessage("x"), HumanMessage("a"), HumanMessage("c")]
+    assert history_before(history, "a") == history[:3]
+    assert history_before(history, "zzz") == []
+
+
+def test_only_messages_added_before_the_turn_started_are_its_history():
+    started = datetime(2026, 11, 25, 12, 0, 0, 500_900, tzinfo=UTC)
+
+    def at(delta):
+        return HumanMessage("x", id=chat_memory.stamped_id(started + delta))
+
+    unstamped = HumanMessage("old", id="abc")
+    before = at(timedelta(milliseconds=-1))
+    same_millisecond = at(timedelta())
+    later = at(timedelta(seconds=1))
+    assert added_before([unstamped, before, same_millisecond, later], started) == [unstamped, before]
+
+
+@pytest.mark.parametrize(("setting", "phone", "mode"), [
+    ("off", "+14155550100", "off"), ("shadow", "+14155550100", "shadow"), (" GATE ", "14155550100", "gate"),
+    ("gaet", "+14155550100", "off"), ("", "+14155550100", "off"),
+    ("gate", "+14155550199", "off"), ("shadow", None, "off"),
+])
+def test_the_mode_applies_only_to_demo_numbers_and_defaults_off(setting, phone, mode):
+    flags = FeatureFlags(_env_file=None, criticality_mode=setting, DEMO_PHONE_ALLOWLIST="+1 415 555 0100")
+    assert flags.criticality_mode_for(phone) == mode
+
+
+def test_the_check_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("FEATURE_CRITICALITY_MODE", raising=False)
+    assert FeatureFlags(_env_file=None).criticality_mode == "off"
+    monkeypatch.setenv("FEATURE_CRITICALITY_MODE", "shadow")
+    assert FeatureFlags(_env_file=None).criticality_mode == "shadow"

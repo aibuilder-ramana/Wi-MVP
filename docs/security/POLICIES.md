@@ -117,6 +117,7 @@ confirm each one before the assessment.
 | Meta (WhatsApp Cloud API) | Messaging with the user | Messages, phone number |
 | Google | OAuth, Gmail, Calendar, Pub/Sub | The user's own Google data |
 | Twilio | Login one-time codes | Phone number |
+| TypeSafe AI (Jev model) | Scoring how critical a request is; demo numbers only, off by default | The user's current message and up to two earlier ones, with emails, links and long numbers masked; names and details in words are not (**Owner action:** DPA, retention and zero-data-retention terms before turning it on) |
 
 **Encryption (confirmed 2026-11-12, Railway docs, "Encryption at rest and in
 transit"):** everything Railway stores is encrypted at rest with AES-256:

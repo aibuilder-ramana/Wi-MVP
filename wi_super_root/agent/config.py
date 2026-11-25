@@ -59,6 +59,24 @@ class AgentConfig(BaseSettings):
         return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
 
 
+class CriticalityConfig(BaseSettings):
+    """Where the wi-criticality service is (criticality_client.py). Whether
+    user messages are sent to it is FeatureFlags.criticality_mode in
+    wi_common."""
+
+    model_config = SettingsConfigDict(env_prefix="CRITICALITY_", env_file=_ENV_FILE, extra="ignore")
+
+    # e.g. http://wi-criticality.railway.internal:8000. Empty: never called.
+    # Set: the canary below runs, whatever the mode.
+    url: str = Field(default="")
+    # The whole call. Longer than the service's own Jev timeout, so its
+    # "timeout" answer arrives rather than being cut off.
+    timeout_ms: int = Field(default=800, ge=50, le=10_000)
+    # How often criticality_canary.py checks the path with a made-up question,
+    # whenever url is set.
+    canary_interval_seconds: float = Field(default=300, ge=30)
+
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
 
@@ -84,6 +102,7 @@ class Settings(BaseSettings):
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     agent: AgentConfig = AgentConfig()
     app: AppConfig = AppConfig()
+    criticality: CriticalityConfig = CriticalityConfig()
 
 
 @lru_cache

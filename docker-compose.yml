@@ -99,6 +99,22 @@ services:
     profiles:
       - services
 
+  # Scores how personally critical a request is (wi_criticality/README.md).
+  # Without JEV_API_KEY it runs and answers "unknown".
+  wi-criticality:
+    build:
+      context: .
+      dockerfile: wi_criticality/Dockerfile
+    ports:
+      - "8005:8000"
+    environment:
+      - APP_ENV=development
+      - JEV_API_KEY=${JEV_API_KEY:-}
+      - CRITICALITY_BUNDLE=${CRITICALITY_BUNDLE:-criticality/v1.1}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-local-service-token}
+    profiles:
+      - services
+
   # wi-common is a library, not a service: every app image `pip install -e`s
   # it and imports its settings/models/DB session/Kafka helpers in-process
   # (see each Dockerfile). Nothing runs or calls it over HTTP.
@@ -186,6 +202,10 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+      # The criticality check, for DEMO_PHONE_ALLOWLIST numbers: off | shadow | gate.
+      - FEATURE_CRITICALITY_MODE=${FEATURE_CRITICALITY_MODE:-off}
+      - CRITICALITY_URL=http://wi-criticality:8000
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-local-service-token}
       - FEATURE_PERSONFINDER_ENABLED=${FEATURE_PERSONFINDER_ENABLED:-false}
       - FEATURE_PERSONFINDER_PHONE_ALLOWLIST=${FEATURE_PERSONFINDER_PHONE_ALLOWLIST:-}
       - FEATURE_NUDGES_PLUMBING_ENABLED=${FEATURE_NUDGES_PLUMBING_ENABLED:-false}

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
 from typing import Any, TypedDict
 
-from sqlalchemy import Row, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -109,15 +109,16 @@ class _UsablePerson(TypedDict):
     reason: str
 
 
-async def _load_roster(user_id: uuid.UUID) -> list[Row[tuple[str, str]]]:
+async def _load_roster(user_id: uuid.UUID) -> list[tuple[str, str]]:
     """The most recently created people in the network, (id, name), for the prompt."""
     async with db_manager.session() as session:
-        return list((await session.execute(
+        rows = (await session.execute(
             select(ExpertisePerson.id, ExpertisePerson.name)
             .where(ExpertisePerson.user_id == user_id)
             .order_by(ExpertisePerson.created_at.desc())
             .limit(_ROSTER_SAMPLE_SIZE)
-        )).all())
+        )).all()
+        return [(person_id, name) for person_id, name in rows]
 
 
 def _usable_people(data: dict[str, Any], roster_ids: set[str]) -> list[_UsablePerson]:

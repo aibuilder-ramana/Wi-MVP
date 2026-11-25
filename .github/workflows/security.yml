@@ -40,5 +40,5 @@ jobs:
       - name: bandit (medium+ severity and confidence)
         run: |
           pip install bandit
-          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta \
+          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta wi_criticality \
             -x '*/tests/*,*/wi_rag_testing/*' -ll -ii

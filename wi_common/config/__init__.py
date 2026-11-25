@@ -553,6 +553,19 @@ class FeatureFlags(BaseSettings):
         allowlist = {national_number(p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
         return national_number(phone_number) in allowlist
 
+    # Whether the wi-criticality service helps decide if a demo number's
+    # turn gets the Circle and Expert carousels (wi_super_root/agent/
+    # criticality_gate.py). "off" (default): no user message is sent. "shadow": called
+    # and recorded, nothing changes. "gate": a confident "not critical" skips
+    # the carousels. Anything else reads as off, so a typo can't stop a
+    # service starting. Only messages from DEMO_PHONE_ALLOWLIST numbers are
+    # ever sent. (criticality_canary.py's made-up question is separate.)
+    criticality_mode: str = Field(default="off")
+
+    def criticality_mode_for(self, phone_number: str | None) -> str:
+        mode = self.criticality_mode.strip().lower()
+        return mode if mode in ("shadow", "gate") and self.is_demo_phone(phone_number) else "off"
+
     # One switch per ingestion-event consumer (see wi_common.events.log) -
     # each a fully independent on/off, not an allowlist (these gate a
     # background worker loop, not per-user behavior). Off just pauses that

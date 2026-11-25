@@ -14,7 +14,9 @@ dependencies = [
     "structlog>=24.1.0",
     "tenacity>=8.2.0",
     # Error tracking; only active when SENTRY_DSN is set (observability.py).
-    "sentry-sdk>=2.10.0",
+    # Under 3: 3.0 drops send_default_pii and include_local_variables (our
+    # privacy settings; init raises on them), so moving means rewriting them.
+    "sentry-sdk>=2.10.0,<3",
     # Traces, metrics and logs over OTLP; export only when
     # OTEL_EXPORTER_OTLP_ENDPOINT is set (telemetry/).
     "opentelemetry-api>=1.45.0",

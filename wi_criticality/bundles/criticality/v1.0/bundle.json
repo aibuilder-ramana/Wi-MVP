@@ -1,0 +1,16 @@
+{
+  "version": "criticality/v1.0",
+  "model": "jev-1.14.0",
+  "questions": {
+    "critical": {
+      "instructions": "`prompt` is a message a person sent to their personal assistant. Is it a personally critical request? Use `earlier_messages` only to understand what `prompt` refers to.",
+      "criteria": {
+        "true": "It concerns a real need, problem or decision with meaningful consequences for the person or someone they care for (family, a friend or a pet), such as health, safety, money, legal standing, work, education, housing or an important relationship, where another person's judgment or experience would likely help.",
+        "false": "It is a greeting, thanks, small talk, trivia or general knowledge, a lookup of the person's own email, calendar or reminders, a simple command to the assistant, or a minor everyday choice with little consequence."
+      }
+    }
+  },
+  "scoring": {"type": "single", "question": "critical"},
+  "thresholds": {"suppress_below": 0.65, "critical": 0.85},
+  "notes": "First draft wording; not yet evaluated against Jev. Thresholds are the starting values from the plan, not fitted."
+}

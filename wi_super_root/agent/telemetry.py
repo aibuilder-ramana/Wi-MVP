@@ -19,6 +19,22 @@ chat_retention = _meter.create_counter(
     "wi.agent.chat_retention", unit="{thread}",
     description="Chat retention per thread: compacted, kept, deleted, active, empty, failed",
 )
+recommendation_duration = _meter.create_histogram(
+    "wi.agent.recommendation.duration", unit="s",
+    description="Time to compute demo recommendations after the answer, by criticality mode",
+)
+criticality_decisions = _meter.create_counter(
+    "wi.agent.criticality.decisions", unit="{turn}",
+    description="Turns checked for criticality, by mode, band, status and action (ran, skipped)",
+)
+recommendation_outcomes = _meter.create_counter(
+    "wi.agent.recommendation.outcomes", unit="{turn}",
+    description="Per source (circle, expert) on a checked turn: produced a carousel, none, or skipped",
+)
+shadow_disagreements = _meter.create_counter(
+    "wi.agent.criticality.shadow_disagreements", unit="{carousel}",
+    description="Shadow mode: a carousel was produced for a request judged not critical",
+)
 _tool_calls = _meter.create_counter("wi.agent.tool.calls", unit="{call}", description="Tool calls, by tool and outcome")
 _tool_duration = _meter.create_histogram("wi.agent.tool.duration", unit="s", description="Tool call time, by tool")
 
