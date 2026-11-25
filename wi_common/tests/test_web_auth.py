@@ -400,3 +400,11 @@ def test_the_swiggy_callback_refuses_anything_but_our_own_round_trip(client, mon
 
     assert response.status_code == 400
     complete.assert_not_awaited()
+
+
+def test_signing_out_clears_the_cookie_with_secure_and_httponly(client):
+    """The Set-Cookie that deletes the session must carry the same flags as the
+    one that created it (CASA 2.3.1 / 2.3.2: a scanner flags any cookie without them)."""
+    cookie = client.post("/auth/logout").headers["set-cookie"]
+    assert cookie.startswith(f'{session.SESSION_COOKIE}=""')
+    assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie and "Max-Age=0" in cookie
