@@ -1,6 +1,6 @@
 # CASA code evidence (Wi)
 
-Code excerpts referenced by `docs/security/CASA_SUBMISSION.md`, extracted from `main` (`21906ee`), the
+Code excerpts referenced by `docs/security/CASA_SUBMISSION.md`, extracted from `main` (`024c6b2`), the
 code running in production. Excerpts only; called functions and libraries are not included.
 
 ## Session token
@@ -30,7 +30,7 @@ def issue_session_cookie(response: Response, user_id: uuid.UUID) -> None:
     )
 ```
 
-`wi_web_service/auth/session.py` line 55: `_decode`
+`wi_web_service/auth/session.py` line 60: `_decode`
 
 ```python
 def _decode(token: str) -> tuple[uuid.UUID, int]:
@@ -47,7 +47,7 @@ def _decode(token: str) -> tuple[uuid.UUID, int]:
     return uuid.UUID(subject), issued_at
 ```
 
-`wi_web_service/auth/session.py` line 73: `_revoked`
+`wi_web_service/auth/session.py` line 78: `_revoked`
 
 ```python
 def _revoked(user: User, issued_at: int) -> bool:
@@ -56,7 +56,7 @@ def _revoked(user: User, issued_at: int) -> bool:
     return revoked_at is not None and issued_at <= int(revoked_at.timestamp())
 ```
 
-`wi_web_service/auth/session.py` line 127: `get_current_user`
+`wi_web_service/auth/session.py` line 132: `get_current_user`
 
 ```python
 async def get_current_user(request: Request) -> User:
@@ -104,10 +104,15 @@ def clear_session_cookie(response: Response) -> None:
     # real cookie, it just sets an unrelated second one, leaving the
     # original behind.
     settings = get_settings().session
-    response.delete_cookie(SESSION_COOKIE, domain=settings.cookie_domain or None)
+    # Same flags as when it was set: the clearing Set-Cookie header must be
+    # Secure and HttpOnly too, or a scanner reports a cookie without them
+    # (CASA 2.3.1 / 2.3.2).
+    response.delete_cookie(
+        SESSION_COOKIE, domain=settings.cookie_domain or None, secure=True, httponly=True, samesite="lax",
+    )
 ```
 
-`wi_web_service/auth/session.py` line 79: `revoke_sessions`
+`wi_web_service/auth/session.py` line 84: `revoke_sessions`
 
 ```python
 async def revoke_sessions(request: Request) -> None:
