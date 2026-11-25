@@ -46,6 +46,10 @@ class AgentConfig(BaseSettings):
     # confirmable before it's treated as expired - see tools/email_tool.py
     # and tools/calendar_tool.py.
     pending_action_ttl_minutes: int = Field(default=60, ge=1)
+    # How long the agent keeps a conversation (chat_retention.py): older
+    # turns become a short summary and their checkpoints are deleted.
+    chat_retention_days: int = Field(default=30, ge=1)
+    chat_retention_sweep_seconds: float = Field(default=6 * 3600, gt=0)
 
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")

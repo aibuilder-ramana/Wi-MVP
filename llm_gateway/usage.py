@@ -32,6 +32,7 @@ class Feature(StrEnum):
     AGENT_REPLY = "agent.reply"
     AGENT_CONFIRMATION = "agent.confirmation"
     AGENT_GENERAL_KNOWLEDGE = "agent.general_knowledge"
+    AGENT_MEMORY = "agent.memory"
     EXPERT_MATCH = "expert.match"
     CIRCLE_SEARCH = "circle.search"
     RAG_ANSWER = "rag.answer"
