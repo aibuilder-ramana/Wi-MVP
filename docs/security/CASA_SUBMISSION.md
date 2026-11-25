@@ -21,6 +21,63 @@ until the tester has finished, so what they test matches these answers.
 
 ---
 
+## Quick links: all 48 portal rows
+
+Click a requirement to jump to its answer. S.No matches the portal.
+
+| S.No | Req | Applicable | Upload | Answer |
+|---|---|---|---|---|
+| 1 | 1.1.1 | Yes | CASA_1.1.1_rate_limit_evidence.txt | [Open 1.1.1](#111-authentication-is-resistant-to-brute-force-attacks) |
+| 2 | 1.1.2 | No | Nothing (N/A) | [Open 1.1.2](#112-system-generated-initial-passwords-or-activation-codes) |
+| 3 | 1.1.3 | No | Nothing (N/A) | [Open 1.1.3](#113-passwords-stored-resistant-to-offline-attacks) |
+| 4 | 1.2.1 | Yes | Nothing required (comment is the description) | [Open 1.2.1](#121-default-credentials-not-present-on-public-interfaces) |
+| 5 | 1.3.1 | Yes | Nothing required (comment is the description) | [Open 1.3.1](#131-out-of-band-verifier-expires-in-a-reasonable-timeframe) |
+| 6 | 1.3.2 | Yes | Nothing required (comment is the description) | [Open 1.3.2](#132-out-of-band-verifier-only-used-once) |
+| 7 | 1.3.3 | Yes | Nothing required (comment is the description) | [Open 1.3.3](#133-out-of-band-verifier-is-securely-random) |
+| 8 | 1.3.4 | Yes | CASA_1.1.1_rate_limit_evidence.txt | [Open 1.3.4](#134-out-of-band-verifier-resistant-to-brute-force) |
+| 9 | 2.1.1 | Yes | Nothing: DAST scanner | [Open 2.1.1](#211--no-passwords-or-session-tokens-in-url-parameters) |
+| 10 | 2.2.1 | Yes | CASA_code_evidence.md | [Open 2.2.1](#221-logout-invalidates-sessions) |
+| 11 | 2.2.2 | No | Nothing (N/A) | [Open 2.2.2](#222-terminate-other-sessions-after-password-change) |
+| 12 | 2.2.3 | Yes | CASA_code_evidence.md | [Open 2.2.3](#223-non-revocable-stateless-tokens-expire-within-24-hours) |
+| 13 | 2.3.1 | Yes | Nothing: DAST scanner | [Open 2.3.1](#231--cookie-session-tokens-have-secure) |
+| 14 | 2.3.2 | Yes | Nothing: DAST scanner | [Open 2.3.2](#232--cookie-session-tokens-have-httponly) |
+| 15 | 2.3.3 | Yes | CASA_code_evidence.md | [Open 2.3.3](#233-session-tokens-instead-of-static-api-secrets) |
+| 16 | 2.3.4 | Yes | Nothing: DAST scanner | [Open 2.3.4](#234--stateless-tokens-protected-against-tampering) |
+| 17 | 2.4.1 | Yes | CASA_code_evidence.md | [Open 2.4.1](#241-re-authentication-before-sensitive-changes) |
+| 18 | 3.1.1 | Yes | CASA_code_evidence.md | [Open 3.1.1](#311--312--313-access-control-one-description-for-all-three) |
+| 19 | 3.1.2 | Yes | CASA_code_evidence.md | [Open 3.1.2](#311--312--313-access-control-one-description-for-all-three) |
+| 20 | 3.1.3 | Yes | CASA_code_evidence.md | [Open 3.1.3](#311--312--313-access-control-one-description-for-all-three) |
+| 21 | 3.1.4 | Yes | CASA_code_evidence.md | [Open 3.1.4](#314-idor-protection) |
+| 22 | 3.1.5 | Yes | Nothing: DAST scanner | [Open 3.1.5](#315--anti-csrf) |
+| 23 | 3.1.6 | Yes | Nothing: DAST scanner | [Open 3.1.6](#316--directory-browsing-disabled) |
+| 24 | 3.2.1 | Yes | CASA_code_evidence.md | [Open 3.2.1](#321-only-secure-oauth-20-flows) |
+| 25 | 3.2.2 | Yes | CASA_code_evidence.md | [Open 3.2.2](#322-oauth-redirect_uri-and-state-validated) |
+| 26 | 3.3.1 | Yes | 2 screenshots: Grafana login, Google 2-Step (you) | [Open 3.3.1](#331-admin-interfaces-use-mfa) |
+| 27 | 4.1.1 | Yes | SSL Labs PDF (you) | [Open 4.1.1](#411-tls-for-all-connections-tls-12) |
+| 28 | 4.1.2 | Yes | SSL Labs PDF (you) | [Open 4.1.2](#412-trusted-tls-certificates) |
+| 29 | 4.1.3 | Yes | Nothing required (comment is the description) | [Open 4.1.3](#413-no-weak-cryptography) |
+| 30 | 4.1.4 | Yes | CASA_code_evidence.md | [Open 4.1.4](#414-crypto-modules-fail-securely) |
+| 31 | 5.1.1 | Yes | Nothing: DAST scanner | [Open 5.1.1](#511--http-parameter-pollution) |
+| 32 | 5.1.2 | Yes | Nothing: DAST scanner | [Open 5.1.2](#512--redirects-limited-to-allowlisted-urls) |
+| 33 | 5.1.3 | Yes | Nothing: DAST scanner | [Open 5.1.3](#513--no-eval--dynamic-code-execution) |
+| 34 | 5.1.4 | Yes | Nothing: DAST scanner | [Open 5.1.4](#514--template-injection) |
+| 35 | 5.1.5 | Yes | Nothing: DAST scanner | [Open 5.1.5](#515--ssrf) |
+| 36 | 5.1.6 | Yes | Nothing: DAST scanner | [Open 5.1.6](#516--xpath--xml-injection) |
+| 37 | 5.1.7 | Yes | Nothing: DAST scanner | [Open 5.1.7](#517--xss) |
+| 38 | 5.1.8 | Yes | Nothing: DAST scanner | [Open 5.1.8](#518--database-injection) |
+| 39 | 5.1.9 | Yes | Nothing: DAST scanner | [Open 5.1.9](#519--os-command-injection) |
+| 40 | 5.1.10 | Yes | Nothing: DAST scanner | [Open 5.1.10](#5110--lfi--rfi) |
+| 41 | 5.2.1 | No | Nothing (N/A) | [Open 5.2.1](#521-malicious-file-uploads) |
+| 42 | 6.1.1 | Yes | CASA_6.1.1_dependency_scan.txt | [Open 6.1.1](#611-no-components-with-known-exploitable-vulnerabilities) |
+| 43 | 6.2.1 | Yes | Nothing: DAST scanner | [Open 6.2.1](#621--debug-modes-disabled) |
+| 44 | 6.3.1 | Yes | Nothing: DAST scanner | [Open 6.3.1](#631--origin-header-not-used-for-access-control) |
+| 45 | 6.4.1 | Yes | Cloudflare DNS export (you) | [Open 6.4.1](#641-not-susceptible-to-subdomain-takeover) |
+| 46 | 6.5.1 | Yes | CASA_6.5.1_login_log_sample.txt | [Open 6.5.1](#651-no-credentials-or-payment-details-in-logs) |
+| 47 | 6.6.1 | Yes | Nothing required (comment is the description) | [Open 6.6.1](#661-browser-storage-cleared-on-logout) |
+| 48 | 6.7.1 | Yes | CASA_code_evidence.md | [Open 6.7.1](#671-server-side-secrets-stored-securely) |
+
+---
+
 ## Evidence checklist
 
 | # | File | For | Who |
@@ -48,7 +105,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.1.1 Authentication is resistant to brute force attacks
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_1.1.1_rate_limit_evidence.txt` (live test: the 11th wrong code is refused with HTTP 429). The row asks for *screenshots* of the controls in action: if the portal wants an image, open that file and screenshot it. Optional: a screenshot of the login page asking for the WhatsApp code.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf` (live test: the 11th wrong code is refused with HTTP 429). The row asks for *screenshots* of the controls in action: if the portal wants an image, open that file and screenshot it. Optional: a screenshot of the login page asking for the WhatsApp code.
 - **Developer comment:**
 > **External services:** none for sign-in; Wi's own passwordless login (codes delivered by Meta
 > WhatsApp Cloud API). Google and Swiggy OAuth only connect data sources.
@@ -110,7 +167,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.2 Out of band verifier only used once
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Sign-in codes"** and **"Single-use sign-in links"**.
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Sign-in codes"** and **"Single-use sign-in links"**.
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -128,7 +185,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.3 Out of band verifier is securely random
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Sign-in codes"** (`_new_code` uses `secrets.randbelow`).
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Sign-in codes"** (`_new_code` uses `secrets.randbelow`).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -141,7 +198,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.4 Out of band verifier resistant to brute force
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_1.1.1_rate_limit_evidence.txt` (same file as 1.1.1).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf` (same file as 1.1.1).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -178,7 +235,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.2.1 Logout invalidates sessions
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Logout and session revocation"**.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Logout and session revocation"**.
 - **Developer comment:**
 > **Logout:** `POST /auth/logout` does two things:
 > 1. Stamps `users.sessions_revoked_at = now()` on the server.
@@ -202,7 +259,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.2.3 Non-revocable stateless tokens expire within 24 hours
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Session token"** (shows `exp` and the server-side revocation check).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Session token"** (shows `exp` and the server-side revocation check).
 - **Developer comment:**
 > **Wi's session token is a signed JWT, but it is revocable, not stateless in the non-revocable
 > sense:**
@@ -229,7 +286,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.3.3 Session tokens instead of static API secrets
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Session token"** (`issue_session_cookie` creates a new token at each sign-in).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Session token"** (`issue_session_cookie` creates a new token at each sign-in).
 - **Developer comment:**
 > **Browsers:** each successful sign-in creates a new per-user session token:
 > - a JWT (HS256) with the user id, issued-at and expiry;
@@ -251,7 +308,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.4.1 Re-authentication before sensitive changes
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Re-authentication before account deletion"**.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Re-authentication before account deletion"**.
 - **Developer comment:**
 > - **Every account endpoint:** needs a full, valid session (signature, expiry and revocation checked
 >   server-side).
@@ -265,7 +322,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.1 / 3.1.2 / 3.1.3 Access control (one description for all three)
 - **Applicable:** Yes (all three)
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Access control"**. Upload the same file on all three rows.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Access control"**. Upload the same file on all three rows.
 - **Developer comment** (paste the same text into 3.1.1, 3.1.2 and 3.1.3):
 > **Authentication:**
 > - **Users** sign in with a one-time code; a signed, revocable session cookie identifies them.
@@ -307,7 +364,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.4 IDOR protection
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, sections **"Access control"** and **"IDOR"** (`set_circle` and `person_detail` check ownership).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, sections **"Access control"** and **"IDOR"** (`set_circle` and `person_detail` check ownership).
 - **Developer comment:**
 > **APIs where the user supplies identifiers or parameters (all require a session unless noted):**
 > - `GET /api/circle/person/{person_id}`
@@ -364,7 +421,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.2.1 Only secure OAuth 2.0 flows
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"OAuth"** (`get_authorization_url` creates the PKCE code verifier).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"OAuth"** (`get_authorization_url` creates the PKCE code verifier).
 - **Developer comment:**
 > Wi is an OAuth 2.0 client of Google (Gmail and Calendar read access) and Swiggy (food ordering).
 >
@@ -377,7 +434,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.2.2 OAuth redirect_uri and state validated
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"OAuth"** (`generate_state`, and `google_callback` refuses a missing or mismatched state).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"OAuth"** (`generate_state`, and `google_callback` refuses a missing or mismatched state).
 - **Developer comment:**
 > **`redirect_uri`** is fixed in server configuration, the same value registered with Google and
 > Swiggy, and never taken from the request, so it can't be used for an open redirect.
@@ -443,7 +500,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.3 No weak cryptography
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Cryptographic failures"** (`TokenEncryption`).
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Cryptographic failures"** (`TokenEncryption`).
 - **Developer comment:**
 > **Cryptographic operations Wi performs:**
 >
@@ -463,7 +520,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.4 Crypto modules fail securely
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Cryptographic failures"** (Fernet's single `InvalidToken`, generic handling in `refresh_access_token`).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Cryptographic failures"** (Fernet's single `InvalidToken`, generic handling in `refresh_access_token`).
 - **Developer comment:**
 > **Fernet authenticates before decrypting** (HMAC-SHA256 over the ciphertext and IV), so a tampered
 > or wrong-key token fails as a single `InvalidToken`. No padding error is ever reached or revealed,
@@ -586,7 +643,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.1.1 No components with known exploitable vulnerabilities
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_6.1.1_dependency_scan.txt` (no known vulnerabilities in any of the 5 services).
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_6.1.1_dependency_scan.pdf` (no known vulnerabilities in any of the 5 services).
 - **Developer comment:**
 > **Dependencies** are pinned in a lockfile per service: 469 pinned packages across 5 services.
 >
@@ -636,7 +693,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.5.1 No credentials or payment details in logs
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_6.5.1_login_log_sample.txt` (production log of a real login). No payment log: Wi takes no payments.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_6.5.1_login_log_sample.pdf` (production log of a real login). No payment log: Wi takes no payments.
 - **Developer comment:**
 > **What isn't there to log:** Wi has no passwords and processes no payment card data, so a payment
 > log is not applicable.
@@ -669,7 +726,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.7.1 Server-side secrets stored securely
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Secrets"**. Optional: a screenshot of a Railway service's **Variables** tab with values hidden (Railway masks them by default), showing secrets are kept there. Make sure no value is visible.
+- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Secrets"**. Optional: a screenshot of a Railway service's **Variables** tab with values hidden (Railway masks them by default), showing secrets are kept there. Make sure no value is visible.
 - **Developer comment:**
 > **Where secrets live:**
 > - API keys, OAuth client secrets, the encryption key, session and HMAC keys, and the service token
