@@ -4,7 +4,6 @@ What to enter in TAC Security's CASA portal ("Submit CASA Assessment"), one bloc
 portal row. Each block gives:
 - **Applicable:** the dropdown value;
 - **Developer comment:** paste-ready text;
-- **Evidence:** what to upload.
 
 Written against the App Defense Alliance test guide (CASA / Web App profile:
 <https://github.com/appdefensealliance/ASA-WG/tree/main/CASA>), whose pass criteria are noted where
@@ -49,7 +48,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.1.1 Authentication is resistant to brute force attacks
 - **Applicable:** Yes
-- **Evidence:** E1 (and E8 if available)
+- **Upload:** `docs/security/casa-evidence/CASA_1.1.1_rate_limit_evidence.txt` (live test: the 11th wrong code is refused with HTTP 429). The row asks for *screenshots* of the controls in action: if the portal wants an image, open that file and screenshot it. Optional: a screenshot of the login page asking for the WhatsApp code.
 - **Developer comment:**
 > **External services:** none for sign-in; Wi's own passwordless login (codes delivered by Meta
 > WhatsApp Cloud API). Google and Swiggy OAuth only connect data sources.
@@ -72,6 +71,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.1.2 System generated initial passwords or activation codes
 - **Applicable:** No
+- **Upload:** **Nothing** (Applicable = No).
 - **Developer comment:**
 > Not applicable. Wi generates no initial passwords or activation codes: there are no passwords, and
 > accounts need no activation. The only code Wi generates is the sign-in one-time code sent over
@@ -80,6 +80,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.1.3 Passwords stored resistant to offline attacks
 - **Applicable:** No
+- **Upload:** **Nothing** (Applicable = No).
 - **Developer comment:**
 > Not applicable. Wi stores no passwords; sign-in is passwordless (a one-time code over WhatsApp). The
 > one-time codes themselves are never stored: only an HMAC-SHA256 of each code is kept, keyed with a
@@ -87,6 +88,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.2.1 Default credentials not present on public interfaces
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: the Grafana login screenshot from 3.3.1, showing there is no password login.
 - **Developer comment:**
 > Wi has no default accounts or credentials on any publicly exposed interface:
 > - The user-facing app has no username/password accounts at all.
@@ -97,6 +99,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.1 Out of band verifier expires in a reasonable timeframe
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: a screenshot of the WhatsApp message with a login code (it states the code expires in 5 minutes). Cover the code digits.
 - **Developer comment:**
 > **External services:** none; Wi's own one-time code, delivered by Meta's WhatsApp Cloud API.
 >
@@ -107,6 +110,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.2 Out of band verifier only used once
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Sign-in codes"** and **"Single-use sign-in links"**.
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -124,6 +128,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.3 Out of band verifier is securely random
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Sign-in codes"** (`_new_code` uses `secrets.randbelow`).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -136,7 +141,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 1.3.4 Out of band verifier resistant to brute force
 - **Applicable:** Yes
-- **Evidence:** E1
+- **Upload:** `docs/security/casa-evidence/CASA_1.1.1_rate_limit_evidence.txt` (same file as 1.1.1).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -159,6 +164,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.1.1 🔍 No passwords or session tokens in URL parameters
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > - **Sessions:** the session token is only ever in an HttpOnly, Secure cookie, never in a URL.
 > - **Passwords:** there are none.
@@ -172,7 +178,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.2.1 Logout invalidates sessions
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Logout and session revocation")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Logout and session revocation"**.
 - **Developer comment:**
 > **Logout:** `POST /auth/logout` does two things:
 > 1. Stamps `users.sessions_revoked_at = now()` on the server.
@@ -188,6 +194,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.2.2 Terminate other sessions after password change
 - **Applicable:** No
+- **Upload:** **Nothing** (Applicable = No).
 - **Developer comment:**
 > Not applicable. Wi has no passwords, so there is no password change or reset (sign-in is a one-time
 > code sent to the user's WhatsApp). Signing out ends all of the user's sessions on every device
@@ -195,7 +202,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.2.3 Non-revocable stateless tokens expire within 24 hours
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Session token")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Session token"** (shows `exp` and the server-side revocation check).
 - **Developer comment:**
 > **Wi's session token is a signed JWT, but it is revocable, not stateless in the non-revocable
 > sense:**
@@ -208,19 +215,21 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.3.1 🔍 Cookie session tokens have Secure
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > The session cookie (`wi_session`) and every OAuth flow cookie are set with `Secure`, `HttpOnly` and
 > `SameSite=Lax`. HSTS (max-age 2 years, includeSubDomains) is sent on every response.
 
 ### 2.3.2 🔍 Cookie session tokens have HttpOnly
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > Every cookie Wi sets (the session and the OAuth state, PKCE and flow cookies) is `HttpOnly`, so no
 > script can read it. Nothing authentication-related is kept in browser storage.
 
 ### 2.3.3 Session tokens instead of static API secrets
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Session token")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Session token"** (`issue_session_cookie` creates a new token at each sign-in).
 - **Developer comment:**
 > **Browsers:** each successful sign-in creates a new per-user session token:
 > - a JWT (HS256) with the user id, issued-at and expiry;
@@ -232,6 +241,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.3.4 🔍 Stateless tokens protected against tampering
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > Session JWTs are HS256-signed with a 256-bit server secret (PyJWT):
 > - **Algorithm pinned:** decoding allows HS256 only, so `none` and algorithm switching are refused.
@@ -241,7 +251,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 2.4.1 Re-authentication before sensitive changes
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Re-authentication before account deletion")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Re-authentication before account deletion"**.
 - **Developer comment:**
 > - **Every account endpoint:** needs a full, valid session (signature, expiry and revocation checked
 >   server-side).
@@ -255,7 +265,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.1 / 3.1.2 / 3.1.3 Access control (one description for all three)
 - **Applicable:** Yes (all three)
-- **Evidence:** E4 (section "Access control")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Access control"**. Upload the same file on all three rows.
 - **Developer comment** (paste the same text into 3.1.1, 3.1.2 and 3.1.3):
 > **Authentication:**
 > - **Users** sign in with a one-time code; a signed, revocable session cookie identifies them.
@@ -297,7 +307,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.4 IDOR protection
 - **Applicable:** Yes
-- **Evidence:** E4 (section "IDOR")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, sections **"Access control"** and **"IDOR"** (`set_circle` and `person_detail` check ownership).
 - **Developer comment:**
 > **APIs where the user supplies identifiers or parameters (all require a session unless noted):**
 > - `GET /api/circle/person/{person_id}`
@@ -327,6 +337,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.5 🔍 Anti-CSRF
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > Two layers:
 > 1. **The cookie:** the session cookie is `SameSite=Lax`, so browsers don't send it on cross-site
@@ -343,6 +354,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.1.6 🔍 Directory browsing disabled
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **No directory listing anywhere:** static files are served from a fixed folder without indexes, and
 > `/static/` returns 404.
@@ -352,7 +364,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.2.1 Only secure OAuth 2.0 flows
 - **Applicable:** Yes
-- **Evidence:** E4 (section "OAuth")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"OAuth"** (`get_authorization_url` creates the PKCE code verifier).
 - **Developer comment:**
 > Wi is an OAuth 2.0 client of Google (Gmail and Calendar read access) and Swiggy (food ordering).
 >
@@ -365,7 +377,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.2.2 OAuth redirect_uri and state validated
 - **Applicable:** Yes
-- **Evidence:** E4 (section "OAuth")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"OAuth"** (`generate_state`, and `google_callback` refuses a missing or mismatched state).
 - **Developer comment:**
 > **`redirect_uri`** is fixed in server configuration, the same value registered with Google and
 > Swiggy, and never taken from the request, so it can't be used for an open redirect.
@@ -381,7 +393,9 @@ until the tester has finished, so what they test matches these answers.
 
 ### 3.3.1 Admin interfaces use MFA
 - **Applicable:** Yes
-- **Evidence:** E7
+- **Upload:** Two screenshots:
+  1. Open <https://grafana-production-f917db01.up.railway.app/login> in a private window and screenshot it: only **"Sign in with Google"**, no username/password form.
+  2. Open <https://myaccount.google.com/signinoptions/twosv> (the admin's Google account) and screenshot **2-Step Verification: On**.
 - **Developer comment:**
 > **The only administrative interface exposed by the application is the monitoring console
 > (Grafana):**
@@ -399,7 +413,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.1 TLS for all connections, TLS 1.2+
 - **Applicable:** Yes
-- **Evidence:** E5 (SSL Labs PDF)
+- **Upload:** **SSL Labs PDF:** open <https://www.ssllabs.com/ssltest/analyze.html?d=beta.getwi.app>, wait for the result (grade **A+**), then print the page and save it as PDF (Cmd+P, Save as PDF). `docs/security/casa-evidence/CASA_4.1_ssllabs_summary.txt` is a text summary of the same result, if you want to add it.
 - **Developer comment:**
 > **Public endpoints:**
 > - All are HTTPS only, behind Cloudflare (getwi.app, beta.getwi.app, demo.getwi.app) and Railway's
@@ -417,7 +431,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.2 Trusted TLS certificates
 - **Applicable:** Yes
-- **Evidence:** E5 (SSL Labs PDF)
+- **Upload:** The **same SSL Labs PDF** as 4.1.1.
 - **Developer comment:**
 > **Public endpoints** use certificates from publicly trusted CAs, issued and renewed automatically by
 > Cloudflare and Railway. No self-signed or internal-CA certificates.
@@ -429,6 +443,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.3 No weak cryptography
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Cryptographic failures"** (`TokenEncryption`).
 - **Developer comment:**
 > **Cryptographic operations Wi performs:**
 >
@@ -448,7 +463,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 4.1.4 Crypto modules fail securely
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Cryptographic failures")
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Cryptographic failures"** (Fernet's single `InvalidToken`, generic handling in `refresh_access_token`).
 - **Developer comment:**
 > **Fernet authenticates before decrypting** (HMAC-SHA256 over the ciphertext and IV), so a tampered
 > or wrong-key token fails as a single `InvalidToken`. No padding error is ever reached or revealed,
@@ -473,6 +488,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.1 🔍 HTTP parameter pollution
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > Parameters are parsed by FastAPI and Pydantic into typed fields exactly once; duplicate parameters
 > are not merged into logic, and unexpected fields are ignored. No parameters are reflected into
@@ -480,6 +496,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.2 🔍 Redirects limited to allowlisted URLs
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **Redirects go only to:**
 > - fixed internal paths (`/workspace`, `/login`);
@@ -489,12 +506,14 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.3 🔍 No eval / dynamic code execution
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > No `eval`, `exec` or other dynamic code execution in application code, server or client, verified
 > by search. User input is never executed. The browser CSP has no `unsafe-eval`.
 
 ### 5.1.4 🔍 Template injection
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **Server-rendered pages:** fixed templates; every dynamic value is escaped with `html.escape`. User
 > input is never used as a template or compiled.
@@ -503,6 +522,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.5 🔍 SSRF
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **The server calls only fixed provider endpoints:** Google, Meta, OpenAI, Swiggy, and the managed
 > graph database. The base URLs for model calls are restricted by an allowlist (`LLM_ALLOWED_BASE_URLS`).
@@ -513,11 +533,13 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.6 🔍 XPath / XML injection
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > Wi parses no XML and uses no XPath; all APIs accept and return JSON only.
 
 ### 5.1.7 🔍 XSS
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > - **Server-rendered HTML:** every value is escaped with `html.escape`.
 > - **Client-side rendering:** every user- or data-derived value goes through `escapeHtml` before
@@ -529,6 +551,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.8 🔍 Database injection
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **All queries use the SQLAlchemy ORM or bound parameters.**
 >
@@ -539,12 +562,14 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.1.9 🔍 OS command injection
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > The application runs no shell commands and makes no subprocess calls, verified by search. User input
 > never reaches an OS command.
 
 ### 5.1.10 🔍 LFI / RFI
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > No file paths are built from user input. Static files come from one fixed directory through the
 > framework's static handler, which rejects path traversal. No remote includes; templates are fixed
@@ -552,6 +577,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 5.2.1 Malicious file uploads
 - **Applicable:** No
+- **Upload:** **Nothing** (Applicable = No).
 - **Developer comment:**
 > Not applicable. Wi accepts no file uploads anywhere: no upload endpoints, no multipart file fields.
 > Users interact by WhatsApp text and button taps, and through JSON forms on the website.
@@ -560,7 +586,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.1.1 No components with known exploitable vulnerabilities
 - **Applicable:** Yes
-- **Evidence:** E3
+- **Upload:** `docs/security/casa-evidence/CASA_6.1.1_dependency_scan.txt` (no known vulnerabilities in any of the 5 services).
 - **Developer comment:**
 > **Dependencies** are pinned in a lockfile per service: 469 pinned packages across 5 services.
 >
@@ -572,6 +598,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.2.1 🔍 Debug modes disabled
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > - **All services** run with `APP_ENV=production`.
 > - **FastAPI and Uvicorn** run without debug or autoreload.
@@ -580,6 +607,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.3.1 🔍 Origin header not used for access control
 - **Applicable:** Yes
+- **Upload:** **Nothing.** TAC Security's DAST scanner tests this row. Just paste the comment.
 - **Developer comment:**
 > **Origin is never used to authenticate or authorise a request.** Authentication is the signed
 > session cookie, the service token, or a Google or Meta signature.
@@ -592,7 +620,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.4.1 Not susceptible to subdomain takeover
 - **Applicable:** Yes
-- **Evidence:** E6
+- **Upload:** **DNS export:** Cloudflare dashboard, then **getwi.app**, then **DNS**, then **Records**, then **Import and Export**, then **Export** (downloads a zone file). Upload that file, or a screenshot of the full records list instead.
 - **Developer comment:**
 > **DNS** for getwi.app is managed in Cloudflare. Every record is explicitly defined and points to
 > resources we control:
@@ -608,7 +636,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.5.1 No credentials or payment details in logs
 - **Applicable:** Yes
-- **Evidence:** E2 (login log sample). Payment log: not applicable.
+- **Upload:** `docs/security/casa-evidence/CASA_6.5.1_login_log_sample.txt` (production log of a real login). No payment log: Wi takes no payments.
 - **Developer comment:**
 > **What isn't there to log:** Wi has no passwords and processes no payment card data, so a payment
 > log is not applicable.
@@ -627,6 +655,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.6.1 Browser storage cleared on logout
 - **Applicable:** Yes
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for.
 - **Developer comment:**
 > **Nothing remains:** after logout, Wi leaves no confidential data or authentication material in the
 > browser.
@@ -640,7 +669,7 @@ until the tester has finished, so what they test matches these answers.
 
 ### 6.7.1 Server-side secrets stored securely
 - **Applicable:** Yes
-- **Evidence:** E4 (section "Secrets"), plus the gitleaks result below
+- **Upload:** `docs/security/casa-evidence/CASA_code_evidence.md`, section **"Secrets"**. Optional: a screenshot of a Railway service's **Variables** tab with values hidden (Railway masks them by default), showing secrets are kept there. Make sure no value is visible.
 - **Developer comment:**
 > **Where secrets live:**
 > - API keys, OAuth client secrets, the encryption key, session and HMAC keys, and the service token
