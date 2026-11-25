@@ -7,6 +7,13 @@ per-folder notes. Organized by package.
 
 # wi_super_root
 
+> **Historical (superseded October 2026).** This section describes the
+> first design: Twilio for WhatsApp and a fixed query pipeline. Today
+> wi_super_root is a LangGraph agent with tools, on Meta's WhatsApp Cloud
+> API (`wi_super_root/agent/`, see `docs/LANGGRAPH_AGENT_PLAN.md`), with
+> conversation memory kept 30 days (`agent/chat_retention.py`). Twilio is no
+> longer used anywhere. Kept for the design reasoning only.
+
 The WhatsApp query endpoint. Deliberately not the LangGraph agent yet, per
 explicit direction: this is just "receive a WhatsApp message, authenticate
 who sent it, fetch from the knowledge graph, reply" — no reasoning step, no
@@ -664,6 +671,7 @@ truly no `text/plain` part.
   recognizes `text/plain`/`text/html` — any attachment (PDF, image) is
   silently skipped, even though Gmail's API exposes an `attachmentId` for
   it via the already-fetched `raw_payload`.
-- **Retention is built but not wired.** `GraphService.delete_episodes_before`
-  exists; nothing calls it. The graph grows unboundedly as the cron
-  continues indefinitely.
+- **Graph retention covers email text only.** `wi_rag/retention.py` runs in
+  wi-super-root and blanks email text in graph episodes after 24 hours; the
+  extracted facts stay until account deletion. Graph building itself is
+  paused in production (`FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false`).
