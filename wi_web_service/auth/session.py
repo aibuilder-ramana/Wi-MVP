@@ -49,7 +49,12 @@ def clear_session_cookie(response: Response) -> None:
     # real cookie, it just sets an unrelated second one, leaving the
     # original behind.
     settings = get_settings().session
-    response.delete_cookie(SESSION_COOKIE, domain=settings.cookie_domain or None)
+    # Same flags as when it was set: the clearing Set-Cookie header must be
+    # Secure and HttpOnly too, or a scanner reports a cookie without them
+    # (CASA 2.3.1 / 2.3.2).
+    response.delete_cookie(
+        SESSION_COOKIE, domain=settings.cookie_domain or None, secure=True, httponly=True, samesite="lax",
+    )
 
 
 def _decode(token: str) -> tuple[uuid.UUID, int]:
