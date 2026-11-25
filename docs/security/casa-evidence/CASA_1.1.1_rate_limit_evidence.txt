@@ -1,0 +1,14 @@
+# CASA 1.1.1 / 1.3.4 evidence: brute-force limit on the login code (production)
+# 2026-11-25T01:37:00Z  POST https://beta.getwi.app/auth/otp/verify  phone=+10000000000 (test number, no account), wrong code each time
+# Limit: 10 verification attempts per phone number per hour; the 11th is refused with HTTP 429.
+attempt  1: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  2: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  3: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  4: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  5: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  6: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  7: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  8: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt  9: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt 10: {"detail":"Incorrect or expired code"}  -> HTTP 401
+attempt 11: {"detail":"Too many incorrect attempts. Please wait a while, or request a new code."}  -> HTTP 429
