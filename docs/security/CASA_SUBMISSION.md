@@ -105,7 +105,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 1.1.1 Authentication is resistant to brute force attacks
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf` (live test: the 11th wrong code is refused with HTTP 429). The row asks for *screenshots* of the controls in action: if the portal wants an image, open that file and screenshot it. Optional: a screenshot of the login page asking for the WhatsApp code.
+- **Upload:** [CASA_1.1.1_rate_limit_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf) (live test: the 11th wrong code is refused with HTTP 429). The row asks for *screenshots* of the controls in action: if the portal wants an image, open that file and screenshot it. Optional: a screenshot of the login page asking for the WhatsApp code.
 - **Developer comment:**
 > **External services:** none for sign-in; Wi's own passwordless login (codes delivered by Meta
 > WhatsApp Cloud API). Google and Swiggy OAuth only connect data sources.
@@ -167,7 +167,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 1.3.2 Out of band verifier only used once
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Sign-in codes"** and **"Single-use sign-in links"**.
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Sign-in codes"** and **"Single-use sign-in links"**.
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -185,7 +185,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 1.3.3 Out of band verifier is securely random
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Sign-in codes"** (`_new_code` uses `secrets.randbelow`).
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Sign-in codes"** (`_new_code` uses `secrets.randbelow`).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -198,7 +198,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 1.3.4 Out of band verifier resistant to brute force
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf` (same file as 1.1.1).
+- **Upload:** [CASA_1.1.1_rate_limit_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_1.1.1_rate_limit_evidence.pdf) (same file as 1.1.1).
 - **Developer comment:**
 > **External services:** none (as above).
 >
@@ -235,7 +235,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 2.2.1 Logout invalidates sessions
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Logout and session revocation"**.
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Logout and session revocation"**.
 - **Developer comment:**
 > **Logout:** `POST /auth/logout` does two things:
 > 1. Stamps `users.sessions_revoked_at = now()` on the server.
@@ -259,7 +259,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 2.2.3 Non-revocable stateless tokens expire within 24 hours
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Session token"** (shows `exp` and the server-side revocation check).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Session token"** (shows `exp` and the server-side revocation check).
 - **Developer comment:**
 > **Wi's session token is a signed JWT, but it is revocable, not stateless in the non-revocable
 > sense:**
@@ -286,7 +286,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 2.3.3 Session tokens instead of static API secrets
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Session token"** (`issue_session_cookie` creates a new token at each sign-in).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Session token"** (`issue_session_cookie` creates a new token at each sign-in).
 - **Developer comment:**
 > **Browsers:** each successful sign-in creates a new per-user session token:
 > - a JWT (HS256) with the user id, issued-at and expiry;
@@ -308,7 +308,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 2.4.1 Re-authentication before sensitive changes
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Re-authentication before account deletion"**.
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Re-authentication before account deletion"**.
 - **Developer comment:**
 > - **Every account endpoint:** needs a full, valid session (signature, expiry and revocation checked
 >   server-side).
@@ -322,7 +322,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 3.1.1 / 3.1.2 / 3.1.3 Access control (one description for all three)
 - **Applicable:** Yes (all three)
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Access control"**. Upload the same file on all three rows.
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Access control"**. Upload the same file on all three rows.
 - **Developer comment** (paste the same text into 3.1.1, 3.1.2 and 3.1.3):
 > **Authentication:**
 > - **Users** sign in with a one-time code; a signed, revocable session cookie identifies them.
@@ -364,7 +364,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 3.1.4 IDOR protection
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, sections **"Access control"** and **"IDOR"** (`set_circle` and `person_detail` check ownership).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), sections **"Access control"** and **"IDOR"** (`set_circle` and `person_detail` check ownership).
 - **Developer comment:**
 > **APIs where the user supplies identifiers or parameters (all require a session unless noted):**
 > - `GET /api/circle/person/{person_id}`
@@ -421,7 +421,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 3.2.1 Only secure OAuth 2.0 flows
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"OAuth"** (`get_authorization_url` creates the PKCE code verifier).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"OAuth"** (`get_authorization_url` creates the PKCE code verifier).
 - **Developer comment:**
 > Wi is an OAuth 2.0 client of Google (Gmail and Calendar read access) and Swiggy (food ordering).
 >
@@ -434,7 +434,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 3.2.2 OAuth redirect_uri and state validated
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"OAuth"** (`generate_state`, and `google_callback` refuses a missing or mismatched state).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"OAuth"** (`generate_state`, and `google_callback` refuses a missing or mismatched state).
 - **Developer comment:**
 > **`redirect_uri`** is fixed in server configuration, the same value registered with Google and
 > Swiggy, and never taken from the request, so it can't be used for an open redirect.
@@ -500,7 +500,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 4.1.3 No weak cryptography
 - **Applicable:** Yes
-- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Cryptographic failures"** (`TokenEncryption`).
+- **Upload:** **Nothing required**: the developer comment is the written description the row asks for. Optional: [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Cryptographic failures"** (`TokenEncryption`).
 - **Developer comment:**
 > **Cryptographic operations Wi performs:**
 >
@@ -520,7 +520,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 4.1.4 Crypto modules fail securely
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Cryptographic failures"** (Fernet's single `InvalidToken`, generic handling in `refresh_access_token`).
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Cryptographic failures"** (Fernet's single `InvalidToken`, generic handling in `refresh_access_token`).
 - **Developer comment:**
 > **Fernet authenticates before decrypting** (HMAC-SHA256 over the ciphertext and IV), so a tampered
 > or wrong-key token fails as a single `InvalidToken`. No padding error is ever reached or revealed,
@@ -643,7 +643,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 6.1.1 No components with known exploitable vulnerabilities
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_6.1.1_dependency_scan.pdf` (no known vulnerabilities in any of the 5 services).
+- **Upload:** [CASA_6.1.1_dependency_scan.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_6.1.1_dependency_scan.pdf) (no known vulnerabilities in any of the 5 services).
 - **Developer comment:**
 > **Dependencies** are pinned in a lockfile per service: 469 pinned packages across 5 services.
 >
@@ -693,7 +693,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 6.5.1 No credentials or payment details in logs
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_6.5.1_login_log_sample.pdf` (production log of a real login). No payment log: Wi takes no payments.
+- **Upload:** [CASA_6.5.1_login_log_sample.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_6.5.1_login_log_sample.pdf) (production log of a real login). No payment log: Wi takes no payments.
 - **Developer comment:**
 > **What isn't there to log:** Wi has no passwords and processes no payment card data, so a payment
 > log is not applicable.
@@ -726,7 +726,7 @@ Click a requirement to jump to its answer. S.No matches the portal.
 
 ### 6.7.1 Server-side secrets stored securely
 - **Applicable:** Yes
-- **Upload:** `docs/security/casa-evidence/pdf/CASA_code_evidence.pdf`, section **"Secrets"**. Optional: a screenshot of a Railway service's **Variables** tab with values hidden (Railway masks them by default), showing secrets are kept there. Make sure no value is visible.
+- **Upload:** [CASA_code_evidence.pdf](https://github.com/aibuilder-ramana/Wi-MVP/raw/docs/casa-submission/docs/security/casa-evidence/pdf/CASA_code_evidence.pdf), section **"Secrets"**. Optional: a screenshot of a Railway service's **Variables** tab with values hidden (Railway masks them by default), showing secrets are kept there. Make sure no value is visible.
 - **Developer comment:**
 > **Where secrets live:**
 > - API keys, OAuth client secrets, the encryption key, session and HMAC keys, and the service token
