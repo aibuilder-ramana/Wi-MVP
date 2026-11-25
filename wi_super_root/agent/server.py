@@ -34,6 +34,7 @@ from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
 
+from . import chat_retention
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
 from .channel.meta_webhook import router as meta_whatsapp_router
@@ -122,12 +123,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
+    # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (chat_retention.py).
+    chat_retention_task = asyncio.create_task(chat_retention.run(stop_rag_consumer))
+    chat_retention_task.add_done_callback(log_task_exception("wi_agent_chat_retention"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
     await personfinder_consumer_task
     await rag_consumer_task
     await rag_retention_task
+    await chat_retention_task
     stop_graph_connect.set()
     await graph_connect_task
     await close_checkpointer()

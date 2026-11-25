@@ -39,6 +39,7 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
+from . import chat_memory
 from .checkpointer import get_checkpointer
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._google_connection import CONNECT_ARTIFACT_KIND
@@ -233,7 +234,8 @@ async def ainvoke_agent(
     tz_name, _ = await resolve_timezone(user_id, from_number)
 
     result = await graph.ainvoke(
-        {"messages": [("user", content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name},
+        # Stamped with the time it arrived, so chat retention knows its age (chat_memory.py).
+        {"messages": [chat_memory.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name},
         config={"configurable": {
             "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
             # Meta's id for this inbound message - tools that must not act
@@ -267,7 +269,7 @@ async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: s
     try:
         await asyncio.wait_for(
             get_agent_graph(include_nudges).aupdate_state(
-                {"configurable": {"thread_id": str(user_id)}}, {"messages": [AIMessage(content=text)]},
+                {"configurable": {"thread_id": str(user_id)}}, {"messages": [chat_memory.assistant_message(text)]},
             ),
             _HISTORY_WRITE_TIMEOUT_SECONDS,
         )

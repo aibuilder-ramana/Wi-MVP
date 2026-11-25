@@ -65,6 +65,9 @@ confirm each one before the assessment.
   - It is in Kafka for at most 2 hours, and in the graph (when graph
     building is on) for at most 24 hours.
   - Facts are kept until account deletion.
+  - WhatsApp conversations with Wi are kept 30 days. After that only a
+    short summary remains (no email text, numbers or addresses), and the
+    message log keeps counts and timings, not text.
 - **Deletion:** users delete their account from the website settings
   (immediate and complete). A request by WhatsApp or email is completed
   within 30 days, using the authenticated deletion endpoint.
