@@ -346,7 +346,7 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
     mode = flags.criticality_mode_for(user.phone_number)
     if mode != "off":
         # The read and the call both run alongside the agent; the verdict is
-        # awaited only after the answer is sent.
+        # awaited only once the answer is ready.
         history = _history_before_turn(user.id, datetime.now(UTC))
         outcome.classification = criticality_gate.start(mode, turn.body, history)
     outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
@@ -449,6 +449,25 @@ async def _recommend_within(turn: _Turn, outcome: _Outcome, seconds: float) -> N
         logger.error("recommendations timed out", extra={"from_number": turn.from_number, "seconds": round(seconds)})
 
 
+async def _with_criticality_note(reply: AgentReply, outcome: _Outcome) -> AgentReply:
+    """For testing (FEATURE_CRITICALITY_SHOW_SCORE): the reply with the
+    criticality score under it, for a turn that was checked (demo numbers).
+    The note is only sent - it never enters the conversation history."""
+    classification = outcome.classification
+    if classification is None or outcome.status != "SUCCESS":
+        return reply
+    if not get_data_access_settings().feature_flags.criticality_show_score:
+        return reply
+    try:
+        note = criticality_gate.score_note(
+            classification.mode, await classification.verdict(), outcome.recommendation_query is not None,
+        )
+    except Exception:
+        logger.error("criticality note failed", exc_info=True)
+        return reply
+    return reply.with_note(note)
+
+
 # One turn at a time per phone number. Each WhatsApp message arrives as its
 # own webhook call and runs as its own background task, so without this two
 # quick messages ran side by side on the same conversation: the second could
@@ -548,6 +567,7 @@ async def _answer_and_send(
     agent_reply = outcome.agent_reply
     if agent_reply is None or outcome.status != "SUCCESS":
         agent_reply = AgentReply.from_text(outcome.answer)
+    agent_reply = await _with_criticality_note(agent_reply, outcome)
     await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
 
 

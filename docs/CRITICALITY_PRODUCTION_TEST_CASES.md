@@ -27,6 +27,32 @@ No database migration is involved.
   number on `DEMO_PHONE_ALLOWLIST`, so check who is on it and that they agree
   to their messages being sent to TypeSafe AI in the United States.
 
+## Testing from WhatsApp with the score shown
+
+With `FEATURE_CRITICALITY_MODE=gate` and `FEATURE_CRITICALITY_SHOW_SCORE=true`,
+each reply to a demo number ends with a `[test] Jev criticality` line, so these
+can be checked on the phone. Send them one at a time from a demo number, waiting
+for each reply and any cards.
+
+| ID | Send | Pass when the line shows | Cards |
+|---|---|---|---|
+| W1 | `hi` | `non-critical`, `cards skipped` (dev score 0.02) | none |
+| W2 | `What is the capital of France?` | `non-critical`, `cards skipped` (0.02) | none |
+| W3 | `When is my dentist appointment?` | `non-critical`, `cards skipped` (0.19) | none |
+| W4 | `I received a tax notice saying I owe a large penalty` | `critical` or `uncertain` (0.98) | as the demo found before |
+| W5 | `We're renovating the kitchen and need a contractor who won't rip us off` | `critical` or `uncertain` (0.98) | as before |
+| W6 | `Bruno is inactive, worried` | `uncertain` or `critical` (0.76) | only if Circle or Expert finds someone |
+| W7 | `https://example.com/menu` | `not scored` | as before |
+| W8 | From a signed-in number that is **not** a demo number: W4 | no `[test]` line at all | none |
+
+Scores can differ from the development ones because up to two earlier messages
+are sent too. **Any critical message showing `cards skipped` is a failure:** note
+the message, the score and the two messages before it, and set the mode back to
+`shadow`.
+
+"Cards follow if there are any" does not promise cards: Circle and Wi Expert
+still decide for themselves, and Circle declines medical and urgent questions.
+
 ## Where to look
 
 Service logs in Railway. The lines are JSON.

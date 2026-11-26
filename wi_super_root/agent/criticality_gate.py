@@ -77,6 +77,26 @@ def start(mode: str, question: str, history: Awaitable[Sequence[BaseMessage]]) -
     return classification
 
 
+def score_note(mode: str, verdict: Verdict | None, recommending: bool) -> str:
+    """The test line shown under a reply (FEATURE_CRITICALITY_SHOW_SCORE):
+    the score, and what it means for this turn's Circle and Expert cards."""
+    if verdict is None:
+        scored = "not scored (nothing to judge, such as a link on its own)"
+    elif verdict.status != "ok" or verdict.score is None:
+        scored = f"not available ({verdict.status})"
+    else:
+        scored = f"{verdict.score:.2f} ({verdict.band.replace('_', '-')})"
+    if not recommending:
+        cards = "no cards this turn"
+    elif mode == "shadow":
+        cards = "shadow mode, cards not affected"
+    elif verdict is not None and verdict.suppresses:
+        cards = "cards skipped"
+    else:
+        cards = "cards follow if there are any"
+    return f"_[test] Jev criticality: {scored} · {cards}_"
+
+
 def _band_status(verdict: Verdict | None) -> tuple[str, str]:
     return (verdict.band, verdict.status) if verdict else ("unknown", "not_classified")
 

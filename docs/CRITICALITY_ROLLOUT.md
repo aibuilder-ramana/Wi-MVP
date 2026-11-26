@@ -15,7 +15,11 @@ each step on production:
    with `make deploy`.
 2. **Create the Railway service `wi-criticality`** in production. `make deploy`
    and CI now deploy it, and fail if it does not exist.
-3. On that service set:
+3. On that service set (the secrets sealed, as in
+   [security/SECRETS.md](security/SECRETS.md), and recorded in
+   [security/ACCESS_LOG.md](security/ACCESS_LOG.md); `llm_gateway/secret_policy.py`
+   allows this service exactly `JEV_API_KEY`, `CRITICALITY_LOG_HMAC_KEY`,
+   `INTERNAL_SERVICE_TOKEN` and `OTEL_EXPORTER_OTLP_HEADERS`):
    - `RAILWAY_DOCKERFILE_PATH=wi_criticality/Dockerfile` (match how the other
      services choose their Dockerfile);
    - `PORT=8000`;
@@ -113,6 +117,18 @@ unreviewed and written alongside the question wording. Before `gate`:
 Then set `FEATURE_CRITICALITY_MODE=gate`. In this mode a request scored below
 the suppression line gets no carousels; everything else, including any failure,
 behaves as before.
+
+## Showing the score while testing
+
+`FEATURE_CRITICALITY_SHOW_SCORE=true` on `wi-super-root` puts a line under each
+checked reply (demo numbers, mode `shadow` or `gate`):
+
+    [test] Jev criticality: 0.98 (critical) · cards follow if there are any
+
+The reply then waits for the verdict. The check runs alongside the assistant,
+so it is normally ready already; the wait is bounded by the history read (1 s)
+and `CRITICALITY_TIMEOUT_MS`. The line is only sent, never added to the
+conversation. Set it back to `false` when testing ends.
 
 ## Roll back
 

@@ -130,3 +130,18 @@ async def test_without_a_buttons_sender_text_still_goes_out():
     rec = Recorder()
     await send_agent_reply(rec.send_text, None, "1555", AgentReply([OutboundMessage("hi", [{"id": "a", "title": "Done"}])]))
     assert rec.texts == ["hi"]
+
+
+def test_a_note_goes_under_the_last_message():
+    reply = AgentReply([OutboundMessage("one"), OutboundMessage("two")]).with_note("note")
+    assert [m.text for m in reply.messages] == ["one", "two\n\nnote"]
+
+
+@pytest.mark.parametrize("last", [OutboundMessage("Set it?", [{"id": "y", "title": "Yes"}]), OutboundMessage("x" * 4095)])
+def test_a_note_goes_on_its_own_after_buttons_or_a_full_message(last):
+    reply = AgentReply([last]).with_note("note")
+    assert reply.messages == [last, OutboundMessage("note")]
+
+
+def test_a_note_never_turns_nothing_into_a_message():
+    assert AgentReply([]).with_note("note").messages == []

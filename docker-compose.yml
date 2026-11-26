@@ -204,6 +204,7 @@ services:
       - OPENAI_EMBEDDING_MODEL=text-embedding-3-small
       # The criticality check, for DEMO_PHONE_ALLOWLIST numbers: off | shadow | gate.
       - FEATURE_CRITICALITY_MODE=${FEATURE_CRITICALITY_MODE:-off}
+      - FEATURE_CRITICALITY_SHOW_SCORE=${FEATURE_CRITICALITY_SHOW_SCORE:-false}
       - CRITICALITY_URL=http://wi-criticality:8000
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-local-service-token}
       - FEATURE_PERSONFINDER_ENABLED=${FEATURE_PERSONFINDER_ENABLED:-false}

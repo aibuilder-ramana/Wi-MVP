@@ -140,7 +140,9 @@ fitted weights over several questions. Run from the repo root; `evaluate` and
 | `CRITICALITY_LOG_HMAC_KEY` | none | set to log a keyed prompt hash |
 | `INTERNAL_SERVICE_TOKEN` | none | required |
 
-On `wi-super-root`: `CRITICALITY_URL`, `CRITICALITY_TIMEOUT_MS` (800) and
+On `wi-super-root`: `FEATURE_CRITICALITY_MODE`, `FEATURE_CRITICALITY_SHOW_SCORE`
+(testing only: the score under each checked reply), `CRITICALITY_URL`,
+`CRITICALITY_TIMEOUT_MS` (800) and
 `CRITICALITY_CANARY_INTERVAL_SECONDS` (300). With the URL set, the agent sends
 a made-up question on that interval and reports
 `wi.agent.criticality.canary.age`, in any mode.

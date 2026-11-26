@@ -342,3 +342,92 @@ async def test_after_a_replay_the_carousels_quote_the_replayed_question(check):
     check.world.checkpoint = _linkedin_turn()
     await check.ask(body="linkedin.com/in/asha")
     assert {query for _, query in check.cards} == {"what roles suit me?"}
+
+
+# --- the test score under the reply (FEATURE_CRITICALITY_SHOW_SCORE) ----------------------
+
+def _note(text):
+    return f"the answer\n\n_[test] Jev criticality: {text}_"
+
+
+@pytest.mark.parametrize(("mode", "verdict", "expected", "cards"), [
+    ("gate", CRITICAL, "0.95 (critical) · cards follow if there are any", BOTH),
+    ("gate", UNCERTAIN, "0.70 (uncertain) · cards follow if there are any", BOTH),
+    ("gate", NON_CRITICAL, "0.10 (non-critical) · cards skipped", []),
+    ("gate", FAILED, "not available (timeout) · cards follow if there are any", BOTH),
+    ("shadow", NON_CRITICAL, "0.10 (non-critical) · shadow mode, cards not affected", BOTH),
+])
+async def test_the_score_is_shown_under_the_answer(check, mode, verdict, expected, cards):
+    check.world.flags.criticality_mode = mode
+    check.world.flags.criticality_show_score = True
+    check.verdict = verdict
+    await check.ask()
+    assert check.world.sent == [_note(expected)] and _sources(check) == cards
+    assert check.recorded[0][:2] == (mode, verdict)
+
+
+async def test_a_link_only_message_says_it_was_not_scored(check):
+    check.world.flags.criticality_mode = "gate"
+    check.world.flags.criticality_show_score = True
+    await check.ask(body="https://example.com/menu")
+    assert check.world.sent == [_note(
+        "not scored (nothing to judge, such as a link on its own) · cards follow if there are any")]
+
+
+@pytest.mark.parametrize(("demo", "mode"), [(False, "gate"), (False, "shadow"), (True, "off")])
+async def test_no_score_for_other_numbers_or_with_the_check_off(check, demo, mode):
+    check.world.flags.demo, check.world.flags.criticality_mode = demo, mode
+    check.world.flags.criticality_show_score = True
+    await check.ask()
+    assert check.world.sent == ["the answer"] and check.calls == []
+
+
+async def test_the_shown_score_waits_for_the_verdict(check, monkeypatch):
+    check.world.flags.criticality_mode = "gate"
+    check.world.flags.criticality_show_score = True
+    release = asyncio.Event()
+
+    async def pending(prompt, context):
+        await release.wait()
+        return CRITICAL
+
+    monkeypatch.setattr(criticality_client, "classify", pending)
+    turn = asyncio.create_task(check.ask())
+    done, _ = await asyncio.wait({turn}, timeout=0.2)
+    assert not done and check.world.sent == []
+    release.set()
+    await asyncio.wait_for(turn, 1)
+    assert check.world.sent == [_note("0.95 (critical) · cards follow if there are any")]
+
+
+async def test_a_note_that_fails_still_sends_the_answer(check, monkeypatch):
+    check.world.flags.criticality_mode = "gate"
+    check.world.flags.criticality_show_score = True
+
+    def broken(*args):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(criticality_gate, "score_note", broken)
+    await check.ask()
+    assert check.world.sent == ["the answer"] and _sources(check) == BOTH
+
+
+async def test_a_failed_turn_has_no_score(check):
+    check.world.flags.criticality_mode = "gate"
+    check.world.flags.criticality_show_score = True
+    check.world.reply = RuntimeError("model exploded")
+    await check.ask()
+    assert check.world.sent == [pipeline.SOMETHING_WENT_WRONG]
+
+
+async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(check, monkeypatch, caplog):
+    """The person's next message waits for this turn, so it must end."""
+    async def hang(user_id, query):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(pipeline, "compute_demo_recommendation", hang)
+    monkeypatch.setattr(pipeline, "get_agent_settings", lambda: SimpleNamespace(
+        agent=SimpleNamespace(turn_timeout_seconds=1.2, still_working_seconds=60.0)))
+    await asyncio.wait_for(check.ask(), 5)
+    assert check.world.sent == ["the answer"] and check.world.events[0].status == "SUCCESS"
+    assert "recommendations timed out" in caplog.messages and pipeline._turn_locks == {}

@@ -562,6 +562,10 @@ class FeatureFlags(BaseSettings):
     # ever sent. (criticality_canary.py's made-up question is separate.)
     criticality_mode: str = Field(default="off")
 
+    # Testing aid: replies on checked turns (so demo numbers only, mode not
+    # "off") carry the score. Turn off once testing is over.
+    criticality_show_score: bool = Field(default=False)
+
     def criticality_mode_for(self, phone_number: str | None) -> str:
         mode = self.criticality_mode.strip().lower()
         return mode if mode in ("shadow", "gate") and self.is_demo_phone(phone_number) else "off"

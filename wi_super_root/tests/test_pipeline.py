@@ -30,6 +30,7 @@ class Flags:
         self.nudges_plumbing_enabled = False
         self.chunked_delivery_enabled = False
         self.criticality_mode = "off"
+        self.criticality_show_score = False
 
     def agent_enabled_for(self, phone):
         return self.agent_enabled
