@@ -6,16 +6,25 @@
 #
 #   scripts/delete_account.sh 8307952536        (country code optional)
 #
-# Needs the Railway CLI, logged in and linked to wi-platform. The service
-# token is read from Railway and never printed.
+# Needs the Railway CLI, logged in and linked to wi-platform. The call runs
+# inside the wi-web-service container, which already holds
+# INTERNAL_SERVICE_TOKEN: the token is never read out of Railway, printed or
+# sent from this machine (production secrets are sealed, docs/security/SECRETS.md).
 set -euo pipefail
 PHONE="${1:?usage: scripts/delete_account.sh <phone number>}"
 PHONE="${PHONE//[^0-9]/}"
-BASE_URL="${WI_WEB_URL:-https://beta.getwi.app}"
+[ -n "$PHONE" ] || { echo "Not a phone number"; exit 1; }
 
-TOKEN="$(railway variable list --service wi-web-service --environment production --kv \
-  | sed -n 's/^INTERNAL_SERVICE_TOKEN=//p')"
-[ -n "$TOKEN" ] || { echo "Could not read INTERNAL_SERVICE_TOKEN from Railway (run: railway login && railway link)"; exit 1; }
-
-curl -sS --fail-with-body -X DELETE -H "X-Service-Token: $TOKEN" \
-  "$BASE_URL/internal/ops/accounts/by-phone/$PHONE" | python3 -m json.tool
+railway ssh --service wi-web-service --environment production -- python -c "
+import os, sys, urllib.error, urllib.request
+request = urllib.request.Request(
+    'http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/internal/ops/accounts/by-phone/$PHONE',
+    method='DELETE', headers={'X-Service-Token': os.environ['INTERNAL_SERVICE_TOKEN']},
+)
+try:
+    with urllib.request.urlopen(request, timeout=120) as response:
+        print(response.read().decode())
+except urllib.error.HTTPError as error:
+    print(error.code, error.read().decode())
+    sys.exit(1)
+" | python3 -m json.tool

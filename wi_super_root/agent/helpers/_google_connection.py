@@ -21,7 +21,7 @@ from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
 from wi_common.security.whatsapp_signing import mint_token
-from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
+from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
 from ..config import get_settings
 
@@ -112,42 +112,42 @@ async def build_connect_link(user_id: uuid.UUID) -> str:
     """Mints a stateless, signed connect link (wi_common.utils.
     whatsapp_signing - no database write at all) and builds the real,
     clickable URL for it - the one place that knows the URL shape
-    (wi_web_service's GET /connect/whatsapp/{token}). Used for the
+    (wi_web_service's GET /connect/whatsapp, token in the #fragment). Used for the
     plain-text fallback below and by connector_tool.py's connect_account.
     """
     token = _mint_connect_token(user_id)
     base_url = get_settings().app.web_service_url.rstrip("/")
-    return f"{base_url}/connect/whatsapp/{token}"
+    # The token goes in the #fragment, never the path or query: browsers
+    # don't send a fragment to any server, so it can't reach access logs,
+    # proxies or a Referer header (CASA 2.1.1). The page reads it and POSTs it.
+    return f"{base_url}/connect/whatsapp#{token}"
 
 
 async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
-    """Sends the real wi_connect_google_v1 template (a native URL button
-    - richer than a plain pasted link) directly as its own WhatsApp
-    message. Returns a short confirmation string on success, or None if
-    the send itself failed - callers fall back to a plain-text link in
-    that case, so the link is never lost.
+    """Sends the connect link as a WhatsApp button (an interactive cta_url
+    message - richer than a plain pasted link) as its own message. Returns
+    a short confirmation string on success, or None if the send failed -
+    callers fall back to a plain-text link in that case, so the link is
+    never lost.
 
-    wi_connect_google_v1 is currently MARKETING category, not UTILITY -
-    Meta's classifier re-assigned it even after a 2026-10-31 rewrite to
-    plain account-status language (the only override path, forcing a
-    category via the edit API, was removed by Meta ~April 2025). A
-    MARKETING send can be rejected for a user who hasn't given marketing
-    opt-in, which this function's None-on-failure return is specifically
-    there to catch - not a bug, an accepted limitation of this template's
-    current category.
+    Not the old wi_connect_google_v1 template: a template's URL button can
+    only append a path suffix to its approved base URL, which put the token
+    in the path. This is always sent in reply to the user's own message, so
+    it is inside the 24-hour window and needs no template.
     """
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:
         return None
-    token = _mint_connect_token(user_id)
+    link = await build_connect_link(user_id)
     to_number = user.phone_number.lstrip("+")
-    result = await asyncio.to_thread(
-        _whatsapp_client.send_url_button_template, to_number, "wi_connect_google_v1", "en", token,
+    wamid = await asyncio.to_thread(
+        _whatsapp_client.send_cta_url_button, to_number,
+        "Connect your Google account so Wi can read your email and calendar.", "Connect Google", link,
     )
-    if isinstance(result, Sent):
+    if wamid:
         return "I just sent you a button to connect your Google account - tap it to continue."
-    logger.warning("wi_connect_google_v1 send failed for user %s: %r", user_id, result)
+    logger.warning("connect button send failed for user %s", user_id)
     return None
 
 

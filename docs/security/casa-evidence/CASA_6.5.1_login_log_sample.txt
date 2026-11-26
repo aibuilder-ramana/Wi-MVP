@@ -1,0 +1,42 @@
+Wi (beta.getwi.app) - CASA 6.5.1 evidence: application log captured during a real login
+Captured 2026-11-25 from production (service wi-web-service, Railway log stream; the same
+lines are stored in our Loki log store). Unedited apart from this header.
+
+Login flow shown (times UTC, 2026-11-24):
+  23:45:36  POST /auth/logout        - previous session ended (server-side revocation)
+  23:45:41  POST /auth/otp/request   - user asks for a one-time code (sent over WhatsApp)
+  23:45:50  POST /auth/otp/verify    - user submits the code; session cookie issued
+  23:45:50  GET  /workspace, /api/workspace - signed-in pages load
+
+What these logs do NOT contain (checked automatically over every line in the window):
+  - the one-time login code (no 6-digit values anywhere)
+  - the session token or cookie (no "wi_session=", no JWT "eyJ..." values)
+  - Authorization / bearer headers
+  - an unmasked phone number (numbers are logged as +********1234 when logged at all)
+  - request bodies (the code and phone number travel only in POST bodies, never in URLs)
+
+Protections behind this:
+  - Login codes are random, stored only as an HMAC, and never logged or returned in a response.
+  - The session token lives only in an HttpOnly cookie; request logs record method, path and
+    status only, never headers, cookies or bodies.
+  - Every log line passes through PII masking (emails, phone numbers) and redaction of query
+    strings and one-time link tokens in URL paths; the OpenTelemetry collector repeats this.
+  - Wi has no passwords and handles no payment card data (payment log sample: not applicable).
+
+---- log lines ----
+2026-11-24T23:45:32.549911292Z [INFO] 100.64.0.10:60994 - "GET /login HTTP/1.1" 307 timestamp="2026-11-24T23:45:23.915017+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="f16e1f818d176f33a162de74dd68e5c5" span_id="c35aa357e34742cc"
+2026-11-24T23:45:32.549913692Z [INFO] 100.64.0.9:46950 - "GET /workspace HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.161575+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="08c4f6fa773fd65ed25129ef375fba2c" span_id="9af5ec5331d07d4d"
+2026-11-24T23:45:32.549916302Z [INFO] 100.64.0.5:18120 - "GET /static/wi-logo.png HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.567455+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:32.549918972Z [INFO] 100.64.0.10:60994 - "GET /static/fonts/fonts.css HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.606574+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:32.549922062Z [INFO] 100.64.0.7:23920 - "GET /api/workspace HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.864461+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="b885fd681b470644a37d8ead94ef6f83" span_id="471907ef696dcb0d"
+2026-11-24T23:45:32.549924762Z [INFO] 100.64.0.11:53354 - "GET /static/fonts/poppins-400-latin.woff2 HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.958910+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:32.549927272Z [INFO] 100.64.0.12:42696 - "GET /static/fonts/poppins-500-latin.woff2 HTTP/1.1" 200 timestamp="2026-11-24T23:45:24.969553+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:32.549929782Z [INFO] 100.64.0.13:33040 - "GET /static/fonts/poppins-700-latin.woff2 HTTP/1.1" 200 timestamp="2026-11-24T23:45:25.199952+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:35.434508112Z [INFO] 100.64.0.13:33044 - "GET /static/fonts/source-serif-4-600-latin.woff2 HTTP/1.1" 200 timestamp="2026-11-24T23:45:25.200629+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:37.728406535Z [INFO] 100.64.0.7:45146 - "POST /auth/logout HTTP/1.1" 200 timestamp="2026-11-24T23:45:36.548729+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="773d17e374db41349908e9b4e93ae98c" span_id="3f6c652936e7b95c"
+2026-11-24T23:45:37.728411375Z [INFO] 100.64.0.9:58522 - "GET /login HTTP/1.1" 200 timestamp="2026-11-24T23:45:36.798262+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="86032e7d63ed8ab0bb8a3f1266e76f38" span_id="08e1abbe07ec08e5"
+2026-11-24T23:45:41.726952862Z [INFO] 100.64.0.4:14532 - "POST /auth/otp/request HTTP/1.1" 200 timestamp="2026-11-24T23:45:41.318725+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="30214d8a8e57029548e017cb93fead98" span_id="2d095ae12f504191"
+2026-11-24T23:45:41.956712110Z [INFO] 100.64.0.14:46286 - "GET /static/fonts/poppins-600-latin.woff2 HTTP/1.1" 200 timestamp="2026-11-24T23:45:41.675609+00:00" service="wi-web-service" logger="uvicorn.access"
+2026-11-24T23:45:50.974301798Z [INFO] 100.64.0.6:26914 - "POST /auth/otp/verify HTTP/1.1" 200 timestamp="2026-11-24T23:45:50.536230+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="90e83b2bec51c335af9b82b4051485b2" span_id="e8bda2e1545d6833"
+2026-11-24T23:45:51.107385754Z [INFO] 100.64.0.14:59456 - "GET /workspace HTTP/1.1" 200 timestamp="2026-11-24T23:45:50.808948+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="01669c27769146bce549b5ddb5cb5b09" span_id="fb1fb00a9e32c1e6"
+2026-11-24T23:45:51.320264375Z [INFO] 100.64.0.11:23288 - "GET /api/workspace HTTP/1.1" 200 timestamp="2026-11-24T23:45:51.086238+00:00" service="wi-web-service" logger="uvicorn.access" trace_id="28e8e62e7e86d4e0e48488478a26b007" span_id="a7c3cb1f95ee6bc3"

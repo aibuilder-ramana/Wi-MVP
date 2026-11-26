@@ -86,7 +86,7 @@ function renderTopUpAmounts() {
   if (!el) return;
   const options = [5, 10, 25].map(n => {
     const selected = !topUpCustom && topUpAmount === n;
-    return `<button class="us-amount-btn${selected ? ' selected' : ''}" onclick="pickTopUp(${n})">$${n}</button>`;
+    return `<button class="us-amount-btn${selected ? ' selected' : ''}" onclick="pickTopUp(${Number(n)})">$${n}</button>`;
   }).join('');
   const customSelected = topUpCustom ? ' selected' : '';
   el.innerHTML = options + `<button class="us-amount-btn${customSelected}" onclick="pickTopUpCustom()">Custom</button>`;
@@ -137,7 +137,7 @@ function render(u) {
     const selected = activityFilter === row.key ? ' selected' : '';
     const dotColor = cat ? cat.color : '#0f2436';
     return `
-      <button class="us-dropdown-item${selected}" onclick="pickActivityFilter('${row.key}')">
+      <button class="us-dropdown-item${selected}" onclick="pickActivityFilter(${jsArg(row.key)})">
         <span class="us-dropdown-dot" style="background:${dotColor}"></span>${escapeHtml(row.name)}
       </button>`;
   }).join('');

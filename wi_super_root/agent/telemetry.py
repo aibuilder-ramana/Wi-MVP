@@ -35,6 +35,13 @@ shadow_disagreements = _meter.create_counter(
     "wi.agent.criticality.shadow_disagreements", unit="{carousel}",
     description="Shadow mode: a carousel was produced for a request judged not critical",
 )
+turns_queued = _meter.create_counter(
+    "wi.agent.turns.queued", unit="{message}",
+    description="Messages that waited for the same person's previous message to be answered first",
+)
+still_working_sent = _meter.create_counter(
+    "wi.agent.still_working.sent", unit="{message}", description="'Still working on it' notes sent for a slow answer",
+)
 _tool_calls = _meter.create_counter("wi.agent.tool.calls", unit="{call}", description="Tool calls, by tool and outcome")
 _tool_duration = _meter.create_histogram("wi.agent.tool.duration", unit="s", description="Tool call time, by tool")
 

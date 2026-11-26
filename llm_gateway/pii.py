@@ -9,8 +9,9 @@ Query strings are cut from every URL and request path in the text
 (`/auth/callback?<redacted>`): they carry OAuth codes, state tokens and
 search terms, and request lines (uvicorn's access log, httpx) include them.
 
-So are the one-time tokens some links carry in their path
-(`/connect/whatsapp/<redacted>`, `/connect/swiggy/...`, `/expert/...`):
+So is the last path segment of /expert/... share links, and of the old
+/connect/whatsapp/<token> and /connect/swiggy/<token> shape (connect links
+now carry their token in the #fragment, which never reaches a server):
 a log line or trace must never hold a usable link (CASA 2.1.1, 6.5.1).
 """
 import re

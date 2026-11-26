@@ -57,18 +57,31 @@ Do these in this order.
 - **Login codes:** 6 random digits (`secrets`), stored as an HMAC in
   `auth_login_codes`, valid 5 minutes, deleted on first use or after 5
   wrong guesses. A new request replaces the previous code.
-- **WhatsApp connect links:** opening one shows a Continue button. The
-  POST uses the token once (recorded in `auth_used_tokens`), so a link
-  preview can't spend it and a copied link can't be replayed.
+- **WhatsApp connect links:** `/connect/whatsapp#<token>`. The token is
+  in the URL fragment, which browsers never send to a server, so it is
+  never in a request line, access log, proxy or Referer. The page copies it
+  into a form, clears it from the address bar, and the Continue button
+  POSTs it. The POST uses the token once (recorded in `auth_used_tokens`),
+  so a link preview can't spend it and a copied link can't be replayed.
+- **Repeated query parameters** (`?a=1&a=2`) are refused with 400 by every
+  service before any route runs (HTTP parameter pollution).
+- **Output encoding:** page scripts build HTML only through `escapeHtml`
+  (text and attributes), `jsArg` (handler arguments) and `safeUrl`
+  (`href`/`src`) in `wi_web_service/pages/common.js`; server pages use
+  `html.escape` and `urllib.parse.quote`.
+- **Secrets:** each service may hold only the secrets in
+  [SECRETS.md](SECRETS.md); every start logs which ones it got and alerts
+  on any outside the policy.
 - **Rate limits:** stored in `auth_rate_limits`, so they're shared by every
   replica and kept across redeploys. Keys are HMACs, never the phone
   number or IP.
 - **Deleting an account** needs a fresh WhatsApp code, not just the session.
 - **CSRF:** on top of the `SameSite=Lax` cookie, a browser POST, PATCH or
   DELETE from another site is refused (`Sec-Fetch-Site` / `Origin`).
-- **Logs and traces:** one-time tokens in URL paths (`/connect/whatsapp/…`,
-  `/connect/swiggy/…`, `/expert/…`) are redacted in-process and again in the
-  collector.
+- **Logs and traces:** query strings are cut from every logged URL. The
+  `/expert/…` share links (a 24-hour id for one expert card, not a sign-in)
+  and any old-style `/connect/…/<token>` path are redacted in-process and
+  again in the collector.
 - **Placeholder encryption key:** refused outside development.
 
 ## Deleting a user's data
@@ -91,6 +104,18 @@ database access.
   `gmail-push@wi-connector-508319.iam.gserviceaccount.com` with the webhook
   URL as audience; wi-ingestion checks both. Unsigned or forged pushes get
   401 (verified); a real signed test push was accepted.
+
+## Production status (2026-11-25)
+
+- CASA ASVS gaps closed and live: single-use login codes and connect links,
+  rate limits in Postgres, CSRF check, token redaction in logs and traces,
+  account deletion needs a fresh code, placeholder encryption key refused.
+- Grafana is Google sign-in only; password login and basic auth are off.
+- Conversations with Wi are kept 30 days (`wi_super_root/agent/chat_retention.py`).
+- Postgres monitored in Grafana (Platform dashboard), volume 5 GB.
+- GitHub Actions is not running (billing). The checks run locally before
+  each merge; the last secret scan (gitleaks, all 411 commits, 2026-11-25)
+  found nothing.
 
 ## Owner actions (not code)
 

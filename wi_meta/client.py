@@ -254,6 +254,24 @@ class MetaWhatsAppClient:
             },
         })
 
+    def send_cta_url_button(self, to_number: str, body_text: str, button_text: str, url: str) -> str | None:
+        """Body text and one URL button (an interactive cta_url message, no
+        header). Unlike a template's URL button, which can only append a
+        suffix to an approved base URL, the whole URL is ours - so a
+        one-time link can carry its token in the #fragment, which browsers
+        never send to a server (CASA 2.1.1). Session only (24h window).
+        Returns the wamid, or None if the send failed."""
+        return self._post_for_wamid({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "interactive",
+            "interactive": {
+                "type": "cta_url",
+                "body": {"text": body_text},
+                "action": {"name": "cta_url", "parameters": {"display_text": button_text, "url": url}},
+            },
+        })
+
     def send_otp_template(self, to_number: str, name: str, language: str, code: str) -> SendResult:
         """An AUTHENTICATION-category template with a COPY_CODE button -
         Meta requires exactly one such button on every authentication

@@ -233,9 +233,10 @@ PG_ON_DISK = "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_
 
 
 def platform() -> dict[str, Any]:
-    """What runs underneath Wi. Today: Postgres, read by the collector's
-    postgresql receiver (statistics views only, as wi_pgmon)."""
-    return dashboard("wi-platform", "Wi · Platform", "Postgres health: size, connections, load, tables.", [
+    """What runs underneath Wi: Postgres, read by the collector's
+    postgresql receiver (statistics views only, as wi_pgmon), and which
+    secrets each service was given at startup."""
+    return dashboard("wi-platform", "Wi · Platform", "Postgres health: size, connections, load, tables. Secrets each service holds.", [
         (stat("On disk (data + WAL)", PG_ON_DISK, "decbytes",
               [(None, "green"), (0.6 * PG_VOLUME_BYTES, "orange"), (0.75 * PG_VOLUME_BYTES, "red")],
               f"Every database plus the write-ahead log, on a {PG_VOLUME_BYTES // MB} MB volume."), 6, 4),
@@ -271,6 +272,14 @@ def platform() -> dict[str, Any]:
                     ("sum(increase(postgresql_temp_files_total[15m]))", "temp files / 15 min"),
                     description="Temp files mean a query ran out of work_mem and spilled to disk."), 12, 8),
         (timeseries("Locks by mode", ("sum by (mode) (postgresql_database_locks)", "{{mode}}"), stack=True), 12, 8),
+        # Secrets (llm_gateway/secret_policy.py, CASA 6.7.1).
+        (stat("Secret policy violations", "sum(max by (service_name) (wi_secrets_policy_violations)) or vector(0)", "short",
+              [(None, "green"), (1, "red")],
+              "Secrets a service holds that docs/security/SECRETS.md doesn't give it. Alert: wi-secret-policy."), 6, 8),
+        (timeseries("Secrets each service holds", ("count by (service_name) (wi_secrets_loaded)", "{{service_name}}"),
+                    description="From each service's own startup check. Names are in the log panel."), 6, 8),
+        (logs("Secret retrievals (every service start)",
+              '{service_name=~".+"} |~ "secret (loaded|not permitted for this service|not in the access policy)"'), 12, 8),
     ])
 
 

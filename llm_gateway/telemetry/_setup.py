@@ -31,6 +31,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from llm_gateway.build_info import build_commit
 
 from ._redaction import RedactingLogRecordProcessor, RedactingSpanExporter
+from ._secrets import record_secret_audit
 
 logger = logging.getLogger("llm_gateway.telemetry")
 
@@ -128,6 +129,7 @@ def init_telemetry(service: str) -> None:
 
     if not export_enabled():
         trace.set_tracer_provider(build_tracer_provider(resource, None))
+        record_secret_audit(service)          # still logged locally
         return
 
     span_exporter, metric_exporter, log_exporter = _otlp_exporters()
@@ -144,6 +146,7 @@ def init_telemetry(service: str) -> None:
 
     _instrument_libraries()
     logger.info("telemetry export on", extra={"otel_service": service})
+    record_secret_audit(service)              # after the log handler, so Loki gets the record
 
 
 def shutdown_telemetry() -> None:
