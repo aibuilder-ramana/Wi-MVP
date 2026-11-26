@@ -1,0 +1,151 @@
+# wi-criticality
+
+A standalone service answering one question: **how personally critical is a
+user's request?** It asks Jev, TypeSafe AI's decision model, a yes/no
+("noul") question and returns the probability with a band.
+
+The WhatsApp agent uses it, for demo numbers only, to decide whether the
+Circle and Wi Expert carousels are worth computing. Design:
+[docs/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md](../docs/WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md).
+Turning it on: [docs/CRITICALITY_ROLLOUT.md](../docs/CRITICALITY_ROLLOUT.md).
+
+## API
+
+`POST /v1/classify` with header `X-Service-Token` (`INTERNAL_SERVICE_TOKEN`;
+refused if that is unset, even in development).
+
+```json
+{"request_id": "8f0e0c2a-5f3e-4f59-9a52-0d9d8f1d2c11", "classifier": "criticality",
+ "prompt": "Bruno is inactive, worried", "context": [{"role": "user", "text": "..."}]}
+```
+
+```json
+{"request_id": "8f0e0c2a-5f3e-4f59-9a52-0d9d8f1d2c11", "status": "ok", "band": "uncertain",
+ "score": 0.77, "signals": {"critical": 0.77}, "config_version": "criticality/v1.1",
+ "model": "jev-1.14.0", "latency_ms": 90}
+```
+
+- `status`: `ok`, `timeout`, `provider_error`, `invalid_output` or
+  `breaker_open`. Anything but `ok` has band `unknown` and no score, and is
+  still HTTP 200.
+- Limits: prompt 2,000 characters; at most 2 earlier messages of 500 each.
+- `GET /health` is liveness: it reports the commit and the active bundle.
+- `GET /ready` is 503 until the API key and service token are set **and** a
+  made-up request has been classified since start-up (retried until it works).
+  Use it as the Railway healthcheck path. It stays ready afterwards; the
+  agent's canary and the alerts watch for later failures.
+
+## What is sent to Jev
+
+The prompt and the earlier messages, with email addresses, links and runs of
+seven or more digits masked (`redact.py`). Names, and health or money details
+written in words, are **not** removed. No user id or phone number. Logs hold
+scores and ids, never text. Only `https://api.typesafe.ai` is accepted.
+
+## The Noul question
+
+A **bundle** (`bundles/criticality/<version>/bundle.json`) is one released
+version of the classifier: the pinned model, the questions, how their scores
+combine, and the thresholds. The request it produces:
+
+```json
+{"model": "jev-1.14.0",
+ "state": {"prompt": "...", "earlier_messages": ["..."]},
+ "questions": {"critical": {"type": "noul", "instructions": "...",
+                            "criteria": {"true": "...", "false": "..."}}}}
+```
+
+and the answer read back is `answers.critical.noul`, a probability from 0 to 1
+([API](https://docs.typesafe.ai/api/system-one.md),
+[noul guide](https://docs.typesafe.ai/primitives/noul.md)). Writing rules that
+matter here: one condition per question; phrase it so a high value means yes;
+Jev reads literally, so put boundary cases in the criteria; name the part of
+`state` you mean in backticks.
+
+| Bundle | Notes |
+|---|---|
+| `criticality/v1.0` | First draft. Suppressed "Bruno is inactive, worried" (0.45). |
+| `criticality/v1.1` (default) | One condition; counts a short worry about a named someone. [dev](bundles/criticality/v1.1/report-dev.md) and [holdout](bundles/criticality/v1.1/report-holdout.md) reports. |
+
+## How much to trust the scores
+
+Not much yet. The checked-in examples are synthetic, unreviewed, and written by
+the author of the wording: treat their results as a smoke test, not as
+validation. Reports show the bounds each count allows: no misses in 31 critical
+examples still allows a true miss rate near 9%. Showing under 2% takes 149 with
+none missed. See [the gate steps](../docs/CRITICALITY_ROLLOUT.md#gate).
+
+**Pass marks** go in a file committed before the results are seen, and apply to
+the upper bound of the false suppression rate:
+
+```json
+{"max_false_suppression_upper": 0.02, "categories": {"health": 0.05, "safety_urgent": 0.05}}
+```
+
+Pass it with `evaluate --targets <file>`; too few examples fail it.
+
+**Blind labelling** by someone else:
+
+    python -m wi_criticality.tools.review export --split holdout --out sheet-asha.csv
+    python -m wi_criticality.tools.review compare sheet-asha.csv sheet-ravi.csv
+
+The sheet carries messages only. `compare` reports agreement and Cohen's kappa
+and lists what to adjudicate (holdout items by id). Keep filled sheets out of
+the repository until adjudication is done. A blind test set can live in any
+folder: `evaluate --data-dir <folder>`.
+
+## Teaching it: add examples, evaluate, release
+
+Jev is not fine-tuned on customer data, so improvement happens here: better
+wording, narrower questions, fitted thresholds, and (with enough examples)
+fitted weights over several questions. Run from the repo root; `evaluate` and
+`tune` need `JEV_API_KEY` and cache answers in `data/.cache/`.
+
+1. **Add** labelled examples ([data/README.md](data/README.md)):
+
+       python -m wi_criticality.tools.add_example --prompt "My heater died and we have a newborn" \
+           --label critical --category home_services --group heater
+
+2. **Change:** copy the newest bundle to a new version folder and edit the
+   wording. Never edit a released bundle.
+3. **Tune** thresholds on the dev examples (add `--fit-weights` for a
+   multi-question bundle with at least 50 examples of each label):
+
+       python -m wi_criticality.tools.tune --bundle criticality/v1.1 \
+           --max-false-suppression 0.02 --write criticality/v1.2
+
+4. **Evaluate** against the current bundle, on dev while iterating and on the
+   holdout once at the end:
+
+       python -m wi_criticality.tools.evaluate --bundle criticality/v1.2 --compare criticality/v1.1 \
+           --split holdout --max-false-suppression 0.02 \
+           --report wi_criticality/bundles/criticality/v1.2/report-holdout.md
+
+5. **Review** in a pull request with the reports. CI checks the dataset
+   (duplicates, split, detected personal data, holdout text quoted in a
+   bundle) without calling Jev.
+6. **Release** by setting `CRITICALITY_BUNDLE` (or the default in
+   `config.py`); roll back the same way. No agent change.
+
+## Settings
+
+| Variable | Default | |
+|---|---|---|
+| `JEV_API_KEY` | none | secret; without it every answer is `unknown` |
+| `JEV_BASE_URL` | `https://api.typesafe.ai` | |
+| `JEV_TIMEOUT_MS` | 500 | no retry |
+| `CRITICALITY_BUNDLE` | `criticality/v1.1` | |
+| `CRITICALITY_BREAKER_FAILURES` | 5 | consecutive failures that open the breaker |
+| `CRITICALITY_BREAKER_COOLDOWN_SECONDS` | 60 | then one call tests it |
+| `CRITICALITY_LOG_HMAC_KEY` | none | set to log a keyed prompt hash |
+| `INTERNAL_SERVICE_TOKEN` | none | required |
+
+On `wi-super-root`: `FEATURE_CRITICALITY_MODE`, `FEATURE_CRITICALITY_SHOW_SCORE`
+(testing only: the score under each checked reply), `CRITICALITY_URL`,
+`CRITICALITY_TIMEOUT_MS` (800) and
+`CRITICALITY_CANARY_INTERVAL_SECONDS` (300). With the URL set, the agent sends
+a made-up question on that interval and reports
+`wi.agent.criticality.canary.age`, in any mode.
+
+Run locally: `uvicorn wi_criticality.main:app --port 8005`. Tests:
+`pytest wi_criticality/tests tests_e2e/test_criticality_contract.py`.

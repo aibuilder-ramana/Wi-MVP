@@ -19,16 +19,18 @@ the two disagree.
 | Secret | Services allowed | Used for |
 |---|---|---|
 | `DATABASE_URL` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | Postgres connection (includes the password) |
+| `CRITICALITY_LOG_HMAC_KEY` | wi-criticality | HMAC key for the prompt hash in classification logs |
 | `DATABASE_URL_SYNC` | wi-ingestion | Postgres connection for migrations at deploy |
 | `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion | Encrypts / decrypts stored Google and Swiggy OAuth tokens |
 | `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion | Google OAuth code exchange and token refresh |
-| `INTERNAL_SERVICE_TOKEN` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | Service-to-service calls (`X-Service-Token`) |
+| `INTERNAL_SERVICE_TOKEN` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality | Service-to-service calls (`X-Service-Token`) |
+| `JEV_API_KEY` | wi-criticality | Calls to TypeSafe AI's Jev model (criticality score) |
 | `META_WHATSAPP_ACCESS_TOKEN` | wi-web-service, wi-super-root, wi-nudges-worker | Sending WhatsApp messages (login codes, replies, reminders) |
 | `META_WHATSAPP_APP_SECRET` | wi-super-root | Verifying the signature on Meta's webhook calls |
 | `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN` | wi-super-root | Meta's webhook subscription handshake |
 | `NEO4J_PASSWORD` | wi-super-root, wi-ingestion | Knowledge-graph database (Neo4j Aura) |
 | `OPENAI_API_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | LLM calls, under the $5/day budget |
-| `OTEL_EXPORTER_OTLP_HEADERS` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | Ingest token for our own telemetry collector |
+| `OTEL_EXPORTER_OTLP_HEADERS` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality | Ingest token for our own telemetry collector |
 | `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root | HMAC key for one-time WhatsApp links and login-code records |
 | `SESSION_SECRET_KEY` | wi-web-service | Signs browser session cookies |
 
@@ -81,7 +83,7 @@ How we see each secret being used, and what alerts on misuse:
 | `INTERNAL_SERVICE_TOKEN` | Generate in the shell, set the same new value on every service that holds it in one change | Yearly, on offboarding, or at once if exposed |
 | `SESSION_SECRET_KEY` | Set a new value: every session cookie becomes invalid and users sign in again | Yearly, or at once if exposed |
 | `SESSION_OTP_SECRET_KEY` | Set a new value: open one-time links and login codes stop working (they last minutes) | Yearly, or at once if exposed |
-| `OPENAI_API_KEY`, `META_WHATSAPP_*`, `GOOGLE_CLIENT_SECRET`, `NEO4J_PASSWORD` | Create a new key at the vendor, set it on the allowed services, then revoke the old one at the vendor | Yearly, or at once if exposed |
+| `OPENAI_API_KEY`, `META_WHATSAPP_*`, `GOOGLE_CLIENT_SECRET`, `NEO4J_PASSWORD`, `JEV_API_KEY` | Create a new key at the vendor, set it on the allowed services, then revoke the old one at the vendor | Yearly, or at once if exposed |
 | Database and monitoring passwords | `ALTER ROLE ... PASSWORD` with a value generated in the shell, set on the allowed services | Yearly, or at once if exposed |
 
 - **Generating values:** new values are generated in a shell and written straight to Railway. They are never printed, pasted in chat, or written to a file.

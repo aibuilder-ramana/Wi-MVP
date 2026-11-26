@@ -34,7 +34,7 @@ jobs:
           pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
-            -e wi_super_root -e wi_web_service
+            -e wi_super_root -e wi_web_service -e wi_criticality
       - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
         run: ruff check .
       # mypy.ini (repo root) holds the settings; every package is strict.
@@ -44,8 +44,10 @@ jobs:
         run: mypy --strict wi_connectors wi_consumers/wi_nudges wi_consumers/wi_personfinder
       # Strict flags come from their mypy.ini section (every package is now
       # in a strict section).
-      - name: mypy strict (wi_web_service, wi_super_root, wi_rag, wi_meta)
-        run: mypy --warn-redundant-casts --warn-unused-configs wi_web_service wi_super_root wi_consumers/wi_rag wi_meta
+      - name: mypy strict (wi_web_service, wi_super_root, wi_rag, wi_meta, wi_criticality)
+        run: >-
+          mypy --warn-redundant-casts --warn-unused-configs
+          wi_web_service wi_super_root wi_consumers/wi_rag wi_meta wi_criticality
 
   test:
     runs-on: ubuntu-latest
@@ -72,7 +74,7 @@ jobs:
           pip install pytest pytest-asyncio pytest-cov
           pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
             -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
-            -e wi_super_root -e wi_web_service
+            -e wi_super_root -e wi_web_service -e wi_criticality
       # Coverage of product code (.coveragerc). The floor only ever goes UP:
       # raise it when coverage rises, never lower it to make a PR pass.
       # pytest.ini turns warnings raised from our own code into failures.
@@ -82,7 +84,7 @@ jobs:
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
-          wi_super_root/tests tests_e2e
+          wi_super_root/tests wi_criticality/tests tests_e2e
 
   # Continuous deployment: every push to main that passes lint and test is
   # deployed to Railway production - the same `railway up` as scripts/deploy.sh.
@@ -98,6 +100,11 @@ jobs:
       cancel-in-progress: false
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      # wi-criticality stays last: if queuing its deploy fails, the others are
+      # already queued.
+      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-criticality
+      # Names this run's deployments in Railway.
+      DEPLOY_MESSAGE: main ${{ github.sha }} (CI ${{ github.run_id }}.${{ github.run_attempt }})
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,35 +143,18 @@ jobs:
       - name: Deploy all services
         if: steps.configured.outputs.ok == 'true'
         run: |
-          short="${GITHUB_SHA:0:7}"
           # Each service's /health reports this (llm_gateway/build_info.py).
           echo "$GITHUB_SHA" > llm_gateway/BUILD_COMMIT
-          for service in wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway; do
-            echo "Deploying $service from main $short"
-            railway up --service "$service" --environment production --detach -m "main $short (CI)"
+          for service in $SERVICES; do
+            echo "Deploying $service from main ${GITHUB_SHA:0:7}"
+            railway up --service "$service" --environment production --detach -m "$DEPLOY_MESSAGE"
           done
-      - name: Mark this commit as deployed
+      # `railway up --detach` only queues the builds. The next two steps turn
+      # the run red unless the new code is actually live and behaving; only
+      # then is the commit marked as deployed.
+      - name: Wait until every service is live
         if: steps.configured.outputs.ok == 'true'
-        run: |
-          git tag -f production HEAD
-          git push -f origin refs/tags/production
-      # `railway up --detach` only queues the builds. These two steps turn the
-      # run red unless the new code is actually live and behaving.
-      - name: Wait for the nudges worker (no HTTP, so ask Railway)
-        if: steps.configured.outputs.ok == 'true'
-        run: |
-          short="${GITHUB_SHA:0:7}"
-          for attempt in $(seq 1 60); do
-            state="$(railway deployment list --service wi-nudges-worker --environment production --json \
-              | python3 -c "import json,sys; d=json.load(sys.stdin)[0]; print(d['status'] if '$short' in (d.get('meta') or {}).get('cliMessage','') else 'NOT_YET')")"
-            echo "wi-nudges-worker: $state"
-            case "$state" in
-              SUCCESS) exit 0 ;;
-              FAILED|CRASHED) echo "::error::wi-nudges-worker deploy $state"; exit 1 ;;
-            esac
-            sleep 15
-          done
-          echo "::error::wi-nudges-worker not live after 15 minutes"; exit 1
+        run: scripts/wait_for_deploy.sh "$DEPLOY_MESSAGE" $SERVICES
       - name: Smoke test the live services
         if: steps.configured.outputs.ok == 'true'
         env:
@@ -172,3 +162,10 @@ jobs:
         run: |
           pip install --quiet pytest httpx
           python -m pytest smoke -q -p no:warnings
+      # Last on purpose: the migration check above trusts this tag to name a
+      # commit that really is live.
+      - name: Mark this commit as deployed
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          git tag -f production HEAD
+          git push -f origin refs/tags/production

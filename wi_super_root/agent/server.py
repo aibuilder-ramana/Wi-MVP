@@ -34,7 +34,7 @@ from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
 
-from . import chat_retention
+from . import chat_retention, criticality_canary, criticality_client
 from .channel.graph_admin_api import router as graph_admin_router
 from .channel.internal_api import router as internal_router
 from .channel.meta_webhook import router as meta_whatsapp_router
@@ -126,6 +126,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (chat_retention.py).
     chat_retention_task = asyncio.create_task(chat_retention.run(stop_rag_consumer))
     chat_retention_task.add_done_callback(log_task_exception("wi_agent_chat_retention"))
+    # Checks the path to wi-criticality with a made-up question; returns at
+    # once when CRITICALITY_URL is unset.
+    canary_task = asyncio.create_task(criticality_canary.run(stop_rag_consumer))
+    canary_task.add_done_callback(log_task_exception("wi_agent_criticality_canary"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
@@ -133,6 +137,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await rag_consumer_task
     await rag_retention_task
     await chat_retention_task
+    await canary_task
+    await criticality_client.aclose()
     stop_graph_connect.set()
     await graph_connect_task
     await close_checkpointer()

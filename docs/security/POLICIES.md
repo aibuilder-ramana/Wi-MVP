@@ -120,6 +120,7 @@ confirm each one before the assessment.
 | Neo4j (Aura, managed) | Knowledge graph of people and topics from email. Graph building is paused; email text in it is blanked after 24 hours | Facts extracted from email |
 | Cloudflare | DNS and TLS proxy for getwi.app, beta.getwi.app, demo.getwi.app | Website traffic (no Gmail data) |
 | Swiggy | Food ordering, only when the user connects Swiggy and asks | The user's Swiggy account data, delivery address |
+| TypeSafe AI (Jev model) | Scoring how critical a request is; demo numbers only (turned on by FEATURE_CRITICALITY_MODE) | The user's current message and up to two earlier ones, with emails, links and long numbers masked; names and details in words are not (**Owner action:** DPA, retention and zero-data-retention terms before any wider use) |
 
 Login codes go only through Meta (WhatsApp); Twilio was removed in October 2026.
 

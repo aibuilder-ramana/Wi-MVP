@@ -408,3 +408,64 @@ groups:
               type: threshold
               expression: A
               conditions: [{evaluator: {type: gt, params: [0]}}]
+
+  # The criticality check (wi_criticality/README.md). Both stay quiet while
+  # CRITICALITY_URL is unset: no series is reported.
+  - orgId: 1
+    name: wi-criticality
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-criticality-canary
+        title: Criticality check has no good answer
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "The criticality canary has had no good answer for over 15 minutes"
+          description: "wi-super-root logs 'criticality canary failed' with a status: unavailable (URL, token or network), provider_error or timeout (wi-criticality: Jev key, egress). Users still get answers and recommendations."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(wi_agent_criticality_canary_age_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [900]}}]
+
+      - uid: wi-criticality-failures
+        title: Criticality verdicts failing on real turns
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "Over 20% of criticality checks on demo turns failed in the last hour"
+          description: "Split wi_agent_criticality_decisions_total by status. A failed check runs the recommendations as if there were none, so gate mode is not filtering."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(increase(wi_agent_criticality_decisions_total{status!~"ok|not_classified"}[1h])) / sum(increase(wi_agent_criticality_decisions_total{status!="not_classified"}[1h])) and sum(increase(wi_agent_criticality_decisions_total{status!~"ok|not_classified"}[1h])) >= 3
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.2]}}]

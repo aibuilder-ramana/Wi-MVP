@@ -30,7 +30,8 @@ SUPER_ROOT = "wi-super-root"
 INGESTION = "wi-ingestion"
 NUDGES = "wi-nudges-worker"
 GATEWAY = "llm-gateway"
-APP_SERVICES = (WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY)
+CRITICALITY = "wi-criticality"
+APP_SERVICES = (WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY)
 
 
 @dataclass(frozen=True)
@@ -45,16 +46,18 @@ def _only(*services: str) -> frozenset[str]:
 
 POLICY: dict[str, Secret] = {
     "DATABASE_URL": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Postgres connection, including its password"),
+    "CRITICALITY_LOG_HMAC_KEY": Secret(_only(CRITICALITY), "HMAC key: the prompt hash in classification logs"),
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
     "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
-    "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Service-to-service calls (X-Service-Token)"),
+    "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Service-to-service calls (X-Service-Token)"),
+    "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),
     "META_WHATSAPP_ACCESS_TOKEN": Secret(_only(WEB, SUPER_ROOT, NUDGES), "Sends WhatsApp messages: login codes, replies, reminders"),
     "META_WHATSAPP_APP_SECRET": Secret(_only(SUPER_ROOT), "Verifies the signature on Meta's webhook calls"),
     "META_WHATSAPP_WEBHOOK_VERIFY_TOKEN": Secret(_only(SUPER_ROOT), "Meta's webhook subscription handshake"),
     "NEO4J_PASSWORD": Secret(_only(SUPER_ROOT, INGESTION), "Knowledge-graph database (Neo4j Aura)"),
     "OPENAI_API_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "LLM calls, under the daily budget"),
-    "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Ingest token for our own telemetry collector"),
+    "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Ingest token for our own telemetry collector"),
     "SESSION_OTP_SECRET_KEY": Secret(_only(WEB, SUPER_ROOT), "HMAC key: one-time WhatsApp links and login-code records"),
     "SESSION_SECRET_KEY": Secret(_only(WEB), "Signs browser session cookies"),
 }

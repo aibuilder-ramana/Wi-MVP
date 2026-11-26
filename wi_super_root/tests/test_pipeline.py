@@ -29,6 +29,8 @@ class Flags:
         self.demo = False
         self.nudges_plumbing_enabled = False
         self.chunked_delivery_enabled = False
+        self.criticality_mode = "off"
+        self.criticality_show_score = False
 
     def agent_enabled_for(self, phone):
         return self.agent_enabled
@@ -38,6 +40,9 @@ class Flags:
 
     def is_demo_phone(self, phone):
         return self.demo
+
+    def criticality_mode_for(self, phone):
+        return self.criticality_mode if self.demo else "off"
 
 
 @pytest.fixture
