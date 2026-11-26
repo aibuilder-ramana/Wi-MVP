@@ -216,16 +216,3 @@ async def test_reauth_is_flagged_only_on_the_transition(db):
     assert await p.mark_connection_reauth_required(conn.id) is True
     assert await p.mark_connection_reauth_required(conn.id) is False   # already flagged: don't notify again
     assert await p.mark_connection_reauth_required(uuid.uuid4()) is False
-
-
-async def test_the_earliest_gmail_time_only_moves_back(db):
-    from wi_common.db.models import GoogleConnection
-    _, conn = await _user_and_connection(db)
-    t1, t0 = datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC)
-    async with db.session() as session:
-        for when in (t1, t0, datetime(2026, 9, 1, tzinfo=UTC), None):
-            await p.update_earliest_reference_time(session, conn.id, "gmail", when)
-        await p.update_earliest_reference_time(session, conn.id, "calendar", datetime(2020, 1, 1, tzinfo=UTC))   # gmail only
-        await p.update_earliest_reference_time(session, uuid.uuid4(), "gmail", t0)                                # unknown: no-op
-    async with db.session() as session:
-        assert (await session.get(GoogleConnection, conn.id)).earliest_gmail_at == t0

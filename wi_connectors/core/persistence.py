@@ -505,23 +505,3 @@ async def mark_connection_reauth_required(connection_id: uuid.UUID) -> bool:
         conn.status = GoogleConnectionStatus.REAUTH_REQUIRED
         await session.commit()
         return True
-
-
-async def update_earliest_reference_time(
-    session: AsyncSession, connection_id: uuid.UUID, connector_type: str, reference_time: datetime | None,
-) -> None:
-    """Keeps GoogleConnection.earliest_gmail_at as a running minimum - called from core/ingest.py
-    once per newly-recorded document. See wi_rag.answer's
-    CheckDataCompleteness, the only reader - this
-    replaced a live MIN() scan over gmail_messages/calendar_events once
-    those tables were dropped.
-    """
-    if reference_time is None or connector_type != "gmail":
-        return
-    column = "earliest_gmail_at"
-    conn = await session.get(GoogleConnection, connection_id)
-    if conn is None:
-        return
-    current = getattr(conn, column)
-    if current is None or reference_time < current:
-        setattr(conn, column, reference_time)

@@ -7,7 +7,6 @@ from wi_common.pipeline import Step
 from ..context import QueryContext
 from .step01_classify_intent import ClassifyIntent
 from .step02_extract_keywords_and_dates import ExtractKeywordsAndDates
-from .step02c_check_data_completeness import CheckDataCompleteness
 from .step03_retrieve_by_keyword import RetrieveByKeyword
 from .step03c_retrieve_by_date_range import RetrieveByDateRange
 from .step04_retrieve_fallback_ranked_search import RetrieveFallbackRankedSearch
@@ -32,7 +31,6 @@ PIPELINE: list[Step[QueryContext]] = [
     # Re-add it as a new package if that tradeoff turns out to matter -
     # the git history of this file (and wi_consumers/wi_rag/answer/structured/) has
     # the previous working version to start from.
-    CheckDataCompleteness(),
     RetrieveByKeyword(),
     RetrieveByDateRange(),
     RetrieveFallbackRankedSearch(),
@@ -45,7 +43,6 @@ PIPELINE: list[Step[QueryContext]] = [
 __all__ = [
     "PIPELINE",
     "BuildContextSections",
-    "CheckDataCompleteness",
     "ClassifyIntent",
     "ExtractKeywordsAndDates",
     "GeneralKnowledgeFallback",

@@ -9,6 +9,5 @@ class SynthesizeAnswer(Step[QueryContext]):
         ctx.answer = await synthesize_grounded_answer(
             ctx.question, ctx.facts, ctx.entities, ctx.messages, ctx.communities,
             comparison_periods=ctx.comparison_periods,
-            completeness_caveat=ctx.completeness_caveat,
             user_id=ctx.user_id,
         )

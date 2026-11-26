@@ -292,9 +292,8 @@ def _answer(headline, bullets=(), caveat=None):
     return json.dumps({"headline": headline, "bullets": list(bullets), "caveat": caveat})
 
 
-async def test_synthesis_with_no_context_returns_only_the_completeness_caveat(llm):
+async def test_synthesis_with_no_context_returns_nothing(llm):
     assert await helpers.synthesize_grounded_answer("q", [], [], [], user_id=TEST_USER) is None
-    assert await helpers.synthesize_grounded_answer("q", [], [], [], completeness_caveat="still importing", user_id=TEST_USER) == "still importing"
     assert llm.calls == []
 
 
@@ -302,14 +301,14 @@ async def test_synthesis_sends_numbered_sections_with_strict_json_schema(llm):
     llm.script(_answer("You paid Uber twice", ["Uber $12", "Uber $3"]))
     answer = await helpers.synthesize_grounded_answer(
         "uber spend?", ["Paid Uber $12", "Paid Uber $3"], ["Uber: ride company"], ["Receipt: thanks"],
-        ["Rides: transport"], completeness_caveat="Only data from 2026-10-01 onward.",
+        ["Rides: transport"],
         comparison_periods=[("this month", datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))], user_id=TEST_USER
     )
     assert answer == "You paid Uber twice\n• Uber $12\n• Uber $3"
     call = llm.calls[0]
     assert call.prompt.startswith("Question: uber spend?\n\nFacts:\n1. Paid Uber $12\n2. Paid Uber $3")
     for section in ("Entities:\n1. Uber: ride company", "Messages:\n1. Receipt: thanks",
-                    "Communities:\n1. Rides: transport", "Data completeness note:\nOnly data from 2026-10-01 onward."):
+                    "Communities:\n1. Rides: transport"):
         assert section in call.prompt
     assert '"this month": 2026-11-01 to 2026-11-30' in call.system
     assert call.response_format["json_schema"]["strict"] is True

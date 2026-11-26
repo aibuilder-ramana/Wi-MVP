@@ -47,7 +47,7 @@ each table is written or read. Feature flags are production's.
 
 | Table | What it is for | Written by | Read by |
 |---|---|---|---|
-| `google_connections` | Each connected Google account: the encrypted refresh token, granted scopes, status (`ACTIVE` / `REAUTH_REQUIRED`), and how far back mail and calendar were read | wi-web-service (OAuth callback) | wi-ingestion (sync), wi-super-root (Gmail and Calendar tools), wi-nudges-worker, account deletion |
+| `google_connections` | Each connected Google account: the encrypted refresh token, granted scopes and status (`ACTIVE` / `REAUTH_REQUIRED`) | wi-web-service (OAuth callback) | wi-ingestion (sync), wi-super-root (Gmail and Calendar tools), wi-nudges-worker, account deletion |
 | `swiggy_connections` | The connected Swiggy account's encrypted tokens | wi-web-service (Swiggy OAuth) | wi-super-root (`swiggy_tool`) |
 
 **Example:** you ask Wi on WhatsApp "what's on my calendar tomorrow". The Calendar tool loads your `google_connections` row, decrypts the refresh token, gets an access token, and calls Google.
@@ -190,6 +190,18 @@ The data behind the website's Circle page and the "people you might ask" WhatsAp
 ---
 
 ## 12. Which tables look unnecessary
+
+**Removals ship together.** Every table or column removal goes into one
+batch: one migration, one deploy, one access-log entry. The batch lives on
+branch `schema/drop-earliest-columns` (draft PR).
+
+Already in the batch:
+- `google_connections.earliest_gmail_at` and `earliest_calendar_at`: how
+  far back mail had been imported. Unused since Wi answers from a live
+  Gmail search and only ingests mail from the moment an account is
+  connected. Removed with the wi_rag completeness check that read them.
+
+Still to decide (below):
 
 | Table | Why it looks unnecessary | Before removing |
 |---|---|---|
