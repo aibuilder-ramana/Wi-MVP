@@ -30,10 +30,11 @@ QueryEvent logging moved here from the old answer_pipeline.py - still
 needed regardless of which orchestration approach produces the answer.
 """
 import asyncio
+import contextlib
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
@@ -48,6 +49,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 
 from . import telemetry as agent_telemetry
+from .config import get_settings as get_agent_settings
 from .graph import ainvoke_agent, get_agent_graph
 from .onboarding import handle_presignup
 from .recommendations import compute_recommendation as compute_demo_recommendation
@@ -65,6 +67,11 @@ logger = logging.getLogger("wi_super_root")
 SOMETHING_WENT_WRONG = "Sorry, something went wrong on my end while looking that up. Please try again in a moment."
 ACK_MESSAGE = "On it — give me a moment and I'll message you back with the answer."
 NOT_YET_AVAILABLE_MESSAGE = "This number isn't enabled for the new assistant yet."
+STILL_WORKING_MESSAGE = "Still working on it - this one is taking a little longer. I'll send the answer as soon as it's ready."
+TOO_SLOW_MESSAGE = (
+    "Sorry, that took too long and I had to stop. Please send it again. "
+    "If you asked me to send or schedule something, check whether it went through first."
+)
 
 # Upper bound on how many separate WhatsApp messages one answer gets
 # split into - enough to feel like it's arriving progressively rather
@@ -362,6 +369,59 @@ async def _send_carousels(turn: _Turn, outcome: _Outcome) -> None:
             logger.error("carousel send failed", exc_info=True, extra={"from_number": turn.from_number, "kind": kind})
 
 
+# One turn at a time per phone number. Each WhatsApp message arrives as its
+# own webhook call and runs as its own background task, so without this two
+# quick messages ran side by side on the same conversation: the second could
+# be answered first, or both replies arrive together. asyncio.Lock hands the
+# lock over in arrival order, so replies go out in the order the messages
+# came in. In-process is enough: wi-super-root runs a single replica (the
+# Meta webhook is served there); with more replicas this needs a shared lock.
+_turn_locks: dict[str, asyncio.Lock] = {}
+_turn_waiters: dict[str, int] = {}
+
+
+@contextlib.asynccontextmanager
+async def _one_turn_at_a_time(from_number: str) -> AsyncIterator[None]:
+    lock = _turn_locks.setdefault(from_number, asyncio.Lock())
+    _turn_waiters[from_number] = _turn_waiters.get(from_number, 0) + 1
+    if lock.locked():
+        agent_telemetry.turns_queued.add(1)
+    try:
+        async with lock:
+            yield
+    finally:
+        _turn_waiters[from_number] -= 1
+        if not _turn_waiters[from_number]:       # nobody else waiting: forget the number
+            _turn_waiters.pop(from_number, None)
+            _turn_locks.pop(from_number, None)
+
+
+class _StillWorkingNotice:
+    """Sends STILL_WORKING_MESSAGE once if the answer isn't ready after
+    `after_seconds`. stop() cancels it if it hasn't gone yet, or waits for
+    a send already under way, so it can never arrive after the answer."""
+
+    def __init__(self, send_fn: SendText, from_number: str, after_seconds: float) -> None:
+        self._send_fn, self._from_number = send_fn, from_number
+        self._sending: asyncio.Future[str | None] | None = None
+        self._task = asyncio.create_task(self._run(after_seconds))
+
+    async def _run(self, after_seconds: float) -> None:
+        await asyncio.sleep(after_seconds)
+        self._sending = asyncio.ensure_future(asyncio.to_thread(self._send_fn, self._from_number, STILL_WORKING_MESSAGE))
+        await asyncio.shield(self._sending)
+
+    async def stop(self) -> None:
+        self._task.cancel()
+        if self._sending is None:
+            return
+        try:
+            await self._sending
+            agent_telemetry.still_working_sent.add(1)
+        except Exception:
+            logger.warning("still-working message failed", exc_info=True, extra={"from_number": self._from_number})
+
+
 async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside
     from_number: str, body: str, send_fn: SendText, confirm_delivery_fn: ConfirmDelivery | None = None,
     send_carousel_fn: SendCarousel | None = None, send_expert_carousel_fn: SendCarousel | None = None,
@@ -375,16 +435,36 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
     tacked onto the real agent answer, additively, for a user whose phone
     is on FeatureFlags.demo_phone_allowlist (see _queue_demo_carousels).
     """
+    async with _one_turn_at_a_time(from_number):
+        await _answer_turn(
+            _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn),
+            confirm_delivery_fn, send_buttons_fn,
+        )
+
+
+async def _answer_turn(turn: _Turn, confirm_delivery_fn: ConfirmDelivery | None, send_buttons_fn: SendButtons | None) -> None:
+    """One message, start to reply. Every path ends in a reply: the answer,
+    SOMETHING_WENT_WRONG if it failed, or TOO_SLOW_MESSAGE if it ran past
+    the time limit (with STILL_WORKING_MESSAGE sent on the way)."""
+    from_number, body, send_fn = turn.from_number, turn.body, turn.send_fn
+    settings = get_agent_settings().agent
     start = time.monotonic()
-    turn = _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn)
     outcome = _Outcome()
+    notice = _StillWorkingNotice(send_fn, from_number, settings.still_working_seconds)
     try:
-        await _produce_answer(turn, outcome)
+        await asyncio.wait_for(_produce_answer(turn, outcome), timeout=settings.turn_timeout_seconds)
+    except TimeoutError:
+        outcome.status = "TIMEOUT"
+        outcome.error_message = f"no answer after {settings.turn_timeout_seconds:.0f}s"
+        logger.error("agent turn timed out", extra={"from_number": from_number, "seconds": settings.turn_timeout_seconds})
+        outcome.answer = TOO_SLOW_MESSAGE
     except Exception as error:
         outcome.status = "FAILED"
         outcome.error_message = f"{type(error).__name__}: {error}"
         logger.error("agent pipeline failed", exc_info=True, extra={"from_number": from_number})
         outcome.answer = SOMETHING_WENT_WRONG
+    finally:
+        await notice.stop()
 
     elapsed = time.monotonic() - start
     duration_ms = int(elapsed * 1000)
