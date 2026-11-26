@@ -136,3 +136,17 @@ async def test_finished_numbers_are_forgotten(world):
     _, _, _, send = world
     await _say(send, "111", "one")
     assert "111" not in pipeline._turn_locks and "111" not in pipeline._turn_waiters
+
+
+async def test_no_note_when_sleep_is_instant(world, monkeypatch):
+    """Other tests make asyncio.sleep instant to skip chunk delays; a quick
+    answer must still get no 'still working' note."""
+    sent, _, _, send = world
+
+    async def instant(_seconds):
+        return None
+
+    monkeypatch.setattr(pipeline.asyncio, "sleep", instant)
+    for i in range(20):
+        await _say(send, "111", f"q{i}")
+    assert pipeline.STILL_WORKING_MESSAGE not in [t for _, t in sent]

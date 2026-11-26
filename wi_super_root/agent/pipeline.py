@@ -404,14 +404,24 @@ class _StillWorkingNotice:
     def __init__(self, send_fn: SendText, from_number: str, after_seconds: float) -> None:
         self._send_fn, self._from_number = send_fn, from_number
         self._sending: asyncio.Future[str | None] | None = None
+        self._done = asyncio.Event()
         self._task = asyncio.create_task(self._run(after_seconds))
 
     async def _run(self, after_seconds: float) -> None:
-        await asyncio.sleep(after_seconds)
+        # Waits on the answer being done, not on a bare sleep: once stop()
+        # has run, the note can't go out, whatever the timing.
+        try:
+            await asyncio.wait_for(self._done.wait(), timeout=after_seconds)
+            return
+        except TimeoutError:
+            pass
+        if self._done.is_set():
+            return
         self._sending = asyncio.ensure_future(asyncio.to_thread(self._send_fn, self._from_number, STILL_WORKING_MESSAGE))
         await asyncio.shield(self._sending)
 
     async def stop(self) -> None:
+        self._done.set()
         self._task.cancel()
         if self._sending is None:
             return
