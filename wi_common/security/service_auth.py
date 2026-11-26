@@ -7,7 +7,8 @@
 - Gmail Pub/Sub push: Google's signed OIDC token (verify_pubsub_push).
 
 Also the browser-facing hardening every public app installs:
-install_http_hardening(app) adds the CORS allowlist and security headers.
+install_http_hardening(app) adds the CORS allowlist, security headers and the
+repeated-query-parameter guard (llm_gateway.security.install_query_guard).
 """
 import hmac
 import logging
@@ -17,6 +18,7 @@ from typing import Dict, Optional
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from llm_gateway.security import install_query_guard
 from wi_common.config import get_settings
 
 logger = logging.getLogger("wi_common.security.service_auth")
@@ -128,6 +130,10 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
         # Cross-origin isolation without breaking the few cross-origin images
         # we show (Google profile pictures): they load, just without cookies.
         headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+
+    # Registered first, so it runs inside the headers middleware below and
+    # its 400 still carries the security headers.
+    install_query_guard(app)
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:

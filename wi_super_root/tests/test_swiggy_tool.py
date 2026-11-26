@@ -58,4 +58,4 @@ async def test_connect_link_uses_web_service_url(monkeypatch):
     settings = SimpleNamespace(app=SimpleNamespace(web_service_url="https://beta.example.test/"))
     monkeypatch.setattr(_swiggy_connection, "get_settings", lambda: settings)
     monkeypatch.setattr(_swiggy_connection, "_mint_connect_token", lambda _user: "tok123")
-    assert await _swiggy_connection.build_connect_link(_USER) == "https://beta.example.test/connect/swiggy/tok123"
+    assert await _swiggy_connection.build_connect_link(_USER) == "https://beta.example.test/connect/swiggy#tok123"

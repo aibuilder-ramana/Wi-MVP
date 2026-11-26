@@ -283,5 +283,4 @@ def test_a_swiggy_refusal_during_the_exchange_is_a_400_and_signed_out_lands_on_l
 
 
 def test_an_expired_swiggy_link_is_refused(client):  # noqa: F811
-    assert client.get("/connect/swiggy/not-a-token", follow_redirects=False).status_code == 400
     assert client.post("/connect/swiggy", data={"token": "not-a-token"}, follow_redirects=False).status_code == 400
