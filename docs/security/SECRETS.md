@@ -7,6 +7,9 @@ the two disagree.
 ## Where secrets live
 
 - **Storage:** every production secret is a Railway variable, encrypted at rest by Railway.
+  - Every secret in the tables below is **sealed** in Railway: the service still receives it, but no person can view its value again, in the dashboard, the CLI or the API. A sealed secret can only be replaced with a new value.
+  - A secret used by several services is one sealed **shared variable** (project level); each allowed service references it (`${{shared.OPENAI_API_KEY}}`). A shared variable reaches only the services that reference it, so the table below still holds, and rotating it is one change.
+  - Operator scripts never read a secret out of Railway. `make delete-account` runs its call inside the wi-web-service container, which already holds the service token.
   - None are in source code, the git history (gitleaks scan, 411 commits, no findings), container images or GitHub.
 - **Delivery:** a service receives its secrets as environment variables when it starts. Each service gets only the variables set on it in Railway.
 - **Rule:** a secret is set only on the services in the table below.
@@ -44,9 +47,9 @@ These run vendor images, not our code, so they are checked by review against thi
 
 ## People
 
-- **Access:** only Railway workspace members with access to the `wi-platform` project can read secrets, in the Railway dashboard or CLI.
+- **Access:** because the secrets are sealed, nobody can read their values. Only Railway workspace members with access to the `wi-platform` project can replace a secret or add one.
 - **Sign-in:** Railway sign-in requires two-step verification.
-- **Logging:** each time a person reads or changes a production secret, the reason is recorded in `ACCESS_LOG.md`.
+- **Logging:** each time a person changes a production secret, the reason is recorded in `ACCESS_LOG.md`.
 - **On change:** changing a variable redeploys the service. Railway's deployment history records who triggered the redeploy and when. The next start of that service logs the secrets it received (below).
 
 ## Monitoring of every retrieval by a service
