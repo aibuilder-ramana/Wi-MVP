@@ -326,7 +326,58 @@ class PostgresStore:
 
 ## Single-use sign-in links
 
-A link is spent by a POST and recorded as used (1.3.2).
+The token is in the link's #fragment, never the URL path or query (2.1.1). Opening the link sends no token; the page posts it, and the POST uses it once (1.3.2).
+
+`wi_super_root/agent/helpers/_google_connection.py` line 111: `build_connect_link`
+
+```python
+async def build_connect_link(user_id: uuid.UUID) -> str:
+    """Mints a stateless, signed connect link (wi_common.utils.
+    whatsapp_signing - no database write at all) and builds the real,
+    clickable URL for it - the one place that knows the URL shape
+    (wi_web_service's GET /connect/whatsapp, token in the #fragment). Used for the
+    plain-text fallback below and by connector_tool.py's connect_account.
+    """
+    token = _mint_connect_token(user_id)
+    base_url = get_settings().app.web_service_url.rstrip("/")
+    # The token goes in the #fragment, never the path or query: browsers
+    # don't send a fragment to any server, so it can't reach access logs,
+    # proxies or a Referer header (CASA 2.1.1). The page reads it and POSTs it.
+    return f"{base_url}/connect/whatsapp#{token}"
+```
+
+`wi_web_service/ui.py` line 53: `render_continue_page`
+
+```python
+def render_continue_page(action: str, title: str, message: str, expired: str) -> str:
+    """The page a one-time WhatsApp link opens. The token is in the link's
+    #fragment, which the browser never sends to us (CASA 2.1.1): this
+    script copies it into the form, removes it from the address bar, and
+    the Continue button POSTs it. Opening the page uses nothing, so a link
+    preview or prefetch can't spend the link (CASA 1.3.2)."""
+    return _page(f"""
+<h1>{escape(title)}</h1>
+<p>{escape(message)}</p>
+<form method="post" action="{escape(action)}" id="link-form">
+<input type="hidden" name="token" id="link-token" value="">
+<button class="btn btn-primary" type="submit">Continue</button>
+</form>
+<p class="error" id="link-missing" hidden>{escape(expired)}</p>
+<script>
+(function () {{
+  var token = '';
+  try {{ token = decodeURIComponent(window.location.hash.slice(1)); }} catch (e) {{ token = ''; }}
+  history.replaceState(null, '', window.location.pathname);
+  if (!token) {{
+    document.getElementById('link-form').hidden = true;
+    document.getElementById('link-missing').hidden = false;
+    return;
+  }}
+  document.getElementById('link-token').value = token;
+}})();
+</script>
+""")
+```
 
 `wi_web_service/main.py` line 192: `_use_link_token`
 
@@ -345,24 +396,23 @@ async def _use_link_token(purpose: str, token: str) -> uuid.UUID | None:
     return user_id
 ```
 
-`wi_web_service/main.py` line 206: `connect_from_whatsapp_page`
+`wi_web_service/main.py` line 206: `GET /connect/whatsapp`
 
 ```python
-@app.get("/connect/whatsapp/{token}", response_class=HTMLResponse, response_model=None)
-async def connect_from_whatsapp_page(token: str) -> HTMLResponse:
-    """A signed link minted by wi_super_root's onboarding flow and sent over
-    WhatsApp (wi_common.security.whatsapp_signing). Opening it only shows a
-    Continue button: the token is used by the POST below, so a WhatsApp
-    link preview or a browser prefetch can't spend it."""
-    if verify_whatsapp_token("connect", token) is None:
-        return HTMLResponse(ui.render_error_page(_EXPIRED_CONNECT_LINK), status_code=400)
+@app.get("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
+async def connect_from_whatsapp_page() -> HTMLResponse:
+    """A signed link minted by wi_super_root (wi_common.security.
+    whatsapp_signing) and sent over WhatsApp as /connect/whatsapp#<token>.
+    The token never reaches this server on a GET - it is in the #fragment
+    (CASA 2.1.1). The page only shows a Continue button that POSTs it, so a
+    WhatsApp link preview or a browser prefetch can't spend it."""
     return HTMLResponse(ui.render_continue_page(
-        "/connect/whatsapp", token, "Connect Google to Wi",
-        "Continue to sign in and choose what Wi can read.",
+        "/connect/whatsapp", "Connect Google to Wi",
+        "Continue to sign in and choose what Wi can read.", _EXPIRED_CONNECT_LINK,
     ))
 ```
 
-`wi_web_service/main.py` line 223: `connect_from_whatsapp`
+`wi_web_service/main.py` line 222: `POST /connect/whatsapp`
 
 ```python
 @app.post("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
