@@ -31,6 +31,11 @@ def test_a_secret_nobody_listed_is_a_violation_everywhere():
         assert audit("wi-super-root", {name: VALUE}).unlisted == (name,), name
 
 
+def test_known_non_secrets_found_in_production_images_are_not_flagged():
+    assert audit("llm-gateway", {"GPG_KEY": "7169605F62C751356D054A26A821E680E5FA6305",
+                                 "OAUTHLIB_RELAX_TOKEN_SCOPE": "1"}).violations == ()
+
+
 def test_empty_variables_are_not_secrets():
     assert audit("wi-nudges-worker", {"ENCRYPTION_KEY": "  "}).violations == ()
 
