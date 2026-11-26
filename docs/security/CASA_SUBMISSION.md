@@ -1,6 +1,7 @@
 # CASA assessment answers (Wi)
 
 > **Revalidation:** the 4 rows TAC failed (2.1.1, 5.1.1, 5.1.7, 6.7.1) are in [CASA_REVALIDATION.md](CASA_REVALIDATION.md), with copy buttons.
+
 One row per portal question, in portal order. Set **Applicable**, paste the **Developer comment**, and upload what **Upload** says. The portal takes **PNG/JPG images only, up to 10 per row**: ✅ is a ready image (click to download; all are also in `~/Desktop/CASA_upload/`), ❌ is a screenshot you take (steps in the cell), every row has at least one image (the portal requires evidence on all rows).
 
 | S.No | Req | Requirement | Applicable | Action | Upload | Developer comment (paste this) |
