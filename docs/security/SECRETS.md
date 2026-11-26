@@ -70,6 +70,21 @@ How we see each secret being used, and what alerts on misuse:
 - **`ENCRYPTION_KEY`, `GOOGLE_CLIENT_SECRET`:** a failed token refresh moves the connection to `REAUTH_REQUIRED`. The alert *Syncs failing* pages.
 - **Database credentials:** the Platform dashboard shows connections and load. A connection spike pages through *Postgres connections above 80%*.
 
+## Rotation and revocation
+
+| Secret | How to rotate | When |
+|---|---|---|
+| `ENCRYPTION_KEY` | No downtime: set `"<new>,<old>"`, run `scripts/rotate_encryption_key.py` (re-encrypts every stored token), then set `"<new>"` | Yearly, or at once if exposed (last: 2026-11-20) |
+| `INTERNAL_SERVICE_TOKEN` | Generate in the shell, set the same new value on every service that holds it in one change | Yearly, on offboarding, or at once if exposed |
+| `SESSION_SECRET_KEY` | Set a new value: every session cookie becomes invalid and users sign in again | Yearly, or at once if exposed |
+| `SESSION_OTP_SECRET_KEY` | Set a new value: open one-time links and login codes stop working (they last minutes) | Yearly, or at once if exposed |
+| `OPENAI_API_KEY`, `META_WHATSAPP_*`, `GOOGLE_CLIENT_SECRET`, `NEO4J_PASSWORD` | Create a new key at the vendor, set it on the allowed services, then revoke the old one at the vendor | Yearly, or at once if exposed |
+| Database and monitoring passwords | `ALTER ROLE ... PASSWORD` with a value generated in the shell, set on the allowed services | Yearly, or at once if exposed |
+
+- **Generating values:** new values are generated in a shell and written straight to Railway. They are never printed, pasted in chat, or written to a file.
+- **An exposed secret** is rotated and the old value revoked at once. See *Incident response* in `POLICIES.md`; the rotation is recorded in `ACCESS_LOG.md`.
+- **A secret no longer used** is deleted from Railway and revoked at its vendor. For example, on 2026-11-26 the old Twilio, test OpenAI and control-plane credentials were removed.
+
 ## Changing this policy
 
 1. Add or change the row in `llm_gateway/secret_policy.py` and in this file, in the same pull request.

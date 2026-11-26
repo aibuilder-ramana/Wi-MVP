@@ -58,13 +58,34 @@ def duplicate_query_keys(query_string: str) -> list[str]:
 
 DUPLICATE_QUERY_DETAIL = "Each query parameter may appear only once"
 
+# Names under which a credential could be passed in a URL. No Wi route takes
+# any of them; a request that tries is refused, so a client can't get into
+# the habit and put a secret in logs, history or a Referer (CASA 2.1.1).
+# OAuth callbacks' code/state and Meta's own webhook handshake
+# (hub.verify_token, Meta's protocol) are not on the list.
+CREDENTIAL_QUERY_NAMES = frozenset({
+    "access_token", "refresh_token", "id_token", "token", "auth_token", "service_token", "x-service-token",
+    "api_key", "apikey", "key", "secret", "client_secret", "password", "passwd", "pwd",
+    "session", "sessionid", "session_id", "jwt", "authorization", "otp",
+})
+CREDENTIAL_QUERY_DETAIL = "Credentials are not accepted in the URL; send them in a header, cookie or request body"
+
+
+def credential_query_keys(query_string: str) -> list[str]:
+    """Names in the query string that look like a credential (case-insensitive)."""
+    return sorted({key for key, _ in parse_qsl(query_string, keep_blank_values=True)
+                   if key.strip().lower() in CREDENTIAL_QUERY_NAMES})
+
 
 def install_query_guard(app: FastAPI) -> None:
-    """HTTP parameter pollution (CASA 5.1.1): a request that repeats a
-    query parameter (?user=a&user=b) is refused with 400 before any route
-    runs, so no code ever has to choose between conflicting values and no
-    two layers (proxy, framework, handler) can disagree about which one
-    won. Every Wi service installs this. Only names are logged, never values."""
+    """Every Wi service installs this; both checks run before any route.
+    - HTTP parameter pollution (CASA 5.1.1): a request that repeats a query
+      parameter (?user=a&user=b) is refused with 400, so no code ever has to
+      choose between conflicting values and no two layers (proxy,
+      framework, handler) can disagree about which one won.
+    - Credentials in the URL (CASA 2.1.1): ?token=, ?api_key=, ?password=
+      and the like are refused with 400.
+    Only parameter names are logged, never values."""
     @app.middleware("http")
     async def _refuse_duplicate_query_params(
         request: Request, call_next: Callable[[Request], Awaitable[Response]],
@@ -73,6 +94,10 @@ def install_query_guard(app: FastAPI) -> None:
         if repeated:
             logger.warning("repeated query parameter refused", extra={"path": request.url.path, "params": repeated[:5]})
             return JSONResponse(status_code=400, content={"detail": DUPLICATE_QUERY_DETAIL})
+        credentials = credential_query_keys(request.url.query)
+        if credentials:
+            logger.warning("credential in query string refused", extra={"path": request.url.path, "params": credentials[:5]})
+            return JSONResponse(status_code=400, content={"detail": CREDENTIAL_QUERY_DETAIL})
         return await call_next(request)
 
 

@@ -65,6 +65,11 @@ _SECRET_SHAPED = re.compile(r"KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|PRIVAT
 # Set by Railway itself, never secrets (RAILWAY_*), or configuration whose
 # name merely contains a matching word.
 _NOT_SECRETS = re.compile(r"^RAILWAY_|_MODEL$|_KEY_ID$")
+# Named exactly, each with the reason it isn't a secret.
+KNOWN_NOT_SECRETS = {
+    "GPG_KEY": "set by the official Python base image: fingerprint of the public key that signed the Python release",
+    "OAUTHLIB_RELAX_TOKEN_SCOPE": "oauthlib on/off flag (the Google OAuth code sets it)",
+}
 
 
 @dataclass(frozen=True)
@@ -89,6 +94,6 @@ def audit(service: str, environ: Mapping[str, str] | None = None) -> SecretAudit
         secret = POLICY.get(name)
         if secret is not None:
             (loaded if service in secret.services else not_permitted).append(name)
-        elif _SECRET_SHAPED.search(name) and not _NOT_SECRETS.search(name):
+        elif _SECRET_SHAPED.search(name) and not _NOT_SECRETS.search(name) and name not in KNOWN_NOT_SECRETS:
             unlisted.append(name)
     return SecretAudit(service, tuple(loaded), tuple(not_permitted), tuple(unlisted))

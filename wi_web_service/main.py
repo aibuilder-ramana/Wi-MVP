@@ -238,7 +238,7 @@ async def connect_from_whatsapp(token: str = Form(...)) -> HTMLResponse | Redire
 @app.get("/connect/google", response_class=HTMLResponse, response_model=None)
 async def google_consent_disclosure(
     request: Request,
-    sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
+    sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64, pattern="^[a-z]+(,[a-z]+)*$"),
     user: User = CurrentUser,
 ) -> str:
     """Wi's own in-context disclosure, shown before Google's own consent
@@ -254,7 +254,7 @@ async def google_consent_disclosure(
 @app.get("/api/connectors/google/connect", response_model=None)
 async def connect_google_from_workspace(
     request: Request,
-    sources: str = Query(default=",".join(AVAILABLE_SOURCES)),
+    sources: str = Query(default=",".join(AVAILABLE_SOURCES), max_length=64, pattern="^[a-z]+(,[a-z]+)*$"),
     user: User = CurrentUser,
 ) -> RedirectResponse:
     """Redirects to Google's consent screen, forcing the resulting
@@ -271,9 +271,9 @@ async def connect_google_from_workspace(
 async def google_callback(
     request: Request,
     background_tasks: BackgroundTasks,
-    code: str | None = None,
-    state: str | None = None,
-    error: str | None = None,
+    code: str | None = Query(None, max_length=2048),
+    state: str | None = Query(None, max_length=256),
+    error: str | None = Query(None, max_length=200),
 ) -> HTMLResponse | RedirectResponse:
     if error:
         return HTMLResponse(ui.render_error_page(f"Google returned an error: {error}"), status_code=400)
@@ -370,7 +370,10 @@ async def connect_swiggy_from_workspace(request: Request, user: User = CurrentUs
 
 @app.get("/auth/swiggy/callback", response_class=HTMLResponse, response_model=None)
 async def swiggy_callback(
-    request: Request, code: str | None = None, state: str | None = None, error: str | None = None,
+    request: Request,
+    code: str | None = Query(None, max_length=2048),
+    state: str | None = Query(None, max_length=256),
+    error: str | None = Query(None, max_length=200),
 ) -> HTMLResponse | RedirectResponse:
     if error:
         return HTMLResponse(ui.render_error_page(f"Swiggy returned an error: {error}"), status_code=400)

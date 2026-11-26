@@ -12,7 +12,7 @@ instead of seeing its own empty network.
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -44,7 +44,9 @@ async def get_overview(user: User = CurrentUser) -> dict[str, Any]:
 
 
 @router.get("/topic/{topic_id}/best", response_model=None)
-async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser) -> dict[str, Any]:
+async def get_topic_best(
+    topic_id: str, limit: int = Query(3, ge=1, le=20), user: User = CurrentUser,
+) -> dict[str, Any]:
     """Backs the "Best people to ask about X" strip shown once a topic is
     scoped from search - the same rank_people_for_topic/ask_rows the
     natural-language /ask endpoint uses, just for a topic already resolved
@@ -71,13 +73,15 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
 @router.get("/people")
 async def get_people(  # noqa: PLR0913 - FastAPI route: each parameter is a query-string field
     user: User = CurrentUser,
-    circle: str | None = None,
-    topic: str | None = None,
-    filter: str | None = None,
-    q: str | None = None,
-    sort: str = "tie",
-    limit: int = 40,
-    offset: int = 0,
+    # Every query field has a type, a length or range, and where it is a
+    # choice, the allowed values (CASA 5.1.1). Out of range is a 422.
+    circle: str | None = Query(None, max_length=20),
+    topic: str | None = Query(None, max_length=64),
+    filter: str | None = Query(None, pattern="^(dormant|active|onwi)$"),
+    q: str | None = Query(None, max_length=100),
+    sort: str = Query("tie", pattern="^(tie|recent|expertise)$"),
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100_000),
 ) -> dict[str, Any]:
     if circle and circle not in CIRCLE_META:
         raise HTTPException(status_code=400, detail=f"circle must be one of {list(CIRCLE_META)}")
@@ -90,7 +94,7 @@ async def get_people(  # noqa: PLR0913 - FastAPI route: each parameter is a quer
 
 
 @router.get("/search", response_model=None)
-async def search(q: str = "", user: User = CurrentUser) -> dict[str, Any]:
+async def search(q: str = Query("", max_length=100), user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         groups = await circle_search.search_suggestions(session, effective_user_id, q)
