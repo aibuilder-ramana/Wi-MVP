@@ -48,7 +48,9 @@ def test_every_application_secret_names_only_known_services():
 
 def test_the_document_and_the_code_give_the_same_access():
     rows = {}
-    for line in DOC.read_text().splitlines():
+    text = DOC.read_text()
+    access_table = text[text.index("## Application services"):text.index("## Infrastructure services")]
+    for line in access_table.splitlines():
         match = re.match(r"\| `([A-Z0-9_]+)` \| ([^|]+) \|", line)
         if match and match.group(1) in POLICY:
             rows[match.group(1)] = {s.strip() for s in match.group(2).split(",")}
