@@ -156,7 +156,7 @@ def _redirect_to_google_consent(
 ) -> RedirectResponse:
     """Two callers: /api/connectors/google/connect (an already-signed-in
     user connecting/reconnecting from /workspace, onboarding_user_id =
-    the real session user) and /connect/whatsapp/{token} (a WhatsApp-first
+    the real session user) and POST /connect/whatsapp (a WhatsApp-first
     onboarding user who has no session yet at all - onboarding_user_id
     comes from the consumed connect token instead, see that route's own
     docstring). Either way, this function itself stays session-agnostic -
@@ -203,17 +203,16 @@ async def _use_link_token(purpose: str, token: str) -> uuid.UUID | None:
     return user_id
 
 
-@app.get("/connect/whatsapp/{token}", response_class=HTMLResponse, response_model=None)
-async def connect_from_whatsapp_page(token: str) -> HTMLResponse:
-    """A signed link minted by wi_super_root's onboarding flow and sent over
-    WhatsApp (wi_common.security.whatsapp_signing). Opening it only shows a
-    Continue button: the token is used by the POST below, so a WhatsApp
-    link preview or a browser prefetch can't spend it."""
-    if verify_whatsapp_token("connect", token) is None:
-        return HTMLResponse(ui.render_error_page(_EXPIRED_CONNECT_LINK), status_code=400)
+@app.get("/connect/whatsapp", response_class=HTMLResponse, response_model=None)
+async def connect_from_whatsapp_page() -> HTMLResponse:
+    """A signed link minted by wi_super_root (wi_common.security.
+    whatsapp_signing) and sent over WhatsApp as /connect/whatsapp#<token>.
+    The token never reaches this server on a GET - it is in the #fragment
+    (CASA 2.1.1). The page only shows a Continue button that POSTs it, so a
+    WhatsApp link preview or a browser prefetch can't spend it."""
     return HTMLResponse(ui.render_continue_page(
-        "/connect/whatsapp", token, "Connect Google to Wi",
-        "Continue to sign in and choose what Wi can read.",
+        "/connect/whatsapp", "Connect Google to Wi",
+        "Continue to sign in and choose what Wi can read.", _EXPIRED_CONNECT_LINK,
     ))
 
 
@@ -344,13 +343,11 @@ def _redirect_to_swiggy_consent(user_id: uuid.UUID) -> RedirectResponse:
 _EXPIRED_SWIGGY_LINK = "This link has expired or was already used - ask Wi to connect Swiggy again for a new one."
 
 
-@app.get("/connect/swiggy/{token}", response_class=HTMLResponse, response_model=None)
-async def connect_swiggy_page(token: str) -> HTMLResponse:
-    """Same as /connect/whatsapp/{token}, for connecting Swiggy."""
-    if verify_whatsapp_token("connect_swiggy", token) is None:
-        return HTMLResponse(ui.render_error_page(_EXPIRED_SWIGGY_LINK), status_code=400)
+@app.get("/connect/swiggy", response_class=HTMLResponse, response_model=None)
+async def connect_swiggy_page() -> HTMLResponse:
+    """Same as GET /connect/whatsapp, for connecting Swiggy."""
     return HTMLResponse(ui.render_continue_page(
-        "/connect/swiggy", token, "Connect Swiggy to Wi", "Continue to sign in to Swiggy.",
+        "/connect/swiggy", "Connect Swiggy to Wi", "Continue to sign in to Swiggy.", _EXPIRED_SWIGGY_LINK,
     ))
 
 

@@ -9,10 +9,15 @@ No Wi service calls these routes today (they use llm_gateway in-process), so
 refusing them breaks nothing. /health stays open for Railway.
 """
 import hmac
+import logging
 import os
 from collections.abc import Awaitable, Callable
+from urllib.parse import parse_qsl
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("llm_gateway.security")
 
 SERVICE_TOKEN_HEADER = "X-Service-Token"  # noqa: S105 - a header name, not a secret
 
@@ -38,7 +43,42 @@ SECURITY_HEADERS = {
 }
 
 
+def duplicate_query_keys(query_string: str) -> list[str]:
+    """Names that appear more than once in a query string, after percent-
+    decoding (so ?a=1&%61=2 counts as a repeat), in first-seen order. The
+    split is the one Starlette itself uses (parse_qsl, "&" only)."""
+    seen: set[str] = set()
+    repeated: list[str] = []
+    for key, _ in parse_qsl(query_string, keep_blank_values=True):
+        if key in seen and key not in repeated:
+            repeated.append(key)
+        seen.add(key)
+    return repeated
+
+
+DUPLICATE_QUERY_DETAIL = "Each query parameter may appear only once"
+
+
+def install_query_guard(app: FastAPI) -> None:
+    """HTTP parameter pollution (CASA 5.1.1): a request that repeats a
+    query parameter (?user=a&user=b) is refused with 400 before any route
+    runs, so no code ever has to choose between conflicting values and no
+    two layers (proxy, framework, handler) can disagree about which one
+    won. Every Wi service installs this. Only names are logged, never values."""
+    @app.middleware("http")
+    async def _refuse_duplicate_query_params(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        repeated = duplicate_query_keys(request.url.query)
+        if repeated:
+            logger.warning("repeated query parameter refused", extra={"path": request.url.path, "params": repeated[:5]})
+            return JSONResponse(status_code=400, content={"detail": DUPLICATE_QUERY_DETAIL})
+        return await call_next(request)
+
+
 def install_security_headers(app: FastAPI) -> None:
+    install_query_guard(app)   # inside the headers middleware, so its 400 carries them too
+
     @app.middleware("http")
     async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         response = await call_next(request)

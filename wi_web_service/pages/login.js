@@ -75,7 +75,7 @@ function renderCountryList(filter) {
   );
   if (!matches.length) { list.innerHTML = '<div class="cc-empty">No matches</div>'; return; }
   list.innerHTML = matches.map(([name, iso2, dial]) => `
-    <div class="cc-item" onclick="selectCountry('${dial}','${iso2}')">
+    <div class="cc-item" onclick="selectCountry(${jsArg(dial)},${jsArg(iso2)})">
       <span>${flagEmoji(iso2)}</span>
       <span class="cc-name">${name}</span>
       <span class="cc-dial">+${dial}</span>
