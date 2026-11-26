@@ -113,15 +113,19 @@ confirm each one before the assessment.
 
 | Vendor | Purpose | Data |
 |---|---|---|
-| Railway | Hosting: all services, Postgres, Neo4j, Redpanda | Everything Wi processes |
-| OpenAI | LLM cleaning, extraction, answers, embeddings | Email text, questions (`store=False`; **Owner action:** ZDR and DPA) |
-| Meta (WhatsApp Cloud API) | Messaging with the user | Messages, phone number |
+| Railway | Hosting: all services, Postgres, Redpanda (Kafka), the monitoring stack | Everything Wi processes |
+| OpenAI | LLM cleaning, extraction, answers, web search, embeddings | Email text, questions (`store=False`; **Owner action:** ZDR and DPA) |
+| Meta (WhatsApp Cloud API) | Messaging with the user, and sending login codes | Messages, phone number, login codes |
 | Google | OAuth, Gmail, Calendar, Pub/Sub | The user's own Google data |
-| Twilio | Login one-time codes | Phone number |
+| Neo4j (Aura, managed) | Knowledge graph of people and topics from email. Graph building is paused; email text in it is blanked after 24 hours | Facts extracted from email |
+| Cloudflare | DNS and TLS proxy for getwi.app, beta.getwi.app, demo.getwi.app | Website traffic (no Gmail data) |
+| Swiggy | Food ordering, only when the user connects Swiggy and asks | The user's Swiggy account data, delivery address |
+
+Login codes go only through Meta (WhatsApp); Twilio was removed in October 2026.
 
 **Encryption (confirmed 2026-11-12, Railway docs, "Encryption at rest and in
 transit"):** everything Railway stores is encrypted at rest with AES-256:
-volumes (Postgres, Neo4j, Redpanda), volume backups and environment
+volumes (Postgres, Redpanda, monitoring), volume backups and environment
 variables, with Railway-managed keys. Traffic between services uses
 Railway's private network, which runs over encrypted WireGuard tunnels.
 Railway is SOC 2 Type II.
