@@ -201,6 +201,18 @@ Already in the batch:
   Gmail search and only ingests mail from the moment an account is
   connected. Removed with the wi_rag completeness check that read them.
 
+Decided, to be added to the batch later:
+- **Ingestion keeps 3 tables:** `connector_sync_state` (where to resume),
+  `ingestion_documents` (stops duplicates) and `ingestion_events` (the outbox: stops lost
+  emails and calendar events). Removed:
+  - `ingestion_item_events`: never read.
+  - `ingestion_event_failures`: dead since Kafka.
+  - `ingestion_event_cursors`: the relay deletes each outbox row once Kafka confirms it,
+    instead of keeping a bookmark. Needs a test that stops the relay mid-send and shows
+    nothing is lost.
+  - `sync_jobs`: first replace what it feeds (the *Syncs failing* alert, sync cancel, and the
+    "still loading your mail" check).
+
 Still to decide (below):
 
 | Table | Why it looks unnecessary | Before removing |
