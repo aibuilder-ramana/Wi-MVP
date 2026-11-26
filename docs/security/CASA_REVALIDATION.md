@@ -7,13 +7,15 @@ For each row in the TAC portal:
 
 Then submit for revalidation. Every other row stays as it is.
 
+The answers avoid code-like strings (HTML tags, script URLs) so the portal's firewall accepts them.
+
 ## Row 9 · 2.1.1 · No passwords or session tokens in URL parameters
 
-**Answer** (1353 of 1500 characters):
+**Answer** (1349 of 1500 characters):
 
 ```text
 Changed: the WhatsApp one-time link no longer has the token in the URL path or query.
-1. Link: https://beta.getwi.app/connect/whatsapp#<token> (Swiggy: /connect/swiggy#<token>). The token is in the URL fragment, which browsers never send to a server. So it is never in a request line, server/proxy log or Referer.
+1. Link: https://beta.getwi.app/connect/whatsapp#TOKEN (Swiggy: /connect/swiggy#TOKEN). The token is in the URL fragment, which browsers never send to a server. So it is never in a request line, server/proxy log or Referer.
 2. GET /connect/whatsapp has no token. The page script copies the fragment into a hidden form field. history.replaceState removes it from the address bar and history entry, so bookmarks and history don't keep it. Continue POSTs it in the body.
 3. The POST checks the HMAC-signed token (≤30 min), uses it once, and sets the session as an HttpOnly, Secure, SameSite cookie. Old path routes are removed (404).
 4. APIs refuse credentials in the URL: every service answers 400 to ?token=, ?access_token=, ?api_key=, ?password=, ?session= and similar names, before any route runs.
@@ -57,16 +59,16 @@ Evidence: live test on all 4 production services (single value 200, repeat 400, 
 
 ## Row 37 · 5.1.7 · Context-aware output escaping (XSS)
 
-**Answer** (1422 of 1500 characters):
+**Answer** (1485 of 1500 characters):
 
 ```text
-Encoding per output context, plus CSP:
-1. HTML text and attributes (title, data-label, value): escapeHtml() in wi_web_service/pages/common.js encodes & < > " ' as entities. Server pages use html.escape (quote=True, the framework's standard encoder). Example values: contact names from email headers, topic labels, search terms, the user's question.
-2. JavaScript: jsArg() encodes a string argument of an inline handler, e.g. openPerson(${jsArg(id)}): a JSON string literal, then HTML-escaped. User data never goes into a <script> block. It arrives as JSON via fetch and is set with textContent/value. There is no eval, new Function or document.write.
-3. URLs: safeUrl() lets href/src be only https:// or a same-site path, then escapes; javascript:, data:, //host and http: become empty. Query values use encodeURIComponent / urllib.parse.quote. Examples: Google profile picture, LinkedIn URL, search term, WhatsApp chat link.
-4. innerHTML is only given strings built from these encoded values; a test fails any page script that puts a raw value in a handler, href or src. No user HTML is accepted or rendered.
-5. CSP: script-src 'self' plus a per-response nonce, no unsafe-inline or unsafe-eval, object-src 'none', frame-ancestors 'none'. Inline handlers run through a shim that only calls named functions with literal arguments.
-Evidence: helpers and their use, tests with a hostile name in every context, a browser test.
+Encoding per output context plus CSP:
+1. HTML text and attributes (title, data-label, value): the escapeHtml helper (pages/common.js) turns the five HTML special characters (ampersand, less-than, greater-than, double and single quote) into entities. Server pages use Python html.escape with quote=True. Examples: contact names from email headers, topic labels, the user's question.
+2. JS context: the jsArg helper encodes a string argument of an inline handler (e.g. a person id in openPerson) as a JSON string literal, then HTML-escapes it. User data is never written into a script block; it arrives as JSON from our API and is set with textContent or value. No dynamic code evaluation is used anywhere.
+3. URLs: the safeUrl helper allows href and src only for https or a same-site path, then escapes. Other schemes (scripting, data, plain http, protocol-relative) become empty. Query values use encodeURIComponent and urllib.parse.quote. Examples: Google profile picture, LinkedIn URL, search term, WhatsApp chat link.
+4. HTML is built only from these encoded values; a test fails any page script that puts a raw value in a handler, href or src. No user HTML is accepted or rendered.
+5. CSP: script-src self plus a per-response nonce, no unsafe-inline or unsafe-eval, object-src none, frame-ancestors none. Inline handlers run through a shim that only calls named functions with literal arguments.
+Evidence: helpers and their use, tests with a hostile name per context, browser test.
 ```
 
 **Images** (3):
