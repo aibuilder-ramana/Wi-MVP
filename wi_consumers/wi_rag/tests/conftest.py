@@ -53,12 +53,12 @@ async def pg():
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from wi_common.db.models import Base, GoogleConnection, IngestionDocument, SyncJob, TopicAlias, TopicLink, User
+    from wi_common.db.models import Base, GoogleConnection, IngestionDocument, TopicAlias, TopicLink, User
     from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
-    tables = [User, GoogleConnection, SyncJob, TopicAlias, TopicLink, IngestionDocument]
+    tables = [User, GoogleConnection, TopicAlias, TopicLink, IngestionDocument]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in tables]))
         await conn.execute(text("TRUNCATE users RESTART IDENTITY CASCADE"))

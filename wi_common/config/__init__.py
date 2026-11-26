@@ -556,9 +556,9 @@ class FeatureFlags(BaseSettings):
     # One switch per ingestion-event consumer (see wi_common.events.log) -
     # each a fully independent on/off, not an allowlist (these gate a
     # background worker loop, not per-user behavior). Off just pauses that
-    # consumer's poll loop; its cursor (ingestion_event_cursors) isn't
-    # touched, so turning it back on resumes from exactly where it left
-    # off - no replay, no reprocessing, no gap-filling logic needed.
+    # consumer; its Kafka consumer-group offset isn't touched, so turning it
+    # back on resumes from where it left off (within the topic's 1-hour
+    # retention) - no replay, no reprocessing.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
     # wi_rag's consumer is the only writer of email into the graph (and the

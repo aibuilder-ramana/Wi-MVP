@@ -44,20 +44,6 @@ class SourceType(str, enum.Enum):
     CALENDAR_EVENT = "CALENDAR_EVENT"
 
 
-class SyncJobStatus(str, enum.Enum):
-    QUEUED = "QUEUED"
-    RUNNING = "RUNNING"
-    COMPLETED = "COMPLETED"
-    FAILED = "FAILED"
-    CANCELLED = "CANCELLED"
-
-
-class SyncJobType(str, enum.Enum):
-    INITIAL = "INITIAL"
-    INCREMENTAL = "INCREMENTAL"
-    TRIGGERED = "TRIGGERED"
-
-
 # No EntityType/RelationType enum here: Graphiti's LLM extraction names
 # entities and relationships freely rather than picking from a fixed
 # taxonomy we'd have to invent and maintain ourselves.

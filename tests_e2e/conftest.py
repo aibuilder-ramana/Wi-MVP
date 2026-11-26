@@ -49,18 +49,15 @@ def _tables():
         GoogleConnection,
         IngestionDocument,
         IngestionEvent,
-        IngestionEventCursor,
-        IngestionItemEvent,
         NudgePreference,
         PendingAgentAction,
         SuggestionPreference,
-        SyncJob,
         User,
     )
 
     return [
-        User, GoogleConnection, ConnectorSyncState, IngestionDocument, IngestionEvent, IngestionEventCursor,
-        SyncJob, IngestionItemEvent, NudgePreference, PendingAgentAction, DeadlineSuggestion,
+        User, GoogleConnection, ConnectorSyncState, IngestionDocument, IngestionEvent,
+        NudgePreference, PendingAgentAction, DeadlineSuggestion,
         SuggestionPreference, DeadlineIntakeStat,
     ]
 

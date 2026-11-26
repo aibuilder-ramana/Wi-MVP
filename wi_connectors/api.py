@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from llm_gateway.build_info import build_commit
 from wi_common.security.service_auth import require_service_token
-from wi_connectors.core import persistence
+from wi_connectors.core import persistence, running
 
 router = APIRouter()
 
@@ -24,16 +24,11 @@ async def health_check() -> dict[str, str]:
 
 @router.post("/sync/cancel/{user_id}", dependencies=[Depends(require_service_token)])
 async def cancel_sync(user_id: str, request: CancelSyncRequest | None = None) -> dict[str, Any]:
-    """Asks whichever sync(s) are RUNNING for this user (optionally only
-    some connector types) to stop. Sets cancel_requested on the sync_jobs
-    row(s); core/sync.py checks it between items and stops pulling new
-    ones, letting in-flight items finish. Called on disconnect."""
+    """Asks whichever sync(s) are running for this user (optionally only
+    some connector types) to stop: core/sync.py checks between items and
+    stops pulling new ones, letting in-flight items finish. Called on
+    disconnect and account deletion."""
     connector_types = (request or CancelSyncRequest()).connector_types
-    matched = await persistence.request_sync_cancellation(uuid.UUID(user_id), connector_types)
-    return {
-        "user_id": user_id,
-        "cancelled_job_ids": [str(job_id) for job_id, _ in matched],
-        "resource_types": [resource_type for _, resource_type in matched],
-    }
+    return {"user_id": user_id, "cancelled": running.request_cancel(uuid.UUID(user_id), connector_types)}
 
 

@@ -13,7 +13,6 @@ from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, Episodic
 from graphiti_core.search.search_config import SearchResults
 
 import wi_rag.answer as answer_pkg
-from wi_common.db.models import SyncJob
 from wi_rag.answer import config as answer_config
 from wi_rag.answer.context import QueryContext
 from wi_rag.answer.helpers import NOT_FOUND_MESSAGE, UNCLEAR_MESSAGE, WRITE_ACTION_MESSAGE

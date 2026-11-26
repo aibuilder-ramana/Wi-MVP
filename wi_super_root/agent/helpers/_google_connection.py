@@ -3,7 +3,7 @@ tool itself, just the OAuth/service-building boilerplate both need.
 
 Deliberately a new, lightweight module rather than reusing
 GmailConnector (wi_connectors/connectors/) - that is built around
-ConnectorConfig and the push-triggered SyncJob lifecycle
+ConnectorConfig and the push-triggered sync lifecycle
 (wi_connectors/sync/connections.py), the wrong shape for a one-off live
 call, and reusing them would add a wi_super_root -> wi_connectors
 dependency that doesn't exist today. This uses the same underlying

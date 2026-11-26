@@ -8,8 +8,8 @@ so adding a new connector needs no new table or migration - only a new
 connector_type value. Anything a connector needs beyond the shared columns
 goes in `extra` rather than a new column.
 
-Separate from SyncJob (operational.py): a checkpoint is "where to resume
-from," a SyncJob is "what happened on one attempt."
+A checkpoint is "where to resume from"; what happened on each sync run is
+the wi.sync.runs metric and the "sync finished" log line (core/sync.py).
 """
 import uuid
 from datetime import datetime

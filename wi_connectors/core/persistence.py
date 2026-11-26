@@ -1,7 +1,7 @@
 """Every Postgres read/write wi_connectors's pipeline needs, centralized
 here rather than scattered across main.py/connectors/sync - every other
 module in this service calls these functions instead of writing its own
-SQLAlchemy query. Five groups, in order below:
+SQLAlchemy query. Four groups, in order below:
 
 1. Source identity (Gmail) - no stored row any more (the old
    gmail_messages/gmail_threads tables were dropped, 2026-10-31 - see
@@ -15,12 +15,11 @@ SQLAlchemy query. Five groups, in order below:
    sender/recipients/subject go to consumers inside the ingestion event.
 2. Ingestion documents - one row per recorded item; its ingestion event
    is written in the same transaction.
-3. Sync jobs - one durable, queryable row per sync attempt.
-4. Connector checkpoints (ConnectorSyncState) - the provider-native
-   token (Gmail historyId) marking how far a
-   connector has gotten. Kept separate from sync jobs - a checkpoint is
-   "where to resume from," a SyncJob is "what happened on one attempt."
-5. Google connections - active-connection lookups the
+3. Connector checkpoints (ConnectorSyncState) - the provider-native
+   token (Gmail historyId) marking how far a connector has gotten: where
+   the next sync resumes. (What happened on each run is the wi.sync.runs
+   metric and the "sync finished" log line, not a table.)
+4. Google connections - active-connection lookups the
    connection-setup and watch code needs.
 """
 import logging
@@ -39,7 +38,6 @@ from wi_common.db.models import (
     GoogleConnectionStatus,
     IngestionDocument,
     SourceType,
-    SyncJob,
 )
 from wi_common.db.session import db_manager
 
@@ -172,87 +170,7 @@ async def upsert_ingestion_document(  # noqa: PLR0913 - the row's identity colum
     return document
 
 
-# --- 3. Sync jobs ------------------------------------------------------------
-
-async def create_sync_job(
-    session: AsyncSession,
-    user_id: uuid.UUID,
-    connection_id: uuid.UUID,
-    resource_type: str,
-    sync_type: str,
-) -> SyncJob:
-    """Open a durable, queryable record of one sync attempt.
-
-    This is what makes a sync run an actual observable "job" rather than a
-    fire-and-forget background task: its status/counts/error survive a
-    process crash, so the admin dashboard and account deletion can see "is
-    one running, did the last one fail, why" without guessing from logs.
-    """
-    job = SyncJob(
-        user_id=user_id,
-        connection_id=connection_id,
-        provider="GOOGLE",
-        resource_type=resource_type.upper(),
-        sync_type=sync_type,
-        status="RUNNING",
-        started_at=datetime.now(UTC),
-    )
-    session.add(job)
-    await session.flush()
-    return job
-
-
-async def is_cancel_requested(session: AsyncSession, job_id: uuid.UUID) -> bool:
-    """Cheap poll from core/sync.py's item loop. The only writer of this flag
-    is POST /sync/cancel/{user_id} (api.py, via request_sync_cancellation).
-    """
-    job = await session.get(SyncJob, job_id)
-    return bool(job and job.cancel_requested)
-
-
-async def finish_sync_job(  # noqa: PLR0913 - the SyncJob's closing columns; tests assert on these positional args
-    session: AsyncSession,
-    job_id: uuid.UUID,
-    status: str,
-    records_processed: int,
-    records_created: int,
-    records_updated: int,
-    error_message: str | None = None,
-) -> None:
-    job = await session.get(SyncJob, job_id)
-    if job is None:
-        return
-    job.status = status
-    job.completed_at = datetime.now(UTC)
-    job.records_processed = records_processed
-    job.records_created = records_created
-    job.records_updated = records_updated
-    job.error_message = error_message
-
-
-async def request_sync_cancellation(
-    user_id: uuid.UUID, connector_types: list[str] | None = None,
-) -> list[tuple[uuid.UUID, str]]:
-    """Sets cancel_requested on every RUNNING sync_jobs row for this user
-    (optionally scoped to connector_types) - core/sync.py
-    polls is_cancel_requested between items and stops pulling new ones
-    once it sees it, letting already-dispatched items finish. Not
-    instant: a job only actually finalizes as CANCELLED once the runner
-    next checks. Returns the (job_id, resource_type) pairs that matched.
-    """
-    async with db_manager.session() as session:
-        conditions = [SyncJob.user_id == user_id, SyncJob.status == "RUNNING"]
-        if connector_types:
-            conditions.append(SyncJob.resource_type.in_([c.upper() for c in connector_types]))
-
-        result = await session.execute(select(SyncJob.id, SyncJob.resource_type).where(*conditions))
-        matched = result.all()
-        if matched:
-            await session.execute(
-                update(SyncJob).where(SyncJob.id.in_([row[0] for row in matched])).values(cancel_requested=True)
-            )
-    return [(row[0], row[1]) for row in matched]
-
+# --- 3. Connector checkpoints ------------------------------------------------
 
 def _resource_key(connector_type: str) -> str:
     """Which sub-resource a connector's checkpoint covers - Gmail has one
@@ -436,7 +354,7 @@ async def mark_sync_attempt_failed(
         row.last_error_message = error_message[:2000]
 
 
-# --- 5. Google connections ---------------------------------------------------
+# --- 4. Google connections ---------------------------------------------------
 
 async def get_active_connections_for_user(user_id: uuid.UUID) -> list[GoogleConnection]:
     """One user's active Google connections (core/connections.py)."""
