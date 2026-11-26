@@ -50,6 +50,13 @@ class AgentConfig(BaseSettings):
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)
     chat_retention_sweep_seconds: float = Field(default=6 * 3600, gt=0)
+    # WhatsApp turns (pipeline._answer_via_agent): a person's messages are
+    # answered one at a time, in order. If an answer isn't ready after
+    # still_working_seconds the person is told it's coming; after
+    # turn_timeout_seconds the turn is stopped and they get an apology,
+    # never silence.
+    still_working_seconds: float = Field(default=15.0, gt=0)
+    turn_timeout_seconds: float = Field(default=180.0, gt=0)
 
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
