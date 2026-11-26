@@ -137,7 +137,7 @@ function overviewHtml(overview) {
     if (c.key === 'unsorted' && !c.count) return;
     const [x, y] = OVERVIEW_POS[c.key] || [50, 50];
     const tie = c.avg_tie || 0;
-    lines += `<line data-key="${c.key}" x1="${cx * 10}" y1="${cy * 10}" x2="${x * 10}" y2="${y * 10}" stroke="${c.color}" stroke-opacity="${(0.2 + tie * 0.4).toFixed(2)}" stroke-width="${(1.5 + tie * 5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
+    lines += `<line data-key="${escapeHtml(c.key)}" x1="${cx * 10}" y1="${cy * 10}" x2="${x * 10}" y2="${y * 10}" stroke="${c.color}" stroke-opacity="${(0.2 + tie * 0.4).toFixed(2)}" stroke-width="${(1.5 + tie * 5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
     // This account's 5 circles all sit in the 270-886 range (nothing near
     // zero), so a formula tuned for a wide range clamped every bubble to
     // the same max size - sized against this dataset's real spread instead.
@@ -162,7 +162,7 @@ function overviewHtml(overview) {
     const labelWidth = Math.round(size * (longLabel ? 0.46 : 0.62));
     const facesWidth = Math.round(size * 0.55);
     bubbles += `
-      <div class="ci-overview-bubble" data-key="${c.key}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" data-label="${escapeHtml(c.label)}" onclick="setScopeFromBubble(this)">
+      <div class="ci-overview-bubble" data-key="${escapeHtml(c.key)}" style="left:${x}%;top:${y}%;width:${size}px;height:${size}px;background:${c.tint};${border}" data-label="${escapeHtml(c.label)}" onclick="setScopeFromBubble(this)">
         <span style="font-size:${labelFontSize}px;font-weight:700;color:${c.color};display:inline-block;max-width:${labelWidth}px;white-space:normal;overflow-wrap:break-word;line-height:1.15;text-align:center">${escapeHtml(c.label)}</span>
         <span style="font-size:24px;font-weight:800;color:#0f2436;font-variant-numeric:tabular-nums">${c.count}</span>
         <div class="ci-bubble-faces" style="max-width:${facesWidth}px">${(c.sample_people || []).slice(0, 3).map(sp => {
@@ -176,7 +176,7 @@ function overviewHtml(overview) {
           return `<span style="${style}" title="${sp.dormant ? 'No contact in 6+ months' : ''}">${escapeHtml(sp.initial)}</span>`;
         }).join('')}</div>
         <span class="ci-bubble-topics" style="max-width:${size - 24}px">${topicsText}</span>
-        ${isUnsorted ? `<button class="ci-help-sort" onclick="event.stopPropagation();startSort('${escapeHtml(c.label)}')">Help sort</button>` : ''}
+        ${isUnsorted ? `<button class="ci-help-sort" onclick="event.stopPropagation();startSort(${jsArg(c.label)})">Help sort</button>` : ''}
       </div>`;
   });
   const svg = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${lines}</svg>`;
@@ -199,14 +199,14 @@ function viewToggleHtml() {
 function sortPickerHtml() {
   const opts = [['tie', 'Relationship'], ['expertise', 'Expertise'], ['recent', 'Recent']];
   return opts.map(([k, label]) =>
-    `<button class="btn" style="${state.sort === k ? 'background:#0f2436;color:#fff' : ''}" onclick="setSort('${k}')">${label}</button>`
+    `<button class="btn" style="${state.sort === k ? 'background:#0f2436;color:#fff' : ''}" onclick="setSort(${jsArg(k)})">${label}</button>`
   ).join('');
 }
 
 function topicBestHtml() {
   if (!state.topicBest || !state.topicBest.results.length) return '';
   const rows = state.topicBest.results.map(r => `
-    <button onclick="openPerson('${r.id}')" style="display:flex;align-items:center;gap:9px;background:none;border:none;padding:0;font-family:inherit;cursor:pointer">
+    <button onclick="openPerson(${jsArg(r.id)})" style="display:flex;align-items:center;gap:9px;background:none;border:none;padding:0;font-family:inherit;cursor:pointer">
       <span style="flex:none;width:22px;height:22px;border-radius:50%;background:#0f2436;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">${r.rank}</span>
       <span style="text-align:left"><span style="display:block;font-size:14.5px;font-weight:700;color:#0f2436;line-height:1.2">${escapeHtml(r.name)}</span><span style="display:block;font-size:12px;color:#6b7681">${escapeHtml(r.line)}</span></span>
     </button>`).join('');
@@ -276,7 +276,7 @@ function kindStyle(kind) { return KIND_STYLE[kind] || {bg: '#efeee9', dot: '#6b7
 
 function listHtml(people) {
   const rows = people.map(p => `
-    <button class="ci-row" onclick="openPerson('${p.id}')">
+    <button class="ci-row" onclick="openPerson(${jsArg(p.id)})">
       <span style="flex:1 1 190px;min-width:0;display:flex;align-items:center;gap:11px">
         ${avatarHtml(p, 36)}
         <span style="min-width:0"><span style="display:block;font-size:15px;font-weight:700;color:#0f2436">${escapeHtml(p.name)}</span><span style="display:block;font-size:12.5px;color:#6b7681">${escapeHtml(p.role)}</span></span>
@@ -366,7 +366,7 @@ function drawGraph() {
 
   let lines = backgroundRings();
   positioned.forEach(({p, left, top}) => {
-    lines += `<line data-key="${p.id}" x1="${cx * 10}" y1="${cy * 10}" x2="${left * 10}" y2="${top * 10}" stroke="${CIRCLE_COLORS[p.circle]}" stroke-opacity="${(0.15 + p.tie * 0.45).toFixed(2)}" stroke-width="${(1 + p.tie * 2.5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
+    lines += `<line data-key="${escapeHtml(p.id)}" x1="${cx * 10}" y1="${cy * 10}" x2="${left * 10}" y2="${top * 10}" stroke="${CIRCLE_COLORS[p.circle]}" stroke-opacity="${(0.15 + p.tie * 0.45).toFixed(2)}" stroke-width="${(1 + p.tie * 2.5).toFixed(2)}" vector-effect="non-scaling-stroke"></line>`;
   });
   // Dotted cross-links to whoever the open panel's person also knows, but
   // only when that connection is itself one of the currently-shown nodes -
@@ -390,7 +390,7 @@ function drawGraph() {
     const badgeHtml = badge
       ? `<span class="ci-node-badge" style="background:${rank ? '#0f2436' : '#fff'};color:${rank ? '#fff' : '#0f2436'}">${escapeHtml(badge)}</span>` : '';
     nodes += `
-      <button class="ci-node" data-key="${p.id}" style="left:${left}%;top:${top}%" onclick="openPerson('${p.id}')" title="${escapeHtml(p.name)}">
+      <button class="ci-node" data-key="${escapeHtml(p.id)}" style="left:${left}%;top:${top}%" onclick="openPerson(${jsArg(p.id)})" title="${escapeHtml(p.name)}">
         <span style="position:relative;display:inline-flex">${avatarHtml(p, size)}${badgeHtml}</span>
         <span class="ci-node-label">${escapeHtml(shortLabel(p.name))}</span>
       </button>`;
@@ -449,7 +449,7 @@ function sortingPanelHtml() {
       <button class="ci-sort-done" onclick="stopSort()">Done</button>
     </div>
     <div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:6px">
-      ${ALL_CIRCLES.map(key => `<button class="ci-sort-opt" style="border-color:${CIRCLE_COLORS[key]};color:${CIRCLE_COLORS[key]}" onclick="sortPick('${p.id}','${key}')">${CIRCLE_LABELS[key]}</button>`).join('')}
+      ${ALL_CIRCLES.map(key => `<button class="ci-sort-opt" style="border-color:${CIRCLE_COLORS[key]};color:${CIRCLE_COLORS[key]}" onclick="sortPick(${jsArg(p.id)},${jsArg(key)})">${CIRCLE_LABELS[key]}</button>`).join('')}
       <button class="ci-sort-skip" onclick="sortSkip()">Skip</button>
     </div>
     <div style="margin-top:10px;font-size:12px;color:#9aa3a9">${state.sortQueue.length - state.sortIndex} left to sort</div>
@@ -581,7 +581,7 @@ function renderSuggestions(groups) {
   const body = groups.map(g => `
     <div class="ci-sug-title">${escapeHtml(g.title)}</div>
     ${g.items.map(it => `
-      <button class="ci-sug-item" onmousedown="event.preventDefault();pickSuggestionAt(${suggestionItems.push(it) - 1})">
+      <button class="ci-sug-item" onmousedown="event.preventDefault();pickSuggestionAt(${Number(suggestionItems.push(it) - 1)})">
         <span class="ci-sug-icon">${escapeHtml((it.label || '?').charAt(0))}</span>
         <span style="flex:1;min-width:0"><span class="ci-sug-label">${escapeHtml(it.label)}</span><span class="ci-sug-sub">${escapeHtml(it.sub || '')}</span></span>
       </button>`).join('')}
@@ -673,7 +673,7 @@ function expertiseRowHtml(p, x) {
   const km = kindStyle(x.kind);
   return `
     <div class="ci-exp-row">
-      <button class="ci-exp-head" onclick="toggleTopic('${x.topic_id}')">
+      <button class="ci-exp-head" onclick="toggleTopic(${jsArg(x.topic_id)})">
         <span style="display:flex;align-items:center;gap:8px">
           <span style="flex:1;min-width:0;font-size:14.5px;font-weight:700;color:${x.disputed ? '#9aa3a9' : '#0f2436'};text-decoration:${x.disputed ? 'line-through' : 'none'}">${escapeHtml(x.topic)}</span>
           <span style="font-size:14px;font-weight:700;color:#0f2436">${x.disputed ? '—' : x.score}</span>
@@ -689,7 +689,7 @@ function expertiseRowHtml(p, x) {
         <div style="display:flex;flex-direction:column;gap:9px">${x.evidence.map(evidenceRow).join('')}</div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
           <span style="font-size:12px;color:#6b7681">Showing ${x.evidence.length} of ${x.evidence_count} pieces of evidence</span>
-          <button class="btn" onclick="toggleDispute('${p.id}','${x.topic_id}',${!x.disputed})">${x.disputed ? 'Restore' : 'Not accurate'}</button>
+          <button class="btn" onclick="toggleDispute(${jsArg(p.id)},${jsArg(x.topic_id)},${!x.disputed})">${x.disputed ? 'Restore' : 'Not accurate'}</button>
         </div>
       </div>` : ''}
     </div>`;
@@ -697,7 +697,7 @@ function expertiseRowHtml(p, x) {
 
 function circleOptionsHtml(p) {
   return ALL_CIRCLES.map(key => `
-    <button class="btn" style="${p.circle === key ? `background:${CIRCLE_COLORS[key]};color:#fff` : ''}" onclick="setCircle('${p.id}','${key}')">${escapeHtml({family:'Family',friends:'Friends',work:'Work',hood:'Neighborhood',community:'Community'}[key])}</button>
+    <button class="btn" style="${p.circle === key ? `background:${CIRCLE_COLORS[key]};color:#fff` : ''}" onclick="setCircle(${jsArg(p.id)},${jsArg(key)})">${escapeHtml({family:'Family',friends:'Friends',work:'Work',hood:'Neighborhood',community:'Community'}[key])}</button>
   `).join('');
 }
 
@@ -740,7 +740,7 @@ function personPanelHtml(p) {
       <div style="border-top:1px solid rgba(15,36,54,.07);padding-top:14px">
         <span style="font-size:12px;font-weight:700;letter-spacing:.4px;color:#6b7681">ALSO KNOWS</span>
         <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">
-          ${p.knows.map(k => `<button class="ci-chip" style="background:#f7f6f2;cursor:pointer;border:none" onclick="openPerson('${k.id}')"><span style="width:18px;height:18px;border-radius:50%;background:${CIRCLE_COLORS[k.circle]};color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;margin-right:4px">${escapeHtml(k.initial)}</span>${escapeHtml(k.name)}</button>`).join('')}
+          ${p.knows.map(k => `<button class="ci-chip" style="background:#f7f6f2;cursor:pointer;border:none" onclick="openPerson(${jsArg(k.id)})"><span style="width:18px;height:18px;border-radius:50%;background:${CIRCLE_COLORS[k.circle]};color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;margin-right:4px">${escapeHtml(k.initial)}</span>${escapeHtml(k.name)}</button>`).join('')}
         </div>
       </div>` : ''}
     </div>`;

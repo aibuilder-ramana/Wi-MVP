@@ -340,20 +340,27 @@ def test_a_google_refusal_during_the_exchange_is_a_400(client, google):
 # --- WhatsApp connect links ----------------------------------------------------------
 
 def test_an_expired_or_forged_connect_link_is_refused(client):
-    response = client.get(f"/connect/whatsapp/{USER_ID}.1.forged", follow_redirects=False)
-    assert response.status_code == 400
     response = client.post("/connect/whatsapp", data={"token": f"{USER_ID}.1.forged"}, follow_redirects=False)
     assert response.status_code == 400
     assert session.SESSION_COOKIE not in response.cookies
 
 
-def test_opening_a_connect_link_only_shows_a_continue_button(client):
-    """A WhatsApp link preview (a GET) must not spend the token or sign anyone in."""
-    token = mint_token("connect", USER_ID)
+@pytest.mark.parametrize("page", ["/connect/whatsapp", "/connect/swiggy"])
+def test_opening_a_connect_link_only_shows_a_continue_button(client, page):
+    """A WhatsApp link preview (a GET) must not spend the token or sign anyone
+    in - and the GET never carries the token: it is in the #fragment."""
     for _ in range(2):
-        response = client.get(f"/connect/whatsapp/{token}", follow_redirects=False)
+        response = client.get(page, follow_redirects=False)
         assert response.status_code == 200 and session.SESSION_COOKIE not in response.cookies
-        assert 'action="/connect/whatsapp"' in response.text and 'method="post"' in response.text
+        assert f'action="{page}"' in response.text and 'method="post"' in response.text
+        assert "window.location.hash" in response.text and "history.replaceState" in response.text
+
+
+@pytest.mark.parametrize("old", ["/connect/whatsapp/", "/connect/swiggy/"])
+def test_no_route_takes_a_link_token_in_the_path_any_more(client, old):
+    """CASA 2.1.1: the old /connect/whatsapp/<token> shape is gone."""
+    token = mint_token("connect", USER_ID)
+    assert client.get(old + token, follow_redirects=False).status_code == 404
 
 
 def test_a_valid_connect_link_signs_in_and_goes_to_google(client, monkeypatch):
@@ -378,7 +385,6 @@ def test_a_connect_link_works_only_once(client, monkeypatch):
 
 
 def test_a_google_link_token_cannot_be_used_for_swiggy(client):
-    assert client.get(f"/connect/swiggy/{mint_token('connect', USER_ID)}", follow_redirects=False).status_code == 400
     response = client.post("/connect/swiggy", data={"token": mint_token("connect", USER_ID)}, follow_redirects=False)
     assert response.status_code == 400
 

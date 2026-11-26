@@ -107,7 +107,7 @@ def _mint_connect_token(user_id: uuid.UUID) -> str:
 async def build_connect_link(user_id: uuid.UUID) -> str:
     token = _mint_connect_token(user_id)
     base_url = get_settings().app.web_service_url.rstrip("/")
-    return f"{base_url}/connect/swiggy/{token}"
+    return f"{base_url}/connect/swiggy#{token}"   # #fragment: never sent to a server (CASA 2.1.1)
 
 
 async def not_connected_message(user_id: uuid.UUID, connection: SwiggyConnection | None) -> str:
