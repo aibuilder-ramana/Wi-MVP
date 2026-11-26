@@ -91,9 +91,14 @@ def test_people_are_filtered_by_circle_and_a_bad_circle_is_a_400(owner):
     assert response.status_code == 400 and "circle must be one of" in response.json()["detail"]
 
 
-def test_paging_is_clamped(owner):
-    page = owner.get("/api/circle/people", params={"limit": 1000, "offset": -5}).json()
+def test_paging_and_choices_out_of_range_are_refused(owner):
+    """Every query field is typed with a range or allowed values (CASA 5.1.1)."""
+    page = owner.get("/api/circle/people", params={"limit": 100, "offset": 0}).json()
     assert page["total"] == 5 and len(page["people"]) == 5
+    for params in ({"limit": 1000}, {"offset": -5}, {"sort": "name; drop"}, {"filter": "everyone"},
+                   {"q": "x" * 101}, {"limit": "ten"}):
+        assert owner.get("/api/circle/people", params=params).status_code == 422, params
+    assert owner.get("/api/circle/search", params={"q": "x" * 101}).status_code == 422
 
 
 def test_person_detail_and_a_missing_person(owner):

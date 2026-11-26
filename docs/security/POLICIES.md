@@ -24,12 +24,13 @@ confirm each one before the assessment.
     what was read or changed.
   - Routine work uses the application's own endpoints.
 - **Offboarding:** on the same day, remove the person's access to Railway,
-  GitHub and Google Cloud, then rotate `INTERNAL_SERVICE_TOKEN`, the admin
-  token and any shared secret they could read.
+  GitHub and Google Cloud, then rotate `INTERNAL_SERVICE_TOKEN` and any shared secret they could
+  read (see `SECRETS.md`, Rotation and revocation).
 
 ## 2. Secrets
 
-- Secrets live only in Railway's service variables, never in git.
+- Secrets live only in Railway's service variables, never in git. Which
+  service may hold which secret, and how each is rotated: `SECRETS.md`.
 - CI runs gitleaks on every push (workflow: .github/workflows/security.yml).
 - **Token encryption key:** rotate `ENCRYPTION_KEY` yearly or after
   suspected exposure. Rotation runs with no downtime:

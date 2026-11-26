@@ -31,6 +31,11 @@ def test_a_secret_nobody_listed_is_a_violation_everywhere():
         assert audit("wi-super-root", {name: VALUE}).unlisted == (name,), name
 
 
+def test_known_non_secrets_found_in_production_images_are_not_flagged():
+    assert audit("llm-gateway", {"GPG_KEY": "public-key-fingerprint",
+                                 "OAUTHLIB_RELAX_TOKEN_SCOPE": "1"}).violations == ()
+
+
 def test_empty_variables_are_not_secrets():
     assert audit("wi-nudges-worker", {"ENCRYPTION_KEY": "  "}).violations == ()
 
@@ -43,7 +48,9 @@ def test_every_application_secret_names_only_known_services():
 
 def test_the_document_and_the_code_give_the_same_access():
     rows = {}
-    for line in DOC.read_text().splitlines():
+    text = DOC.read_text()
+    access_table = text[text.index("## Application services"):text.index("## Infrastructure services")]
+    for line in access_table.splitlines():
         match = re.match(r"\| `([A-Z0-9_]+)` \| ([^|]+) \|", line)
         if match and match.group(1) in POLICY:
             rows[match.group(1)] = {s.strip() for s in match.group(2).split(",")}
