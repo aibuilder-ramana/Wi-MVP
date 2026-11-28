@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.prebuilt import create_react_agent
 from sqlalchemy import text
@@ -149,8 +150,52 @@ async def test_messages_from_before_stamping_get_their_age_from_the_checkpoints(
     agent = agent_with(saver, "hello")
     await say(agent, user_id, "hi")                                       # unstamped, like today's threads
     assert await chat_retention.compact_thread(user_id, NOW) == "kept"    # it's recent
-    assert await chat_retention.compact_thread(user_id, NOW + timedelta(days=31)) == "compacted"
-    assert await state(agent, user_id) == []                              # nothing worth summarising
+    assert await chat_retention.compact_thread(user_id, NOW + timedelta(days=31)) == "deleted"
+    assert (await agent.aget_state({"configurable": {"thread_id": str(user_id)}})).values == {}   # nothing left
+
+
+@tool
+def lookup(query: str) -> str:
+    """A stand-in tool: production's agent has tools, which adds the routing
+    step that crashed on an emptied thread."""
+    return "found"
+
+
+@requires_db
+async def test_a_thread_with_nothing_left_is_deleted_not_emptied(saver, monkeypatch):
+    """2026-11-28 in production: every message older than the window and no
+    summary - writing an empty list made the tool-using agent's routing read
+    messages[-1] ("list index out of range"), and the sweep stopped."""
+    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient(fail=True))
+    user_id = uuid.uuid4()
+    agent = create_react_agent(ScriptedModel(messages=iter([AIMessage("ok")])), [lookup], checkpointer=saver)
+    graph_module._graphs.clear()
+    graph_module._graphs[False] = agent
+    await say(agent, user_id, "OLDSECRET", at=OLD)
+    assert await chat_retention.compact_thread(user_id, NOW) == "deleted"
+    assert b"OLDSECRET" not in await stored_bytes(saver, user_id)
+    cur = await saver.conn.execute("SELECT count(*) AS n FROM checkpoints WHERE thread_id = %s", (str(user_id),))
+    assert (await cur.fetchone())["n"] == 0
+
+
+@requires_db
+async def test_one_failing_thread_never_stops_the_sweep(saver, monkeypatch, caplog):
+    """The error handler itself used to raise (a reserved logging key)."""
+    agent = agent_with(saver, "a", "b")
+    broken, fine = uuid.uuid4(), uuid.uuid4()
+    await say(agent, broken, "x", at=OLD)
+    await say(agent, fine, "y", at=OLD)
+
+    async def compact(user_id, now):
+        if user_id == broken:
+            raise RuntimeError("bad thread")
+        return "compacted"
+
+    monkeypatch.setattr(chat_retention, "compact_thread", compact)
+    later = datetime.now(UTC) + timedelta(days=40)                        # both threads idle by then
+    outcomes = await chat_retention._sweep_threads(later)
+    assert outcomes == {"failed": 1, "compacted": 1}
+    assert any(getattr(r, "thread_prefix", None) == str(broken)[:8] for r in caplog.records)
 
 
 @requires_db
