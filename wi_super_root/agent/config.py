@@ -61,9 +61,42 @@ class AgentConfig(BaseSettings):
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
 
+    # Critical web questions (tools/research_tool.py): Exa finds real
+    # people's write-ups, the agent's model answers from them. Empty key =
+    # research falls back to the plain web-search answer.
+    exa_api_key: str = Field(default="", alias="EXA_API_KEY")
+    # Ask-first and research (research_turn.py): "off", "demo" (demo
+    # numbers only) or "all".
+    clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
+    # wi-criticality bands whose ready requests are researched with Exa
+    # (research_turn.py), comma-separated.
+    research_bands: str = Field(default="critical", alias="RESEARCH_BANDS")
+    research_queries: int = Field(default=2, ge=1, le=4)
+    research_results_per_query: int = Field(default=6, ge=1, le=10)
+    research_sources: int = Field(default=8, ge=1, le=15)
+    research_timeout_seconds: float = Field(default=25.0, gt=0)
+
     @property
     def api_key(self) -> str:
         return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
+
+
+class CriticalityConfig(BaseSettings):
+    """Where the wi-criticality service is (criticality_client.py). Whether
+    user messages are sent to it is FeatureFlags.criticality_mode in
+    wi_common."""
+
+    model_config = SettingsConfigDict(env_prefix="CRITICALITY_", env_file=_ENV_FILE, extra="ignore")
+
+    # e.g. http://wi-criticality.railway.internal:8000. Empty: never called.
+    # Set: the canary below runs, whatever the mode.
+    url: str = Field(default="")
+    # The whole call. Longer than the service's own Jev timeout, so its
+    # "timeout" answer arrives rather than being cut off.
+    timeout_ms: int = Field(default=800, ge=50, le=10_000)
+    # How often criticality_canary.py checks the path with a made-up question,
+    # whenever url is set.
+    canary_interval_seconds: float = Field(default=300, ge=30)
 
 
 class AppConfig(BaseSettings):
@@ -91,6 +124,7 @@ class Settings(BaseSettings):
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     agent: AgentConfig = AgentConfig()
     app: AppConfig = AppConfig()
+    criticality: CriticalityConfig = CriticalityConfig()
 
 
 @lru_cache

@@ -6,6 +6,7 @@ source =
     wi_common
     wi_connectors
     wi_consumers
+    wi_criticality
     wi_meta
     wi_super_root
     wi_web_service

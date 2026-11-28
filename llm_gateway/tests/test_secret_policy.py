@@ -72,3 +72,11 @@ def test_the_startup_record_names_secrets_but_never_their_values(monkeypatch, ca
         ("ERROR", "secret not permitted for this service", "SESSION_SECRET_KEY", "llm-gateway", "dep-1"),
     ]
     assert VALUE not in caplog.text and all(VALUE not in str(vars(r)) for r in caplog.records)
+
+
+def test_the_criticality_service_may_hold_exactly_its_own_secrets():
+    env = {name: VALUE for name in ("JEV_API_KEY", "CRITICALITY_LOG_HMAC_KEY", "INTERNAL_SERVICE_TOKEN",
+                                    "OTEL_EXPORTER_OTLP_HEADERS")}
+    assert audit("wi-criticality", env).violations == ()
+    assert audit("wi-super-root", {"JEV_API_KEY": VALUE}).not_permitted == ("JEV_API_KEY",)
+    assert audit("wi-criticality", {"OPENAI_API_KEY": VALUE}).not_permitted == ("OPENAI_API_KEY",)

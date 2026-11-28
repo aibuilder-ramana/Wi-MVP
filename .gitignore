@@ -58,6 +58,9 @@ docker-compose.override.yml
 
 # Test coverage
 .coverage
+
+# Cached Jev answers from wi_criticality's offline evaluation
+wi_criticality/data/.cache/
 htmlcov/
 .pytest_cache/
 .tox/

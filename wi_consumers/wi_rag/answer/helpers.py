@@ -18,6 +18,7 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
+from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.graph.ontology import ENTITY_TYPES
 
 from .config import QueryConfig, get_settings
@@ -330,7 +331,32 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     )
 
 
-async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) -> str:
+def general_knowledge_system_prompt(today: str | None = None) -> str:
+    """The prompt plus today's date, rules for answering for this user, and
+    the WhatsApp style. Without the date the search model answered
+    "bachelor party destinations for December" with December 2023, for a
+    user in India it listed Miami and Vegas, and it wrote "### headings"
+    and "**bold**", which WhatsApp shows as raw symbols."""
+    today = today or f"{datetime.now(UTC):%A, %B} {datetime.now(UTC).day}, {datetime.now(UTC).year}"
+    return (
+        f"{GENERAL_KNOWLEDGE_SYSTEM_PROMPT}\n\n"
+        f"Today is {today}. Use it for anything date-sensitive; never present a past year's dates or events "
+        "as upcoming, and don't name a year unless it matters.\n"
+        "Answer for this user: if \"About the user\" gives their time zone or place, answer for that country "
+        "and city, in its currency and units (e.g. Asia/Kolkata: India, rupees, km), unless they ask about "
+        "somewhere else. Use the details from their earlier messages (group size, budget, dates) - don't "
+        "answer generically when they already told you.\n"
+        "Prices, schedules, rules and news change: use current sources and say \"as of\" the date when it "
+        "matters. If you can't find a reliable answer, say so plainly instead of guessing.\n"
+        "For a factual claim someone may want to check (a price, a rule, a schedule), end with one line: "
+        "Source: <the plain URL>.\n\n"
+        f"{WHATSAPP_STYLE}"
+    )
+
+
+async def answer_from_general_knowledge(
+    question: str, *, user_id: uuid.UUID, today: str | None = None, about_user: str = "",
+) -> str:
     """Uses the search-enabled model (see LLMConfig.search_model) instead
     of the plain fast model - lets the model itself decide, per question,
     whether answering well actually requires searching the live web
@@ -345,8 +371,8 @@ async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) ->
     client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
     result = await asyncio.to_thread(
         client.complete,
-        GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
-        question,
+        general_knowledge_system_prompt(today),
+        f"{question}\n\nAbout the user: {about_user}" if about_user else question,
         get_settings().query.general_knowledge_max_tokens,
     )
     return result.strip() or NOT_FOUND_MESSAGE

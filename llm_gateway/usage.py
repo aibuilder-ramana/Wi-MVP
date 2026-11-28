@@ -33,6 +33,8 @@ class Feature(StrEnum):
     AGENT_CONFIRMATION = "agent.confirmation"
     AGENT_GENERAL_KNOWLEDGE = "agent.general_knowledge"
     AGENT_MEMORY = "agent.memory"
+    # Exa web search and the answer written from its results.
+    AGENT_RESEARCH = "agent.research"
     EXPERT_MATCH = "expert.match"
     CIRCLE_SEARCH = "circle.search"
     RAG_ANSWER = "rag.answer"

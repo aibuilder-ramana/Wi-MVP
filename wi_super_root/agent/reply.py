@@ -9,6 +9,8 @@ from typing import List
 
 from wi_meta import ReplyButton
 
+_MAX_TEXT_CHARS = 4096          # WhatsApp's limit for one text message
+
 
 @dataclass
 class OutboundMessage:
@@ -27,6 +29,18 @@ class AgentReply:
         # one) - an empty-but-present OutboundMessage would still reach
         # send_agent_reply and get sent as a blank message.
         return cls([OutboundMessage(text)] if text else [])
+
+    def with_note(self, note: str) -> "AgentReply":
+        """A copy with `note` under the last message. The note goes on its own
+        when that message has buttons (WhatsApp caps its text much lower) or
+        has no room left. Nothing to send stays nothing to send."""
+        if not self.messages:
+            return self
+        *earlier, last = self.messages
+        joined = f"{last.text}\n\n{note}"
+        if last.buttons or len(joined) > _MAX_TEXT_CHARS:
+            return AgentReply([*self.messages, OutboundMessage(note)])
+        return AgentReply([*earlier, OutboundMessage(joined)])
 
     @property
     def text(self) -> str:
