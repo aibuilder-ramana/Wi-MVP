@@ -11,7 +11,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_rag.answer.helpers import general_knowledge_system_prompt
-from wi_super_root.agent import criticality_gate, research_turn
+from wi_super_root.agent import criticality_gate, readiness, research_turn
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.config import get_settings
 from wi_super_root.agent.criticality_client import Verdict
@@ -188,7 +188,7 @@ async def test_no_results_falls_back(flow, monkeypatch):
     assert await _research.research("where to go?", "", USER) == "plain answer"
 
 
-# ------------------------------------------- routing by the criticality score
+# ----------------------------------------- clarify first, then criticality
 
 def _verdict(band: str, status: str = "ok") -> Verdict:
     return Verdict("r1", status, band, 0.9 if band == "critical" else 0.1)
@@ -208,90 +208,146 @@ class FakeGraph:
         self.messages.extend(values["messages"])
 
 
+def _check(kind="request", missing=(), known=(("budget", "20k each"),)):
+    factors = [readiness.Factor(n, True, f"{n}?", True, v) for n, v in known]
+    factors += [readiness.Factor(n, True, f"What's your {n}?", False) for n in missing]
+    return readiness.Readiness(kind, tuple(factors))
+
+
 @pytest.fixture
 def turn(flow, monkeypatch):
-    """research_turn with a settable verdict and classifier answers."""
-    world = {"verdict": _verdict("critical"), "advice": True, "answers": True, "clarified": []}
+    world = {"verdict": _verdict("critical"), "check": _check(), "answers": True, "rescored": [], "checked": []}
 
     async def turn_verdict():
         return world["verdict"]
 
-    async def wants_advice(message, user_id):
-        return world["advice"]
+    async def check(message, earlier, profile, *, user_id):
+        world["checked"].append((message, list(earlier), profile))
+        return world["check"]
 
     async def answers(question, message, user_id):
         return world["answers"]
 
-    async def clarify(question, details, user_id):
-        world["clarified"].append((question, details))
-        return "1. From where?\n2. Budget?"
+    async def classify(prompt, context):
+        world["rescored"].append(prompt)
+        return world["verdict"]
 
+    monkeypatch.setattr(get_settings().agent, "clarify_first", "all")
     monkeypatch.setattr(criticality_gate, "active", lambda: True)
     monkeypatch.setattr(criticality_gate, "turn_verdict", turn_verdict)
-    monkeypatch.setattr(_research, "wants_advice", wants_advice)
+    monkeypatch.setattr(research_turn.readiness, "check", check)
     monkeypatch.setattr(_research, "answers_clarification", answers)
-    monkeypatch.setattr(_research, "clarifying_questions", clarify)
+    monkeypatch.setattr(research_turn.criticality_client, "classify", classify)
     return world
 
 
 Q = "Suggest a bachelor party destination in Dec"
 
 
-async def test_a_critical_request_for_advice_gets_clarifying_questions_every_time(turn, flow):
+async def _say(graph, message, tz="Asia/Kolkata"):
+    return await research_turn.handle(graph, USER, "910000000000", message, tz)
+
+
+async def test_missing_details_are_asked_first_whatever_the_score(turn, flow):
+    turn.update(check=_check(missing=["starting city", "budget"]), verdict=_verdict("non_critical"))
     graph = FakeGraph([HumanMessage("hi"), AIMessage("Hello!")])
-    reply = await research_turn.handle(graph, USER, Q)
-    assert [m.text for m in reply.messages] == ["1. From where?\n2. Budget?"]
-    assert turn["clarified"] == [(Q, "earlier messages: hi")] and flow["searched"] == []
-    asked, answered = graph.messages[-2:]
-    assert asked.content == Q and answered.content == "1. From where?\n2. Budget?"
-    assert _research.pending_clarification(graph.messages) == Q          # the next turn will know
+    decision = await _say(graph, Q)
+    assert decision.reply.messages[0].text == (
+        "To get this right for you:\n1. What's your starting city?\n2. What's your budget?\n\n"
+        "Reply with your answers, or \"just suggest\" and I'll go ahead."
+    )
+    assert turn["checked"] == [(Q, ["hi"], "Time zone: Asia/Kolkata")] and flow["searched"] == []
+    assert [m.content for m in graph.messages[-2:]] == [Q, decision.reply.messages[0].text]
+    assert _research.pending_clarification(graph.messages) == Q
 
 
-async def test_the_reply_to_clarifying_questions_is_researched_with_exa(turn, flow):
-    graph = FakeGraph()
-    await research_turn.handle(graph, USER, Q)
-    turn["verdict"] = _verdict("non_critical")           # a short answer alone needn't look critical
-    reply = await research_turn.handle(graph, USER, "from Hyderabad, 6 of us, 20k each")
-    assert "*Sources*" in reply.messages[0].text
+async def test_a_vague_action_is_asked_about_too(turn, flow):
+    turn["check"] = _check(kind="action", missing=["reminder time"])
+    decision = await _say(FakeGraph(), "remind me to call mom")
+    assert "What's your reminder time?" in decision.reply.messages[0].text and flow["searched"] == []
+
+
+async def test_a_clear_critical_request_is_researched_with_no_questions(turn, flow):
+    turn["check"] = _check(known=[("starting city", "from Hyderabad"), ("budget", "20k each")])
+    turn["check"] = readiness.Readiness("request", (*turn["check"].factors, readiness.Factor("vibe", False, "Vibe?", False)))
+    decision = await _say(FakeGraph(), Q)
+    assert "*Sources*" in decision.reply.messages[0].text
     assert flow["planned"][0] == Q
-    assert flow["planned"][1] == f"what they've said: {Q} | from Hyderabad, 6 of us, 20k each"
-    assert graph.messages[-1].content == reply.messages[0].text
-    assert _research.pending_clarification(graph.messages) is None       # answered: nothing pending
-
-
-async def test_a_different_request_after_clarifying_goes_to_the_agent(turn, flow):
-    graph = FakeGraph()
-    await research_turn.handle(graph, USER, Q)
-    turn.update(answers=False, verdict=_verdict("non_critical"))
-    assert await research_turn.handle(graph, USER, "what's on my calendar?") is None
-    assert flow["searched"] == []
+    assert flow["planned"][1] == "starting city: from Hyderabad; budget: 20k each | not given (assume and say so): vibe"
 
 
 @pytest.mark.parametrize("verdict", [None, _verdict("non_critical"), _verdict("uncertain"), _verdict("unknown", "timeout")])
-async def test_anything_not_critical_goes_to_the_agent(turn, flow, verdict):
+async def test_a_clear_request_that_is_not_critical_goes_to_the_agent(turn, flow, verdict):
     turn["verdict"] = verdict
     graph = FakeGraph()
-    assert await research_turn.handle(graph, USER, "capital of Australia?") is None
-    assert turn["clarified"] == [] and graph.messages == []
+    assert await _say(graph, "suggest a pasta recipe for tonight") == research_turn.PASS
+    assert graph.messages == [] and flow["searched"] == []
 
 
-async def test_a_critical_message_that_is_not_advice_goes_to_the_agent(turn):
-    turn["advice"] = False
-    assert await research_turn.handle(FakeGraph(), USER, "email my boss that I resign") is None
-    assert turn["clarified"] == []
+@pytest.mark.parametrize("kind", ["action", "fact", "chat"])
+async def test_a_ready_critical_action_fact_or_chat_goes_to_the_agent(turn, flow, kind):
+    turn["check"] = _check(kind=kind)
+    assert await _say(FakeGraph(), "email my boss that I resign") == research_turn.PASS
+    assert flow["searched"] == []
 
 
-async def test_nothing_happens_outside_gate_mode(turn, monkeypatch):
+async def test_the_answer_is_rescored_as_a_whole_and_researched_when_critical(turn, flow):
+    graph = FakeGraph()
+    turn["check"] = _check(missing=["starting city"])
+    await _say(graph, Q)
+    turn["checked"].clear()
+    decision = await _say(graph, "from Hyderabad, 6 of us")
+    assert turn["rescored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]          # the full question
+    assert turn["checked"] == []                                             # never a second round
+    assert "*Sources*" in decision.reply.messages[0].text and flow["planned"][0] == Q
+    assert flow["planned"][1] == f"what they've said: {Q} | from Hyderabad, 6 of us"
+    assert _research.pending_clarification(graph.messages) is None
+
+
+async def test_an_answer_that_is_not_critical_goes_to_the_agent_with_a_note(turn, flow):
+    graph = FakeGraph()
+    turn["check"] = _check(missing=["cuisine"])
+    await _say(graph, "suggest a restaurant")
+    turn["verdict"] = _verdict("non_critical")
+    decision = await _say(graph, "italian, under 2k")
+    assert decision.reply is None and decision.note == research_turn.answered_note("suggest a restaurant")
+    assert flow["searched"] == []
+
+
+async def test_a_different_request_after_questions_is_checked_on_its_own(turn, flow):
+    graph = FakeGraph()
+    turn["check"] = _check(missing=["starting city"])
+    await _say(graph, Q)
+    turn.update(answers=False, check=_check(kind="action"))
+    assert await _say(graph, "what's on my calendar?") == research_turn.PASS
+    assert turn["checked"][-1][0] == "what's on my calendar?" and turn["rescored"] == []
+
+
+async def test_without_the_criticality_check_a_ready_request_goes_to_the_agent(turn, monkeypatch, flow):
     monkeypatch.setattr(criticality_gate, "active", lambda: False)
-    assert await research_turn.handle(FakeGraph(), USER, Q) is None
+    assert await _say(FakeGraph(), Q) == research_turn.PASS
+    assert flow["searched"] == []
 
 
-async def test_a_failure_leaves_the_turn_to_the_agent(turn, monkeypatch):
+@pytest.mark.parametrize("mode,demo,expected", [("off", True, False), ("demo", False, False), ("demo", True, True), ("all", False, True)])
+def test_who_gets_it(monkeypatch, mode, demo, expected):
+    monkeypatch.setattr(get_settings().agent, "clarify_first", mode)
+    flags = research_turn.get_data_access_settings().feature_flags
+    monkeypatch.setattr(type(flags), "is_demo_phone", lambda self, n: demo)
+    assert research_turn.enabled_for("910000000000") is expected
+
+
+async def test_a_scheduled_task_is_never_checked(turn):
+    assert await _say(FakeGraph(), "[Scheduled task the user set up earlier] summarise my day") == research_turn.PASS
+    assert turn["checked"] == []
+
+
+async def test_a_failure_leaves_the_turn_to_the_agent(turn):
     class Broken(FakeGraph):
         async def aget_state(self, config):
             raise RuntimeError("db down")
 
-    assert await research_turn.handle(Broken(), USER, Q) is None
+    assert await _say(Broken(), Q) == research_turn.PASS
 
 
 async def test_only_gate_mode_routes_and_the_verdict_comes_from_the_turn():
@@ -309,13 +365,9 @@ async def test_only_gate_mode_routes_and_the_verdict_comes_from_the_turn():
     assert criticality_gate.active() is False and await criticality_gate.turn_verdict() is None
 
 
-@pytest.mark.parametrize("reply,labels,default,expected", [
-    ("ADVICE", ("ADVICE", "OTHER"), "OTHER", "ADVICE"),
-    (" other\n", ("ADVICE", "OTHER"), "OTHER", "OTHER"),
-    ("maybe", ("ANSWER", "OTHER"), "ANSWER", "ANSWER"),
-    (RuntimeError("down"), ("ADVICE", "OTHER"), "OTHER", "OTHER"),
-])
-async def test_the_one_word_classifiers_default_safely(monkeypatch, reply, labels, default, expected):
+@pytest.mark.parametrize("reply,expected", [("ANSWER", "ANSWER"), (" other\n", "OTHER"), ("maybe", "ANSWER"),
+                                            (RuntimeError("down"), "ANSWER")])
+async def test_the_answer_classifier_defaults_to_answer(monkeypatch, reply, expected):
     class Model:
         def complete(self, *a, **k):
             if isinstance(reply, Exception):
@@ -323,21 +375,7 @@ async def test_the_one_word_classifiers_default_safely(monkeypatch, reply, label
             return reply
 
     monkeypatch.setattr(_research, "fast_client", lambda usage: Model())
-    assert await _research._one_word("s", "p", labels, default, USER) == expected
-
-
-async def test_clarifying_questions_fall_back_to_standard_ones(monkeypatch):
-    class Broken:
-        def complete(self, *a, **k):
-            raise RuntimeError("model down")
-
-    async def tz(_):
-        return None
-
-    monkeypatch.setattr(_research, "_timezone", tz)
-    monkeypatch.setattr(_research, "fast_client", lambda usage: Broken())
-    text = await _research.clarifying_questions("where to go?", "", USER)
-    assert text.startswith("Happy to look into this properly.") and "just suggest" in text
+    assert await _research._one_word("s", "p", ("ANSWER", "OTHER"), "ANSWER", USER) == expected
 
 
 # ------------------------------------------------------- dates and formatting

@@ -1,10 +1,11 @@
-"""Exa research for critical questions, and the clarifying questions asked
-before it. research_turn.py decides when, from the wi-criticality verdict.
+"""Exa research for critical requests, and the helpers for the clarifying
+questions asked before it. research_turn.py decides when: a critical
+request, once it is ready.
 
-Clarify: one fast-model call writes the questions this question needs (no
-set number, at least one), skipping what the user already said. The reply
-is marked in the thread (clarify_message) so the next turn knows what was
-asked.
+Clarifying questions come from readiness.py (only what's missing, none
+when the message is clear). Wi's questions are marked in the thread
+(clarify_message) so the next turn knows what was asked, and
+answers_clarification tells whether the user's reply answers them.
 
 Research:
     1. plan    - one fast-model call writes 2 Exa queries, one phrased like
@@ -62,6 +63,7 @@ Today is {today}. Use it for anything date-sensitive; never present a past year'
 The user's details: {details}
 
 - Tailor the answer to those details. If the sources assume a different country or budget, say so briefly.
+- If the details list things as "not given", start with one short line saying what you assumed (e.g. "Assuming a mid-range budget:").
 - Prefer what people actually did and how it went over generic advice, and say when a point comes from experience ("people who went in December say ...").
 - Give a clear answer: for "suggest"/"which" questions 2-4 different options (not one option split into parts), each in 2-3 short lines with why it fits and practical details (rough cost, what to book early) when the sources give them; for "how do I" questions 3-6 concrete steps.
 - Cite with [1], [2] right after the claim each source supports. Only state facts the sources support; if something important isn't covered, say so in one line instead of guessing.
@@ -201,40 +203,6 @@ async def _timezone(user_id: uuid.UUID) -> str | None:
         return None
 
 
-_CLARIFY_PROMPT = """The user asked Wi (a WhatsApp assistant) an important question. Before researching it, ask the clarifying questions whose answers would change the advice: e.g. for a trip, where they're starting from, budget per person, how many people, how many days, the vibe; for a career or money decision, their current situation, timeline and constraints.
-
-- Ask exactly as many as this question needs - there is no set number. One is fine when only one thing matters or the user already gave most details; a big, open decision may need more. Always ask at least one.
-- Number them if there is more than one.
-- Never ask for something the question or the user's details already say, and never ask something whose answer wouldn't change the advice.
-- Each question under 12 words.
-- Start with one short line that shows you understood the question (no "Great question").
-- End with: Reply with your answers, or "just suggest" and I'll go ahead.
-- WhatsApp formatting only: *bold* with single asterisks, no # headings, no **double asterisks**.
-Return only the message."""
-
-_CLARIFY_FALLBACK = (
-    "Happy to look into this properly. A few quick questions first:\n"
-    "1. Where are you (city or country)?\n"
-    "2. What budget or timeline are you working with?\n"
-    "3. Anything you'd like more of, or want to avoid?\n\n"
-    'Reply with your answers, or "just suggest" and I\'ll go ahead.'
-)
-
-
-async def clarifying_questions(question: str, details: str, user_id: uuid.UUID) -> str:
-    """The questions Wi asks before researching an important question:
-    written for this question, skipping what the user already said."""
-    tz_name = await _timezone(user_id)
-    prompt = f"Question: {question}\nUser's details: {details or 'none given'}\nUser's time zone: {tz_name or 'unknown'}"
-    try:
-        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        text = await asyncio.to_thread(client.complete, _CLARIFY_PROMPT, prompt, 300, None, 0.3)
-    except Exception:
-        logger.warning("clarifying questions failed, using the standard ones", exc_info=True)
-        return _CLARIFY_FALLBACK
-    return text.strip() or _CLARIFY_FALLBACK
-
-
 # Marks Wi's clarifying-questions message in the thread (AIMessage
 # response_metadata: kept by the checkpointer, never sent to the model
 # provider), so the next turn knows what was asked.
@@ -262,17 +230,6 @@ def pending_clarification(messages: Sequence[BaseMessage]) -> str | None:
     return None
 
 
-def recent_user_messages(messages: Sequence[BaseMessage], count: int = 4) -> str:
-    """The user's last few messages, oldest first: the details they've given."""
-    texts = [m.content for m in messages if isinstance(m, HumanMessage) and isinstance(m.content, str)]
-    return " | ".join(texts[-count:])
-
-
-_ADVICE_PROMPT = """Classify the user's WhatsApp message to their assistant. Answer with exactly one word.
-
-ADVICE - they want advice, a recommendation, a decision or a plan where other people's real experiences help: where to go, what to choose or buy, whether to do something, how to approach something big (a trip, a career move, money, health, relationships, an event).
-OTHER - anything else: an action on their own email, calendar, reminders or food orders; a question about their own data; a simple fact or news; small talk."""
-
 _FOLLOWUP_PROMPT = """The assistant asked the user clarifying questions about their question, and this is the user's next message. Answer with exactly one word.
 
 ANSWER - it answers some of those questions, adds details, or tells the assistant to go ahead ("just suggest", "anything is fine", "skip").
@@ -287,12 +244,6 @@ async def _one_word(system: str, prompt: str, labels: tuple[str, str], default: 
         logger.warning("research classifier failed", exc_info=True)
         return default
     return label if label in labels else default
-
-
-async def wants_advice(message: str, user_id: uuid.UUID) -> bool:
-    """For a message the criticality service called critical. On failure:
-    False, so the agent handles it as before."""
-    return await _one_word(_ADVICE_PROMPT, f"Message: {message}", ("ADVICE", "OTHER"), "OTHER", user_id) == "ADVICE"
 
 
 async def answers_clarification(question: str, message: str, user_id: uuid.UUID) -> bool:

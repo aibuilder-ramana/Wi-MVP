@@ -225,14 +225,6 @@ async def ainvoke_agent(
         if label in ("CONFIRM", "CANCEL"):
             content = f"[Pending-action classifier: {label}] {question}"
 
-    # wi-criticality ("gate" mode): a critical request for advice gets
-    # clarifying questions, and the reply to them an Exa-researched answer,
-    # without the agent (research_turn.py).
-    if label not in ("CONFIRM", "CANCEL"):
-        researched = await research_turn.handle(graph, user_id, question)
-        if researched is not None:
-            return researched
-
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
     # calls AND across channels (checkpointer.py). from_number is still
@@ -241,6 +233,15 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
+
+    # Ask first when details are missing; research a critical request with
+    # Exa (research_turn.py). Not for a reply to a pending draft.
+    if label not in ("CONFIRM", "CANCEL", "MODIFY"):
+        decision = await research_turn.handle(graph, user_id, from_number, question, tz_name)
+        if decision.reply is not None:
+            return decision.reply
+        if decision.note:
+            content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (chat_memory.py).
