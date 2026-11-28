@@ -196,7 +196,52 @@ async def test_an_unreadable_thread_only_costs_the_context(check, monkeypatch, f
     assert await asyncio.wait_for(pipeline._history_before_turn(check.world.user.id, datetime.now(UTC)), 1) == []
 
 
-@pytest.mark.parametrize("mode", ["shadow", "gate"])
+async def test_gate_mode_scores_after_the_clarifying_step_and_the_agent_waits_for_the_score(check, monkeypatch):
+    """Owner's order (2026-11-29): clarifying questions first, then the
+    wi-criticality call on the complete question, then the agent with the
+    score. Nothing is sent to the service when the message arrives."""
+    check.world.flags.criticality_mode = "gate"
+    calls, release = [], asyncio.Event()
+    real_agent = pipeline.ainvoke_agent
+
+    async def pending(prompt, context):
+        calls.append(prompt)
+        await release.wait()
+        return CRITICAL
+
+    async def agent(user_id, from_number, body, inbound_message_id=None):
+        assert calls == []                                      # not called on arrival
+        verdict = await criticality_gate.classify_turn(body)   # what the router does after clarifying
+        assert verdict == CRITICAL and calls == [body]
+        return await real_agent(user_id, from_number, body, inbound_message_id)
+
+    monkeypatch.setattr(criticality_client, "classify", pending)
+    monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
+    turn = asyncio.create_task(check.ask())
+    done, _ = await asyncio.wait({turn}, timeout=0.2)
+    assert not done and check.world.sent == []                 # the agent is waiting for the score
+    release.set()
+    await asyncio.wait_for(turn, 1)
+    assert check.world.sent[0] == "the answer" and len(calls) == 1      # one call per turn
+    assert _sources(check) == BOTH
+
+
+async def test_gate_mode_still_scores_for_the_cards_when_the_turn_did_not(check, monkeypatch):
+    """A turn the router didn't score (e.g. a reply to a pending draft): the
+    demo cards still get a verdict, sent when they need it."""
+    check.world.flags.criticality_mode = "gate"
+    calls = []
+
+    async def classify(prompt, context):
+        calls.append(prompt)
+        return CRITICAL
+
+    monkeypatch.setattr(criticality_client, "classify", classify)
+    await check.ask()
+    assert len(calls) == 1 and _sources(check) == BOTH
+
+
+@pytest.mark.parametrize("mode", ["shadow"])
 async def test_the_call_runs_alongside_the_agent_and_the_answer_does_not_wait_for_it(check, monkeypatch, mode):
     check.world.flags.criticality_mode = mode
     started, release = asyncio.Event(), asyncio.Event()
@@ -235,7 +280,8 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
             cancelled.set()
             raise
 
-    async def failing(*args, **kwargs):
+    async def failing(user_id, from_number, body, inbound_message_id=None):
+        asyncio.ensure_future(criticality_gate.classify_turn(body))      # the router's call, in flight
         await asyncio.wait_for(started.wait(), 1)
         raise RuntimeError("model exploded")
     monkeypatch.setattr(criticality_client, "classify", pending)

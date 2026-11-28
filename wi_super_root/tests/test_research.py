@@ -229,9 +229,16 @@ def _check(kind="request", missing=(), known=(("budget", "20k each"),)):
 
 @pytest.fixture
 def turn(flow, monkeypatch):
-    world = {"verdict": _verdict("critical"), "check": _check(), "answers": True, "rescored": [], "checked": []}
+    world = {"verdict": _verdict("critical"), "check": _check(), "answers": True, "rescored": [], "checked": [],
+             "scored": []}
 
     async def turn_verdict():
+        return world["verdict"]
+
+    async def classify_turn(question):
+        if not criticality_gate.active():           # like the real one: no score outside gate mode
+            return None
+        world["scored"].append(question)
         return world["verdict"]
 
     async def check(message, earlier, profile, *, user_id):
@@ -248,6 +255,7 @@ def turn(flow, monkeypatch):
     monkeypatch.setattr(get_settings().agent, "clarify_first", "all")
     monkeypatch.setattr(criticality_gate, "active", lambda: True)
     monkeypatch.setattr(criticality_gate, "turn_verdict", turn_verdict)
+    monkeypatch.setattr(criticality_gate, "classify_turn", classify_turn)
     monkeypatch.setattr(research_turn.readiness, "check", check)
     monkeypatch.setattr(_research, "answers_clarification", answers)
     monkeypatch.setattr(research_turn.criticality_client, "classify", classify)
@@ -270,6 +278,7 @@ async def test_missing_details_are_asked_first_whatever_the_score(turn, flow):
         "Reply with your answers, or \"just suggest\" and I'll go ahead."
     )
     assert turn["checked"] == [(Q, ["hi"], "Time zone: Asia/Kolkata")] and flow["searched"] == []
+    assert turn["scored"] == []                          # nothing is scored on a turn where Wi only asks
     assert [m.content for m in graph.messages[-2:]] == [Q, decision.reply.messages[0].text]
     assert _research.pending_clarification(graph.messages) == Q
 
@@ -315,7 +324,7 @@ async def test_the_answer_is_rescored_as_a_whole_and_the_agent_told_what_was_ask
     await _say(graph, Q)
     turn["checked"].clear()
     decision = await _say(graph, "from Hyderabad, 6 of us")
-    assert turn["rescored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]          # the full question
+    assert turn["scored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]            # only the complete question
     assert turn["checked"] == []                                             # never a second round
     assert decision.reply is None and flow["searched"] == []
     assert decision.note == research_turn.answered_note(Q, score="[Criticality: critical, 0.90]")
@@ -337,7 +346,8 @@ async def test_a_different_request_after_questions_is_checked_on_its_own(turn, f
     await _say(graph, Q)
     turn.update(answers=False, check=_check(kind="action"))
     decision = await _say(graph, "what's on my calendar?")
-    assert decision.reply is None and turn["checked"][-1][0] == "what's on my calendar?" and turn["rescored"] == []
+    assert decision.reply is None and turn["checked"][-1][0] == "what's on my calendar?"
+    assert turn["scored"] == ["what's on my calendar?"]
 
 
 async def test_without_the_criticality_check_there_is_no_note(turn, monkeypatch, flow):
@@ -629,3 +639,31 @@ def test_the_agent_is_told_how_to_use_the_score():
     prompt = graph_module.build_system_prompt(False)
     assert "research_with_sources when the message is marked [Criticality: critical]" in prompt
     assert "look that up first with the right tool" in prompt
+
+
+async def test_the_turn_is_scored_once_and_a_deferred_message_is_sent_when_needed():
+    calls = []
+
+    async def history():
+        return []
+
+    from wi_super_root.criticality import client as criticality_client
+    original = criticality_client.classify
+
+    async def classify(prompt, context):
+        calls.append(prompt)
+        return _verdict("critical")
+
+    criticality_client.classify = classify
+    try:
+        scored = criticality_gate.start("gate", "vague first message", history(), deferred=True)
+        assert calls == [] and not scored.launched
+        with criticality_gate.routing(scored):
+            assert (await criticality_gate.classify_turn("vague first message\nfull details")).band == "critical"
+            await criticality_gate.classify_turn("again")                # a second ask reuses the verdict
+        assert calls == ["vague first message\nfull details"]
+
+        later = criticality_gate.start("gate", "a draft reply", history(), deferred=True)
+        assert (await later.verdict()).band == "critical" and calls[-1] == "a draft reply"   # sent when needed
+    finally:
+        criticality_client.classify = original

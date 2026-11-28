@@ -349,7 +349,9 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         # The read and the call both run alongside the agent; the verdict is
         # awaited only once the answer is ready.
         history = _history_before_turn(user.id, datetime.now(UTC))
-        outcome.classification = criticality_gate.start(mode, turn.body, history)
+        # Gate mode: the router scores the complete question after the
+        # clarifying step (clarify/router.py); shadow mode scores now.
+        outcome.classification = criticality_gate.start(mode, turn.body, history, deferred=mode == "gate")
     with criticality_gate.routing(outcome.classification):   # a critical web question is researched
         outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
     outcome.answer = outcome.agent_reply.text

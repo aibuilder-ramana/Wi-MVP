@@ -7,16 +7,21 @@ when the user says where they are).
 Runs at the start of ainvoke_agent for numbers where it is on
 (AgentConfig.clarify_first: "off", "demo" (demo numbers), or "all"):
 
+Order: 1. clarifying questions, 2. the wi-criticality service on the
+complete question, 3. the agent with the score. The service is called
+once per turn, only after the clarifying step (criticality/gate.py defers
+it until then), never on a turn where Wi only asks questions.
+
 1. Wi's previous reply was clarifying questions, and a one-word classifier
    says this message answers them (or says "just suggest") -> never a
-   second round: the full question (original + answer) is scored with
-   wi-criticality, and the agent gets a note saying what was asked, the
-   score, and - if Wi asked where they are - to save it with set_location.
+   second round: the complete question (original + answer) is scored, and
+   the agent gets a note saying what was asked, the score, and - if Wi
+   asked where they are - to save it with set_location.
 2. Otherwise the readiness check (readiness.py) on this message: a request
    or an action with blocking details missing -> Wi asks for exactly those
-   (no set number; none when the message is clear). Ready -> the agent gets
-   the message with this turn's score and, for a critical request, the
-   verified details and what to assume.
+   (no set number; none when the message is clear), and nothing is scored.
+   Ready -> the message is scored and the agent gets it with the score
+   and, for a critical request, the verified details and what to assume.
 
 The score is only available where Ramana's check runs in "gate" mode
 (criticality_gate.active()); elsewhere the agent gets no score note. A reply
@@ -82,13 +87,6 @@ def score_note(verdict: criticality_client.Verdict | None) -> str:
     return f"[Criticality: {label}, {verdict.score:.2f}]"
 
 
-async def _rescore(question: str, answer: str) -> criticality_client.Verdict | None:
-    """The full question, once the user has answered: the first message
-    alone may have been too vague to judge."""
-    prompt = criticality_context.prompt_for(f"{question}\n{answer}")
-    return None if prompt is None else await criticality_client.classify(prompt, [])
-
-
 async def _thread(graph: Any, user_id: uuid.UUID) -> list[BaseMessage]:
     snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
     return list((snapshot.values or {}).get("messages") or [])
@@ -149,7 +147,8 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
     mark = _research.pending_mark(thread)
     asked_about = str(mark["question"]) if mark else None
     if asked_about is not None and await _research.answers_clarification(asked_about, message, user_id):
-        verdict = await _rescore(asked_about, message) if criticality_gate.active() else None
+        # The complete question: the first message alone was too vague to judge.
+        verdict = await criticality_gate.classify_turn(f"{asked_about}\n{message}")
         logger.info("clarify-first", extra={"route": "answered", "critical": is_critical(verdict)})
         return Decision(note=answered_note(asked_about, bool(mark and mark.get("needs_location")), score_note(verdict)))
 
@@ -161,7 +160,7 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
         await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 
-    verdict = await criticality_gate.turn_verdict() if criticality_gate.active() else None
+    verdict = await criticality_gate.classify_turn(message)
     note = score_note(verdict)
     if note and is_critical(verdict) and check.kind == "request":
         note = f"{note} {details_note(check)}".strip()
