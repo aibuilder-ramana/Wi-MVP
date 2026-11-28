@@ -10,9 +10,8 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
-from wi_super_root.agent.helpers import _pending_actions as pa
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root.drafts import pending as pa
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
 

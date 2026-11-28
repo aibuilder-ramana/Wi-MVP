@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from wi_super_root.agent.channel import internal_api
+from wi_super_root.internal_api import tasks as internal_api
 
 
 @pytest.fixture

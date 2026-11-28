@@ -4,9 +4,9 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent.graph import reply_from_result
-from wi_super_root.agent.pipeline import send_agent_reply
-from wi_super_root.agent.reply import AgentReply, OutboundMessage
 from wi_super_root.agent.tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
+from wi_super_root.whatsapp.turns import send_agent_reply
 
 
 def _nudge_tool_message(text, buttons=None, call_id="1"):
@@ -89,7 +89,7 @@ class Recorder:
 
 @pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
-    import wi_super_root.agent.pipeline as pipeline
+    import wi_super_root.whatsapp.turns as pipeline
 
     async def instant(_):
         return None

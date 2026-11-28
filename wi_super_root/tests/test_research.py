@@ -1,6 +1,6 @@
 """Critical web questions (tools/search_tool.py routing, tools/_research.py), the Exa client
-(helpers/_exa.py) and the WhatsApp formatting every reply goes through
-(whatsapp_format.py)."""
+(research/exa.py) and the WhatsApp formatting every reply goes through
+(whatsapp/formatting.py)."""
 import asyncio
 import json
 import uuid
@@ -12,13 +12,16 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
-from wi_super_root.agent import criticality_gate, readiness, research_turn
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.config import get_settings
-from wi_super_root.agent.criticality_client import Verdict
-from wi_super_root.agent.helpers import _exa, _research
-from wi_super_root.agent.helpers._profile import UserProfile
-from wi_super_root.agent.whatsapp_format import (
+from wi_super_root.clarify import readiness
+from wi_super_root.clarify import router as research_turn
+from wi_super_root.config import get_settings
+from wi_super_root.criticality import gate as criticality_gate
+from wi_super_root.criticality.client import Verdict
+from wi_super_root.research import answer as _research
+from wi_super_root.research import exa as _exa
+from wi_super_root.user.profile import UserProfile
+from wi_super_root.whatsapp.formatting import (
     TARGET_CHARS,
     WHATSAPP_MAX_CHARS,
     split_for_whatsapp,

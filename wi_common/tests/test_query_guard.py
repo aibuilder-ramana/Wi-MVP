@@ -59,7 +59,7 @@ def test_a_repeated_parameter_is_refused_before_the_route_runs(make):
     assert "Strict-Transport-Security" in response.headers        # still carries the security headers
 
 
-@pytest.mark.parametrize("module", ["wi_web_service.main", "wi_super_root.agent.server", "wi_connectors.main", "llm_gateway.main"])
+@pytest.mark.parametrize("module", ["wi_web_service.main", "wi_super_root.server", "wi_connectors.main", "llm_gateway.main"])
 def test_every_service_app_has_the_guard(module):
     import importlib
 
@@ -92,7 +92,7 @@ def test_a_credential_in_the_url_is_refused_before_the_route_runs(make, query):
     assert response.headers["Cache-Control"] == "no-store" or "Strict-Transport-Security" in response.headers
 
 
-@pytest.mark.parametrize("module", ["wi_web_service.main", "wi_super_root.agent.server", "wi_connectors.main", "llm_gateway.main"])
+@pytest.mark.parametrize("module", ["wi_web_service.main", "wi_super_root.server", "wi_connectors.main", "llm_gateway.main"])
 def test_every_service_app_refuses_credentials_in_the_url(module):
     import importlib
 

@@ -4,7 +4,7 @@ LLM spend.
 None of these are source data or graph data - they're what makes the
 system's own behavior durable and auditable: QueryEvent is
 the record of one WhatsApp question-and-answer attempt (see
-wi_super_root.agent.pipeline's _answer_via_agent) - which step it got to,
+wi_super_root.whatsapp.turns's _answer_via_agent) - which step it got to,
 how long it took, and why it failed, for the internal monitoring
 dashboard in wi_web_service.
 """
@@ -30,7 +30,7 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
     )
     phone_number: Mapped[str] = mapped_column(String(20), nullable=False)
     question_preview: Mapped[str] = mapped_column(String(200), nullable=False)
-    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.agent.pipeline._answer_via_agent.
+    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.whatsapp.turns._answer_via_agent.
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     duration_ms: Mapped[int | None] = mapped_column(nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

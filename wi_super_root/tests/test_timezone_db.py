@@ -1,4 +1,4 @@
-"""helpers/_timezone.py and the about_me tool against a real Postgres: the
+"""user/timezone.py and the about_me tool against a real Postgres: the
 stored zone and who may replace it (user > calendar > phone), the Google
 Calendar lookup with its cache (a failure is not cached), and the phone-number
 guess for accounts made before time zones were stored. Google is faked."""
@@ -9,10 +9,9 @@ import pytest
 import pytest_asyncio
 
 from wi_common.db.models import GoogleConnection, User
-from wi_super_root.agent.helpers import _timezone as tz
 from wi_super_root.agent.tools import about_me_tool
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
+from wi_super_root.user import timezone as tz
 
 pytestmark = needs_db
 

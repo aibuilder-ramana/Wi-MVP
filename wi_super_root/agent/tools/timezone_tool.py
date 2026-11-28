@@ -1,6 +1,6 @@
 """Lets the user set their own time zone ("I'm in London now"). What they
 set wins over their Google Calendar's zone and their phone's country
-(helpers/_timezone.py)."""
+(user/timezone.py)."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -8,8 +8,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from wi_common.utils.timezones import valid_timezone
-
-from ..helpers._timezone import save_timezone
+from wi_super_root.user.timezone import save_timezone
 
 
 @tool

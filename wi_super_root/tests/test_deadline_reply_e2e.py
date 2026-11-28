@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from wi_super_root.agent.channel import meta_webhook as hook
+from wi_super_root.whatsapp import webhook as hook
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:

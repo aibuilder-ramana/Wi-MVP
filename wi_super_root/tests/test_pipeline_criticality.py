@@ -1,4 +1,4 @@
-"""agent/pipeline.py with the criticality check: when it is called, what "gate"
+"""whatsapp/turns.py with the criticality check: when it is called, what "gate"
 and "shadow" do, and that it never delays or breaks the answer. Also that
 recommendations are computed after the answer is sent. Fakes as in
 test_pipeline.py."""
@@ -10,11 +10,13 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent import chat_memory, criticality_client, criticality_gate, pipeline
-from wi_super_root.agent.criticality_client import Verdict
-from wi_super_root.agent.recommendations.result import RecommendationResult
-
-from .test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
+from wi_super_root.agent.memory import chat_memory
+from wi_super_root.criticality import client as criticality_client
+from wi_super_root.criticality import gate as criticality_gate
+from wi_super_root.criticality.client import Verdict
+from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.tests.test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
+from wi_super_root.whatsapp import turns as pipeline
 
 NON_CRITICAL = Verdict("r", "ok", "non_critical", 0.1, "criticality/v1.1")
 UNCERTAIN = Verdict("r", "ok", "uncertain", 0.7, "criticality/v1.1")

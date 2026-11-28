@@ -1,5 +1,5 @@
-from .about_me_tool import about_me
-from .calendar_tool import (
+from wi_super_root.agent.tools.about_me_tool import about_me
+from wi_super_root.agent.tools.calendar_tool import (
     cancel_create_event,
     cancel_delete_event,
     cancel_respond_to_invite,
@@ -15,8 +15,8 @@ from .calendar_tool import (
     find_free_slots,
     get_upcoming_events,
 )
-from .connector_tool import connect_account
-from .email_tool import (
+from wi_super_root.agent.tools.connector_tool import connect_account
+from wi_super_root.agent.tools.email_tool import (
     cancel_send_email,
     confirm_send_email,
     draft_reply_email,
@@ -24,12 +24,12 @@ from .email_tool import (
     get_recent_emails,
     search_emails,
 )
-from .linkedin_tool import career_context, connect_linkedin
-from .location_tool import set_location
-from .nudges_tool import manage_nudges
-from .personfinder_tool import find_people
-from .search_tool import search_the_web
-from .swiggy_tool import (
+from wi_super_root.agent.tools.linkedin_tool import career_context, connect_linkedin
+from wi_super_root.agent.tools.location_tool import set_location
+from wi_super_root.agent.tools.nudges_tool import manage_nudges
+from wi_super_root.agent.tools.personfinder_tool import find_people
+from wi_super_root.agent.tools.search_tool import search_the_web
+from wi_super_root.agent.tools.swiggy_tool import (
     add_to_food_cart,
     cancel_place_food_order,
     confirm_place_food_order,
@@ -38,7 +38,7 @@ from .swiggy_tool import (
     search_food,
     track_my_food_order,
 )
-from .timezone_tool import set_timezone
+from wi_super_root.agent.tools.timezone_tool import set_timezone
 
 # The old recommend_people tool remains removed: it wrapped synthetic
 # Circle/Social data. find_people below is its production-safe successor,

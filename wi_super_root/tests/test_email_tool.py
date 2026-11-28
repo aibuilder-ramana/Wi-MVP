@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.helpers._google_connection import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 from wi_super_root.agent.tools import email_tool as mail
+from wi_super_root.user.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER}}

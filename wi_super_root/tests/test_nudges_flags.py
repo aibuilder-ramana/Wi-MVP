@@ -15,12 +15,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent import inbound, pipeline
-from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.helpers import _confirmation_classifier as classifier
-from wi_super_root.agent.helpers import _pending_actions as pending
-from wi_super_root.agent.reply import AgentReply
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
+from wi_super_root.drafts import confirm as classifier
+from wi_super_root.drafts import pending
+from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import turns as pipeline
+from wi_super_root.whatsapp import webhook as hook
+from wi_super_root.whatsapp.reply import AgentReply
 
 # SHA-256 of the prompt and the tool list the dark (nudges-off) agent is
 # pinned to. If one of these changes the dark path is no longer

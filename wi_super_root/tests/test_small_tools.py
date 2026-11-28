@@ -12,13 +12,13 @@ import pytest
 
 from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
+from wi_super_root import server
 from wi_super_root.agent import llm as agent_llm
-from wi_super_root.agent import server
-from wi_super_root.agent.channel import carousel_cards as cards
-from wi_super_root.agent.channel import graph_admin_api
-from wi_super_root.agent.helpers import _confirmation_classifier as classifier
-from wi_super_root.agent.helpers import meta_tool
 from wi_super_root.agent.tools import connector_tool, linkedin_tool, personfinder_tool, search_tool
+from wi_super_root.drafts import confirm as classifier
+from wi_super_root.internal_api import graph_admin as graph_admin_api
+from wi_super_root.whatsapp import send as meta_tool
+from wi_super_root.whatsapp.cards import carousel_cards as cards
 
 TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 

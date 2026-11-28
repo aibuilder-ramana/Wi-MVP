@@ -8,9 +8,9 @@ import pytest
 
 from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
-from wi_super_root.agent.channel import carousel_cards
-from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.recommendations import expert as expert_rec
+from wi_super_root.demo import expert as expert_rec
+from wi_super_root.whatsapp import webhook as hook
+from wi_super_root.whatsapp.cards import carousel_cards
 
 TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
@@ -167,7 +167,7 @@ async def test_a_single_expert_falls_back_to_text_if_the_card_fails(sent, monkey
 
 
 def test_template_cards_stay_within_metas_160_character_card_body():
-    from wi_super_root.agent.channel import expert_template as tpl
+    from wi_super_root.whatsapp.cards import expert_template as tpl
 
     for expert in EXPERTS:
         for reason in ("", "short", "A very long reason that goes on " * 10):
@@ -178,7 +178,7 @@ def test_template_cards_stay_within_metas_160_character_card_body():
 
 
 def test_template_definitions_match_what_the_send_fills_in():
-    from wi_super_root.agent.channel import expert_template as tpl
+    from wi_super_root.whatsapp.cards import expert_template as tpl
 
     for count, name in tpl.TEMPLATE_NAMES.items():
         d = tpl.definition(count, "h")

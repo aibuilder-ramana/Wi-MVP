@@ -1,6 +1,2 @@
-"""The new LangGraph-based agent path - see docs/LANGGRAPH_AGENT_PLAN.md
-for the full design. Gated behind wi_common.config.FeatureFlags.
-langgraph_agent_enabled; runs alongside, never replacing, the existing
-answer_pipeline._answer_and_reply flow until proven via direct-script
-testing (wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py) and a phased rollout.
-"""
+"""The LangGraph agent: the model, its system prompt and tools, and the
+conversation memory it keeps per account (agent/memory)."""

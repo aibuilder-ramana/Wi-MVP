@@ -42,4 +42,4 @@ RUN pip install --no-cache-dir --no-deps -e .
 
 EXPOSE 8000
 
-CMD ["uvicorn", "wi_super_root.agent.server:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "wi_super_root.server:app", "--host", "0.0.0.0", "--port", "8000"]

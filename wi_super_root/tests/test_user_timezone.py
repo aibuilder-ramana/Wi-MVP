@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.helpers import _timezone as tz
 from wi_super_root.agent.tools import timezone_tool
+from wi_super_root.user import timezone as tz
 
 NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=UTC)
 

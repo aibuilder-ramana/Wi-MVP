@@ -33,10 +33,21 @@ dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
 packages = [
     "wi_super_root",
     "wi_super_root.agent",
+    "wi_super_root.agent.memory",
     "wi_super_root.agent.tools",
-    "wi_super_root.agent.recommendations",
-    "wi_super_root.agent.recommendations.circle",
-    "wi_super_root.agent.recommendations.circle.steps",
+    "wi_super_root.clarify",
+    "wi_super_root.criticality",
+    "wi_super_root.demo",
+    "wi_super_root.demo.circle",
+    "wi_super_root.demo.circle.steps",
+    "wi_super_root.drafts",
+    "wi_super_root.internal_api",
+    "wi_super_root.onboarding",
+    "wi_super_root.research",
+    "wi_super_root.user",
+    "wi_super_root.user.connections",
+    "wi_super_root.whatsapp",
+    "wi_super_root.whatsapp.cards",
 ]
 
 [tool.setuptools.package-dir]

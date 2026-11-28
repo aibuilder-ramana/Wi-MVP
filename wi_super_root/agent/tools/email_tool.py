@@ -1,7 +1,7 @@
 """Email tool - live read, plus write actions (send) gated behind an
 explicit draft/confirm handshake. Fully independent from calendar_tool.py
 - each tool owns its own read/draft/confirm/cancel lifecycle, sharing only
-_google_connection.py's OAuth/service-building helper.
+user/connections/google.py's OAuth/service-building helper.
 
 Write actions never call the real Gmail API directly from draft_send_email
 - see the module docstring on confirm_send_email for why (Postgres-backed
@@ -17,10 +17,14 @@ from langchain_core.tools import tool
 
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
-
-from ..config import get_settings
-from ..helpers._google_connection import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE, authed_service, not_connected_message
-from ..helpers._pending_actions import create_pending_action, other_write_kinds, resolve_pending
+from wi_super_root.config import get_settings
+from wi_super_root.drafts.pending import create_pending_action, other_write_kinds, resolve_pending
+from wi_super_root.user.connections.google import (
+    GMAIL_MODIFY_SCOPE,
+    GMAIL_SEND_SCOPE,
+    authed_service,
+    not_connected_message,
+)
 
 _KIND = "send_email"
 _OTHER_KINDS = other_write_kinds(_KIND)

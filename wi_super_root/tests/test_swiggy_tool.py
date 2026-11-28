@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from wi_super_root.agent.helpers import _swiggy_connection
 from wi_super_root.agent.tools import swiggy_tool
+from wi_super_root.user.connections import swiggy as _swiggy_connection
 
 _USER = uuid.uuid4()
 _CONFIG = {"configurable": {"user_id": _USER, "from_number": "+10000000000"}}

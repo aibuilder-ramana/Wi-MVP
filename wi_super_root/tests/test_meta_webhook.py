@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from wi_common.config import get_settings
-from wi_super_root.agent import inbound
-from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.reply import AgentReply
+from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import webhook as hook
+from wi_super_root.whatsapp.reply import AgentReply
 
 NUDGE_PAYLOAD = f"nudge:done:{uuid.uuid4()}"
 
@@ -253,7 +253,7 @@ async def test_the_tap_outcome_is_written_into_the_agents_thread(tap_env):
 
 
 async def test_a_demo_account_taps_reach_nudges_like_anyone_else(tap_env):
-    """Signed-in demo accounts use the real reminder and agent paths (pipeline.py); a stale
+    """Signed-in demo accounts use the real reminder and agent paths (whatsapp/turns.py); a stale
     guard here once dropped their taps and typed answers, so a question Wi had sent them
     could never be answered."""
     tap_env.demo = True
@@ -386,7 +386,7 @@ async def test_a_status_that_keeps_failing_is_logged_and_swallowed(monkeypatch, 
         raise ConnectionError("db down")
 
     monkeypatch.setattr(hook.nudges_service, "record_status", always_fails)
-    with caplog.at_level(logging.ERROR, logger="wi_super_root.agent.channel.meta_webhook"):
+    with caplog.at_level(logging.ERROR, logger="wi_super_root.whatsapp.webhook"):
         await hook._handle_status(inbound.StatusEvent("wamid.X", "delivered", None, None, None))   # must not raise
     assert any("failed to apply delivery status" in r.getMessage() for r in caplog.records)
 

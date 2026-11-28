@@ -115,7 +115,7 @@ def test_every_expert_has_an_image_file_and_the_page_and_whatsapp_card_use_the_s
     from pathlib import Path
 
     from wi_common.experts import EXPERTS, avatar_url
-    from wi_super_root.agent.channel.carousel_cards import build_expert_cards
+    from wi_super_root.whatsapp.cards.carousel_cards import build_expert_cards
 
     static = Path(pages.__file__).parent / "static" / "experts"
     for expert in EXPERTS:

@@ -1,4 +1,4 @@
-"""The rest of channel/internal_api.py: every exit of POST /internal/google-connected
+"""The rest of internal_api/tasks.py: every exit of POST /internal/google-connected
 (time-zone sync failing, no WhatsApp number, nothing to replay, the replay
 itself failing) and account deletion end to end against a real Postgres -
 both LangGraph threads (phone-keyed presignup and user-keyed agent) through
@@ -18,10 +18,9 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, User
 from wi_super_root.agent import checkpointer as cp
-from wi_super_root.agent.channel import internal_api as api
-from wi_super_root.agent.reply import AgentReply
-
-from ._pg import TEST_URL, add_user, bound_database, needs_db
+from wi_super_root.internal_api import tasks as api
+from wi_super_root.tests._pg import TEST_URL, add_user, bound_database, needs_db
+from wi_super_root.whatsapp.reply import AgentReply
 
 
 @pytest.fixture
