@@ -1,24 +1,22 @@
-"""research_real_experiences: answers questions where the user is deciding
-or planning something (a trip, a venue, a purchase, a career move) from
-real people's write-ups on the web, not from the model's memory.
+"""Exa research for critical questions, and the clarifying questions asked
+before it. research_turn.py decides when, from the wi-criticality verdict.
 
-    1. plan    - one fast-model call writes 2 Exa queries phrased like the
-                 posts we want ("we did our bachelor trip in December...")
-                 and the user's country code, from the question, the
-                 details the user gave, their time zone and today's date
+Clarify: one fast-model call writes 2-3 questions for this question,
+skipping what the user already said. The reply is marked in the thread
+(clarify_message) so the next turn knows what was asked.
+
+Research:
+    1. plan    - one fast-model call writes 2 Exa queries, one phrased like
+                 a first-hand post, and the user's country code, from the
+                 question, their details, time zone and today's date
     2. search  - the queries run on Exa at the same time; results are
                  merged, duplicates dropped, the best ~8 kept
     3. write   - the agent's model answers from those sources only, cites
                  them [1] [2], in WhatsApp formatting
     4. sources - the cited links are appended by code, so they are real
 
-Quick facts, news and definitions stay on search_the_web (one cheaper
-call). Without EXA_API_KEY, or when Exa fails or the budget is spent,
-this falls back to search_the_web's answer, with the date and the user's
-details added, so the user still gets a reply.
-
-The reply is sent exactly as returned (graph._VERBATIM_ARTIFACT_KINDS),
-so the agent can't strip the sources or re-add markdown.
+Without EXA_API_KEY, or when Exa fails or the budget is spent, the plain
+web answer is used instead, with the date and the user's details added.
 
 Privacy: only the search queries and a country code go to Exa. The plan
 step is told to keep names, emails and employers out of them.
@@ -29,25 +27,23 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from llm_gateway.clients import build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_rag.answer.helpers import answer_from_general_knowledge
 
 from ..config import get_settings
-from ..helpers import _exa
-from ..helpers._confirmation_classifier import fast_client
-from ..helpers._timezone import stored_timezone
+from . import _exa
+from ._confirmation_classifier import fast_client
+from ._timezone import stored_timezone
 
 logger = logging.getLogger("wi_super_root.agent.research")
 
-RESEARCH_ARTIFACT_KIND = "research"
 
 _PLAN_PROMPT = """You write web search queries for a research assistant. The search engine matches on MEANING: a query written like the page you want to find works best.
 
@@ -204,25 +200,100 @@ async def _timezone(user_id: uuid.UUID) -> str | None:
         return None
 
 
-@tool(response_format="content_and_artifact")
-async def research_real_experiences(question: str, known_details: str, config: RunnableConfig) -> tuple[str, dict[str, Any]]:
-    """Research a decision or plan from real people's experiences on the web:
-    where to go (trips, bachelor parties, holidays), which venue/product/
-    course to pick, whether something is worth it, how people actually did
-    something (switching careers, planning an event). Use this instead of
-    search_the_web whenever the user is choosing or planning, and the answer
-    should be tailored to them.
+_CLARIFY_PROMPT = """The user asked Wi (a WhatsApp assistant) an important question. Before researching it, ask them 2-3 short numbered questions whose answers would most change the advice: e.g. for a trip, where they're starting from, budget per person, how many people, how many days, the vibe; for a career or money decision, their current situation, timeline and constraints.
 
-    question: the user's question in their own words.
-    known_details: every detail from this conversation that should shape
-    the answer - where they're starting from, budget, group size, dates,
-    preferences, things to avoid - as a short list, e.g. "from Bangalore;
-    8 friends; budget ~25k per person; 3 days in mid-December; likes
-    beaches and nightlife". Empty string if none.
+- Never ask for something the question or the user's details already say.
+- Each question under 12 words.
+- Start with one short line that shows you understood the question (no "Great question").
+- End with: Reply with your answers, or "just suggest" and I'll go ahead.
+- WhatsApp formatting only: *bold* with single asterisks, no # headings, no **double asterisks**.
+Return only the message."""
 
-    The reply is sent to the user exactly as returned, with its sources;
-    don't add to it.
-    """
-    user_id = config["configurable"]["user_id"]
-    text = await research(question, known_details.strip(), user_id)
-    return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text}
+_CLARIFY_FALLBACK = (
+    "Happy to look into this properly. A few quick questions first:\n"
+    "1. Where are you (city or country)?\n"
+    "2. What budget or timeline are you working with?\n"
+    "3. Anything you'd like more of, or want to avoid?\n\n"
+    'Reply with your answers, or "just suggest" and I\'ll go ahead.'
+)
+
+
+async def clarifying_questions(question: str, details: str, user_id: uuid.UUID) -> str:
+    """The questions Wi asks before researching an important question:
+    written for this question, skipping what the user already said."""
+    tz_name = await _timezone(user_id)
+    prompt = f"Question: {question}\nUser's details: {details or 'none given'}\nUser's time zone: {tz_name or 'unknown'}"
+    try:
+        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
+        text = await asyncio.to_thread(client.complete, _CLARIFY_PROMPT, prompt, 300, None, 0.3)
+    except Exception:
+        logger.warning("clarifying questions failed, using the standard ones", exc_info=True)
+        return _CLARIFY_FALLBACK
+    return text.strip() or _CLARIFY_FALLBACK
+
+
+# Marks Wi's clarifying-questions message in the thread (AIMessage
+# response_metadata: kept by the checkpointer, never sent to the model
+# provider), so the next turn knows what was asked.
+CLARIFY_MARK = "wi_research_clarify"
+
+
+def clarify_message(text: str, question: str, message_id: str) -> AIMessage:
+    return AIMessage(content=text, id=message_id, response_metadata={CLARIFY_MARK: {"question": question}})
+
+
+def _last_human_index(messages: Sequence[BaseMessage]) -> int | None:
+    return next((i for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), None)
+
+
+def pending_clarification(messages: Sequence[BaseMessage]) -> str | None:
+    """The question Wi asked clarifying questions about, when that was Wi's
+    reply to the user's latest message in `messages`; else None."""
+    last = _last_human_index(messages)
+    if last is None:
+        return None
+    for message in messages[last + 1:]:
+        mark = message.response_metadata.get(CLARIFY_MARK) if isinstance(message, AIMessage) else None
+        if isinstance(mark, dict) and mark.get("question"):
+            return str(mark["question"])
+    return None
+
+
+def recent_user_messages(messages: Sequence[BaseMessage], count: int = 4) -> str:
+    """The user's last few messages, oldest first: the details they've given."""
+    texts = [m.content for m in messages if isinstance(m, HumanMessage) and isinstance(m.content, str)]
+    return " | ".join(texts[-count:])
+
+
+_ADVICE_PROMPT = """Classify the user's WhatsApp message to their assistant. Answer with exactly one word.
+
+ADVICE - they want advice, a recommendation, a decision or a plan where other people's real experiences help: where to go, what to choose or buy, whether to do something, how to approach something big (a trip, a career move, money, health, relationships, an event).
+OTHER - anything else: an action on their own email, calendar, reminders or food orders; a question about their own data; a simple fact or news; small talk."""
+
+_FOLLOWUP_PROMPT = """The assistant asked the user clarifying questions about their question, and this is the user's next message. Answer with exactly one word.
+
+ANSWER - it answers some of those questions, adds details, or tells the assistant to go ahead ("just suggest", "anything is fine", "skip").
+OTHER - it is a different request or question."""
+
+
+async def _one_word(system: str, prompt: str, labels: tuple[str, str], default: str, user_id: uuid.UUID) -> str:
+    try:
+        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
+        label = (await asyncio.to_thread(client.complete, system, prompt, 5, None, 0.0)).strip().upper()
+    except Exception:
+        logger.warning("research classifier failed", exc_info=True)
+        return default
+    return label if label in labels else default
+
+
+async def wants_advice(message: str, user_id: uuid.UUID) -> bool:
+    """For a message the criticality service called critical. On failure:
+    False, so the agent handles it as before."""
+    return await _one_word(_ADVICE_PROMPT, f"Message: {message}", ("ADVICE", "OTHER"), "OTHER", user_id) == "ADVICE"
+
+
+async def answers_clarification(question: str, message: str, user_id: uuid.UUID) -> bool:
+    """On failure: True - the user was just asked, so their reply most
+    likely answers it."""
+    prompt = f"The user's question: {question}\nTheir next message: {message}"
+    return await _one_word(_FOLLOWUP_PROMPT, prompt, ("ANSWER", "OTHER"), "ANSWER", user_id) == "ANSWER"

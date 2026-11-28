@@ -351,7 +351,8 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         # awaited only once the answer is ready.
         history = _history_before_turn(user.id, datetime.now(UTC))
         outcome.classification = criticality_gate.start(mode, turn.body, history)
-    outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
+    with criticality_gate.routing(outcome.classification):   # a critical web question is researched
+        outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
     outcome.answer = outcome.agent_reply.text
     if flags.is_demo_phone(user.phone_number):
         # Before sending: a LinkedIn replay replaces the answer.
