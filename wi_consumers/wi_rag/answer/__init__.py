@@ -9,7 +9,7 @@ This package has no demo-specific logic anywhere - PIPELINE runs
 identically for every caller. Which account's data to read for a demo
 user (its own vs. a shared template) is decided entirely by the caller
 before answer_query is ever invoked - see wi_demo/pipeline.py's
-compute_answer and wi_super_root/agent/pipeline.py's early
+compute_answer and wi_super_root/whatsapp/turns.py's early
 is_demo_user branch.
 """
 import uuid

@@ -2,7 +2,7 @@
 career/profession question comes up and nothing is on file yet
 (prompt_linkedin_connect), one it calls when the user actually pastes
 their LinkedIn URL in reply (connect_linkedin). Mirrors connector_tool.py/
-_google_connection.py's explicit-vs-implicit split, except there's no
+user/connections/google.py's explicit-vs-implicit split, except there's no
 "implicit, inside another tool" case here - personfinder/email/calendar
 tools don't need LinkedIn data today, only the model's own judgment that
 a question is career-related triggers this.
@@ -13,7 +13,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from ..helpers._linkedin import (
+from wi_super_root.user.connections.linkedin import (
     get_stored_linkedin_context,
     linkedin_connect_fallback_text,
     send_linkedin_connect_prompt,
@@ -70,7 +70,7 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
     is the URL exactly as they sent it.
 
     This plain confirmation is what's used ONLY if there's no earlier
-    career question to go back to - pipeline.py's own post-processing
+    career question to go back to - whatsapp/turns.py's own post-processing
     (see _last_tool_message/replay logic in _answer_via_agent) replaces
     this turn's reply with a real, replayed answer to that question
     whenever one exists, the same way a Google connect does. Don't try

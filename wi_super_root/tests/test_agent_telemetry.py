@@ -2,7 +2,7 @@
 import uuid
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent.telemetry import ToolMetricsCallback
+from wi_super_root.telemetry import ToolMetricsCallback
 
 
 async def test_tool_calls_are_counted_by_tool_and_outcome():

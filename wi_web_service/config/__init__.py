@@ -35,7 +35,7 @@ class AppConfig(BaseSettings):
     # either, demo.getwi.app's special behavior was removed entirely) are
     # always real for everyone - this allowlist is the one remaining place
     # "demo" means anything, and it's additive to the real pipeline, never
-    # a branch away from it (see wi_super_root/agent/pipeline.py's own
+    # a branch away from it (see wi_super_root/whatsapp/turns.py's own
     # copy of this same check for the WhatsApp side). Closed by default
     # (empty = nobody) - unlike the open-by-default phone allowlists in
     # wi_common/config, this is a narrow, deliberate allowlist, not a

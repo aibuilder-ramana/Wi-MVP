@@ -1,13 +1,14 @@
-"""agent/criticality_context.py: what may leave for classification."""
+"""criticality/context.py: what may leave for classification."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from wi_common.config import FeatureFlags
-from wi_super_root.agent import chat_memory, criticality_context
-from wi_super_root.agent.channel.internal_api import SCHEDULED_TASK_NOTE
-from wi_super_root.agent.criticality_context import added_before, earlier_messages, history_before, prompt_for
+from wi_super_root.agent.memory import chat_memory
+from wi_super_root.criticality import context as criticality_context
+from wi_super_root.criticality.context import added_before, earlier_messages, history_before, prompt_for
+from wi_super_root.internal_api.tasks import SCHEDULED_TASK_NOTE
 
 
 def test_only_the_users_last_two_messages_are_taken_oldest_first():

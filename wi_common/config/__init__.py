@@ -503,7 +503,7 @@ class FeatureFlags(BaseSettings):
 
     # Gates the WhatsApp-first cold-start onboarding path (a brand-new,
     # unrecognized phone number getting auto-onboarded entirely in-chat -
-    # see wi_super_root/agent/onboarding.py) - same off-by-default +
+    # see wi_super_root/onboarding/) - same off-by-default +
     # allowlist convention as langgraph_agent_enabled above, since this
     # creates real User rows from unauthenticated inbound WhatsApp
     # traffic and this app has had real incidents from under-gated
@@ -524,7 +524,7 @@ class FeatureFlags(BaseSettings):
 
     # Lets a specific WhatsApp number get the demo Circle "people you
     # might ask" carousel tacked onto its real agent answer (see
-    # wi_super_root/agent/pipeline.py's _answer_via_agent) - additive
+    # wi_super_root/whatsapp/turns.py's _answer_via_agent) - additive
     # only, never a branch that routes the number away from the real
     # agent (that would silently break Nudges and every other real tool
     # for it - confirmed live as a real risk before this shipped,

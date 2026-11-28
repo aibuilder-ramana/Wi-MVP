@@ -1,7 +1,7 @@
 """The quick web answer: the search-capable model (answer_from_general_
 knowledge in wi_rag), for facts, news, prices and anything general that
 isn't a critical request (those are researched with Exa before the agent
-runs - research_turn.py).
+runs - clarify/router.py).
 
 The agent's query alone loses what makes an answer fit this user - asked
 for bachelor party destinations, the search model listed Miami and Vegas
@@ -23,9 +23,8 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from wi_rag.answer.helpers import answer_from_general_knowledge
-
-from .. import criticality_context
-from ..helpers._research import _today
+from wi_super_root.criticality import context as criticality_context
+from wi_super_root.research.answer import _today
 
 _RECENT_MESSAGES = 4
 

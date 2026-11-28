@@ -1,4 +1,4 @@
-"""agent/pipeline.py: who gets the agent (disabled number, unknown number with
+"""whatsapp/turns.py: who gets the agent (disabled number, unknown number with
 and without WhatsApp onboarding, signed-in user), what is sent back (chunked
 text, buttons with a text fallback, the generic apology on failure), what is
 recorded for monitoring, and the demo-only recommendation carousels
@@ -12,12 +12,11 @@ import pytest_asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
-from wi_super_root.agent import pipeline
-from wi_super_root.agent.recommendations.result import RecommendationResult
-from wi_super_root.agent.reply import AgentReply, OutboundMessage
 from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-
-from ._pg import bound_database, needs_db
+from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.tests._pg import bound_database, needs_db
+from wi_super_root.whatsapp import turns as pipeline
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 PHONE = "14155550100"
 

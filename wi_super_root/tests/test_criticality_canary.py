@@ -1,4 +1,4 @@
-"""agent/criticality_canary.py: a made-up question that shows whether the path
+"""criticality/canary.py: a made-up question that shows whether the path
 to wi-criticality works."""
 import asyncio
 import logging
@@ -7,8 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent import criticality_canary, criticality_client
-from wi_super_root.agent.criticality_client import Verdict
+from wi_super_root.criticality import canary as criticality_canary
+from wi_super_root.criticality import client as criticality_client
+from wi_super_root.criticality.client import Verdict
 
 AGE = "wi.agent.criticality.canary.age"
 
@@ -48,7 +49,7 @@ async def test_the_age_counts_from_start_up_then_from_the_last_good_answer(path)
 
 async def test_one_error_per_outage(path, caplog):
     path.statuses = ["unavailable"] * 5 + ["ok"] + ["timeout"] * 3
-    with caplog.at_level(logging.INFO, logger="wi_super_root.agent.criticality_canary"):
+    with caplog.at_level(logging.INFO, logger="wi_super_root.criticality.canary"):
         for _ in range(9):
             await path.canary.check()
     levels = [record.levelno for record in caplog.records]

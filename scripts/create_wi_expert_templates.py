@@ -3,7 +3,7 @@ to Meta for approval.
 
 Uses the expert picture the website serves as each card's sample image
 (Meta needs one at creation; real sends pass each expert's own picture).
-The template structure lives in wi_super_root/agent/channel/expert_template.py.
+The template structure lives in wi_super_root/whatsapp/cards/expert_template.py.
 
 Run where META_WHATSAPP_ACCESS_TOKEN is set (e.g. inside wi-super-root):
   python scripts/create_wi_expert_templates.py --waba-id <ID> --app-id <ID> [--dry-run]
@@ -23,7 +23,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from wi_super_root.agent.channel import expert_template
+from wi_super_root.whatsapp.cards import expert_template
 
 GRAPH = "https://graph.facebook.com/v24.0"
 DEFAULT_IMAGE = ROOT / "wi_web_service" / "static" / "experts" / "priya-raman.png"

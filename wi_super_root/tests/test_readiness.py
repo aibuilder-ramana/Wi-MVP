@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from wi_super_root.agent import readiness
+from wi_super_root.clarify import readiness
 
 USER = uuid.uuid4()
 

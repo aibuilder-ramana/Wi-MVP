@@ -10,11 +10,14 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent import readiness, research_turn
-from wi_super_root.agent.helpers import _exa, _location, _research
-from wi_super_root.agent.helpers._location import Location
-from wi_super_root.agent.helpers._profile import UserProfile
 from wi_super_root.agent.tools import location_tool
+from wi_super_root.clarify import readiness
+from wi_super_root.clarify import router as research_turn
+from wi_super_root.research import answer as _research
+from wi_super_root.research import exa as _exa
+from wi_super_root.user import location as _location
+from wi_super_root.user.location import Location
+from wi_super_root.user.profile import UserProfile
 
 USER = uuid.uuid4()
 

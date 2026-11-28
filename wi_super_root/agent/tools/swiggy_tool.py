@@ -38,10 +38,9 @@ from langchain_core.tools import tool
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
-
-from ..config import get_settings
-from ..helpers._pending_actions import create_pending_action, other_write_kinds, resolve_pending
-from ..helpers._swiggy_connection import SwiggyCaller, authed_swiggy, not_connected_message
+from wi_super_root.config import get_settings
+from wi_super_root.drafts.pending import create_pending_action, other_write_kinds, resolve_pending
+from wi_super_root.user.connections.swiggy import SwiggyCaller, authed_swiggy, not_connected_message
 
 logger = logging.getLogger("wi_super_root.agent.tools.swiggy_tool")
 

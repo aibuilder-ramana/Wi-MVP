@@ -3,7 +3,7 @@ the background with retries, and the graph-writing consumer waits for it."""
 import asyncio
 from types import SimpleNamespace
 
-from wi_super_root.agent import server
+from wi_super_root import server
 
 
 async def test_the_graph_connects_after_neo4j_comes_back(monkeypatch):

@@ -1,4 +1,4 @@
-"""agent/criticality_client.py: only a well-formed "ok" answer says anything;
+"""criticality/client.py: only a well-formed "ok" answer says anything;
 everything else is an unknown verdict, never an exception."""
 import asyncio
 import json
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from wi_super_root.agent import criticality_client as client
+from wi_super_root.criticality import client
 
 OK = {"status": "ok", "band": "non_critical", "score": 0.1, "config_version": "criticality/v1.1"}
 

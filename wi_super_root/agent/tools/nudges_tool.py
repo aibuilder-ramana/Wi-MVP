@@ -20,8 +20,7 @@ from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_nudges import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 from wi_nudges.service import handle_command
-
-from ..helpers._confirmation_classifier import fast_client
+from wi_super_root.drafts.confirm import fast_client
 
 logger = logging.getLogger("wi_super_root.agent.tools.nudges")
 

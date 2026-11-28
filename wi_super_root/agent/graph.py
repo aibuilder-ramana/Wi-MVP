@@ -17,7 +17,7 @@ prompt - confirmed live that a hardcoded example-word list here ("yes",
 "confirm", "go ahead"...) missed real phrasing ("book it") and still let
 the model re-draft instead of confirming on unambiguous language. Fixed
 by moving that judgment into its own dedicated, structured classifier
-call (helpers/_confirmation_classifier.py) that runs once per turn,
+call (drafts/confirm.py) that runs once per turn,
 BEFORE this prompt is even used, whenever exactly one draft is pending -
 see ainvoke_agent below. Its verdict gets folded into the human message
 itself as a bracketed note; this prompt just has to trust and act on
@@ -39,22 +39,22 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
-
-from . import chat_memory, research_turn
-from .checkpointer import get_checkpointer
-from .helpers import _profile as user_profile
-from .helpers._confirmation_classifier import classify_pending_reply
-from .helpers._google_connection import CONNECT_ARTIFACT_KIND
-from .helpers._pending_actions import describe_single_pending_action
-from .helpers._timezone import resolve_timezone
-from .llm import build_chat_model
-from .reply import AgentReply, OutboundMessage
-from .state import AgentState
-from .telemetry import ToolMetricsCallback
-from .tools import ALL_TOOLS, BASE_TOOLS
-from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
-from .whatsapp_format import without_emoji
+from wi_super_root.agent.checkpointer import get_checkpointer
+from wi_super_root.agent.llm import build_chat_model
+from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.state import AgentState
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.agent.tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from wi_super_root.clarify import router as research_turn
+from wi_super_root.drafts.confirm import classify_pending_reply
+from wi_super_root.drafts.pending import describe_single_pending_action
+from wi_super_root.telemetry import ToolMetricsCallback
+from wi_super_root.user import profile as user_profile
+from wi_super_root.user.connections.google import CONNECT_ARTIFACT_KIND
+from wi_super_root.user.timezone import resolve_timezone
+from wi_super_root.whatsapp.formatting import without_emoji
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
@@ -254,7 +254,7 @@ async def ainvoke_agent(
     profile = await user_profile.load(user_id, tz_name)
 
     # Ask first when details are missing; research a critical request with
-    # Exa (research_turn.py). Not for a reply to a pending draft.
+    # Exa (clarify/router.py). Not for a reply to a pending draft.
     if label not in ("CONFIRM", "CANCEL", "MODIFY"):
         decision = await research_turn.handle(graph, user_id, from_number, question, profile)
         if decision.reply is not None:

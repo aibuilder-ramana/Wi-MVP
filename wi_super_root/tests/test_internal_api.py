@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from wi_super_root.agent.channel import internal_api as api
-from wi_super_root.agent.reply import AgentReply, OutboundMessage
+from wi_super_root.internal_api import tasks as api
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 
 @pytest.fixture

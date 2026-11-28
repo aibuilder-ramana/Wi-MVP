@@ -23,32 +23,19 @@ from wi_common.db.models import (
     ExpertiseSourceObject,
     ExpertiseTopic,
 )
-from wi_super_root.agent import recommendations
-from wi_super_root.agent.recommendations import circle
-from wi_super_root.agent.recommendations.circle import llm as circle_llm
-from wi_super_root.agent.recommendations.circle import prompts
-from wi_super_root.agent.recommendations.circle.context import ExpertiseContext
-from wi_super_root.agent.recommendations.circle.steps import (
-    step01_classify_relevance as s01,
-)
-from wi_super_root.agent.recommendations.circle.steps import (
-    step02_resolve_topics as s02,
-)
-from wi_super_root.agent.recommendations.circle.steps import (
-    step04_rerank_candidates as s04,
-)
-from wi_super_root.agent.recommendations.circle.steps import (
-    step04b_suggest_external_fallback as s04b,
-)
-from wi_super_root.agent.recommendations.circle.steps import (
-    step04c_generate_synthetic_match as s04c,
-)
-from wi_super_root.agent.recommendations.circle.steps import (
-    step07_write_recommendation as s07,
-)
-from wi_super_root.agent.recommendations.result import RecommendationResult
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root import demo as recommendations
+from wi_super_root.demo import circle
+from wi_super_root.demo.circle import llm as circle_llm
+from wi_super_root.demo.circle import prompts
+from wi_super_root.demo.circle.context import ExpertiseContext
+from wi_super_root.demo.circle.steps import step01_classify_relevance as s01
+from wi_super_root.demo.circle.steps import step02_resolve_topics as s02
+from wi_super_root.demo.circle.steps import step04_rerank_candidates as s04
+from wi_super_root.demo.circle.steps import step04b_suggest_external_fallback as s04b
+from wi_super_root.demo.circle.steps import step04c_generate_synthetic_match as s04c
+from wi_super_root.demo.circle.steps import step07_write_recommendation as s07
+from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 EXPERTISE_TABLES = (ExpertiseTopic, ExpertisePerson, ExpertiseSourceObject, ExpertiseClaim,
                     ExpertiseClaimEvidence, ExpertisePersonTopicScore)

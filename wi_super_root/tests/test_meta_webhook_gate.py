@@ -1,4 +1,4 @@
-"""The edges of channel/meta_webhook.py not covered by test_meta_webhook.py:
+"""The edges of whatsapp/webhook.py not covered by test_meta_webhook.py:
 Meta's verify handshake, the X-Hub-Signature-256 check (off, unconfigured,
 wrong, right), duplicate-message suppression with its bounded memory, the
 DONE/FAILED bookkeeping never raising, and the demo link-token consume
@@ -17,9 +17,8 @@ from fastapi.testclient import TestClient
 
 from wi_common.db.models import User
 from wi_common.security.whatsapp_signing import mint_token
-from wi_super_root.agent.channel import meta_webhook as hook
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
+from wi_super_root.whatsapp import webhook as hook
 
 
 @pytest.fixture

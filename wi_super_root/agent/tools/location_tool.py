@@ -1,11 +1,11 @@
 """Lets the user tell Wi where they live or are based ("I live in HSR
 Layout, Bangalore", "I moved to Pune"). Stored as area + city + country
-only (helpers/_location.py); used for anything local - doctors, schools,
+only (user/location.py); used for anything local - doctors, schools,
 restaurants, travel from home."""
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from ..helpers._location import build, save_location
+from wi_super_root.user.location import build, save_location
 
 
 @tool

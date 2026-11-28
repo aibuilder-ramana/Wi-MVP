@@ -1,7 +1,7 @@
 # Nudges Phase 1 — deploy and operations runbook
 
 Design: [NUDGES_PHASE1_DESIGN.md](NUDGES_PHASE1_DESIGN.md). Code: `wi_consumers/wi_nudges/` (logic + worker),
-`wi_super_root/agent/tools/nudges_tool.py` (agent tool), `wi_super_root/agent/meta_webhook.py` (taps,
+`wi_super_root/agent/tools/nudges_tool.py` (agent tool), `wi_super_root/whatsapp/webhook.py` (taps,
 statuses, durable dedupe).
 
 Everything below that touches Railway, Meta or secrets is a step for a person with access — none of it
@@ -133,7 +133,7 @@ NUDGES_TEST_DATABASE_URL=postgresql+asyncpg://user@host:5432/scratch_db \
 
 Counts depend on the command (as of this writing): `wi_nudges wi_meta wi_super_root` is 365 tests; adding
 `wi_personfinder` and `wi_common` makes it 393. Without `NUDGES_TEST_DATABASE_URL` the database tests skip
-(137 of the 365) and the pure-logic tests still run. The routing evals (`python3 -m wi_super_root.agent.evals`, cases `nudge_*` and
+(137 of the 365) and the pure-logic tests still run. The routing evals (`python3 -m wi_super_root.evals`, cases `nudge_*` and
 `calendar_wording_still_drafts_an_event`) need a real model key and the eval account; run them after any prompt or
 tool-docstring change.
 

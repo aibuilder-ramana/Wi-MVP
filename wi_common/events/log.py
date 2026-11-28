@@ -188,7 +188,7 @@ def log_task_exception(name: str) -> Callable[[asyncio.Task[object]], None]:
     fire-and-forget asyncio.create_task'd task is running (not yet
     awaited) is completely silent: it surfaces only when something later
     awaits the task (e.g. at shutdown), or not at all. Confirmed live gap
-    in wi_super_root/agent/server.py's lifespan before this existed.
+    in wi_super_root/server.py's lifespan before this existed.
     """
     def _cb(task: asyncio.Task[object]) -> None:
         if task.cancelled():

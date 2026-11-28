@@ -10,8 +10,7 @@ from langchain_openai import ChatOpenAI
 
 from llm_gateway.budget import BudgetCallback
 from llm_gateway.usage import Feature, LLMUsage
-
-from .config import get_settings
+from wi_super_root.config import get_settings
 
 
 def build_chat_model() -> BaseChatModel:

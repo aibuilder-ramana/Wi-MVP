@@ -17,7 +17,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
 | Parsing | `time_rules.py` resolves `when_text` deterministically with an injected `now` and verified timezone. A schema-constrained LLM parser runs **only** when the deterministic parser cannot resolve it, and its output is re-validated by the same rules | Predictable, testable, cheap |
 | Timezone | Resolution order: (1) stored preference, (2) Calendar timezone, disclosed in the reply, (3) explicit timezone or place in the request, (4) ask once with buttons. Store the timezone **and its source**. Never infer from the phone number | `users` has no timezone column; non-Google users reach the agent |
 | Confirmations | Extend `pending_agent_actions` with a kind registry (no table rename). Buttons carry an immutable `pending_action_id` and resolve directly; typed "yes" / "cancel it" go through the existing arbitration | One pending-action system, not two. Rename later if a third domain appears |
-| Expiry | No change needed. `_resolve_pending` already filters expired rows ([_pending_actions.py:64](../wi_super_root/agent/tools/_pending_actions.py#L64)) | Corrects my earlier review, which misread the docstring |
+| Expiry | No change needed. `_resolve_pending` already filters expired rows ([_pending_actions.py:64](../wi_super_root/drafts/pending.py#L64)) | Corrects my earlier review, which misread the docstring |
 | Idempotency | Two layers: durable `inbound_messages` (webhook) and `nudge_operations` (effects). Key = `user_id + inbound_message_id + operation_kind + command_key` (a hash of the normalised command; not an index, because parallel tool calls run in nondeterministic order) | In-memory `_already_processed` is lost on restart; a retry would create a second reminder |
 | Versioning | `version` on each occurrence (compare-and-set and list staleness) and `series_version` on the nudge | Buttons act on occurrences; edits can act on a series |
 | Button payloads | Carry **no version**. A tap is valid if the action is legal from the occurrence's current state; already-in-target-state is a no-op success | A strict version check would reject "Done" on the original message after the user snoozed it, which is wrong UX |
@@ -34,7 +34,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
  WhatsApp user
    │ text / interactive tap / template tap                       ▲ buttons or text
    ▼                                                             │
- Meta webhook  (wi_super_root/agent/meta_webhook.py)             │
+ Meta webhook  (wi_super_root/whatsapp/webhook.py)             │
    1. durable dedupe  (inbound_messages)                         │
    2. statuses ───────────────► wi_nudges.delivery.apply_status  │
    3. pending disclosures (failed deliveries) sent first         │
@@ -52,7 +52,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
                   └──────────────► Meta Graph API (session buttons / template)
 ```
 
-Demo users branch off before the agent in [pipeline.py](../wi_super_root/agent/pipeline.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
+Demo users branch off before the agent in [pipeline.py](../wi_super_root/whatsapp/turns.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
 
 ---
 
@@ -86,7 +86,7 @@ Elsewhere, following repo convention:
 
 ### 4.1 Structured replies (graph.py, pipeline.py)
 
-- New `wi_super_root/agent/reply.py`: `OutboundMessage(text, buttons=[], atomic=False)` and `AgentReply(messages: list[OutboundMessage])`, with `AgentReply.from_text(str)`.
+- New `wi_super_root/whatsapp/reply.py`: `OutboundMessage(text, buttons=[], atomic=False)` and `AgentReply(messages: list[OutboundMessage])`, with `AgentReply.from_text(str)`.
 - `manage_nudges` is `@tool(response_format="content_and_artifact", return_direct=True)`. Content is a one-line summary; the artifact is the `NudgeReply`.
 - `ainvoke_agent` collects artifacts from `ToolMessage`s **after the last `HumanMessage` of this turn** (the checkpointer keeps earlier turns), in order. If present they are sent verbatim and the model's prose is ignored. Otherwise the final model text is used. A message with two reminders yields two artifacts and two messages.
 - The sender chunks text as today; a message with buttons is sent atomically with `send_reply_buttons`. Meta limits (3 buttons, button-title length, body length) are enforced in `presentation.py` and confirmed in M0.
@@ -251,7 +251,7 @@ Rules: reads `user_id`, `from_number`, `inbound_message_id` from `config["config
 - Lists show at most 5 items, numbered; "cancel 3" resolves against the latest unexpired snapshot and only acts if that occurrence's `version` is unchanged, otherwise re-lists.
 - "Stop messaging me" sets the global opt-out without deleting reminders. "Why?" answers that the user created it (no Gmail/Calendar source in Phase 1).
 - First reminder: if the timezone is unknown, ask once; asking for a reminder is itself the opt-in, so it is recorded and the reminder is set at once, and the confirmation says Wi will message them here and how to stop ("stop messaging me"). Only someone who has turned reminders off is asked (Yes, remind me / No thanks) before a new one is set.
-- Routing evals added to [evals.py](../wi_super_root/agent/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
+- Routing evals added to [evals.py](../wi_super_root/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
 
 ---
 

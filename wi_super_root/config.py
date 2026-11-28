@@ -1,0 +1,132 @@
+"""wi_super_root's own local settings - now scoped to just the agent and
+its webhook transport, since the RAG pipeline moved out to its own
+top-level package (wi_rag.answer) and wi_super_root contains only the
+LangGraph agent. Postgres/Neo4j config still comes from wi_common.
+"""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from wi_meta import MetaWhatsAppConfig
+
+# Each nested *Config class below is its own independent BaseSettings, so
+# Settings' own env_file=".env" (below) never applies to them - pydantic-
+# settings does not propagate a parent's env_file to nested BaseSettings
+# fields. ABSOLUTE path (not ".env") so it resolves the same regardless
+# of the process's cwd.
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
+class AgentConfig(BaseSettings):
+    """The LangGraph-based agent's own config - a fully separate LLM
+    config namespace from wi_rag.answer's and agent/recommendations' own LLMConfig on
+    purpose. Those packages' internal narrow LLM calls
+    (classify, extract, synthesize) run their own backend; this is the
+    central tool-calling orchestrator sitting on top of them, and is
+    allowed to run a different provider/model without either affecting
+    the other. Gated behind wi_common.config.FeatureFlags.
+    langgraph_agent_enabled.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="AGENT_", env_file=_ENV_FILE, extra="ignore")
+
+    provider: str = Field(default="anthropic", alias="AGENT_LLM_PROVIDER")
+    model: str = Field(default="claude-sonnet-5", alias="AGENT_LLM_MODEL")
+    # A second, cheaper/faster model for narrow single-purpose calls that
+    # don't need the main tool-calling model's full capability - see
+    # drafts/confirm.py. Same convention as
+    # wi_rag.answer.config.LLMConfig.fast_model. Empty (default) means
+    # "use `model`" - falls back automatically rather than requiring a
+    # second model to be configured before this works at all.
+    fast_model: str = Field(default="", alias="AGENT_LLM_FAST_MODEL")
+    max_tool_iterations: int = Field(default=6, ge=1)
+    # How long a drafted write action (send_email/create_event) stays
+    # confirmable before it's treated as expired - see tools/email_tool.py
+    # and tools/calendar_tool.py.
+    pending_action_ttl_minutes: int = Field(default=60, ge=1)
+    # How long the agent keeps a conversation (chat_retention.py): older
+    # turns become a short summary and their checkpoints are deleted.
+    chat_retention_days: int = Field(default=30, ge=1)
+    chat_retention_sweep_seconds: float = Field(default=6 * 3600, gt=0)
+    # WhatsApp turns (pipeline._answer_via_agent): a person's messages are
+    # answered one at a time, in order. If an answer isn't ready after
+    # still_working_seconds the person is told it's coming; after
+    # turn_timeout_seconds the turn is stopped and they get an apology,
+    # never silence.
+    still_working_seconds: float = Field(default=15.0, gt=0)
+    turn_timeout_seconds: float = Field(default=180.0, gt=0)
+
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+
+    # Critical web questions (research/answer.py): Exa finds real
+    # people's write-ups, the agent's model answers from them. Empty key =
+    # research falls back to the plain web-search answer.
+    exa_api_key: str = Field(default="", alias="EXA_API_KEY")
+    # Ask-first and research (clarify/router.py): "off", "demo" (demo
+    # numbers only) or "all".
+    clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
+    # wi-criticality bands whose ready requests are researched with Exa
+    # (clarify/router.py), comma-separated.
+    research_bands: str = Field(default="critical", alias="RESEARCH_BANDS")
+    research_queries: int = Field(default=2, ge=1, le=4)
+    research_results_per_query: int = Field(default=6, ge=1, le=10)
+    research_sources: int = Field(default=8, ge=1, le=15)
+    research_timeout_seconds: float = Field(default=25.0, gt=0)
+
+    @property
+    def api_key(self) -> str:
+        return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key
+
+
+class CriticalityConfig(BaseSettings):
+    """Where the wi-criticality service is (criticality/client.py). Whether
+    user messages are sent to it is FeatureFlags.criticality_mode in
+    wi_common."""
+
+    model_config = SettingsConfigDict(env_prefix="CRITICALITY_", env_file=_ENV_FILE, extra="ignore")
+
+    # e.g. http://wi-criticality.railway.internal:8000. Empty: never called.
+    # Set: the canary below runs, whatever the mode.
+    url: str = Field(default="")
+    # The whole call. Longer than the service's own Jev timeout, so its
+    # "timeout" answer arrives rather than being cut off.
+    timeout_ms: int = Field(default=800, ge=50, le=10_000)
+    # How often criticality/canary.py checks the path with a made-up question,
+    # whenever url is set.
+    canary_interval_seconds: float = Field(default=300, ge=30)
+
+
+class AppConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="", env_file=_ENV_FILE, extra="ignore")
+
+    env: str = Field(default="development", alias="APP_ENV")
+    host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
+    port: int = Field(default=8002, alias="PORT")
+    # Needed to build a publicly-fetchable image URL for the avatars
+    # route, if/when the agent regains carousel support. Empty means that
+    # feature stays skipped rather than ever construct a URL pointing at
+    # the wrong environment.
+    public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
+    web_service_url: str = Field(default="", alias="WEB_SERVICE_URL")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILE,
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
+    agent: AgentConfig = AgentConfig()
+    app: AppConfig = AppConfig()
+    criticality: CriticalityConfig = CriticalityConfig()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

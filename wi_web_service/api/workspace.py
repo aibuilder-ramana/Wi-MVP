@@ -237,7 +237,7 @@ async def disconnect_linkedin(request: Request, user: User = CurrentUser) -> Wor
     generic app_ui.py disconnectConnector(key) call, just a different
     key) - there's no live connection to flip a status on here, so this
     just clears the stored lookup off the user's row. get_stored_linkedin_context
-    (wi_super_root/agent/helpers/_linkedin.py) then correctly reports
+    (wi_super_root/user/connections/linkedin.py) then correctly reports
     nothing on file again, so the next career question re-prompts for a
     LinkedIn link instead of reusing stale data.
     """

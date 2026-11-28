@@ -11,9 +11,8 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-
-from ..helpers._linkedin import linkedin_summary
-from ..helpers._timezone import resolve_timezone
+from wi_super_root.user.connections.linkedin import linkedin_summary
+from wi_super_root.user.timezone import resolve_timezone
 
 _SCOPE_NAMES = {"gmail": "Gmail", "calendar": "Google Calendar", "contacts": "Contacts"}
 
