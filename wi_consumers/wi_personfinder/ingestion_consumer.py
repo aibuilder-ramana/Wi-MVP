@@ -14,9 +14,8 @@ already-running process, no new service" approach wi_consumers/wi_nudges/worker.
 uses for its own ingestion consumer.
 
 Gated by FeatureFlags.personfinder_ingestion_consumer_enabled - off by
-default. Turning it on later resumes from wherever its cursor
-(ingestion_event_cursors, consumer_name="wi_personfinder") last stopped;
-nothing is replayed.
+default. Turning it on later resumes from its Kafka consumer-group offset
+(within the topic's 1-hour retention); nothing is replayed.
 """
 import asyncio
 import logging

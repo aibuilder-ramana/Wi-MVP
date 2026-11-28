@@ -13,7 +13,6 @@ from graphiti_core.nodes import CommunityNode, EntityNode, EpisodeType, Episodic
 from graphiti_core.search.search_config import SearchResults
 
 import wi_rag.answer as answer_pkg
-from wi_common.db.models import SyncJob
 from wi_rag.answer import config as answer_config
 from wi_rag.answer.context import QueryContext
 from wi_rag.answer.helpers import NOT_FOUND_MESSAGE, UNCLEAR_MESSAGE, WRITE_ACTION_MESSAGE
@@ -21,7 +20,6 @@ from wi_rag.answer.steps import (
     PIPELINE,
     step01_classify_intent,
     step02_extract_keywords_and_dates,
-    step02c_check_data_completeness,
     step03_retrieve_by_keyword,
     step03c_retrieve_by_date_range,
     step04_retrieve_fallback_ranked_search,
@@ -123,57 +121,6 @@ async def test_a_comparison_spans_the_union_of_both_periods(monkeypatch):
     await module.ExtractKeywordsAndDates().run(ctx)
     assert ctx.comparison_periods == [this_month, last_month]
     assert (ctx.since, ctx.until) == (datetime(2026, 10, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))
-
-
-# --- CheckDataCompleteness (Postgres) -----------------------------------------------
-
-async def test_completeness_is_not_checked_without_a_date_range(monkeypatch):
-    monkeypatch.setattr(step02c_check_data_completeness, "db_manager", None)   # would crash if used
-    for ctx in (_ctx(intent="PERSONAL_QUESTION"), _ctx(intent="GENERAL_QUESTION", since=NOW)):
-        await step02c_check_data_completeness.CheckDataCompleteness().run(ctx)
-        assert ctx.completeness_caveat is None
-
-
-async def _completeness(pg, monkeypatch, since, *, earliest_gmail=None, earliest_calendar=None, sync_started=None,
-                        sync_status="RUNNING"):
-    monkeypatch.setattr(step02c_check_data_completeness, "db_manager", pg)
-    user_id = await pg.user()
-    connection_id = await pg.connection(user_id, earliest_gmail_at=earliest_gmail, earliest_calendar_at=earliest_calendar)
-    if sync_started is not None:
-        await pg.add(SyncJob(user_id=user_id, connection_id=connection_id, resource_type="gmail",
-                             status=sync_status, started_at=sync_started))
-    ctx = QueryContext(user_id=user_id, question="q", intent="PERSONAL_QUESTION", since=since)
-    await step02c_check_data_completeness.CheckDataCompleteness().run(ctx)
-    return ctx.completeness_caveat
-
-
-async def test_a_gap_with_a_live_sync_gets_a_caveat(pg, monkeypatch):
-    now = datetime.now(UTC)
-    caveat = await _completeness(pg, monkeypatch, since=now - timedelta(days=90),
-                                 earliest_gmail=now - timedelta(days=30), earliest_calendar=now - timedelta(days=10),
-                                 sync_started=now - timedelta(minutes=5))
-    assert caveat == (
-        f"Only data from {(now - timedelta(days=30)).date().isoformat()} onward has been fully imported so far"
-        " - the rest of the requested range is still being processed."
-    )
-
-
-async def test_no_caveat_when_the_range_is_fully_covered(pg, monkeypatch):
-    now = datetime.now(UTC)
-    assert await _completeness(pg, monkeypatch, since=now - timedelta(days=7), earliest_gmail=now - timedelta(days=30),
-                               sync_started=now) is None
-
-
-async def test_no_caveat_when_nothing_is_ingested_yet(pg, monkeypatch):
-    assert await _completeness(pg, monkeypatch, since=datetime.now(UTC), sync_started=datetime.now(UTC)) is None
-
-
-@pytest.mark.parametrize(("started_minutes_ago", "status"), [(None, "RUNNING"), (45, "RUNNING"), (1, "COMPLETED")])
-async def test_no_caveat_when_nothing_is_actively_syncing(pg, monkeypatch, started_minutes_ago, status):
-    now = datetime.now(UTC)
-    started = None if started_minutes_ago is None else now - timedelta(minutes=started_minutes_ago)
-    assert await _completeness(pg, monkeypatch, since=now - timedelta(days=90), earliest_calendar=now - timedelta(days=3),
-                               sync_started=started, sync_status=status) is None
 
 
 # --- RetrieveByKeyword --------------------------------------------------------------
@@ -313,12 +260,12 @@ async def test_context_sections_skip_graph_lookups_when_there_is_nothing_to_look
 async def test_synthesis_passes_the_whole_context(monkeypatch):
     synthesize = AsyncMock(return_value="answer")
     monkeypatch.setattr(step06_synthesize_answer, "synthesize_grounded_answer", synthesize)
-    ctx = _ctx(facts=["f"], entities=["e"], messages=["m"], communities=["c"], completeness_caveat="partial",
+    ctx = _ctx(facts=["f"], entities=["e"], messages=["m"], communities=["c"],
                comparison_periods=[("a", NOW, NOW)])
     await step06_synthesize_answer.SynthesizeAnswer().run(ctx)
     assert ctx.answer == "answer"
     synthesize.assert_awaited_once_with(ctx.question, ["f"], ["e"], ["m"], ["c"],
-                                        comparison_periods=[("a", NOW, NOW)], completeness_caveat="partial",
+                                        comparison_periods=[("a", NOW, NOW)],
                                         user_id=ctx.user_id)
 
 

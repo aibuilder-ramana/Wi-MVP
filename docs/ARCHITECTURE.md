@@ -630,7 +630,7 @@ burning CPU).
 
 ## `persistence/` — Postgres row-level CRUD
 
-Read/write helpers for `ingestion_documents`, `sync_jobs`, and related
+Read/write helpers for `ingestion_documents`, `connector_sync_state` and related
 tables. Used by both `sync/ingest/steps/` (per-item) and
 `sync/runner.py`'s `sync_connector` (per-job).
 

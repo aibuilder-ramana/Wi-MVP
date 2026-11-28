@@ -1,6 +1,6 @@
 # Wi's Postgres tables
 
-Every table in the production database (45), grouped by the feature that
+Every table in the production database (41 after the schema cleanup batch), grouped by the feature that
 uses them together. For each table: what it is for, who writes and reads
 it, and an example of it in use. The last section lists the tables that
 look unnecessary today and how to confirm before removing one.
@@ -12,7 +12,7 @@ each table is written or read. Feature flags are production's.
 **Contents**
 1. [Accounts and sign-in](#1-accounts-and-sign-in) (5)
 2. [Connected accounts](#2-connected-accounts) (2)
-3. [Email and calendar ingestion](#3-email-and-calendar-ingestion) (7)
+3. [Email and calendar ingestion](#3-email-and-calendar-ingestion) (3)
 4. [WhatsApp conversations](#4-whatsapp-conversations) (7)
 5. [Reminders (Nudges)](#5-reminders-nudges) (9)
 6. [Suggestions found in email](#6-suggestions-found-in-email) (3)
@@ -47,7 +47,7 @@ each table is written or read. Feature flags are production's.
 
 | Table | What it is for | Written by | Read by |
 |---|---|---|---|
-| `google_connections` | Each connected Google account: the encrypted refresh token, granted scopes, status (`ACTIVE` / `REAUTH_REQUIRED`), and how far back mail and calendar were read | wi-web-service (OAuth callback) | wi-ingestion (sync), wi-super-root (Gmail and Calendar tools), wi-nudges-worker, account deletion |
+| `google_connections` | Each connected Google account: the encrypted refresh token, granted scopes and status (`ACTIVE` / `REAUTH_REQUIRED`) | wi-web-service (OAuth callback) | wi-ingestion (sync), wi-super-root (Gmail and Calendar tools), wi-nudges-worker, account deletion |
 | `swiggy_connections` | The connected Swiggy account's encrypted tokens | wi-web-service (Swiggy OAuth) | wi-super-root (`swiggy_tool`) |
 
 **Example:** you ask Wi on WhatsApp "what's on my calendar tomorrow". The Calendar tool loads your `google_connections` row, decrypts the refresh token, gets an access token, and calls Google.
@@ -61,19 +61,17 @@ These tables keep each new email or event processed **once, in order, and never 
 | Table | What it is for | Written by | Read by |
 |---|---|---|---|
 | `connector_sync_state` | **Where to resume.** One row per mailbox or calendar: Gmail `historyId` or Calendar `syncToken`, plus the push-watch channel and its expiry | wi-ingestion | wi-ingestion, wi-nudges (whether the mailbox is synced) |
-| `sync_jobs` | One row per sync run: queued, running, done or failed, with counts | wi-ingestion | wi-ingestion; wi-super-root ("still loading your mail"); the *Syncs failing* alert |
-| `ingestion_item_events` | Per-item result inside a sync run ("this email failed, here's why") | wi-ingestion (`core/sync.py`) | Nothing in code; for debugging only |
-| `ingestion_documents` | Identity and dedup record per email or event: ids, receive time, content hash and the knowledge-graph episode id. **No email content** | wi-ingestion | wi-ingestion, wi-nudges, wi_rag |
-| `ingestion_events` | **The outbox.** A new or changed item is written here with its document, in one transaction, then published to Kafka. Content is set to NULL once published | wi-ingestion | wi-ingestion (outbox relay) |
-| `ingestion_event_cursors` | How far the outbox relay has got (one row) | wi-ingestion (relay) | wi-ingestion (relay) |
-| `ingestion_event_failures` | Retry bookkeeping from before Kafka | **Nobody**: replaced by Kafka's dead-letter topic | Nobody |
+| `ingestion_documents` | **Stops duplicates.** Identity record per email or event: ids, receive time, content hash and the knowledge-graph episode id. **No email content** | wi-ingestion | wi-ingestion, wi-nudges, wi_rag |
+| `ingestion_events` | **Stops lost items: the outbox.** A new or changed email or event is written here with its document, in one transaction. The relay sends it to Kafka and deletes the row once Kafka confirms, so only unsent items are ever here | wi-ingestion | wi-ingestion (outbox relay) |
+
+What each sync run did is a metric (`wi.sync.runs`, which drives the *Syncs failing* alert), per-item counts (`wi.sync.items`) and a "sync finished" log line, not a table. Cancelling a running sync (on disconnect or account deletion) is handled in memory by wi-ingestion.
 
 **Example: a new email arrives**
-1. Gmail pushes a notification. wi-ingestion reads `connector_sync_state` to find where it left off, opens a `sync_jobs` row, and fetches the new mail.
-2. For each email it writes `ingestion_documents` (ids and hash) and `ingestion_events` (the content, temporarily), and logs an `ingestion_item_events` row.
-3. The relay publishes the event to Kafka, clears the content in `ingestion_events`, and moves `ingestion_event_cursors` forward.
+1. Gmail pushes a notification. wi-ingestion reads `connector_sync_state` to find where it left off and fetches only the new mail.
+2. For each email it writes `ingestion_documents` (ids and hash) and `ingestion_events` (the content), in one transaction. An email it has already seen, unchanged, is skipped here.
+3. The relay sends each `ingestion_events` row to Kafka and deletes it once Kafka confirms. If wi-ingestion crashes in between, the row is still there and is sent again: nothing is lost.
 4. Consumers read the event from Kafka: wi-nudges looks for due dates, personfinder for people, and the knowledge graph builds an episode.
-5. `connector_sync_state` gets the new `historyId`, and `sync_jobs` is marked done.
+5. `connector_sync_state` gets the new `historyId`.
 
 ---
 
@@ -191,18 +189,34 @@ The data behind the website's Circle page and the "people you might ask" WhatsAp
 
 ## 12. Which tables look unnecessary
 
+**Removals ship together.** Every table or column removal goes into one
+batch: one migration, one deploy, one access-log entry. The batch lives on
+branch `schema/drop-earliest-columns` (draft PR).
+
+In the batch (draft PR #171, migration `a7d3e9f1c2b4`):
+- `google_connections.earliest_gmail_at` and `earliest_calendar_at`: how far back mail had been
+  imported. Unused since Wi answers from a live Gmail search and only ingests from the moment an
+  account is connected. Removed with the wi_rag completeness check that read them.
+- **Ingestion keeps 3 tables** (`connector_sync_state`, `ingestion_documents`, `ingestion_events`). Removed:
+  - `ingestion_item_events`: never read; per-item counts are the `wi.sync.items` metric.
+  - `sync_jobs`: the run outcome is the `wi.sync.runs` metric (the *Syncs failing* alert keeps
+    working) and a log line; cancelling a running sync is in memory (`wi_connectors/core/running.py`).
+  - `ingestion_event_failures`: dead since Kafka.
+  - `ingestion_event_cursors`: the relay deletes each outbox row once Kafka confirms it. Tested
+    against Postgres, including a crash mid-send: nothing is lost, at worst an event is sent twice.
+
+Still to decide (below):
+
 | Table | Why it looks unnecessary | Before removing |
 |---|---|---|
-| `ingestion_event_failures` | Not written or read since the Kafka switch; Kafka's dead-letter topic does this job | Remove the model and the dead `run_consumer_loop` code, then drop it in a migration |
 | `topic_links` | Its only writer is switched off in production | Decide whether "how many emails about X" answers are coming back. If not, drop it with the wi_rag consumer code |
 | `topic_aliases` | No code writes it; only read | If it's empty in production, the reads return nothing and it can go |
-| `ingestion_item_events` | Written on every synced item but read by no code (debugging only), and never trimmed | Keep with a 30-day trim, or drop it if nobody uses it to debug |
 | `expertise_*` (6 tables) | Demo data only (seed scripts), not built from real users' mail | Keep while the Circle demo is shown. Remove together with the Circle page and carousel |
 | `expert_recommendations` | Wi Expert is a demo (mock experts and payment) | Keep while the demo runs. Expired rows could be deleted |
 | `swiggy_connections` | Swiggy is switched on but not working right now | Keep unless Swiggy is dropped |
 | `waitlist_entries` | Only useful while sign-ups are invite-only | Keep while invite-only |
 
-**Tables that grow and are never trimmed** (not unnecessary, but candidates for a retention sweep): `ingestion_events` (already content-free after publishing), `ingestion_item_events`, `sync_jobs`, `nudge_audit_events`, `inbound_messages`, `query_events` (previews are already blanked after 30 days).
+**Tables that grow and are never trimmed** (not unnecessary, but candidates for a retention sweep): `nudge_audit_events`, `inbound_messages`, `query_events` (previews are already blanked after 30 days).
 
 **How to confirm a table is unused:** check its row count and when it was last written. Read-only, run by an engineer with approval, recorded in `docs/security/ACCESS_LOG.md`:
 

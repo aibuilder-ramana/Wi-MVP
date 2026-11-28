@@ -657,18 +657,12 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
     messages: list[str],
     communities: list[str] | None = None,
     comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
-    completeness_caveat: str | None = None,
     *,
     user_id: uuid.UUID,
 ) -> str | None:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
-        # Still worth a real answer, not NotFoundFallback's generic
-        # message, when the only reason there's nothing here yet is that
-        # ingestion hasn't caught up - "nothing found" and "nothing
-        # imported yet" are different situations and shouldn't read the
-        # same to the user.
-        return completeness_caveat
+        return None
 
     sections = [
         section for section in (
@@ -678,8 +672,6 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
             _numbered_section("Communities", communities),
         ) if section
     ]
-    if completeness_caveat:
-        sections.append(f"Data completeness note:\n{completeness_caveat}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
     system_prompt = build_synthesize_prompt(comparison_periods=comparison_periods)
     query_settings = get_settings().query

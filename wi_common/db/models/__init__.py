@@ -15,8 +15,6 @@ from .enums import (
     GoogleConnectionStatus,
     SourceType,
     SwiggyConnectionStatus,
-    SyncJobStatus,
-    SyncJobType,
     SyncStatus,
     UserStatus,
 )
@@ -31,7 +29,7 @@ from .expertise import (
 from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
 from .ingestion import IngestionDocument
-from .ingestion_event import IngestionEvent, IngestionEventCursor, IngestionEventFailure
+from .ingestion_event import IngestionEvent
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
@@ -53,11 +51,9 @@ from .nudge import (
 )
 from .operational import (
     ExpertRecommendation,
-    IngestionItemEvent,
     LLMDailySpend,
     LLMUsageDaily,
     QueryEvent,
-    SyncJob,
 )
 from .swiggy_connection import SwiggyConnection
 from .sync_state import ConnectorSyncState
@@ -72,10 +68,10 @@ __all__ = [
     "AuthUsedToken",
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
     "UserStatus", "GoogleConnectionStatus", "SwiggyConnectionStatus", "SyncStatus",
-    "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
+    "CalendarEventStatus", "SourceType",
     "User", "GoogleConnection", "SwiggyConnection", "ConnectorSyncState",
-    "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
-    "SyncJob", "QueryEvent", "IngestionItemEvent",
+    "IngestionDocument", "IngestionEvent",
+    "QueryEvent",
     "ExpertRecommendation", "LLMDailySpend", "LLMUsageDaily", "WaitlistEntry",
     "TopicAlias", "TopicLink",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
