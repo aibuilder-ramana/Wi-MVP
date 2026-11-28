@@ -16,7 +16,21 @@ from wi_meta import MetaWhatsAppConfig
 # settings does not propagate a parent's env_file to nested BaseSettings
 # fields. ABSOLUTE path (not ".env") so it resolves the same regardless
 # of the process's cwd.
-_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+def _find_env_file() -> Path:
+    """The nearest .env walking up from this file (the repo root locally).
+    Searching instead of counting folders: when this file moved up out of
+    agent/ (2026-11-29), parents[2] pointed one folder above the repo and
+    local runs silently lost every setting. In a container there is usually
+    no .env; the missing path is then ignored and real environment
+    variables are used."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / ".env").exists():
+            return parent / ".env"
+    return here.parents[1] / ".env"
+
+
+_ENV_FILE = _find_env_file()
 
 
 class AgentConfig(BaseSettings):

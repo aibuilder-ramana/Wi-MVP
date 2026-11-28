@@ -19,3 +19,13 @@ def test_every_package_is_listed_in_pyproject():
 
 def test_the_container_starts_the_server_module():
     assert '"wi_super_root.server:app"' in (ROOT / "Dockerfile").read_text()
+
+
+def test_settings_read_the_repo_env_file():
+    """config.py moved up a folder in the restructure and its fixed
+    parents[2] then pointed above the repo, so local runs lost every
+    setting. The fallback (no .env anywhere, as in CI) is the repo root."""
+    from wi_super_root import config
+
+    assert config._ENV_FILE.parent in (ROOT.parent, *[p for p in ROOT.parents if (p / ".env").exists()][:1])
+    assert config._ENV_FILE.name == ".env"
