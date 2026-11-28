@@ -28,6 +28,7 @@ from wi_super_root.agent.tools.linkedin_tool import career_context, connect_link
 from wi_super_root.agent.tools.location_tool import set_location
 from wi_super_root.agent.tools.nudges_tool import manage_nudges
 from wi_super_root.agent.tools.personfinder_tool import find_people
+from wi_super_root.agent.tools.research_tool import research_with_sources
 from wi_super_root.agent.tools.search_tool import search_the_web
 from wi_super_root.agent.tools.swiggy_tool import (
     add_to_food_cart,
@@ -61,6 +62,7 @@ from wi_super_root.agent.tools.timezone_tool import set_timezone
 # number that isn't allowed to use Nudges is served by exactly this.
 BASE_TOOLS = [
     search_the_web,
+    research_with_sources,
     connect_account,
     career_context,
     connect_linkedin,

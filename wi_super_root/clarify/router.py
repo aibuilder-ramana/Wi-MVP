@@ -1,30 +1,33 @@
-"""Before the agent answers: ask first if needed, then route by criticality.
+"""Before the agent answers: ask first if details are missing, then hand the
+agent the message together with its criticality score. The agent decides
+what to do with it (research_with_sources for critical advice, Gmail or
+Calendar first when the question involves the user's own data, set_location
+when the user says where they are).
 
 Runs at the start of ainvoke_agent for numbers where it is on
 (AgentConfig.clarify_first: "off", "demo" (demo numbers), or "all"):
 
 1. Wi's previous reply was clarifying questions, and a one-word classifier
-   says this message answers them (or says "just suggest") -> the question
-   is complete; never a second round. Score the full question (original +
-   answer) with wi-criticality: critical -> Exa research; otherwise the
-   agent answers it, told what was asked and answered.
-2. Otherwise the readiness check (readiness.py) on this message:
-   - a request or an action with blocking details missing -> ask for
-     exactly those (no set number; none when the message is clear);
-   - ready -> this turn's criticality verdict: a critical request ->
-     Exa research, with the verified details and stated assumptions;
-     everything else -> the agent, as before.
+   says this message answers them (or says "just suggest") -> never a
+   second round: the full question (original + answer) is scored with
+   wi-criticality, and the agent gets a note saying what was asked, the
+   score, and - if Wi asked where they are - to save it with set_location.
+2. Otherwise the readiness check (readiness.py) on this message: a request
+   or an action with blocking details missing -> Wi asks for exactly those
+   (no set number; none when the message is clear). Ready -> the agent gets
+   the message with this turn's score and, for a critical request, the
+   verified details and what to assume.
 
-Criticality is only used where Ramana's check runs in "gate" mode
-(criticality_gate.active()); elsewhere ready messages go to the agent.
-A reply to a pending draft or reminder question is never checked
-(graph.ainvoke_agent skips this for those).
+The score is only available where Ramana's check runs in "gate" mode
+(criticality_gate.active()); elsewhere the agent gets no score note. A reply
+to a pending draft or reminder question is never checked (graph.ainvoke_agent
+skips this for those).
 
-Replies made here are written into the thread like agent replies, so the
-agent sees them later. The clarifying-questions reply is marked
-(helpers/_research.clarify_message) so the next turn knows what was asked.
+The clarifying-questions reply is written into the thread like an agent
+reply and marked (research/answer.clarify_message), so the next turn knows
+what was asked.
 
-Never raises: any failure leaves the turn to the agent.
+Never raises: any failure leaves the turn to the agent, without a note.
 """
 import logging
 import uuid
@@ -37,18 +40,10 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root.agent.memory import chat_memory
 from wi_super_root.clarify import readiness
 from wi_super_root.config import get_settings
-from wi_super_root.criticality import (
-    client as criticality_client,
-)
-from wi_super_root.criticality import (
-    context as criticality_context,
-)
-from wi_super_root.criticality import (
-    gate as criticality_gate,
-)
+from wi_super_root.criticality import client as criticality_client
+from wi_super_root.criticality import context as criticality_context
+from wi_super_root.criticality import gate as criticality_gate
 from wi_super_root.research import answer as _research
-from wi_super_root.user import location as _location
-from wi_super_root.user.profile import UserProfile
 from wi_super_root.whatsapp.reply import AgentReply
 
 logger = logging.getLogger("wi_super_root.clarify.router")
@@ -72,20 +67,26 @@ def enabled_for(from_number: str) -> bool:
     return mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number)
 
 
-def _critical(verdict: criticality_client.Verdict | None) -> bool:
+def is_critical(verdict: criticality_client.Verdict | None) -> bool:
     if verdict is None or verdict.status != "ok":
         return False
     bands = {b.strip() for b in get_settings().agent.research_bands.split(",") if b.strip()}
     return verdict.band in bands
 
 
-async def _rescore(question: str, answer: str) -> bool:
+def score_note(verdict: criticality_client.Verdict | None) -> str:
+    """"[Criticality: critical, 0.91]", or "" when there is no usable score."""
+    if verdict is None or verdict.status != "ok" or verdict.score is None:
+        return ""
+    label = "critical" if is_critical(verdict) else verdict.band.replace("_", " ")
+    return f"[Criticality: {label}, {verdict.score:.2f}]"
+
+
+async def _rescore(question: str, answer: str) -> criticality_client.Verdict | None:
     """The full question, once the user has answered: the first message
     alone may have been too vague to judge."""
     prompt = criticality_context.prompt_for(f"{question}\n{answer}")
-    if prompt is None:
-        return False
-    return _critical(await criticality_client.classify(prompt, []))
+    return None if prompt is None else await criticality_client.classify(prompt, [])
 
 
 async def _thread(graph: Any, user_id: uuid.UUID) -> list[BaseMessage]:
@@ -108,28 +109,38 @@ def _user_messages(messages: list[BaseMessage], count: int = 4) -> list[str]:
     return [t for t in texts if t][-count:]
 
 
-def answered_note(question: str) -> str:
-    return (f'[The user is answering Wi\'s clarifying questions about "{question}". '
-            "Answer that question, using their answers.]")
+def answered_note(question: str, needs_location: bool = False, score: str = "") -> str:
+    note = (f'[The user is answering Wi\'s clarifying questions about "{question}". '
+            "Answer that question, using their answers.")
+    if needs_location:
+        note += " Wi asked where they are: if they said their area and city, save it with set_location first."
+    note += "]"
+    return f"{note} {score}".strip()
 
 
-async def _research_reply(graph: Any, user_id: uuid.UUID, message: str, question: str, details: str) -> Decision:
-    text = await _research.research(question, details, user_id)
-    await _record(graph, user_id, message, chat_memory.assistant_message(text))
-    return Decision(reply=AgentReply.from_text(text))
+def details_note(check: readiness.Readiness) -> str:
+    """For a critical request: what the user said and what to assume, for
+    research_with_sources' details."""
+    known, assumed = check.known_details(), check.assumptions()
+    parts = []
+    if known:
+        parts.append(f"details they gave: {known}")
+    if assumed:
+        parts.append(f"not given (assume and say so): {', '.join(assumed)}")
+    return f"[{'; '.join(parts)}]" if parts else ""
 
 
-async def handle(graph: Any, user_id: uuid.UUID, from_number: str, message: str, profile: UserProfile) -> Decision:
+async def handle(graph: Any, user_id: uuid.UUID, from_number: str, message: str, profile_text: str) -> Decision:
     if not enabled_for(from_number):
         return PASS
     try:
-        return await _handle(graph, user_id, message, profile)
+        return await _handle(graph, user_id, message, profile_text)
     except Exception:
         logger.exception("clarify-first failed, the agent answers instead")
         return PASS
 
 
-async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile: UserProfile) -> Decision:
+async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: str) -> Decision:
     if not criticality_context.user_text(message):     # a scheduled task, not the user typing
         return PASS
     thread = await _thread(graph, user_id)
@@ -138,16 +149,11 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile: UserPro
     mark = _research.pending_mark(thread)
     asked_about = str(mark["question"]) if mark else None
     if asked_about is not None and await _research.answers_clarification(asked_about, message, user_id):
-        if mark and mark.get("needs_location"):
-            profile = await _save_location_from(message, user_id, profile)
-        critical = criticality_gate.active() and await _rescore(asked_about, message)
-        logger.info("clarify-first", extra={"route": "answered", "critical": critical})
-        if critical:
-            details = _with_profile(f"what they've said: {' | '.join([*earlier, message])}", profile)
-            return await _research_reply(graph, user_id, message, asked_about, details)
-        return Decision(note=answered_note(asked_about))
+        verdict = await _rescore(asked_about, message) if criticality_gate.active() else None
+        logger.info("clarify-first", extra={"route": "answered", "critical": is_critical(verdict)})
+        return Decision(note=answered_note(asked_about, bool(mark and mark.get("needs_location")), score_note(verdict)))
 
-    check = await readiness.check(message, earlier, profile.text(), user_id=user_id)
+    check = await readiness.check(message, earlier, profile_text, user_id=user_id)
     if not check.ready:
         logger.info("clarify-first", extra=readiness.record(check, "ask"))
         text = readiness.questions_message(check.missing)
@@ -155,29 +161,9 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile: UserPro
         await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 
-    if check.kind == "request" and criticality_gate.active() and _critical(await criticality_gate.turn_verdict()):
-        logger.info("clarify-first", extra=readiness.record(check, "research"))
-        details = check.known_details()
-        assumed = check.assumptions()
-        if assumed:
-            details = f"{details} | not given (assume and say so): {', '.join(assumed)}"
-        return await _research_reply(graph, user_id, message, message, _with_profile(details, profile))
-
-    logger.info("clarify-first", extra=readiness.record(check, "agent"))
-    return PASS
-
-
-def _with_profile(details: str, profile: UserProfile) -> str:
-    known = profile.text().replace("\n", "; ")
-    return f"{details} | about the user: {known}" if known else details
-
-
-async def _save_location_from(message: str, user_id: uuid.UUID, profile: UserProfile) -> UserProfile:
-    """Wi asked where they are: keep the answer (area + city only), so it
-    never has to ask again."""
-    location = await _location.extract(message, user_id)
-    if location is None:
-        return profile
-    await _location.save_location(user_id, location)
-    logger.info("location saved from a clarifying answer")
-    return UserProfile(location, profile.timezone, profile.headline)
+    verdict = await criticality_gate.turn_verdict() if criticality_gate.active() else None
+    note = score_note(verdict)
+    if note and is_critical(verdict) and check.kind == "request":
+        note = f"{note} {details_note(check)}".strip()
+    logger.info("clarify-first", extra={**readiness.record(check, "agent"), "critical": is_critical(verdict)})
+    return Decision(note=note or None)

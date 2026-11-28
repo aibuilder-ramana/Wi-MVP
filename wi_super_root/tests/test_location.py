@@ -57,29 +57,6 @@ async def test_set_location_saves_area_city_country(monkeypatch):
     assert "ask the user" in await location_tool.set_location.coroutine(city=" ", config=config)
 
 
-class _Model:
-    def __init__(self, reply):
-        self.reply = reply
-
-    def complete(self, *a, **k):
-        if isinstance(self.reply, Exception):
-            raise self.reply
-        return self.reply
-
-
-@pytest.mark.parametrize("model_reply,expected", [
-    ('{"area": "HSR Layout", "city": "Bangalore", "country": "India", "quote": "HSR layout, blr"}',
-     Location("HSR Layout", "Bangalore", "India")),
-    ('{"area": "Koramangala", "city": "Bangalore", "country": "India", "quote": "Koramangala"}', None),  # not in the reply
-    ('{"city": null}', None),
-    ("not json", None),
-    (RuntimeError("down"), None),
-])
-async def test_a_location_is_taken_from_a_reply_only_with_proof(monkeypatch, model_reply, expected):
-    monkeypatch.setattr(_location, "fast_client", lambda usage: _Model(model_reply))
-    assert await _location.extract("we're in HSR layout, blr. budget 20k", USER) == expected
-
-
 # ------------------------------------------------------- the user in every prompt
 
 def test_the_profile_lists_what_wi_knows():
@@ -142,63 +119,6 @@ def test_a_known_location_comes_from_the_profile():
          "question": "Where?", "user_location": True},
     ]})
     assert readiness.parse(raw, "find me a good dentist", "Lives in: HSR Layout, Bangalore, India").ready
-
-
-class FakeGraph:
-    def __init__(self):
-        self.messages = []
-
-    async def aget_state(self, config):
-        return SimpleNamespace(values={"messages": list(self.messages)})
-
-    async def aupdate_state(self, config, values):
-        self.messages.extend(values["messages"])
-
-
-async def test_the_answer_to_where_are_you_is_saved_and_used(monkeypatch):
-    saved, researched = [], []
-    world = {"check": readiness.Readiness("request", (
-        readiness.Factor("your area", True, "Which area and city are you in?", False, user_location=True),
-    ))}
-
-    async def check(message, earlier, profile, *, user_id):
-        return world["check"]
-
-    async def answers(question, message, user_id):
-        return True
-
-    async def extract(reply, user_id):
-        return Location("HSR Layout", "Bangalore", "India")
-
-    async def save(user_id, location):
-        saved.append(location)
-        return True
-
-    async def critical(prompt, context):
-        return research_turn.criticality_client.Verdict("r", "ok", "critical", 0.9)
-
-    async def research(question, details, user_id):
-        researched.append((question, details))
-        return "answer"
-
-    monkeypatch.setattr(research_turn.get_settings().agent, "clarify_first", "all")
-    monkeypatch.setattr(research_turn.criticality_gate, "active", lambda: True)
-    monkeypatch.setattr(research_turn.readiness, "check", check)
-    monkeypatch.setattr(_research, "answers_clarification", answers)
-    monkeypatch.setattr(_location, "extract", extract)
-    monkeypatch.setattr(_location, "save_location", save)
-    monkeypatch.setattr(research_turn.criticality_client, "classify", critical)
-    monkeypatch.setattr(_research, "research", research)
-
-    graph = FakeGraph()
-    first = await research_turn.handle(graph, USER, "91", "find me a good dentist", UserProfile(timezone="Asia/Kolkata"))
-    assert "Which area and city are you in?" in first.reply.messages[0].text
-    assert _research.pending_mark(graph.messages)["needs_location"] is True
-
-    await research_turn.handle(graph, USER, "91", "HSR layout, blr", UserProfile(timezone="Asia/Kolkata"))
-    assert saved == [Location("HSR Layout", "Bangalore", "India")]
-    assert researched[0][0] == "find me a good dentist"
-    assert "about the user: Lives in: HSR Layout, Bangalore, India; Time zone: Asia/Kolkata" in researched[0][1]
 
 
 # ------------------------------------------------------ videos and titled sources

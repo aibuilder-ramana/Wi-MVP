@@ -46,6 +46,7 @@ from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from wi_super_root.agent.tools.research_tool import RESEARCH_ARTIFACT_KIND
 from wi_super_root.clarify import router as research_turn
 from wi_super_root.drafts.confirm import classify_pending_reply
 from wi_super_root.drafts.pending import describe_single_pending_action
@@ -71,6 +72,7 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - draft_respond_to_invite to accept, decline or say maybe to an invite someone else sent ("accept the design review", "decline Friday's sync").
 - confirm_send_email / confirm_create_event / confirm_update_event / confirm_delete_event / confirm_respond_to_invite / confirm_place_food_order to actually go ahead with a drafted action, cancel_send_email / cancel_create_event / cancel_update_event / cancel_delete_event / cancel_respond_to_invite / cancel_place_food_order to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
 - search_the_web for current/general information outside the user's own data.
+- research_with_sources when the message is marked [Criticality: critical] and asks for advice, a recommendation, a plan or a decision (what to do, which to choose, whether to, how to go about it). If the question involves the user's own data - an email, an event, an order - look that up first with the right tool and put what you found in its details, along with the "details they gave" / "not given" note if there is one. It replies with steps and sources exactly as returned: call it last, on its own, and add nothing. Without a critical mark, answer directly or use search_the_web.
 - career_context before answering any career/profession-related question about the user's OWN background (work history, job search, resume, professional advice for themselves - "I need career advice", "need professional advice") - this covers that question by default; only use find_people instead if they explicitly ask to find or talk to a specific kind of person. If LinkedIn info is already on file, the tool hands it back as information for you to answer with (you're not done after calling it - go on to actually answer). If nothing's on file yet, it sends a connect prompt directly as its own message - that's already the full reply for this turn, add nothing else.
 - connect_linkedin when the user shares/pastes a LinkedIn profile URL (linkedin.com/in/...), whether or not you asked for it.
 - search_food / get_food_menu to find real Swiggy restaurants/dishes and see what's actually orderable - read-only, no money spent. add_to_food_cart puts items in the real Swiggy cart (still no money spent); draft_place_food_order then reviews the cart total and asks the user to confirm before confirm_place_food_order actually places the real order. track_my_food_order checks the status of an order already placed.
@@ -182,7 +184,7 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND}
 
 
 def reply_from_result(result: dict[str, Any]) -> AgentReply:
@@ -253,10 +255,11 @@ async def ainvoke_agent(
     # Where they live, their work: for the prompt, readiness and research.
     profile = await user_profile.load(user_id, tz_name)
 
-    # Ask first when details are missing; research a critical request with
-    # Exa (clarify/router.py). Not for a reply to a pending draft.
+    # Ask first when details are missing; otherwise the agent gets the
+    # message with its criticality score (clarify/router.py) and decides.
+    # Not for a reply to a pending draft.
     if label not in ("CONFIRM", "CANCEL", "MODIFY"):
-        decision = await research_turn.handle(graph, user_id, from_number, question, profile)
+        decision = await research_turn.handle(graph, user_id, from_number, question, profile.text())
         if decision.reply is not None:
             return decision.reply
         if decision.note:

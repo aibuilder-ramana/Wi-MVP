@@ -45,11 +45,12 @@ from wi_super_root.whatsapp.reply import AgentReply
 # BASE_TOOLS the same way personfinder's find_people is: the tool itself
 # checks the flag/allowlist, not this list; and 2026-11-28, when the
 # WhatsApp formatting rule was added, and set_location - where the user
-# lives, area and city only).
-ORIGINAL_AGENT_PROMPT_SHA256 = "4a459e648e746f673297db9bdc1df4694bab540421b1c0ecea526a7ebc387404"
+# lives, area and city only; and 2026-11-29, research_with_sources - the
+# agent decides on Exa research from the criticality score).
+ORIGINAL_AGENT_PROMPT_SHA256 = "073738f4e9f67a652cc414347520ff0d700667162e4bb3a53fd529aa2abbdbf8"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
-    "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
+    "search_the_web", "research_with_sources", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
     "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
     "draft_update_event", "confirm_update_event", "cancel_update_event",

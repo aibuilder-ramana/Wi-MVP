@@ -59,7 +59,7 @@ kind:
 For fact and chat return "factors": [].
 
 For a request or an action, list only the factors that would change the answer or the action (at most 5):
-- "blocking": true only if, without it, the answer would be wrong or useless for them, or the action can't be done right (e.g. for a trip: where they start from, budget, how many people; for a reminder: when; for an email: who to and what to say). false if a sensible assumption works (e.g. a trip's vibe, a meeting's length).
+- "blocking": true only if, without it, the answer would be wrong or useless for them, or the action can't be done right (e.g. for a trip: where they start from, budget, how many people; for a reminder: when; for an email: who to and what to say). false if a sensible assumption works (e.g. a trip's vibe, a meeting's length). Preferences, tastes, styles, brands, extra features and "anything else?" are NEVER blocking - assume them and say so. If the message already gives what decides the answer (where, budget, who, when), it is ready even if more could be asked.
 - Never ask for anyone's phone number, email address or contact details. A reminder needs only what and when.
 - Never list what the assistant can look up itself: people's email addresses or contact details (it finds "Priya" or "my landlord" in their email and contacts), their emails, events and reminders (e.g. "reply to Ravi's email" - it finds the email). Never list what it will show them for confirmation anyway (the exact wording of a drafted email).
 - A quote must be the words that state that one detail (e.g. "tomorrow at 9am", "around 20k each"), never the whole request.
