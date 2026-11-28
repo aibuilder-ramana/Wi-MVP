@@ -45,12 +45,19 @@ def _passages(item: dict[str, Any]) -> str:
     return text[:_PASSAGE_CHARS]
 
 
+def _is_exa_page(url: str) -> bool:
+    """Exa's own pages (e.g. exa.ai/library/places?...) are search
+    artefacts, not sources a user can read."""
+    host = url.split("/")[2].lower() if url.count("/") >= 2 else ""
+    return host == "exa.ai" or host.endswith(".exa.ai")
+
+
 def parse_results(payload: dict[str, Any]) -> list[ExaResult]:
     results = []
     for item in payload.get("results") or []:
         url = (item.get("url") or "").strip()
         passages = _passages(item)
-        if not url.startswith(("http://", "https://")) or not passages:
+        if not url.startswith(("http://", "https://")) or not passages or _is_exa_page(url):
             continue
         published = (item.get("publishedDate") or "")[:10] or None
         results.append(ExaResult(url=url, title=(item.get("title") or "").strip(), published=published, passages=passages))
@@ -59,8 +66,10 @@ def parse_results(payload: dict[str, Any]) -> list[ExaResult]:
 
 async def search(  # noqa: PLR0913 - keyword-only options
     query: str, *, api_key: str, num_results: int, usage: LLMUsage, country: str | None = None,
-    timeout: float = 20.0, client: httpx.AsyncClient | None = None,
+    timeout: float = 20.0, client: httpx.AsyncClient | None = None, include_domains: list[str] | None = None,
 ) -> list[ExaResult]:
+    """include_domains limits the search to those sites (e.g. youtube.com
+    for videos)."""
     if not api_key:
         raise ExaUnavailable("EXA_API_KEY is not set")
     await asyncio.to_thread(ensure_within_budget)   # Postgres: off the event loop
@@ -72,6 +81,8 @@ async def search(  # noqa: PLR0913 - keyword-only options
     }
     if country and len(country) == 2 and country.isalpha():
         body["userLocation"] = country.upper()
+    if include_domains:
+        body["includeDomains"] = include_domains
     headers = {"x-api-key": api_key, "Content-Type": "application/json"}
     try:
         if client is not None:

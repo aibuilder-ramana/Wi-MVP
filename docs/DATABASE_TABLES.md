@@ -29,7 +29,7 @@ each table is written or read. Feature flags are production's.
 
 | Table | What it is for | Written by | Read by |
 |---|---|---|---|
-| `users` | One row per Wi account: phone number, name, time zone, LinkedIn profile, preferences, when sessions were revoked | wi-web-service (sign-up, settings), wi-super-root (WhatsApp onboarding, LinkedIn) | Every service. Almost every other table points at it, and deleting a user cascades to their rows |
+| `users` | One row per Wi account: phone number, name, time zone, location (area, city, country only - never a street or house number), LinkedIn profile, preferences, when sessions were revoked | wi-web-service (sign-up, settings), wi-super-root (WhatsApp onboarding, LinkedIn, location) | Every service. Almost every other table points at it, and deleting a user cascades to their rows |
 | `auth_login_codes` | The live 6-digit WhatsApp login code per phone, stored as an HMAC. 5-minute life, 5 tries | wi-web-service (`auth/otp.py`) | wi-web-service |
 | `auth_used_tokens` | One-time link tokens already used (stored as HMACs), so a link works only once | wi-web-service (`auth/store.py`) | wi-web-service |
 | `auth_rate_limits` | Login attempt counters per phone and per IP (HMAC keys), shared by every replica | wi-web-service (`auth/rate_limit.py`) | wi-web-service |

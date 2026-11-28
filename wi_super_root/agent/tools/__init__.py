@@ -25,6 +25,7 @@ from .email_tool import (
     search_emails,
 )
 from .linkedin_tool import career_context, connect_linkedin
+from .location_tool import set_location
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
 from .search_tool import search_the_web
@@ -85,6 +86,7 @@ BASE_TOOLS = [
     confirm_respond_to_invite,
     cancel_respond_to_invite,
     set_timezone,
+    set_location,
     about_me,
     search_food,
     get_food_menu,

@@ -49,7 +49,7 @@ KINDS = ("request", "action", "fact", "chat")
 _PROMPT = """You decide whether a personal assistant has what it needs to give THIS user a good answer to their latest message, or must ask first. Return JSON only:
 
 {"kind": "request" | "action" | "fact" | "chat",
- "factors": [{"name": "...", "blocking": true, "why": "...", "source": "user" | "profile" | null, "quote": "..." | null, "question": "..." | null}]}
+ "factors": [{"name": "...", "blocking": true, "why": "...", "source": "user" | "profile" | null, "quote": "..." | null, "question": "..." | null, "user_location": false}]}
 
 kind:
 - "action": asks the assistant to do something with their email, calendar, reminders, food orders or accounts.
@@ -60,12 +60,52 @@ For fact and chat return "factors": [].
 
 For a request or an action, list only the factors that would change the answer or the action (at most 5):
 - "blocking": true only if, without it, the answer would be wrong or useless for them, or the action can't be done right (e.g. for a trip: where they start from, budget, how many people; for a reminder: when; for an email: who to and what to say). false if a sensible assumption works (e.g. a trip's vibe, a meeting's length).
+- Never ask for anyone's phone number, email address or contact details. A reminder needs only what and when.
 - Never list what the assistant can look up itself: people's email addresses or contact details (it finds "Priya" or "my landlord" in their email and contacts), their emails, events and reminders (e.g. "reply to Ravi's email" - it finds the email). Never list what it will show them for confirmation anyway (the exact wording of a drafted email).
 - A quote must be the words that state that one detail (e.g. "tomorrow at 9am", "around 20k each"), never the whole request.
 - If the user's messages state it: "source": "user" and "quote": their exact words, copied character for character.
 - Else if "Known about the user" states it: "source": "profile" and "quote": the exact words from there.
 - Otherwise "source": null, "quote": null, and "question": a short, friendly question (under 12 words) asking for it.
+- "user_location": true for EVERY factor that asks where the user lives, is based or is now - their area, city, neighbourhood or locality (e.g. for nearby doctors, schools, restaurants, services) - and false for a destination or a place they ask about. Ask for it as their area and city, never a street or house number.
 Never guess or infer a value that isn't written. If the message already has everything that matters, every factor has a quote."""
+
+
+# Strict structured output: every field is required, so the model can't
+# leave one out (live, it sometimes dropped "user_location", and a
+# location answer then wasn't saved).
+_NULLABLE_STRING = {"type": ["string", "null"]}
+RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "readiness",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["kind", "factors"],
+            "properties": {
+                "kind": {"type": "string", "enum": list(KINDS)},
+                "factors": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["name", "blocking", "why", "source", "quote", "question", "user_location"],
+                        "properties": {
+                            "name": {"type": "string"},
+                            "blocking": {"type": "boolean"},
+                            "why": {"type": "string"},
+                            "source": {"type": ["string", "null"], "enum": ["user", "profile", None]},
+                            "quote": _NULLABLE_STRING,
+                            "question": _NULLABLE_STRING,
+                            "user_location": {"type": "boolean"},
+                        },
+                    },
+                },
+            },
+        },
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -75,6 +115,7 @@ class Factor:
     question: str
     known: bool          # its quote was found in the user's messages or profile
     value: str = ""      # the verified quote
+    user_location: bool = False   # where the user lives or is (saved when they answer)
 
 
 @dataclass(frozen=True)
@@ -90,6 +131,10 @@ class Readiness:
     @property
     def ready(self) -> bool:
         return not self.missing
+
+    @property
+    def asks_location(self) -> bool:
+        return any(f.user_location for f in self.missing)
 
     def known_details(self) -> str:
         return "; ".join(f"{f.name}: {f.value}" for f in self.factors if f.known)
@@ -138,6 +183,7 @@ def parse(raw: str, user_text: str, profile: str, message: str = "") -> Readines
             question=str(item.get("question") or "").strip() or f"What about {str(item['name']).strip()}?",
             known=known,
             value=quote.strip() if known else "",
+            user_location=item.get("user_location") is True,
         ))
     return Readiness(kind, tuple(factors))
 
@@ -151,7 +197,7 @@ async def check(message: str, earlier_user_messages: Sequence[str], profile: str
     )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await asyncio.to_thread(client.complete, _PROMPT, prompt, 600, {"type": "json_object"}, 0.0)
+        raw = await asyncio.to_thread(client.complete, _PROMPT, prompt, 600, RESPONSE_FORMAT, 0.0)
         return parse(raw, user_text, profile, message)
     except Exception:
         logger.warning("readiness check failed, answering as before", exc_info=True)

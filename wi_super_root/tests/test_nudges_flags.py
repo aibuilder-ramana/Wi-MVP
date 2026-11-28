@@ -43,8 +43,9 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
 # BASE_TOOLS the same way personfinder's find_people is: the tool itself
 # checks the flag/allowlist, not this list; and 2026-11-28, when the
-# WhatsApp formatting rule was added).
-ORIGINAL_AGENT_PROMPT_SHA256 = "5f213f25c9145c3b15b394fe818ab10994abe8d010d5e3b28d2ba50193bfce56"
+# WhatsApp formatting rule was added, and set_location - where the user
+# lives, area and city only).
+ORIGINAL_AGENT_PROMPT_SHA256 = "4a459e648e746f673297db9bdc1df4694bab540421b1c0ecea526a7ebc387404"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
@@ -54,7 +55,7 @@ ORIGINAL_TOOL_NAMES = [
     "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
     "draft_reply_email", "find_free_slots",
     "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
-    "set_timezone", "about_me",
+    "set_timezone", "set_location", "about_me",
     "search_food", "get_food_menu", "add_to_food_cart",
     "draft_place_food_order", "confirm_place_food_order", "cancel_place_food_order",
     "track_my_food_order",

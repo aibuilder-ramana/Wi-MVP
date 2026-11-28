@@ -42,6 +42,7 @@ from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 
 from . import chat_memory, research_turn
 from .checkpointer import get_checkpointer
+from .helpers import _profile as user_profile
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._google_connection import CONNECT_ARTIFACT_KIND
 from .helpers._pending_actions import describe_single_pending_action
@@ -65,6 +66,7 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - draft_reply_email to answer an email the user received, inside its thread ("reply to Ravi saying approved") - not draft_send_email, which starts a new email. It shows the user exactly what will be sent; confirm_send_email / cancel_send_email then send or drop it.
 - about_me for questions about the user themselves - what you know about them, their email or number on file, which Google account is connected, what their LinkedIn says, their invite code. Answer only what they asked.
 - set_timezone when the user tells you where they are or asks to change their time zone ("I'm in London now").
+- set_location when the user tells you where they live or are based ("I live in HSR Layout, Bangalore", "we moved to Pune"), or answers your question about it - area, city and country only. Their time zone may need set_timezone too.
 - find_free_slots for "when am I free" / "find me an hour this week" - read-only, the user's own calendar only; offer the times, and use draft_create_event if they pick one.
 - draft_respond_to_invite to accept, decline or say maybe to an invite someone else sent ("accept the design review", "decline Friday's sync").
 - confirm_send_email / confirm_create_event / confirm_update_event / confirm_delete_event / confirm_respond_to_invite / confirm_place_food_order to actually go ahead with a drafted action, cancel_send_email / cancel_create_event / cancel_update_event / cancel_delete_event / cancel_respond_to_invite / cancel_place_food_order to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
@@ -134,11 +136,23 @@ def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: 
     )
 
 
+def about_the_user(profile_text: str | None) -> str:
+    """What Wi knows about the user, for every answer; and the rule to ask
+    for their area and city first when a question depends on it."""
+    if profile_text:
+        return (f"\n\nAbout the user:\n{profile_text}\nUse this to fit every answer to them (their city for "
+                "anything local, their work for career questions) unless they name something else.")
+    return ("\n\nWhere the user lives is unknown. Before answering a question that depends on it (nearby "
+            "doctors, schools, restaurants, services, travel from home), ask for their area and city - never a "
+            "street or house number - and save it with set_location.")
+
+
 def _prompt_with_date(include_nudges: bool) -> Callable[[AgentState], list[AnyMessage]]:
     base = build_system_prompt(include_nudges)
 
     def prompt(state: AgentState) -> list[AnyMessage]:
-        return [SystemMessage(content=with_current_date(base, tz_name=state.get("timezone")))] + list(state["messages"])
+        text = with_current_date(base, tz_name=state.get("timezone")) + about_the_user(state.get("profile"))
+        return [SystemMessage(content=text)] + list(state["messages"])
 
     return prompt
 
@@ -236,11 +250,13 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
+    # Where they live, their work: for the prompt, readiness and research.
+    profile = await user_profile.load(user_id, tz_name)
 
     # Ask first when details are missing; research a critical request with
     # Exa (research_turn.py). Not for a reply to a pending draft.
     if label not in ("CONFIRM", "CANCEL", "MODIFY"):
-        decision = await research_turn.handle(graph, user_id, from_number, question, tz_name)
+        decision = await research_turn.handle(graph, user_id, from_number, question, profile)
         if decision.reply is not None:
             return decision.reply
         if decision.note:
@@ -248,7 +264,8 @@ async def ainvoke_agent(
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (chat_memory.py).
-        {"messages": [chat_memory.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name},
+        {"messages": [chat_memory.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
+         "profile": profile.text()},
         config={"configurable": {
             "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
             # Meta's id for this inbound message - tools that must not act

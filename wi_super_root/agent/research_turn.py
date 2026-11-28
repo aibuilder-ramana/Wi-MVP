@@ -37,7 +37,8 @@ from wi_common.config import get_settings as get_data_access_settings
 
 from . import chat_memory, criticality_client, criticality_context, criticality_gate, readiness
 from .config import get_settings
-from .helpers import _research
+from .helpers import _location, _research
+from .helpers._profile import UserProfile
 from .reply import AgentReply
 
 logger = logging.getLogger("wi_super_root.agent.research_turn")
@@ -108,37 +109,40 @@ async def _research_reply(graph: Any, user_id: uuid.UUID, message: str, question
     return Decision(reply=AgentReply.from_text(text))
 
 
-async def handle(graph: Any, user_id: uuid.UUID, from_number: str, message: str, tz_name: str | None) -> Decision:
+async def handle(graph: Any, user_id: uuid.UUID, from_number: str, message: str, profile: UserProfile) -> Decision:
     if not enabled_for(from_number):
         return PASS
     try:
-        return await _handle(graph, user_id, message, tz_name)
+        return await _handle(graph, user_id, message, profile)
     except Exception:
         logger.exception("clarify-first failed, the agent answers instead")
         return PASS
 
 
-async def _handle(graph: Any, user_id: uuid.UUID, message: str, tz_name: str | None) -> Decision:
+async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile: UserProfile) -> Decision:
     if not criticality_context.user_text(message):     # a scheduled task, not the user typing
         return PASS
     thread = await _thread(graph, user_id)
     earlier = _user_messages(thread)
 
-    asked_about = _research.pending_clarification(thread)
+    mark = _research.pending_mark(thread)
+    asked_about = str(mark["question"]) if mark else None
     if asked_about is not None and await _research.answers_clarification(asked_about, message, user_id):
+        if mark and mark.get("needs_location"):
+            profile = await _save_location_from(message, user_id, profile)
         critical = criticality_gate.active() and await _rescore(asked_about, message)
         logger.info("clarify-first", extra={"route": "answered", "critical": critical})
         if critical:
-            details = f"what they've said: {' | '.join([*earlier, message])}"
+            details = _with_profile(f"what they've said: {' | '.join([*earlier, message])}", profile)
             return await _research_reply(graph, user_id, message, asked_about, details)
         return Decision(note=answered_note(asked_about))
 
-    profile = f"Time zone: {tz_name}" if tz_name else ""
-    check = await readiness.check(message, earlier, profile, user_id=user_id)
+    check = await readiness.check(message, earlier, profile.text(), user_id=user_id)
     if not check.ready:
         logger.info("clarify-first", extra=readiness.record(check, "ask"))
         text = readiness.questions_message(check.missing)
-        await _record(graph, user_id, message, _research.clarify_message(text, message, chat_memory.stamped_id()))
+        clarify = _research.clarify_message(text, message, chat_memory.stamped_id(), needs_location=check.asks_location)
+        await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 
     if check.kind == "request" and criticality_gate.active() and _critical(await criticality_gate.turn_verdict()):
@@ -147,7 +151,23 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, tz_name: str | N
         assumed = check.assumptions()
         if assumed:
             details = f"{details} | not given (assume and say so): {', '.join(assumed)}"
-        return await _research_reply(graph, user_id, message, message, details)
+        return await _research_reply(graph, user_id, message, message, _with_profile(details, profile))
 
     logger.info("clarify-first", extra=readiness.record(check, "agent"))
     return PASS
+
+
+def _with_profile(details: str, profile: UserProfile) -> str:
+    known = profile.text().replace("\n", "; ")
+    return f"{details} | about the user: {known}" if known else details
+
+
+async def _save_location_from(message: str, user_id: uuid.UUID, profile: UserProfile) -> UserProfile:
+    """Wi asked where they are: keep the answer (area + city only), so it
+    never has to ask again."""
+    location = await _location.extract(message, user_id)
+    if location is None:
+        return profile
+    await _location.save_location(user_id, location)
+    logger.info("location saved from a clarifying answer")
+    return UserProfile(location, profile.timezone, profile.headline)
