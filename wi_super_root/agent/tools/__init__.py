@@ -27,6 +27,7 @@ from .email_tool import (
 from .linkedin_tool import career_context, connect_linkedin
 from .nudges_tool import manage_nudges
 from .personfinder_tool import find_people
+from .research_tool import research_real_experiences
 from .search_tool import search_the_web
 from .swiggy_tool import (
     add_to_food_cart,
@@ -60,6 +61,7 @@ from .timezone_tool import set_timezone
 # number that isn't allowed to use Nudges is served by exactly this.
 BASE_TOOLS = [
     search_the_web,
+    research_real_experiences,
     connect_account,
     career_context,
     connect_linkedin,

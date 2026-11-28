@@ -330,7 +330,22 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     )
 
 
-async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) -> str:
+def general_knowledge_system_prompt(today: str | None = None) -> str:
+    """The prompt plus today's date and WhatsApp formatting. Without the
+    date the search model answered "bachelor party destinations for
+    December" with December 2023; without the formatting rule it wrote
+    "### headings" and "**bold**", which WhatsApp shows as raw symbols."""
+    today = today or f"{datetime.now(UTC):%A, %B} {datetime.now(UTC).day}, {datetime.now(UTC).year}"
+    return (
+        f"{GENERAL_KNOWLEDGE_SYSTEM_PROMPT}\n\nToday is {today}. Use it for anything date-sensitive; never "
+        "present a past year's dates or events as upcoming, and don't name a year unless it matters. "
+        "If the user's details say where they are, answer for that place. "
+        "Format for WhatsApp: *bold* with single asterisks, \"- \" for bullets; no # headings, "
+        "no **double asterisks**, no tables, no markdown links."
+    )
+
+
+async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID, today: str | None = None) -> str:
     """Uses the search-enabled model (see LLMConfig.search_model) instead
     of the plain fast model - lets the model itself decide, per question,
     whether answering well actually requires searching the live web
@@ -345,7 +360,7 @@ async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) ->
     client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
     result = await asyncio.to_thread(
         client.complete,
-        GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
+        general_knowledge_system_prompt(today),
         question,
         get_settings().query.general_knowledge_max_tokens,
     )

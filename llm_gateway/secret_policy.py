@@ -47,6 +47,7 @@ POLICY: dict[str, Secret] = {
     "DATABASE_URL": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Postgres connection, including its password"),
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
     "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
+    "EXA_API_KEY": Secret(_only(SUPER_ROOT), "Exa web search for research questions, under the daily budget"),
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
     "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "Service-to-service calls (X-Service-Token)"),
     "META_WHATSAPP_ACCESS_TOKEN": Secret(_only(WEB, SUPER_ROOT, NUDGES), "Sends WhatsApp messages: login codes, replies, reminders"),

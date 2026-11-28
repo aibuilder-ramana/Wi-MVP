@@ -21,6 +21,7 @@ the two disagree.
 | `DATABASE_URL` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | Postgres connection (includes the password) |
 | `DATABASE_URL_SYNC` | wi-ingestion | Postgres connection for migrations at deploy |
 | `ENCRYPTION_KEY` | wi-web-service, wi-super-root, wi-ingestion | Encrypts / decrypts stored Google and Swiggy OAuth tokens |
+| `EXA_API_KEY` | wi-super-root | Exa web search for research questions, under the $5/day budget |
 | `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion | Google OAuth code exchange and token refresh |
 | `INTERNAL_SERVICE_TOKEN` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | Service-to-service calls (`X-Service-Token`) |
 | `META_WHATSAPP_ACCESS_TOKEN` | wi-web-service, wi-super-root, wi-nudges-worker | Sending WhatsApp messages (login codes, replies, reminders) |

@@ -42,11 +42,14 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # were added for real Swiggy ordering - off by default everywhere via
 # FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
 # BASE_TOOLS the same way personfinder's find_people is: the tool itself
-# checks the flag/allowlist, not this list).
-ORIGINAL_AGENT_PROMPT_SHA256 = "3fdc2e1aa652002a9d840502cd8f15a7569046e23e0b52ed34c241d0c2b1fc50"
+# checks the flag/allowlist, not this list; and 2026-11-28, when
+# research_real_experiences (Exa) was added for planning/choosing
+# questions, with the ask-first rule for missing details and the
+# WhatsApp formatting rule).
+ORIGINAL_AGENT_PROMPT_SHA256 = "ea7a35907a6f5fdcb86c2b2d53c96ff8186b514b631500dafa52a4a056e6c00f"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
-    "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
+    "search_the_web", "research_real_experiences", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
     "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
     "draft_update_event", "confirm_update_event", "cancel_update_event",
