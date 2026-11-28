@@ -8,7 +8,7 @@ Runs at the start of ainvoke_agent, only in wi-criticality "gate" mode
    question with Exa (helpers/_research.research) and send that.
 2. Otherwise, the service calls this turn critical (a band in
    AgentConfig.research_bands) and a narrow classifier says it asks for
-   advice, a recommendation or a plan -> send clarifying questions.
+   advice, a recommendation or a plan -> send clarifying questions (as many as the question needs).
 3. Anything else -> None: the agent answers as it always has.
 
 Both replies are produced here, not by the agent: tested live, the agent

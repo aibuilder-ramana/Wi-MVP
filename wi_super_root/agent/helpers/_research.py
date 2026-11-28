@@ -1,9 +1,10 @@
 """Exa research for critical questions, and the clarifying questions asked
 before it. research_turn.py decides when, from the wi-criticality verdict.
 
-Clarify: one fast-model call writes 2-3 questions for this question,
-skipping what the user already said. The reply is marked in the thread
-(clarify_message) so the next turn knows what was asked.
+Clarify: one fast-model call writes the questions this question needs (no
+set number, at least one), skipping what the user already said. The reply
+is marked in the thread (clarify_message) so the next turn knows what was
+asked.
 
 Research:
     1. plan    - one fast-model call writes 2 Exa queries, one phrased like
@@ -200,9 +201,11 @@ async def _timezone(user_id: uuid.UUID) -> str | None:
         return None
 
 
-_CLARIFY_PROMPT = """The user asked Wi (a WhatsApp assistant) an important question. Before researching it, ask them 2-3 short numbered questions whose answers would most change the advice: e.g. for a trip, where they're starting from, budget per person, how many people, how many days, the vibe; for a career or money decision, their current situation, timeline and constraints.
+_CLARIFY_PROMPT = """The user asked Wi (a WhatsApp assistant) an important question. Before researching it, ask the clarifying questions whose answers would change the advice: e.g. for a trip, where they're starting from, budget per person, how many people, how many days, the vibe; for a career or money decision, their current situation, timeline and constraints.
 
-- Never ask for something the question or the user's details already say.
+- Ask exactly as many as this question needs - there is no set number. One is fine when only one thing matters or the user already gave most details; a big, open decision may need more. Always ask at least one.
+- Number them if there is more than one.
+- Never ask for something the question or the user's details already say, and never ask something whose answer wouldn't change the advice.
 - Each question under 12 words.
 - Start with one short line that shows you understood the question (no "Great question").
 - End with: Reply with your answers, or "just suggest" and I'll go ahead.
