@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from wi_meta import MetaWhatsAppConfig
 
+
 # Each nested *Config class below is its own independent BaseSettings, so
 # Settings' own env_file=".env" (below) never applies to them - pydantic-
 # settings does not propagate a parent's env_file to nested BaseSettings
