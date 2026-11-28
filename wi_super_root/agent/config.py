@@ -61,6 +61,21 @@ class AgentConfig(BaseSettings):
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
 
+    # Critical web questions (tools/research_tool.py): Exa finds real
+    # people's write-ups, the agent's model answers from them. Empty key =
+    # research falls back to the plain web-search answer.
+    exa_api_key: str = Field(default="", alias="EXA_API_KEY")
+    # Ask-first and research (research_turn.py): "off", "demo" (demo
+    # numbers only) or "all".
+    clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
+    # wi-criticality bands whose ready requests are researched with Exa
+    # (research_turn.py), comma-separated.
+    research_bands: str = Field(default="critical", alias="RESEARCH_BANDS")
+    research_queries: int = Field(default=2, ge=1, le=4)
+    research_results_per_query: int = Field(default=6, ge=1, le=10)
+    research_sources: int = Field(default=8, ge=1, le=15)
+    research_timeout_seconds: float = Field(default=25.0, gt=0)
+
     @property
     def api_key(self) -> str:
         return self.anthropic_api_key if self.provider == "anthropic" else self.openai_api_key

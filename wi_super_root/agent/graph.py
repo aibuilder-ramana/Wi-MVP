@@ -38,8 +38,9 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 
-from . import chat_memory
+from . import chat_memory, research_turn
 from .checkpointer import get_checkpointer
 from .helpers._confirmation_classifier import classify_pending_reply
 from .helpers._google_connection import CONNECT_ARTIFACT_KIND
@@ -52,6 +53,7 @@ from .telemetry import ToolMetricsCallback
 from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from .whatsapp_format import without_emoji
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
@@ -74,7 +76,8 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 You see this WhatsApp number's earlier messages in this same conversation - use them to resolve "it"/"that"/"the one from before" against what was actually said or drafted earlier, rather than asking the user to repeat themselves. If a confirm/cancel tool replies that there's nothing pending of its kind but asks whether you meant the OTHER pending draft instead, call that other tool next, in this same turn - don't just relay its message back to the user as a dead end.
 
 Be concise - this is a WhatsApp reply, not an essay. Never fabricate information not returned by a tool.
-"""
+
+""" + WHATSAPP_STYLE + "\n"
 
 # Only an allowlisted number is given the manage_nudges tool, and with it this
 # text (see get_agent_graph). Everyone else gets _BASE_PROMPT, byte-for-byte
@@ -197,7 +200,7 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
                 ))
     if found_verbatim_artifact:
         return AgentReply(outbound)
-    return AgentReply.from_text(_text_of(messages[-1].content))
+    return AgentReply.from_text(without_emoji(_text_of(messages[-1].content)))   # the model's own words
 
 
 async def ainvoke_agent(
@@ -219,6 +222,7 @@ async def ainvoke_agent(
     # already did (drafting a change, or just answering normally).
     pending_description = await describe_single_pending_action(user_id)
     content = question
+    label = None
     if pending_description is not None:
         label = await classify_pending_reply(question, pending_description, user_id=user_id)
         if label in ("CONFIRM", "CANCEL"):
@@ -232,6 +236,15 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
+
+    # Ask first when details are missing; research a critical request with
+    # Exa (research_turn.py). Not for a reply to a pending draft.
+    if label not in ("CONFIRM", "CANCEL", "MODIFY"):
+        decision = await research_turn.handle(graph, user_id, from_number, question, tz_name)
+        if decision.reply is not None:
+            return decision.reply
+        if decision.note:
+            content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (chat_memory.py).

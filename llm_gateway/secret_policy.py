@@ -49,6 +49,7 @@ POLICY: dict[str, Secret] = {
     "CRITICALITY_LOG_HMAC_KEY": Secret(_only(CRITICALITY), "HMAC key: the prompt hash in classification logs"),
     "DATABASE_URL_SYNC": Secret(_only(INGESTION), "Postgres connection for migrations at deploy"),
     "ENCRYPTION_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Encrypts / decrypts stored Google and Swiggy OAuth tokens"),
+    "EXA_API_KEY": Secret(_only(SUPER_ROOT), "Exa web search for research questions, under the daily budget"),
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
     "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Service-to-service calls (X-Service-Token)"),
     "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),

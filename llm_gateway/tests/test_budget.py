@@ -87,6 +87,14 @@ def test_usage_is_added_to_todays_total(ledger):
     }
 
 
+def test_a_paid_search_call_counts_against_the_same_budget(ledger):
+    research = LLMUsage(Feature.AGENT_RESEARCH, USER)
+    assert budget.record_service_cost("exa-search", 0.007, usage=research) == pytest.approx(0.007)
+    budget.record_service_cost("exa-search", -1, usage=research)    # a bad price never lowers the total
+    assert ledger.spent == pytest.approx(0.007) and ledger.calls == 1
+    assert ledger.rows == {(str(USER), "agent.research", "exa-search"): pytest.approx(0.007)}
+
+
 class _FakeOpenAI:
     def __init__(self):
         self.calls = 0

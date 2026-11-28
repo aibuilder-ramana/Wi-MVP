@@ -27,7 +27,8 @@ inline only when actually invoked, so the prompt to connect is specific
 to whatever question triggered it rather than blocking every single
 message from an unconnected user regardless of what they asked.
 
-Generic WhatsApp-delivery helpers (_split_into_chunks/_send_chunked) and
+Generic WhatsApp-delivery helpers (_send_chunked; splitting is in
+whatsapp_format.split_for_whatsapp) and
 QueryEvent logging moved here from the old answer_pipeline.py - still
 needed regardless of which orchestration approach produces the answer.
 """
@@ -59,6 +60,7 @@ from .onboarding import handle_presignup
 from .recommendations import compute_recommendation as compute_demo_recommendation
 from .reply import AgentReply
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from .whatsapp_format import BUTTON_BODY_MAX_CHARS, WHATSAPP_MAX_CHARS, split_for_whatsapp, to_whatsapp
 
 logger = logging.getLogger("wi_super_root")
 
@@ -77,30 +79,10 @@ TOO_SLOW_MESSAGE = (
     "If you asked me to send or schedule something, check whether it went through first."
 )
 
-# Upper bound on how many separate WhatsApp messages one answer gets
-# split into - enough to feel like it's arriving progressively rather
-# than as one wall of text, without turning into a string of separate
-# notification pings for the user.
-_MAX_ANSWER_CHUNKS = 3
 _CHUNK_SEND_DELAY_SECONDS = 1.0
 # The thread is read, alongside the agent, for the criticality check's
 # context. Past this the check goes without context.
 _HISTORY_READ_TIMEOUT_SECONDS = 1.0
-
-
-def _split_into_chunks(text: str, max_chunks: int) -> list[str]:
-    """Splits on paragraph boundaries (blank lines) first. If there are
-    more paragraphs than max_chunks, merges from the end backward until
-    within budget - overflow always merges into a later chunk, never
-    drops content.
-    """
-    paragraphs = [p for p in text.split("\n\n") if p.strip()]
-    if not paragraphs:
-        return [text] if text else []
-    while len(paragraphs) > max_chunks:
-        paragraphs[-2] = paragraphs[-2] + "\n\n" + paragraphs[-1]
-        paragraphs.pop()
-    return paragraphs
 
 
 # The channel's senders, injected by the webhook (meta_webhook.py passes
@@ -116,21 +98,24 @@ SendCarousel = Callable[[str, list[dict[str, Any]], str], Awaitable[None]]
 async def _send_chunked(
     send_fn: SendText, from_number: str, text: str, confirm_fn: ConfirmDelivery | None = None,
 ) -> None:
-    """Sends text as up to _MAX_ANSWER_CHUNKS separate messages instead of
-    one wall of text. confirm_fn is optional (meta_webhook.py doesn't pass
-    one today - no delivery-status wiring yet) - when given, each chunk's
-    send is confirmed delivered before the next one goes out instead of a
-    fixed delay.
+    """Sends text as one message when it fits, otherwise as whole sections
+    in up to 3 messages, each within WhatsApp's limit (whatsapp_format.
+    split_for_whatsapp). confirm_fn is optional (meta_webhook.py doesn't
+    pass one today - no delivery-status wiring yet) - when given, each
+    part's send is confirmed delivered before the next one goes out instead
+    of a fixed delay. With chunked delivery off, a reply that fits goes out
+    whole; one over the limit is still split, or Meta would refuse it.
     """
-    if not get_data_access_settings().feature_flags.chunked_delivery_enabled:
+    chunked = get_data_access_settings().feature_flags.chunked_delivery_enabled
+    if not chunked and len(text) <= WHATSAPP_MAX_CHARS:
         await asyncio.to_thread(send_fn, from_number, text)
         return
-    chunks = _split_into_chunks(text, _MAX_ANSWER_CHUNKS)
-    for chunk in chunks:
+    chunks = split_for_whatsapp(text) if chunked else split_for_whatsapp(text, target=WHATSAPP_MAX_CHARS - 100)
+    for index, chunk in enumerate(chunks):
         wamid = await asyncio.to_thread(send_fn, from_number, chunk)
         if confirm_fn is not None:
             await confirm_fn(wamid)
-        else:
+        elif index < len(chunks) - 1:
             await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)
 
 
@@ -138,21 +123,32 @@ async def send_agent_reply(
     send_fn: SendText, send_buttons_fn: SendButtons | None, from_number: str, reply: AgentReply,
     confirm_fn: ConfirmDelivery | None = None,
 ) -> None:
-    """Sends an AgentReply. A message with buttons goes out whole as one
-    interactive message (never chunked); plain text is chunked as before.
-    If the buttons send fails the text is still delivered, so the user
-    never loses the message itself."""
+    """Sends an AgentReply, converted to WhatsApp formatting. A message with
+    buttons goes out as one interactive message; if its text is over
+    WhatsApp's 1,024-character limit for those, the start goes as plain
+    text and the last section carries the buttons. Plain text is split
+    by split_for_whatsapp. If the buttons send fails the text is still
+    delivered, so the user never loses the message itself."""
     for index, message in enumerate(reply.messages):
         if index:
             await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)   # keep multi-message replies in order
-        if message.buttons and send_buttons_fn is not None:
-            wamid = await asyncio.to_thread(send_buttons_fn, from_number, message.text, message.buttons)
+        text = to_whatsapp(message.text)   # models write Markdown; WhatsApp would show it raw
+        if message.buttons and send_buttons_fn is not None and len(text) > BUTTON_BODY_MAX_CHARS:
+            # Too long for a buttons message: the start goes as text, the
+            # last section carries the buttons (if it fits; else all text).
+            parts = split_for_whatsapp(text, target=BUTTON_BODY_MAX_CHARS, max_messages=99)
+            if len(parts) > 1 and len(parts[-1]) <= BUTTON_BODY_MAX_CHARS:
+                await _send_chunked(send_fn, from_number, "\n\n".join(parts[:-1]), confirm_fn=confirm_fn)
+                await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)
+                text = parts[-1]
+        if message.buttons and send_buttons_fn is not None and len(text) <= BUTTON_BODY_MAX_CHARS:
+            wamid = await asyncio.to_thread(send_buttons_fn, from_number, text, message.buttons)
             if wamid is None:
-                await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+                await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
             elif confirm_fn is not None:
                 await confirm_fn(wamid)
         else:
-            await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+            await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
 
 
 async def send_pending_nudge_disclosures(user_id: uuid.UUID, from_number: str, send_fn: SendText) -> None:
@@ -349,7 +345,8 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         # awaited only once the answer is ready.
         history = _history_before_turn(user.id, datetime.now(UTC))
         outcome.classification = criticality_gate.start(mode, turn.body, history)
-    outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
+    with criticality_gate.routing(outcome.classification):   # a critical web question is researched
+        outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
     outcome.answer = outcome.agent_reply.text
     if flags.is_demo_phone(user.phone_number):
         # Before sending: a LinkedIn replay replaces the answer.

@@ -7,10 +7,18 @@
 
 Reading the thread and calling the service both run alongside the agent, so
 neither delays the answer: the result is only awaited after it has been sent.
+
+In "gate" mode the verdict also decides how deep a web question goes
+(tools/search_tool.py): a critical one gets clarifying questions, then an
+Exa-researched answer. The tool awaits it through turn_verdict(), set for
+the turn by routing(); it is already in flight, and the call is limited to
+CRITICALITY_TIMEOUT_MS.
 """
 import asyncio
+import contextlib
 import logging
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Iterator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from langchain_core.messages import BaseMessage
@@ -120,3 +128,29 @@ def record(mode: str, verdict: Verdict | None, produced: set[str] | None) -> Non
         "mode": mode, "band": band, "status": status, "action": action,
         "carousels": sorted(produced or []),
     })
+
+
+# The turn's classification, for search_the_web. Set only in "gate" mode.
+_turn: ContextVar["Classification | None"] = ContextVar("wi_criticality_turn", default=None)
+
+
+@contextlib.contextmanager
+def routing(classification: "Classification | None") -> Iterator[None]:
+    """Makes this turn's verdict available to the agent's tools while it runs."""
+    token = _turn.set(classification if classification is not None and classification.mode == "gate" else None)
+    try:
+        yield
+    finally:
+        _turn.reset(token)
+
+
+def active() -> bool:
+    """True while a "gate"-mode turn is running (routing() set it)."""
+    return _turn.get() is not None
+
+
+async def turn_verdict() -> Verdict | None:
+    """This turn's verdict, or None (no check this turn, not "gate" mode, or
+    nothing classified). Never raises."""
+    classification = _turn.get()
+    return None if classification is None else await classification.verdict()

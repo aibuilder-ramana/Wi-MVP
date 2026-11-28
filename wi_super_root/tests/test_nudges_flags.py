@@ -42,8 +42,9 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # were added for real Swiggy ordering - off by default everywhere via
 # FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
 # BASE_TOOLS the same way personfinder's find_people is: the tool itself
-# checks the flag/allowlist, not this list).
-ORIGINAL_AGENT_PROMPT_SHA256 = "3fdc2e1aa652002a9d840502cd8f15a7569046e23e0b52ed34c241d0c2b1fc50"
+# checks the flag/allowlist, not this list; and 2026-11-28, when the
+# WhatsApp formatting rule was added).
+ORIGINAL_AGENT_PROMPT_SHA256 = "5f213f25c9145c3b15b394fe818ab10994abe8d010d5e3b28d2ba50193bfce56"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
@@ -145,8 +146,12 @@ def chosen(monkeypatch):
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
+    async def nothing_to_ask(*args):
+        return graph_module.research_turn.PASS
+
     monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
+    monkeypatch.setattr(graph_module.research_turn, "handle", nothing_to_ask)
     return picks
 
 

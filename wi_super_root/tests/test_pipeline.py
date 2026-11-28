@@ -206,16 +206,26 @@ async def test_buttons_without_a_buttons_sender_are_sent_as_text(world):
     assert world.sent == ["Set it?"]
 
 
-async def test_chunked_delivery_splits_long_answers_on_paragraphs(world):
+async def test_a_reply_that_fits_goes_as_one_message(world):
+    """It used to be one WhatsApp message per paragraph: a short answer
+    arrived as three pings."""
     world.flags.chunked_delivery_enabled = True
     world.reply = AgentReply.from_text("one\n\ntwo\n\nthree\n\nfour")
     await answer(world)
-    assert world.sent == ["one", "two", "three\n\nfour"]
+    assert world.sent == ["one\n\ntwo\n\nthree\n\nfour"]
 
 
-async def test_chunked_delivery_waits_for_each_chunk_to_be_confirmed(world):
+async def test_a_long_reply_is_split_between_sections(world):
     world.flags.chunked_delivery_enabled = True
-    world.reply = AgentReply.from_text("one\n\ntwo")
+    sections = [f"*Section {i}*\n" + "word " * 600 for i in range(3)]      # ~3,000 characters each
+    world.reply = AgentReply.from_text("\n\n".join(sections))
+    await answer(world)
+    assert len(world.sent) == 3 and [m.split("\n")[0] for m in world.sent] == ["*Section 0*", "*Section 1*", "*Section 2*"]
+
+
+async def test_chunked_delivery_waits_for_each_part_to_be_confirmed(world):
+    world.flags.chunked_delivery_enabled = True
+    world.reply = AgentReply.from_text("a" * 3000 + "\n\n" + "b" * 3000)
     confirmed = []
 
     async def confirm(wamid):
@@ -225,14 +235,11 @@ async def test_chunked_delivery_waits_for_each_chunk_to_be_confirmed(world):
     assert confirmed == ["wamid.1", "wamid.2"]
 
 
-@pytest.mark.parametrize(("text", "chunks"), [
-    ("", []),
-    ("   ", ["   "]),
-    ("a\n\n\n\nb", ["a", "b"]),
-    ("a\n\nb\n\nc\n\nd\n\ne", ["a", "b", "c\n\nd\n\ne"]),
-])
-def test_split_into_chunks(text, chunks):
-    assert pipeline._split_into_chunks(text, 3) == chunks
+async def test_with_chunking_off_a_reply_over_the_whatsapp_limit_is_still_split(world):
+    world.flags.chunked_delivery_enabled = False
+    world.reply = AgentReply.from_text("a" * 3000 + "\n\n" + "b" * 3000)
+    await answer(world)
+    assert [len(m) for m in world.sent] == [3000, 3000]
 
 
 # --- demo recommendations -------------------------------------------------------------
