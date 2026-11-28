@@ -31,16 +31,19 @@ graph as if it were real email content - are recorded in ARCHITECTURE.md's
 "LLM/embeddings backend" section for anyone wondering why it's gone.
 """
 
+import asyncio
+import contextlib
 import threading
+import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any, Protocol
 
 from opentelemetry.trace import Span, SpanKind
 
 from .. import budget
-from ..telemetry import get_tracer
+from ..telemetry import get_meter, get_tracer
 from ..usage import LLMUsage
 
 _tracer = get_tracer("wi.llm")
@@ -84,6 +87,20 @@ class LLMClient(ABC):
         the provider default was observed giving a materially different
         answer (including a wrong "I don't know") across identical calls.
         """
+
+    async def acomplete(
+        self,
+        system: str,
+        user_prompt: str,
+        max_tokens: int = 400,
+        response_format: dict[str, Any] | None = None,
+        temperature: float | None = None,
+    ) -> str:
+        """complete() for async callers. The real clients override this with
+        the provider's async SDK, so no thread is held while the model
+        answers; this default (e.g. the offline client) runs complete() in
+        a worker thread."""
+        return await asyncio.to_thread(self.complete, system, user_prompt, max_tokens, response_format, temperature)
 
     def complete_stream(
         self,
@@ -153,9 +170,8 @@ class AnthropicLLMClient(LLMClient):
     """Calls the real Anthropic Messages API. See skills/claude-api for SDK details."""
 
     def __init__(self, model: str, api_key: str, *, usage: LLMUsage):
-        import anthropic
-
-        self._client = anthropic.Anthropic(api_key=api_key)
+        self._client = _sdk("anthropic", api_key, None, sync=True)
+        self._api_key = api_key
         self._model = model
         self._usage = usage
 
@@ -184,6 +200,33 @@ class AnthropicLLMClient(LLMClient):
                 budget.record_usage(self._model, usage.input_tokens, usage.output_tokens, usage=self._usage)
         return "".join(block.text for block in response.content if block.type == "text")
 
+    async def acomplete(
+        self,
+        system: str,
+        user_prompt: str,
+        max_tokens: int = 400,
+        response_format: dict[str, Any] | None = None,
+        temperature: float | None = None,
+    ) -> str:
+        kwargs: dict[str, Any] = {}
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        await asyncio.to_thread(budget.ensure_within_budget)       # a quick Postgres read
+        with llm_span("chat", "anthropic", self._model, self._usage), _timed("anthropic", self._model, self._usage):
+            response = await _sdk("anthropic", self._api_key, None, sync=False).messages.create(
+                model=self._model,
+                max_tokens=max_tokens,
+                system=_fold_response_format_into_system(system, response_format),
+                messages=[{"role": "user", "content": user_prompt}],
+                **kwargs,
+            )
+            usage = getattr(response, "usage", None)
+            if usage is not None:
+                await asyncio.to_thread(
+                    budget.record_usage, self._model, usage.input_tokens, usage.output_tokens, usage=self._usage,
+                )
+        return "".join(block.text for block in response.content if block.type == "text")
+
 
 class OpenAIChatLLMClient(LLMClient):
     """Calls any OpenAI-compatible chat completions API - real OpenAI, or a
@@ -196,9 +239,8 @@ class OpenAIChatLLMClient(LLMClient):
     """
 
     def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage):
-        import openai
-
-        self._client = openai.OpenAI(api_key=api_key, base_url=base_url or None)
+        self._client = _sdk("openai", api_key, base_url or None, sync=True)
+        self._api_key, self._base_url = api_key, base_url or None
         self._model = model
         self._usage = usage
 
@@ -248,6 +290,40 @@ class OpenAIChatLLMClient(LLMClient):
                 )
         return response.choices[0].message.content or ""
 
+    async def acomplete(
+        self,
+        system: str,
+        user_prompt: str,
+        max_tokens: int = 400,
+        response_format: dict[str, Any] | None = None,
+        temperature: float | None = None,
+    ) -> str:
+        kwargs: dict[str, Any] = {}
+        if response_format:
+            kwargs["response_format"] = response_format
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        await asyncio.to_thread(budget.ensure_within_budget)       # a quick Postgres read
+        async with _async_openai_slot():
+            with llm_span("chat", "openai", self._model, self._usage), _timed("openai", self._model, self._usage):
+                response = await _sdk("openai", self._api_key, self._base_url, sync=False).chat.completions.create(
+                    model=self._model,
+                    max_tokens=max_tokens,
+                    **OPENAI_ZDR_KWARGS,
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    **kwargs,
+                )
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    await asyncio.to_thread(
+                        budget.record_usage, getattr(response, "model", "") or self._model,
+                        usage.prompt_tokens, usage.completion_tokens, usage=self._usage,
+                    )
+        return response.choices[0].message.content or ""
+
 
 # A single self-hosted GPU instance (e.g. one vast.ai rental running
 # vLLM/text-generation-inference) has real, finite concurrency headroom -
@@ -263,6 +339,80 @@ _openai_max_concurrent = int(os.environ.get("OPENAI_MAX_CONCURRENT", "0"))
 _openai_concurrency_semaphore = (
     threading.Semaphore(_openai_max_concurrent) if _openai_max_concurrent > 0 else None
 )
+# The same cap for acomplete(), which runs on the event loop instead.
+_async_semaphore: asyncio.Semaphore | None = None
+
+
+@contextlib.asynccontextmanager
+async def _async_openai_slot() -> AsyncIterator[None]:
+    global _async_semaphore
+    if _openai_max_concurrent <= 0:
+        yield
+        return
+    if _async_semaphore is None:
+        _async_semaphore = asyncio.Semaphore(_openai_max_concurrent)
+    async with _async_semaphore:
+        yield
+
+
+# One SDK client per (provider, key, base_url, sync/async) for the whole
+# process. Building one loads TLS certificates and opens a connection pool;
+# build_client() is called for every request, and used to build a fresh SDK
+# client each time - on the event loop, which blocked it - and threw the
+# connections away after one call.
+_sdk_clients: dict[tuple[str, str, str | None, bool], Any] = {}
+_sdk_lock = threading.Lock()
+
+
+def _sdk(provider: str, api_key: str, base_url: str | None, *, sync: bool) -> Any:
+    key = (provider, api_key, base_url, sync)
+    client = _sdk_clients.get(key)
+    if client is None:
+        with _sdk_lock:
+            client = _sdk_clients.get(key)
+            if client is None:
+                if provider == "anthropic":
+                    import anthropic
+
+                    client = anthropic.Anthropic(api_key=api_key) if sync else anthropic.AsyncAnthropic(api_key=api_key)
+                else:
+                    import openai
+
+                    client = (openai.OpenAI if sync else openai.AsyncOpenAI)(api_key=api_key, base_url=base_url)
+                _sdk_clients[key] = client
+    return client
+
+
+_meter = get_meter("wi.llm")
+_call_duration = _meter.create_histogram(
+    "wi.llm.call.duration", unit="s", description="Time for one model call, by feature, model and how it was made",
+)
+
+
+@contextlib.contextmanager
+def _timed(provider: str, model: str, usage: LLMUsage) -> Iterator[None]:
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        _call_duration.record(time.monotonic() - started, {
+            "feature": usage.feature.value, "model": model or "unknown", "provider": provider, "mode": "async",
+        })
+
+
+async def acomplete(  # noqa: PLR0913 - complete()'s own arguments, plus the client
+    client: Any, system: str, user_prompt: str, max_tokens: int = 400,
+    response_format: dict[str, Any] | None = None, temperature: float | None = None,
+) -> str:
+    """Await one model call without holding a worker thread while the model
+    answers. Every async caller uses this instead of
+    asyncio.to_thread(client.complete, ...): real clients answer through
+    their async SDK; anything with only complete() (a test fake) runs it in
+    a thread as before."""
+    method = getattr(client, "acomplete", None)
+    if method is not None and asyncio.iscoroutinefunction(method):
+        return str(await method(system, user_prompt, max_tokens, response_format, temperature))
+    return str(await asyncio.to_thread(client.complete, system, user_prompt, max_tokens, response_format, temperature))
 
 
 # --- Zero data retention (ZDR) policy -------------------------------------

@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Optional
 
+from llm_gateway.clients import acomplete
 from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings
 
@@ -46,4 +47,4 @@ async def complete(system: str, user: str, usage: LLMUsage) -> str:
 
     cfg = get_settings().llm
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
-    return await asyncio.to_thread(client.complete, system, user, MAX_TOKENS, JSON_MODE, 0.0)
+    return await acomplete(client, system, user, MAX_TOKENS, JSON_MODE, 0.0)

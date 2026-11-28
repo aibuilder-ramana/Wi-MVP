@@ -6,7 +6,7 @@ separate from the answer pipeline).
 import asyncio
 from typing import Any
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import LLMUsage
 
 from ..config import get_settings
@@ -23,6 +23,4 @@ async def complete(
 ) -> str:
     client = _fast_client(usage)
     temperature = get_settings().query.llm_temperature
-    return await asyncio.to_thread(
-        client.complete, system_prompt, user_prompt, max_tokens, response_format, temperature,
-    )
+    return await acomplete(client, system_prompt, user_prompt, max_tokens, response_format, temperature)

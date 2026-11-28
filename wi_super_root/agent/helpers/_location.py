@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import func, select
 
+from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
@@ -103,7 +104,7 @@ async def extract(reply: str, user_id: uuid.UUID) -> Location | None:
     when it doesn't say. The quoted words must really be in the reply."""
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await asyncio.to_thread(client.complete, _EXTRACT_PROMPT, f"Reply: {reply}", 120, {"type": "json_object"}, 0.0)
+        raw = await acomplete(client, _EXTRACT_PROMPT, f"Reply: {reply}", 120, {"type": "json_object"}, 0.0)
         data = json.loads(raw)
     except Exception:
         logger.warning("location extraction failed", exc_info=True)

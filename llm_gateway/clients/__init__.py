@@ -8,6 +8,7 @@ from .llm_client import (
     LLMClient,
     OfflineTemplateLLMClient,
     OpenAIChatLLMClient,
+    acomplete,
     build_client,
     split_system_and_prompt,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "OfflineTemplateLLMClient",
     "AnthropicLLMClient",
     "OpenAIChatLLMClient",
+    "acomplete",
     "build_client",
     "get_embeddings",
     "split_system_and_prompt",

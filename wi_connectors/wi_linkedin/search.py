@@ -17,7 +17,7 @@ import asyncio
 import logging
 import uuid
 
-from llm_gateway.clients import build_client
+from llm_gateway.clients import acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
@@ -52,8 +52,7 @@ async def broad_search(linkedin_url: str, *, user_id: uuid.UUID) -> str:
         cfg.provider, settings.search_model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.LINKEDIN_SEARCH, user_id),
     )
     try:
-        return (await asyncio.to_thread(
-            client.complete, _SYSTEM_PROMPT, _broad_search_prompt(linkedin_url), 600,
+        return (await acomplete(client, _SYSTEM_PROMPT, _broad_search_prompt(linkedin_url), 600,
         )) or ""
     except Exception:
         logger.error("LinkedIn broad search failed for url=%r", linkedin_url, exc_info=True)
