@@ -1,0 +1,228 @@
+"""research_real_experiences: answers questions where the user is deciding
+or planning something (a trip, a venue, a purchase, a career move) from
+real people's write-ups on the web, not from the model's memory.
+
+    1. plan    - one fast-model call writes 2 Exa queries phrased like the
+                 posts we want ("we did our bachelor trip in December...")
+                 and the user's country code, from the question, the
+                 details the user gave, their time zone and today's date
+    2. search  - the queries run on Exa at the same time; results are
+                 merged, duplicates dropped, the best ~8 kept
+    3. write   - the agent's model answers from those sources only, cites
+                 them [1] [2], in WhatsApp formatting
+    4. sources - the cited links are appended by code, so they are real
+
+Quick facts, news and definitions stay on search_the_web (one cheaper
+call). Without EXA_API_KEY, or when Exa fails or the budget is spent,
+this falls back to search_the_web's answer, with the date and the user's
+details added, so the user still gets a reply.
+
+The reply is sent exactly as returned (graph._VERBATIM_ARTIFACT_KINDS),
+so the agent can't strip the sources or re-add markdown.
+
+Privacy: only the search queries and a country code go to Exa. The plan
+step is told to keep names, emails and employers out of them.
+"""
+import asyncio
+import contextlib
+import json
+import logging
+import re
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import tool
+
+from llm_gateway.clients import build_client
+from llm_gateway.usage import Feature, LLMUsage
+from wi_rag.answer.helpers import answer_from_general_knowledge
+
+from ..config import get_settings
+from ..helpers import _exa
+from ..helpers._confirmation_classifier import fast_client
+from ..helpers._timezone import stored_timezone
+
+logger = logging.getLogger("wi_super_root.agent.research")
+
+RESEARCH_ARTIFACT_KIND = "research"
+
+_PLAN_PROMPT = """You write web search queries for a research assistant. The search engine matches on MEANING: a query written like the page you want to find works best.
+
+Return JSON: {{"queries": [...], "country": "XX"}}
+- "queries": exactly {count} queries. The first is the question restated with the user's details. The others are written like a first-hand post by someone who already did it, e.g. for "which laptop for video editing under 1 lakh": "I edit 4K video on a laptop I bought for under 1 lakh: what worked and what I'd buy instead". Include the details that change the answer (where from, budget, group size, month, preferences).
+- If the user hasn't chosen yet (a destination, a product), don't pick one for them in the queries: search for the options people compared.
+- Never put names, email addresses, phone numbers or employers in a query.
+- "country": the user's ISO 3166-1 alpha-2 country code if the details or time zone make it clear (Asia/Kolkata -> IN), else "".
+
+Today is {today}."""
+
+_WRITE_PROMPT = """You are Wi, replying on WhatsApp. Answer the user's question using the numbered sources below: pages found on the web, ideally written by people who did this themselves.
+
+Today is {today}. Use it for anything date-sensitive; never present a past year's dates or events as upcoming.
+The user's details: {details}
+
+- Tailor the answer to those details. If the sources assume a different country or budget, say so briefly.
+- Prefer what people actually did and how it went over generic advice, and say when a point comes from experience ("people who went in December say ...").
+- Give a clear answer: for "suggest"/"which" questions 2-4 different options (not one option split into parts), each in 2-3 short lines with why it fits and practical details (rough cost, what to book early) when the sources give them; for "how do I" questions 3-6 concrete steps.
+- Cite with [1], [2] right after the claim each source supports. Only state facts the sources support; if something important isn't covered, say so in one line instead of guessing.
+- WhatsApp formatting only: *bold* with single asterisks, "- " for bullets. No # headings, no **double asterisks**, no tables, no markdown links.
+- At most 1,000 characters: this is a WhatsApp message.
+- End with one short line offering a useful next step (a day-by-day plan, a budget split, more options).
+Do not write a source list; it is added after your answer."""
+
+_CITATION_RE = re.compile(r"\[(\d{1,2})\]")
+_UNKNOWN_CITATION_RE = re.compile(r"[ \t]*\[(\d{1,2})\]")   # with the space before it
+_MAX_LISTED_SOURCES = 5
+
+
+def _today(tz_name: str | None) -> str:
+    now = datetime.now(UTC)
+    if tz_name:
+        with contextlib.suppress(ZoneInfoNotFoundError, ValueError):   # an unknown zone only loses the local date
+            now = now.astimezone(ZoneInfo(tz_name))
+    return f"{now:%A, %B} {now.day}, {now.year}"
+
+
+def _parse_plan(raw: str, question: str, count: int) -> tuple[list[str], str | None]:
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return [question], None
+    queries = [q.strip() for q in data.get("queries") or [] if isinstance(q, str) and q.strip()][:count]
+    country = data.get("country") if isinstance(data.get("country"), str) else ""
+    country = country.strip().upper() if len(country.strip()) == 2 and country.strip().isalpha() else None
+    return queries or [question], country
+
+
+async def _plan(question: str, details: str, tz_name: str | None, user_id: uuid.UUID) -> tuple[list[str], str | None]:
+    cfg = get_settings().agent
+    system = _PLAN_PROMPT.format(count=cfg.research_queries, today=_today(tz_name))
+    prompt = f"Question: {question}\nUser's details: {details or 'none given'}\nUser's time zone: {tz_name or 'unknown'}"
+    try:
+        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
+        raw = await asyncio.to_thread(client.complete, system, prompt, 400, {"type": "json_object"}, 0.2)
+    except Exception:
+        logger.warning("research plan failed, searching with the question as asked", exc_info=True)
+        return [question], None
+    return _parse_plan(raw, question, cfg.research_queries)
+
+
+def merge_results(groups: list[list[_exa.ExaResult]], limit: int) -> list[_exa.ExaResult]:
+    """Round-robin across the queries' result lists (each query's best
+    first), dropping repeated URLs, so every query is represented."""
+    merged: list[_exa.ExaResult] = []
+    seen: set[str] = set()
+    for rank in range(max((len(g) for g in groups), default=0)):
+        for group in groups:
+            if rank < len(group):
+                result = group[rank]
+                key = result.url.split("#")[0].rstrip("/").lower()
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(result)
+    return merged[:limit]
+
+
+async def _search(queries: list[str], country: str | None, user_id: uuid.UUID) -> list[_exa.ExaResult]:
+    cfg = get_settings().agent
+    usage = LLMUsage(Feature.AGENT_RESEARCH, user_id)
+    calls = [
+        _exa.search(q, api_key=cfg.exa_api_key, num_results=cfg.research_results_per_query, usage=usage, country=country)
+        for q in queries
+    ]
+    outcomes = await asyncio.gather(*calls, return_exceptions=True)
+    groups = [o for o in outcomes if isinstance(o, list)]
+    if not groups:
+        failure = next((o for o in outcomes if isinstance(o, BaseException)), None)
+        raise _exa.ExaUnavailable("every Exa search failed") from failure
+    return merge_results(groups, cfg.research_sources)
+
+
+def _sources_block(results: list[_exa.ExaResult]) -> str:
+    lines = []
+    for i, r in enumerate(results, 1):
+        date = f", {r.published}" if r.published else ""
+        lines.append(f"[{i}] {r.title or r.url}{date}\n{r.passages}")
+    return "\n\n".join(lines)
+
+
+def with_source_links(answer: str, results: list[_exa.ExaResult]) -> str:
+    """The answer plus the links it cited, in citation order. Numbers the
+    model made up (no such source) are removed from the text."""
+    cited: list[int] = []
+    for match in _CITATION_RE.finditer(answer):
+        n = int(match.group(1))
+        if 1 <= n <= len(results) and n not in cited:
+            cited.append(n)
+    answer = _UNKNOWN_CITATION_RE.sub(lambda m: m.group(0) if 1 <= int(m.group(1)) <= len(results) else "", answer).strip()
+    listed = cited[:_MAX_LISTED_SOURCES] or list(range(1, min(3, len(results)) + 1))
+    links = "\n".join(f"[{n}] {results[n - 1].url}" for n in listed)
+    return f"{answer}\n\n*Sources*\n{links}" if links else answer
+
+
+async def _write(question: str, details: str, tz_name: str | None, results: list[_exa.ExaResult], user_id: uuid.UUID) -> str:
+    cfg = get_settings().agent
+    client = build_client(cfg.provider, cfg.model, cfg.api_key, usage=LLMUsage(Feature.AGENT_RESEARCH, user_id))
+    system = _WRITE_PROMPT.format(today=_today(tz_name), details=details or "none given")
+    prompt = f"Question: {question}\n\nSources:\n\n{_sources_block(results)}"
+    answer = await asyncio.to_thread(client.complete, system, prompt, 900, None, 0.3)
+    return with_source_links(answer.strip(), results)
+
+
+async def _fallback(question: str, details: str, tz_name: str | None, user_id: uuid.UUID) -> str:
+    asked = f"{question}\n(My details: {details})" if details else question
+    return str(await answer_from_general_knowledge(asked, user_id=user_id, today=_today(tz_name)))
+
+
+async def research(question: str, details: str, user_id: uuid.UUID) -> str:
+    cfg = get_settings().agent
+    tz_name = await _timezone(user_id)
+    if not cfg.exa_api_key:
+        return await _fallback(question, details, tz_name, user_id)
+    try:
+        queries, country = await _plan(question, details, tz_name, user_id)
+        results = await asyncio.wait_for(_search(queries, country, user_id), cfg.research_timeout_seconds)
+        if results:
+            return await _write(question, details, tz_name, results, user_id)
+    except (_exa.ExaUnavailable, TimeoutError):
+        logger.warning("research search unavailable, falling back to the plain web answer", exc_info=True)
+    except Exception:
+        # Includes the budget being spent: the fallback then refuses too and
+        # the turn's own error handling answers the user.
+        logger.exception("research failed, falling back to the plain web answer")
+    return await _fallback(question, details, tz_name, user_id)
+
+
+async def _timezone(user_id: uuid.UUID) -> str | None:
+    try:
+        return await stored_timezone(user_id)
+    except Exception:
+        logger.warning("could not read the user's time zone for research", exc_info=True)
+        return None
+
+
+@tool(response_format="content_and_artifact")
+async def research_real_experiences(question: str, known_details: str, config: RunnableConfig) -> tuple[str, dict[str, Any]]:
+    """Research a decision or plan from real people's experiences on the web:
+    where to go (trips, bachelor parties, holidays), which venue/product/
+    course to pick, whether something is worth it, how people actually did
+    something (switching careers, planning an event). Use this instead of
+    search_the_web whenever the user is choosing or planning, and the answer
+    should be tailored to them.
+
+    question: the user's question in their own words.
+    known_details: every detail from this conversation that should shape
+    the answer - where they're starting from, budget, group size, dates,
+    preferences, things to avoid - as a short list, e.g. "from Bangalore;
+    8 friends; budget ~25k per person; 3 days in mid-December; likes
+    beaches and nightlife". Empty string if none.
+
+    The reply is sent to the user exactly as returned, with its sources;
+    don't add to it.
+    """
+    user_id = config["configurable"]["user_id"]
+    text = await research(question, known_details.strip(), user_id)
+    return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text}

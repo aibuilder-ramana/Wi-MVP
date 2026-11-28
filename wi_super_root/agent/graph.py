@@ -52,6 +52,7 @@ from .telemetry import ToolMetricsCallback
 from .tools import ALL_TOOLS, BASE_TOOLS
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from .tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from .tools.research_tool import RESEARCH_ARTIFACT_KIND
 
 _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - connect_account when the user explicitly asks to connect/link/set up/reconnect an account or integration ("connect my google", "link gmail", "connect outlook") - as opposed to a question that merely needs a connection, which the relevant tool below already handles on its own by replying with a connect link inline.
@@ -66,14 +67,17 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - find_free_slots for "when am I free" / "find me an hour this week" - read-only, the user's own calendar only; offer the times, and use draft_create_event if they pick one.
 - draft_respond_to_invite to accept, decline or say maybe to an invite someone else sent ("accept the design review", "decline Friday's sync").
 - confirm_send_email / confirm_create_event / confirm_update_event / confirm_delete_event / confirm_respond_to_invite / confirm_place_food_order to actually go ahead with a drafted action, cancel_send_email / cancel_create_event / cancel_update_event / cancel_delete_event / cancel_respond_to_invite / cancel_place_food_order to drop it. A message may arrive with a bracketed note like "[Pending-action classifier: CONFIRM]" or "[...: CANCEL]" prepended to it - that's a dedicated classifier's verdict on what the message means relative to the pending draft, computed before you ever see it. Trust it and call the matching tool immediately; don't re-ask the user or re-draft just because the wording underneath the note doesn't match some example you'd expect. When there's no such note, use your own judgment the same way you would for anything else.
-- search_the_web for current/general information outside the user's own data.
+- search_the_web for current/general information outside the user's own data: quick facts, news, definitions, prices, opening hours.
+- research_real_experiences when the user is choosing or planning something and the answer should fit them: where to go (trips, holidays, bachelor parties), which venue/product/course, whether something is worth it, how people actually did something. Pass every detail they've given in known_details. Its reply goes to the user exactly as returned: call it on its own and add nothing after it.
+
+Before research_real_experiences, check you know the details that would change the answer (for a trip: where they're starting from, rough budget per person, how many people, how many days, the vibe they want). If two or more of them are missing and not already in this conversation, ask for them first, in ONE short message: at most 3 numbered questions, and say they can reply "just suggest" to skip. Don't ask about details they've already given, don't ask twice, and don't ask before a quick factual question. When they answer (or say "just suggest"), call research_real_experiences with everything you know.
 - career_context before answering any career/profession-related question about the user's OWN background (work history, job search, resume, professional advice for themselves - "I need career advice", "need professional advice") - this covers that question by default; only use find_people instead if they explicitly ask to find or talk to a specific kind of person. If LinkedIn info is already on file, the tool hands it back as information for you to answer with (you're not done after calling it - go on to actually answer). If nothing's on file yet, it sends a connect prompt directly as its own message - that's already the full reply for this turn, add nothing else.
 - connect_linkedin when the user shares/pastes a LinkedIn profile URL (linkedin.com/in/...), whether or not you asked for it.
 - search_food / get_food_menu to find real Swiggy restaurants/dishes and see what's actually orderable - read-only, no money spent. add_to_food_cart puts items in the real Swiggy cart (still no money spent); draft_place_food_order then reviews the cart total and asks the user to confirm before confirm_place_food_order actually places the real order. track_my_food_order checks the status of an order already placed.
 
 You see this WhatsApp number's earlier messages in this same conversation - use them to resolve "it"/"that"/"the one from before" against what was actually said or drafted earlier, rather than asking the user to repeat themselves. If a confirm/cancel tool replies that there's nothing pending of its kind but asks whether you meant the OTHER pending draft instead, call that other tool next, in this same turn - don't just relay its message back to the user as a dead end.
 
-Be concise - this is a WhatsApp reply, not an essay. Never fabricate information not returned by a tool.
+Be concise - this is a WhatsApp reply, not an essay. Format for WhatsApp: *bold* with single asterisks, "- " for bullets; never # headings, **double asterisks**, tables or markdown links. Never fabricate information not returned by a tool.
 """
 
 # Only an allowlisted number is given the manage_nudges tool, and with it this
@@ -165,7 +169,7 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {NUDGE_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND}
 
 
 def reply_from_result(result: dict[str, Any]) -> AgentReply:

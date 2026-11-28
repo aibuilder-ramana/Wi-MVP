@@ -192,7 +192,18 @@ def record_usage(model: str, input_tokens: int, output_tokens: int = 0, *, usage
     """Records one call: today's total (the budget), the per-user row in
     llm_usage, the wi.llm.* metrics and the current span. Returns the cost."""
     input_tokens, output_tokens = max(input_tokens or 0, 0), max(output_tokens or 0, 0)
-    cost = estimate_cost(model, input_tokens, output_tokens)
+    return _record(model, input_tokens, output_tokens, estimate_cost(model, input_tokens, output_tokens), usage)
+
+
+def record_service_cost(service: str, cost_usd: float, *, usage: LLMUsage) -> float:
+    """A paid API call that isn't an LLM (Exa web search), at the price the
+    service itself reported. Counted in the same daily budget, llm_usage
+    row and metrics as LLM calls, under `service` as the model name, so the
+    $5/day cap covers it too."""
+    return _record(service, 0, 0, max(float(cost_usd or 0.0), 0.0), usage)
+
+
+def _record(model: str, input_tokens: int, output_tokens: int, cost: float, usage: LLMUsage) -> float:
     labels = {"feature": usage.feature.value, "model": model or "unknown"}
     _calls.add(1, labels)
     _tokens.add(input_tokens, {**labels, "direction": "input"})

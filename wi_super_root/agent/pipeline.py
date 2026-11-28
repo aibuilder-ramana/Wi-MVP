@@ -59,6 +59,7 @@ from .onboarding import handle_presignup
 from .recommendations import compute_recommendation as compute_demo_recommendation
 from .reply import AgentReply
 from .tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from .whatsapp_format import to_whatsapp
 
 logger = logging.getLogger("wi_super_root")
 
@@ -145,14 +146,15 @@ async def send_agent_reply(
     for index, message in enumerate(reply.messages):
         if index:
             await asyncio.sleep(_CHUNK_SEND_DELAY_SECONDS)   # keep multi-message replies in order
+        text = to_whatsapp(message.text)   # models write Markdown; WhatsApp would show it raw
         if message.buttons and send_buttons_fn is not None:
-            wamid = await asyncio.to_thread(send_buttons_fn, from_number, message.text, message.buttons)
+            wamid = await asyncio.to_thread(send_buttons_fn, from_number, text, message.buttons)
             if wamid is None:
-                await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+                await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
             elif confirm_fn is not None:
                 await confirm_fn(wamid)
         else:
-            await _send_chunked(send_fn, from_number, message.text, confirm_fn=confirm_fn)
+            await _send_chunked(send_fn, from_number, text, confirm_fn=confirm_fn)
 
 
 async def send_pending_nudge_disclosures(user_id: uuid.UUID, from_number: str, send_fn: SendText) -> None:
