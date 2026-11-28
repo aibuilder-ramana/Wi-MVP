@@ -103,6 +103,23 @@ class User(Base, UUIDMixin, TimestampMixin):
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     timezone_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
+    # Where the user lives or is based: area, city and country only - never a
+    # street, house or flat number (data minimisation). Set when the user
+    # tells Wi (set_location tool, or their answer when Wi asks before a
+    # local question); used for nearby doctors, schools, restaurants.
+    # Only the area and city ever go into a web search.
+    location_area: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    location_city: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    location_country: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    location_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def location_label(self) -> str | None:
+        """e.g. "HSR Layout, Bangalore, India", or None when no city is known."""
+        if not self.location_city:
+            return None
+        return ", ".join(p for p in (self.location_area, self.location_city, self.location_country) if p)
+
     def set_timezone(self, zone: str | None, source: str) -> bool:
         """Stores the zone unless a stronger source already set one. True if it changed."""
         from wi_common.utils.timezones import may_replace

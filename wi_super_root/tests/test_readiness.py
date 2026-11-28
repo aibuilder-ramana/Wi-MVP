@@ -124,7 +124,8 @@ async def test_the_check_sees_earlier_messages_and_the_profile(monkeypatch):
     check = await readiness.check("where should we go?", ["trip in Dec from Pune"], "Time zone: Asia/Kolkata", user_id=USER)
     assert check.ready                                         # the quote is in an earlier message
     assert "Time zone: Asia/Kolkata" in seen["prompt"] and "trip in Dec from Pune" in seen["prompt"]
-    assert seen["format"] == {"type": "json_object"} and seen["temperature"] == 0.0
+    assert seen["format"] == readiness.RESPONSE_FORMAT and seen["temperature"] == 0.0
+    assert seen["format"]["json_schema"]["strict"] is True
 
 
 def test_the_log_record_has_factor_names_only():

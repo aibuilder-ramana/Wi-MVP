@@ -17,6 +17,7 @@ from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.config import get_settings
 from wi_super_root.agent.criticality_client import Verdict
 from wi_super_root.agent.helpers import _exa, _research
+from wi_super_root.agent.helpers._profile import UserProfile
 from wi_super_root.agent.whatsapp_format import (
     TARGET_CHARS,
     WHATSAPP_MAX_CHARS,
@@ -108,19 +109,22 @@ def test_cited_sources_are_listed_in_order_and_made_up_numbers_removed():
     results = [_result(1), _result(2), _result(3)]
     text = _research.with_source_links("Goa [2] or Gokarna [1][2]. Also Pondy [7].", results)
     assert text.startswith("Goa [2] or Gokarna [1][2]. Also Pondy.")
-    assert text.endswith("*Sources*\n[2] https://example.com/2\n[1] https://example.com/1")
+    assert text.endswith("*Sources*\n[2] Post 2\nhttps://example.com/2\n[1] Post 1\nhttps://example.com/1")
 
 
 def test_an_answer_with_no_citations_still_lists_the_top_sources():
     text = _research.with_source_links("Goa is great.", [_result(1), _result(2), _result(3), _result(4)])
-    assert text.endswith("*Sources*\n[1] https://example.com/1\n[2] https://example.com/2\n[3] https://example.com/3")
+    assert text.endswith("*Sources*\n[1] Post 1\nhttps://example.com/1\n[2] Post 2\nhttps://example.com/2\n"
+                         "[3] Post 3\nhttps://example.com/3")
 
 
 def test_the_plan_falls_back_to_the_question_when_the_model_returns_junk():
-    assert _research._parse_plan("not json", "where to go?", 2) == (["where to go?"], None)
-    queries, country = _research._parse_plan('{"queries": ["a", "b", "c"], "country": "in"}', "q", 2)
+    assert _research._parse_plan("not json", "where to go?", 2) == _research.Plan(["where to go?"])
+    plan = _research._parse_plan('{"queries": ["a", "b", "c"], "country": "in", "video_query": " goa vlog "}', "q", 2)
+    queries, country = plan.queries, plan.country
+    assert plan.video_query == "goa vlog"
     assert queries == ["a", "b"] and country == "IN"
-    assert _research._parse_plan('{"queries": [], "country": "India"}', "q", 2) == (["q"], None)
+    assert _research._parse_plan('{"queries": [], "country": "India"}', "q", 2) == _research.Plan(["q"])
 
 
 # ---------------------------------------------------------------- the flow
@@ -136,7 +140,7 @@ def flow(monkeypatch):
 
     async def plan(question, details, tz_name, user_id):
         record["planned"] = (question, details, tz_name)
-        return ["q1", "q2"], "IN"
+        return _research.Plan(["q1", "q2"], "IN")
 
     async def search(query, *, api_key, num_results, usage, country=None, **_):
         record["searched"].append((query, country))
@@ -166,7 +170,7 @@ async def test_research_searches_exa_and_answers_from_the_sources(flow):
     system, prompt = flow["written"][0]
     assert "from Bangalore; 8 people" in system and "Today is" in system
     assert "[1] Post 1, 2025-12-01\nstory 1" in prompt and "[2] Post 2" in prompt
-    assert text.endswith("*Sources*\n[1] https://example.com/1\n[2] https://example.com/2")
+    assert text.endswith("*Sources*\n[1] Post 1\nhttps://example.com/1\n[2] Post 2\nhttps://example.com/2")
     assert flow["fallback"] == []
 
 
@@ -251,8 +255,9 @@ def turn(flow, monkeypatch):
 Q = "Suggest a bachelor party destination in Dec"
 
 
-async def _say(graph, message, tz="Asia/Kolkata"):
-    return await research_turn.handle(graph, USER, "910000000000", message, tz)
+async def _say(graph, message, profile=None):
+    profile = profile or UserProfile(timezone="Asia/Kolkata")
+    return await research_turn.handle(graph, USER, "910000000000", message, profile)
 
 
 async def test_missing_details_are_asked_first_whatever_the_score(turn, flow):
@@ -280,7 +285,8 @@ async def test_a_clear_critical_request_is_researched_with_no_questions(turn, fl
     decision = await _say(FakeGraph(), Q)
     assert "*Sources*" in decision.reply.messages[0].text
     assert flow["planned"][0] == Q
-    assert flow["planned"][1] == "starting city: from Hyderabad; budget: 20k each | not given (assume and say so): vibe"
+    assert flow["planned"][1] == ("starting city: from Hyderabad; budget: 20k each | not given (assume and say so): vibe"
+                                  " | about the user: Time zone: Asia/Kolkata")
 
 
 @pytest.mark.parametrize("verdict", [None, _verdict("non_critical"), _verdict("uncertain"), _verdict("unknown", "timeout")])
@@ -307,7 +313,7 @@ async def test_the_answer_is_rescored_as_a_whole_and_researched_when_critical(tu
     assert turn["rescored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]          # the full question
     assert turn["checked"] == []                                             # never a second round
     assert "*Sources*" in decision.reply.messages[0].text and flow["planned"][0] == Q
-    assert flow["planned"][1] == f"what they've said: {Q} | from Hyderabad, 6 of us"
+    assert flow["planned"][1] == f"what they've said: {Q} | from Hyderabad, 6 of us | about the user: Time zone: Asia/Kolkata"
     assert _research.pending_clarification(graph.messages) is None
 
 
