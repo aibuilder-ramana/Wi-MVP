@@ -336,6 +336,59 @@ async def test_without_the_criticality_check_a_ready_request_goes_to_the_agent(t
     assert flow["searched"] == []
 
 
+def test_clarify_first_is_on_for_everyone_by_default():
+    assert research_turn.get_settings().agent.__class__().clarify_first == "all"
+
+
+async def test_ainvoke_agent_sends_a_reply_made_before_the_agent_and_skips_it(monkeypatch):
+    ran = []
+
+    class Graph:
+        async def ainvoke(self, *a, **k):
+            ran.append(a)
+
+    async def decide(graph, user_id, from_number, message, tz_name):
+        return research_turn.Decision(reply=research_turn.AgentReply.from_text("1. Where from?"))
+
+    async def none(*a):
+        return None
+
+    async def tz(*a):
+        return "Asia/Kolkata", "phone"
+
+    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_nudges=False: Graph())
+    monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
+    monkeypatch.setattr(graph_module, "resolve_timezone", tz)
+    monkeypatch.setattr(graph_module.research_turn, "handle", decide)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "suggest a destination")
+    assert [m.text for m in reply.messages] == ["1. Where from?"] and ran == []
+
+
+async def test_ainvoke_agent_puts_the_note_in_front_of_the_message(monkeypatch):
+    seen = {}
+
+    class Graph:
+        async def ainvoke(self, state, config):
+            seen["content"] = state["messages"][0].content
+            return {"messages": [HumanMessage("x"), AIMessage("answer")]}
+
+    async def decide(*a):
+        return research_turn.Decision(note="[note]")
+
+    async def none(*a):
+        return None
+
+    async def tz(*a):
+        return None, "unknown"
+
+    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_nudges=False: Graph())
+    monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
+    monkeypatch.setattr(graph_module, "resolve_timezone", tz)
+    monkeypatch.setattr(graph_module.research_turn, "handle", decide)
+    await graph_module.ainvoke_agent(USER, "910000000000", "italian, under 2k")
+    assert seen["content"] == "[note] italian, under 2k"
+
+
 @pytest.mark.parametrize("mode,demo,expected", [("off", True, False), ("demo", False, False), ("demo", True, True), ("all", False, True)])
 def test_who_gets_it(monkeypatch, mode, demo, expected):
     monkeypatch.setattr(get_settings().agent, "clarify_first", mode)

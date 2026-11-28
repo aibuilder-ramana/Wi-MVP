@@ -146,8 +146,12 @@ def chosen(monkeypatch):
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
+    async def nothing_to_ask(*args):
+        return graph_module.research_turn.PASS
+
     monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
+    monkeypatch.setattr(graph_module.research_turn, "handle", nothing_to_ask)
     return picks
 
 

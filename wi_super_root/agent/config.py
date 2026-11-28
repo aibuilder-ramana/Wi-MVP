@@ -67,7 +67,7 @@ class AgentConfig(BaseSettings):
     exa_api_key: str = Field(default="", alias="EXA_API_KEY")
     # Ask-first and research (research_turn.py): "off", "demo" (demo
     # numbers only) or "all".
-    clarify_first: str = Field(default="demo", alias="CLARIFY_FIRST")
+    clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
     # wi-criticality bands whose ready requests are researched with Exa
     # (research_turn.py), comma-separated.
     research_bands: str = Field(default="critical", alias="RESEARCH_BANDS")
