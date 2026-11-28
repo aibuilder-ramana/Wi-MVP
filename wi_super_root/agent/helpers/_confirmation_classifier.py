@@ -16,7 +16,7 @@ import asyncio
 import logging
 import uuid
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
@@ -68,7 +68,7 @@ async def classify_pending_reply(message: str, pending_description: str, *, user
     try:
         client = fast_client(LLMUsage(Feature.AGENT_CONFIRMATION, user_id))
         user_prompt = f"Pending: {pending_description}\nUser's message: {message!r}"
-        result = await asyncio.to_thread(client.complete, _system_prompt(), user_prompt, 10, None, 0.0)
+        result = await acomplete(client, _system_prompt(), user_prompt, 10, None, 0.0)
         label = result.strip().upper()
         if label in _LABELS:
             return label

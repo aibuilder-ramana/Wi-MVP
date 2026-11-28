@@ -15,6 +15,7 @@ from typing import Any, Literal, Optional
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+from llm_gateway.clients import acomplete
 from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_nudges import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
@@ -31,7 +32,7 @@ async def _llm_complete(system: str, user: str, usage: LLMUsage) -> str:
     """The narrow structured-parse call wi_nudges may use as a fallback for
     a time phrase its own grammar can't place (always confirmed with the
     user before anything is created)."""
-    return await asyncio.to_thread(fast_client(usage).complete, system, user, 300, None, 0.0)
+    return await acomplete(fast_client(usage), system, user, 300, None, 0.0)
 
 
 def _artifact(reply: NudgeReply) -> dict[str, Any]:

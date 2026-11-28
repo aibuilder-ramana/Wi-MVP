@@ -13,7 +13,7 @@ from typing import List, Optional, Tuple
 from graphiti_core.search.search_config import SearchResults
 from sqlalchemy import select
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import TopicAlias
@@ -68,9 +68,7 @@ async def classify_message(text: str, *, user_id: uuid.UUID) -> str:
     try:
         client = _fast_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            CLASSIFY_SYSTEM_PROMPT,
+        result = await acomplete(client, CLASSIFY_SYSTEM_PROMPT,
             text,
             query_settings.classify_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -160,9 +158,7 @@ async def extract_topic_keywords(question: str, *, user_id: uuid.UUID) -> list[s
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            EXTRACT_TOPIC_SYSTEM_PROMPT,
+        result = await acomplete(client, EXTRACT_TOPIC_SYSTEM_PROMPT,
             question,
             query_settings.extract_topic_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -185,9 +181,7 @@ async def extract_relevant_entity_types(question: str, *, user_id: uuid.UUID) ->
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_entity_types_prompt(),
+        result = await acomplete(client, build_extract_entity_types_prompt(),
             question,
             query_settings.extract_topic_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -208,9 +202,7 @@ async def extract_date_range(question: str, *, user_id: uuid.UUID | None) -> tup
         # worth getting right even though it's a narrow extraction task.
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_date_range_prompt(),
+        result = await acomplete(client, build_extract_date_range_prompt(),
             question,
             query_settings.extract_date_range_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -243,9 +235,7 @@ async def extract_comparison_periods(
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_comparison_periods_prompt(),
+        result = await acomplete(client, build_extract_comparison_periods_prompt(),
             question,
             query_settings.extract_comparison_periods_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -369,9 +359,7 @@ async def answer_from_general_knowledge(
     """
     usage = LLMUsage(Feature.AGENT_GENERAL_KNOWLEDGE, user_id)
     client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
-    result = await asyncio.to_thread(
-        client.complete,
-        general_knowledge_system_prompt(today),
+    result = await acomplete(client, general_knowledge_system_prompt(today),
         f"{question}\n\nAbout the user: {about_user}" if about_user else question,
         get_settings().query.general_knowledge_max_tokens,
     )
@@ -618,9 +606,7 @@ async def _first_grounded_answer(
     """Up to synthesize_max_attempts tries for a well-formed answer that names
     no one absent from `sources` (facts, entities, messages, communities)."""
     for _ in range(query_settings.synthesize_max_attempts):
-        result = await asyncio.to_thread(
-            client.complete,
-            system_prompt,
+        result = await acomplete(client, system_prompt,
             prompt,
             query_settings.synthesize_max_tokens,
             _STRUCTURED_ANSWER_RESPONSE_FORMAT,

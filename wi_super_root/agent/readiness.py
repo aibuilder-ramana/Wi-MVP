@@ -36,6 +36,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 
 from .helpers._confirmation_classifier import fast_client
@@ -197,7 +198,7 @@ async def check(message: str, earlier_user_messages: Sequence[str], profile: str
     )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await asyncio.to_thread(client.complete, _PROMPT, prompt, 600, RESPONSE_FORMAT, 0.0)
+        raw = await acomplete(client, _PROMPT, prompt, 600, RESPONSE_FORMAT, 0.0)
         return parse(raw, user_text, profile, message)
     except Exception:
         logger.warning("readiness check failed, answering as before", exc_info=True)

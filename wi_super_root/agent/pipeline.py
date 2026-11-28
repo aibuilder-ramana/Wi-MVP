@@ -482,9 +482,15 @@ async def _one_turn_at_a_time(from_number: str) -> AsyncIterator[None]:
     _turn_waiters[from_number] = _turn_waiters.get(from_number, 0) + 1
     if lock.locked():
         agent_telemetry.turns_queued.add(1)
+    asked = time.monotonic()
     try:
         async with lock:
-            yield
+            agent_telemetry.turn_wait.record(time.monotonic() - asked)
+            agent_telemetry.turns_in_progress.add(1)
+            try:
+                yield
+            finally:
+                agent_telemetry.turns_in_progress.add(-1)
     finally:
         _turn_waiters[from_number] -= 1
         if not _turn_waiters[from_number]:       # nobody else waiting: forget the number

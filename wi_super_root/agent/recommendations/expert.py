@@ -19,7 +19,7 @@ import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import ExpertRecommendation
 from wi_common.db.session import db_manager
@@ -90,7 +90,7 @@ async def pick_experts(question: str, *, user_id: uuid.UUID) -> list[tuple[str, 
     for an expert, or when the LLM call fails."""
     try:
         client = _fast_client(LLMUsage(Feature.EXPERT_MATCH, user_id))
-        raw = await asyncio.to_thread(client.complete, _system_prompt(), question, 400, _PICK_RESPONSE_FORMAT, 0.0)
+        raw = await acomplete(client, _system_prompt(), question, 400, _PICK_RESPONSE_FORMAT, 0.0)
         picks = json.loads(raw).get("experts") or []
     except Exception:
         logger.error("expert pick failed", exc_info=True)

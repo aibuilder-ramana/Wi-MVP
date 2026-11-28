@@ -39,6 +39,13 @@ turns_queued = _meter.create_counter(
     "wi.agent.turns.queued", unit="{message}",
     description="Messages that waited for the same person's previous message to be answered first",
 )
+turns_in_progress = _meter.create_up_down_counter(
+    "wi.agent.turns.in_progress", unit="{turn}", description="Messages being answered right now, in this process",
+)
+turn_wait = _meter.create_histogram(
+    "wi.agent.turn.wait", unit="s",
+    description="Time a message waited for the same person's previous message to finish before its own turn began",
+)
 still_working_sent = _meter.create_counter(
     "wi.agent.still_working.sent", unit="{message}", description="'Still working on it' notes sent for a slow answer",
 )

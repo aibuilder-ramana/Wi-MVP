@@ -28,6 +28,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from sqlalchemy import text
 
+from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.session import db_manager
 
@@ -64,7 +65,7 @@ async def summarize(previous: str, older: list[BaseMessage], user_id: uuid.UUID)
     prompt = f"Current memory:\n{previous or '(empty)'}\n\nOlder conversation:\n{transcript}"
     try:
         client = fast_client(LLMUsage(Feature.AGENT_MEMORY, user_id))
-        result = (await asyncio.to_thread(client.complete, _SUMMARY_PROMPT, prompt, 400, None, 0.0)).strip()
+        result = (await acomplete(client, _SUMMARY_PROMPT, prompt, 400, None, 0.0)).strip()
     except Exception:
         logger.warning("chat summary failed; keeping the previous summary", exc_info=True)
         return previous

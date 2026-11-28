@@ -36,7 +36,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from llm_gateway.clients import build_client
+from llm_gateway.clients import acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import answer_from_general_knowledge
@@ -155,7 +155,7 @@ async def _plan(question: str, details: str, tz_name: str | None, user_id: uuid.
     prompt = f"Question: {question}\nUser's details: {details or 'none given'}\nUser's time zone: {tz_name or 'unknown'}"
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await asyncio.to_thread(client.complete, system, prompt, 400, {"type": "json_object"}, 0.2)
+        raw = await acomplete(client, system, prompt, 400, {"type": "json_object"}, 0.2)
     except Exception:
         logger.warning("research plan failed, searching with the question as asked", exc_info=True)
         return Plan([question])
@@ -278,7 +278,7 @@ async def _write(  # noqa: PLR0913 - one research answer's inputs
     prompt = f"Question: {question}\n\nSources:\n\n{_sources_block(results)}"
     if videos:
         prompt += "\n\nVideos:\n" + "\n".join(f"V{i}. {_title(v, 120)}" for i, v in enumerate(videos, 1))
-    answer = await asyncio.to_thread(client.complete, system, prompt, 900, None, 0.2)
+    answer = await acomplete(client, system, prompt, 900, None, 0.2)
     answer = await _review(answer, question, details, tz_name, results, videos, user_id)
     answer, chosen = choose_videos(without_emoji(answer), videos)
     return with_source_links(answer.strip(), results, chosen)
@@ -300,7 +300,7 @@ async def _review(  # noqa: PLR0913 - the draft and what it must be checked agai
                                    sources=sources, videos=listed)
     try:
         client = build_client(cfg.provider, cfg.model, cfg.api_key, usage=LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        reviewed = await asyncio.to_thread(client.complete, system, f"Draft:\n\n{draft}", 1100, None, 0.0)
+        reviewed = await acomplete(client, system, f"Draft:\n\n{draft}", 1100, None, 0.0)
     except Exception:
         logger.warning("research review failed, sending the draft", exc_info=True)
         return draft
@@ -387,7 +387,7 @@ OTHER - it is a different request or question."""
 async def _one_word(system: str, prompt: str, labels: tuple[str, str], default: str, user_id: uuid.UUID) -> str:
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        label = (await asyncio.to_thread(client.complete, system, prompt, 5, None, 0.0)).strip().upper()
+        label = (await acomplete(client, system, prompt, 5, None, 0.0)).strip().upper()
     except Exception:
         logger.warning("research classifier failed", exc_info=True)
         return default
