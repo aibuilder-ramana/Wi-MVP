@@ -26,7 +26,8 @@ research): Wi's own fixed messages keep theirs ("You're connected! ✅").
 split_for_whatsapp() keeps an answer in ONE message when it fits
 (TARGET_CHARS), and otherwise splits only between sections - never inside
 a list or a paragraph - into at most MAX_MESSAGES, each under WhatsApp's
-4,096-character limit.
+4,096-character limit. A *Sources* list stays with the answer it belongs
+to whenever the two fit in one message.
 """
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -215,6 +216,17 @@ def _keep_headings_with_their_section(blocks: list[str]) -> list[str]:
     return merged
 
 
+def _sources_stay_with_the_answer(messages: list[str], max_messages: int) -> list[str]:
+    """A *Sources* list never arrives as a message of its own: it joins the
+    message before it whenever both fit in one WhatsApp message."""
+    if len(messages) < 2 or not _SOURCES_HEADING.match(messages[-1].split("\n", 1)[0].strip()):
+        return messages
+    joined = f"{messages[-2]}\n\n{messages[-1]}"
+    if len(joined) <= WHATSAPP_MAX_CHARS - 100:
+        return [*messages[:-2], joined]
+    return messages
+
+
 def split_for_whatsapp(text: str, target: int = TARGET_CHARS, max_messages: int = MAX_MESSAGES) -> list[str]:
     """One message when it fits; otherwise whole sections per message.
     Never more than max_messages, never one over WhatsApp's limit."""
@@ -222,7 +234,7 @@ def split_for_whatsapp(text: str, target: int = TARGET_CHARS, max_messages: int 
     if not blocks:
         return []
     blocks = _keep_headings_with_their_section(blocks)
-    messages = _pack(blocks, target)
+    messages = _sources_stay_with_the_answer(_pack(blocks, target), max_messages)
     if len(messages) > max_messages:            # long answer: fuller messages instead of more of them
         messages = _pack(blocks, WHATSAPP_MAX_CHARS - 100)
     if len(messages) > max_messages:            # beyond ~12k characters: keep the first ones, say so

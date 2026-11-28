@@ -553,3 +553,19 @@ def test_a_heading_never_ends_a_message():
     parts = split_for_whatsapp(text)
     assert not any(p.rstrip().endswith("*Tips*") for p in parts)
     assert any(p.startswith("*Tips*\n\n• ") for p in parts)
+
+
+def test_sources_stay_in_the_same_message_as_the_answer():
+    answer = "*Goa is the best fit.*\n\n*Steps*\n" + "\n".join(f"{i}. Book thing {i} " + "x " * 110 for i in range(1, 7))
+    sources = "*Sources*\n" + "\n".join(f"[{i}] https://example.com/page-{i}" for i in range(1, 6))
+    text = f"{answer}\n\n{sources}"
+    assert len(text) > TARGET_CHARS                     # would have been 2 messages
+    assert split_for_whatsapp(text) == [text]
+
+
+def test_sources_go_separately_only_when_they_cannot_fit():
+    answer = "\n\n".join(f"*S{i}*\n" + "word " * 250 for i in range(3))
+    sources = "*Sources*\n" + "\n".join(f"[{i}] https://example.com/" + "p" * 300 for i in range(1, 6))
+    parts = split_for_whatsapp(f"{answer}\n\n{sources}")
+    assert all(len(p) <= WHATSAPP_MAX_CHARS for p in parts)
+    assert parts[-1].startswith("*Sources*") or "*Sources*" in parts[-1]
