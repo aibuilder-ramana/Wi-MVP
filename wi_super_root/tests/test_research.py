@@ -507,7 +507,7 @@ def test_an_answer_that_fits_stays_one_message():
 
 
 def test_a_long_answer_splits_between_sections_never_inside_a_list():
-    sections = ["*Intro*\n" + "a " * 500, "*List*\n" + "\n".join(f"• item {i} " + "b " * 30 for i in range(10)), "*End*\nbye"]
+    sections = ["*Intro*\n" + "a " * 1500, "*List*\n" + "\n".join(f"• item {i} " + "b " * 80 for i in range(10)), "*End*\nbye"]
     parts = split_for_whatsapp("\n\n".join(sections))
     assert all(len(p) <= TARGET_CHARS for p in parts)
     assert any(p.startswith("*List*") and p.count("• item") == 10 for p in parts)     # the list stayed whole
@@ -549,7 +549,7 @@ def test_emojis_go_from_model_answers_only():
 
 
 def test_a_heading_never_ends_a_message():
-    text = "*Intro*\n" + "a " * 650 + "\n\n*Tips*\n\n• " + "b " * 300
+    text = "*Intro*\n" + "a " * 1900 + "\n\n*Tips*\n\n• " + "b " * 300
     parts = split_for_whatsapp(text)
     assert not any(p.rstrip().endswith("*Tips*") for p in parts)
     assert any(p.startswith("*Tips*\n\n• ") for p in parts)
@@ -559,7 +559,6 @@ def test_sources_stay_in_the_same_message_as_the_answer():
     answer = "*Goa is the best fit.*\n\n*Steps*\n" + "\n".join(f"{i}. Book thing {i} " + "x " * 110 for i in range(1, 7))
     sources = "*Sources*\n" + "\n".join(f"[{i}] https://example.com/page-{i}" for i in range(1, 6))
     text = f"{answer}\n\n{sources}"
-    assert len(text) > TARGET_CHARS                     # would have been 2 messages
     assert split_for_whatsapp(text) == [text]
 
 
@@ -569,3 +568,10 @@ def test_sources_go_separately_only_when_they_cannot_fit():
     parts = split_for_whatsapp(f"{answer}\n\n{sources}")
     assert all(len(p) <= WHATSAPP_MAX_CHARS for p in parts)
     assert parts[-1].startswith("*Sources*") or "*Sources*" in parts[-1]
+
+
+def test_a_whole_research_sized_answer_is_one_message():
+    """Live 2026-11-28: a 1,879-character laptop answer came as two messages."""
+    text = "*Pick the ASUS TUF A15.*\n\n*Steps*\n" + "\n".join(f"{i}. Do thing {i} " + "x " * 170 for i in range(1, 6))
+    text += "\n\n*Next step:* check the price today.\n\n*Sources*\n[1] https://example.com/a"
+    assert 1800 < len(text) < 4000 and split_for_whatsapp(text) == [text]

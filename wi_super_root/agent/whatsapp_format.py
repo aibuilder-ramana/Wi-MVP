@@ -23,8 +23,8 @@ Code blocks (```) are left exactly as written.
 without_emoji() is for model-written answers only (graph.reply_from_result,
 research): Wi's own fixed messages keep theirs ("You're connected! ✅").
 
-split_for_whatsapp() keeps an answer in ONE message when it fits
-(TARGET_CHARS), and otherwise splits only between sections - never inside
+split_for_whatsapp() keeps an answer in ONE message whenever it fits in
+WhatsApp's limit, and otherwise splits only between sections - never inside
 a list or a paragraph - into at most MAX_MESSAGES, each under WhatsApp's
 4,096-character limit. A *Sources* list stays with the answer it belongs
 to whenever the two fit in one message.
@@ -34,7 +34,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 WHATSAPP_MAX_CHARS = 4096
 BUTTON_BODY_MAX_CHARS = 1024   # the text of a message that carries buttons
-TARGET_CHARS = 1500       # one comfortable screen; longer answers become 2-3 messages
+# One answer = one WhatsApp message whenever it fits; only a longer one is
+# split (between sections) into up to 3.
+TARGET_CHARS = WHATSAPP_MAX_CHARS - 100
 MAX_MESSAGES = 3
 
 _FENCE = re.compile(r"(```.*?```)", re.DOTALL)

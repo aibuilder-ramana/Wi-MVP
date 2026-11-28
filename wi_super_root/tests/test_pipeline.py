@@ -217,7 +217,7 @@ async def test_a_reply_that_fits_goes_as_one_message(world):
 
 async def test_a_long_reply_is_split_between_sections(world):
     world.flags.chunked_delivery_enabled = True
-    sections = [f"*Section {i}*\n" + "word " * 150 for i in range(3)]      # ~760 characters each
+    sections = [f"*Section {i}*\n" + "word " * 600 for i in range(3)]      # ~3,000 characters each
     world.reply = AgentReply.from_text("\n\n".join(sections))
     await answer(world)
     assert len(world.sent) == 3 and [m.split("\n")[0] for m in world.sent] == ["*Section 0*", "*Section 1*", "*Section 2*"]
@@ -225,7 +225,7 @@ async def test_a_long_reply_is_split_between_sections(world):
 
 async def test_chunked_delivery_waits_for_each_part_to_be_confirmed(world):
     world.flags.chunked_delivery_enabled = True
-    world.reply = AgentReply.from_text("a" * 1400 + "\n\n" + "b" * 1400)
+    world.reply = AgentReply.from_text("a" * 3000 + "\n\n" + "b" * 3000)
     confirmed = []
 
     async def confirm(wamid):
