@@ -105,10 +105,19 @@ async def test_a_buttons_message_goes_out_whole_never_chunked():
     assert rec.texts == [] and rec.buttons == [(long_text, [{"id": "a", "title": "Done"}])]
 
 
-async def test_plain_text_is_still_chunked_as_before():
+async def test_plain_text_that_fits_goes_as_one_message():
     rec = Recorder()
     await send_agent_reply(rec.send_text, rec.send_buttons, "1555", AgentReply.from_text("one\n\ntwo\n\nthree"))
-    assert rec.texts == ["one", "two", "three"] and rec.buttons == []
+    assert rec.texts == ["one\n\ntwo\n\nthree"] and rec.buttons == []
+
+
+async def test_a_buttons_message_over_whatsapps_limit_puts_the_buttons_on_the_last_section():
+    rec = Recorder()
+    text = "\n\n".join(["x" * 600, "y" * 600, "Set it?"])
+    await send_agent_reply(rec.send_text, rec.send_buttons, "1555",
+                           AgentReply([OutboundMessage(text, [{"id": "y", "title": "Yes"}])]))
+    assert rec.texts == ["x" * 600]                                  # what doesn't fit goes first, as text
+    assert rec.buttons == [("y" * 600 + "\n\nSet it?", [{"id": "y", "title": "Yes"}])]   # within 1,024
 
 
 async def test_if_the_buttons_send_fails_the_text_is_still_delivered():

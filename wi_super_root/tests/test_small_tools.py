@@ -162,15 +162,30 @@ async def test_a_personfinder_failure_is_reported_as_unavailable(finder):
     assert (await run(personfinder_tool.find_people, request="x"))["status"] == "temporarily_unavailable"
 
 
-async def test_web_search_delegates_to_general_knowledge(monkeypatch):
+async def test_web_search_sends_the_users_local_date_place_and_recent_words(monkeypatch):
     user_id = uuid.uuid4()
+    seen = {}
 
-    async def answer(query, *, user_id):
-        return f"answer to {query} for {user_id}"
+    async def answer(query, *, user_id, today=None, about_user=""):
+        seen.update(query=query, user_id=user_id, today=today, about_user=about_user)
+        return "Goa"
 
     monkeypatch.setattr(search_tool, "answer_from_general_knowledge", answer)
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    state = {"timezone": "Asia/Kolkata", "messages": [
+        HumanMessage("bachelor trip in Dec"), AIMessage("Where from?"), ToolMessage("an email body", tool_call_id="t"),
+        HumanMessage("[Pending-action classifier: CONFIRM] from Hyderabad, 6 of us"),
+    ]}
     config = {"configurable": {"user_id": user_id}}
-    assert await search_tool.search_the_web.coroutine(query="weather", config=config) == f"answer to weather for {user_id}"
+    assert await search_tool.search_the_web.coroutine(query="beach destinations", config=config, state=state) == "Goa"
+    assert seen["query"] == "beach destinations" and seen["user_id"] == user_id and seen["today"]
+    assert seen["about_user"] == (
+        "time zone Asia/Kolkata; their recent messages, oldest first: bachelor trip in Dec | from Hyderabad, 6 of us"
+    )                                                  # Wi's notes, Wi's replies and tool results never go
+
+
+def test_web_search_with_nothing_known_sends_nothing_extra():
+    assert search_tool.about_user({"messages": []}) == ""
 
 
 # --- confirmation classifier ------------------------------------------------------------------------

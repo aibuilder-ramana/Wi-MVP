@@ -37,9 +37,11 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from llm_gateway.clients import build_client
 from llm_gateway.usage import Feature, LLMUsage
+from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import answer_from_general_knowledge
 
 from ..config import get_settings
+from ..whatsapp_format import without_emoji
 from . import _exa
 from ._confirmation_classifier import fast_client
 from ._timezone import stored_timezone
@@ -67,10 +69,10 @@ The user's details: {details}
 - Prefer what people actually did and how it went over generic advice, and say when a point comes from experience ("people who went in December say ...").
 - Give a clear answer: for "suggest"/"which" questions 2-4 different options (not one option split into parts), each in 2-3 short lines with why it fits and practical details (rough cost, what to book early) when the sources give them; for "how do I" questions 3-6 concrete steps.
 - Cite with [1], [2] right after the claim each source supports. Only state facts the sources support; if something important isn't covered, say so in one line instead of guessing.
-- WhatsApp formatting only: *bold* with single asterisks, "- " for bullets. No # headings, no **double asterisks**, no tables, no markdown links.
-- At most 1,000 characters: this is a WhatsApp message.
 - End with one short line offering a useful next step (a day-by-day plan, a budget split, more options).
-Do not write a source list; it is added after your answer."""
+Do not write a source list; it is added after your answer.
+
+{style}"""
 
 _CITATION_RE = re.compile(r"\[(\d{1,2})\]")
 _UNKNOWN_CITATION_RE = re.compile(r"[ \t]*\[(\d{1,2})\]")   # with the space before it
@@ -165,10 +167,10 @@ def with_source_links(answer: str, results: list[_exa.ExaResult]) -> str:
 async def _write(question: str, details: str, tz_name: str | None, results: list[_exa.ExaResult], user_id: uuid.UUID) -> str:
     cfg = get_settings().agent
     client = build_client(cfg.provider, cfg.model, cfg.api_key, usage=LLMUsage(Feature.AGENT_RESEARCH, user_id))
-    system = _WRITE_PROMPT.format(today=_today(tz_name), details=details or "none given")
+    system = _WRITE_PROMPT.format(today=_today(tz_name), details=details or "none given", style=WHATSAPP_STYLE)
     prompt = f"Question: {question}\n\nSources:\n\n{_sources_block(results)}"
     answer = await asyncio.to_thread(client.complete, system, prompt, 900, None, 0.3)
-    return with_source_links(answer.strip(), results)
+    return with_source_links(without_emoji(answer).strip(), results)
 
 
 async def _fallback(question: str, details: str, tz_name: str | None, user_id: uuid.UUID) -> str:

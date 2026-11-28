@@ -10,13 +10,20 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
 from wi_super_root.agent import criticality_gate, readiness, research_turn
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.config import get_settings
 from wi_super_root.agent.criticality_client import Verdict
 from wi_super_root.agent.helpers import _exa, _research
-from wi_super_root.agent.whatsapp_format import to_whatsapp
+from wi_super_root.agent.whatsapp_format import (
+    TARGET_CHARS,
+    WHATSAPP_MAX_CHARS,
+    split_for_whatsapp,
+    to_whatsapp,
+    without_emoji,
+)
 
 USER = uuid.uuid4()
 
@@ -380,10 +387,18 @@ async def test_the_answer_classifier_defaults_to_answer(monkeypatch, reply, expe
 
 # ------------------------------------------------------- dates and formatting
 
-def test_the_quick_web_answer_knows_today_and_whatsapp_formatting():
+def test_the_quick_web_answer_knows_today_the_users_place_and_the_style():
     prompt = general_knowledge_system_prompt("Friday, November 27, 2026")
-    assert "Today is Friday, November 27, 2026" in prompt and "no # headings" in prompt
+    assert "Today is Friday, November 27, 2026" in prompt
+    assert "Asia/Kolkata: India, rupees, km" in prompt and "say so plainly instead of guessing" in prompt
+    assert WHATSAPP_STYLE in prompt
     assert "Today is" in general_knowledge_system_prompt()
+
+
+def test_every_answer_writer_uses_the_same_style():
+    assert WHATSAPP_STYLE in graph_module.build_system_prompt(False)
+    assert WHATSAPP_STYLE in graph_module.build_system_prompt(True)
+    assert "{style}" in _research._WRITE_PROMPT
 
 
 def test_markdown_from_the_reported_reply_becomes_whatsapp_formatting():
@@ -391,23 +406,97 @@ def test_markdown_from_the_reported_reply_becomes_whatsapp_formatting():
         "Here are some great bachelor party destinations:\n\n"
         "### Warm & Beachy Escapes\n"
         "- **Miami, FL:** Offers nightlife.\n"
-        "* __Key West__: laid-back.\n\n\n"
+        "* __Key West__: laid-back.\n"
+        "  - nested detail\n\n\n"
         "---\n"
         "Read more: [Goa guide](https://example.com/goa) or [https://x.com](https://x.com)"
     )
     assert to_whatsapp(raw) == (
         "Here are some great bachelor party destinations:\n\n"
         "*Warm & Beachy Escapes*\n"
-        "- *Miami, FL:* Offers nightlife.\n"
-        "* _Key West_: laid-back.\n\n"
-        "Read more: Goa guide (https://example.com/goa) or https://x.com"
+        "• *Miami, FL:* Offers nightlife.\n"
+        "• _Key West_: laid-back.\n"
+        "    ◦ nested detail\n\n"
+        "Read more: Goa guide [1] or [2]\n\n"
+        "*Sources*\n[1] https://example.com/goa\n[2] https://x.com"
     )
 
 
-@pytest.mark.parametrize("text", ["*already bold*", "2 * 3 = 6", "Reply 1, 2 or 3", "#1 pick is Goa", ""])
+def test_a_table_becomes_one_bullet_per_row():
+    raw = "*Options*\n| Place | Cost | Vibe |\n|---|---|---|\n| **Goa** | ₹15k | party |\n| Gokarna | ₹6k | calm |"
+    assert to_whatsapp(raw) == "*Options*\n• *Goa*: Cost: ₹15k · Vibe: party\n• *Gokarna*: Cost: ₹6k · Vibe: calm"
+
+
+def test_bold_heading_lines_and_leftover_symbols_are_cleaned():
+    assert to_whatsapp("**Best options:**\nGoa ***really*** fits **") == "*Best options*\nGoa *really* fits"
+
+
+def test_code_blocks_are_left_exactly_as_written():
+    raw = "Run this:\n```\n**not bold** | a | b |\n- x\n```"
+    assert to_whatsapp(raw) == raw
+
+
+@pytest.mark.parametrize("text", ["*already bold*", "2 * 3 = 6 * 2", "Reply 1, 2 or 3", "#1 pick is Goa", "",
+                                  "1. Book flights\n2. Book the villa"])
 def test_whatsapp_text_is_left_alone(text):
     assert to_whatsapp(text) == text
 
 
 def test_a_bold_heading_is_not_double_bolded():
     assert to_whatsapp("## **Snow & Winter**") == "*Snow & Winter*"
+
+
+# ------------------------------------------------------------- splitting
+
+def test_an_answer_that_fits_stays_one_message():
+    text = "*Goa fits best.*\n\n*Why*\n• beaches\n\n*Book early*\n1. flights"
+    assert split_for_whatsapp(text) == [text]
+
+
+def test_a_long_answer_splits_between_sections_never_inside_a_list():
+    sections = ["*Intro*\n" + "a " * 500, "*List*\n" + "\n".join(f"• item {i} " + "b " * 30 for i in range(10)), "*End*\nbye"]
+    parts = split_for_whatsapp("\n\n".join(sections))
+    assert all(len(p) <= TARGET_CHARS for p in parts)
+    assert any(p.startswith("*List*") and p.count("• item") == 10 for p in parts)     # the list stayed whole
+
+
+def test_never_more_than_three_messages_or_over_the_limit():
+    huge = "\n\n".join(f"*S{i}*\n" + "word " * 250 for i in range(20))      # ~25k characters
+    parts = split_for_whatsapp(huge)
+    assert len(parts) == 3 and all(len(p) <= WHATSAPP_MAX_CHARS for p in parts)
+    assert parts[-1].endswith("_(Answer shortened - ask me for the rest.)_")
+
+
+def test_one_giant_paragraph_is_split_at_sentences():
+    text = " ".join(f"Sentence number {i} is here." for i in range(300))       # ~8k, no blank lines
+    parts = split_for_whatsapp(text)
+    assert len(parts) <= 3 and all(len(p) <= WHATSAPP_MAX_CHARS for p in parts)
+    assert all(p.rstrip().endswith(".") for p in parts[:-1])
+
+
+def test_inline_search_citations_become_numbered_sources_without_tracking():
+    raw = ("Goa is busiest in December ([happyfares.in](https://happyfares.in/goa?utm_source=openai)). "
+           "Gokarna is calmer ([safaar.in](https://safaar.in/dec?utm_source=openai&page=2)). "
+           "Goa again ([happyfares.in](https://happyfares.in/goa?utm_source=openai)).")
+    assert to_whatsapp(raw) == (
+        "Goa is busiest in December [1]. Gokarna is calmer [2]. Goa again [1].\n\n"
+        "*Sources*\n[1] https://happyfares.in/goa\n[2] https://safaar.in/dec?page=2"
+    )
+
+
+def test_an_answer_with_its_own_sources_keeps_them():
+    raw = "Goa fits [1]. See [the guide](https://g.com/x).\n\n*Sources*\n[1] https://a.com/?utm_medium=x"
+    assert to_whatsapp(raw) == "Goa fits [1]. See the guide (https://g.com/x).\n\n*Sources*\n[1] https://a.com/"
+
+
+def test_emojis_go_from_model_answers_only():
+    assert without_emoji("*🎯 Great Destinations*\n💡 Tip: book early 🎉") == "*Great Destinations*\nTip: book early "
+    assert without_emoji("₹20,000 · 27°C — fine") == "₹20,000 · 27°C — fine"
+    assert to_whatsapp("You're connected! ✅") == "You're connected! ✅"                   # Wi's own messages keep theirs
+
+
+def test_a_heading_never_ends_a_message():
+    text = "*Intro*\n" + "a " * 650 + "\n\n*Tips*\n\n• " + "b " * 300
+    parts = split_for_whatsapp(text)
+    assert not any(p.rstrip().endswith("*Tips*") for p in parts)
+    assert any(p.startswith("*Tips*\n\n• ") for p in parts)

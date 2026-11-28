@@ -44,7 +44,7 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # BASE_TOOLS the same way personfinder's find_people is: the tool itself
 # checks the flag/allowlist, not this list; and 2026-11-28, when the
 # WhatsApp formatting rule was added).
-ORIGINAL_AGENT_PROMPT_SHA256 = "be291f83821ff65e9e1eef7b488c6c563df51d73577a3e0bae72151afb42649d"
+ORIGINAL_AGENT_PROMPT_SHA256 = "5f213f25c9145c3b15b394fe818ab10994abe8d010d5e3b28d2ba50193bfce56"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
