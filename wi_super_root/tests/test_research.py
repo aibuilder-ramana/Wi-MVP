@@ -20,7 +20,6 @@ from wi_super_root.criticality import gate as criticality_gate
 from wi_super_root.criticality.client import Verdict
 from wi_super_root.research import answer as _research
 from wi_super_root.research import exa as _exa
-from wi_super_root.user.profile import UserProfile
 from wi_super_root.whatsapp.formatting import (
     TARGET_CHARS,
     WHATSAPP_MAX_CHARS,
@@ -230,9 +229,16 @@ def _check(kind="request", missing=(), known=(("budget", "20k each"),)):
 
 @pytest.fixture
 def turn(flow, monkeypatch):
-    world = {"verdict": _verdict("critical"), "check": _check(), "answers": True, "rescored": [], "checked": []}
+    world = {"verdict": _verdict("critical"), "check": _check(), "answers": True, "rescored": [], "checked": [],
+             "scored": []}
 
     async def turn_verdict():
+        return world["verdict"]
+
+    async def classify_turn(question):
+        if not criticality_gate.active():           # like the real one: no score outside gate mode
+            return None
+        world["scored"].append(question)
         return world["verdict"]
 
     async def check(message, earlier, profile, *, user_id):
@@ -249,6 +255,7 @@ def turn(flow, monkeypatch):
     monkeypatch.setattr(get_settings().agent, "clarify_first", "all")
     monkeypatch.setattr(criticality_gate, "active", lambda: True)
     monkeypatch.setattr(criticality_gate, "turn_verdict", turn_verdict)
+    monkeypatch.setattr(criticality_gate, "classify_turn", classify_turn)
     monkeypatch.setattr(research_turn.readiness, "check", check)
     monkeypatch.setattr(_research, "answers_clarification", answers)
     monkeypatch.setattr(research_turn.criticality_client, "classify", classify)
@@ -258,9 +265,8 @@ def turn(flow, monkeypatch):
 Q = "Suggest a bachelor party destination in Dec"
 
 
-async def _say(graph, message, profile=None):
-    profile = profile or UserProfile(timezone="Asia/Kolkata")
-    return await research_turn.handle(graph, USER, "910000000000", message, profile)
+async def _say(graph, message, profile_text="Time zone: Asia/Kolkata"):
+    return await research_turn.handle(graph, USER, "910000000000", message, profile_text)
 
 
 async def test_missing_details_are_asked_first_whatever_the_score(turn, flow):
@@ -272,6 +278,7 @@ async def test_missing_details_are_asked_first_whatever_the_score(turn, flow):
         "Reply with your answers, or \"just suggest\" and I'll go ahead."
     )
     assert turn["checked"] == [(Q, ["hi"], "Time zone: Asia/Kolkata")] and flow["searched"] == []
+    assert turn["scored"] == []                          # nothing is scored on a turn where Wi only asks
     assert [m.content for m in graph.messages[-2:]] == [Q, decision.reply.messages[0].text]
     assert _research.pending_clarification(graph.messages) == Q
 
@@ -282,52 +289,55 @@ async def test_a_vague_action_is_asked_about_too(turn, flow):
     assert "What's your reminder time?" in decision.reply.messages[0].text and flow["searched"] == []
 
 
-async def test_a_clear_critical_request_is_researched_with_no_questions(turn, flow):
+async def test_a_clear_critical_request_goes_to_the_agent_with_its_score_and_details(turn, flow):
+    """The agent decides (research_with_sources); the router never researches itself."""
     turn["check"] = _check(known=[("starting city", "from Hyderabad"), ("budget", "20k each")])
     turn["check"] = readiness.Readiness("request", (*turn["check"].factors, readiness.Factor("vibe", False, "Vibe?", False)))
-    decision = await _say(FakeGraph(), Q)
-    assert "*Sources*" in decision.reply.messages[0].text
-    assert flow["planned"][0] == Q
-    assert flow["planned"][1] == ("starting city: from Hyderabad; budget: 20k each | not given (assume and say so): vibe"
-                                  " | about the user: Time zone: Asia/Kolkata")
+    graph = FakeGraph()
+    decision = await _say(graph, Q)
+    assert decision.reply is None and flow["searched"] == [] and graph.messages == []
+    assert decision.note == ("[Criticality: critical, 0.90] [details they gave: starting city: from Hyderabad; "
+                             "budget: 20k each; not given (assume and say so): vibe]")
 
 
-@pytest.mark.parametrize("verdict", [None, _verdict("non_critical"), _verdict("uncertain"), _verdict("unknown", "timeout")])
-async def test_a_clear_request_that_is_not_critical_goes_to_the_agent(turn, flow, verdict):
+@pytest.mark.parametrize("verdict,note", [
+    (None, None), (_verdict("non_critical"), "[Criticality: non critical, 0.10]"),
+    (_verdict("uncertain"), "[Criticality: uncertain, 0.10]"), (_verdict("unknown", "timeout"), None),
+])
+async def test_a_request_that_is_not_critical_gets_only_its_score(turn, flow, verdict, note):
     turn["verdict"] = verdict
     graph = FakeGraph()
-    assert await _say(graph, "suggest a pasta recipe for tonight") == research_turn.PASS
-    assert graph.messages == [] and flow["searched"] == []
+    decision = await _say(graph, "suggest a pasta recipe for tonight")
+    assert decision.reply is None and decision.note == note and graph.messages == [] and flow["searched"] == []
 
 
 @pytest.mark.parametrize("kind", ["action", "fact", "chat"])
-async def test_a_ready_critical_action_fact_or_chat_goes_to_the_agent(turn, flow, kind):
+async def test_a_ready_critical_action_fact_or_chat_gets_the_score_without_details(turn, flow, kind):
     turn["check"] = _check(kind=kind)
-    assert await _say(FakeGraph(), "email my boss that I resign") == research_turn.PASS
-    assert flow["searched"] == []
+    decision = await _say(FakeGraph(), "email my boss that I resign")
+    assert decision.note == "[Criticality: critical, 0.90]" and flow["searched"] == []
 
 
-async def test_the_answer_is_rescored_as_a_whole_and_researched_when_critical(turn, flow):
+async def test_the_answer_is_rescored_as_a_whole_and_the_agent_told_what_was_asked(turn, flow):
     graph = FakeGraph()
     turn["check"] = _check(missing=["starting city"])
     await _say(graph, Q)
     turn["checked"].clear()
     decision = await _say(graph, "from Hyderabad, 6 of us")
-    assert turn["rescored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]          # the full question
+    assert turn["scored"] == [f"{Q}\nfrom Hyderabad, 6 of us"]            # only the complete question
     assert turn["checked"] == []                                             # never a second round
-    assert "*Sources*" in decision.reply.messages[0].text and flow["planned"][0] == Q
-    assert flow["planned"][1] == f"what they've said: {Q} | from Hyderabad, 6 of us | about the user: Time zone: Asia/Kolkata"
-    assert _research.pending_clarification(graph.messages) is None
+    assert decision.reply is None and flow["searched"] == []
+    assert decision.note == research_turn.answered_note(Q, score="[Criticality: critical, 0.90]")
+    assert 'about "Suggest a bachelor party destination in Dec"' in decision.note
 
 
-async def test_an_answer_that_is_not_critical_goes_to_the_agent_with_a_note(turn, flow):
+async def test_an_answer_to_where_are_you_tells_the_agent_to_save_it(turn):
     graph = FakeGraph()
-    turn["check"] = _check(missing=["cuisine"])
-    await _say(graph, "suggest a restaurant")
+    turn["check"] = readiness.Readiness("request", (readiness.Factor("your area", True, "Which area?", False, user_location=True),))
+    await _say(graph, "find me a good dentist")
     turn["verdict"] = _verdict("non_critical")
-    decision = await _say(graph, "italian, under 2k")
-    assert decision.reply is None and decision.note == research_turn.answered_note("suggest a restaurant")
-    assert flow["searched"] == []
+    decision = await _say(graph, "HSR Layout, Bangalore")
+    assert "save it with set_location first" in decision.note
 
 
 async def test_a_different_request_after_questions_is_checked_on_its_own(turn, flow):
@@ -335,11 +345,12 @@ async def test_a_different_request_after_questions_is_checked_on_its_own(turn, f
     turn["check"] = _check(missing=["starting city"])
     await _say(graph, Q)
     turn.update(answers=False, check=_check(kind="action"))
-    assert await _say(graph, "what's on my calendar?") == research_turn.PASS
-    assert turn["checked"][-1][0] == "what's on my calendar?" and turn["rescored"] == []
+    decision = await _say(graph, "what's on my calendar?")
+    assert decision.reply is None and turn["checked"][-1][0] == "what's on my calendar?"
+    assert turn["scored"] == ["what's on my calendar?"]
 
 
-async def test_without_the_criticality_check_a_ready_request_goes_to_the_agent(turn, monkeypatch, flow):
+async def test_without_the_criticality_check_there_is_no_note(turn, monkeypatch, flow):
     monkeypatch.setattr(criticality_gate, "active", lambda: False)
     assert await _say(FakeGraph(), Q) == research_turn.PASS
     assert flow["searched"] == []
@@ -584,3 +595,75 @@ def test_a_whole_research_sized_answer_is_one_message():
     text = "*Pick the ASUS TUF A15.*\n\n*Steps*\n" + "\n".join(f"{i}. Do thing {i} " + "x " * 170 for i in range(1, 6))
     text += "\n\n*Next step:* check the price today.\n\n*Sources*\n[1] https://example.com/a"
     assert 1800 < len(text) < 4000 and split_for_whatsapp(text) == [text]
+
+
+# ------------------------------------------------- research_with_sources tool
+
+async def test_the_research_tool_adds_the_profile_and_is_sent_verbatim(monkeypatch):
+    from wi_super_root.agent.tools import research_tool
+
+    seen = {}
+
+    async def research(question, details, user_id):
+        seen.update(question=question, details=details, user_id=user_id)
+        return "*Steps*\n1. Reply to your landlord [1].\n\n*Sources*\n[1] Rent law\nhttps://example.com/rent"
+
+    monkeypatch.setattr(research_tool._research, "research", research)
+    call = {"name": "research_with_sources", "id": "c1", "type": "tool_call",
+            "args": {"question": "is a 15% rent increase allowed?", "details": "landlord's email: 15% from 1 Jan"}}
+    state = {"messages": [], "profile": "Lives in: HSR Layout, Bangalore, India\nTime zone: Asia/Kolkata"}
+    message = await research_tool.research_with_sources.coroutine(
+        question=call["args"]["question"], details=call["args"]["details"],
+        config={"configurable": {"user_id": USER}}, state=state,
+    )
+    text, artifact = message
+    assert seen == {"question": "is a 15% rent increase allowed?", "user_id": USER,
+                    "details": "landlord's email: 15% from 1 Jan | about the user: Lives in: HSR Layout, Bangalore, India; "
+                               "Time zone: Asia/Kolkata"}
+    assert artifact == {"kind": research_tool.RESEARCH_ARTIFACT_KIND, "text": text}
+
+    from langchain_core.messages import ToolMessage
+    result = {"messages": [HumanMessage("q"), AIMessage("", tool_calls=[call]),
+                           ToolMessage(text, tool_call_id="c1", artifact=artifact), AIMessage("### my own rewrite")]}
+    assert [m.text for m in graph_module.reply_from_result(result).messages] == [text]
+
+
+def test_the_profile_is_optional_for_the_research_tool():
+    from wi_super_root.agent.tools.research_tool import with_profile
+
+    assert with_profile("budget 20k", None) == "budget 20k"
+    assert with_profile("", "Lives in: Pune, India") == "about the user: Lives in: Pune, India"
+
+
+def test_the_agent_is_told_how_to_use_the_score():
+    prompt = graph_module.build_system_prompt(False)
+    assert "research_with_sources when the message is marked [Criticality: critical]" in prompt
+    assert "look that up first with the right tool" in prompt
+
+
+async def test_the_turn_is_scored_once_and_a_deferred_message_is_sent_when_needed():
+    calls = []
+
+    async def history():
+        return []
+
+    from wi_super_root.criticality import client as criticality_client
+    original = criticality_client.classify
+
+    async def classify(prompt, context):
+        calls.append(prompt)
+        return _verdict("critical")
+
+    criticality_client.classify = classify
+    try:
+        scored = criticality_gate.start("gate", "vague first message", history(), deferred=True)
+        assert calls == [] and not scored.launched
+        with criticality_gate.routing(scored):
+            assert (await criticality_gate.classify_turn("vague first message\nfull details")).band == "critical"
+            await criticality_gate.classify_turn("again")                # a second ask reuses the verdict
+        assert calls == ["vague first message\nfull details"]
+
+        later = criticality_gate.start("gate", "a draft reply", history(), deferred=True)
+        assert (await later.verdict()).band == "critical" and calls[-1] == "a draft reply"   # sent when needed
+    finally:
+        criticality_client.classify = original

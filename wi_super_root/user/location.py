@@ -3,9 +3,9 @@
 the owner chose area + city (2026-11-28) for data minimisation, and
 clean() strips anything that looks like one before it is saved.
 
-Set by the set_location tool (the user says where they live), or from
-their answer when Wi asked before a local question (clarify/router.py,
-via extract()). Read once per message (graph.ainvoke_agent) so the agent,
+Set only by the set_location tool, which the agent calls when the user says
+where they live or answers Wi's question about it (clarify/router.py's
+note tells it to). Read once per message (graph.ainvoke_agent) so the agent,
 the readiness check and research all know it. Only the area and city ever
 go into a web search.
 """
@@ -89,26 +89,3 @@ async def save_location(user_id: uuid.UUID, location: Location) -> bool:
         user.location_area, user.location_city, user.location_country = location.area, location.city, location.country
         user.location_updated_at = func.now()
     return True
-
-
-_EXTRACT_PROMPT = """The assistant asked the user where they are. From the user's reply, return JSON:
-{"area": "...", "city": "...", "country": "...", "quote": "..."} - or {"city": null} if the reply doesn't say where they live or are.
-- area: the locality or neighbourhood only (e.g. "HSR Layout"), never a house, flat, plot or street number.
-- city and country: fill the country in from the city if the reply doesn't name it (e.g. Bangalore -> India).
-- quote: the exact words in the reply that name the place, copied character for character."""
-
-
-async def extract(reply: str, user_id: uuid.UUID) -> Location | None:
-    """Where the user said they are, from a reply to Wi's question; None
-    when it doesn't say. The quoted words must really be in the reply."""
-    try:
-        client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await acomplete(client, _EXTRACT_PROMPT, f"Reply: {reply}", 120, {"type": "json_object"}, 0.0)
-        data = json.loads(raw)
-    except Exception:
-        logger.warning("location extraction failed", exc_info=True)
-        return None
-    quote = str(data.get("quote") or "").strip().lower()
-    if not data.get("city") or not quote or quote not in reply.lower():
-        return None
-    return build(data.get("area"), data.get("city"), data.get("country"))

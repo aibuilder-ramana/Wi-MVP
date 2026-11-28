@@ -40,11 +40,24 @@ class Classification:
     mode: str                                          # "shadow" or "gate"
     history: "asyncio.Future[Sequence[BaseMessage]]"
     task: "asyncio.Task[Verdict] | None" = None
+    # Deferred (gate mode): the message, not yet sent to the service. The
+    # router classifies the complete question after the clarifying step
+    # (classify_now); anything else that needs the verdict sends this.
+    deferred: str | None = None
+    launched: bool = False
 
     def _launch(self, question: str, *, replayed: bool = False) -> None:
+        self.launched, self.deferred = True, None
         prompt = criticality_context.prompt_for(question)
         if prompt is not None:
             self.task = asyncio.create_task(self._classify(question, prompt, replayed))
+
+    async def classify_now(self, question: str) -> Verdict | None:
+        """The verdict on `question` - the complete one, after any clarifying
+        questions. Sent once per turn: a later call returns the same verdict."""
+        if not self.launched:
+            self._launch(question)
+        return await self.verdict()
 
     async def _classify(self, question: str, prompt: str, replayed: bool) -> Verdict:
         # Shielded: dropping this call (retarget) must not cancel the read.
@@ -71,7 +84,10 @@ class Classification:
 
     async def verdict(self) -> Verdict | None:
         """None when nothing was classified (e.g. a message that is only a
-        link). Never raises: the client turns failures into unknown verdicts."""
+        link). Never raises: the client turns failures into unknown verdicts.
+        A deferred message nobody classified yet is sent now."""
+        if not self.launched and self.deferred is not None:
+            self._launch(self.deferred)
         if self.task is None:
             return None
         try:
@@ -81,9 +97,16 @@ class Classification:
             return None
 
 
-def start(mode: str, question: str, history: Awaitable[Sequence[BaseMessage]]) -> Classification:
+def start(
+    mode: str, question: str, history: Awaitable[Sequence[BaseMessage]], *, deferred: bool = False,
+) -> Classification:
+    """deferred=True (gate mode): nothing is sent until the router asks with
+    the complete question (classify_turn), or something needs the verdict."""
     classification = Classification(mode, asyncio.ensure_future(history))
-    classification._launch(question)
+    if deferred:
+        classification.deferred = question
+    else:
+        classification._launch(question)
     return classification
 
 
@@ -149,6 +172,13 @@ def routing(classification: "Classification | None") -> Iterator[None]:
 def active() -> bool:
     """True while a "gate"-mode turn is running (routing() set it)."""
     return _turn.get() is not None
+
+
+async def classify_turn(question: str) -> Verdict | None:
+    """Score this turn's complete question (after the clarifying step), in
+    "gate" mode; None otherwise. Never raises."""
+    classification = _turn.get()
+    return None if classification is None else await classification.classify_now(question)
 
 
 async def turn_verdict() -> Verdict | None:
