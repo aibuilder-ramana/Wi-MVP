@@ -105,7 +105,8 @@ def _turn_times(messages: list[BaseMessage], times: dict[str, datetime]) -> dict
 
 async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
     """Applies the window to one account's thread. Returns what happened:
-    "compacted", "kept" (nothing older than the window) or "empty"."""
+    "compacted", "kept" (nothing older than the window), "deleted"
+    (everything was older and there was no summary to keep) or "empty"."""
     from .graph import get_agent_graph  # graph imports this module's package
 
     days = get_settings().agent.chat_retention_days
@@ -128,6 +129,14 @@ async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
         for m in messages[keep_from:]
     ]
     new_messages: list[BaseMessage] = ([chat_memory.summary_message(summary, days)] if summary else []) + kept
+    if not new_messages:
+        # Everything is past the window and there is no summary to keep:
+        # nothing remains, so the whole thread goes. (Writing an empty
+        # message list crashed LangGraph's routing - "list index out of
+        # range" - on 2026-11-28.)
+        await get_checkpointer().adelete_thread(str(user_id))
+        logger.info("chat thread deleted: nothing left within the window", extra={"user_id": str(user_id), "dropped": len(older)})
+        return "deleted"
     await graph.aupdate_state(
         config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *new_messages]}, as_node="agent",
     )
@@ -168,7 +177,9 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
             else:
                 outcome = await compact_thread(uuid.UUID(thread_id), now)
         except Exception:
-            logger.error("chat retention failed for a thread", exc_info=True, extra={"thread": thread_id[:8]})
+            # Not "thread": LogRecord reserves it, and logging raised inside
+            # this handler, which stopped the whole sweep (2026-11-28).
+            logger.error("chat retention failed for a thread", exc_info=True, extra={"thread_prefix": thread_id[:8]})
             outcome = "failed"
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
         telemetry.chat_retention.add(1, {"outcome": outcome})
