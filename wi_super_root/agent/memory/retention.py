@@ -4,7 +4,7 @@ A background sweep in wi-super-root, every AGENT_CHAT_RETENTION_SWEEP_SECONDS
 (6 h), one instance at a time (Postgres advisory lock):
 
 - Each account's agent thread: turns older than the window are replaced by
-  one short summary (chat_memory.py), and the older checkpoints, which still
+  one short summary (messages.py), and the older checkpoints, which still
   held them and every tool result, are deleted. Only threads idle for an
   hour are touched, so a conversation in progress is never rewritten.
 - Sign-up threads (keyed by phone, not by account) idle past the window
@@ -32,12 +32,12 @@ from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
-from wi_super_root.agent.checkpointer import get_checkpointer
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.thread import get_checkpointer
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.memory.chat_retention")
+logger = logging.getLogger("wi_super_root.agent.memory.retention")
 
 # Any fixed number shared by every super-root replica.
 _LOCK_KEY = 7_291_830_114
@@ -59,7 +59,7 @@ async def summarize(previous: str, older: list[BaseMessage], user_id: uuid.UUID)
     """The updated summary, or `previous` unchanged if the model call fails
     or finds nothing worth keeping. Never raises: retention must not depend
     on the summary being written."""
-    transcript = chat_memory.transcript(older)
+    transcript = thread_messages.transcript(older)
     if not transcript:
         return previous
     prompt = f"Current memory:\n{previous or '(empty)'}\n\nOlder conversation:\n{transcript}"
@@ -75,15 +75,15 @@ async def summarize(previous: str, older: list[BaseMessage], user_id: uuid.UUID)
 async def _message_times(config: RunnableConfig, messages: list[BaseMessage]) -> dict[str, datetime]:
     """When each message was added: from its stamped id, else the first
     checkpoint of the thread that contains it."""
-    times = {m.id: t for m in messages if m.id and (t := chat_memory.stamped_time(m))}
-    if all(m.id in times or chat_memory.is_summary(m) for m in messages):
+    times = {m.id: t for m in messages if m.id and (t := thread_messages.stamped_time(m))}
+    if all(m.id in times or thread_messages.is_summary(m) for m in messages):
         return times
     # alist() yields newest first, so each older checkpoint overwrites: what
     # is left is the first checkpoint a message appeared in.
     async for item in get_checkpointer().alist(config):
         at = datetime.fromisoformat(item.checkpoint["ts"])
         for message in item.checkpoint.get("channel_values", {}).get("messages", []) or []:
-            if message.id and not chat_memory.stamped_time(message):
+            if message.id and not thread_messages.stamped_time(message):
                 times[message.id] = at
     return times
 
@@ -99,7 +99,7 @@ def _turn_times(messages: list[BaseMessage], times: dict[str, datetime]) -> dict
             continue
         if isinstance(message, HumanMessage):
             turn_started = times.get(message.id)
-        elif turn_started is not None and not chat_memory.stamped_time(message):
+        elif turn_started is not None and not thread_messages.stamped_time(message):
             result[message.id] = turn_started
     return result
 
@@ -119,17 +119,17 @@ async def compact_thread(user_id: uuid.UUID, now: datetime) -> str:
     if not messages:
         return "empty"
     times = _turn_times(messages, await _message_times(config, messages))
-    keep_from = chat_memory.first_kept_index(messages, times, cutoff)
-    older = [m for m in messages[:keep_from] if not chat_memory.is_summary(m)]
+    keep_from = thread_messages.first_kept_index(messages, times, cutoff)
+    older = [m for m in messages[:keep_from] if not thread_messages.is_summary(m)]
     if not older:
         return "kept"
 
-    summary = await summarize(chat_memory.previous_summary(messages), older, user_id)
+    summary = await summarize(thread_messages.previous_summary(messages), older, user_id)
     kept = [
-        m if chat_memory.stamped_time(m) else m.model_copy(update={"id": chat_memory.stamped_id(times.get(m.id or "", now))})
+        m if thread_messages.stamped_time(m) else m.model_copy(update={"id": thread_messages.stamped_id(times.get(m.id or "", now))})
         for m in messages[keep_from:]
     ]
-    new_messages: list[BaseMessage] = ([chat_memory.summary_message(summary, days)] if summary else []) + kept
+    new_messages: list[BaseMessage] = ([thread_messages.summary_message(summary, days)] if summary else []) + kept
     if not new_messages:
         # Everything is past the window and there is no summary to keep:
         # nothing remains, so the whole thread goes. (Writing an empty

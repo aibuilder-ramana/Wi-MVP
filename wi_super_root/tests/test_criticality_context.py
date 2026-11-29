@@ -5,7 +5,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from wi_common.config import FeatureFlags
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality.context import added_before, earlier_messages, history_before, prompt_for
 from wi_super_root.internal_api import SCHEDULED_TASK_NOTE
@@ -13,7 +13,7 @@ from wi_super_root.internal_api import SCHEDULED_TASK_NOTE
 
 def test_only_the_users_last_two_messages_are_taken_oldest_first():
     history = [
-        chat_memory.summary_message("prefers mornings", 30),
+        thread_messages.summary_message("prefers mornings", 30),
         HumanMessage("first"), AIMessage("reply one"),
         HumanMessage("second"), ToolMessage("email body: secret", name="get_recent_emails", tool_call_id="1"),
         AIMessage("here is your email"), SystemMessage("internal"),
@@ -62,7 +62,7 @@ def test_only_messages_added_before_the_turn_started_are_its_history():
     started = datetime(2026, 11, 25, 12, 0, 0, 500_900, tzinfo=UTC)
 
     def at(delta):
-        return HumanMessage("x", id=chat_memory.stamped_id(started + delta))
+        return HumanMessage("x", id=thread_messages.stamped_id(started + delta))
 
     unstamped = HumanMessage("old", id="abc")
     before = at(timedelta(milliseconds=-1))

@@ -33,7 +33,7 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from wi_common.config import get_settings as get_data_access_settings
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.clarify import pending, readiness
 from wi_super_root.config import get_settings
@@ -67,7 +67,7 @@ async def _thread(graph: Any, user_id: uuid.UUID) -> list[BaseMessage]:
 
 async def _record(graph: Any, user_id: uuid.UUID, message: str, reply: BaseMessage) -> None:
     await graph.aupdate_state(
-        {"configurable": {"thread_id": str(user_id)}}, {"messages": [chat_memory.user_message(message), reply]},
+        {"configurable": {"thread_id": str(user_id)}}, {"messages": [thread_messages.user_message(message), reply]},
     )
 
 
@@ -126,7 +126,7 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
     if not check.ready:
         logger.info("clarify-first", extra=readiness.record(check, "ask"))
         text = readiness.questions_message(check.missing)
-        clarify = pending.clarify_message(text, message, chat_memory.stamped_id(), needs_location=check.asks_location)
+        clarify = pending.clarify_message(text, message, thread_messages.stamped_id(), needs_location=check.asks_location)
         await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 

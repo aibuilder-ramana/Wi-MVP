@@ -1,4 +1,4 @@
-"""Chat retention (agent/memory/chat_retention.py): turns older than 30 days become a
+"""Chat retention (agent/memory/retention.py): turns older than 30 days become a
 summary, the checkpoints holding them are deleted, and expired drafts and old
 message previews go too. Runs against a real Postgres checkpointer: deleting
 the old checkpoints is the point."""
@@ -16,7 +16,8 @@ from sqlalchemy import text
 
 from wi_common.tests.test_web_live_db import live_db  # noqa: F401 - fixture
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import chat_memory, chat_retention
+from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory import retention
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL", "")
 requires_db = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")
@@ -43,9 +44,9 @@ class FakeClient:
 # --- pure rules ------------------------------------------------------------------
 
 def test_a_stamped_id_records_when_the_message_was_added():
-    assert chat_memory.stamped_time(HumanMessage("hi", id=chat_memory.stamped_id(OLD))).replace(microsecond=0) \
+    assert thread_messages.stamped_time(HumanMessage("hi", id=thread_messages.stamped_id(OLD))).replace(microsecond=0) \
         == OLD.replace(microsecond=0)
-    assert chat_memory.stamped_time(HumanMessage("hi", id="lc-123")) is None
+    assert thread_messages.stamped_time(HumanMessage("hi", id="lc-123")) is None
 
 
 def test_the_cut_never_keeps_a_tool_result_without_its_call():
@@ -53,13 +54,13 @@ def test_the_cut_never_keeps_a_tool_result_without_its_call():
     result = ToolMessage("email text", tool_call_id="t1", id="t1r")
     answer = AIMessage("You have 2 emails", id="a2")
     times = {"a1": OLD, "t1r": NOW, "a2": NOW}
-    assert chat_memory.first_kept_index([call, result, answer], times, NOW - timedelta(days=30)) == 2
+    assert thread_messages.first_kept_index([call, result, answer], times, NOW - timedelta(days=30)) == 2
 
 
 def test_the_summary_is_written_from_messages_never_from_tool_results():
     messages = [HumanMessage("find my bank email"), ToolMessage("Your OTP is 448812", tool_call_id="t"),
                 AIMessage("Found it: your bank wrote yesterday")]
-    written = chat_memory.transcript(messages)
+    written = thread_messages.transcript(messages)
     assert "448812" not in written and "User: find my bank email" in written and "Wi: Found it" in written
 
 
@@ -71,7 +72,7 @@ async def saver(live_db, monkeypatch):  # noqa: F811 - live_db points db_manager
         await cp.setup()
         for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
             await cp.conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
-        monkeypatch.setattr(chat_retention, "get_checkpointer", lambda: cp)
+        monkeypatch.setattr(retention, "get_checkpointer", lambda: cp)
         yield cp
 
 
@@ -83,7 +84,7 @@ def agent_with(saver, *replies):
 
 
 async def say(agent, user_id, content, at=None):
-    message = HumanMessage(content, id=chat_memory.stamped_id(at)) if at else ("user", content)
+    message = HumanMessage(content, id=thread_messages.stamped_id(at)) if at else ("user", content)
     await agent.ainvoke({"messages": [message]}, config={"configurable": {"thread_id": str(user_id)}})
 
 
@@ -113,19 +114,19 @@ async def stored_bytes(saver, user_id) -> bytes:
 @requires_db
 async def test_old_turns_become_a_summary_and_their_checkpoints_are_deleted(saver, monkeypatch):
     client = FakeClient()
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: client)
+    monkeypatch.setattr(retention, "fast_client", lambda usage: client)
     user_id = uuid.uuid4()
     agent = agent_with(saver, "Looking at flights to Mumbai", "Your meeting is at 3pm")
     await say(agent, user_id, "find me a flight to Mumbai OLDSECRET", at=OLD)
     await say(agent, user_id, "when is my meeting", at=NOW - timedelta(days=2))
     assert b"OLDSECRET" in await stored_bytes(saver, user_id)             # the check below can fail
 
-    assert await chat_retention.compact_thread(user_id, NOW) == "compacted"
+    assert await retention.compact_thread(user_id, NOW) == "compacted"
 
     messages = await state(agent, user_id)
     assert isinstance(messages[0], SystemMessage) and "Prefers morning flights" in messages[0].content
     assert [m.content for m in messages[1:]] == ["when is my meeting", "Your meeting is at 3pm"]
-    assert all(chat_memory.stamped_time(m) for m in messages[1:])          # ages survive the prune
+    assert all(thread_messages.stamped_time(m) for m in messages[1:])          # ages survive the prune
     assert "OLDSECRET" in client.prompts[0]                               # the summary saw the old turn...
     assert b"OLDSECRET" not in await stored_bytes(saver, user_id)          # ...and no checkpoint still holds it
     cur = await saver.conn.execute("SELECT count(*) AS n FROM checkpoints WHERE thread_id = %s", (str(user_id),))
@@ -134,23 +135,23 @@ async def test_old_turns_become_a_summary_and_their_checkpoints_are_deleted(save
 
 @requires_db
 async def test_a_conversation_carries_on_normally_after_compaction(saver, monkeypatch):
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient())
+    monkeypatch.setattr(retention, "fast_client", lambda usage: FakeClient())
     user_id = uuid.uuid4()
     agent = agent_with(saver, "ok", "Sure, tomorrow at 9")
     await say(agent, user_id, "old question", at=OLD)
-    await chat_retention.compact_thread(user_id, NOW)
+    await retention.compact_thread(user_id, NOW)
     await say(agent, user_id, "remind me tomorrow")
     assert [type(m).__name__ for m in await state(agent, user_id)] == ["SystemMessage", "HumanMessage", "AIMessage"]
 
 
 @requires_db
 async def test_messages_from_before_stamping_get_their_age_from_the_checkpoints(saver, monkeypatch):
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient(answer="NONE"))
+    monkeypatch.setattr(retention, "fast_client", lambda usage: FakeClient(answer="NONE"))
     user_id = uuid.uuid4()
     agent = agent_with(saver, "hello")
     await say(agent, user_id, "hi")                                       # unstamped, like today's threads
-    assert await chat_retention.compact_thread(user_id, NOW) == "kept"    # it's recent
-    assert await chat_retention.compact_thread(user_id, NOW + timedelta(days=31)) == "deleted"
+    assert await retention.compact_thread(user_id, NOW) == "kept"    # it's recent
+    assert await retention.compact_thread(user_id, NOW + timedelta(days=31)) == "deleted"
     assert (await agent.aget_state({"configurable": {"thread_id": str(user_id)}})).values == {}   # nothing left
 
 
@@ -166,13 +167,13 @@ async def test_a_thread_with_nothing_left_is_deleted_not_emptied(saver, monkeypa
     """2026-11-28 in production: every message older than the window and no
     summary - writing an empty list made the tool-using agent's routing read
     messages[-1] ("list index out of range"), and the sweep stopped."""
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient(fail=True))
+    monkeypatch.setattr(retention, "fast_client", lambda usage: FakeClient(fail=True))
     user_id = uuid.uuid4()
     agent = create_react_agent(ScriptedModel(messages=iter([AIMessage("ok")])), [lookup], checkpointer=saver)
     graph_module._graphs.clear()
     graph_module._graphs[False] = agent
     await say(agent, user_id, "OLDSECRET", at=OLD)
-    assert await chat_retention.compact_thread(user_id, NOW) == "deleted"
+    assert await retention.compact_thread(user_id, NOW) == "deleted"
     assert b"OLDSECRET" not in await stored_bytes(saver, user_id)
     cur = await saver.conn.execute("SELECT count(*) AS n FROM checkpoints WHERE thread_id = %s", (str(user_id),))
     assert (await cur.fetchone())["n"] == 0
@@ -191,28 +192,28 @@ async def test_one_failing_thread_never_stops_the_sweep(saver, monkeypatch, capl
             raise RuntimeError("bad thread")
         return "compacted"
 
-    monkeypatch.setattr(chat_retention, "compact_thread", compact)
+    monkeypatch.setattr(retention, "compact_thread", compact)
     later = datetime.now(UTC) + timedelta(days=40)                        # both threads idle by then
-    outcomes = await chat_retention._sweep_threads(later)
+    outcomes = await retention._sweep_threads(later)
     assert outcomes == {"failed": 1, "compacted": 1}
     assert any(getattr(r, "thread_prefix", None) == str(broken)[:8] for r in caplog.records)
 
 
 @requires_db
 async def test_a_failed_summary_still_drops_the_old_turns(saver, monkeypatch):
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient(fail=True))
+    monkeypatch.setattr(retention, "fast_client", lambda usage: FakeClient(fail=True))
     user_id = uuid.uuid4()
     agent = agent_with(saver, "ok", "fine")
     await say(agent, user_id, "OLDSECRET", at=OLD)
     await say(agent, user_id, "new", at=NOW)
-    assert await chat_retention.compact_thread(user_id, NOW) == "compacted"
+    assert await retention.compact_thread(user_id, NOW) == "compacted"
     assert [m.content for m in await state(agent, user_id)] == ["new", "fine"]
     assert b"OLDSECRET" not in await stored_bytes(saver, user_id)
 
 
 @requires_db
 async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old_rows(saver, monkeypatch):
-    monkeypatch.setattr(chat_retention, "fast_client", lambda usage: FakeClient())
+    monkeypatch.setattr(retention, "fast_client", lambda usage: FakeClient())
     idle, busy = uuid.uuid4(), uuid.uuid4()
     agent = agent_with(saver, "a", "b", "c")
     await say(agent, idle, "OLDSECRET", at=OLD)
@@ -233,9 +234,9 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
               "(:b, '+1', 'new preview', 'SUCCESS', NULL, now(), now())", a=uuid.uuid4(), b=uuid.uuid4())
 
     later = datetime.now(UTC) + timedelta(minutes=30)                       # busy is still within the hour
-    result = await chat_retention.sweep(later)
+    result = await retention.sweep(later)
     assert result is not None and result["active"] == 2                     # both were touched within the hour
-    result = await chat_retention.sweep(later + timedelta(hours=1))
+    result = await retention.sweep(later + timedelta(hours=1))
     assert result["compacted"] == 2 and result["drafts_deleted"] == 0 and result["previews_cleared"] == 0
 
     previews = [r[0] for r in (await sql("SELECT question_preview FROM query_events ORDER BY created_at")).all()]
@@ -248,8 +249,8 @@ async def test_only_one_sweep_runs_at_a_time(saver):
     from wi_common.db.session import db_manager
 
     async with db_manager.session() as holder:
-        await holder.execute(text("SELECT pg_advisory_lock(:k)"), {"k": chat_retention._LOCK_KEY})
+        await holder.execute(text("SELECT pg_advisory_lock(:k)"), {"k": retention._LOCK_KEY})
         try:
-            assert await chat_retention.sweep() is None
+            assert await retention.sweep() is None
         finally:
-            await holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": chat_retention._LOCK_KEY})
+            await holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": retention._LOCK_KEY})
