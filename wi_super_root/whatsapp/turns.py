@@ -58,6 +58,7 @@ from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import handle_presignup
+from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp.formatting import (
     BUTTON_BODY_MAX_CHARS,
     WHATSAPP_MAX_CHARS,
@@ -580,6 +581,19 @@ async def _answer_and_send(
         agent_reply = AgentReply.from_text(outcome.answer)
     agent_reply = await _with_criticality_note(agent_reply, outcome)
     await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
+    await _mark_replied(turn.message_id)
+
+
+async def _mark_replied(message_id: str | None) -> None:
+    """So the restart recovery (recovery.py) never apologises for a message
+    whose answer was already sent. Best effort: a failure only means an
+    unneeded apology if the process then dies before the turn ends."""
+    if not message_id or not get_data_access_settings().feature_flags.nudges_plumbing_enabled:
+        return
+    try:
+        await inbound.mark_replied(message_id)
+    except Exception:
+        logger.warning("could not mark the inbound message replied", exc_info=True)
 
 
 async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes these senders by name; bundled into _Turn inside

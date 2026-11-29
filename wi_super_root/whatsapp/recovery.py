@@ -4,7 +4,9 @@ the process stopped (a crash, an out-of-memory kill, a deploy that didn't
 wait) the person never got an answer.
 
 inbound_messages is the durable record (webhook.py): RECEIVED when a
-message arrives, DONE or FAILED when its turn ends. A sweep every
+message arrives, REPLIED as soon as its answer is sent (turns.py), DONE or
+FAILED when its turn ends. Only RECEIVED is recovered, so a restart during
+the demo cards or the log after an answer never causes an apology. A sweep every
 RECOVERY_SWEEP_SECONDS takes over the ones still RECEIVED after longer
 than any turn may run (turn timeout + a margin, so a turn still finishing
 on another instance during a deploy is never touched), from the last

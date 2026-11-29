@@ -25,6 +25,7 @@ from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.memory import thread
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.tests.test_nudges_e2e import ScriptedModel
+from wi_super_root.tests.test_pipeline import world  # noqa: F401 - a fixture
 from wi_super_root.whatsapp import recovery
 from wi_super_root.whatsapp.reply import AgentReply
 
@@ -248,3 +249,63 @@ async def test_the_sweep_recovers_and_finishes_each_person_once(inbox, people):
     await _received(inbox, "w2", timedelta(minutes=6))
     assert await recovery.sweep() == {"apologised": 1}
     assert people.sent == [("+14155550123", recovery.APOLOGY_SEVERAL)] and people.finished == ["w1", "w2"]
+
+
+# --- an answer already sent is never apologised for -----------------------------------
+
+@needs_db
+async def test_replied_is_never_recovered_or_reclaimed(inbox):
+    from wi_super_root.whatsapp import inbound
+
+    await _received(inbox, "replied", timedelta(minutes=5))
+    await inbound.mark_replied("replied")
+    assert await recovery.claim_cut_off(datetime.now(UTC)) == []                    # no apology
+    assert await inbound.claim_inbound("replied", "+14155550123") is False          # a redelivery is a duplicate
+    await inbound.finish_inbound("replied")
+    async with inbox.session() as session:
+        assert (await session.get(InboundMessage, "replied")).status == "DONE"
+
+
+@needs_db
+async def test_replied_only_moves_a_message_on_from_received(inbox):
+    from wi_super_root.whatsapp import inbound
+
+    await _received(inbox, "done-already", timedelta(minutes=1), status="DONE")
+    await inbound.mark_replied("done-already")
+    async with inbox.session() as session:
+        assert (await session.get(InboundMessage, "done-already")).status == "DONE"
+
+
+async def test_the_turn_marks_the_message_replied_right_after_the_answer_goes_out(world, monkeypatch):
+    from wi_super_root.demo.result import RecommendationResult
+    from wi_super_root.tests.test_pipeline import _people, answer
+    from wi_super_root.whatsapp import turns
+
+    world.flags.nudges_plumbing_enabled = True
+    world.flags.demo = True
+    world.recs = [RecommendationResult(addendum="x", kind="circle_people", finalists=_people(2))]
+    order = []
+
+    async def replied(wamid):
+        order.append(("replied", wamid, list(world.sent)))
+
+    async def circle(to, data, query):
+        order.append(("cards",))
+
+    monkeypatch.setattr(turns.inbound, "mark_replied", replied)
+    await answer(world, body="who can fix my roof?", message_id="wamid.R1", send_carousel_fn=circle)
+    assert order == [("replied", "wamid.R1", ["the answer"]), ("cards",)]
+
+
+async def test_without_the_inbound_record_nothing_is_marked(world, monkeypatch):
+    from wi_super_root.tests.test_pipeline import answer
+    from wi_super_root.whatsapp import turns
+
+    marked = []
+
+    async def replied(wamid):
+        marked.append(wamid)
+
+    monkeypatch.setattr(turns.inbound, "mark_replied", replied)
+    await answer(world, message_id="wamid.R2")              # plumbing off in the test world
+    assert marked == [] and world.sent == ["the answer"]
