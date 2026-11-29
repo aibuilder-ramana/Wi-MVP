@@ -3,6 +3,7 @@ their active Google connection) and everything they asked Wi to remember
 (user_memories), handed to the agent to answer from. No
 extra LLM call: the agent is the model that reads it. Secrets (password
 hash, tokens) and the raw LinkedIn snippet are never included."""
+import logging
 import uuid
 from typing import List
 
@@ -15,6 +16,8 @@ from wi_common.db.session import db_manager
 from wi_super_root.agent.memory import store as memory_store
 from wi_super_root.agent.tools.user.connections.linkedin import linkedin_summary
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
+
+logger = logging.getLogger("wi_super_root.agent.tools.about_me")
 
 _SCOPE_NAMES = {"gmail": "Gmail", "calendar": "Google Calendar", "contacts": "Contacts"}
 
@@ -85,6 +88,17 @@ def describe_user(
     return "\n".join(lines)
 
 
+async def _memories(user_id: uuid.UUID) -> list[UserMemory]:
+    """Never raises: a failed read (e.g. before the migration has run)
+    only leaves the memories out."""
+    try:
+        async with db_manager.session() as session:
+            return await memory_store.active(session, user_id)
+    except Exception:
+        logger.warning("could not read the user's memories", exc_info=True)
+        return []
+
+
 @tool
 async def about_me(config: RunnableConfig) -> str:
     """What Wi knows about the user themselves, straight from their account:
@@ -106,7 +120,7 @@ async def about_me(config: RunnableConfig) -> str:
                 GoogleConnection.user_id == uid, GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             )
         )).scalars().all())
-        memories = await memory_store.active(session, uid)
+    memories = await _memories(uid)
     if user is None:
         return "No account found for this user."
     tz_name, tz_source = await resolve_timezone(uid, user.phone_number)
