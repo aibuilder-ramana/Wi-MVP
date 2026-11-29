@@ -30,6 +30,7 @@ from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
 from .ingestion import IngestionDocument
 from .ingestion_event import IngestionEvent
+from .memory import MEMORY_SOURCES, UserMemory, UserPreference
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
@@ -60,7 +61,6 @@ from .sync_state import ConnectorSyncState
 from .topic_alias import TopicAlias
 from .topic_link import TopicLink
 from .user import User
-from .user_memory import MEMORY_KINDS, MEMORY_SOURCES, UserMemory
 from .waitlist import WaitlistEntry
 
 __all__ = [
@@ -79,7 +79,7 @@ __all__ = [
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
-    "UserMemory", "MEMORY_KINDS", "MEMORY_SOURCES",
+    "UserMemory", "UserPreference", "MEMORY_SOURCES",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",

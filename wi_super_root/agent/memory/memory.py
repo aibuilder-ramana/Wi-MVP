@@ -1,15 +1,18 @@
-"""Reading and writing what Wi remembers about a user (user_memories) -
-docs/MEMORY_DESIGN.md layers 1 and 2.
+"""memory.md - the long-term facts Wi remembers about a user's life
+(user_memories): "Daughter Anya is 7", "Anniversary is 3 March".
 
-    recall(user_id, message)    for every turn, no model call: the profile
-                                and directives (always), plus at most
-                                MATCHED_FACTS facts that match the message
-    active(session, user_id)    everything Wi remembers now (about_me, forget)
-    save(...)                   add a memory; one with the same key replaces
-                                the old one (kept as history, not deleted)
+There can be many, so only the ones that match the message go into a
+prompt (at most MATCHED, found by keyword, no model call). Saved when the
+user says "remember..." (the remember tool) and, later, by the nightly job
+from the day's conversation (P3).
+
+    recall(user_id, message)    for this turn's prompt
+    active(session, user_id)    every memory now (about_me, forget)
+    save(...)                   add one; the same key replaces the old one,
+                                which is kept as history
     forget(session, ...)        delete memories and the history they replaced
 
-What may be saved is decided before this (agent/memory/shape.py): only the
+What may be saved is decided first (agent/memory/shape.py): only the
 user's own words, never a secret, never email or calendar content.
 """
 import logging
@@ -24,34 +27,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import UserMemory
 from wi_common.db.session import db_manager
 
-logger = logging.getLogger("wi_super_root.agent.memory.store")
+logger = logging.getLogger("wi_super_root.agent.memory.memory")
 
-ALWAYS_KINDS = ("profile", "directive")
-MATCHED_FACTS = 5
-# Layer 1 is capped at ~400 tokens (MEMORY_DESIGN 4.1): about 1600 characters.
-ALWAYS_CHARS = 1600
-MAX_ALWAYS = 30          # profile + directive rows per user
-MAX_FACTS = 200          # fact rows per user; the least useful retire first
+MATCHED = 5
+MAX_MEMORIES = 200       # per user; the least useful retire first
 
 # Any of the message's words (plainto_tsquery would need all of them).
 _MATCH = text(
     "SELECT m.id FROM user_memories m, "
     "(SELECT replace(plainto_tsquery('english', :message)::text, '&', '|')::tsquery AS query) AS q "
-    "WHERE m.user_id = :user_id AND m.kind = 'fact' AND m.valid_to IS NULL AND m.search @@ q.query "
+    "WHERE m.user_id = :user_id AND m.valid_to IS NULL AND m.search @@ q.query "
     "ORDER BY ts_rank(m.search, q.query) * (1 + m.importance / 10.0) DESC, m.created_at DESC LIMIT :limit"
 )
 
 
 @dataclass(frozen=True)
 class Recall:
-    """What goes into this turn's prompt."""
-    always: tuple[str, ...] = ()
-    facts: tuple[str, ...] = ()
-    has_more: bool = False           # facts exist that didn't match this message
+    """The memories that match this message."""
+    texts: tuple[str, ...] = ()
+    has_more: bool = False           # memories exist that didn't match
 
     def text(self) -> str:
-        lines = [f"- {m}" for m in (*self.always, *self.facts)]
-        return "\n".join(lines)
+        return "\n".join(f"- {m}" for m in self.texts)
+
+
+def prompt_section(recall: Recall) -> str:
+    """For the agent's prompt; "" when nothing matched."""
+    if not recall.texts:
+        return ""
+    more = (" You remember more than this; for \"what do you remember about me\" call about_me."
+            if recall.has_more else "")
+    return (f"\n\nWhat you remember about the user that may matter here (their own words, from earlier "
+            f"chats):\n{recall.text()}\nUse it where it helps, without repeating it back to them unasked.{more}")
 
 
 @dataclass
@@ -65,68 +72,53 @@ def _active(user_id: uuid.UUID) -> Select[tuple[UserMemory]]:
 
 
 async def active(session: AsyncSession, user_id: uuid.UUID) -> list[UserMemory]:
-    """Everything Wi remembers now: profile, then directives, then facts,
-    most important first."""
-    order = func.array_position(text("ARRAY['profile','directive','fact']::varchar[]"), UserMemory.kind)
-    rows = await session.execute(
-        _active(user_id).order_by(order, UserMemory.importance.desc(), UserMemory.created_at)
-    )
+    """Every memory now, most important first."""
+    rows = await session.execute(_active(user_id).order_by(UserMemory.importance.desc(), UserMemory.created_at))
     return list(rows.scalars().all())
 
 
-def _capped(texts: Sequence[str], limit: int = ALWAYS_CHARS) -> tuple[str, ...]:
-    kept, used = [], 0
-    for memory in texts:
-        if used + len(memory) > limit:
-            break
-        kept.append(memory)
-        used += len(memory) + 3
-    return tuple(kept)
-
-
 async def recall(user_id: uuid.UUID, message: str) -> Recall:
-    """For this turn's prompt. Never raises: a failed read only means less
-    context. Recalled facts are counted (P3 retires the never-used ones)."""
+    """The memories that match `message`. Never raises: a failed read only
+    means less context. Recalled memories are counted (the nightly job
+    retires the never-used ones)."""
+    if not message.strip():
+        return Recall()
     try:
         async with db_manager.session() as session:
-            always = (await session.execute(
-                _active(user_id).where(UserMemory.kind.in_(ALWAYS_KINDS))
-                .order_by(UserMemory.kind.desc(), UserMemory.importance.desc(), UserMemory.created_at)
-            )).scalars().all()
             ids = [row[0] for row in (await session.execute(
-                _MATCH, {"user_id": user_id, "message": message[:2000], "limit": MATCHED_FACTS},
-            )).all()] if message.strip() else []
-            facts: list[UserMemory] = []
+                _MATCH, {"user_id": user_id, "message": message[:2000], "limit": MATCHED},
+            )).all()]
+            found: dict[uuid.UUID, UserMemory] = {}
             if ids:
                 found = {m.id: m for m in (await session.execute(
                     select(UserMemory).where(UserMemory.id.in_(ids)))).scalars()}
-                facts = [found[i] for i in ids if i in found]
                 await session.execute(
                     update(UserMemory).where(UserMemory.id.in_(ids))
                     .values(last_recalled_at=datetime.now(UTC), recall_count=UserMemory.recall_count + 1)
                 )
             total = (await session.execute(
-                select(func.count()).select_from(UserMemory).where(
-                    UserMemory.user_id == user_id, UserMemory.kind == "fact", UserMemory.valid_to.is_(None))
+                select(func.count()).select_from(UserMemory)
+                .where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None))
             )).scalar_one()
             await session.commit()
     except Exception:
         logger.warning("could not read the user's memories", exc_info=True)
         return Recall()
-    return Recall(_capped([m.text for m in always]), tuple(m.text for m in facts), has_more=total > len(facts))
+    texts = tuple(found[i].text for i in ids if i in found)
+    return Recall(texts, has_more=total > len(texts))
 
 
 async def save(  # noqa: PLR0913 - one memory's fields
-    session: AsyncSession, user_id: uuid.UUID, *, kind: str, text_: str, key: str | None,
+    session: AsyncSession, user_id: uuid.UUID, *, text_: str, key: str | None,
     importance: int = 5, triggers: Sequence[str] = (), source: str = "explicit",
 ) -> Saved:
     """Add a memory. An active memory with the same key is replaced: it gets
     valid_to and superseded_by, and stays as history until forgotten. Over
-    the per-user caps, the least important, least recalled memory of that
-    layer retires (valid_to) first. The caller commits."""
+    MAX_MEMORIES, the least important, least recalled one retires. The
+    caller commits."""
     now = datetime.now(UTC)
     memory = UserMemory(
-        id=uuid.uuid4(), user_id=user_id, kind=kind, text=text_[:300], key=key or None,
+        id=uuid.uuid4(), user_id=user_id, text=text_[:300], key=key or None,
         importance=max(1, min(10, importance)), triggers=", ".join(t for t in triggers if t)[:300] or None,
         source=source, valid_from=now,
     )
@@ -140,20 +132,12 @@ async def save(  # noqa: PLR0913 - one memory's fields
         for row in old:
             row.valid_to, row.superseded_by = now, memory.id
             replaced.append(row.text)
-    await session.flush()
-    await _retire_over_cap(session, user_id, kind, now)
-    return Saved(memory, replaced)
-
-
-async def _retire_over_cap(session: AsyncSession, user_id: uuid.UUID, kind: str, now: datetime) -> None:
-    kinds = ALWAYS_KINDS if kind in ALWAYS_KINDS else ("fact",)
-    cap = MAX_ALWAYS if kind in ALWAYS_KINDS else MAX_FACTS
-    rows = (await session.execute(
-        _active(user_id).where(UserMemory.kind.in_(kinds)).order_by(
-            UserMemory.importance.desc(), UserMemory.recall_count.desc(), UserMemory.created_at.desc())
-    )).scalars().all()
-    for row in rows[cap:]:
+        await session.flush()
+    rows = (await session.execute(_active(user_id).order_by(
+        UserMemory.importance.desc(), UserMemory.recall_count.desc(), UserMemory.created_at.desc()))).scalars().all()
+    for row in rows[MAX_MEMORIES:]:
         row.valid_to = now
+    return Saved(memory, replaced)
 
 
 async def forget(session: AsyncSession, user_id: uuid.UUID, memory_ids: Sequence[uuid.UUID]) -> int:

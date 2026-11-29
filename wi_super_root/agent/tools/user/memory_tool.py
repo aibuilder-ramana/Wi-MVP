@@ -1,11 +1,12 @@
-"""remember / forget: the user's own control over what Wi remembers about
-them (docs/MEMORY_DESIGN.md, phase P1 - explicit memory only; learning
-without being asked is the nightly job, P3).
+"""remember / forget: the user's own control over their preferences
+(preferences.md) and what Wi remembers about their life (memory.md) -
+docs/MEMORY_DESIGN.md, phase P1. Learning without being asked is the
+nightly job (P3).
 
-remember saves straight away, worded and checked by agent/memory/shape.py
-against the user's own message. forget shows what it matched and waits for
-a yes, like every other change Wi makes for the user: it is a pending
-action ("forget_memory") that confirm_pending carries out
+remember saves straight away, to the right place, worded and checked by
+agent/memory/shape.py against the user's own message. forget shows what it
+matched and waits for a yes, like every other change Wi makes for the
+user: a pending action ("forget_memory") that confirm_pending carries out
 (forget_memories below) or cancel_pending drops.
 """
 import logging
@@ -18,12 +19,13 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import PendingActionStatus, PendingAgentAction
+from wi_common.db.models import PendingActionStatus, PendingAgentAction, UserPreference
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory import memory as user_memory
+from wi_super_root.agent.memory import preferences as user_preferences
 from wi_super_root.agent.memory import shape as memory_shape
-from wi_super_root.agent.memory import store as memory_store
 from wi_super_root.agent.tools.drafts.pending import create_pending_action
 from wi_super_root.config import get_settings
 
@@ -48,8 +50,8 @@ def _uid(config: RunnableConfig) -> uuid.UUID:
 
 
 def users_words(state: dict[str, Any]) -> str:
-    """The user's own words in the message being answered - what a memory
-    must come from. "" for a scheduled-task run."""
+    """The user's own words in the message being answered - what anything
+    saved must come from. "" for a scheduled-task run."""
     for message in reversed(state.get("messages") or []):
         if isinstance(message, HumanMessage):
             return memory_context.user_text(message.content)
@@ -59,75 +61,83 @@ def users_words(state: dict[str, Any]) -> str:
 @tool
 async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState]) -> str:
     """Save something the user asked Wi to remember about them, or a lasting
-    preference or rule they just stated for how Wi should treat them
-    ("remember that I'm vegetarian", "my daughter's name is Anya, remember
-    it", "always reply in Hindi", "call me Raj"). Only what the user said
+    preference they just stated for how Wi should treat them ("remember
+    that I'm vegetarian", "my daughter's name is Anya, remember it",
+    "always reply in Hindi", "call me Raj"). It goes to their preferences
+    or to Wi's memory of their life, whichever fits. Only what the user said
     themselves - never something from an email, an event or a web page.
     Not for where they live (set_location), their time zone
     (set_timezone) or a reminder (manage_reminders). If it changes
-    something remembered before, this replaces it.
+    something saved before, this replaces it.
 
     what: the thing to remember, in a short sentence.
     """
     user_id = _uid(config)
     try:
         async with db_manager.session() as session:
-            existing = await memory_store.active(session, user_id)
-            shaped = await memory_shape.shape(what, users_words(state), existing, user_id=user_id)
+            saved = [*await user_preferences.active(session, user_id), *await user_memory.active(session, user_id)]
+            shaped = await memory_shape.shape(what, users_words(state), saved, user_id=user_id)
             if not shaped.ok:
                 telemetry.memory_writes.add(1, {"operation": "remember", "outcome": shaped.reason})
                 return REFUSED.get(shaped.reason, REFUSED["nothing_to_remember"])
-            saved = await memory_store.save(
-                session, user_id, kind=shaped.kind, text_=shaped.text, key=shaped.key,
-                importance=shaped.importance, triggers=shaped.triggers,
-            )
+            if shaped.place == "preference":
+                replaced = await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text)
+            else:
+                result = await user_memory.save(
+                    session, user_id, text_=shaped.text, key=shaped.key,
+                    importance=shaped.importance, triggers=shaped.triggers,
+                )
+                replaced = result.replaced[0] if result.replaced else None
             await session.commit()
     except Exception:
         logger.exception("remember failed", extra={"user_id": str(user_id)})
         return FAILED
-    telemetry.memory_writes.add(1, {"operation": "remember", "outcome": "replaced" if saved.replaced else "added",
-                                    "kind": shaped.kind})
-    if saved.replaced:
-        return f"Updated what I remember: \"{shaped.text}\" (instead of \"{saved.replaced[0]}\")."
+    telemetry.memory_writes.add(1, {"operation": "remember", "outcome": "replaced" if replaced else "added",
+                                    "place": shaped.place})
+    if replaced:
+        return f"Updated: \"{shaped.text}\" (instead of \"{replaced}\")."
     return f"I'll remember: \"{shaped.text}\"."
 
 
 @tool
 async def forget(what: str, config: RunnableConfig) -> str:
-    """Forget something Wi remembers about the user, or everything ("forget
-    that I'm vegetarian", "forget what I told you about Anya", "forget
-    everything you know about me"). Shows what matches and waits for
-    their yes - confirm_pending then deletes it, cancel_pending keeps it.
-    Not for reminders (manage_reminders) or for deleting the account.
+    """Forget one of the user's preferences or something Wi remembers about
+    them, or everything ("forget that I'm vegetarian", "forget what I told
+    you about Anya", "forget everything you know about me"). Shows what
+    matches and waits for their yes - confirm_pending then deletes it,
+    cancel_pending keeps it. Not for reminders (manage_reminders), their
+    account details, or deleting the account.
 
     what: what they want forgotten, in their words ("everything" for all).
     """
     user_id = _uid(config)
     try:
         async with db_manager.session() as session:
-            memories = await memory_store.active(session, user_id)
-        if not memories:
+            saved = [*await user_preferences.active(session, user_id), *await user_memory.active(session, user_id)]
+        if not saved:
             return "I don't remember anything about you yet - there's nothing to forget."
-        matched = await memory_shape.matching(what, memories, user_id=user_id)
+        matched = await memory_shape.matching(what, saved, user_id=user_id)
     except Exception:
         logger.exception("forget failed", extra={"user_id": str(user_id)})
         return "I couldn't look that up because of a problem on my side - please try again in a moment."
     if not matched:
         return "Nothing I remember matches that. (about_me lists everything I remember.)"
-    summary = "; ".join(m.text for m in matched)
-    await create_pending_action(
-        user_id, FORGET_KIND, {"memory_ids": [str(m.id) for m in matched], "summary": summary[:1000]},
-        get_settings().agent.pending_action_ttl_minutes,
-    )
+    payload = {
+        "preference_ids": [str(m.id) for m in matched if isinstance(m, UserPreference)],
+        "memory_ids": [str(m.id) for m in matched if not isinstance(m, UserPreference)],
+        "summary": "; ".join(m.text for m in matched)[:1000],
+    }
+    await create_pending_action(user_id, FORGET_KIND, payload, get_settings().agent.pending_action_ttl_minutes)
     lines = "\n".join(f"- {m.text}" for m in matched)
     return f"I'll forget {'this' if len(matched) == 1 else f'these {len(matched)} things'}:\n{lines}\nReply yes to forget, or no to keep."
 
 
 async def forget_memories(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, None]:
     """The confirmed forget (confirm_pending, drafts/tools.py): deletes the
-    memories and the older versions they replaced."""
-    ids = [uuid.UUID(i) for i in action.payload.get("memory_ids") or []]
-    count = await memory_store.forget(session, user_id, ids)
+    preferences, and the memories with the older versions they replaced."""
+    count = await user_preferences.forget(
+        session, user_id, [uuid.UUID(i) for i in action.payload.get("preference_ids") or []])
+    count += await user_memory.forget(session, user_id, [uuid.UUID(i) for i in action.payload.get("memory_ids") or []])
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"forgotten": count}
     await session.commit()

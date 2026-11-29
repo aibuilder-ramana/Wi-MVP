@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.memory import soul
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
 from wi_super_root.agent.tools.drafts import confirm as classifier
 from wi_super_root.agent.tools.drafts import pending
@@ -114,7 +115,7 @@ def test_the_dark_agent_has_exactly_the_original_tools():
 def test_the_nudge_prompt_only_adds_text():
     base, nudge = graph_module.build_system_prompt(False), graph_module.build_system_prompt(True)
     assert "manage_reminders" in nudge and "reminder question" in nudge
-    removed = nudge.replace(graph_module._REMINDERS_BULLET, "").replace(graph_module._REMINDERS_PENDING_NOTE, "")
+    removed = nudge.replace(soul._REMINDERS_BULLET, "").replace(soul._REMINDERS_PENDING_NOTE, "")
     assert removed == base                                   # nothing in the original was altered or dropped
 
 

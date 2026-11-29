@@ -1,6 +1,7 @@
-"""Everything Wi has on file about the user, from their own users row (and
-their active Google connection) and everything they asked Wi to remember
-(user_memories), handed to the agent to answer from. No
+"""Everything Wi has on file about the user, handed to the agent to answer
+from: their identity (their users row and active Google connection), their
+preferences (user_preferences) and what Wi remembers about their life
+(user_memories). No
 extra LLM call: the agent is the model that reads it. Secrets (password
 hash, tokens) and the raw LinkedIn snippet are never included."""
 import logging
@@ -11,9 +12,10 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from sqlalchemy import select
 
-from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserMemory
+from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserMemory, UserPreference
 from wi_common.db.session import db_manager
-from wi_super_root.agent.memory import store as memory_store
+from wi_super_root.agent.memory import memory as user_memory
+from wi_super_root.agent.memory import preferences as user_preferences
 from wi_super_root.agent.tools.user.connections.linkedin import linkedin_summary
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 
@@ -30,26 +32,29 @@ def _google_services(scopes: list[str]) -> str:
     return ", ".join(names) or "no data access"
 
 
-_MEMORY_HEADINGS = {"profile": "About them", "directive": "How they want Wi to behave", "fact": "Things they told Wi"}
-
-
-def describe_memories(memories: list[UserMemory]) -> list[str]:
-    """Every memory, grouped by kind - so "what do you remember about me"
-    is complete and honest, and they can ask Wi to forget any of it."""
-    if not memories:
-        return ["What they asked Wi to remember: nothing yet"]
-    lines = ["What they asked Wi to remember (they can say \"forget ...\" to remove any of it):"]
-    for kind, heading in _MEMORY_HEADINGS.items():
-        texts = [m.text for m in memories if m.kind == kind]
-        if texts:
-            lines.append(f"  {heading}:")
-            lines.extend(f"    - {t}" for t in texts)
+def describe_saved(preferences: list[UserPreference], memories: list[UserMemory]) -> list[str]:
+    """Their preferences and everything Wi remembers - so "what do you
+    remember about me" is complete and honest, and they can ask Wi to
+    forget any of it."""
+    lines = []
+    if preferences:
+        lines.append("Their preferences (how they want Wi to treat them):")
+        lines.extend(f"  - {p.text}" for p in preferences)
+    else:
+        lines.append("Their preferences: none saved yet")
+    if memories:
+        lines.append("What Wi remembers about their life:")
+        lines.extend(f"  - {m.text}" for m in memories)
+    else:
+        lines.append("What Wi remembers about their life: nothing yet")
+    if preferences or memories:
+        lines.append("(They can say \"forget ...\" to remove any of it.)")
     return lines
 
 
 def describe_user(
     user: User, connections: list[GoogleConnection], tz_name: str | None, tz_source: str,
-    memories: list[UserMemory] | None = None,
+    saved: tuple[list[UserPreference], list[UserMemory]] = ([], []),
 ) -> str:
     lines = ["What Wi has on file about this user:"]
     if user.name:
@@ -84,19 +89,19 @@ def describe_user(
     )
     if user.invite_code:
         lines.append(f"Their invite code: {user.invite_code}")
-    lines.extend(describe_memories(memories or []))
+    lines.extend(describe_saved(*saved))
     return "\n".join(lines)
 
 
-async def _memories(user_id: uuid.UUID) -> list[UserMemory]:
+async def _saved(user_id: uuid.UUID) -> tuple[list[UserPreference], list[UserMemory]]:
     """Never raises: a failed read (e.g. before the migration has run)
-    only leaves the memories out."""
+    only leaves them out."""
     try:
         async with db_manager.session() as session:
-            return await memory_store.active(session, user_id)
+            return await user_preferences.active(session, user_id), await user_memory.active(session, user_id)
     except Exception:
-        logger.warning("could not read the user's memories", exc_info=True)
-        return []
+        logger.warning("could not read the user's preferences and memories", exc_info=True)
+        return [], []
 
 
 @tool
@@ -104,7 +109,8 @@ async def about_me(config: RunnableConfig) -> str:
     """What Wi knows about the user themselves, straight from their account:
     name, WhatsApp number, email, when they joined, time zone, connected
     Google account, LinkedIn profile (role, company, education, skills),
-    data setting, invite code, and everything they asked Wi to remember.
+    data setting, invite code, their preferences, and everything Wi
+    remembers about them.
     Use for "what do you know about me", "what do you remember about me",
     "what's my email on file", "which Gmail did I connect", "what does my
     LinkedIn say", "what's my invite code". Answer only what was asked,
@@ -120,8 +126,8 @@ async def about_me(config: RunnableConfig) -> str:
                 GoogleConnection.user_id == uid, GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
             )
         )).scalars().all())
-    memories = await _memories(uid)
+    saved = await _saved(uid)
     if user is None:
         return "No account found for this user."
     tz_name, tz_source = await resolve_timezone(uid, user.phone_number)
-    return describe_user(user, connections, tz_name, tz_source, memories)
+    return describe_user(user, connections, tz_name, tz_source, saved)

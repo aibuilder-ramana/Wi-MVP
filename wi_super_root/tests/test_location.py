@@ -10,12 +10,13 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.memory import identity as user_identity
+from wi_super_root.agent.memory.identity import Identity
 from wi_super_root.agent.tools.answers import exa as _exa
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.user import location as _location
 from wi_super_root.agent.tools.user import location_tool
 from wi_super_root.agent.tools.user.location import Location
-from wi_super_root.agent.tools.user.profile import UserProfile
 from wi_super_root.clarify import readiness
 from wi_super_root.clarify import router as research_turn
 
@@ -60,15 +61,15 @@ async def test_set_location_saves_area_city_country(monkeypatch):
 # ------------------------------------------------------- the user in every prompt
 
 def test_the_profile_lists_what_wi_knows():
-    profile = UserProfile(Location("HSR Layout", "Bangalore", "India"), "Asia/Kolkata", "Backend engineer")
+    profile = Identity(Location("HSR Layout", "Bangalore", "India"), "Asia/Kolkata", "Backend engineer")
     assert profile.text() == "Lives in: HSR Layout, Bangalore, India\nTime zone: Asia/Kolkata\nWork: Backend engineer"
-    assert UserProfile().text() == ""
+    assert Identity().text() == ""
 
 
 def test_the_agent_prompt_has_the_user_and_leaves_asking_to_the_clarify_step():
-    known = graph_module.about_the_user("Lives in: HSR Layout, Bangalore, India")
+    known = user_identity.prompt_section("Lives in: HSR Layout, Bangalore, India")
     assert "Lives in: HSR Layout, Bangalore, India" in known and "set_location" not in known
-    unknown = graph_module.about_the_user("")
+    unknown = user_identity.prompt_section("")
     assert "don't guess it" in unknown and "set_location" in unknown
     assert "ask" not in unknown                     # one place asks: clarify/readiness.py
 
@@ -88,7 +89,7 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
         return "Asia/Kolkata", "phone"
 
     async def load(user_id, tz_name):
-        return UserProfile(Location(None, "Pune", "India"), tz_name)
+        return Identity(Location(None, "Pune", "India"), tz_name)
 
     async def passthrough(*a):
         return research_turn.PASS
@@ -96,7 +97,7 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
     monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
-    monkeypatch.setattr(graph_module.user_profile, "load", load)
+    monkeypatch.setattr(graph_module.user_identity, "load", load)
     monkeypatch.setattr(graph_module.research_turn, "handle", passthrough)
     await graph_module.ainvoke_agent(USER, "910000000000", "hi")
     assert seen["profile"] == "Lives in: Pune, India\nTime zone: Asia/Kolkata"
