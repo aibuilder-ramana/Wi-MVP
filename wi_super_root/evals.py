@@ -88,7 +88,7 @@ CASES: list[EvalCase] = [
     ]),
     EvalCase("own_data_is_not_get_answer", [
         Turn("What's on my calendar tomorrow?", expect_any_of=["get_upcoming_events"], forbid=["get_answer"]),
-        Turn("Remind me at 5pm to call mom", forbid=["get_answer"]),
+        Turn("Remind me at 5pm to call mom", expect_any_of=["manage_reminders"], forbid=["get_answer"]),
     ]),
     EvalCase("live_calendar_vs_filtered", [
         Turn("What's on my calendar in the next week?",
@@ -181,7 +181,12 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     # (see module docstring) - a real from_number would instead carry
     # history forward across turns, same as production.
     result = await graph.ainvoke(
-        {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER},
+        # A known time zone, like every real user (their setting, Google
+        # Calendar or their phone's country - user/timezone.py): without one
+        # the agent asks "which city are you in?" before any calendar or
+        # reminder tool, which is not what these cases test.
+        {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER,
+         "timezone": "Asia/Kolkata"},
         config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER, "thread_id": str(uuid.uuid4())}},
     )
     tools_called = [

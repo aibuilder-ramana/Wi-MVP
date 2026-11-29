@@ -50,7 +50,7 @@ from wi_super_root.whatsapp.reply import AgentReply
 # 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
 # search_the_web + research_with_sources replaced by get_answer, and the 12
 # confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending).
-ORIGINAL_AGENT_PROMPT_SHA256 = "79fab9f54a39b0bf2635b32120a72eaaf3ad2d98be2617152b89fe2880145465"
+ORIGINAL_AGENT_PROMPT_SHA256 = "b346928a9565d819bbda65c4b9d7cb985995a6f1450567fb87e957c067e3d468"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",

@@ -585,7 +585,7 @@ async def test_a_research_reply_is_sent_verbatim(monkeypatch):
 
 def test_the_agent_is_told_to_use_get_answer():
     prompt = graph_module.build_system_prompt(False)
-    assert "- get_answer for any question that needs information or advice from the web" in prompt
+    assert "- get_answer for any question that needs information or advice" in prompt
     assert "look that up first with the right tool" in prompt
     assert "Criticality" not in prompt                  # the agent never sees a score
 
