@@ -1,4 +1,4 @@
-"""The command handlers behind manage_nudges: create, list, modify,
+"""The command handlers behind manage_reminders: create, list, modify,
 snooze, complete, skip, cancel, undo, settings, and confirm/decline of a
 pending question. Each runs inside the caller's transaction and returns a
 NudgeReply - it never raises for a user-level problem (unknown reminder,

@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
-from wi_super_root.drafts import pending as pa
+from wi_super_root.agent.tools.drafts import pending as pa
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
@@ -48,12 +48,9 @@ async def _add(db, user_id, kind, payload=None, minutes=30, status=PendingAction
         ))
 
 
-async def _resolve(db, user_id, own_kind, verb="confirm", check_expiry=True):
+async def _resolve(db, user_id, verb="confirm", check_expiry=True):
     async with db.session() as session:
-        return await pa.resolve_pending(
-            session, user_id, own_kind, pa.other_write_kinds(own_kind),
-            pa.label_for(own_kind), "item", verb, check_expiry,
-        )
+        return await pa.resolve_pending(session, user_id, verb, check_expiry)
 
 
 async def _statuses(db, user_id):
@@ -80,40 +77,39 @@ async def test_a_draft_is_stored_pending_with_its_ttl(db):
 
 # --- confirm / cancel arbitration ---------------------------------------------
 
-async def test_confirming_the_one_pending_draft_of_your_own_kind_returns_it(db, nudges_off):
+async def test_confirming_the_one_pending_draft_returns_it(db, nudges_off):
     user_id = await add_user(db)
     await _add(db, user_id, "send_email", {"to": "a@example.test"})
-    action = await _resolve(db, user_id, "send_email")
+    action = await _resolve(db, user_id)
     assert isinstance(action, PendingAgentAction) and action.kind == "send_email"
 
 
 async def test_nothing_pending_says_so(db, nudges_off):
     user_id = await add_user(db)
-    assert await _resolve(db, user_id, "create_event") == "There's no pending draft calendar event draft to confirm."
+    assert await _resolve(db, user_id) == "There's nothing waiting for a yes or no right now - nothing to confirm."
 
 
 async def test_another_users_draft_is_never_found(db, nudges_off):
     owner = await add_user(db)
     stranger = await add_user(db, phone_number="+14155550999")
     await _add(db, owner, "send_email")
-    assert isinstance(await _resolve(db, stranger, "send_email"), str)
+    assert isinstance(await _resolve(db, stranger), str)
 
 
-async def test_the_wrong_tool_points_at_what_is_actually_pending(db, nudges_off):
-    """A bare 'yes' routed to the calendar tool while only an email is pending
-    must not act on the email - it names it instead."""
+async def test_whatever_kind_is_waiting_is_the_one_acted_on(db, nudges_off):
+    """One confirm tool for every kind: a bare 'yes' reaches the one draft
+    that is actually waiting, whatever it is."""
     user_id = await add_user(db)
-    await _add(db, user_id, "send_email")
-    message = await _resolve(db, user_id, "create_event")
-    assert message == ("There's no pending draft calendar event draft to confirm - "
-                       "did you mean to confirm the pending email draft instead?")
+    await _add(db, user_id, "place_food_order")
+    action = await _resolve(db, user_id)
+    assert isinstance(action, PendingAgentAction) and action.kind == "place_food_order"
 
 
 async def test_two_kinds_pending_is_ambiguous_and_lists_both(db, nudges_off):
     user_id = await add_user(db)
     await _add(db, user_id, "send_email")
     await _add(db, user_id, "place_food_order")
-    message = await _resolve(db, user_id, "send_email", verb="cancel", check_expiry=False)
+    message = await _resolve(db, user_id, verb="cancel", check_expiry=False)
     assert message == ("You have more than one pending item right now - say which one "
                        "(the email draft or the food order) to cancel.")
     # Nothing was touched.
@@ -124,7 +120,7 @@ async def test_an_expired_draft_of_another_kind_does_not_make_it_ambiguous(db, n
     user_id = await add_user(db)
     await _add(db, user_id, "send_email", minutes=-60)
     await _add(db, user_id, "create_event")
-    action = await _resolve(db, user_id, "create_event")
+    action = await _resolve(db, user_id)
     assert isinstance(action, PendingAgentAction) and action.kind == "create_event"
 
 
@@ -132,7 +128,7 @@ async def test_confirmed_or_cancelled_drafts_no_longer_count(db, nudges_off):
     user_id = await add_user(db)
     await _add(db, user_id, "send_email", status=PendingActionStatus.CANCELLED)
     await _add(db, user_id, "create_event")
-    action = await _resolve(db, user_id, "create_event")
+    action = await _resolve(db, user_id)
     assert isinstance(action, PendingAgentAction)
 
 
@@ -140,7 +136,7 @@ async def test_reminder_questions_join_the_arbitration_when_nudges_are_on(db, nu
     user_id = await add_user(db)
     await _add(db, user_id, "create_event")
     await _add(db, user_id, "nudge_cancel", {"summary": "Cancel 'call Mom'?"})
-    message = await _resolve(db, user_id, "create_event")
+    message = await _resolve(db, user_id)
     assert "the calendar event draft or the reminder question" in message
 
 
@@ -148,15 +144,16 @@ async def test_reminder_questions_are_invisible_when_nudges_are_off(db, nudges_o
     user_id = await add_user(db)
     await _add(db, user_id, "create_event")
     await _add(db, user_id, "nudge_cancel", {"summary": "Cancel 'call Mom'?"})
-    action = await _resolve(db, user_id, "create_event")
+    action = await _resolve(db, user_id)
     assert isinstance(action, PendingAgentAction) and action.kind == "create_event"
 
 
-async def test_a_lone_pending_reminder_question_is_named_to_the_email_tool(db, nudges_on):
+async def test_a_lone_pending_reminder_question_goes_to_manage_reminders(db, nudges_on):
     user_id = await add_user(db)
     await _add(db, user_id, "nudge_modify_series", {"summary": "This one or all future?"})
-    message = await _resolve(db, user_id, "send_email")
-    assert message.endswith("did you mean to confirm the pending reminder question instead?")
+    message = await _resolve(db, user_id)
+    assert "answer it with manage_reminders" in message
+    assert await _statuses(db, user_id) == {"nudge_modify_series": PendingActionStatus.PENDING}
 
 
 # --- expiry, at the moment of confirming ----------------------------------------
@@ -178,7 +175,7 @@ async def test_confirm_marks_a_just_expired_draft_expired(db, nudges_off, monkey
             return real_now if cls.calls == 1 else real_now + timedelta(minutes=5)
 
     monkeypatch.setattr(pa, "datetime", _Later)
-    message = await _resolve(db, user_id, "send_email")
+    message = await _resolve(db, user_id)
     assert message == "That draft has expired - ask me to draft it again."
     assert await _statuses(db, user_id) == {"send_email": PendingActionStatus.EXPIRED}
 
@@ -197,7 +194,7 @@ async def test_cancel_does_not_check_expiry(db, nudges_off, monkeypatch):
             return real_now if cls.calls == 1 else real_now + timedelta(minutes=5)
 
     monkeypatch.setattr(pa, "datetime", _Later)
-    action = await _resolve(db, user_id, "send_email", verb="cancel", check_expiry=False)
+    action = await _resolve(db, user_id, verb="cancel", check_expiry=False)
     assert isinstance(action, PendingAgentAction)
     assert await _statuses(db, user_id) == {"send_email": PendingActionStatus.PENDING}
 
@@ -248,5 +245,4 @@ def test_labels_fall_back_for_unknown_kinds():
     assert pa.label_for("respond_event") == "invite reply"
     assert pa.label_for("mystery") == "pending item"
     assert pa.label_for("mystery", "thing") == "thing"
-    assert "send_email" not in pa.other_write_kinds("send_email")
-    assert len(pa.other_write_kinds("send_email")) == len(pa.WRITE_KINDS) - 1
+    assert set(pa.WRITE_KINDS) <= set(pa.pending_kinds())

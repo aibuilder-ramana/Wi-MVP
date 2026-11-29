@@ -1,13 +1,13 @@
-from wi_super_root.agent.tools.about_me_tool import about_me
-from wi_super_root.agent.tools.calendar_tool import (
-    cancel_create_event,
-    cancel_delete_event,
-    cancel_respond_to_invite,
-    cancel_update_event,
-    confirm_create_event,
-    confirm_delete_event,
-    confirm_respond_to_invite,
-    confirm_update_event,
+from wi_super_root.agent.tools.answers.get_answer_tool import get_answer
+from wi_super_root.agent.tools.drafts.tools import cancel_pending, confirm_pending
+from wi_super_root.agent.tools.food.swiggy_tool import (
+    add_to_food_cart,
+    draft_place_food_order,
+    get_food_menu,
+    search_food,
+    track_my_food_order,
+)
+from wi_super_root.agent.tools.google.calendar_tool import (
     draft_create_event,
     draft_delete_event,
     draft_respond_to_invite,
@@ -15,35 +15,26 @@ from wi_super_root.agent.tools.calendar_tool import (
     find_free_slots,
     get_upcoming_events,
 )
-from wi_super_root.agent.tools.connector_tool import connect_account
-from wi_super_root.agent.tools.email_tool import (
-    cancel_send_email,
-    confirm_send_email,
+from wi_super_root.agent.tools.google.email_tool import (
     draft_reply_email,
     draft_send_email,
     get_recent_emails,
     search_emails,
 )
-from wi_super_root.agent.tools.linkedin_tool import career_context, connect_linkedin
-from wi_super_root.agent.tools.location_tool import set_location
-from wi_super_root.agent.tools.nudges_tool import manage_nudges
-from wi_super_root.agent.tools.personfinder_tool import find_people
-from wi_super_root.agent.tools.research_tool import research_with_sources
-from wi_super_root.agent.tools.search_tool import search_the_web
-from wi_super_root.agent.tools.swiggy_tool import (
-    add_to_food_cart,
-    cancel_place_food_order,
-    confirm_place_food_order,
-    draft_place_food_order,
-    get_food_menu,
-    search_food,
-    track_my_food_order,
-)
-from wi_super_root.agent.tools.timezone_tool import set_timezone
+from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
+from wi_super_root.agent.tools.user.about_me_tool import about_me
+from wi_super_root.agent.tools.user.google_connect_tool import connect_account
+from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
+from wi_super_root.agent.tools.user.location_tool import set_location
+from wi_super_root.agent.tools.user.timezone_tool import set_timezone
 
-# The old recommend_people tool remains removed: it wrapped synthetic
-# Circle/Social data. find_people below is its production-safe successor,
-# implemented independently over real Gmail/Calendar interaction rows.
+# Tools grouped by folder: user/ (what Wi knows about the user, connecting
+# accounts), answers/ (get_answer: web search or Exa research,
+# chosen by the criticality score - plain functions, not tools), google/ (Gmail, Calendar),
+# reminders/, food/ (Swiggy). The agent sees one flat list.
+#
+# find_people (wi_personfinder: who in your Gmail/Calendar can help) was
+# removed from the agent 2026-11-29; the package and its consumer remain.
 #
 # ask_personal_knowledge_base removed 2026-10-25 - confirmed live that
 # every real production user's knowledge graph is empty right now
@@ -59,34 +50,24 @@ from wi_super_root.agent.tools.timezone_tool import set_timezone
 # content questions. Re-add once ingestion is actually turned back on
 # AND the graph-answer accuracy issue above is separately addressed.
 # The agent as it was before reminders existed. Kept as its own list so a
-# number that isn't allowed to use Nudges is served by exactly this.
+# number that isn't allowed to use reminders is served by exactly this.
 BASE_TOOLS = [
-    search_the_web,
-    research_with_sources,
+    get_answer,
     connect_account,
     career_context,
     connect_linkedin,
     get_recent_emails,
     search_emails,
     draft_send_email,
-    confirm_send_email,
-    cancel_send_email,
+    confirm_pending,
+    cancel_pending,
     get_upcoming_events,
-    find_people,
     draft_create_event,
-    confirm_create_event,
-    cancel_create_event,
     draft_update_event,
-    confirm_update_event,
-    cancel_update_event,
     draft_delete_event,
-    confirm_delete_event,
-    cancel_delete_event,
     draft_reply_email,
     find_free_slots,
     draft_respond_to_invite,
-    confirm_respond_to_invite,
-    cancel_respond_to_invite,
     set_timezone,
     set_location,
     about_me,
@@ -94,12 +75,10 @@ BASE_TOOLS = [
     get_food_menu,
     add_to_food_cart,
     draft_place_food_order,
-    confirm_place_food_order,
-    cancel_place_food_order,
     track_my_food_order,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
-NUDGE_TOOLS = [manage_nudges]
+REMINDER_TOOLS = [manage_reminders]
 
-ALL_TOOLS = BASE_TOOLS + NUDGE_TOOLS
+ALL_TOOLS = BASE_TOOLS + REMINDER_TOOLS

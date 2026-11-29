@@ -10,14 +10,14 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.tools import location_tool
+from wi_super_root.agent.tools.answers import exa as _exa
+from wi_super_root.agent.tools.answers import research as _research
+from wi_super_root.agent.tools.user import location as _location
+from wi_super_root.agent.tools.user import location_tool
+from wi_super_root.agent.tools.user.location import Location
+from wi_super_root.agent.tools.user.profile import UserProfile
 from wi_super_root.clarify import readiness
 from wi_super_root.clarify import router as research_turn
-from wi_super_root.research import answer as _research
-from wi_super_root.research import exa as _exa
-from wi_super_root.user import location as _location
-from wi_super_root.user.location import Location
-from wi_super_root.user.profile import UserProfile
 
 USER = uuid.uuid4()
 
@@ -65,12 +65,12 @@ def test_the_profile_lists_what_wi_knows():
     assert UserProfile().text() == ""
 
 
-def test_the_agent_prompt_has_the_user_or_asks_for_their_area_first():
+def test_the_agent_prompt_has_the_user_and_leaves_asking_to_the_clarify_step():
     known = graph_module.about_the_user("Lives in: HSR Layout, Bangalore, India")
     assert "Lives in: HSR Layout, Bangalore, India" in known and "set_location" not in known
     unknown = graph_module.about_the_user("")
-    assert "ask for their area and city" in unknown and "never a street or house number" in unknown
-    assert "set_location" in unknown
+    assert "don't guess it" in unknown and "set_location" in unknown
+    assert "ask" not in unknown                     # one place asks: clarify/readiness.py
 
 
 async def test_the_profile_reaches_the_agent_state(monkeypatch):
@@ -93,7 +93,7 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
     async def passthrough(*a):
         return research_turn.PASS
 
-    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_nudges=False: Graph())
+    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
     monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
     monkeypatch.setattr(graph_module.user_profile, "load", load)

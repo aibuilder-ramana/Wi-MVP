@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from wi_super_root.internal_api import tasks as api
+from wi_super_root import internal_api as api
 from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 
@@ -89,7 +89,7 @@ def test_an_explicit_connect_request_is_not_replayed():
 
 def test_a_tool_result_that_is_not_a_connect_prompt_is_not_replayed():
     messages = [HumanMessage("remind me to call Mom"),
-                ToolMessage(content="Set", name="manage_nudges", tool_call_id="c2", artifact={"kind": "nudge"})]
+                ToolMessage(content="Set", name="manage_reminders", tool_call_id="c2", artifact={"kind": "nudge"})]
     assert api.question_awaiting_connection(messages) is None
 
 

@@ -35,11 +35,10 @@ from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
 from wi_super_root.agent.checkpointer import close_checkpointer, init_checkpointer
 from wi_super_root.agent.memory import chat_retention
+from wi_super_root.agent.tools.answers.criticality import canary as criticality_canary
+from wi_super_root.agent.tools.answers.criticality import client as criticality_client
 from wi_super_root.config import get_settings
-from wi_super_root.criticality import canary as criticality_canary
-from wi_super_root.criticality import client as criticality_client
-from wi_super_root.internal_api.graph_admin import router as graph_admin_router
-from wi_super_root.internal_api.tasks import router as internal_router
+from wi_super_root.internal_api import router as internal_router
 from wi_super_root.whatsapp.webhook import router as meta_whatsapp_router
 
 configure_logging("wi-super-root")
@@ -165,7 +164,6 @@ instrument_app(app)  # request spans, HTTP metrics, X-Request-ID
 
 app.include_router(meta_whatsapp_router)
 app.include_router(internal_router)
-app.include_router(graph_admin_router)
 
 
 @app.get("/health", response_model=None)

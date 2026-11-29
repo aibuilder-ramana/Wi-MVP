@@ -38,7 +38,7 @@ from typing import Any
 
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
-from wi_super_root.drafts.confirm import fast_client
+from wi_super_root.agent.llm import fast_client
 
 logger = logging.getLogger("wi_super_root.clarify.readiness")
 

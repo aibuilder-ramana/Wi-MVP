@@ -11,8 +11,8 @@ from wi_criticality.contract import MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES, MAX
 from wi_criticality.main import create_app
 from wi_criticality.providers import ProviderError
 from wi_criticality.providers.fake import FakeProvider
-from wi_super_root.criticality import client as criticality_client
-from wi_super_root.criticality import context as criticality_context
+from wi_super_root.agent.tools.answers.criticality import client as criticality_client
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 
 TOKEN = "contract-token"  # noqa: S105 - a made-up value
 

@@ -1,9 +1,8 @@
 """The smaller agent tools and helpers: connect_account, the LinkedIn tools,
-find_people's flag/failure handling, web search, the confirmation classifier,
-carousel card building, the Meta send wrappers, the chat-model factory, the
-graph admin route and the server's own health / error handler / lifespan.
+the confirmation classifier,
+carousel card building, the Meta send wrappers, the chat-model factory and the server's own health / error handler / lifespan.
 Every outside service (Meta, OpenAI/Anthropic, Neo4j, Kafka consumers,
-PersonFinder, LinkedIn lookup) is faked."""
+LinkedIn lookup) is faked."""
 import asyncio
 import uuid
 from types import SimpleNamespace
@@ -14,9 +13,9 @@ from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
 from wi_super_root import server
 from wi_super_root.agent import llm as agent_llm
-from wi_super_root.agent.tools import connector_tool, linkedin_tool, personfinder_tool, search_tool
-from wi_super_root.drafts import confirm as classifier
-from wi_super_root.internal_api import graph_admin as graph_admin_api
+from wi_super_root.agent.tools.drafts import confirm as classifier
+from wi_super_root.agent.tools.user import google_connect_tool as connector_tool
+from wi_super_root.agent.tools.user import linkedin_tool
 from wi_super_root.whatsapp import send as meta_tool
 from wi_super_root.whatsapp.cards import carousel_cards as cards
 
@@ -125,69 +124,6 @@ async def test_a_profile_that_could_not_be_found_says_so(li):
     assert await run(linkedin_tool.connect_linkedin, linkedin_url="linkedin.com/in/x") == "Saved your LinkedIn info."
 
 
-# --- find_people ------------------------------------------------------------------------------
-
-@pytest.fixture
-def finder(monkeypatch):
-    state = SimpleNamespace(enabled=True, requests=[], error=None)
-
-    flags = SimpleNamespace(personfinder_enabled_for=lambda phone: state.enabled)
-    monkeypatch.setattr(personfinder_tool, "get_data_access_settings", lambda: SimpleNamespace(feature_flags=flags))
-
-    async def find(user_id, request):
-        state.requests.append((user_id, request))
-        if state.error:
-            raise state.error
-        return personfinder_tool.FindPeopleResponse(status="no_match")
-
-    monkeypatch.setattr(personfinder_tool, "run_personfinder", find)
-    return state
-
-
-async def test_find_people_is_unavailable_when_flagged_off(finder):
-    finder.enabled = False
-    result = await run(personfinder_tool.find_people, request="who knows tax?")
-    assert result["status"] == "temporarily_unavailable" and finder.requests == []
-
-
-async def test_find_people_clamps_the_result_count(finder):
-    await run(personfinder_tool.find_people, request="who knows tax?", max_results=10)
-    await run(personfinder_tool.find_people, request="who knows tax?", max_results=0)
-    assert [r.max_results for _, r in finder.requests] == [3, 1]
-    assert finder.requests[0][0] == USER
-
-
-async def test_a_personfinder_failure_is_reported_as_unavailable(finder):
-    finder.error = RuntimeError("graph down")
-    assert (await run(personfinder_tool.find_people, request="x"))["status"] == "temporarily_unavailable"
-
-
-async def test_web_search_sends_the_users_local_date_place_and_recent_words(monkeypatch):
-    user_id = uuid.uuid4()
-    seen = {}
-
-    async def answer(query, *, user_id, today=None, about_user=""):
-        seen.update(query=query, user_id=user_id, today=today, about_user=about_user)
-        return "Goa"
-
-    monkeypatch.setattr(search_tool, "answer_from_general_knowledge", answer)
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-    state = {"timezone": "Asia/Kolkata", "messages": [
-        HumanMessage("bachelor trip in Dec"), AIMessage("Where from?"), ToolMessage("an email body", tool_call_id="t"),
-        HumanMessage("[Pending-action classifier: CONFIRM] from Hyderabad, 6 of us"),
-    ]}
-    config = {"configurable": {"user_id": user_id}}
-    assert await search_tool.search_the_web.coroutine(query="beach destinations", config=config, state=state) == "Goa"
-    assert seen["query"] == "beach destinations" and seen["user_id"] == user_id and seen["today"]
-    assert seen["about_user"] == (
-        "time zone Asia/Kolkata; their recent messages, oldest first: bachelor trip in Dec | from Hyderabad, 6 of us"
-    )                                                  # Wi's notes, Wi's replies and tool results never go
-
-
-def test_web_search_with_nothing_known_sends_nothing_extra():
-    assert search_tool.about_user({"messages": []}) == ""
-
-
 # --- confirmation classifier ------------------------------------------------------------------------
 
 @pytest.fixture
@@ -208,7 +144,8 @@ def fast_llm(monkeypatch):
     agent = SimpleNamespace(provider="anthropic", model="big", fast_model="small",
                             anthropic_api_key="ak", openai_api_key="ok")
     monkeypatch.setattr(classifier, "get_settings", lambda: SimpleNamespace(agent=agent))
-    monkeypatch.setattr(classifier, "build_client", build)
+    monkeypatch.setattr(agent_llm, "get_settings", lambda: SimpleNamespace(agent=agent))
+    monkeypatch.setattr(agent_llm, "build_client", build)
     monkeypatch.setattr(classifier, "get_data_access_settings", lambda: SimpleNamespace(
         feature_flags=SimpleNamespace(nudges_plumbing_enabled=state.nudges)))
     state.agent = agent
@@ -335,19 +272,7 @@ def test_the_chat_model_follows_the_provider_with_the_budget_callback(monkeypatc
         assert kwargs["api_key"] == "ak"
 
 
-# --- graph admin + server ---------------------------------------------------------------------------------------
-
-async def test_the_graph_admin_route_deletes_that_users_graph(monkeypatch):
-    deleted = []
-
-    class Graph:
-        async def delete_user(self, user_id):
-            deleted.append(user_id)
-
-    monkeypatch.setattr(graph_admin_api, "get_graph_service", lambda: Graph())
-    assert await graph_admin_api.delete_user_graph(str(USER)) == {"status": "deleted"}
-    assert deleted == [USER]
-
+# --- server ---------------------------------------------------------------------------------------
 
 async def test_health_reports_the_service_and_commit():
     body = await server.health_check()

@@ -171,8 +171,8 @@ Today `_answer_signed_in` ([pipeline.py:318](../wi_super_root/whatsapp/turns.py#
 | File | Change |
 |---|---|
 | `wi_super_root/whatsapp/turns.py` | Sections 5.1 and 5.2 |
-| `wi_super_root/criticality/client.py` (new) | HTTP client; returns `unknown` on any error; never raises |
-| `wi_super_root/criticality/context.py` (new) | Context building and filtering |
+| `wi_super_root/agent/tools/answers/criticality/client.py` (new) | HTTP client; returns `unknown` on any error; never raises |
+| `wi_super_root/agent/tools/answers/criticality/context.py` (new) | Context building and filtering |
 | `wi_super_root/config.py` | Service URL and client timeout |
 | `wi_common/config/__init__.py` | One flag, `criticality_mode` |
 | `wi_super_root/telemetry.py` | New instruments |

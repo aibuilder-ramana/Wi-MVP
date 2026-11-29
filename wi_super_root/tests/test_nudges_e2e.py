@@ -1,5 +1,5 @@
 """End to end through the real LangGraph machinery: a scripted model calls
-the real manage_nudges tool, which hits the real wi_nudges service and
+the real manage_reminders tool, which hits the real wi_nudges service and
 Postgres; the reply is read back the way the pipeline reads it. Needs
 NUDGES_TEST_DATABASE_URL (a disposable Postgres)."""
 import os
@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from wi_common.config import get_settings
 from wi_super_root.agent.graph import reply_from_result
-from wi_super_root.agent.tools.nudges_tool import manage_nudges
+from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
@@ -33,7 +33,7 @@ class ScriptedModel(GenericFakeChatModel):
 
 
 def tool_call(call_id="1", **args):
-    return {"name": "manage_nudges", "args": args, "id": call_id}
+    return {"name": "manage_reminders", "args": args, "id": call_id}
 
 
 @pytest_asyncio.fixture
@@ -83,7 +83,7 @@ async def user():
 
 
 async def run_agent(user_id, script, message_id, question="remind me"):
-    graph = create_react_agent(ScriptedModel(messages=iter(script)), [manage_nudges])
+    graph = create_react_agent(ScriptedModel(messages=iter(script)), [manage_reminders])
     result = await graph.ainvoke(
         {"messages": [("user", question)]},
         config={"configurable": {"user_id": user_id, "from_number": "14155550123", "inbound_message_id": message_id}},

@@ -12,7 +12,7 @@ import pytest_asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
-from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.whatsapp import turns as pipeline

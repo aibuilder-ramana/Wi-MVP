@@ -20,8 +20,7 @@ carousels are worth computing (criticality/gate.py).
 A user with no Google connection is NOT gated here (2026-10-26)
 - they still reach the real agent for anything that doesn't need Google
 at all (general knowledge, web search). Each Google-touching tool
-(get_recent_emails/search_emails/get_upcoming_events/confirm_send_email/
-confirm_create_event - see user/connections/google.py's
+(get_recent_emails/search_emails/get_upcoming_events/confirm_pending - see user/connections/google.py's
 not_connected_message) returns its own real connect/reconnect link
 inline only when actually invoked, so the prompt to connect is specific
 to whatever question triggered it rather than blocking every single
@@ -53,10 +52,10 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
-from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
+from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
-from wi_super_root.criticality import context as criticality_context
-from wi_super_root.criticality import gate as criticality_gate
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import handle_presignup
 from wi_super_root.whatsapp.formatting import (
@@ -277,7 +276,7 @@ async def _previous_human_message(user_id: uuid.UUID) -> str | None:
     """The human message BEFORE this turn's own - e.g. the career question
     that made career_context ask for LinkedIn in the first place, one
     turn before the one where connect_linkedin actually ran. Same "find
-    the real question behind this turn" idea as internal_api/tasks.py's
+    the real question behind this turn" idea as internal_api.py's
     _last_human_message for Google's connect flow, just read off the live
     checkpoint instead of reasoning about which tool preceded which.
     """
@@ -318,7 +317,7 @@ async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> s
         previous_question = await _previous_human_message(user.id)
         if previous_question:
             # Mirrors the Google connect flow's own replay
-            # (internal_api/tasks.py's google_connected) -
+            # (internal_api.py's google_connected) -
             # just synchronous here, since LinkedIn connects
             # entirely in-band with no separate OAuth-
             # callback HTTP call to hang a replay off of.
@@ -349,10 +348,10 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         # The read and the call both run alongside the agent; the verdict is
         # awaited only once the answer is ready.
         history = _history_before_turn(user.id, datetime.now(UTC))
-        # Gate mode: the router scores the complete question after the
-        # clarifying step (clarify/router.py); shadow mode scores now.
+        # Gate mode: nothing is scored unless the agent calls get_answer
+        # (criticality/gate.py); shadow mode scores now.
         outcome.classification = criticality_gate.start(mode, turn.body, history, deferred=mode == "gate")
-    with criticality_gate.routing(outcome.classification):   # a critical web question is researched
+    with criticality_gate.routing(outcome.classification):   # get_answer scores through it
         outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
     outcome.answer = outcome.agent_reply.text
     if flags.is_demo_phone(user.phone_number):
@@ -419,9 +418,9 @@ async def _recommend(turn: _Turn, user_id: uuid.UUID, query: str, mode: str) -> 
 
 
 async def _send_recommendations(turn: _Turn, outcome: _Outcome) -> None:
-    """Demo only, after the answer has gone out. In criticality "gate" mode a
-    confident "not critical" skips the carousels; "shadow" only records what
-    it would have done. A failure here is logged and nothing more: the user
+    """Demo only, after the answer has gone out. In criticality "gate" mode
+    the carousels follow only a question get_answer researched; "shadow"
+    only records what it would have done. A failure here is logged and nothing more: the user
     already has their answer."""
     query, user_id = outcome.recommendation_query, outcome.user_id
     if outcome.status != "SUCCESS" or query is None or user_id is None:
@@ -433,7 +432,9 @@ async def _send_recommendations(turn: _Turn, outcome: _Outcome) -> None:
             return
         mode = classification.mode
         verdict = await classification.verdict() if mode == "gate" else None
-        if verdict is not None and verdict.suppresses:
+        # Gate mode: cards only with research - get_answer scored the
+        # question at or above RESEARCH_THRESHOLD. No get_answer, no score.
+        if mode == "gate" and not criticality_gate.goes_deep(verdict):
             criticality_gate.record(mode, verdict, None)
             return
         produced = await _recommend(turn, user_id, query, mode)

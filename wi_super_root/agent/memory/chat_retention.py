@@ -33,9 +33,9 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent.checkpointer import get_checkpointer
+from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import chat_memory
 from wi_super_root.config import get_settings
-from wi_super_root.drafts.confirm import fast_client
 
 logger = logging.getLogger("wi_super_root.agent.memory.chat_retention")
 

@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools import email_tool as mail
-from wi_super_root.user.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
+from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.google import email_tool as mail
+from wi_super_root.agent.tools.user.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER}}
@@ -82,7 +83,7 @@ def world(monkeypatch):
     async def create_pending_action(_user, kind, payload, _ttl):
         state.drafts.append((kind, payload))
 
-    async def resolve_pending(_session, _user, kind, *_args, **_kwargs):
+    async def resolve_pending(_session, _user, *_args, **_kwargs):
         return state.pending
 
     class _Session:
@@ -96,7 +97,7 @@ def world(monkeypatch):
     monkeypatch.setattr(mail, "authed_service", authed_service)
     monkeypatch.setattr(mail, "not_connected_message", not_connected)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(mail, "resolve_pending", resolve_pending)
+    monkeypatch.setattr(drafts_tools, "resolve_pending", resolve_pending)
     monkeypatch.setattr(mail.db_manager, "session", session)
     return state
 
@@ -183,7 +184,7 @@ async def test_a_reply_to_nothing_is_refused(world):
 
 async def test_confirming_sends_the_drafted_email(world):
     world.pending = _pending({"to": "a@example.test", "subject": "Hi", "body": "Lunch?"})
-    text, _ = await run(mail.confirm_send_email)
+    text, _ = await run(drafts_tools.confirm_pending)
 
     mime, body = _sent_mime(world)
     assert (mime["To"], mime["Subject"], mime.get_payload()) == ("a@example.test", "Hi", "Lunch?")
@@ -196,7 +197,7 @@ async def test_confirming_sends_the_drafted_email(world):
 async def test_confirming_a_reply_sends_it_in_the_thread(world):
     world.pending = _pending({"to": "ravi@example.test", "cc": "ops@example.test", "subject": "Re: Invoice 42", "body": "Paid",
                               "thread_id": "th1", "in_reply_to": "<abc@mail>", "references": "<abc@mail>"})
-    text, _ = await run(mail.confirm_send_email)
+    text, _ = await run(drafts_tools.confirm_pending)
 
     mime, body = _sent_mime(world)
     assert body["threadId"] == "th1" and mime["In-Reply-To"] == "<abc@mail>" and mime["Cc"] == "ops@example.test"
@@ -206,36 +207,36 @@ async def test_confirming_a_reply_sends_it_in_the_thread(world):
 async def test_the_modify_scope_also_allows_sending(world):
     world.connection.granted_scopes = [GMAIL_MODIFY_SCOPE]
     world.pending = _pending({"to": "a@example.test", "subject": "Hi", "body": "x"})
-    assert (await run(mail.confirm_send_email))[0] == "Sent the email to a@example.test."
+    assert (await run(drafts_tools.confirm_pending))[0] == "Sent the email to a@example.test."
 
 
 async def test_without_send_permission_nothing_is_sent(world):
     world.connection.granted_scopes = ["https://www.googleapis.com/auth/gmail.readonly"]
     world.pending = _pending({"to": "a@example.test", "subject": "Hi", "body": "x"})
-    text, _ = await run(mail.confirm_send_email)
+    text, _ = await run(drafts_tools.confirm_pending)
     assert "without permission to send" in text
     assert world.gmail.calls == [] and world.pending.status == PendingActionStatus.PENDING
 
 
 async def test_confirming_with_nothing_pending_sends_nothing(world):
     world.pending = "There's no pending draft email to confirm."
-    assert (await run(mail.confirm_send_email))[0] == "There's no pending draft email to confirm."
+    assert (await run(drafts_tools.confirm_pending))[0] == "There's no pending draft email to confirm."
     assert world.gmail.calls == [] and world.commits == 0
 
 
 async def test_confirming_after_google_was_disconnected(world):
     world.pending = _pending({"to": "a@example.test", "subject": "Hi", "body": "x"})
     world.connected = False
-    assert (await run(mail.confirm_send_email))[0] == "Connect Google first."
+    assert (await run(drafts_tools.confirm_pending))[0] == "Connect Google first."
     assert world.pending.status == PendingActionStatus.PENDING
 
 
 async def test_cancelling(world):
     world.pending = _pending({"to": "a@example.test"})
-    assert await run(mail.cancel_send_email) == "Cancelled - the email was not sent."
+    assert await run(drafts_tools.cancel_pending) == "Cancelled - the email was not sent."
     assert world.pending.status == PendingActionStatus.CANCELLED and world.gmail.calls == []
 
 
 async def test_cancelling_with_nothing_pending(world):
     world.pending = "Nothing to cancel."
-    assert await run(mail.cancel_send_email) == "Nothing to cancel." and world.commits == 0
+    assert await run(drafts_tools.cancel_pending) == "Nothing to cancel." and world.commits == 0

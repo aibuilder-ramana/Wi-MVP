@@ -9,6 +9,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 
 from llm_gateway.budget import BudgetCallback
+from llm_gateway.clients import LLMClient, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.config import get_settings
 
@@ -34,3 +35,13 @@ def build_chat_model() -> BaseChatModel:
         model=cfg.model, api_key=cfg.openai_api_key, store=False, use_responses_api=False,  # type: ignore[arg-type]
         callbacks=[budget],
     )
+
+
+def fast_client(usage: LLMUsage) -> LLMClient:
+    """The agent's fast model, for small structured calls: the draft-reply
+    classifier, readiness, research planning, the reminders time-phrase
+    fallback, chat-retention summaries."""
+    cfg = get_settings().agent
+    model = cfg.fast_model or cfg.model
+    api_key = cfg.anthropic_api_key if cfg.provider == "anthropic" else cfg.openai_api_key
+    return build_client(cfg.provider, model, api_key, usage=usage)

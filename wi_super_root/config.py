@@ -76,16 +76,17 @@ class AgentConfig(BaseSettings):
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
 
-    # Critical web questions (research/answer.py): Exa finds real
+    # Critical web questions (answers/research.py): Exa finds real
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
     exa_api_key: str = Field(default="", alias="EXA_API_KEY")
     # Ask-first and research (clarify/router.py): "off", "demo" (demo
     # numbers only) or "all".
     clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
-    # wi-criticality bands whose ready requests are researched with Exa
-    # (clarify/router.py), comma-separated.
-    research_bands: str = Field(default="critical", alias="RESEARCH_BANDS")
+    # get_answer (agent/tools/answers/get_answer_tool.py): a criticality
+    # score at or above this gets Exa research and the expert cards; below
+    # it, the quick web answer. 0.85 is the service's own "critical" line.
+    research_threshold: float = Field(default=0.85, ge=0, le=1, alias="RESEARCH_THRESHOLD")
     research_queries: int = Field(default=2, ge=1, le=4)
     research_results_per_query: int = Field(default=6, ge=1, le=10)
     research_sources: int = Field(default=8, ge=1, le=15)

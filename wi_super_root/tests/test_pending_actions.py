@@ -1,6 +1,6 @@
-"""Covers _pending_actions._resolve_pending - the actual ambiguous/expiry
-decision logic behind confirm_send_email/confirm_create_event's shared
-resolve_pending (see drafts/pending.py's module docstring),
+"""Covers drafts/pending._resolve_pending - the actual ambiguous/expiry
+decision logic behind confirm_pending / cancel_pending (via
+resolve_pending) (see drafts/pending.py's module docstring),
 pulled out as a pure function specifically so it's testable without a
 database.
 
@@ -13,7 +13,7 @@ false AMBIGUOUS.
 from datetime import UTC, datetime, timedelta, timezone
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
-from wi_super_root.drafts.pending import _resolve_pending
+from wi_super_root.agent.tools.drafts.pending import _resolve_pending
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -98,7 +98,7 @@ def test_an_expired_nudge_question_does_not_block_an_email_confirmation():
 
 
 def test_nudge_kinds_are_described_for_the_confirmation_classifier():
-    from wi_super_root.drafts.pending import NUDGE_KINDS, _describe, label_for
+    from wi_super_root.agent.tools.drafts.pending import NUDGE_KINDS, _describe, label_for
 
     pending = PendingAgentAction(kind="nudge_cancel", payload={"summary": "cancel the reminder: call Mom"},
                                  status=PendingActionStatus.PENDING, expires_at=_NOW)
@@ -108,7 +108,7 @@ def test_nudge_kinds_are_described_for_the_confirmation_classifier():
 
 
 def test_the_email_and_calendar_descriptions_are_unchanged():
-    from wi_super_root.drafts.pending import _describe
+    from wi_super_root.agent.tools.drafts.pending import _describe
 
     email = PendingAgentAction(kind="send_email", payload={"to": "a@b.c", "subject": "hi"},
                                status=PendingActionStatus.PENDING, expires_at=_NOW)

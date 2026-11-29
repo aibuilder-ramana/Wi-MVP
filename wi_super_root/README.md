@@ -1,26 +1,36 @@
 # wi-super-root: Wi on WhatsApp
 
 The service that answers when you message Wi on WhatsApp. It receives Meta's
-webhook, works out what you need (asking first when details are missing),
-answers with a LangGraph agent that can read and act on your Gmail, Calendar,
-reminders and more, and sends the reply back on WhatsApp.
+webhook, asks first when details are missing, answers with one LangGraph
+agent that can read and act on your Gmail, Calendar, reminders and more, and
+sends the reply back on WhatsApp.
 
 ## How a message flows
 
 ```
-Meta webhook                 whatsapp/webhook.py
-  └─ one turn per person     whatsapp/turns.py        (in order; "still working" note; time limit)
-       ├─ criticality score  criticality/             (Ramana's service, alongside)
-       ├─ ask first?         clarify/readiness.py     (missing details -> questions; quotes verified)
-       │   └─ critical?      clarify/router.py  ->  research/answer.py (Exa, steps, sources, videos)
-       └─ the agent          agent/graph.py + agent/tools/
-  └─ reply                   whatsapp/formatting.py -> whatsapp/send.py
+Meta webhook                    whatsapp/webhook.py
+  └─ one turn per person        whatsapp/turns.py         (in order; "still working" note; time limit)
+       ├─ 1. ask first?         clarify/                  (the ONE place Wi asks clarifying questions)
+       └─ 2. the agent          agent/graph.py + agent/tools/
+            ├─ Gmail, Calendar, reminders, food, user tools
+            └─ get_answer       agent/tools/answers/      (only for questions that need the web)
+                 ├─ score once  answers/criticality/      (Ramana's wi-criticality, the question alone)
+                 ├─ >= 0.85     research.py + exa.py      (Exa: steps, videos, sources; expert cards after)
+                 └─ otherwise   web_search.py             (quick answer)
+  └─ reply                      whatsapp/formatting.py -> whatsapp/send.py
 ```
+
+The criticality service is called only from `get_answer`: greetings,
+reminders, email, calendar and food never call it. The threshold is
+`RESEARCH_THRESHOLD` (default 0.85). Scoring runs for demo numbers in
+criticality "gate" mode; everyone else gets the quick answer.
 
 ## File map
 
 ```
 server.py            FastAPI app: routes, startup, background jobs
+internal_api.py      every endpoint our other services call (service token):
+                     scheduled tasks, Google connected, account deletion
 config.py            this service's settings (AgentConfig, AppConfig)
 telemetry.py         metrics (wi.agent.*)
 evals.py             tool-routing evals: python3 -m wi_super_root.evals
@@ -30,33 +40,31 @@ whatsapp/            WhatsApp in and out
   inbound.py           inbound message records, button taps
   turns.py             one turn at a time per person, the reply pipeline
   formatting.py        Markdown -> WhatsApp formatting, splitting long replies
-  reply.py             AgentReply / OutboundMessage
-  send.py              sending through wi_meta
+  reply.py send.py     AgentReply / OutboundMessage, sending through wi_meta
   cards/               carousel cards and templates (demo)
 
-internal_api/        service-to-service endpoints (service token)
-  tasks.py             scheduled agent tasks, account deletion
-  graph_admin.py       graph admin
-
-agent/               the LangGraph agent
-  graph.py             system prompt, graph, ainvoke_agent()
-  state.py llm.py checkpointer.py
-  memory/              conversation thread and the 30-day retention sweep
-  tools/               email, calendar, reminders, food, location, search...
-
-clarify/             before the agent: ask first, then route
+clarify/             before the agent: the one clarifying step
   readiness.py         is the message ready? which details are missing?
-  router.py            clarify -> criticality -> Exa research or the agent
+  router.py            ask, or hand the agent the message with the details note
+  pending.py           Wi's questions in the thread; does the reply answer them?
 
-research/            Exa research for critical requests
-  exa.py               Exa search client (cost counted in the daily budget)
-  answer.py            plan, search, write, review; sources and videos
+agent/               the one LangGraph agent
+  graph.py             system prompt, graph, ainvoke_agent()
+  state.py checkpointer.py
+  llm.py               the agent's chat model, and fast_client() for small calls
+  memory/              conversation thread and the 30-day retention sweep
+  tools/               grouped by folder; the agent sees one flat list
+    user/                about_me, set_timezone, set_location, connect_account (Google),
+                         connect_linkedin, career_context
+                         + profile.py location.py timezone.py connections/ (google, swiggy, linkedin)
+    answers/             get_answer - the only answer tool
+                         + criticality/ research.py exa.py web_search.py (plain functions)
+    google/              email_tool.py calendar_tool.py
+    reminders/           manage_reminders (the wi_nudges package)
+    food/                Swiggy: search, menu, cart, order, track
+    drafts/              drafts waiting for a yes or no (pending.py), and the
+                         reply classifier (confirm.py) - not tools themselves
 
-criticality/         client for the wi-criticality service
-user/                what Wi knows about the user
-  profile.py location.py timezone.py
-  connections/         google.py swiggy.py linkedin.py
-drafts/              drafts waiting for a yes or no, and the reply classifier
 onboarding/          the chat before sign-up
 demo/                Circle and Wi Expert carousels (demo numbers only)
 ```

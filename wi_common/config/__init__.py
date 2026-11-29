@@ -390,7 +390,7 @@ class FeatureFlags(BaseSettings):
     #       email/calendar "yes" arbitration including reminder questions.
     #       Off = the webhook and pipeline run the pre-Nudges code paths.
     #   nudges_enabled + nudges_allowlist - who may CREATE and manage
-    #       reminders. Only an allowlisted number is given the manage_nudges
+    #       reminders. Only an allowlisted number is given the manage_reminders
     #       tool and its prompt text at all (see graph.get_agent_graph), so
     #       everyone else talks to the unchanged agent. Needs plumbing on.
     #       An empty allowlist means nobody.
@@ -431,7 +431,7 @@ class FeatureFlags(BaseSettings):
         # (Meta/WhatsApp sends bare digits with one included, e.g.
         # "918307952536"), while an allowlist entry typed by hand often
         # won't ("8307952536") - confirmed live (2026-11-02) as the reason
-        # an allowlisted number's manage_nudges tool never actually
+        # an allowlisted number's manage_reminders tool never actually
         # unlocked. Same fix as config.AppConfig.is_demo_phone elsewhere
         # in this codebase for the identical bug.
         from ..utils.phone import national_number
