@@ -3,9 +3,14 @@
 How Wi should remember each user across conversations: what it keeps, where,
 how it finds it again, and how it tidies it up over time. Based on a review
 of the main open-source designs (section 3) and on what Wi already has
-(section 2). Status: **P0 built** (2026-11-29, `agent/memory/context.py`);
-P1–P3 next. Section 9 decisions: the recommended defaults (memories last
-until deleted, daily notes 90 days, memory on by default).
+(section 2). Status: **P0 built** (2026-11-29, `agent/memory/context.py`); **P1 built**
+(2026-11-30: soul / identity / preferences / memory in `agent/memory/`,
+tables `user_preferences` + `user_memories`, the `remember` / `forget`
+tools, `about_me`) except the settings page and the memory-off switch,
+which come with the preferences PR; P2–P3 next. No daily notes: the
+conversation is already kept (decided 2026-11-30). Section 9 decisions:
+the recommended defaults (memories last until deleted, memory on by
+default).
 
 ## 1. Goals and hard rules
 
@@ -195,97 +200,103 @@ until deleted, daily notes 90 days, memory on by default).
 
 ## 4. Proposed design
 
-### 4.1 Five layers
+### 4.1 The files: soul, identity, preferences, memory
 
-| # | Layer | Like | Stored in | Loaded |
-|---|---|---|---|---|
-| 0 | **Who Wi is**: persona, rules | `SOUL.md` / `AGENTS.md` | Code (system prompt) | Always |
-| 1 | **About you**: profile + directives | `USER.md` | `user_memories` (kind `profile` / `directive`) | **Always**, capped at ~400 tokens |
-| 2 | **Facts Wi learned** | `MEMORY.md` | `user_memories` (kind `fact`) | **Only matching ones**, at most 5 per turn (lane 1) |
-| 3 | **Recent conversation** | working memory | LangGraph checkpoints | **Last 10 turns** + the older-turns summary |
-| 4 | **Daily notes**: what you talked about each day | `memory/YYYY-MM-DD.md` | `memory_daily_notes` | **Never**; searched by tool (lane 2) |
-| (5) | **Things to do later** | standing intents | `nudges` (exists) | When due |
+Like OpenClaw's files, one place each - all in `wi_super_root/agent/memory/`:
+
+| File | What it holds | Stored in | Sent to the model |
+|---|---|---|---|
+| **soul** (`soul.py`) | Who Wi is: personality, rules, how to use each tool | Code (the system prompt) | Always |
+| **identity** (`identity.py`) | Who the user is: name, phone, email, time zone, area and city, work (LinkedIn) | The `users` table | Always (time zone, city, work); the rest via `about_me` |
+| **preferences** (`preferences.py`) | How Wi should treat them: "Reply in Hindi", "Keep it short", "Call me Raj", "Vegetarian" | `user_preferences` | **Always**, capped at ~400 tokens |
+| **memory** (`memory.py`) | Long-term facts about their life: "Daughter Anya is 7", "Anniversary 3 March" | `user_memories` | **Only the ones that match the message**, at most 5 |
+| conversation (`context.py`, `thread.py`) | What was said recently | LangGraph checkpoints (30 days, then a summary) | Last 10 turns + the older-turns summary |
+| (reminders) | Things to do later | `nudges` | When due |
+
+**Preference or memory?** If it should change how Wi answers *every time*,
+it is a preference. If it is a fact about their life that matters
+*sometimes*, it is a memory. The `remember` tool decides, per item.
+
+**No daily notes.** The conversation itself is kept (checkpoints), so a
+separate per-day digest is not needed. What must outlive the 30-day
+conversation window is moved into memory by the nightly job (P3).
 
 ### 4.2 Data model: two new tables
 
 ```
-user_memories
+user_preferences                     (one row per preference; a change overwrites)
   id, user_id (FK, cascade)
-  kind            profile | directive | fact
-  text            "Prefers replies in Hindi", "Daughter Anya, 7, school in Koramangala"
-  key             supersession key, e.g. "language", "home_city", "person:anya"
-  importance      1..10
-  triggers        short phrases that should recall it ("school", "Anya")
-  source          explicit (user said "remember") | consolidated (nightly) | profile_import
-  source_turns    message ids it came from (never message text)
+  key        "language", "diet", "tone"  - unique per user
+  text       "Reply in Hindi"            - as it goes into the prompt
+  source     explicit | consolidated
+  created_at, updated_at
+
+user_memories                        (a change keeps the old version as history)
+  id, user_id (FK, cascade)
+  text       "Daughter Anya, 7, school in Koramangala"
+  key        supersession key, e.g. "person:anya", "anniversary"
+  importance 1..10
+  triggers   short phrases that should recall it ("school, Anya")
+  source     explicit (the user said "remember") | consolidated (nightly)
   valid_from, valid_to     valid_to set when superseded (kept, not deleted)
-  superseded_by   id of the newer row
-  embedding       vector(1536), text-embedding-3-small
-  search          tsvector (generated) for keyword search
+  superseded_by            id of the newer row
+  search     tsvector (generated) for keyword matching
   created_at, updated_at, last_recalled_at, recall_count
-
-memory_daily_notes
-  user_id, day (unique together), note (short digest of that day's chats),
-  embedding, search tsvector, created_at
+  (P2 adds: embedding vector(1536), text-embedding-3-small)
 ```
-Plus one row per change in an existing-style audit trail (ids and
-operation only, never the text), so "what changed and why" is answerable.
+Every change is counted (`wi.agent.memory.writes`: operation and outcome,
+never the text). Preferences are the one common place for every
+preference: reminder settings move here from `nudge_preferences` (the
+preferences PR), so no feature keeps its own.
 
-### 4.3 How memory is written
+### 4.3 How it is written
 
 1. **Explicit, during the reply (hot path):**
-   - "Remember that…" calls `remember(text)` and saves immediately, as
-     `source = explicit`, importance 8.
-   - "Forget…" calls `forget(query)`: Wi shows what matches and deletes on
-     YES, using the existing confirmation pattern.
-2. **Nightly consolidation ("dreaming")**, per user who chatted that day, at
-   03:00 in the user's time zone, inside wi-nudges-worker (it already polls
-   and is per-user aware).
-   1. **Daily note:** the day's turns (**user and Wi messages only; tool
-      results stripped**) become one short digest in `memory_daily_notes`,
-      using the same privacy rules as today's summary prompt.
-   2. **Candidates:** gpt-4o-mini extracts candidate profile updates,
-      directives and facts from that day.
-   3. **Decide:** for each candidate, fetch the 10 most similar active
-      memories (hybrid search). The model returns one operation:
-      `ADD`, `UPDATE` (rewrite in place), `SUPERSEDE` (end the old one,
-      add the new one) or `NOOP`.
-   4. **Gate and safety, borrowed from OpenClaw:**
+   - "Remember that…" / "always reply in Hindi" calls `remember(what)`.
+     One small model call checks it against the user's own message, refuses
+     secrets, location and time zone, and decides preference or memory.
+     Saved immediately (`source = explicit`).
+   - "Forget…" calls `forget(what)`: Wi shows what matches (preferences
+     and memories) and deletes on YES - the same yes/no step as drafts
+     (`confirm_pending`). Forgetting a memory deletes its history too.
+2. **Nightly consolidation ("dreaming"), P3**, per user who chatted that
+   day, at 03:00 in their time zone, inside wi-nudges-worker:
+   1. **Candidates:** gpt-4o-mini reads that day's turns (**user and Wi
+      messages only; tool results stripped**) and extracts candidate
+      preferences and memories.
+   2. **Decide:** for each candidate, fetch the most similar saved items.
+      The model returns one operation: `ADD`, `UPDATE`, `SUPERSEDE` or
+      `NOOP`.
+   3. **Gate and safety, borrowed from OpenClaw:**
       - **Owner-said only:** a candidate must quote a user message.
       - The sensitive-data filter runs again on the output.
-      - At most 25% of a user's memories may change in one night.
-      - Each memory is at most ~200 characters.
-      - The profile is capped at ~400 tokens; facts at 200 per user (the
-        lowest-importance, least-recalled are retired first).
-      - Explicit memories (`source = explicit`) are never rewritten by the
+      - At most 25% of a user's items may change in one night.
+      - Each item is at most ~200 characters; preferences capped at
+        ~400 tokens, memories at 200 per user (least important, least
+        recalled retire first).
+      - Explicit items (`source = explicit`) are never rewritten by the
         night job, only superseded when the user contradicts them.
-   5. **Log:** counts of added, updated, superseded and rejected go to
-      metrics and logs (no text).
+   4. **Log:** counts of added, updated, superseded and rejected (no text).
 
-### 4.4 How memory is read
+### 4.4 How it is read
 
-- **Every turn (lane 1, no model call):**
-  - Load the profile and directives (always).
-  - Then a fast hybrid prefilter of the incoming message against facts
-    (trigger phrases plus vector), injecting **at most 5** matches.
-  - Then the last 10 turns plus the older-turns summary.
-  - Injected memories are marked, so the nightly job never re-learns them.
-- **On demand (lane 2):** a `memory_search(query, from, to)` tool over facts
-  and daily notes, for "what did I tell you about…", "when did we talk
-  about…".
-  - **Ranking:** Postgres full-text + pgvector cosine, fused with RRF, ×
-    recency (30-day half-life) × importance.
-  - Results are framed as "from your past conversations" with their dates.
-- **`about_me`** is extended to list layer 1 and the facts, so "what do you
-  know about me" is complete and honest.
+- **Every turn (no model call):** the soul, then identity, then all
+  preferences, then at most 5 memories that match the message (keyword
+  match on text and triggers; P2 adds vector match), then the last 10
+  turns plus the summary. Preferences and memories never go to the
+  web-search model.
+- **`about_me`** lists identity, every preference and every memory, so
+  "what do you know about me" is complete and honest.
+- **P2, on demand:** a `memory_search(query)` tool over memories and the
+  conversation, for "what did I tell you about…".
 
 ### 4.5 Context budget per message
 
 | Part | Today | Proposed |
 |---|---|---|
 | System prompt + tools | same | same |
-| Profile + directives | — | ≤ ~400 tokens |
-| Matched facts | — | ≤ 5 × ~50 = ~250 tokens |
+| Preferences | — | ≤ ~400 tokens |
+| Matched memories | — | ≤ 5 × ~50 = ~250 tokens |
 | Conversation | **entire thread, up to 30 days, incl. old tool results** | last 10 turns + summary |
 | Search results | — | only when the tool is called |
 
@@ -348,8 +359,8 @@ message even before any memory exists, so it ships first.
 | Phase | What ships | Why first |
 |---|---|---|
 | **P0** ✅ | Send the last 10 turns + summary instead of the whole thread; tool results only from the last 2 turns. Every helper (clarify, yes/no, criticality, quick answer) takes its window from the same module, `agent/memory/context.py` | Immediate cost and latency win, no new tables |
-| **P1** | `user_memories` (profile, directives, explicit facts), `remember` / `forget`, `about_me` extended, the settings page | User-visible value, fully user-controlled |
-| **P2** | Daily notes + `memory_search` (hybrid) | Answers "what did I say about…" |
+| **P1** ✅ | soul / identity / preferences / memory: `user_preferences` + `user_memories`, `remember` / `forget`, `about_me` extended. Still to do: the settings page and memory off (with the preferences PR) | User-visible value, fully user-controlled |
+| **P2** | Embeddings on memories (vector match) + `memory_search` over memories and the conversation | Answers "what did I say about…" |
 | **P3** | Nightly consolidation with the gates in 4.3 | Learns without being told |
 | **P4** (optional) | Trigger-phrase injection tuning; graph only if relationship questions demand it | Only with evidence |
 
@@ -369,7 +380,7 @@ message even before any memory exists, so it ships first.
 
 1. **How long memories last:** until the user deletes them (recommended,
    like ChatGPT), or a fixed period (for example one year without use).
-2. **Daily notes retention:** 90 days (recommended) or match chats (30 days).
+2. ~~Daily notes retention~~ - no daily notes (2026-11-30).
 3. **Memory on by default** for everyone (recommended, with the settings
    page and a one-time WhatsApp note), or opt-in.
 4. **Start with P0 now?** It is independent of the rest and saves cost

@@ -5,7 +5,7 @@ when more than one kind is waiting, they ask which one.
 
 Doing the real write stays with each domain: email_tool.send_email,
 calendar_tool.create_event / update_event / delete_event /
-respond_to_invite, swiggy_tool.place_food_order. Reminder questions are
+respond_to_invite, swiggy_tool.place_food_order, memory_tool.forget_memories. Reminder questions are
 answered with manage_reminders.
 """
 import logging
@@ -21,6 +21,7 @@ from wi_common.db.session import db_manager
 from wi_super_root.agent.tools.drafts.pending import resolve_pending
 from wi_super_root.agent.tools.food import swiggy_tool
 from wi_super_root.agent.tools.google import calendar_tool, email_tool
+from wi_super_root.agent.tools.user import memory_tool
 
 logger = logging.getLogger("wi_super_root.agent.tools.drafts")
 
@@ -37,6 +38,7 @@ EXECUTE: dict[str, _Execute] = {
     "delete_event": calendar_tool.delete_event,
     "respond_event": calendar_tool.respond_to_invite,
     "place_food_order": swiggy_tool.place_food_order,
+    memory_tool.FORGET_KIND: memory_tool.forget_memories,
 }
 
 CANCELLED = {
@@ -46,16 +48,18 @@ CANCELLED = {
     "delete_event": "Cancelled - the event was not deleted.",
     "respond_event": "Okay - the invite was left unanswered.",
     "place_food_order": "Cancelled - the order was not placed.",
+    memory_tool.FORGET_KIND: "Okay - I'll keep remembering it.",
 }
 
 
 @tool(response_format="content_and_artifact")
 async def confirm_pending(config: RunnableConfig) -> _Reply:
     """Go ahead with the draft waiting for the user's yes - an email or
-    reply, a new/changed/deleted calendar event, an invite answer, or a
-    food order. Call it when the message is a yes to that draft ("yes",
-    "send it", "book it", "go ahead", or a [Pending-action classifier:
-    CONFIRM] note). This actually sends, books or orders.
+    reply, a new/changed/deleted calendar event, an invite answer, a food
+    order, or forgetting something Wi remembers. Call it when the message
+    is a yes to that draft ("yes", "send it", "book it", "go ahead", or a
+    [Pending-action classifier: CONFIRM] note). This actually sends,
+    books, orders or deletes.
     """
     user_id = config["configurable"]["user_id"]
     try:

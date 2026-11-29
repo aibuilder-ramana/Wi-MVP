@@ -1,10 +1,12 @@
-"""What Wi knows about the user that should shape every answer, read once
-per message (graph.ainvoke_agent): where they are, their time zone and
-their professional headline (from the LinkedIn profile they shared).
+"""identity.md - who the user is, from their account (the users table):
+where they live (area and city), their time zone and their work (the
+headline of the LinkedIn profile they shared). Read once per message
+(graph.ainvoke_agent).
 
-It goes to the agent's prompt, the readiness check (so Wi never asks for
+It goes to the agent's prompt, the clarify check (so Wi never asks for
 what it already knows) and the research writer. Only the area and city go
-into web searches - never the name, email, phone or employer.
+into web searches - never the name, email, phone or employer. Name, email,
+phone and the rest are answered from the account by about_me.
 """
 import logging
 import uuid
@@ -16,11 +18,11 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_super_root.agent.tools.user.location import Location
 
-logger = logging.getLogger("wi_super_root.agent.profile")
+logger = logging.getLogger("wi_super_root.agent.memory.identity")
 
 
 @dataclass(frozen=True)
-class UserProfile:
+class Identity:
     location: Location | None = None
     timezone: str | None = None
     headline: str | None = None
@@ -37,7 +39,7 @@ class UserProfile:
         return "\n".join(lines)
 
 
-async def load(user_id: uuid.UUID, tz_name: str | None) -> UserProfile:
+async def load(user_id: uuid.UUID, tz_name: str | None) -> Identity:
     """Never raises: a failed read only means less context."""
     try:
         async with db_manager.session() as session:
@@ -47,9 +49,19 @@ async def load(user_id: uuid.UUID, tz_name: str | None) -> UserProfile:
             )).first()
     except Exception:
         logger.warning("could not read the user's profile", exc_info=True)
-        return UserProfile(timezone=tz_name)
+        return Identity(timezone=tz_name)
     if row is None:
-        return UserProfile(timezone=tz_name)
+        return Identity(timezone=tz_name)
     location = Location(row[0], row[1], row[2]) if row[1] else None
     headline = (row[3] or {}).get("headline") if isinstance(row[3], dict) else None
-    return UserProfile(location, tz_name, str(headline)[:120] if headline else None)
+    return Identity(location, tz_name, str(headline)[:120] if headline else None)
+
+
+def prompt_section(identity_text: str | None) -> str:
+    """For the agent's prompt. Asking where they live is the clarify step's
+    job (clarify/readiness.py), not the agent's."""
+    if identity_text:
+        return (f"\n\nAbout the user:\n{identity_text}\nUse this to fit every answer to them (their city for "
+                "anything local, their work for career questions) unless they name something else.")
+    return ("\n\nWhere the user lives is unknown: don't guess it. If they say their area and city, save it "
+            "with set_location.")

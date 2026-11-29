@@ -30,6 +30,7 @@ from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
 from .ingestion import IngestionDocument
 from .ingestion_event import IngestionEvent
+from .memory import MEMORY_SOURCES, UserMemory, UserPreference
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
@@ -78,6 +79,7 @@ __all__ = [
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
+    "UserMemory", "UserPreference", "MEMORY_SOURCES",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",

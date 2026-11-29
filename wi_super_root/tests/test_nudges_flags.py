@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.memory import soul
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
 from wi_super_root.agent.tools.drafts import confirm as classifier
 from wi_super_root.agent.tools.drafts import pending
@@ -50,14 +51,14 @@ from wi_super_root.whatsapp.reply import AgentReply
 # 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
 # search_the_web + research_with_sources replaced by get_answer, and the 12
 # confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending).
-ORIGINAL_AGENT_PROMPT_SHA256 = "b346928a9565d819bbda65c4b9d7cb985995a6f1450567fb87e957c067e3d468"
+ORIGINAL_AGENT_PROMPT_SHA256 = "6a68671e867a5bb3801a5de46ae3250a44cae8d4d8ef91a10968b9d67fd44338"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
-    "set_timezone", "set_location", "about_me",
+    "set_timezone", "set_location", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
 ]
 
@@ -114,7 +115,7 @@ def test_the_dark_agent_has_exactly_the_original_tools():
 def test_the_nudge_prompt_only_adds_text():
     base, nudge = graph_module.build_system_prompt(False), graph_module.build_system_prompt(True)
     assert "manage_reminders" in nudge and "reminder question" in nudge
-    removed = nudge.replace(graph_module._REMINDERS_BULLET, "").replace(graph_module._REMINDERS_PENDING_NOTE, "")
+    removed = nudge.replace(soul._REMINDERS_BULLET, "").replace(soul._REMINDERS_PENDING_NOTE, "")
     assert removed == base                                   # nothing in the original was altered or dropped
 
 

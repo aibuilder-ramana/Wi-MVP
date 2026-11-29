@@ -23,6 +23,10 @@ recommendation_duration = _meter.create_histogram(
     "wi.agent.recommendation.duration", unit="s",
     description="Time to compute demo recommendations after the answer, by criticality mode",
 )
+memory_writes = _meter.create_counter(
+    "wi.agent.memory.writes", unit="{memory}",
+    description="What Wi remembers: remember (added, replaced, or why refused) and forget (deleted), never the text",
+)
 turns_recovered = _meter.create_counter(
     "wi.agent.turns.recovered", unit="{person}",
     description="People whose turn a restart cut off, by outcome: resumed, apologised, failed",

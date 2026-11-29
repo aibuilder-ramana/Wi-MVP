@@ -1,0 +1,77 @@
+"""What Wi keeps about a user beyond their account (docs/MEMORY_DESIGN.md):
+
+    user_preferences  preferences.md - how Wi should treat them: "Reply in
+                      Hindi", "Keep answers short", "Vegetarian". Few, and
+                      sent with every message. One row per preference key;
+                      a change overwrites it.
+    user_memories     memory.md - long-term facts about their life:
+                      "Daughter Anya is 7", "Anniversary is 3 March". Many,
+                      and sent only when they match the message. A change
+                      keeps the old version as history.
+
+Who they are (name, phone, time zone, city, LinkedIn) is identity: the users
+table. Who Wi is, is soul: the system prompt in code.
+
+Both come only from what the user says to Wi, never from Gmail, Calendar or
+any tool result (MEMORY_DESIGN hard rule 1). Both cascade with the user.
+"""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import Computed, DateTime, ForeignKey, Index, Integer, SmallInteger, String, UniqueConstraint
+from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base, TimestampMixin, UUIDMixin
+
+# "explicit": the user said it to Wi; "consolidated": the nightly job (P3).
+MEMORY_SOURCES = ("explicit", "consolidated")
+
+
+class UserPreference(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # What it is about, lowercase snake_case ("language", "diet", "tone").
+    key: Mapped[str] = mapped_column(String(80), nullable=False)
+    # As it goes into the prompt, at most ~200 characters.
+    text: Mapped[str] = mapped_column(String(300), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), default="explicit", nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_user_preferences_user_key"),)
+
+
+class UserMemory(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "user_memories"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    text: Mapped[str] = mapped_column(String(300), nullable=False)
+    # Supersession key: a new memory with the same key replaces the old one
+    # ("person:anya", "anniversary"). Lowercase snake_case.
+    key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    importance: Mapped[int] = mapped_column(SmallInteger, default=5, nullable=False)
+    # Short phrases that should recall it, comma-separated ("school, Anya").
+    triggers: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="explicit", nullable=False)
+    valid_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
+    )
+    # Set when a newer memory replaced it (active memories have none).
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user_memories.id", ondelete="SET NULL"), nullable=True,
+    )
+    last_recalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recall_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # Keyword search over the memory and its triggers.
+    search: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('english'::regconfig, text || ' ' || coalesce(triggers, ''))", persisted=True),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_user_memories_user_active", "user_id", postgresql_where=sql_text("valid_to IS NULL")),
+        Index("ix_user_memories_search", "search", postgresql_using="gin"),
+    )
