@@ -61,6 +61,8 @@ agent/               the one LangGraph agent
   state.py
   llm.py               the agent's chat model, and fast_client() for small calls
   memory/              the conversation: one LangGraph thread per account in Postgres
+    context.py           how much of the conversation each part sees (agent: summary + last 10 turns;
+                         clarify 3 turns; yes/no 2; criticality: user's last 2 from 30 min) - the only reader
     thread.py            storage (checkpoint after every step) + repair of a turn a restart cut off
     messages.py          time-stamped message ids, the summary message
     retention.py         the 30-day sweep: old turns become a summary

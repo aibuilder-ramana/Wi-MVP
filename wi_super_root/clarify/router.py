@@ -33,8 +33,8 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.clarify import pending, readiness
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp.reply import AgentReply
@@ -60,24 +60,10 @@ def enabled_for(from_number: str) -> bool:
     return mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number)
 
 
-async def _thread(graph: Any, user_id: uuid.UUID) -> list[BaseMessage]:
-    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
-    return list((snapshot.values or {}).get("messages") or [])
-
-
 async def _record(graph: Any, user_id: uuid.UUID, message: str, reply: BaseMessage) -> None:
     await graph.aupdate_state(
         {"configurable": {"thread_id": str(user_id)}}, {"messages": [thread_messages.user_message(message), reply]},
     )
-
-
-def _user_messages(messages: list[BaseMessage], count: int = 4) -> list[str]:
-    """The user's last few messages, oldest first, without Wi's own notes."""
-    texts = [
-        criticality_context.user_text(m.content)
-        for m in messages if isinstance(m, HumanMessage) and isinstance(m.content, str)
-    ]
-    return [t for t in texts if t][-count:]
 
 
 def answered_note(question: str, needs_location: bool = False) -> str:
@@ -111,10 +97,10 @@ async def handle(graph: Any, user_id: uuid.UUID, from_number: str, message: str,
 
 
 async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: str) -> Decision:
-    if not criticality_context.user_text(message):     # a scheduled task, not the user typing
+    if not memory_context.user_text(message):     # a scheduled task, not the user typing
         return PASS
-    thread = await _thread(graph, user_id)
-    earlier = _user_messages(thread)
+    thread = await memory_context.load_thread(graph, str(user_id))
+    earlier = memory_context.recent_exchanges(thread, memory_context.CLARIFY_TURNS)
 
     mark = pending.pending_mark(thread)
     asked_about = str(mark["question"]) if mark else None

@@ -34,6 +34,7 @@ from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, national_number
 from wi_rag.graph import get_graph_service
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory.thread import get_checkpointer
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import sync_calendar_timezone
@@ -107,10 +108,7 @@ def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
 async def _last_human_message(user_id: uuid.UUID) -> str | None:
     """The question to replay after Google connects - see question_awaiting_connection
     for when there is one."""
-    graph = get_agent_graph()
-    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
-    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
-    return question_awaiting_connection(messages)
+    return question_awaiting_connection(await memory_context.load_thread(get_agent_graph(), str(user_id)))
 
 
 @router.post("/agent/run", response_model=dict)

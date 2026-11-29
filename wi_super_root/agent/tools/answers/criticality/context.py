@@ -1,9 +1,10 @@
-"""What of a conversation may be sent to the criticality service: the current
-question and at most two earlier messages the user wrote.
+"""What may be sent to the criticality service: the question and the user's
+recent messages - how many and how recent is decided in one place,
+agent/memory/context.py (recent_user_messages: the last 2 from the last 30
+minutes, 500 characters each - the service's own limit).
 
 Never sent: tool calls or results (they hold email and calendar content), Wi's
-replies, the retention summary, scheduled-task runs, or any id. Only human
-messages are read, with the text Wi itself adds to them removed. The service
+replies, the retention summary, scheduled-task runs, or any id. The service
 also masks emails, links and long numbers.
 """
 import re
@@ -12,24 +13,18 @@ from datetime import datetime
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.context import SCHEDULED_TASK_PREFIX, user_text  # noqa: F401 - re-exported
 
 MAX_PROMPT_CHARS = 2000
-MAX_CONTEXT_CHARS = 500
-MAX_CONTEXT_MESSAGES = 2
+# The service's limits on what goes with the question (wi_criticality/contract.py;
+# tests_e2e/test_criticality_contract.py keeps the two in step). The policy
+# itself lives in agent/memory/context.py.
+MAX_CONTEXT_CHARS = memory_context.CRITICALITY_CHARS
+MAX_CONTEXT_MESSAGES = memory_context.CRITICALITY_MESSAGES
 
-# graph.py prefixes a "yes"/"no" answered to a pending draft with this.
-_CLASSIFIER_NOTE = re.compile(r"^\s*\[Pending-action classifier: [A-Z]+\]\s*")
-# The start of internal_api.py's SCHEDULED_TASK_NOTE (which imports
-# the pipeline, so it can't be imported here; a test keeps the two in step).
-SCHEDULED_TASK_PREFIX = "[Scheduled task the user set up earlier"
 _LINK = re.compile(r"(?i)(?:https?://|www\.|(?:[a-z0-9\-]+\.)+[a-z]{2,}/)\S*")
-
-
-def user_text(content: str) -> str:
-    """The user's own words in a human message, or "" if Wi wrote it."""
-    text = _CLASSIFIER_NOTE.sub("", content).strip()
-    return "" if text.startswith(SCHEDULED_TASK_PREFIX) else text
 
 
 def _only_links(text: str) -> bool:
@@ -46,17 +41,8 @@ def prompt_for(content: str) -> str | None:
 
 
 def earlier_messages(history: Sequence[BaseMessage]) -> list[str]:
-    """Up to two of the user's most recent messages in `history`, oldest first."""
-    found: list[str] = []
-    for message in reversed(history):
-        if len(found) == MAX_CONTEXT_MESSAGES:
-            break
-        if not isinstance(message, HumanMessage) or not isinstance(message.content, str):
-            continue
-        text = prompt_for(message.content)
-        if text:
-            found.append(text[:MAX_CONTEXT_CHARS])
-    return found[::-1]
+    """The user's recent messages in `history` that may go with the question."""
+    return memory_context.recent_user_messages(history, keep=lambda text: prompt_for(text) is not None)
 
 
 def added_before(messages: Sequence[BaseMessage], moment: datetime) -> list[BaseMessage]:

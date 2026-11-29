@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.memory.context import Exchange
 from wi_super_root.agent.tools.answers import exa as _exa
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
@@ -265,7 +266,8 @@ async def test_missing_details_are_asked_first(turn, flow):
         "To get this right for you:\n1. What's your starting city?\n2. What's your budget?\n\n"
         "Reply with your answers, or \"just suggest\" and I'll go ahead."
     )
-    assert turn["checked"] == [(Q, ["hi"], "Time zone: Asia/Kolkata")] and flow["searched"] == []
+    assert turn["checked"] == [(Q, [Exchange("user", "hi"), Exchange("wi", "Hello!")], "Time zone: Asia/Kolkata")]
+    assert flow["searched"] == []
     assert [m.content for m in graph.messages[-2:]] == [Q, decision.reply.messages[0].text]
     assert pending.pending_clarification(graph.messages) == Q
 

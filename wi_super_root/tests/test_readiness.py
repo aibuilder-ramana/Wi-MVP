@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 
+from wi_super_root.agent.memory.context import Exchange
 from wi_super_root.clarify import readiness
 
 USER = uuid.uuid4()
@@ -121,11 +122,25 @@ async def test_the_check_sees_earlier_messages_and_the_profile(monkeypatch):
             return _raw(factors=[_factor("starting city", source="user", quote="from Pune")])
 
     monkeypatch.setattr(readiness, "fast_client", lambda usage: Model())
-    check = await readiness.check("where should we go?", ["trip in Dec from Pune"], "Time zone: Asia/Kolkata", user_id=USER)
+    earlier = [Exchange("user", "trip in Dec from Pune"), Exchange("wi", "Sounds fun! How many of you?")]
+    check = await readiness.check("where should we go?", earlier, "Time zone: Asia/Kolkata", user_id=USER)
     assert check.ready                                         # the quote is in an earlier message
-    assert "Time zone: Asia/Kolkata" in seen["prompt"] and "trip in Dec from Pune" in seen["prompt"]
+    assert "Time zone: Asia/Kolkata" in seen["prompt"] and "User: trip in Dec from Pune" in seen["prompt"]
+    assert "Wi: Sounds fun! How many of you?" in seen["prompt"]       # it knows what Wi asked
     assert seen["format"] == readiness.RESPONSE_FORMAT and seen["temperature"] == 0.0
     assert seen["format"]["json_schema"]["strict"] is True
+
+
+async def test_a_detail_only_wi_said_is_not_proof(monkeypatch):
+    """Only the user's own words count: Wi suggesting Goa is not the user choosing it."""
+    class Model:
+        def complete(self, *a, **k):
+            return _raw(factors=[_factor("destination", source="user", quote="Goa")])
+
+    monkeypatch.setattr(readiness, "fast_client", lambda usage: Model())
+    earlier = [Exchange("user", "plan a beach trip"), Exchange("wi", "Goa or Gokarna?")]
+    check = await readiness.check("next month", earlier, "", user_id=USER)
+    assert not check.ready and check.missing[0].name == "destination"
 
 
 def test_the_log_record_has_factor_names_only():

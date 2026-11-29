@@ -21,6 +21,12 @@ from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests.test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
 from wi_super_root.whatsapp import turns as pipeline
 
+
+def _said(text, minutes_ago=1):
+    """A message the user sent a minute before this turn."""
+    return HumanMessage(text, id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(minutes=minutes_ago)))
+
+
 NON_CRITICAL = Verdict("r", "ok", "non_critical", 0.1, "criticality/v1.1")
 UNCERTAIN = Verdict("r", "ok", "uncertain", 0.7, "criticality/v1.1")
 CRITICAL = Verdict("r", "ok", "critical", 0.95, "criticality/v1.1")
@@ -146,17 +152,19 @@ async def test_a_classification_that_raises_changes_nothing(check, monkeypatch):
     assert check.world.events[0].status == "SUCCESS" and check.cards == []
 
 
-async def test_gate_mode_sends_the_question_alone(check):
-    """get_answer's question already stands on its own: no earlier messages."""
+async def test_gate_mode_sends_the_users_recent_messages_with_the_question(check):
+    """agent/memory/context.py: the last 2 from the last 30 minutes; an older
+    or unstamped one is about something else."""
     check.world.flags.criticality_mode = "gate"
-    check.world.checkpoint = [HumanMessage("my roof is old"), AIMessage("noted")]
+    old = HumanMessage("my dad is in the ICU", id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(hours=2)))
+    check.world.checkpoint = [old, HumanMessage("unstamped"), _said("my roof is old"), AIMessage("noted")]
     await check.ask()
-    assert check.calls == [("who can fix my roof?", [])]
+    assert check.calls == [("who can fix my roof?", ["my roof is old"])]
 
 
 async def test_the_shadow_context_is_the_earlier_messages(check):
     check.world.flags.criticality_mode = "shadow"
-    check.world.checkpoint = [HumanMessage("my roof is old"), AIMessage("noted")]
+    check.world.checkpoint = [_said("my roof is old"), AIMessage("noted")]
     await check.ask()
     assert check.calls == [("who can fix my roof?", ["my roof is old"])]
 
@@ -174,7 +182,7 @@ async def test_this_turns_own_message_is_not_its_context_even_if_the_agent_wrote
         return found
 
     async def agent(user_id, from_number, body, inbound_message_id=None):
-        check.world.checkpoint = [*check.world.checkpoint, thread_messages.user_message(body)]
+        check.world.checkpoint = [*check.world.checkpoint, thread_messages.user_message(body)]   # added now, during the turn
         await asyncio.wait_for(read.wait(), 1)             # the read sees the new message
         return await real_agent(user_id, from_number, body, inbound_message_id)
 
@@ -200,7 +208,7 @@ def _slow_history(monkeypatch):
 @pytest.mark.parametrize("mode", ["shadow"])
 async def test_a_slow_thread_read_delays_neither_the_agent_nor_the_answer(check, monkeypatch, mode):
     check.world.flags.criticality_mode = mode
-    check.world.checkpoint = [HumanMessage("my roof is old")]
+    check.world.checkpoint = [_said("my roof is old")]
     release = _slow_history(monkeypatch)
     turn = asyncio.create_task(check.ask())
     await asyncio.wait({turn}, timeout=0.2)
@@ -313,9 +321,9 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
 
 def _linkedin_turn():
     return [
-        HumanMessage("I was laid off last week"), AIMessage("sorry"),
-        HumanMessage("what roles suit me?"), AIMessage("send me your LinkedIn"),
-        HumanMessage("linkedin.com/in/asha"),
+        _said("I was laid off last week"), AIMessage("sorry"),
+        _said("what roles suit me?"), AIMessage("send me your LinkedIn"),
+        _said("linkedin.com/in/asha"),
         ToolMessage("Saved", name="connect_linkedin", tool_call_id="1"), AIMessage("Saved"),
     ]
 

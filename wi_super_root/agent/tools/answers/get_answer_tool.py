@@ -17,20 +17,18 @@ and food never call get_answer.
 import logging
 from typing import Annotated, Any
 
-from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers import web_search
-from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
 RESEARCH_ARTIFACT_KIND = "research"
-_RECENT_MESSAGES = 4
 
 
 def with_profile(details: str, profile_text: str | None) -> str:
@@ -43,19 +41,17 @@ def with_profile(details: str, profile_text: str | None) -> str:
 
 def about_user(state: dict[str, Any], details: str = "") -> str:
     """For the quick answer: time zone, profile, the agent's details and the
-    user's own recent words."""
-    texts = [
-        criticality_context.user_text(m.content)
-        for m in state.get("messages") or [] if isinstance(m, HumanMessage) and isinstance(m.content, str)
-    ]
-    recent = [t for t in texts if t][-_RECENT_MESSAGES:]
+    last turns of the conversation (agent/memory/context.py)."""
     parts = []
     if tz_name := state.get("timezone"):
         parts.append(f"time zone {tz_name}")
     if profile := with_profile(details, state.get("profile")):
         parts.append(profile)
+    # The user's words only: this model searches the web with them, and Wi's
+    # replies can quote email or calendar content.
+    recent = memory_context.recent_exchanges(state.get("messages") or [], memory_context.QUICK_ANSWER_TURNS, users_only=True)
     if recent:
-        parts.append("their recent messages, oldest first: " + " | ".join(recent))
+        parts.append("their recent messages, oldest first: " + " | ".join(e.text[:300] for e in recent))
     return "; ".join(parts)
 
 
