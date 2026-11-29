@@ -52,6 +52,18 @@ async def claim_inbound(wamid: str, from_number: str, now: datetime | None = Non
         return reclaimed is not None
 
 
+async def mark_replied(wamid: str) -> None:
+    """The reply has gone out; what is left of the turn (the demo cards,
+    the log) is not worth an apology if a restart cuts it off. REPLIED is
+    neither RECEIVED nor FAILED, so it is never reclaimed or recovered;
+    finish_inbound still sets DONE at the end."""
+    async with db_manager.session() as session:
+        await session.execute(
+            update(InboundMessage).where(InboundMessage.wamid == wamid, InboundMessage.status == "RECEIVED")
+            .values(status="REPLIED")
+        )
+
+
 async def finish_inbound(wamid: str, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     async with db_manager.session() as session:
