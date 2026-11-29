@@ -1,35 +1,26 @@
-"""Before the agent answers: ask first if details are missing, then hand the
-agent the message together with its criticality score. The agent decides
-what to do with it (research_with_sources for critical advice, Gmail or
-Calendar first when the question involves the user's own data, set_location
-when the user says where they are).
+"""Before the agent: ask first if details are missing. The one place Wi
+asks clarifying questions about a request or an action.
 
 Runs at the start of ainvoke_agent for numbers where it is on
-(AgentConfig.clarify_first: "off", "demo" (demo numbers), or "all"):
-
-Order: 1. clarifying questions, 2. the wi-criticality service on the
-complete question, 3. the agent with the score. The service is called
-once per turn, only after the clarifying step (criticality/gate.py defers
-it until then), never on a turn where Wi only asks questions.
+(AgentConfig.clarify_first: "off", "demo" (demo numbers), or "all"). It
+never scores: the criticality service is called only by the agent's
+get_answer tool, on the complete question (criticality/gate.py).
 
 1. Wi's previous reply was clarifying questions, and a one-word classifier
    says this message answers them (or says "just suggest") -> never a
-   second round: the complete question (original + answer) is scored, and
-   the agent gets a note saying what was asked, the score, and - if Wi
+   second round: the agent gets a note saying what was asked and - if Wi
    asked where they are - to save it with set_location.
 2. Otherwise the readiness check (readiness.py) on this message: a request
    or an action with blocking details missing -> Wi asks for exactly those
-   (no set number; none when the message is clear), and nothing is scored.
-   Ready -> the message is scored and the agent gets it with the score
-   and, for a critical request, the verified details and what to assume.
+   (no set number; none when the message is clear). Ready -> the agent gets
+   the message and, for a request, the verified details and what to assume.
 
-The score is only available where Ramana's check runs in "gate" mode
-(criticality_gate.active()); elsewhere the agent gets no score note. A reply
-to a pending draft or reminder question is never checked (graph.ainvoke_agent
-skips this for those).
+A reply to a pending draft or reminder question is never checked
+(graph.ainvoke_agent skips this for those). Questions a tool finds only
+after a lookup ("two events match, which one?") stay with that tool.
 
 The clarifying-questions reply is written into the thread like an agent
-reply and marked (research/answer.clarify_message), so the next turn knows
+reply and marked (clarify/pending.clarify_message), so the next turn knows
 what was asked.
 
 Never raises: any failure leaves the turn to the agent, without a note.
@@ -43,12 +34,9 @@ from langchain_core.messages import BaseMessage, HumanMessage
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root.agent.memory import chat_memory
-from wi_super_root.clarify import readiness
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
+from wi_super_root.clarify import pending, readiness
 from wi_super_root.config import get_settings
-from wi_super_root.criticality import client as criticality_client
-from wi_super_root.criticality import context as criticality_context
-from wi_super_root.criticality import gate as criticality_gate
-from wi_super_root.research import answer as _research
 from wi_super_root.whatsapp.reply import AgentReply
 
 logger = logging.getLogger("wi_super_root.clarify.router")
@@ -72,21 +60,6 @@ def enabled_for(from_number: str) -> bool:
     return mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number)
 
 
-def is_critical(verdict: criticality_client.Verdict | None) -> bool:
-    if verdict is None or verdict.status != "ok":
-        return False
-    bands = {b.strip() for b in get_settings().agent.research_bands.split(",") if b.strip()}
-    return verdict.band in bands
-
-
-def score_note(verdict: criticality_client.Verdict | None) -> str:
-    """"[Criticality: critical, 0.91]", or "" when there is no usable score."""
-    if verdict is None or verdict.status != "ok" or verdict.score is None:
-        return ""
-    label = "critical" if is_critical(verdict) else verdict.band.replace("_", " ")
-    return f"[Criticality: {label}, {verdict.score:.2f}]"
-
-
 async def _thread(graph: Any, user_id: uuid.UUID) -> list[BaseMessage]:
     snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
     return list((snapshot.values or {}).get("messages") or [])
@@ -107,18 +80,17 @@ def _user_messages(messages: list[BaseMessage], count: int = 4) -> list[str]:
     return [t for t in texts if t][-count:]
 
 
-def answered_note(question: str, needs_location: bool = False, score: str = "") -> str:
+def answered_note(question: str, needs_location: bool = False) -> str:
     note = (f'[The user is answering Wi\'s clarifying questions about "{question}". '
             "Answer that question, using their answers.")
     if needs_location:
         note += " Wi asked where they are: if they said their area and city, save it with set_location first."
-    note += "]"
-    return f"{note} {score}".strip()
+    return note + "]"
 
 
 def details_note(check: readiness.Readiness) -> str:
-    """For a critical request: what the user said and what to assume, for
-    research_with_sources' details."""
+    """For a request: what the user said and what to assume, for
+    get_answer's details."""
     known, assumed = check.known_details(), check.assumptions()
     parts = []
     if known:
@@ -144,25 +116,20 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
     thread = await _thread(graph, user_id)
     earlier = _user_messages(thread)
 
-    mark = _research.pending_mark(thread)
+    mark = pending.pending_mark(thread)
     asked_about = str(mark["question"]) if mark else None
-    if asked_about is not None and await _research.answers_clarification(asked_about, message, user_id):
-        # The complete question: the first message alone was too vague to judge.
-        verdict = await criticality_gate.classify_turn(f"{asked_about}\n{message}")
-        logger.info("clarify-first", extra={"route": "answered", "critical": is_critical(verdict)})
-        return Decision(note=answered_note(asked_about, bool(mark and mark.get("needs_location")), score_note(verdict)))
+    if asked_about is not None and await pending.answers_clarification(asked_about, message, user_id):
+        logger.info("clarify-first", extra={"route": "answered"})
+        return Decision(note=answered_note(asked_about, bool(mark and mark.get("needs_location"))))
 
     check = await readiness.check(message, earlier, profile_text, user_id=user_id)
     if not check.ready:
         logger.info("clarify-first", extra=readiness.record(check, "ask"))
         text = readiness.questions_message(check.missing)
-        clarify = _research.clarify_message(text, message, chat_memory.stamped_id(), needs_location=check.asks_location)
+        clarify = pending.clarify_message(text, message, chat_memory.stamped_id(), needs_location=check.asks_location)
         await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 
-    verdict = await criticality_gate.classify_turn(message)
-    note = score_note(verdict)
-    if note and is_critical(verdict) and check.kind == "request":
-        note = f"{note} {details_note(check)}".strip()
-    logger.info("clarify-first", extra={**readiness.record(check, "agent"), "critical": is_critical(verdict)})
+    note = details_note(check) if check.kind == "request" else ""
+    logger.info("clarify-first", extra=readiness.record(check, "agent"))
     return Decision(note=note or None)

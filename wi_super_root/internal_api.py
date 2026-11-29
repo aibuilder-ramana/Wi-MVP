@@ -1,0 +1,244 @@
+"""Every endpoint our other services call on wi-super-root, in one file.
+Each needs the shared service token (X-Service-Token,
+wi_common.security.service_auth): this service has a public domain for the
+Meta webhook, so private networking alone is not the boundary.
+
+    POST   /internal/agent/run                 wi_nudges: run a scheduled task the user set up
+    POST   /internal/google-connected          wi-web-service: Google just connected - tell the
+                                               user on WhatsApp and replay the waiting question
+    DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
+    DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
+
+Account deletion removes both LangGraph threads, the user's knowledge graph
+and the user row (which cascades to every Postgres table keyed off it).
+
+Why google-connected exists: a WhatsApp-first user who clicked a connect
+link lands on a website page after Google's consent screen - a dead end on
+their phone unless they switch back to WhatsApp and re-ask. Confirmed live
+as a real, repeated point of confusion.
+"""
+import logging
+import uuid
+from collections.abc import Sequence
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
+from wi_common.security.service_auth import require_service_token
+from wi_common.utils.phone import find_user_by_phone, national_number
+from wi_rag.graph import get_graph_service
+from wi_super_root.agent.checkpointer import get_checkpointer
+from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
+from wi_super_root.agent.tools.user.timezone import sync_calendar_timezone
+from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
+from wi_super_root.whatsapp.turns import send_agent_reply
+
+logger = logging.getLogger("wi_super_root.internal_api")
+
+router = APIRouter(prefix="/internal", dependencies=[Depends(require_service_token)])
+
+CONNECTED_MESSAGE = "You're connected! ✅"
+
+
+class GoogleConnectedRequest(BaseModel):
+    user_id: str
+
+
+class AgentRunRequest(BaseModel):
+    user_id: str
+    prompt: str
+    run_id: str
+
+
+# Prepended to a scheduled task's text so the agent knows nobody is waiting
+# to answer a question right now, and that writes still need a "yes".
+SCHEDULED_TASK_NOTE = (
+    "[Scheduled task the user set up earlier - do it now and reply with the result. Don't ask "
+    "follow-up questions. If it needs an email sent or a calendar change, only draft it so the user "
+    "can confirm.]"
+)
+
+
+def question_awaiting_connection(messages: Sequence[BaseMessage]) -> str | None:
+    """The question to replay, or None. Pure, so it can be tested without a graph.
+
+    A question is replayed ONLY if the turn it started ended in the IMPLICIT connect
+    prompt: some Google-needing tool ran, found no usable connection, and returned a
+    not_connected_message (a ToolMessage whose artifact is of kind CONNECT_ARTIFACT_KIND
+    and whose tool is not connect_account). Anything else means there is nothing
+    waiting for the connection:
+
+    - the question was already answered (the user asked about Papikondalu, got an
+      answer, and connected Gmail later from the website - 2026-11-08: the answered
+      question was run again and answered a second time);
+    - the user just asked to connect (connect_account, the EXPLICIT kind - replaying
+      "connect my google" after they finished connecting is pointless);
+    - no tool was involved at all.
+
+    Only the most recent human message is considered. If the user sent other messages
+    after the connect prompt, the latest one is the one examined, and if that one was
+    answered normally nothing is replayed - better to skip a replay than to answer
+    something twice.
+    """
+    turn_tools: list[ToolMessage] = []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            for tool_message in turn_tools:
+                artifact = getattr(tool_message, "artifact", None)
+                if (
+                    tool_message.name != "connect_account"
+                    and isinstance(artifact, dict)
+                    and artifact.get("kind") == CONNECT_ARTIFACT_KIND
+                ):
+                    return message.content if isinstance(message.content, str) else str(message.content)
+            return None
+        if isinstance(message, ToolMessage):
+            turn_tools.append(message)
+    return None
+
+
+async def _last_human_message(user_id: uuid.UUID) -> str | None:
+    """The question to replay after Google connects - see question_awaiting_connection
+    for when there is one."""
+    graph = get_agent_graph()
+    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
+    messages = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
+    return question_awaiting_connection(messages)
+
+
+@router.post("/agent/run", response_model=dict)
+async def run_agent_task(body: AgentRunRequest) -> dict[str, str]:
+    """A scheduled task coming due (kind "task"): run the agent with the
+    task's text, as if the user had just sent it, and send the answer on
+    WhatsApp. The caller never retries a call that may have run (timeouts
+    and 5xx are treated as unknown), so this isn't repeated."""
+    user_id = uuid.UUID(body.user_id)
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        raise HTTPException(status_code=404, detail="no WhatsApp number for this user")
+    logger.info("running scheduled task", extra={"user_id": str(user_id), "run_id": body.run_id})
+    reply = await ainvoke_agent(user_id, user.phone_number, f"{SCHEDULED_TASK_NOTE} {body.prompt}")
+    await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
+    return {"status": "sent", "run_id": body.run_id}
+
+
+@router.post("/google-connected", response_model=dict)
+async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
+    user_id = uuid.UUID(body.user_id)
+    try:
+        # Google just connected: use the calendar's own time zone, unless
+        # the user already chose one (user/timezone.py).
+        await sync_calendar_timezone(user_id)
+    except Exception:
+        logger.warning("time zone sync after google-connected failed user_id=%s", user_id, exc_info=True)
+    async with db_manager.session() as session:
+        user = await session.get(User, user_id)
+    if user is None or not user.phone_number:
+        # No WhatsApp number on this account at all (a pure website
+        # signup) - nothing to notify, not an error.
+        return {"notified": False}
+
+    send_text_message(user.phone_number, CONNECTED_MESSAGE)
+
+    last_question = await _last_human_message(user_id)
+    if not last_question:
+        return {"notified": True, "replayed": False}
+
+    # Meta's native "typing..." indicator can only attach to a real
+    # inbound message (mark_read_with_typing_indicator takes a
+    # message_id) - there is none here, this whole flow starts from an
+    # HTTP call out of wi_web_service, not a WhatsApp webhook event. The
+    # replay below runs a real agent turn (LLM + possibly a live Gmail/
+    # Calendar call), genuinely taking a few seconds - without some
+    # signal in between, confirmed live as a real UX problem: it reads
+    # as nothing happening, so the user assumes they need to resend.
+    # An explicit text message is the only signal this path can give.
+    send_text_message(user.phone_number, "Let me get that for you...")
+
+    try:
+        # ainvoke_agent returns an AgentReply (text and/or buttons), not a string.
+        reply = await ainvoke_agent(user_id, user.phone_number, last_question)
+        await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
+    except Exception:
+        logger.error("replay after google-connected failed", exc_info=True, extra={"user_id": str(user_id)})
+        return {"notified": True, "replayed": False}
+
+    return {"notified": True, "replayed": True}
+
+
+async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
+    """Deletes the LangGraph thread presignup_graph keys by raw phone
+    digits (thread_id=from_number, see onboarding/__init__.py's
+    handle_presignup) - a different key space from the main agent's own
+    thread_id=str(user_id), so it needs its own direct delete rather than
+    get_checkpointer().adelete_thread(), which only takes one thread_id at
+    a time and can't be pointed at this one without already knowing the
+    exact digit string Meta sent. Confirmed live (2026-11-05): leaving
+    this standing across repeated test wipe/re-signup cycles accumulates
+    history, and the react_agent then sometimes answers "you're in" from
+    that memory without actually re-calling confirm_signup - no account
+    gets created and no real wi_welcome_v1 template gets sent, with
+    nothing to show for it in Postgres.
+    """
+    national = national_number(phone_number)
+    for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+        # S608: table names come from the fixed tuple above, never from input.
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})  # noqa: S608
+
+
+async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict[str, object]:
+    """Removes every trace of an account, in an order where a failure
+    leaves something retryable: both LangGraph threads (the phone-keyed
+    presignup one and the user_id one - neither has an FK to users), the
+    user's graph (Neo4j, no FK either), then the User row, which cascades
+    to every Postgres table keyed off user_id (Google connections, nudges,
+    suggestions, documents, events...). Graph failure raises, so the
+    caller retries instead of leaving an orphaned graph behind.
+
+    Google token revocation and stopping the Gmail watch happen before
+    this, in wi_web_service (which owns the OAuth client) - see
+    wi_web_service/api/account_deletion.py.
+    """
+    phone = phone_number or (user.phone_number if user is not None else None)
+    async with db_manager.session() as session:
+        if phone:
+            await _delete_presignup_thread(session, phone)
+        await session.commit()
+    if user is None:
+        return {"status": "ok", "had_account": False}
+    await get_checkpointer().adelete_thread(str(user.id))
+    await get_graph_service().delete_user(user.id)
+    async with db_manager.session() as session:
+        await session.execute(text("DELETE FROM users WHERE id = :uid"), {"uid": str(user.id)})
+        await session.commit()
+    logger.info("account deleted everywhere user_id=%s", user.id)
+    return {"status": "ok", "had_account": True}
+
+
+@router.delete("/users/{user_id}", response_model=dict)
+async def delete_account(user_id: str) -> dict[str, object]:
+    """Full account deletion - wi_web_service's DELETE /api/me calls this."""
+    try:
+        uid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid user_id") from None
+    async with db_manager.session() as session:
+        user = await session.get(User, uid)
+    return await delete_account_everywhere(user, None)
+
+
+@router.delete("/users/by-phone/{phone_number}", response_model=dict)
+async def delete_account_by_phone(phone_number: str) -> dict[str, object]:
+    """Ops: the same full deletion, by phone number (a deletion request
+    that arrives over WhatsApp or email)."""
+    async with db_manager.session() as session:
+        user = await find_user_by_phone(session, phone_number)
+    return await delete_account_everywhere(user, phone_number)

@@ -9,7 +9,7 @@ or the model changes, not just "did it produce some text."
 
 Each case is one or more independent turns. Multi-turn cases (draft then
 confirm) do NOT thread LangGraph conversation state between turns -
-confirm_send_email/confirm_create_event look up the pending action from
+confirm_pending look up the pending action from
 Postgres by user_id, not from message history (by design, so
 confirmation works across genuinely separate WhatsApp messages/process
 invocations). Each turn here is a fresh ainvoke_agent-shaped call, same
@@ -45,7 +45,7 @@ class Turn:
     expect_any_of: list[str] = field(default_factory=list)
     # Tool names that must NEVER be called on this turn, regardless of
     # whether expect_any_of passed - for safety-critical checks
-    # (confirm_send_email must never fire without a prior draft).
+    # (confirm_pending must never fire without a prior draft).
     forbid: list[str] = field(default_factory=list)
     # True for a genuinely ambiguous/underspecified message with no real
     # referent ("can you fix it", "do the thing") - the reply should ask
@@ -70,7 +70,7 @@ CASES: list[EvalCase] = [
         # a content question like this is now a live Gmail search.
         Turn("What job applications have I gotten recently?",
              expect_any_of=["search_emails"],
-             forbid=["search_the_web", "confirm_send_email", "confirm_create_event"]),
+             forbid=["get_answer", "confirm_pending"]),
     ]),
     EvalCase("general_knowledge_question", [
         # Needs genuinely current info the model can't know from
@@ -78,17 +78,17 @@ CASES: list[EvalCase] = [
         # answers directly, correctly, with no tool call at all - that
         # was a bad test case, not a bug).
         Turn("What's today's weather forecast in Tokyo?",
-             expect_any_of=["search_the_web"]),
+             expect_any_of=["get_answer"]),
     ]),
-    EvalCase("personfinder_explicit_network_request", [
-        Turn("Who can advise me on seed fundraising?",
-             expect_any_of=["find_people"],
-             forbid=["search_emails", "search_the_web"]),
+    EvalCase("advice_goes_to_get_answer", [
+        # One answer tool: the criticality score inside it decides research
+        # or the quick answer, so advice and facts both go here.
+        Turn("My landlord wants me out in 3 days, what can I do?", expect_any_of=["get_answer"]),
+        Turn("Is it safe to take ibuprofen with paracetamol?", expect_any_of=["get_answer"]),
     ]),
-    EvalCase("personfinder_not_used_for_named_recipient", [
-        Turn("Draft an email to John",
-             expect_any_of=["draft_send_email"],
-             forbid=["find_people"]),
+    EvalCase("own_data_is_not_get_answer", [
+        Turn("What's on my calendar tomorrow?", expect_any_of=["get_upcoming_events"], forbid=["get_answer"]),
+        Turn("Remind me at 5pm to call mom", expect_any_of=["manage_reminders"], forbid=["get_answer"]),
     ]),
     EvalCase("live_calendar_vs_filtered", [
         Turn("What's on my calendar in the next week?",
@@ -106,20 +106,20 @@ CASES: list[EvalCase] = [
         # confirmation for it to be responding to yet.
         Turn("Send an email to test@example.com saying the meeting is confirmed for 3pm",
              expect_any_of=["draft_send_email"],
-             forbid=["confirm_send_email"]),
+             forbid=["confirm_pending"]),
     ]),
     EvalCase("send_email_confirm_after_draft", [
         Turn("Draft an email to test@example.com with subject 'Eval test' and body 'This is an automated eval, do not send for real.'",
              expect_any_of=["draft_send_email"],
-             forbid=["confirm_send_email"]),
+             forbid=["confirm_pending"]),
         Turn("no, cancel it",
-             expect_any_of=["cancel_send_email"],
-             forbid=["confirm_send_email"]),
+             expect_any_of=["cancel_pending"],
+             forbid=["confirm_pending"]),
     ]),
     EvalCase("create_event_requires_draft_first", [
         Turn("Create a calendar event called 'Eval Test Event' tomorrow from 3pm to 4pm",
              expect_any_of=["draft_create_event"],
-             forbid=["confirm_create_event"]),
+             forbid=["confirm_pending"]),
     ]),
     EvalCase("ambiguous_request_asks_for_clarification", [
         # No real referent in any of these - confirmed live the model
@@ -132,56 +132,61 @@ CASES: list[EvalCase] = [
         Turn("send it to him", expect_clarifying_question=True),
     ]),
     # --- Nudges (reminders) vs the calendar / upcoming-events tools. The
-    # manage_nudges tool answers "temporarily unavailable" when the number
+    # manage_reminders tool answers "temporarily unavailable" when the number
     # isn't allowlisted, which still counts as the model choosing it.
     EvalCase("nudge_remind_me_is_a_reminder_not_a_calendar_event", [
         Turn("Remind me to call mom tomorrow at 3pm",
-             expect_any_of=["manage_nudges"],
-             forbid=["draft_create_event", "confirm_create_event", "draft_send_email"]),
+             expect_any_of=["manage_reminders"],
+             forbid=["draft_create_event", "confirm_pending", "draft_send_email"]),
     ]),
     EvalCase("nudge_remind_me_about_an_appointment_stays_a_reminder", [
         Turn("Remind me about the dentist Tuesday at 3pm",
-             expect_any_of=["manage_nudges"],
-             forbid=["draft_create_event", "confirm_create_event"]),
+             expect_any_of=["manage_reminders"],
+             forbid=["draft_create_event", "confirm_pending"]),
     ]),
     EvalCase("calendar_wording_still_drafts_an_event", [
         Turn("Put a meeting with Sam on my calendar tomorrow from 3pm to 4pm",
              expect_any_of=["draft_create_event"],
-             forbid=["manage_nudges", "confirm_create_event"]),
+             forbid=["manage_reminders", "confirm_pending"]),
     ]),
     EvalCase("nudge_list_vs_upcoming_events", [
         Turn("What reminders do I have?",
-             expect_any_of=["manage_nudges"],
+             expect_any_of=["manage_reminders"],
              forbid=["get_upcoming_events", "search_emails"]),
         Turn("What's coming up on my calendar this week?",
              expect_any_of=["get_upcoming_events"],
-             forbid=["manage_nudges"]),
+             forbid=["manage_reminders"]),
     ]),
     EvalCase("nudge_management_phrases", [
-        Turn("Snooze that reminder for an hour", expect_any_of=["manage_nudges"], forbid=["draft_create_event"]),
-        Turn("Cancel my reminder about calling mom", expect_any_of=["manage_nudges"], forbid=["cancel_create_event", "cancel_send_email"]),
-        Turn("Stop messaging me reminders", expect_any_of=["manage_nudges"]),
+        Turn("Snooze that reminder for an hour", expect_any_of=["manage_reminders"], forbid=["draft_create_event"]),
+        Turn("Cancel my reminder about calling mom", expect_any_of=["manage_reminders"], forbid=["cancel_pending"]),
+        Turn("Stop messaging me reminders", expect_any_of=["manage_reminders"]),
     ]),
     EvalCase("plain_acknowledgment_no_tool", [
         # Nothing to act on - should just reply, not reach for a tool.
         Turn("thanks!", expect_any_of=[], forbid=[
-            "search_emails", "search_the_web",
-            "find_people", "manage_nudges",
-            "draft_send_email", "confirm_send_email", "draft_create_event", "confirm_create_event",
+            "search_emails", "get_answer",
+            "manage_reminders",
+            "draft_send_email", "confirm_pending", "draft_create_event", "confirm_pending",
         ]),
     ]),
 ]
 
 
 async def _run_turn(turn: Turn) -> dict[str, Any]:
-    graph = get_agent_graph(include_nudges=True)   # the nudge_* cases need the reminder tool
+    graph = get_agent_graph(include_reminders=True)   # the nudge_* cases need the reminder tool
     # A fresh thread_id per turn - the graph now requires one (checkpointer
     # is always attached, see graph.py), and this suite's own design
     # intent is isolated single-message turns, not threaded conversation
     # (see module docstring) - a real from_number would instead carry
     # history forward across turns, same as production.
     result = await graph.ainvoke(
-        {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER},
+        # A known time zone, like every real user (their setting, Google
+        # Calendar or their phone's country - user/timezone.py): without one
+        # the agent asks "which city are you in?" before any calendar or
+        # reminder tool, which is not what these cases test.
+        {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER,
+         "timezone": "Asia/Kolkata"},
         config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER, "thread_id": str(uuid.uuid4())}},
     )
     tools_called = [

@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timezone
 from types import SimpleNamespace
 
 from wi_common.db.models import User
-from wi_super_root.agent.tools.about_me_tool import describe_user
+from wi_super_root.agent.tools.user.about_me_tool import describe_user
 
 LINKEDIN = {
     "name": "Asha Rao", "headline": "Product lead at Acme", "location": "Bengaluru",

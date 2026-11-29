@@ -6,9 +6,9 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 
 from wi_common.config import FeatureFlags
 from wi_super_root.agent.memory import chat_memory
-from wi_super_root.criticality import context as criticality_context
-from wi_super_root.criticality.context import added_before, earlier_messages, history_before, prompt_for
-from wi_super_root.internal_api.tasks import SCHEDULED_TASK_NOTE
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
+from wi_super_root.agent.tools.answers.criticality.context import added_before, earlier_messages, history_before, prompt_for
+from wi_super_root.internal_api import SCHEDULED_TASK_NOTE
 
 
 def test_only_the_users_last_two_messages_are_taken_oldest_first():

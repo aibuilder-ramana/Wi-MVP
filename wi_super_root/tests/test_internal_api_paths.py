@@ -1,4 +1,4 @@
-"""The rest of internal_api/tasks.py: every exit of POST /internal/google-connected
+"""The rest of internal_api.py: every exit of POST /internal/google-connected
 (time-zone sync failing, no WhatsApp number, nothing to replay, the replay
 itself failing) and account deletion end to end against a real Postgres -
 both LangGraph threads (phone-keyed presignup and user-keyed agent) through
@@ -17,8 +17,8 @@ from langgraph.checkpoint.base import empty_checkpoint
 from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, User
+from wi_super_root import internal_api as api
 from wi_super_root.agent import checkpointer as cp
-from wi_super_root.internal_api import tasks as api
 from wi_super_root.tests._pg import TEST_URL, add_user, bound_database, needs_db
 from wi_super_root.whatsapp.reply import AgentReply
 
@@ -238,3 +238,19 @@ def test_the_checkpointer_dsn_drops_the_asyncpg_driver(monkeypatch):
     monkeypatch.setattr(cp, "get_data_access_settings", lambda: SimpleNamespace(
         database=SimpleNamespace(url="postgresql+asyncpg://u@h:5432/db")))
     assert cp._psycopg_dsn() == "postgresql://u@h:5432/db"
+
+
+def test_every_internal_route_in_the_app_needs_the_service_token():
+    """All /internal endpoints live in internal_api.py; a new one anywhere
+    must still carry the service-token check."""
+    from wi_common.security.service_auth import require_service_token
+    from wi_super_root import server
+
+    assert {r.path for r in api.router.routes} == {
+        "/internal/agent/run", "/internal/google-connected",
+        "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}",
+    }
+    routers = [getattr(r, "original_router", None) for r in server.app.routes]
+    internal = [r for r in routers if r is not None and r.prefix == "/internal"]
+    assert internal == [api.router]                     # one file, one router
+    assert any(d.dependency is require_service_token for d in api.router.dependencies)

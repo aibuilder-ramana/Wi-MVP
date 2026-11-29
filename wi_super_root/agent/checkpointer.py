@@ -4,7 +4,7 @@ Without this, every WhatsApp message was handled as a brand-new,
 isolated graph.ainvoke() call with no messages from earlier in the
 conversation (confirmed live 2026-10-23: a user confirming a drafted
 email with a bare "YES" did nothing, since the model had no record of
-having drafted anything - draft_send_email/confirm_send_email's own
+having drafted anything - draft_send_email/confirm_pending's own
 Postgres-backed pending-action lookup papered over this for that one
 case, but any other reference back to an earlier turn - "his email
 again", "move that to 3pm" - had nothing to resolve against).

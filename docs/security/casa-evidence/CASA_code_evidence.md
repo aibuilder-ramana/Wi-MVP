@@ -328,7 +328,7 @@ class PostgresStore:
 
 The token is in the link's #fragment, never the URL path or query (2.1.1). Opening the link sends no token; the page posts it, and the POST uses it once (1.3.2).
 
-`wi_super_root/user/connections/google.py` line 111: `build_connect_link`
+`wi_super_root/agent/tools/user/connections/google.py` line 111: `build_connect_link`
 
 ```python
 async def build_connect_link(user_id: uuid.UUID) -> str:

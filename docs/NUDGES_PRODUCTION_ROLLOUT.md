@@ -42,7 +42,7 @@ every user passes through (durable message dedupe, delivery-status handling, 24-
 reminder questions in the "yes" arbitration). **With it off — the default — the build is behaviour-neutral:** the
 webhook and pipeline run the pre-Nudges code, the agent has the original 12 tools and the original prompt
 (fingerprinted by a test), and the new tables are never touched. Only an allowlisted number is ever given the
-`manage_nudges` tool. So the plan deploys **dark** first, then turns things on in small steps.
+`manage_reminders` tool. So the plan deploys **dark** first, then turns things on in small steps.
 
 ## 1. Rollback ladder (fastest first — each works on its own)
 

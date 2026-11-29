@@ -15,9 +15,9 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
-from wi_super_root.drafts import confirm as classifier
-from wi_super_root.drafts import pending
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
+from wi_super_root.agent.tools.drafts import confirm as classifier
+from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp import turns as pipeline
 from wi_super_root.whatsapp import webhook as hook
@@ -42,25 +42,23 @@ from wi_super_root.whatsapp.reply import AgentReply
 # draft/confirm/cancel_place_food_order trio plus track_my_food_order
 # were added for real Swiggy ordering - off by default everywhere via
 # FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
-# BASE_TOOLS the same way personfinder's find_people is: the tool itself
+# BASE_TOOLS: the tool itself
 # checks the flag/allowlist, not this list; and 2026-11-28, when the
 # WhatsApp formatting rule was added, and set_location - where the user
 # lives, area and city only; and 2026-11-29, research_with_sources - the
-# agent decides on Exa research from the criticality score).
-ORIGINAL_AGENT_PROMPT_SHA256 = "073738f4e9f67a652cc414347520ff0d700667162e4bb3a53fd529aa2abbdbf8"
+# agent decides on Exa research from the criticality score; and later on
+# 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
+# search_the_web + research_with_sources replaced by get_answer, and the 12
+# confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending).
+ORIGINAL_AGENT_PROMPT_SHA256 = "b346928a9565d819bbda65c4b9d7cb985995a6f1450567fb87e957c067e3d468"
 ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
 ORIGINAL_TOOL_NAMES = [
-    "search_the_web", "research_with_sources", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
-    "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
-    "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
-    "draft_update_event", "confirm_update_event", "cancel_update_event",
-    "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
-    "draft_reply_email", "find_free_slots",
-    "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
+    "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
+    "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
+    "draft_create_event", "draft_update_event", "draft_delete_event",
+    "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "set_timezone", "set_location", "about_me",
-    "search_food", "get_food_menu", "add_to_food_cart",
-    "draft_place_food_order", "confirm_place_food_order", "cancel_place_food_order",
-    "track_my_food_order",
+    "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
 ]
 
 
@@ -104,19 +102,19 @@ def test_creation_needs_the_plumbing_the_flag_and_the_allowlist(plumbing, enable
 
 def test_the_dark_agent_prompt_is_byte_identical_to_the_one_before_nudges():
     assert sha(graph_module.build_system_prompt(False)) == ORIGINAL_AGENT_PROMPT_SHA256
-    assert "manage_nudges" not in graph_module.build_system_prompt(False)
+    assert "manage_reminders" not in graph_module.build_system_prompt(False)
 
 
 def test_the_dark_agent_has_exactly_the_original_tools():
     assert [t.name for t in BASE_TOOLS] == ORIGINAL_TOOL_NAMES
-    assert [t.name for t in NUDGE_TOOLS] == ["manage_nudges"]
-    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges"]
+    assert [t.name for t in REMINDER_TOOLS] == ["manage_reminders"]
+    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_reminders"]
 
 
 def test_the_nudge_prompt_only_adds_text():
     base, nudge = graph_module.build_system_prompt(False), graph_module.build_system_prompt(True)
-    assert "manage_nudges" in nudge and "reminder question" in nudge
-    removed = nudge.replace(graph_module._NUDGES_BULLET, "").replace(graph_module._NUDGES_PENDING_NOTE, "")
+    assert "manage_reminders" in nudge and "reminder question" in nudge
+    removed = nudge.replace(graph_module._REMINDERS_BULLET, "").replace(graph_module._REMINDERS_PENDING_NOTE, "")
     assert removed == base                                   # nothing in the original was altered or dropped
 
 
@@ -138,8 +136,8 @@ class _StubGraph:
 def chosen(monkeypatch):
     picks = []
 
-    def get(include_nudges=False):
-        picks.append(include_nudges)
+    def get(include_reminders=False):
+        picks.append(include_reminders)
         return _StubGraph()
 
     async def no_pending(user_id):
