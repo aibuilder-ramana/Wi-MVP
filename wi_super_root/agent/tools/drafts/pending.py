@@ -1,7 +1,7 @@
 """Drafts waiting for a yes or no - not a tool itself.
 
 Every write Wi makes for the user (send an email, create/change/delete an
-event, answer an invite, place a food order) is first saved here as a
+event, answer an invite, place a food order, forget a memory) is first saved here as a
 pending action: the draft tool shows it, and nothing happens until the
 user says yes. The agent's two tools for that answer are confirm_pending /
 cancel_pending (tools.py); they act on whatever is actually waiting, so the
@@ -46,11 +46,14 @@ _KIND_LABELS = {
     "delete_event": "calendar event deletion",
     "respond_event": "invite reply",
     "place_food_order": "food order",
+    "forget_memory": "request to forget",
     **{kind: "reminder question" for kind in NUDGE_KINDS},
 }
 
 # Every write kind confirm_pending / cancel_pending act on.
-WRITE_KINDS = ("send_email", "create_event", "update_event", "delete_event", "respond_event", "place_food_order")
+WRITE_KINDS = (
+    "send_email", "create_event", "update_event", "delete_event", "respond_event", "place_food_order", "forget_memory",
+)
 
 
 def nudge_kinds_in_play() -> tuple[str, ...]:
@@ -191,6 +194,8 @@ def _describe(action: PendingAgentAction) -> str:
     if action.kind == "respond_event":
         word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(str(p.get("response")), "answer")
         return f"to {word} the invite '{p['summary']}' at {p['start_iso']}"
+    if action.kind == "forget_memory":
+        return f"to forget what Wi remembers: {p.get('summary', 'some memories')}"
     if action.kind == "place_food_order":
         return f"a food order from {p.get('restaurant_name', 'the restaurant')} totalling {p.get('to_pay', 'an unknown amount')}"
     return f"a calendar event '{p['summary']}' from {p['start_iso']} to {p['end_iso']}"

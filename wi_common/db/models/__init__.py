@@ -60,6 +60,7 @@ from .sync_state import ConnectorSyncState
 from .topic_alias import TopicAlias
 from .topic_link import TopicLink
 from .user import User
+from .user_memory import MEMORY_KINDS, MEMORY_SOURCES, UserMemory
 from .waitlist import WaitlistEntry
 
 __all__ = [
@@ -78,6 +79,7 @@ __all__ = [
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
     "InboundMessage",
+    "UserMemory", "MEMORY_KINDS", "MEMORY_SOURCES",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",

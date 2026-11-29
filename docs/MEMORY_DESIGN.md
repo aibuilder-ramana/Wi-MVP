@@ -3,8 +3,11 @@
 How Wi should remember each user across conversations: what it keeps, where,
 how it finds it again, and how it tidies it up over time. Based on a review
 of the main open-source designs (section 3) and on what Wi already has
-(section 2). Status: **P0 built** (2026-11-29, `agent/memory/context.py`);
-P1–P3 next. Section 9 decisions: the recommended defaults (memories last
+(section 2). Status: **P0 built** (2026-11-29, `agent/memory/context.py`); **P1 built**
+(2026-11-29: `user_memories`, `agent/memory/store.py` + `shape.py`, the
+`remember` / `forget` tools, `about_me`) except the settings page and the
+memory-off switch, which wait for the common user-preferences table; P2–P3
+next. Section 9 decisions: the recommended defaults (memories last
 until deleted, daily notes 90 days, memory on by default).
 
 ## 1. Goals and hard rules
@@ -348,7 +351,7 @@ message even before any memory exists, so it ships first.
 | Phase | What ships | Why first |
 |---|---|---|
 | **P0** ✅ | Send the last 10 turns + summary instead of the whole thread; tool results only from the last 2 turns. Every helper (clarify, yes/no, criticality, quick answer) takes its window from the same module, `agent/memory/context.py` | Immediate cost and latency win, no new tables |
-| **P1** | `user_memories` (profile, directives, explicit facts), `remember` / `forget`, `about_me` extended, the settings page | User-visible value, fully user-controlled |
+| **P1** ✅ | `user_memories` (profile, directives, explicit facts), `remember` / `forget`, `about_me` extended. Facts are matched by keyword (Postgres full-text + trigger phrases); the embedding column and vector match come with P2. Still to do: the settings page and memory off | User-visible value, fully user-controlled |
 | **P2** | Daily notes + `memory_search` (hybrid) | Answers "what did I say about…" |
 | **P3** | Nightly consolidation with the gates in 4.3 | Learns without being told |
 | **P4** (optional) | Trigger-phrase injection tuning; graph only if relationship questions demand it | Only with evidence |

@@ -66,9 +66,13 @@ agent/               the one LangGraph agent
     thread.py            storage (checkpoint after every step) + repair of a turn a restart cut off
     messages.py          time-stamped message ids, the summary message
     retention.py         the 30-day sweep: old turns become a summary
+    store.py             what Wi remembers (user_memories): profile + directives every turn,
+                         up to 5 matching facts; save (same key replaces), forget
+    shape.py             the small model calls for remember / forget (only the user's own
+                         words, never secrets, location or time zone)
   tools/               grouped by folder; the agent sees one flat list
-    user/                about_me, set_timezone, set_location, connect_account (Google),
-                         connect_linkedin, career_context
+    user/                about_me, remember, forget, set_timezone, set_location,
+                         connect_account (Google), connect_linkedin, career_context
                          + profile.py location.py timezone.py connections/ (google, swiggy, linkedin)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)

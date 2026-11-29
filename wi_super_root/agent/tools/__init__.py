@@ -26,6 +26,7 @@ from wi_super_root.agent.tools.user.about_me_tool import about_me
 from wi_super_root.agent.tools.user.google_connect_tool import connect_account
 from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.user.location_tool import set_location
+from wi_super_root.agent.tools.user.memory_tool import forget, remember
 from wi_super_root.agent.tools.user.timezone_tool import set_timezone
 
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
@@ -71,6 +72,8 @@ BASE_TOOLS = [
     set_timezone,
     set_location,
     about_me,
+    remember,
+    forget,
     search_food,
     get_food_menu,
     add_to_food_cart,

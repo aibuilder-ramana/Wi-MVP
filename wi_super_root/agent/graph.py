@@ -43,6 +43,7 @@ from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory import store as memory_store
 from wi_super_root.agent.memory.thread import (
     INTERRUPTED_RESULT,
     get_checkpointer,
@@ -73,6 +74,7 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Use:
 - draft_update_event / draft_delete_event when the user means something already ON their calendar, not a new draft - "move my 3pm to 4pm", "rename the dentist appointment", "cancel my 3pm", "delete the standup". They take event_query (free text identifying which event - title words, attendee, location; NOT an ID) and look it up live, so you never need to find or pass an event ID yourself; if more than one upcoming event matches, the tool tells you to ask the user which one instead of guessing.
 - draft_reply_email to answer an email the user received, inside its thread ("reply to Ravi saying approved") - not draft_send_email, which starts a new email. It shows the user exactly what will be sent; confirm_pending / cancel_pending then send or drop it.
 - about_me for questions about the user themselves - what you know about them, their email or number on file, which Google account is connected, what their LinkedIn says, their invite code. Answer only what they asked.
+- remember when the user asks you to remember something about them, or states a lasting preference or rule for how you should treat them ("remember I'm vegetarian", "always reply in Hindi"); forget when they ask you to forget something you remember (it waits for their yes, then confirm_pending / cancel_pending). "What do you remember about me" is about_me.
 - set_timezone when the user tells you where they are or asks to change their time zone ("I'm in London now").
 - set_location when the user tells you where they live or are based ("I live in HSR Layout, Bangalore", "we moved to Pune"), or answers your question about it - area, city and country only. Their time zone may need set_timezone too.
 - find_free_slots for "when am I free" / "find me an hour this week" - read-only, the user's own calendar only; offer the times, and use draft_create_event if they pick one.
@@ -154,11 +156,25 @@ def about_the_user(profile_text: str | None) -> str:
             "with set_location.")
 
 
+def remembered(recall: memory_store.Recall) -> str:
+    """What the user asked Wi to remember, for every answer (layer 1: the
+    profile and directives always; layer 2: only the facts that match this
+    message). "" when there is nothing."""
+    if not recall.always and not recall.facts:
+        return ""
+    more = (" You remember more than this; for \"what do you remember about me\" call about_me."
+            if recall.has_more else "")
+    return (f"\n\nWhat the user asked you to remember (their own words, saved with remember):\n{recall.text()}\n"
+            "Follow their directives in every reply, and use the rest where it matters, without repeating it back "
+            f"to them unasked.{more}")
+
+
 def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[AnyMessage]]:
     base = build_system_prompt(include_reminders)
 
     def prompt(state: AgentState) -> list[AnyMessage]:
-        text = with_current_date(base, tz_name=state.get("timezone")) + about_the_user(state.get("profile"))
+        text = (with_current_date(base, tz_name=state.get("timezone")) + about_the_user(state.get("profile"))
+                + (state.get("memory") or ""))
         # The last turns, not the whole thread (agent/memory/context.py).
         return [SystemMessage(content=text), *memory_context.agent_window(state["messages"])]
 
@@ -272,12 +288,16 @@ async def ainvoke_agent(
     tz_name, _ = await resolve_timezone(user_id, from_number)
     # Where they live, their work: for the prompt, readiness and research.
     profile = await user_profile.load(user_id, tz_name)
+    # What they asked Wi to remember: the profile and directives, and the
+    # facts that match this message (agent/memory/store.py).
+    recall = await memory_store.recall(user_id, memory_context.user_text(question))
 
     # Ask first when details are missing (clarify/router.py); otherwise
     # the agent gets the message, with the details note if there is one.
     # Not for a reply to a pending draft.
     if label not in ("CONFIRM", "CANCEL", "MODIFY"):
-        decision = await research_turn.handle(graph, user_id, from_number, question, profile.text())
+        known = "\n".join(part for part in (profile.text(), recall.text()) if part)
+        decision = await research_turn.handle(graph, user_id, from_number, question, known)
         if decision.reply is not None:
             return decision.reply
         if decision.note:
@@ -286,7 +306,7 @@ async def ainvoke_agent(
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
         {"messages": [thread_messages.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
-         "profile": profile.text()},
+         "profile": profile.text(), "memory": remembered(recall)},
         config=_run_config(user_id, from_number, inbound_message_id),
     )
     return reply_from_result(result)

@@ -28,3 +28,7 @@ class AgentState(TypedDict):
     # What Wi knows about the user (where they live, time zone, work), as
     # prompt text - user/profile.py, resolved once per message.
     profile: NotRequired[str | None]
+    # What the user asked Wi to remember (profile, directives, the facts
+    # that match this message), as prompt text - agent/memory/store.py.
+    # Kept apart from `profile`, which also reaches the web-search model.
+    memory: NotRequired[str | None]
