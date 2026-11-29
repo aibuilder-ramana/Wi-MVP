@@ -3,11 +3,11 @@ async function, callable directly from a script with no FastAPI/webhook
 dependency (see wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py).
 
 Conversation memory: the graph is compiled with the Postgres checkpointer
-(checkpointer.py), keyed by thread_id=str(user_id) - NOT the channel
+(memory/thread.py), keyed by thread_id=str(user_id) - NOT the channel
 address (from_number) - so the same account's history is one continuous
 thread no matter which channel a message arrives on (WhatsApp today;
 iMessage/ChatGPT/the Wi app later all resolve to the same user_id before
-calling here). See checkpointer.py's docstring for why this was added.
+calling here). See memory/thread.py's docstring for why this was added.
 get_agent_graph() can only be called after init_checkpointer() has run
 (app startup).
 
@@ -32,6 +32,7 @@ from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
@@ -39,9 +40,14 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
-from wi_super_root.agent.checkpointer import get_checkpointer
 from wi_super_root.agent.llm import build_chat_model
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.thread import (
+    INTERRUPTED_RESULT,
+    get_checkpointer,
+    repair_interrupted_turn,
+    unanswered_tool_calls,
+)
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
@@ -53,6 +59,7 @@ from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_K
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 from wi_super_root.clarify import router as research_turn
+from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
 from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
@@ -216,6 +223,15 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
     return AgentReply.from_text(without_emoji(_text_of(messages[-1].content)))   # the model's own words
 
 
+async def _repair(graph: Any, user_id: uuid.UUID) -> None:
+    """repair_interrupted_turn, never raising: a failed check leaves the
+    turn as it would have been without it."""
+    try:
+        await repair_interrupted_turn(graph, str(user_id), turn_timeout_seconds=get_agent_settings().agent.turn_timeout_seconds)
+    except Exception:
+        logger.warning("could not check the thread for an interrupted turn", exc_info=True)
+
+
 async def ainvoke_agent(
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
 ) -> AgentReply:
@@ -224,6 +240,9 @@ async def ainvoke_agent(
     # wi_common.config).
     include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
     graph = get_agent_graph(include_reminders)
+    # A run the last process didn't finish (a restart mid-tool) left a tool
+    # call without a result; the model would refuse the whole thread.
+    await _repair(graph, user_id)
 
     # Run the dedicated confirm/cancel classifier BEFORE the main agent
     # sees this message, only when exactly one draft is pending (see
@@ -243,7 +262,7 @@ async def ainvoke_agent(
 
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
-    # calls AND across channels (checkpointer.py). from_number is still
+    # calls AND across channels (memory/thread.py). from_number is still
     # passed through in state/config for logging/tools, but no tool
     # reads it today (confirmed) - it's not used for history lookup.
     # The user's own time zone (what they set > Google Calendar > phone
@@ -263,22 +282,57 @@ async def ainvoke_agent(
             content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
-        # Stamped with the time it arrived, so chat retention knows its age (chat_memory.py).
-        {"messages": [chat_memory.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
+        # Stamped with the time it arrived, so chat retention knows its age (messages.py).
+        {"messages": [thread_messages.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
          "profile": profile.text()},
-        config={"configurable": {
+        config=_run_config(user_id, from_number, inbound_message_id),
+    )
+    return reply_from_result(result)
+
+
+def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> RunnableConfig:
+    return {
+        "configurable": {
             "user_id": user_id, "from_number": from_number, "thread_id": str(user_id),
             # Meta's id for this inbound message - tools that must not act
             # twice on a redelivered webhook (manage_reminders) key off it.
             "inbound_message_id": inbound_message_id,
         },
-            # Every model call in this run is attributed to this user
-            # (llm_gateway.budget.BudgetCallback reads it).
-            "metadata": usage_metadata(LLMUsage(Feature.AGENT_REPLY, user_id)),
-            "callbacks": [ToolMetricsCallback()],
-        },
-    )
-    return reply_from_result(result)
+        # Every model call in this run is attributed to this user
+        # (llm_gateway.budget.BudgetCallback reads it).
+        "metadata": usage_metadata(LLMUsage(Feature.AGENT_REPLY, user_id)),
+        "callbacks": [ToolMetricsCallback()],
+    }
+
+
+# Never run twice on a resume: a restart may have cut it off after the real
+# write (the email sent, the order placed) but before the result was saved.
+# It gets the interrupted result instead, which tells the model to check.
+_NOT_REPEATED_ON_RESUME = frozenset({"confirm_pending"})
+
+
+async def resume_interrupted_run(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> AgentReply | None:
+    """Continues the account's run from its last checkpoint when a restart
+    stopped it partway (whatsapp/recovery.py). None when there is nothing to
+    continue: the turn never reached the agent, or the run had finished.
+
+    Pending tools run again from the saved state - reads, drafts and
+    manage_reminders (which keys its writes off inbound_message_id) are
+    safe to repeat - except _NOT_REPEATED_ON_RESUME."""
+    include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
+    graph = get_agent_graph(include_reminders)
+    config = _run_config(user_id, from_number, inbound_message_id)
+    snapshot = await graph.aget_state(config)
+    if not snapshot.next:
+        return None
+    messages = list((snapshot.values or {}).get("messages") or [])
+    pending = unanswered_tool_calls(messages)
+    if any(call.get("name") in _NOT_REPEATED_ON_RESUME for call in pending):
+        await graph.aupdate_state(config, {"messages": [
+            ToolMessage(INTERRUPTED_RESULT, tool_call_id=str(call["id"]), name=str(call.get("name") or ""), status="error")
+            for call in pending
+        ]}, as_node="tools")
+    return reply_from_result(await graph.ainvoke(None, config=config))
 
 
 _HISTORY_WRITE_TIMEOUT_SECONDS = 5.0
@@ -297,9 +351,11 @@ async def record_assistant_message(user_id: uuid.UUID, from_number: str, text: s
     Best effort: a failure here must never affect the tap that was handled."""
     include_reminders = get_data_access_settings().feature_flags.nudges_enabled_for(from_number)
     try:
+        graph = get_agent_graph(include_reminders)
+        await _repair(graph, user_id)
         await asyncio.wait_for(
-            get_agent_graph(include_reminders).aupdate_state(
-                {"configurable": {"thread_id": str(user_id)}}, {"messages": [chat_memory.assistant_message(text)]},
+            graph.aupdate_state(
+                {"configurable": {"thread_id": str(user_id)}}, {"messages": [thread_messages.assistant_message(text)]},
             ),
             _HISTORY_WRITE_TIMEOUT_SECONDS,
         )

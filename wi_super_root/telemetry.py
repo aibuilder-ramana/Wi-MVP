@@ -23,6 +23,10 @@ recommendation_duration = _meter.create_histogram(
     "wi.agent.recommendation.duration", unit="s",
     description="Time to compute demo recommendations after the answer, by criticality mode",
 )
+turns_recovered = _meter.create_counter(
+    "wi.agent.turns.recovered", unit="{person}",
+    description="People whose turn a restart cut off, by outcome: resumed, apologised, failed",
+)
 criticality_decisions = _meter.create_counter(
     "wi.agent.criticality.decisions", unit="{turn}",
     description="Turns checked for criticality, by mode, band, status and action (ran, skipped)",

@@ -20,6 +20,13 @@ Meta webhook                    whatsapp/webhook.py
   └─ reply                      whatsapp/formatting.py -> whatsapp/send.py
 ```
 
+**A restart mid-turn** (crash or deploy): the next turn first answers any tool
+call left without a result (`memory/thread.py`), so the thread stays valid,
+and `whatsapp/recovery.py` continues the cut-off run from its checkpoint and
+sends the answer - or, if there is nothing to continue, apologises once and
+asks the person to send it again. Messages are tracked in `inbound_messages`
+(RECEIVED -> DONE/FAILED).
+
 The criticality service is called only from `get_answer`: greetings,
 reminders, email, calendar and food never call it. The threshold is
 `RESEARCH_THRESHOLD` (default 0.85). Scoring runs for demo numbers in
@@ -40,6 +47,7 @@ whatsapp/            WhatsApp in and out
   inbound.py           inbound message records, button taps
   turns.py             one turn at a time per person, the reply pipeline
   formatting.py        Markdown -> WhatsApp formatting, splitting long replies
+  recovery.py          every minute: answers (or apologises for) messages a restart cut off
   reply.py send.py     AgentReply / OutboundMessage, sending through wi_meta
   cards/               carousel cards and templates (demo)
 
@@ -50,9 +58,12 @@ clarify/             before the agent: the one clarifying step
 
 agent/               the one LangGraph agent
   graph.py             system prompt, graph, ainvoke_agent()
-  state.py checkpointer.py
+  state.py
   llm.py               the agent's chat model, and fast_client() for small calls
-  memory/              conversation thread and the 30-day retention sweep
+  memory/              the conversation: one LangGraph thread per account in Postgres
+    thread.py            storage (checkpoint after every step) + repair of a turn a restart cut off
+    messages.py          time-stamped message ids, the summary message
+    retention.py         the 30-day sweep: old turns become a summary
   tools/               grouped by folder; the agent sees one flat list
     user/                about_me, set_timezone, set_location, connect_account (Google),
                          connect_linkedin, career_context

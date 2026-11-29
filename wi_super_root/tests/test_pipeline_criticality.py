@@ -13,7 +13,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
 from wi_super_root.agent.tools.answers.criticality import client as criticality_client
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.answers.criticality.client import Verdict
@@ -163,7 +163,7 @@ async def test_the_shadow_context_is_the_earlier_messages(check):
 
 async def test_this_turns_own_message_is_not_its_context_even_if_the_agent_wrote_it_first(check, monkeypatch):
     check.world.flags.criticality_mode = "shadow"
-    earlier = chat_memory.stamped_id(datetime.now(UTC) - timedelta(minutes=5))
+    earlier = thread_messages.stamped_id(datetime.now(UTC) - timedelta(minutes=5))
     check.world.checkpoint = [HumanMessage("my roof is old", id=earlier)]
     read = asyncio.Event()
     real_history, real_agent = pipeline._history_before_turn, pipeline.ainvoke_agent
@@ -174,7 +174,7 @@ async def test_this_turns_own_message_is_not_its_context_even_if_the_agent_wrote
         return found
 
     async def agent(user_id, from_number, body, inbound_message_id=None):
-        check.world.checkpoint = [*check.world.checkpoint, chat_memory.user_message(body)]
+        check.world.checkpoint = [*check.world.checkpoint, thread_messages.user_message(body)]
         await asyncio.wait_for(read.wait(), 1)             # the read sees the new message
         return await real_agent(user_id, from_number, body, inbound_message_id)
 

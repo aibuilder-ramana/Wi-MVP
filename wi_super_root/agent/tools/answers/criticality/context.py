@@ -12,7 +12,7 @@ from datetime import datetime
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
-from wi_super_root.agent.memory import chat_memory
+from wi_super_root.agent.memory import messages as thread_messages
 
 MAX_PROMPT_CHARS = 2000
 MAX_CONTEXT_CHARS = 500
@@ -61,9 +61,9 @@ def earlier_messages(history: Sequence[BaseMessage]) -> list[str]:
 
 def added_before(messages: Sequence[BaseMessage], moment: datetime) -> list[BaseMessage]:
     """The messages added before `moment`, told by their stamped ids
-    (chat_memory.py). Unstamped ones predate stamping, so they are older."""
+    (messages.py). Unstamped ones predate stamping, so they are older."""
     moment = moment.replace(microsecond=moment.microsecond // 1000 * 1000)    # stamps are in milliseconds
-    return [m for m in messages if (at := chat_memory.stamped_time(m)) is None or at < moment]
+    return [m for m in messages if (at := thread_messages.stamped_time(m)) is None or at < moment]
 
 
 def history_before(history: Sequence[BaseMessage], question: str) -> Sequence[BaseMessage]:

@@ -34,7 +34,7 @@ section 9.
 | Piece | What it does | Gap |
 |---|---|---|
 | LangGraph `checkpoints` (per user thread) | Every message and tool result | **The whole thread (up to 30 days) is sent to the model on every turn.** Cost and latency grow with each conversation; tool results (email text) are re-sent too |
-| Chat retention (`chat_retention.py`) | Turns older than 30 days become one short summary (`wi-chat-summary`) | Summary is per thread, unsearchable, lossy |
+| Chat retention (`retention.py`) | Turns older than 30 days become one short summary (`wi-chat-summary`) | Summary is per thread, unsearchable, lossy |
 | `users` row | Name, time zone, LinkedIn profile, settings | Fixed fields only; no learned preferences |
 | `about_me` tool | Answers "what do you know about me" from the `users` row | Knows nothing Wi learned in chat |
 | Reminders (`nudges`) | Things the user asked to be reminded of | Already the "prospective memory" tier, see 3.1 |

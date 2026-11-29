@@ -18,15 +18,24 @@ Google now?" step right after signup (onboarding_graph.py, removed
 user had even tried anything, and in tension with the "ask only when
 needed" pattern used everywhere else in this codebase.
 """
+import logging
 from typing import Optional
 
 from langchain_core.messages import BaseMessage
 
+from wi_super_root.agent.memory.thread import repair_interrupted_turn
+from wi_super_root.config import get_settings
 from wi_super_root.onboarding.presignup_graph import get_presignup_graph
+
+logger = logging.getLogger("wi_super_root.onboarding")
 
 
 async def handle_presignup(from_number: str, body: str, profile_name: str | None) -> str:
     graph = get_presignup_graph()
+    try:   # a restart mid-confirm_signup must not break this number's sign-up chat
+        await repair_interrupted_turn(graph, from_number, turn_timeout_seconds=get_settings().agent.turn_timeout_seconds)
+    except Exception:
+        logger.warning("could not check the sign-up thread for an interrupted turn", exc_info=True)
     result = await graph.ainvoke(
         {"messages": [("user", body)], "from_number": from_number, "profile_name": profile_name},
         config={"configurable": {"from_number": from_number, "profile_name": profile_name, "thread_id": from_number}},

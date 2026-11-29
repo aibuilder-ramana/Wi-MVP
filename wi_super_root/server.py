@@ -33,12 +33,13 @@ from wi_personfinder import ingestion_consumer as personfinder_ingestion_consume
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
-from wi_super_root.agent.checkpointer import close_checkpointer, init_checkpointer
-from wi_super_root.agent.memory import chat_retention
+from wi_super_root.agent.memory import retention
+from wi_super_root.agent.memory.thread import close_checkpointer, init_checkpointer
 from wi_super_root.agent.tools.answers.criticality import canary as criticality_canary
 from wi_super_root.agent.tools.answers.criticality import client as criticality_client
 from wi_super_root.config import get_settings
 from wi_super_root.internal_api import router as internal_router
+from wi_super_root.whatsapp import recovery as turn_recovery
 from wi_super_root.whatsapp.webhook import router as meta_whatsapp_router
 
 configure_logging("wi-super-root")
@@ -123,13 +124,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     rag_consumer_task.add_done_callback(log_task_exception("wi_rag_ingestion_consumer"))
     rag_retention_task = asyncio.create_task(rag_retention.run(stop_rag_consumer))
     rag_retention_task.add_done_callback(log_task_exception("wi_rag_retention"))
-    # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (chat_retention.py).
-    chat_retention_task = asyncio.create_task(chat_retention.run(stop_rag_consumer))
+    # Chats older than AGENT_CHAT_RETENTION_DAYS become a summary (retention.py).
+    chat_retention_task = asyncio.create_task(retention.run(stop_rag_consumer))
     chat_retention_task.add_done_callback(log_task_exception("wi_agent_chat_retention"))
     # Checks the path to wi-criticality with a made-up question; returns at
     # once when CRITICALITY_URL is unset.
     canary_task = asyncio.create_task(criticality_canary.run(stop_rag_consumer))
     canary_task.add_done_callback(log_task_exception("wi_agent_criticality_canary"))
+    # Answers (or apologises for) messages a restart cut off (whatsapp/recovery.py).
+    recovery_task = asyncio.create_task(turn_recovery.run(stop_rag_consumer))
+    recovery_task.add_done_callback(log_task_exception("wi_agent_turn_recovery"))
     yield
     stop_personfinder_consumer.set()
     stop_rag_consumer.set()
@@ -138,6 +142,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await rag_retention_task
     await chat_retention_task
     await canary_task
+    await recovery_task
     await criticality_client.aclose()
     stop_graph_connect.set()
     await graph_connect_task
