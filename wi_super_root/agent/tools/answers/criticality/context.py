@@ -18,6 +18,11 @@ from wi_super_root.agent.memory import messages as thread_messages
 from wi_super_root.agent.memory.context import SCHEDULED_TASK_PREFIX, user_text  # noqa: F401 - re-exported
 
 MAX_PROMPT_CHARS = 2000
+# The service's limits on what goes with the question (wi_criticality/contract.py;
+# tests_e2e/test_criticality_contract.py keeps the two in step). The policy
+# itself lives in agent/memory/context.py.
+MAX_CONTEXT_CHARS = memory_context.CRITICALITY_CHARS
+MAX_CONTEXT_MESSAGES = memory_context.CRITICALITY_MESSAGES
 
 _LINK = re.compile(r"(?i)(?:https?://|www\.|(?:[a-z0-9\-]+\.)+[a-z]{2,}/)\S*")
 
