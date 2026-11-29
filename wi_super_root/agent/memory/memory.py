@@ -19,6 +19,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 from datetime import UTC, datetime
 
 from sqlalchemy import Select, delete, func, select, text, update
@@ -67,7 +68,7 @@ class Saved:
     replaced: list[str] = field(default_factory=list)   # the texts it replaced
 
 
-def _active(user_id: uuid.UUID) -> Select[tuple[UserMemory]]:
+def _active(user_id: uuid.UUID) -> Select[Any]:
     return select(UserMemory).where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None))
 
 
