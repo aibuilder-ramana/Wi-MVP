@@ -41,6 +41,7 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_super_root.agent.llm import build_chat_model
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import messages as thread_messages
 from wi_super_root.agent.memory.thread import (
     INTERRUPTED_RESULT,
@@ -158,7 +159,8 @@ def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[An
 
     def prompt(state: AgentState) -> list[AnyMessage]:
         text = with_current_date(base, tz_name=state.get("timezone")) + about_the_user(state.get("profile"))
-        return [SystemMessage(content=text)] + list(state["messages"])
+        # The last turns, not the whole thread (agent/memory/context.py).
+        return [SystemMessage(content=text), *memory_context.agent_window(state["messages"])]
 
     return prompt
 

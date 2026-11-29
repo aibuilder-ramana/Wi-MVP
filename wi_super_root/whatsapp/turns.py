@@ -52,6 +52,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
+from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
@@ -237,10 +238,7 @@ async def _record_agent_event(  # noqa: PLR0913 - one QueryEvent row's fields; t
 
 async def _thread_messages(user_id: uuid.UUID) -> list[Any]:
     """The account's conversation as the checkpoint has it now."""
-    graph = get_agent_graph()
-    snapshot = await graph.aget_state({"configurable": {"thread_id": str(user_id)}})
-    messages: list[Any] = snapshot.values.get("messages", []) if snapshot and snapshot.values else []
-    return messages
+    return await memory_context.load_thread(get_agent_graph(), str(user_id))
 
 
 async def _history_before_turn(user_id: uuid.UUID, turn_started: datetime) -> list[Any]:

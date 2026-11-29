@@ -39,6 +39,8 @@ from typing import Any
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
+from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.context import Exchange
 
 logger = logging.getLogger("wi_super_root.clarify.readiness")
 
@@ -63,7 +65,7 @@ For a request or an action, list only the factors that would change the answer o
 - Never ask for anyone's phone number, email address or contact details. A reminder needs only what and when.
 - Never list what the assistant can look up itself: people's email addresses or contact details (it finds "Priya" or "my landlord" in their email and contacts), their emails, events and reminders (e.g. "reply to Ravi's email" - it finds the email). Never list what it will show them for confirmation anyway (the exact wording of a drafted email).
 - A quote must be the words that state that one detail (e.g. "tomorrow at 9am", "around 20k each"), never the whole request.
-- If the user's messages state it: "source": "user" and "quote": their exact words, copied character for character.
+- If the user's messages state it: "source": "user" and "quote": their exact words, copied character for character. Only lines starting "User:" or their latest message count - Wi's lines show what Wi asked or said, never a detail the user gave.
 - Else if "Known about the user" states it: "source": "profile" and "quote": the exact words from there.
 - Otherwise "source": null, "quote": null, and "question": a short, friendly question (under 12 words) asking for it.
 - "user_location": true for EVERY factor that asks where the user lives, is based or is now - their area, city, neighbourhood or locality (e.g. for nearby doctors, schools, restaurants, services) - and false for a destination or a place they ask about. Ask for it as their area and city, never a street or house number.
@@ -188,11 +190,15 @@ def parse(raw: str, user_text: str, profile: str, message: str = "") -> Readines
     return Readiness(kind, tuple(factors))
 
 
-async def check(message: str, earlier_user_messages: Sequence[str], profile: str, *, user_id: uuid.UUID) -> Readiness:
-    user_text = "\n".join([*earlier_user_messages, message])
+async def check(message: str, earlier: Sequence[Exchange], profile: str, *, user_id: uuid.UUID) -> Readiness:
+    """`earlier`: the last turns, the user's and Wi's words
+    (agent/memory/context.py), so it knows what Wi just asked. Only the
+    user's own words count as proof of a detail: quotes are checked against
+    them, never against Wi's."""
+    user_text = "\n".join([*(e.text for e in earlier if e.role == "user"), message])
     prompt = (
         f"Known about the user: {profile or 'nothing'}\n"
-        f"Their earlier messages (oldest first): {json.dumps(list(earlier_user_messages))}\n"
+        f"The conversation so far (oldest first):\n{memory_context.as_text(earlier) or '(none)'}\n"
         f"Their latest message: {message}"
     )
     try:

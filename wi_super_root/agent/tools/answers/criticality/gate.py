@@ -3,7 +3,8 @@
 
 - "gate": nothing is sent at the start of the turn. The service is called
   only when the agent calls get_answer (agent/tools/answers/get_answer_tool.py),
-  once, on the complete question alone. A score at or above
+  once, on the complete question and the user's recent messages
+  (agent/memory/context.py). A score at or above
   RESEARCH_THRESHOLD gets Exa research and, after the reply, the Circle and
   Wi Expert cards; anything else (lower, failed, never asked) gets the quick
   web answer and no cards. Greetings, reminders, email, calendar and food
@@ -42,23 +43,22 @@ class Classification:
     task: "asyncio.Task[Verdict] | None" = None
     launched: bool = False
 
-    def _launch(self, question: str, *, replayed: bool = False, with_history: bool = True) -> None:
+    def _launch(self, question: str, *, replayed: bool = False) -> None:
         self.launched = True
         prompt = criticality_context.prompt_for(question)
         if prompt is not None:
-            self.task = asyncio.create_task(self._classify(question, prompt, replayed, with_history))
+            self.task = asyncio.create_task(self._classify(question, prompt, replayed))
 
     async def classify_now(self, question: str) -> Verdict | None:
         """The verdict on `question`, the complete question get_answer was
-        given, sent without earlier messages: it already stands on its own.
-        Sent once per turn: a later call returns the same verdict."""
+        given, with the user's recent messages (agent/memory/context.py:
+        the last 2 from the last 30 minutes). Sent once per turn: a later
+        call returns the same verdict."""
         if not self.launched:
-            self._launch(question, with_history=False)
+            self._launch(question)
         return await self.verdict()
 
-    async def _classify(self, question: str, prompt: str, replayed: bool, with_history: bool) -> Verdict:
-        if not with_history:
-            return await criticality_client.classify(prompt, [])
+    async def _classify(self, question: str, prompt: str, replayed: bool) -> Verdict:
         # Shielded: dropping this call (retarget) must not cancel the read.
         history = await asyncio.shield(self.history)
         if replayed:
