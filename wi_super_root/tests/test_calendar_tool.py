@@ -94,7 +94,7 @@ def world(monkeypatch):
     monkeypatch.setattr(cal, "authed_service", authed_service)
     monkeypatch.setattr(cal, "not_connected_message", not_connected)
     monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(drafts_tools, "resolve_pending", resolve_pending)
+    monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
     monkeypatch.setattr(cal.db_manager, "session", session)
     return state
 
@@ -200,7 +200,7 @@ async def test_confirming_after_google_was_disconnected_asks_to_reconnect(world,
 ])
 async def test_cancelling_a_draft(world, tool, kind, message):
     world.pending = _pending(kind, {})
-    assert await run(tool) == message
+    assert (await run(tool))[0] == message
     assert world.pending.status == PendingActionStatus.CANCELLED and world.commits == 1
     assert world.calendar.calls == []
 
@@ -208,7 +208,7 @@ async def test_cancelling_a_draft(world, tool, kind, message):
 @pytest.mark.parametrize("tool", [drafts_tools.cancel_pending, drafts_tools.cancel_pending, drafts_tools.cancel_pending])
 async def test_cancelling_with_nothing_pending(world, tool):
     world.pending = "Nothing to cancel."
-    assert await run(tool) == "Nothing to cancel." and world.commits == 0
+    assert (await run(tool))[0] == "Nothing to cancel." and world.commits == 0
 
 
 # --- finding one event ----------------------------------------------------------------
@@ -421,5 +421,5 @@ async def test_confirming_after_being_removed_from_the_invite(world):
 
 async def test_cancelling_an_invite_reply(world):
     world.pending = _pending("respond_event", {})
-    assert await run(drafts_tools.cancel_pending) == "Okay - the invite was left unanswered."
+    assert (await run(drafts_tools.cancel_pending))[0] == "Okay - the invite was left unanswered."
     assert world.pending.status == PendingActionStatus.CANCELLED

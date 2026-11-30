@@ -32,6 +32,11 @@ from wi_super_root.whatsapp.formatting import (
 USER = uuid.uuid4()
 
 
+async def _nothing_waiting(*_args):
+    return graph_module.waiting_answer.UNRELATED
+
+
+
 def _result(n: int, url: str | None = None) -> _exa.ExaResult:
     return _exa.ExaResult(url=url or f"https://example.com/{n}", title=f"Post {n}", published="2025-12-01", passages=f"story {n}")
 
@@ -352,7 +357,7 @@ async def test_ainvoke_agent_sends_a_reply_made_before_the_agent_and_skips_it(mo
         return "Asia/Kolkata", "phone"
 
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
-    monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
+    monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
     monkeypatch.setattr(graph_module.research_turn, "handle", decide)
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "suggest a destination")
@@ -377,7 +382,7 @@ async def test_ainvoke_agent_puts_the_note_in_front_of_the_message(monkeypatch):
         return None, "unknown"
 
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
-    monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
+    monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
     monkeypatch.setattr(graph_module.research_turn, "handle", decide)
     await graph_module.ainvoke_agent(USER, "910000000000", "italian, under 2k")

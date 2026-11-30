@@ -15,7 +15,8 @@ confirmation works across genuinely separate WhatsApp messages/process
 invocations). Each turn here is a fresh ainvoke_agent-shaped call, same
 as production.
 
-Run: python3 -m wi_super_root.evals
+Run: python3 -m wi_super_root.evals (also runs evals_yes_no.py, the
+answer-phrasing cases for the one yes/no step)
 """
 import asyncio
 import uuid
@@ -28,6 +29,8 @@ from sqlalchemy import delete, select
 from wi_common.db.models import Nudge, PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_rag.graph import get_graph_service
+from wi_super_root import evals_yes_no
+from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.graph import get_agent_graph
 from wi_super_root.agent.memory.thread import close_checkpointer, init_checkpointer
 
@@ -180,12 +183,17 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     # intent is isolated single-message turns, not threaded conversation
     # (see module docstring) - a real from_number would instead carry
     # history forward across turns, same as production.
+    # The one yes/no step runs first, as in production (graph.ainvoke_agent):
+    # with a draft waiting, its verdict goes in front of the message.
+    message = turn.message
+    if (note := (await graph_module._decide_waiting(graph, USER_ID, message)).note()) is not None:
+        message = f"{note} {message}"
     result = await graph.ainvoke(
         # A known time zone, like every real user (their setting, Google
         # Calendar or their phone's country - user/timezone.py): without one
         # the agent asks "which city are you in?" before any calendar or
         # reminder tool, which is not what these cases test.
-        {"messages": [("user", turn.message)], "user_id": USER_ID, "from_number": FROM_NUMBER,
+        {"messages": [("user", message)], "user_id": USER_ID, "from_number": FROM_NUMBER,
          "timezone": "Asia/Kolkata"},
         config={"configurable": {"user_id": USER_ID, "from_number": FROM_NUMBER, "thread_id": str(uuid.uuid4())}},
     )
@@ -258,6 +266,9 @@ async def run_evals() -> list[dict[str, Any]]:
     await _reset_nudges()
     report = []
     for case in CASES:
+        # Each case stands alone: a draft left by the case before would be a
+        # second waiting item, and the yes/no step rightly asks which one.
+        await _reset_pending_actions()
         turn_results = []
         for turn in case.turns:
             turn_results.append(await _run_turn(turn))
@@ -289,6 +300,8 @@ async def main() -> None:
     await init_checkpointer()
     report = await run_evals()
     print_report(report)
+    print("\n--- the one yes/no step ---")
+    evals_yes_no.print_report(await evals_yes_no.run())
     await _reset_pending_actions()  # don't leave drafts behind for the next run or real use of this account
     await _reset_nudges()
     await close_checkpointer()

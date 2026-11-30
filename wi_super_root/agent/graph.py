@@ -55,8 +55,8 @@ from wi_super_root.agent.memory.thread import (
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
-from wi_super_root.agent.tools.drafts.confirm import classify_pending_reply
-from wi_super_root.agent.tools.drafts.pending import describe_single_pending_action
+from wi_super_root.agent.tools.drafts import confirm as waiting_answer
+from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
@@ -157,6 +157,21 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
         logger.warning("could not check the thread for an interrupted turn", exc_info=True)
 
 
+async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> waiting_answer.Decision:
+    """What the message does to what is waiting; unrelated when nothing is
+    waiting (no model call) or on any failure."""
+    try:
+        items = pending.as_items(await pending.waiting(user_id))
+        if not items:
+            return waiting_answer.UNRELATED
+        thread = await memory_context.load_thread(graph, str(user_id))
+        recent = memory_context.recent_exchanges(thread, memory_context.CONFIRM_TURNS)
+    except Exception:
+        logger.warning("could not read what is waiting", exc_info=True)
+        return waiting_answer.UNRELATED
+    return await waiting_answer.decide(question, recent, items, user_id=user_id)
+
+
 async def ainvoke_agent(
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
 ) -> AgentReply:
@@ -169,21 +184,16 @@ async def ainvoke_agent(
     # call without a result; the model would refuse the whole thread.
     await _repair(graph, user_id)
 
-    # Run the dedicated confirm/cancel classifier BEFORE the main agent
-    # sees this message, only when exactly one draft is pending (see
-    # this module's docstring for why - never on every turn, since most
-    # turns have nothing pending and the DB lookup/extra LLM call would
-    # be pure waste). CONFIRM/CANCEL get folded into the message as a
-    # note the system prompt is told to trust; MODIFY/UNRELATED leave
-    # the message untouched - the main agent handles those the way it
-    # already did (drafting a change, or just answering normally).
-    pending_description = await describe_single_pending_action(user_id)
+    # The one yes/no step (agent/tools/drafts/confirm.py): when anything is
+    # waiting for the user's answer (a draft, a reminder question), one
+    # small call decides what this message does to it, from the waiting
+    # items and the last turns. Its verdict goes in front of the message
+    # as a note the system prompt says to trust; modify and unrelated
+    # leave the message as it is. Nothing waiting: no call at all.
     content = question
-    label = None
-    if pending_description is not None:
-        label = await classify_pending_reply(question, pending_description, user_id=user_id)
-        if label in ("CONFIRM", "CANCEL"):
-            content = f"[Pending-action classifier: {label}] {question}"
+    answer = await _decide_waiting(graph, user_id, question)
+    if (note := answer.note()) is not None:
+        content = f"{note} {question}"
 
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
@@ -203,7 +213,7 @@ async def ainvoke_agent(
     # Ask first when details are missing (clarify/router.py); otherwise
     # the agent gets the message, with the details note if there is one.
     # Not for a reply to a pending draft.
-    if label not in ("CONFIRM", "CANCEL", "MODIFY"):
+    if answer.decision == "unrelated":
         known = "\n".join(part for part in (identity.text(), *preferences, *recall.texts) if part)
         decision = await research_turn.handle(graph, user_id, from_number, question, known)
         if decision.reply is not None:

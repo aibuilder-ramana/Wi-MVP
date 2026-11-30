@@ -397,17 +397,18 @@ async def _try_consume_whatsapp_link_token(from_number: str, token: str, display
     return True
 
 
-async def _handle_possible_deadline_reply(
+async def _handle_possible_suggestion_toggle(
     from_number: str, body: str, display_name: str | None, message_id: str | None,
 ) -> None:
-    """A bare yes / no / details: answers an open deadline suggestion if
-    there is one, otherwise forwards the message to the agent exactly as
-    any other message would be."""
+    """"stop suggesting promises" / "suggest deadlines again": a setting,
+    applied directly; anything else goes to the agent as usual. (An answer
+    to a suggestion - yes, no, details - is the agent's one yes/no step,
+    like every other answer: agent/tools/drafts/confirm.py.)"""
     async def resolve() -> tuple[User | None, NudgeReply | None]:
         user = await get_user_by_phone(from_number)
         if user is None:
             return None, None
-        return user, await nudges_service.handle_deadline_reply(user.id, from_number, body, message_id)
+        return user, await nudges_service.handle_suggestion_toggle(user.id, from_number, body, message_id)
 
     user, reply = await _with_retries(resolve)
     if reply is None:
@@ -537,12 +538,9 @@ async def _handle_text(delivery: _Delivery, body: str) -> None:
         "meta whatsapp message received",
         extra={"from_number": from_number, "body_preview": body[:80]},
     )
-    if plumbing and nudges_service.is_deadline_reply_candidate(body):
-        # A bare yes/no/details may answer a deadline suggestion Wi sent from
-        # the worker (the agent's thread never saw that question). Resolved
-        # first; anything else falls through to the agent unchanged.
+    if plumbing and nudges_service.is_suggestion_toggle(body):
         _schedule(
-            delivery.background_tasks, plumbing, message_id, _handle_possible_deadline_reply, from_number, body,
+            delivery.background_tasks, plumbing, message_id, _handle_possible_suggestion_toggle, from_number, body,
             _profile_name_for(from_number, delivery.contacts), message_id,
         )
         return

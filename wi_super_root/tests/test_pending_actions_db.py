@@ -1,7 +1,7 @@
-"""The pending-action store against a real Postgres: drafting, the shared
-confirm/cancel arbitration across kinds (email, calendar, food order,
-reminder questions), expiry, and the one-line description the confirmation
-classifier is given. The pure decision function is in test_pending_actions.py."""
+"""What is waiting for the user's answer, against a real Postgres: drafting,
+which items count (kinds, users, expiry, status, the Nudges plumbing), and
+which one confirm_pending / cancel_pending act on (pending.choose). The one
+yes/no step itself is in test_pending_actions.py."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -48,9 +48,14 @@ async def _add(db, user_id, kind, payload=None, minutes=30, status=PendingAction
         ))
 
 
-async def _resolve(db, user_id, verb="confirm", check_expiry=True):
+async def _choose(db, user_id, item="", verb="confirm"):
     async with db.session() as session:
-        return await pa.resolve_pending(session, user_id, verb, check_expiry)
+        return await pa.choose(session, user_id, item, verb)
+
+
+async def _live(db, user_id):
+    async with db.session() as session:
+        return await pa.live_items(session, user_id)
 
 
 async def _statuses(db, user_id):
@@ -65,184 +70,74 @@ async def _statuses(db, user_id):
 
 async def test_a_draft_is_stored_pending_with_its_ttl(db):
     user_id = await add_user(db)
-    before = datetime.now(UTC)
-    await pa.create_pending_action(user_id, "send_email", {"to": "a@example.test"}, ttl_minutes=15)
-
-    async with db.session() as session:
-        row = (await session.execute(select(PendingAgentAction))).scalars().one()
-    assert row.kind == "send_email" and row.status == PendingActionStatus.PENDING
-    assert row.payload == {"to": "a@example.test"}
-    assert before + timedelta(minutes=14) < row.expires_at < datetime.now(UTC) + timedelta(minutes=16)
+    await pa.create_pending_action(user_id, "send_email", {"to": "a@x.test"}, ttl_minutes=60)
+    [row] = await _live(db, user_id)
+    assert row.status == PendingActionStatus.PENDING and row.payload == {"to": "a@x.test"}
+    assert timedelta(minutes=59) < row.expires_at - datetime.now(UTC) <= timedelta(minutes=60)
 
 
-# --- confirm / cancel arbitration ---------------------------------------------
+# --- what counts as waiting -------------------------------------------------------
 
-async def test_confirming_the_one_pending_draft_returns_it(db, nudges_off):
+async def test_only_this_users_live_items_count_newest_first(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "send_email", {"to": "a@example.test"})
-    action = await _resolve(db, user_id)
-    assert isinstance(action, PendingAgentAction) and action.kind == "send_email"
+    other = await add_user(db, phone_number="+14155550999")
+    await _add(db, user_id, "send_email", minutes=-1)                                # expired
+    await _add(db, user_id, "create_event", status=PendingActionStatus.EXECUTED)    # done
+    await _add(db, other, "send_email")                                             # someone else's
+    await _add(db, user_id, "send_email", {"to": "first"})
+    await _add(db, user_id, "send_email", {"to": "second"})
+    assert [a.payload["to"] for a in await _live(db, user_id)] == ["second", "first"]
 
 
-async def test_nothing_pending_says_so(db, nudges_off):
+async def test_reminder_questions_count_only_with_the_nudges_plumbing(db, nudges_off):
     user_id = await add_user(db)
-    assert await _resolve(db, user_id) == "There's nothing waiting for a yes or no right now - nothing to confirm."
+    await _add(db, user_id, "nudge_cancel", {"question": "Cancel it?"})
+    await _add(db, user_id, "nudge_pending_create", {"awaiting": "timezone"})
+    assert await _live(db, user_id) == []
+    get_settings().feature_flags.nudges_plumbing_enabled = True
+    assert [a.kind for a in await _live(db, user_id)] == ["nudge_cancel"]       # a time zone isn't a yes/no
 
 
-async def test_another_users_draft_is_never_found(db, nudges_off):
-    owner = await add_user(db)
-    stranger = await add_user(db, phone_number="+14155550999")
-    await _add(db, owner, "send_email")
-    assert isinstance(await _resolve(db, stranger), str)
+# --- which one confirm_pending / cancel_pending act on ---------------------------
 
-
-async def test_whatever_kind_is_waiting_is_the_one_acted_on(db, nudges_off):
-    """One confirm tool for every kind: a bare 'yes' reaches the one draft
-    that is actually waiting, whatever it is."""
+async def test_nothing_waiting_says_so(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "place_food_order")
-    action = await _resolve(db, user_id)
-    assert isinstance(action, PendingAgentAction) and action.kind == "place_food_order"
+    assert "nothing waiting" in await _choose(db, user_id)
 
 
-async def test_two_kinds_pending_is_ambiguous_and_lists_both(db, nudges_off):
+async def test_with_no_item_named_the_only_waiting_item_is_the_one(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "send_email")
-    await _add(db, user_id, "place_food_order")
-    message = await _resolve(db, user_id, verb="cancel", check_expiry=False)
-    assert message == ("You have more than one pending item right now - say which one "
-                       "(the email draft or the food order) to cancel.")
-    # Nothing was touched.
-    assert set((await _statuses(db, user_id)).values()) == {PendingActionStatus.PENDING}
+    await _add(db, user_id, "place_food_order", {"restaurant_name": "Meghana"})
+    chosen = await _choose(db, user_id)
+    assert isinstance(chosen, PendingAgentAction) and chosen.kind == "place_food_order"
 
 
-async def test_an_expired_draft_of_another_kind_does_not_make_it_ambiguous(db, nudges_off):
+async def test_two_drafts_of_the_same_kind_are_never_guessed_between(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "send_email", minutes=-60)
-    await _add(db, user_id, "create_event")
-    action = await _resolve(db, user_id)
-    assert isinstance(action, PendingAgentAction) and action.kind == "create_event"
+    await _add(db, user_id, "send_email", {"to": "ravi@x.test", "subject": "Rent"})
+    await _add(db, user_id, "send_email", {"to": "asha@x.test", "subject": "Trip"})
+    message = await _choose(db, user_id)
+    assert isinstance(message, str) and "ravi@x.test" in message and "asha@x.test" in message
+    ravi = next(a for a in await _live(db, user_id) if a.payload["to"] == "ravi@x.test")
+    chosen = await _choose(db, user_id, pa.ref(ravi))
+    assert isinstance(chosen, PendingAgentAction) and chosen.id == ravi.id
 
 
-async def test_confirmed_or_cancelled_drafts_no_longer_count(db, nudges_off):
+async def test_an_item_that_is_no_longer_waiting_is_not_acted_on(db, nudges_off):
     user_id = await add_user(db)
-    await _add(db, user_id, "send_email", status=PendingActionStatus.CANCELLED)
-    await _add(db, user_id, "create_event")
-    action = await _resolve(db, user_id)
-    assert isinstance(action, PendingAgentAction)
+    await _add(db, user_id, "send_email", {"to": "a@x.test", "subject": "Hi"})
+    message = await _choose(db, user_id, "deadbeef")
+    assert isinstance(message, str) and "isn't waiting any more" in message and "a@x.test" in message
 
 
-async def test_reminder_questions_join_the_arbitration_when_nudges_are_on(db, nudges_on):
+async def test_a_reminder_question_is_chosen_like_any_other_item(db, nudges_on):
     user_id = await add_user(db)
-    await _add(db, user_id, "create_event")
-    await _add(db, user_id, "nudge_cancel", {"summary": "Cancel 'call Mom'?"})
-    message = await _resolve(db, user_id)
-    assert "the calendar event draft or the reminder question" in message
+    await _add(db, user_id, "nudge_cancel", {"question": "Cancel gym?"})
+    chosen = await _choose(db, user_id)
+    assert isinstance(chosen, PendingAgentAction) and chosen.kind == "nudge_cancel"
 
 
-async def test_reminder_questions_are_invisible_when_nudges_are_off(db, nudges_off):
-    user_id = await add_user(db)
-    await _add(db, user_id, "create_event")
-    await _add(db, user_id, "nudge_cancel", {"summary": "Cancel 'call Mom'?"})
-    action = await _resolve(db, user_id)
-    assert isinstance(action, PendingAgentAction) and action.kind == "create_event"
-
-
-async def test_a_lone_pending_reminder_question_goes_to_manage_reminders(db, nudges_on):
-    user_id = await add_user(db)
-    await _add(db, user_id, "nudge_modify_series", {"summary": "This one or all future?"})
-    message = await _resolve(db, user_id)
-    assert "answer it with manage_reminders" in message
-    assert await _statuses(db, user_id) == {"nudge_modify_series": PendingActionStatus.PENDING}
-
-
-# --- expiry, at the moment of confirming ----------------------------------------
-
-async def test_confirm_marks_a_just_expired_draft_expired(db, nudges_off, monkeypatch):
-    """The draft was live when it was looked up but past its TTL by the time
-    the confirm checks it - it is flipped to EXPIRED, not sent."""
-    user_id = await add_user(db)
-    await _add(db, user_id, "send_email", minutes=1)
-    real_now = datetime.now(UTC)
-
-    class _Later(datetime):
-        calls = 0
-
-        @classmethod
-        def now(cls, tz=None):
-            cls.calls += 1
-            # first call: find_pending_action (still live); later: the expiry check
-            return real_now if cls.calls == 1 else real_now + timedelta(minutes=5)
-
-    monkeypatch.setattr(pa, "datetime", _Later)
-    message = await _resolve(db, user_id)
-    assert message == "That draft has expired - ask me to draft it again."
-    assert await _statuses(db, user_id) == {"send_email": PendingActionStatus.EXPIRED}
-
-
-async def test_cancel_does_not_check_expiry(db, nudges_off, monkeypatch):
-    user_id = await add_user(db)
-    await _add(db, user_id, "send_email", minutes=1)
-    real_now = datetime.now(UTC)
-
-    class _Later(datetime):
-        calls = 0
-
-        @classmethod
-        def now(cls, tz=None):
-            cls.calls += 1
-            return real_now if cls.calls == 1 else real_now + timedelta(minutes=5)
-
-    monkeypatch.setattr(pa, "datetime", _Later)
-    action = await _resolve(db, user_id, verb="cancel", check_expiry=False)
-    assert isinstance(action, PendingAgentAction)
-    assert await _statuses(db, user_id) == {"send_email": PendingActionStatus.PENDING}
-
-
-# --- what the confirmation classifier is told -----------------------------------
-
-async def test_describe_names_the_single_pending_thing(db, nudges_off):
-    user_id = await add_user(db)
-    await _add(db, user_id, "create_event",
-               {"summary": "Standup", "start_iso": "2026-11-20T09:00", "end_iso": "2026-11-20T09:15"})
-    assert await pa.describe_single_pending_action(user_id) == (
-        "a calendar event 'Standup' from 2026-11-20T09:00 to 2026-11-20T09:15")
-
-
-async def test_describe_is_none_when_nothing_or_several_kinds_are_pending(db, nudges_off):
-    user_id = await add_user(db)
-    assert await pa.describe_single_pending_action(user_id) is None
-    await _add(db, user_id, "send_email", {"to": "a@example.test", "subject": "hi"})
-    await _add(db, user_id, "create_event", {"summary": "x", "start_iso": "a", "end_iso": "b"})
-    assert await pa.describe_single_pending_action(user_id) is None
-
-
-async def test_describe_includes_a_reminder_question_only_with_nudges_on(db, nudges_on):
-    user_id = await add_user(db)
-    await _add(db, user_id, "nudge_pending_create", {"summary": "Which day?"})
-    assert await pa.describe_single_pending_action(user_id) == "a reminder question - Which day?"
-
-
-@pytest.mark.parametrize(("kind", "payload", "expected"), [
-    ("send_email", {"to": "a@x.test", "subject": "Hi"}, "an email to a@x.test with subject 'Hi'"),
-    ("send_email", {"to": "a@x.test", "subject": "Re: Hi", "thread_id": "t1", "replying_to": "Ravi"},
-     "a reply to Ravi, sent to a@x.test"),
-    ("send_email", {"to": "a@x.test", "subject": "Re: Hi", "thread_id": "t1"}, "a reply to a@x.test, sent to a@x.test"),
-    ("respond_event", {"response": "accepted", "summary": "Sync", "start_iso": "9am"}, "to accept the invite 'Sync' at 9am"),
-    ("respond_event", {"response": "tentative", "summary": "Sync", "start_iso": "9am"},
-     "to reply maybe to the invite 'Sync' at 9am"),
-    ("respond_event", {"response": "weird", "summary": "Sync", "start_iso": "9am"}, "to answer the invite 'Sync' at 9am"),
-    ("place_food_order", {"restaurant_name": "Meghana", "to_pay": "₹420"}, "a food order from Meghana totalling ₹420"),
-    ("place_food_order", {}, "a food order from the restaurant totalling an unknown amount"),
-    ("nudge_cancel", {}, "a reminder question - waiting for an answer"),
-    ("delete_event", {"summary": "Gym", "start_iso": "a", "end_iso": "b"}, "a calendar event 'Gym' from a to b"),
-])
-def test_describe_wording_per_kind(kind, payload, expected):
-    assert pa._describe(PendingAgentAction(kind=kind, payload=payload)) == expected
-
-
-def test_labels_fall_back_for_unknown_kinds():
+def test_labels():
     assert pa.label_for("respond_event") == "invite reply"
+    assert pa.label_for("nudge_cancel") == "reminder question"
     assert pa.label_for("mystery") == "pending item"
-    assert pa.label_for("mystery", "thing") == "thing"
-    assert set(pa.WRITE_KINDS) <= set(pa.pending_kinds())

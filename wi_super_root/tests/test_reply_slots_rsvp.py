@@ -144,7 +144,7 @@ def test_only_the_users_own_answer_changes():
 
 def test_an_invite_answer_takes_part_in_the_yes_no_arbitration():
     assert "respond_event" in pending.WRITE_KINDS
-    assert "respond_event" in pending.pending_kinds()
+    assert "respond_event" in pending.kinds_in_play()
     assert pending.label_for("respond_event") == "invite reply"
 
 

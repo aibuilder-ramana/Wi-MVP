@@ -80,8 +80,9 @@ agent/               the one LangGraph agent
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track
-    drafts/              drafts waiting for a yes or no (pending.py), and the
-                         reply classifier (confirm.py) - not tools themselves
+    drafts/              confirm_pending / cancel_pending (tools.py) for whatever is waiting -
+                         drafts and reminder questions (pending.py); the one yes/no step
+                         that reads the answer (confirm.py)
 
 onboarding/          the chat before sign-up
 demo/                Circle and Wi Expert carousels (demo numbers only)

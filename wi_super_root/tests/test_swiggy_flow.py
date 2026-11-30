@@ -67,7 +67,7 @@ def world(monkeypatch):
     monkeypatch.setattr(sw, "authed_swiggy", authed)
     monkeypatch.setattr(sw, "not_connected_message", not_connected)
     monkeypatch.setattr(sw, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(drafts_tools, "resolve_pending", resolve_pending)
+    monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
     monkeypatch.setattr(sw.db_manager, "session", session)
     return state
 

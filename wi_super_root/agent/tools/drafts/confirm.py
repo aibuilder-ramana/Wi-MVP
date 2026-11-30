@@ -1,68 +1,136 @@
-"""Narrow, structured classifier for "does this message confirm/cancel
-the thing we just drafted" - shared by email and calendar, run once per
-turn in graph.py BEFORE the main tool-calling agent, whenever exactly one
-draft is pending (pending.describe_single_pending_action).
+"""decide: what the user's message does to what is waiting for their answer -
+the one yes/no step for drafts and reminder questions alike (pending.py).
 
-Why this exists: a hardcoded list of example confirmation words in the
-main system prompt ("yes", "confirm", "go ahead", ...) is the same
-brittleness as hardcoded regex - "book it" tested live and didn't match
-it, and unrelated_kinds the model kept asking again instead of noticing
-intent. Same convention as wi_consumers/wi_rag/answer/helpers.py's classify_message:
-one word out of a fixed label set, from a dedicated fast-tier call, not
-pattern matching against examples baked into a much longer prompt that's
-also juggling everything else the agent does.
+Run once per message in graph.ainvoke_agent, before the agent, whenever
+anything is waiting. One small structured call (fast model, metered as
+agent.confirmation) sees every waiting item with what each answer means,
+the last CONFIRM_TURNS turns (agent/memory/context.py) and the message:
+
+    answer     the message answers one item: which one, and which answer
+    modify     it changes a detail of one draft ("make it 3pm")
+    ask        it answers something, but it can't tell which item
+    unrelated  it's about something else
+
+Why the last turns: a "yes" to "want more options?" is not a yes to the
+email draft from an hour ago. Why every item: with two drafts waiting,
+"send the one to Ravi" names one of them; a bare "yes" right after Wi
+showed one draft means that one. When unsure, it says ask - Wi never
+guesses which item to send, book or delete.
+
+Judged by meaning, not by matching words ("book it", a thumbs-up and
+"haan" are all yeses) - no hardcoded word lists.
 """
-import asyncio
+import json
 import logging
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
-from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.config import get_settings
+from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.tools.drafts.pending import Item
 
 logger = logging.getLogger("wi_super_root.agent.tools.drafts.confirm")
 
-_LABELS = ("CONFIRM", "CANCEL", "MODIFY", "UNRELATED")
+DECISIONS = ("answer", "modify", "ask", "unrelated")
 
-_BASE_SYSTEM_PROMPT = """A personal assistant just drafted something for the user (an email or a calendar event) and is waiting to hear whether to go ahead. You're given what's pending and the user's very next message. Classify that message as exactly one word, nothing else:
+_PROMPT = """A personal assistant, Wi, has things waiting for the user's answer: drafts it showed them (an email, a calendar event, a food order...) or questions it asked (about a reminder). You get the waiting items (newest first), what each possible answer to each item means, the last few messages, and the user's new message.
 
-- CONFIRM - the user wants the assistant to proceed with the pending draft, in any phrasing - not just the words "yes"/"confirm". "book it", "send it", "go ahead", "do it", "sounds good", "proceed", a thumbs-up emoji, or anything else that reads as a clear green light all count. Judge by meaning, not by matching exact words.
-- CANCEL - the user wants the draft dropped/discarded ("no", "cancel", "don't", "nevermind", "scrap it").
-- MODIFY - the user is changing a detail of the SAME draft (a different time, recipient, subject, wording) rather than agreeing or declining outright.
-- UNRELATED - the message isn't actually about the pending draft at all - a new, different request or question.
+Return "decision":
+- "answer" if the new message answers one waiting item - "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", "details?", a thumbs-up, in any language or wording. Then "item" is that item's id and "answer" is the code of the answer it gives.
+- "modify" if it changes a detail of one waiting draft ("make it 3pm", "add Priya", "say thanks instead") - "item" is that item's id, "answer" is "".
+- "ask" if it answers something but you can't tell which waiting item - for example a bare "yes" when two items are waiting and the last messages don't show which one Wi just asked about. "item" and "answer" are "".
+- "unrelated" if it's a new request or question, or a reply to something else Wi said in the last messages (e.g. "yes" to "want more options?" is not a yes to a draft). "item" and "answer" are "".
 
-Examples: pending "an email to x@y.com with subject 'hi'", message "yes" -> CONFIRM. pending "a calendar event 'Standup' from tomorrow 9am to 10am", message "book it" -> CONFIRM. message "change it to 3pm" -> MODIFY. message "actually don't bother" -> CANCEL. message "what's the weather today" -> UNRELATED. These are illustrations, not an exhaustive list - judge any other phrasing by what it actually means in context.
-"""
+Which item: the one Wi's latest message showed or asked about, or the one the message names ("the email to Ravi"). If the last messages don't mention any waiting item, a bare "yes"/"no" with exactly one item waiting still answers that item, unless it clearly replies to something else Wi said.
+Judge by meaning. Never pick an answer code that isn't listed for that item."""
 
-# With the Nudges plumbing on, a pending reminder question (cancel it? turn
-# reminders on?) is something "yes" can answer too.
-_NUDGES_SYSTEM_PROMPT = _BASE_SYSTEM_PROMPT.replace(
-    "A personal assistant just drafted something for the user (an email or a calendar event) and is waiting to hear whether to go ahead.",
-    "A personal assistant just drafted something for the user (an email, a calendar event) or asked them a yes/no question about a reminder (cancelling it, turning reminders on) and is waiting to hear whether to go ahead.",
-)
+_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "waiting_answer",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["decision", "item", "answer"],
+            "properties": {
+                "decision": {"type": "string", "enum": list(DECISIONS)},
+                "item": {"type": "string"},
+                "answer": {"type": "string"},
+            },
+        },
+    },
+}
 
 
-def _system_prompt() -> str:
-    return _NUDGES_SYSTEM_PROMPT if get_data_access_settings().feature_flags.nudges_plumbing_enabled else _BASE_SYSTEM_PROMPT
+@dataclass(frozen=True)
+class Decision:
+    decision: str                 # one of DECISIONS
+    item: str = ""                # the item's ref (pending.ref)
+    answer: str = ""              # an answer code from that item's answers
+
+    def note(self) -> str | None:
+        """The bracketed note put in front of the message for the agent, or
+        None (modify and unrelated: the agent handles the message itself)."""
+        if self.decision == "ask":
+            return "[Pending-action classifier: ASK which waiting item they mean]"
+        if self.decision != "answer":
+            return None
+        if self.answer == "y":
+            return f"[Pending-action classifier: CONFIRM item={self.item}]"
+        if self.answer == "n":
+            return f"[Pending-action classifier: CANCEL item={self.item}]"
+        return f"[Pending-action classifier: ANSWER {self.answer} item={self.item}]"
 
 
+UNRELATED = Decision("unrelated")
 
-async def classify_pending_reply(message: str, pending_description: str, *, user_id: uuid.UUID) -> str:
-    """Returns one of _LABELS. Defaults to UNRELATED on any failure - the
-    safe default, since graph.py only ACTS on CONFIRM/CANCEL as a strong
-    hint and otherwise leaves the main agent's own judgment untouched;
-    UNRELATED means "don't inject a hint, behave as if nothing were
-    pending", never a false CONFIRM/CANCEL.
-    """
+
+def _items_text(items: Sequence[Item]) -> str:
+    blocks = []
+    for item in items:
+        answers = "; ".join(f'"{code}" = {meaning}' for code, meaning in item.answers)
+        blocks.append(f"- item {item.ref}: {item.text}\n  answers: {answers}")
+    return "\n".join(blocks)
+
+
+def parse(raw: str, items: Sequence[Item]) -> Decision:
+    """The model's JSON, checked against what is actually waiting: an item
+    that doesn't exist or an answer it doesn't take is never acted on."""
+    data = json.loads(raw)
+    decision = data.get("decision") if data.get("decision") in DECISIONS else "unrelated"
+    if decision in ("ask", "unrelated"):
+        return Decision(decision)
+    item = next((i for i in items if i.ref == str(data.get("item") or "").strip().lower()), None)
+    if item is None:
+        return Decision("ask") if decision == "answer" else UNRELATED
+    if decision == "modify":
+        return Decision("modify", item.ref)
+    answer = str(data.get("answer") or "").strip().lower()
+    if answer not in {code for code, _ in item.answers}:
+        return Decision("ask")
+    return Decision("answer", item.ref, answer)
+
+
+async def decide(
+    message: str, recent: Sequence[Exchange], items: Sequence[Item], *, user_id: uuid.UUID,
+) -> Decision:
+    """Unrelated (the agent handles the message as usual) on any failure -
+    never a wrong yes."""
+    if not items or not message.strip():
+        return UNRELATED
+    prompt = (
+        f"Waiting for the user's answer (newest first):\n{_items_text(items)}\n\n"
+        f"The last messages (oldest first):\n{memory_context.as_text(recent) or '(none)'}\n\n"
+        f"The user's new message: {message[:1000]}"
+    )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_CONFIRMATION, user_id))
-        user_prompt = f"Pending: {pending_description}\nUser's message: {message!r}"
-        result = await acomplete(client, _system_prompt(), user_prompt, 10, None, 0.0)
-        label = result.strip().upper()
-        if label in _LABELS:
-            return label
+        return parse(await acomplete(client, _PROMPT, prompt, 80, _FORMAT, 0.0), items)
     except Exception:
-        logger.exception("classify_pending_reply failed, defaulting to UNRELATED")
-    return "UNRELATED"
+        logger.exception("decide failed, treating the message as unrelated")
+        return UNRELATED

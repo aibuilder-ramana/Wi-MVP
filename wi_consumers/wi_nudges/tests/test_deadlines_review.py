@@ -192,14 +192,6 @@ async def test_no_declines_and_details_shows_both_dates(db, make_user, live):
     assert declined.text == "Okay, no reminder." and (await only_row(db)).status == "DECLINED"
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("1", "1"), ("2", "2"), ("first", "1"), ("second", "2"), ("the earlier one", "1"), ("later", "2"), ("Option 2", "2"),
-    ("3", None), ("1 or 2", None), ("2pm", None),
-])
-async def test_choice_replies(text, expected):
-    assert answers.classify_reply(text) == expected
-
-
 async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monkeypatch):
     from wi_nudges.config import get_config
     user_id, phone = await make_user()
