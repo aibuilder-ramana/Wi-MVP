@@ -98,7 +98,10 @@ class Bundle(_Strict):
         `conversation` is (role, text) pairs, role "user" or "wi"."""
         state: dict[str, Any] = {"prompt": redact(prompt)}
         if self.inputs == "conversation":
-            state["conversation"] = [{"from": role, "text": redact(text)} for role, text in conversation]
+            # A caller that sends only the earlier user messages (and the
+            # older examples, labelled with them) still gives their context.
+            pairs = list(conversation) or [("user", text) for text in context]
+            state["conversation"] = [{"from": role, "text": redact(text)} for role, text in pairs]
             state["summary"] = redact(summary)
             state["about_user"] = redact(about_user)
         else:
