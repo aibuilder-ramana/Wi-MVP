@@ -32,3 +32,6 @@ class AgentState(TypedDict):
     # prompt text - agent/memory/preferences.py and memory.py. Kept apart
     # from `profile`, which also reaches the web-search model.
     memory: NotRequired[str | None]
+    # identity + preferences + matched memories as plain lines
+    # (memory/context.about_user_text), for helpers such as criticality.
+    about_user: NotRequired[str | None]

@@ -209,12 +209,13 @@ async def ainvoke_agent(
     # that matches this message. Never sent to the web-search model.
     preferences = await user_preferences.load(user_id)
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
+    # The same, as plain lines, for the helpers (clarify, criticality).
+    known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
 
     # Ask first when details are missing (clarify/router.py); otherwise
     # the agent gets the message, with the details note if there is one.
     # Not for a reply to a pending draft.
     if answer.decision == "unrelated":
-        known = "\n".join(part for part in (identity.text(), *preferences, *recall.texts) if part)
         decision = await research_turn.handle(graph, user_id, from_number, question, known)
         if decision.reply is not None:
             return decision.reply
@@ -224,7 +225,7 @@ async def ainvoke_agent(
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
         {"messages": [thread_messages.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
-         "profile": identity.text(),
+         "profile": identity.text(), "about_user": known,
          "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)},
         config=_run_config(user_id, from_number, inbound_message_id),
     )

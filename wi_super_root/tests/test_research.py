@@ -237,7 +237,7 @@ def _check(kind="request", missing=(), known=(("budget", "20k each"),)):
 def turn(flow, monkeypatch):
     world = {"check": _check(), "answers": True, "checked": [], "scored": []}
 
-    async def classify_turn(question):              # get_answer's job, never the router's
+    async def classify_turn(question, about_user=""):              # get_answer's job, never the router's
         world["scored"].append(question)
         return _verdict("critical")
 
@@ -606,7 +606,7 @@ async def test_the_turn_is_scored_once_only_when_get_answer_asks():
     from wi_super_root.agent.tools.answers.criticality import client as criticality_client
     original = criticality_client.classify
 
-    async def classify(prompt, context):
+    async def classify(prompt, context, **_kw):
         calls.append((prompt, context))
         return _verdict("critical")
 

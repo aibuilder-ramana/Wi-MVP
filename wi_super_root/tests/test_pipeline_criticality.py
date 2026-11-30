@@ -49,7 +49,7 @@ def check(world, monkeypatch):  # noqa: F811 - the imported fixture
 
     monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
 
-    async def classify(prompt, context):
+    async def classify(prompt, context, **_kw):
         state.calls.append((prompt, context))
         return state.verdict
 
@@ -143,7 +143,7 @@ async def test_gate_skips_the_pipelines_below_the_threshold_or_without_a_score(c
 
 
 async def test_a_classification_that_raises_changes_nothing(check, monkeypatch):
-    async def broken(prompt, context):
+    async def broken(prompt, context, **_kw):
         raise RuntimeError("bug")
 
     monkeypatch.setattr(criticality_client, "classify", broken)
@@ -238,7 +238,7 @@ async def test_gate_mode_scores_only_when_get_answer_asks_and_waits_for_the_scor
     calls, release = [], asyncio.Event()
     real_agent = pipeline.ainvoke_agent
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         calls.append(prompt)
         await release.wait()
         return CRITICAL
@@ -275,7 +275,7 @@ async def test_the_call_runs_alongside_the_agent_and_the_answer_does_not_wait_fo
     started, release = asyncio.Event(), asyncio.Event()
     real_agent = pipeline.ainvoke_agent
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         started.set()
         await release.wait()
         return CRITICAL
@@ -300,7 +300,7 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
     check.world.flags.criticality_mode = "gate"
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         started.set()
         try:
             await asyncio.Event().wait()
@@ -376,7 +376,7 @@ async def test_a_replay_drops_the_verdict_on_the_original_message(check, monkeyp
     check.world.flags.criticality_mode = "gate"
     check.world.checkpoint = _linkedin_turn()
 
-    async def classify(prompt, context):
+    async def classify(prompt, context, **_kw):
         check.calls.append(prompt)
         return NON_CRITICAL if prompt.startswith("here is") else CRITICAL
 
@@ -463,7 +463,7 @@ async def test_the_shown_score_waits_for_the_verdict(check, monkeypatch):
     check.world.flags.criticality_show_score = True
     release = asyncio.Event()
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         await release.wait()
         return CRITICAL
 

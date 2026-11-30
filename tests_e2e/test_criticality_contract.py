@@ -7,7 +7,15 @@ import httpx
 import pytest
 
 from wi_criticality.config import Settings
-from wi_criticality.contract import MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES, MAX_PROMPT_CHARS
+from wi_criticality.contract import (
+    MAX_ABOUT_USER_CHARS,
+    MAX_CONTEXT_CHARS,
+    MAX_CONTEXT_MESSAGES,
+    MAX_CONVERSATION_CHARS,
+    MAX_CONVERSATION_MESSAGES,
+    MAX_PROMPT_CHARS,
+    MAX_SUMMARY_CHARS,
+)
 from wi_criticality.main import create_app
 from wi_criticality.providers import ProviderError
 from wi_criticality.providers.fake import FakeProvider
@@ -32,6 +40,20 @@ def _connect(monkeypatch, provider, token=TOKEN):
 def test_both_sides_agree_on_the_limits():
     assert (criticality_context.MAX_PROMPT_CHARS, criticality_context.MAX_CONTEXT_CHARS,
             criticality_context.MAX_CONTEXT_MESSAGES) == (MAX_PROMPT_CHARS, MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES)
+    assert (criticality_context.MAX_CONVERSATION_MESSAGES, criticality_context.MAX_CONVERSATION_CHARS,
+            criticality_context.MAX_SUMMARY_CHARS, criticality_context.MAX_ABOUT_USER_CHARS) == (
+        MAX_CONVERSATION_MESSAGES, MAX_CONVERSATION_CHARS, MAX_SUMMARY_CHARS, MAX_ABOUT_USER_CHARS)
+
+
+async def test_the_agents_full_window_crosses_the_service_at_its_limits(monkeypatch):
+    provider = FakeProvider(0.7)
+    _connect(monkeypatch, provider)
+    conversation = [("user" if i % 2 == 0 else "wi", "z" * MAX_CONVERSATION_CHARS) for i in range(MAX_CONVERSATION_MESSAGES)]
+    verdict = await criticality_client.classify(
+        "x" * MAX_PROMPT_CHARS, ["y" * MAX_CONTEXT_CHARS] * MAX_CONTEXT_MESSAGES, conversation=conversation,
+        summary="s" * MAX_SUMMARY_CHARS, about_user="a" * MAX_ABOUT_USER_CHARS,
+    )
+    assert verdict.status == "ok" and len(provider.calls) == 1
 
 
 @pytest.mark.parametrize(("probability", "band", "suppresses"), [

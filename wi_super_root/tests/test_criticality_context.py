@@ -99,3 +99,16 @@ def test_the_check_is_off_by_default(monkeypatch):
     assert FeatureFlags(_env_file=None).criticality_mode == "off"
     monkeypatch.setenv("FEATURE_CRITICALITY_MODE", "shadow")
     assert FeatureFlags(_env_file=None).criticality_mode == "shadow"
+
+
+def test_the_agents_window_goes_too_cut_to_the_services_limits():
+    long = "w" * 900
+    history = [thread_messages.summary_message("x" * 3000, 30)]
+    for n in range(12):
+        history += [now(f"question {n}"), AIMessage(long if n == 11 else f"answer {n}"),
+                    ToolMessage("email body: secret", name="search_emails", tool_call_id=str(n))]
+    summary, pairs = criticality_context.conversation(history)
+    assert len(summary) == criticality_context.MAX_SUMMARY_CHARS
+    assert len(pairs) == criticality_context.MAX_CONVERSATION_MESSAGES and pairs[0] == ("user", "question 2")
+    assert pairs[-1] == ("wi", "w" * criticality_context.MAX_CONVERSATION_CHARS)
+    assert all("secret" not in text for _, text in pairs)

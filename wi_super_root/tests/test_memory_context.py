@@ -97,3 +97,19 @@ def test_scheduled_task_runs_and_wi_notes_are_not_the_users_words():
     assert context.user_text('[The user is answering Wi\'s clarifying questions about "x". Answer it.] from Pune') == "from Pune"
     assert context.user_text("[details they gave: budget: 20k] [Pending-action classifier: CANCEL] no") == "no"
     assert context.user_text(["not", "text"]) == ""
+
+
+# --- the shared helpers' view: about the user, and the agent's window as words ---
+
+def test_about_the_user_is_identity_then_preferences_then_matched_memories():
+    text = context.about_user_text("Lives in: Pune", ("Reply in Hindi",), ("Daughter Anya is 7",))
+    assert text.splitlines() == ["Lives in: Pune", "Preference: Reply in Hindi", "Remembers: Daughter Anya is 7"]
+    assert context.about_user_text("", (), ()) == ""
+
+
+def test_the_conversation_window_is_the_agents_own_turns_without_tool_results():
+    summary, found = context.conversation_window(_thread(15))
+    assert summary == "prefers mornings"
+    users = [e.text for e in found if e.role == "user"]
+    assert users == [f"question {n}" for n in range(6, 16)]                     # the agent's last 10 turns
+    assert not any("email list" in e.text for e in found)                       # tool results never leave

@@ -97,3 +97,21 @@ def test_the_provider_is_closed_on_shutdown(provider):
 def test_a_bad_release_fails_at_startup(settings):
     with pytest.raises((ValueError, OSError)):
         create_app(Settings(_env_file=None, **settings))
+
+
+def test_the_agents_window_is_accepted_and_older_callers_still_work(client, provider):
+    window = {"conversation": [{"role": "user", "text": "my son is warm"}, {"role": "wi", "text": "Did you check?"}],
+              "summary": "- planning a trip", "about_user": "Son is 18 months old."}
+    assert _post(client, _body(**window)).status_code == 200
+    assert _post(client, _body()).status_code == 200                       # without the new fields
+
+
+@pytest.mark.parametrize("changes", [
+    {"conversation": [{"role": "assistant", "text": "x"}]},                # only "user" or "wi"
+    {"conversation": [{"role": "user", "text": "x" * 601}]},
+    {"conversation": [{"role": "user", "text": "x"}] * 21},
+    {"summary": "x" * 1501},
+    {"about_user": "x" * 2001},
+])
+def test_an_oversized_or_unknown_window_is_refused(client, provider, changes):
+    assert _post(client, _body(**changes)).status_code == 422 and provider.calls == []

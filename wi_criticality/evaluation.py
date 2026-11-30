@@ -64,7 +64,10 @@ def _cache_key(model: str, state: dict[str, object], questions: dict[str, object
 
 
 async def _signals(bundle: Bundle, provider: Provider, example: Example, calls: CallPolicy) -> dict[str, float]:
-    state, questions = bundle.build_request(example.prompt, example.context)
+    state, questions = bundle.build_request(
+        example.prompt, example.context, conversation=[(m.role, m.text) for m in example.conversation],
+        summary=example.summary, about_user=example.about_user,
+    )
     cached = calls.cache_dir / f"{_cache_key(bundle.model, state, questions)}.json" if calls.cache_dir else None
     if cached and cached.exists():
         stored: dict[str, float] = json.loads(cached.read_text(encoding="utf-8"))

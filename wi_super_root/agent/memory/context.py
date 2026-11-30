@@ -9,9 +9,11 @@ then a summary - retention.py). What goes into a prompt is decided here:
                        turns (older ones are replaced by a short note)
     clarify            last CLARIFY_TURNS turns, the user's and Wi's words
     yes/no classifier  last CONFIRM_TURNS turns
-    criticality        the user's last CRITICALITY_MESSAGES messages from the
-                       last CRITICALITY_WITHIN (Ramana's service takes user
-                       messages only, at most 2 x 500 characters)
+    criticality        the agent's own window (conversation_window: the
+                       summary and the last AGENT_TURNS turns, the user's and
+                       Wi's words) and about_user_text; for bundles before
+                       v1.2, still the user's last CRITICALITY_MESSAGES
+                       messages from the last CRITICALITY_WITHIN
     quick web answer   the user's words in the last QUICK_ANSWER_TURNS turns
                        (it searches the web with them; Wi's replies can quote
                        email or calendar content)
@@ -123,6 +125,25 @@ def recent_user_messages(  # noqa: PLR0913 - the policy's knobs, all keyword-onl
         if e.role == "user" and e.at is not None and e.at >= since and (keep is None or keep(e.text))
     ]
     return [e.text[:limit] for e in users[-count:]]
+
+
+def about_user_text(identity: str, preferences: Sequence[str] = (), memories: Sequence[str] = ()) -> str:
+    """What Wi knows about the user, as plain lines: identity (users table),
+    then every preference, then the memories that match this message. The
+    one version the helpers get (clarify, criticality) - the agent's prompt
+    has the same parts with its own wording (identity / preferences /
+    memory .prompt_section). Never the name, email or phone."""
+    lines = [identity.strip()] if identity.strip() else []
+    lines += [f"Preference: {p}" for p in preferences if p.strip()]
+    lines += [f"Remembers: {m}" for m in memories if m.strip()]
+    return "\n".join(lines)
+
+
+def conversation_window(messages: Sequence[BaseMessage], turns: int = AGENT_TURNS) -> tuple[str, list[Exchange]]:
+    """The agent's window as words only: the older-turns summary, and the
+    user's and Wi's messages in the last `turns` turns (no tool calls or
+    results - email and calendar content never leave this way)."""
+    return thread_messages.previous_summary(messages), recent_exchanges(messages, turns)
 
 
 def agent_window(messages: Sequence[AnyMessage], turns: int = AGENT_TURNS, tool_turns: int = TOOL_RESULT_TURNS) -> list[AnyMessage]:
