@@ -106,3 +106,25 @@ def test_identifiers_are_masked(text, masked):
 ])
 def test_ordinary_numbers_are_kept(text):
     assert redact(text) == text
+
+
+# --- what Jev is given: v1.1 unchanged, v1.2 the agent's own window -------------
+
+WINDOW = {"conversation": [("user", "my son is warm, mail me at a@b.co"), ("wi", "Did you take his temperature?")],
+          "summary": "- asked about schools", "about_user": "Son is 18 months old. Call 9876543210"}
+
+
+def test_v1_1_sends_exactly_what_it_did_before_whatever_else_comes():
+    state, _ = BASE.build_request("is 39 high?", ["earlier one"], **WINDOW)
+    assert state == {"prompt": "is 39 high?", "earlier_messages": ["earlier one"]}
+
+
+def test_v1_2_sends_the_window_redacted_and_not_the_old_messages():
+    bundle = load_bundle("criticality/v1.2")
+    assert bundle.inputs == "conversation" and bundle.thresholds == BASE.thresholds and bundle.scoring == BASE.scoring
+    state, questions = bundle.build_request("is 39 high?", ["earlier one"], **WINDOW)
+    assert set(state) == {"prompt", "conversation", "summary", "about_user"}
+    assert state["conversation"] == [{"from": "user", "text": "my son is warm, mail me at [email]"},
+                                     {"from": "wi", "text": "Did you take his temperature?"}]
+    assert state["about_user"] == "Son is 18 months old. Call [number]" and state["summary"] == "- asked about schools"
+    assert "about_user" in questions["critical"]["instructions"]

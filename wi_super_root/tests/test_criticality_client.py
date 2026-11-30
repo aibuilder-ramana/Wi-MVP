@@ -43,8 +43,16 @@ async def test_an_ok_answer(service):
     body = json.loads(request.content)
     assert body == {
         "request_id": verdict.request_id, "classifier": "criticality", "prompt": "hi",
-        "context": [{"role": "user", "text": "earlier"}],
+        "context": [{"role": "user", "text": "earlier"}], "conversation": [], "summary": "", "about_user": "",
     }
+
+
+async def test_the_agents_window_and_about_the_user_are_sent(service):
+    await client.classify("is 39 high?", [], conversation=[("user", "my son is warm"), ("wi", "Did you take his temperature?")],
+                          summary="- planning a trip", about_user="Son is 18 months old.")
+    body = json.loads(service.requests[0].content)
+    assert body["conversation"] == [{"role": "user", "text": "my son is warm"}, {"role": "wi", "text": "Did you take his temperature?"}]
+    assert (body["summary"], body["about_user"]) == ("- planning a trip", "Son is 18 months old.")
 
 
 @pytest.mark.parametrize("band", ["uncertain", "critical"])

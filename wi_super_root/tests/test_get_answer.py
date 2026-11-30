@@ -36,8 +36,9 @@ def calls(monkeypatch):
 
 
 def score(monkeypatch, calls, verdict):
-    async def classify_turn(question):
+    async def classify_turn(question, about_user=""):
         calls["scored"].append(question)
+        calls.setdefault("about_user", []).append(about_user)
         return verdict
     monkeypatch.setattr(criticality_gate, "classify_turn", classify_turn)
 
@@ -98,3 +99,10 @@ def test_research_and_web_search_are_not_agent_tools():
 ])
 def test_goes_deep_is_the_threshold(verdict, deep):
     assert criticality_gate.goes_deep(verdict) is deep
+
+
+async def test_what_wi_knows_about_the_user_goes_with_the_score(monkeypatch, calls):
+    score(monkeypatch, calls, Verdict("r", "ok", "uncertain", 0.5))
+    state = {**STATE, "about_user": "Lives in: HSR Layout, Bangalore\nPreference: Vegetarian"}
+    await tool_module.get_answer.coroutine(question="dinner ideas?", details="", config=CONFIG, state=state)
+    assert calls["about_user"] == ["Lives in: HSR Layout, Bangalore\nPreference: Vegetarian"]

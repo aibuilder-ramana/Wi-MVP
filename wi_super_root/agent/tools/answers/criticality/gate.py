@@ -43,27 +43,31 @@ class Classification:
     task: "asyncio.Task[Verdict] | None" = None
     launched: bool = False
 
-    def _launch(self, question: str, *, replayed: bool = False) -> None:
+    def _launch(self, question: str, *, replayed: bool = False, about_user: str = "") -> None:
         self.launched = True
         prompt = criticality_context.prompt_for(question)
         if prompt is not None:
-            self.task = asyncio.create_task(self._classify(question, prompt, replayed))
+            self.task = asyncio.create_task(self._classify(question, prompt, replayed, about_user))
 
-    async def classify_now(self, question: str) -> Verdict | None:
+    async def classify_now(self, question: str, about_user: str = "") -> Verdict | None:
         """The verdict on `question`, the complete question get_answer was
         given, with the user's recent messages (agent/memory/context.py:
         the last 2 from the last 30 minutes). Sent once per turn: a later
         call returns the same verdict."""
         if not self.launched:
-            self._launch(question)
+            self._launch(question, about_user=about_user)
         return await self.verdict()
 
-    async def _classify(self, question: str, prompt: str, replayed: bool) -> Verdict:
+    async def _classify(self, question: str, prompt: str, replayed: bool, about_user: str = "") -> Verdict:
         # Shielded: dropping this call (retarget) must not cancel the read.
         history = await asyncio.shield(self.history)
         if replayed:
             history = criticality_context.history_before(history, question)
-        return await criticality_client.classify(prompt, criticality_context.earlier_messages(history))
+        summary, conversation = criticality_context.conversation(history)
+        return await criticality_client.classify(
+            prompt, criticality_context.earlier_messages(history), conversation=conversation, summary=summary,
+            about_user=about_user[:criticality_context.MAX_ABOUT_USER_CHARS],
+        )
 
     def _drop_call(self) -> None:
         if self.task is not None:
@@ -178,8 +182,9 @@ def active() -> bool:
     return _turn.get() is not None
 
 
-async def classify_turn(question: str) -> Verdict | None:
+async def classify_turn(question: str, about_user: str = "") -> Verdict | None:
     """Score this turn's complete question (get_answer), in "gate" mode;
-    None otherwise. Never raises."""
+    None otherwise. `about_user`: what Wi knows about the user
+    (agent/memory/context.about_user_text). Never raises."""
     classification = _turn.get()
-    return None if classification is None else await classification.classify_now(question)
+    return None if classification is None else await classification.classify_now(question, about_user)

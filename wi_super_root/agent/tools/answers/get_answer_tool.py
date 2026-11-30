@@ -78,7 +78,7 @@ async def get_answer(
     nothing after it.
     """
     user_id = config["configurable"]["user_id"]
-    verdict = await criticality_gate.classify_turn(question)
+    verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
     deep = criticality_gate.goes_deep(verdict)
     logger.info("get_answer", extra={
         "route": "research" if deep else "quick",

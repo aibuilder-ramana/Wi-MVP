@@ -7,6 +7,7 @@ the logs can be traced to the exact wording that produced it.
 """
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -68,6 +69,11 @@ class Bundle(_Strict):
     model: str
     # Optional reference text sent alongside the request.
     rubric: str | None = None
+    # What Jev is given besides the prompt: "recent_user_messages" (the
+    # user's last messages, as `earlier_messages` - v1.0, v1.1) or
+    # "conversation" (Wi's own window: `conversation`, `summary` and
+    # `about_user` - v1.2).
+    inputs: Literal["recent_user_messages", "conversation"] = "recent_user_messages"
     questions: dict[str, Question] = Field(min_length=1)
     scoring: Annotated[SingleScoring | LogisticScoring, Field(discriminator="type")]
     thresholds: Thresholds
@@ -83,10 +89,20 @@ class Bundle(_Strict):
             raise ValueError(f"scoring refers to unknown questions: {unknown}")
         return self
 
-    def build_request(self, prompt: str, context: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    def build_request(  # noqa: PLR0913 - the request's parts
+        self, prompt: str, context: Sequence[str], *, conversation: Sequence[tuple[str, str]] = (),
+        summary: str = "", about_user: str = "",
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """(state, questions) for Jev. All user text is redacted here, so the
-        live service and the offline evaluation send exactly the same thing."""
-        state: dict[str, Any] = {"prompt": redact(prompt), "earlier_messages": [redact(text) for text in context]}
+        live service and the offline evaluation send exactly the same thing.
+        `conversation` is (role, text) pairs, role "user" or "wi"."""
+        state: dict[str, Any] = {"prompt": redact(prompt)}
+        if self.inputs == "conversation":
+            state["conversation"] = [{"from": role, "text": redact(text)} for role, text in conversation]
+            state["summary"] = redact(summary)
+            state["about_user"] = redact(about_user)
+        else:
+            state["earlier_messages"] = [redact(text) for text in context]
         if self.rubric:
             state["rubric"] = self.rubric
         questions = {

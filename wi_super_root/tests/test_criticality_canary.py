@@ -21,7 +21,7 @@ def path(monkeypatch):
         statuses=[], calls=[], now=1000.0, canary=criticality_canary.Canary(),
     )
 
-    async def classify(prompt, context):
+    async def classify(prompt, context, **_kw):
         state.calls.append((prompt, context))
         status = state.statuses.pop(0) if state.statuses else "ok"
         if isinstance(status, Exception):

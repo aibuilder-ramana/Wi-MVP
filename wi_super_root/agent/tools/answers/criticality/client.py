@@ -9,6 +9,7 @@ import asyncio
 import logging
 import math
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import httpx
@@ -81,9 +82,15 @@ async def _post(url: str, payload: dict[str, object], timeout: float) -> object:
     return body
 
 
-async def classify(prompt: str, context: list[str]) -> Verdict:
+async def classify(
+    prompt: str, context: list[str], *, conversation: Sequence[tuple[str, str]] = (), summary: str = "",
+    about_user: str = "",
+) -> Verdict:
     """The verdict on `prompt`, given up to two earlier user messages (oldest
-    first). Both must already be filtered (criticality/context.py)."""
+    first) and, for bundles that read them (criticality/v1.2), the agent's
+    own window: `conversation` as (role, text) pairs, role "user" or "wi",
+    the older-turns summary and what the user told Wi about themselves. All
+    must already be filtered (criticality/context.py)."""
     request_id = str(uuid.uuid4())
     config = get_settings().criticality
     url = config.url.strip().rstrip("/")
@@ -94,6 +101,9 @@ async def classify(prompt: str, context: list[str]) -> Verdict:
         "classifier": "criticality",
         "prompt": prompt,
         "context": [{"role": "user", "text": text} for text in context],
+        "conversation": [{"role": role, "text": text} for role, text in conversation],
+        "summary": summary,
+        "about_user": about_user,
     }
     timeout = config.timeout_ms / 1000
     try:

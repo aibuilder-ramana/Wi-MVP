@@ -1,11 +1,16 @@
-"""What may be sent to the criticality service: the question and the user's
-recent messages - how many and how recent is decided in one place,
-agent/memory/context.py (recent_user_messages: the last 2 from the last 30
-minutes, 500 characters each - the service's own limit).
+"""What may be sent to the criticality service, decided in one place,
+agent/memory/context.py:
+- the question;
+- the user's last 2 messages from the last 30 minutes (what bundles before
+  v1.2 read);
+- the agent's own window (what v1.2 reads): the older-turns summary and the
+  last 10 turns as the user's and Wi's words (conversation_window), and
+  what the user told Wi about themselves (about_user_text: identity,
+  preferences, matched memories).
 
-Never sent: tool calls or results (they hold email and calendar content), Wi's
-replies, the retention summary, scheduled-task runs, or any id. The service
-also masks emails, links and long numbers.
+Never sent: tool calls or results (they hold email and calendar content),
+scheduled-task runs, Wi's notes, the user's name, email or phone, or any
+id. The service also masks emails, links and long numbers.
 """
 import re
 from collections.abc import Sequence
@@ -23,6 +28,10 @@ MAX_PROMPT_CHARS = 2000
 # itself lives in agent/memory/context.py.
 MAX_CONTEXT_CHARS = memory_context.CRITICALITY_CHARS
 MAX_CONTEXT_MESSAGES = memory_context.CRITICALITY_MESSAGES
+MAX_CONVERSATION_MESSAGES = 2 * memory_context.AGENT_TURNS      # a user and a Wi message per turn
+MAX_CONVERSATION_CHARS = 600
+MAX_SUMMARY_CHARS = 1500
+MAX_ABOUT_USER_CHARS = 2000
 
 _LINK = re.compile(r"(?i)(?:https?://|www\.|(?:[a-z0-9\-]+\.)+[a-z]{2,}/)\S*")
 
@@ -43,6 +52,14 @@ def prompt_for(content: str) -> str | None:
 def earlier_messages(history: Sequence[BaseMessage]) -> list[str]:
     """The user's recent messages in `history` that may go with the question."""
     return memory_context.recent_user_messages(history, keep=lambda text: prompt_for(text) is not None)
+
+
+def conversation(history: Sequence[BaseMessage]) -> tuple[str, list[tuple[str, str]]]:
+    """(summary, [(role, text)]) from the agent's own window, cut to the
+    service's limits: the newest messages are kept when there are more."""
+    summary, found = memory_context.conversation_window(history)
+    pairs = [(e.role, e.text[:MAX_CONVERSATION_CHARS]) for e in found if e.text.strip()]
+    return summary[:MAX_SUMMARY_CHARS], pairs[-MAX_CONVERSATION_MESSAGES:]
 
 
 def added_before(messages: Sequence[BaseMessage], moment: datetime) -> list[BaseMessage]:
