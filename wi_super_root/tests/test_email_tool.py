@@ -97,7 +97,7 @@ def world(monkeypatch):
     monkeypatch.setattr(mail, "authed_service", authed_service)
     monkeypatch.setattr(mail, "not_connected_message", not_connected)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(drafts_tools, "resolve_pending", resolve_pending)
+    monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
     monkeypatch.setattr(mail.db_manager, "session", session)
     return state
 
@@ -233,10 +233,10 @@ async def test_confirming_after_google_was_disconnected(world):
 
 async def test_cancelling(world):
     world.pending = _pending({"to": "a@example.test"})
-    assert await run(drafts_tools.cancel_pending) == "Cancelled - the email was not sent."
+    assert (await run(drafts_tools.cancel_pending))[0] == "Cancelled - the email was not sent."
     assert world.pending.status == PendingActionStatus.CANCELLED and world.gmail.calls == []
 
 
 async def test_cancelling_with_nothing_pending(world):
     world.pending = "Nothing to cancel."
-    assert await run(drafts_tools.cancel_pending) == "Nothing to cancel." and world.commits == 0
+    assert (await run(drafts_tools.cancel_pending))[0] == "Nothing to cancel." and world.commits == 0

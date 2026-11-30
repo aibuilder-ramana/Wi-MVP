@@ -89,13 +89,14 @@ SELECT ... FROM checkpoints WHERE thread_id = '7e1c2a90..' ORDER BY checkpoint_i
 
 Nothing is written: there is no tool call left without a result.
 
-### 4. Is a draft waiting? `drafts/pending.describe_single_pending_action`
+### 4. Is anything waiting for an answer? `drafts/pending.live_items`
 
 ```sql
 SELECT * FROM pending_agent_actions
 WHERE user_id = '7e1c2a90..' AND kind IN ('send_email','create_event','update_event','delete_event',
-      'respond_event','place_food_order','nudge_cancel','nudge_modify_series','nudge_pending_create')
-  AND status = 'PENDING' ORDER BY created_at DESC;                        -- 0 rows -> classifier skipped
+      'respond_event','place_food_order','forget_memory',
+      'nudge_cancel','nudge_modify_series','nudge_pending_create','nudge_deadline_suggestion')
+  AND status = 'PENDING' ORDER BY created_at DESC;                        -- 0 rows -> yes/no step skipped
 ```
 
 ### 5. Time zone and profile: `user/timezone.resolve_timezone`, `user/profile.load`
@@ -267,11 +268,14 @@ Nothing has been sent to Ravi yet.
 
 ```
 d7f0.. | send_email | PENDING | expires 11:01:12
--> described as: "an email to ravi@example.com with subject 'How to prepare for system design interviews'"
+-> item d7f0a1b2: "an email to ravi@example.com with subject 'How to prepare for system design interviews'"
+   answers: "y" = yes, go ahead; "n" = no, drop it
 ```
 
-**The yes/no classifier** (`drafts/confirm.py`, gpt-4o, `llm_usage` agent.confirmation +1 call) answers `CONFIRM`.
-The message the agent sees becomes `[Pending-action classifier: CONFIRM] yes`.
+**The one yes/no step** (`drafts/confirm.decide`, the fast model, `llm_usage` agent.confirmation +1 call) sees
+every waiting item with its answers, the last 2 turns and the message, and answers `{"decision": "answer", "item":
+"d7f0a1b2", "answer": "y"}`. The message the agent sees becomes `[Pending-action classifier: CONFIRM item=d7f0a1b2] yes`.
+(With two drafts and nothing showing which one was meant, it says `ask`, and Wi asks which one.)
 The clarify step is skipped for a yes or no.
 
 **The agent** chooses `confirm_pending`, which then:
@@ -300,7 +304,7 @@ WHERE id = 'd7f0..';
 | step | source | `messages` = previous list + |
 |---|---|---|
 | 9 | input | (turn input) |
-| 10 | loop | `[Human "[Pending-action classifier: CONFIRM] yes"]` |
+| 10 | loop | `[Human "[Pending-action classifier: CONFIRM item=d7f0a1b2] yes"]` |
 | 11 | loop | `[AI tool_calls=[confirm_pending() id=call_C1]]` |
 | 12 | loop | `[Tool(call_C1) "Sent the email to ravi@example.com."]` |
 | 13 | loop | `[AI "Sent the email to ravi@example.com."]` |

@@ -39,7 +39,7 @@ def no_pending(monkeypatch):
 
     monkeypatch.setattr(swiggy_tool, "_not_enabled", lambda _config: False)
     monkeypatch.setattr(swiggy_tool.db_manager, "session", fake_session)
-    monkeypatch.setattr(drafts_tools, "resolve_pending", fake_resolve)
+    monkeypatch.setattr(drafts_tools.pending, "choose", fake_resolve)
     monkeypatch.setattr(swiggy_tool, "authed_swiggy", must_not_call)
     return session
 
@@ -51,7 +51,7 @@ async def test_confirm_returns_message_when_nothing_pending(no_pending):
 
 
 async def test_cancel_returns_message_when_nothing_pending(no_pending):
-    assert await drafts_tools.cancel_pending.coroutine(config=_CONFIG) == _MESSAGE
+    assert (await drafts_tools.cancel_pending.coroutine(config=_CONFIG))[0] == _MESSAGE
     assert not no_pending.committed
 
 

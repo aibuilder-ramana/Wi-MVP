@@ -143,33 +143,20 @@ def fast_llm(monkeypatch):
 
     agent = SimpleNamespace(provider="anthropic", model="big", fast_model="small",
                             anthropic_api_key="ak", openai_api_key="ok")
-    monkeypatch.setattr(classifier, "get_settings", lambda: SimpleNamespace(agent=agent))
     monkeypatch.setattr(agent_llm, "get_settings", lambda: SimpleNamespace(agent=agent))
     monkeypatch.setattr(agent_llm, "build_client", build)
-    monkeypatch.setattr(classifier, "get_data_access_settings", lambda: SimpleNamespace(
-        feature_flags=SimpleNamespace(nudges_plumbing_enabled=state.nudges)))
     state.agent = agent
     return state
 
 
-@pytest.mark.parametrize(("reply", "label"), [
-    (" confirm\n", "CONFIRM"), ("CANCEL", "CANCEL"), ("modify", "MODIFY"), ("Sure!", "UNRELATED"),
-    (RuntimeError("rate limited"), "UNRELATED"),
-])
-async def test_the_classifier_returns_a_known_label_or_unrelated(fast_llm, reply, label):
-    fast_llm.reply = reply
-    assert await classifier.classify_pending_reply("book it", "a calendar event 'x'", user_id=TEST_USER) == label
-
-
-async def test_the_classifier_uses_the_fast_model_and_mentions_reminders_only_when_on(fast_llm):
-    await classifier.classify_pending_reply("yes", "an email", user_id=TEST_USER)
-    fast_llm.nudges = True
-    fast_llm.agent.provider, fast_llm.agent.fast_model = "openai", ""
-    await classifier.classify_pending_reply("yes", "a reminder question", user_id=TEST_USER)
-    assert fast_llm.built == [("anthropic", "small", "ak"), ("openai", "big", "ok")]
-    (first, user, max_tokens, temperature), (second, *_rest) = fast_llm.calls
-    assert "reminder" not in first and "reminder" in second
-    assert user == "Pending: an email\nUser's message: 'yes'" and (max_tokens, temperature) == (10, 0.0)
+async def test_the_yes_no_step_uses_the_fast_model(fast_llm):
+    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y"}'
+    item = classifier.Item("aaaa1111", "an email", (("y", "yes"), ("n", "no")))
+    decision = await classifier.decide("yes", [], [item], user_id=TEST_USER)
+    assert decision == classifier.Decision("answer", "aaaa1111", "y")
+    assert fast_llm.built == [("anthropic", "small", "ak")]
+    (_system, user, max_tokens, temperature), = fast_llm.calls
+    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (80, 0.0)
 
 
 # --- carousel cards ------------------------------------------------------------------------------------

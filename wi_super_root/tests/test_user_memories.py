@@ -262,3 +262,78 @@ async def test_a_refusal_says_why(monkeypatch, reason):
     monkeypatch.setattr(memory_tool.memory_shape, "shape", refused)
     result = await memory_tool.remember.ainvoke(_remember_call("x"), config={"configurable": {"user_id": uuid.uuid4()}})
     assert result.content == memory_tool.REFUSED[reason]
+
+
+# --- the two model calls (shape.py) --------------------------------------------------
+
+class _Client:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    def complete(self, system, prompt, max_tokens, response_format, temperature):
+        self.calls.append((system, prompt, response_format["json_schema"]["name"]))
+        return self.reply
+
+
+async def test_shape_sends_the_users_words_and_what_is_saved(monkeypatch):
+    client = _Client(_shaped(place="memory", text="Daughter Anya is 7", key="person:anya", triggers=["Anya"]))
+    monkeypatch.setattr(shape, "fast_client", lambda usage: client)
+    result = await shape.shape("anya is 7", "my daughter Anya is 7", [UserPreference(key="diet", text="Vegetarian")],
+                               user_id=uuid.uuid4())
+    assert result.ok and result.place == "memory" and result.triggers == ("Anya",)
+    [(_system, prompt, name)] = client.calls
+    assert "my daughter Anya is 7" in prompt and "[diet] Vegetarian" in prompt and name == "saved_about_user"
+
+
+async def test_matching_asks_with_the_items_numbered(monkeypatch):
+    client = _Client(json.dumps({"numbers": [2]}))
+    monkeypatch.setattr(shape, "fast_client", lambda usage: client)
+    items = [UserPreference(text="Vegetarian"), UserMemory(text="Anya is 7")]
+    assert await shape.matching("forget anya", items, user_id=uuid.uuid4()) == [items[1]]
+    assert "1. Vegetarian\n2. Anya is 7" in client.calls[0][1]
+    assert await shape.matching("anything", [], user_id=uuid.uuid4()) == []
+
+
+# --- remember / forget replies (real Postgres) -----------------------------------------
+
+@needs_db
+async def test_a_changed_preference_says_what_it_replaced(db, monkeypatch):
+    user_id = await add_user(db)
+    await _preference(db, user_id, "language", "Reply in English")
+
+    async def shaped(*_a, **_k):
+        return shape.Shaped("ok", "preference", "Reply in Hindi", "language")
+
+    monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
+    result = await memory_tool.remember.ainvoke(_remember_call("reply in hindi from now on"),
+                                                config={"configurable": {"user_id": user_id}})
+    assert result.content == 'Updated: "Reply in Hindi" (instead of "Reply in English").'
+
+
+@needs_db
+async def test_forget_with_nothing_saved_or_nothing_matching(db, monkeypatch):
+    user_id = await add_user(db)
+    config = {"configurable": {"user_id": user_id}}
+    assert "nothing to forget" in await memory_tool.forget.ainvoke({"what": "everything"}, config=config)
+    await _preference(db, user_id, "diet", "Vegetarian")
+
+    async def none(*_a, **_k):
+        return []
+
+    monkeypatch.setattr(memory_tool.memory_shape, "matching", none)
+    assert (await memory_tool.forget.ainvoke({"what": "my car"}, config=config)).startswith("Nothing I remember matches")
+
+
+async def test_forget_failure_is_an_ordinary_reply(monkeypatch):
+    class Broken:
+        async def __aenter__(self):
+            raise RuntimeError("db down")
+
+        async def __aexit__(self, *_):
+            return False
+
+    monkeypatch.setattr(memory_tool.db_manager, "session", Broken)
+    reply = await memory_tool.forget.ainvoke({"what": "x"}, config={"configurable": {"user_id": uuid.uuid4()}})
+    assert reply.startswith("I couldn't look that up")
+    result = await memory_tool.remember.ainvoke(_remember_call("x"), config={"configurable": {"user_id": uuid.uuid4()}})
+    assert result.content == memory_tool.FAILED

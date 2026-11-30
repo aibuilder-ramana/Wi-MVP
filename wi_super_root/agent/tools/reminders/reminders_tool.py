@@ -33,7 +33,7 @@ async def _llm_complete(system: str, user: str, usage: LLMUsage) -> str:
     return await acomplete(fast_client(usage), system, user, 300, None, 0.0)
 
 
-def _artifact(reply: NudgeReply) -> dict[str, Any]:
+def artifact(reply: NudgeReply) -> dict[str, Any]:
     return {"kind": REMINDER_ARTIFACT_KIND, **reply.model_dump(mode="json")}
 
 
@@ -41,7 +41,7 @@ def _artifact(reply: NudgeReply) -> dict[str, Any]:
 async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     action: Literal[
         "create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause", "resume", "undo",
-        "settings", "confirm", "decline", "unknown",
+        "settings", "unknown",
     ],
     request: str,
     config: RunnableConfig,
@@ -60,7 +60,7 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
 
     Fill the envelope from the user's own words - NEVER compute a date or
     timestamp yourself:
-    - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | confirm / decline (the user's typed yes/no to a question THIS tool just asked) | unknown.
+    - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | unknown. (A yes, no or choice in answer to a reminder question is confirm_pending / cancel_pending, not this tool.)
     - request: the user's message, verbatim.
     - title: for create/modify - short wording of what to remind about, without the time ("call Mom", "pay rent").
     - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done"), "task" when the user wants Wi to DO something at that time and send the result ("every weekday at 8am, tell me what needs my attention", "tomorrow at 9, summarize my unread emails", "every Friday at 5, list my meetings next week") - title is then the request itself WITHOUT the time ("tell me what needs my attention today", "summarize my unread emails"), and the time goes in when_text as usual.
@@ -78,7 +78,7 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
 
     if not get_data_access_settings().feature_flags.nudges_enabled_for(from_number):
         unavailable = NudgeReply(status=NudgeStatus.TEMPORARILY_UNAVAILABLE, text="Reminders aren't available on this number yet.")
-        return unavailable.text, _artifact(unavailable)
+        return unavailable.text, artifact(unavailable)
 
     try:
         reply = await handle_command(
@@ -96,4 +96,4 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
             status=NudgeStatus.TEMPORARILY_UNAVAILABLE,
             text="I couldn't do that just now - nothing was changed. Please try again in a moment.",
         )
-    return reply.text, _artifact(reply)
+    return reply.text, artifact(reply)

@@ -51,8 +51,7 @@ from wi_super_root.whatsapp.reply import AgentReply
 # 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
 # search_the_web + research_with_sources replaced by get_answer, and the 12
 # confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending).
-ORIGINAL_AGENT_PROMPT_SHA256 = "6a68671e867a5bb3801a5de46ae3250a44cae8d4d8ef91a10968b9d67fd44338"
-ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
+ORIGINAL_AGENT_PROMPT_SHA256 = "f71edf72ede09db77ab851d3bf4dbe865ed8108b493b023b704e84394ed1a5f0"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
@@ -61,6 +60,11 @@ ORIGINAL_TOOL_NAMES = [
     "set_timezone", "set_location", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
 ]
+
+
+async def _nothing_waiting(*_args):
+    return graph_module.waiting_answer.UNRELATED
+
 
 
 def sha(text: str) -> str:
@@ -115,7 +119,7 @@ def test_the_dark_agent_has_exactly_the_original_tools():
 def test_the_nudge_prompt_only_adds_text():
     base, nudge = graph_module.build_system_prompt(False), graph_module.build_system_prompt(True)
     assert "manage_reminders" in nudge and "reminder question" in nudge
-    removed = nudge.replace(soul._REMINDERS_BULLET, "").replace(soul._REMINDERS_PENDING_NOTE, "")
+    removed = nudge.replace(soul._REMINDERS_BULLET, "")
     assert removed == base                                   # nothing in the original was altered or dropped
 
 
@@ -151,7 +155,7 @@ def chosen(monkeypatch):
     async def nothing_to_ask(*args):
         return graph_module.research_turn.PASS
 
-    monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
+    monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     monkeypatch.setattr(graph_module.research_turn, "handle", nothing_to_ask)
     return picks
@@ -178,16 +182,10 @@ async def test_with_everything_dark_nobody_gets_the_reminder_tool(flags, chosen)
 
 # -------------------------------------------- email/calendar arbitration, classifier
 
-def test_reminder_questions_join_the_arbitration_only_when_the_plumbing_is_on(flags):
-    assert pending.nudge_kinds_in_play() == ()
+def test_reminder_questions_join_the_one_yes_no_step_only_when_the_plumbing_is_on(flags):
+    assert pending.kinds_in_play() == pending.WRITE_KINDS
     flags.nudges_plumbing_enabled = True
-    assert pending.nudge_kinds_in_play() == pending.NUDGE_KINDS
-
-
-def test_the_confirmation_classifier_prompt_is_the_original_unless_the_plumbing_is_on(flags):
-    assert sha(classifier._system_prompt()) == ORIGINAL_CLASSIFIER_PROMPT_SHA256
-    flags.nudges_plumbing_enabled = True
-    assert "reminder" in classifier._system_prompt() and classifier._system_prompt() != classifier._BASE_SYSTEM_PROMPT
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.NUDGE_KINDS)
 
 
 # ------------------------------------------------------------ webhook, plumbing OFF

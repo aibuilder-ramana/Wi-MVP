@@ -277,6 +277,11 @@ preferences PR), so no feature keeps its own.
       - Explicit items (`source = explicit`) are never rewritten by the
         night job, only superseded when the user contradicts them.
    4. **Log:** counts of added, updated, superseded and rejected (no text).
+3. **When turns leave the 30-day window** (the retention sweep): the same
+   extraction runs on them first, so nothing lasting is lost, and the
+   chat summary is cut down to what is still in progress or promised.
+   Preferences and facts live only in their own tables, where the user
+   can see, change and delete them.
 
 ### 4.4 How it is read
 
@@ -361,7 +366,7 @@ message even before any memory exists, so it ships first.
 | **P0** ✅ | Send the last 10 turns + summary instead of the whole thread; tool results only from the last 2 turns. Every helper (clarify, yes/no, criticality, quick answer) takes its window from the same module, `agent/memory/context.py` | Immediate cost and latency win, no new tables |
 | **P1** ✅ | soul / identity / preferences / memory: `user_preferences` + `user_memories`, `remember` / `forget`, `about_me` extended. Still to do: the settings page and memory off (with the preferences PR) | User-visible value, fully user-controlled |
 | **P2** | Embeddings on memories (vector match) + `memory_search` over memories and the conversation | Answers "what did I say about…" |
-| **P3** | Nightly consolidation with the gates in 4.3 | Learns without being told |
+| **P3** | Nightly consolidation with the gates in 4.3. It also takes over the chat summary's job: when turns pass the 30-day window, lasting preferences and facts go to `user_preferences` / `user_memories`, and the summary (`retention.py`) keeps only what is still in progress or promised (decided 2026-11-30) | Learns without being told; one place for each kind of thing |
 | **P4** (optional) | Trigger-phrase injection tuning; graph only if relationship questions demand it | Only with evidence |
 
 ## 8. What we deliberately don't copy

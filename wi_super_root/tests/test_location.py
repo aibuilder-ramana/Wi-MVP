@@ -95,7 +95,18 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
         return research_turn.PASS
 
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
-    monkeypatch.setattr(graph_module, "describe_single_pending_action", none)
+    async def nothing_waiting(*a):
+        return graph_module.waiting_answer.UNRELATED
+
+    async def no_preferences(*a):
+        return ()
+
+    async def no_memories(*a):
+        return graph_module.user_memory.Recall()
+
+    monkeypatch.setattr(graph_module, "_decide_waiting", nothing_waiting)
+    monkeypatch.setattr(graph_module.user_preferences, "load", no_preferences)
+    monkeypatch.setattr(graph_module.user_memory, "recall", no_memories)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
     monkeypatch.setattr(graph_module.user_identity, "load", load)
     monkeypatch.setattr(graph_module.research_turn, "handle", passthrough)

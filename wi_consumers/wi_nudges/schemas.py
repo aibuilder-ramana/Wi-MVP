@@ -29,7 +29,7 @@ class NudgeStatus(str, enum.Enum):
 
 Action = Literal[
     "create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause", "resume",
-    "undo", "settings", "confirm", "decline", "unknown",
+    "undo", "settings", "unknown",
 ]
 Scope = Literal["occurrence", "series", "all", "unspecified"]
 

@@ -1,5 +1,6 @@
 """What a yes, a no, or "details" does to a suggestion. Runs inside the
-caller's transaction (a tap, or a typed reply routed by the webhook), so
+caller's transaction (a tap, or a typed answer the agent's yes/no step
+worked out - service.answer_pending), so
 accepting commits the suggestion, the private reminder, its audit event and
 the pending action together - nothing is patched up afterwards.
 """
@@ -33,19 +34,6 @@ from .plan import ReminderPlan, plan_for, zone_label
 S = NudgeStatus
 SS = SuggestionStatus
 
-_YES = re.compile(r"^\W*(?:y|yes|yeah|yep|yup|sure|ok|okay|please do|do it|go ahead|sounds good|yes please)\W*$", re.I)
-_NO = re.compile(r"^\W*(?:n|no|nope|nah|no thanks|no thank you|not now|don'?t|never ?mind|skip(?: it)?)\W*$", re.I)
-_DETAILS = re.compile(
-    r"^\W*(?:details?|more details?|why|what(?:'s| is)? (?:this|it|that)(?: about)?|what is this about"
-    r"|more info|tell me more|who(?:'s| is) (?:it|this) from|show me)\W*$", re.I)
-
-
-_CHOICE_1 = re.compile(r"^\W*(?:1|one|1st|first|option 1|the first(?: one)?|earlier|the earlier(?: one)?)\W*$", re.I)
-_CHOICE_2 = re.compile(r"^\W*(?:2|two|2nd|second|option 2|the second(?: one)?|later|the later(?: one)?)\W*$", re.I)
-
-_STOP = re.compile(
-    r"^\W*(?:don'?t suggest (?:this )?again|do not suggest again|stop (?:suggesting|asking)(?: me)?(?: (?:about )?"
-    r"(?:promises|deadlines|these|this))?|no more suggestions|don'?t suggest(?: (?:these|this))?)\W*$", re.I)
 # Said at any time, not only while a question is open.
 _TOGGLE_OFF = re.compile(r"^\W*stop (?:suggesting|asking(?: me)? about) (promises|deadlines)\W*$", re.I)
 _TOGGLE_ON = re.compile(r"^\W*suggest (promises|deadlines) again\W*$", re.I)
@@ -57,24 +45,6 @@ def classify_toggle(text: str) -> tuple[str, str] | None:
         match = pattern.match(text or "")
         if match:
             return state, ("commitment" if match.group(1).lower() == "promises" else "deadline")
-    return None
-
-
-def classify_reply(text: str) -> str | None:
-    """"y" | "n" | "d" | "s" for a bare typed answer to a suggestion, else None -
-    anything longer is a new request and goes to the agent."""
-    if _STOP.match(text or ""):
-        return "s"
-    if _CHOICE_1.match(text or ""):
-        return "1"
-    if _CHOICE_2.match(text or ""):
-        return "2"
-    if _YES.match(text or ""):
-        return "y"
-    if _NO.match(text or ""):
-        return "n"
-    if _DETAILS.match(text or ""):
-        return "d"
     return None
 
 
