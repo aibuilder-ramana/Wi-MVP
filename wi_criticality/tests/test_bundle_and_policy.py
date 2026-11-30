@@ -128,3 +128,8 @@ def test_v1_2_sends_the_window_redacted_and_not_the_old_messages():
                                      {"from": "wi", "text": "Did you take his temperature?"}]
     assert state["about_user"] == "Son is 18 months old. Call [number]" and state["summary"] == "- asked about schools"
     assert "about_user" in questions["critical"]["instructions"]
+
+
+def test_v1_2_falls_back_to_the_earlier_user_messages_when_no_conversation_is_sent():
+    state, _ = load_bundle("criticality/v1.2").build_request("I have to answer them tonight", ["got a job offer from acme"])
+    assert state["conversation"] == [{"from": "user", "text": "got a job offer from acme"}]
