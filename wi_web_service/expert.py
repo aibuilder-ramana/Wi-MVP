@@ -32,8 +32,9 @@ from sqlalchemy import update
 
 from wi_common.db.models import ExpertRecommendation
 from wi_common.db.session import db_manager
-from wi_common.experts import Expert, avatar_url, get_expert
-from wi_common.experts.profiles import Profile, get_profile
+from wi_common.experts import Expert, avatar_url
+from wi_common.experts.generated import for_record
+from wi_common.experts.profiles import Profile
 from wi_common.security.service_auth import service_headers
 
 from . import expert_twin
@@ -54,7 +55,7 @@ async def _load(token: str) -> ExpertRecommendation | None:
         return None
     async with db_manager.session() as session:
         rec = await session.get(ExpertRecommendation, token)
-    if rec is None or rec.expires_at < datetime.now(UTC) or get_expert(rec.expert_id) is None:
+    if rec is None or rec.expires_at < datetime.now(UTC) or for_record(rec) is None:
         return None
     return rec
 
@@ -70,10 +71,10 @@ def _gone() -> JSONResponse:
 @router.get("/{token}", response_class=HTMLResponse, response_model=None)
 async def chat_page(token: str) -> HTMLResponse:
     rec = await _load(token)
-    expert = get_expert(rec.expert_id) if rec else None
-    if rec is None or expert is None:
+    found = for_record(rec) if rec else None
+    if rec is None or found is None:
         return _not_found()
-    return HTMLResponse(render_chat(rec, expert))
+    return HTMLResponse(render_chat(rec, found[0]))
 
 
 @router.get("/{token}/answer", response_model=None)
@@ -84,10 +85,10 @@ async def old_answer_link(token: str) -> RedirectResponse:
 @router.get("/{token}/profile", response_class=HTMLResponse, response_model=None)
 async def profile_page(token: str) -> HTMLResponse:
     rec = await _load(token)
-    expert = get_expert(rec.expert_id) if rec else None
-    if rec is None or expert is None:
+    found = for_record(rec) if rec else None
+    if rec is None or found is None:
         return _not_found()
-    return HTMLResponse(render_profile(rec, expert))
+    return HTMLResponse(render_profile(rec, *found))
 
 
 class AskRequest(BaseModel):
@@ -98,13 +99,16 @@ class AskRequest(BaseModel):
 @router.post("/{token}/ask", response_model=None)
 async def ask(token: str, body: AskRequest) -> JSONResponse | dict[str, str]:
     rec = await _load(token)
-    expert = get_expert(rec.expert_id) if rec else None
-    if rec is None or expert is None:
+    found = for_record(rec) if rec else None
+    if rec is None or found is None:
         return _gone()
+    expert, profile = found
     if _asked.get(token, 0) >= MAX_QUESTIONS_PER_LINK:
         return {"answer": f"That's all the questions this link allows. Schedule a call to keep going with {expert.first_name}."}
     _asked[token] = _asked.get(token, 0) + 1
-    return {"answer": await expert_twin.reply(expert, body.history, body.message, user_id=rec.user_id)}
+    if rec.expert_profile and not body.history and body.message == rec.question:
+        return {"answer": expert.answer}          # written with the expert: instant, no model call
+    return {"answer": await expert_twin.reply(expert, profile, body.history, body.message, user_id=rec.user_id)}
 
 
 class BookRequest(BaseModel):
@@ -349,7 +353,7 @@ def _top() -> str:
 def _config(rec: ExpertRecommendation, expert: Expert, **extra: Any) -> str:
     """Page data for the scripts, as JSON that can't close its own tag."""
     data = {"token": rec.token, "first": expert.first_name, "question": rec.question,
-            "price": f"${expert.price_usd}", "paid": rec.paid_at is not None, **extra}
+            "price": expert.price, "paid": rec.paid_at is not None, **extra}
     raw = json.dumps(data).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     return f'<script type="application/json" id="cfg">{raw}</script>'
 
@@ -361,14 +365,14 @@ def _schedule_banner(expert: Expert, paid: bool) -> str:
   <div class="txt"><b>&#10003; Call booked with {first}</b><span>Details are on WhatsApp.</span></div>
 </div>"""
     return f"""<div class="schedule" id="schedule">
-  <div class="txt"><b>Talk to {first} live</b><span>{escape(expert.price_unit)} &middot; ${expert.price_usd}</span></div>
+  <div class="txt"><b>Talk to {first} live</b><span>{escape(expert.price_unit)} &middot; {escape(expert.price)}</span></div>
   <button class="btn btn-accent pulse" type="button" data-open-booking>Schedule a call</button>
 </div>"""
 
 
 def _booking_sheet(expert: Expert) -> str:
     first = escape(expert.first_name)
-    price = f"${expert.price_usd}"
+    price = expert.price
     unit = expert.price_unit[0].upper() + expert.price_unit[1:]
     return f"""
 <div class="sheet-bg" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
@@ -556,18 +560,19 @@ _CHAT_SCRIPT = """
   function save() { try { sessionStorage.setItem(key, JSON.stringify(history)); } catch (e) {} }
   function scroll() { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }
   function format(el, text) {
+    // Paragraphs, with each run of "- " lines as a list (escaped: text nodes only).
     el.textContent = '';
-    text.trim().split(/\\n\\s*\\n/).forEach(function (block) {
-      var lines = block.split('\\n').map(function (l) { return l.trim(); }).filter(Boolean);
-      if (!lines.length) return;
-      if (lines.every(function (l) { return /^[-*\\u2022] /.test(l); })) {
-        var ul = document.createElement('ul');
-        lines.forEach(function (l) { var li = document.createElement('li'); li.textContent = l.slice(2); ul.appendChild(li); });
-        el.appendChild(ul);
+    var para = null, list = null;
+    text.trim().split('\\n').forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { para = null; list = null; return; }
+      if (/^[-*\u2022] /.test(line)) {
+        if (!list) { list = document.createElement('ul'); el.appendChild(list); para = null; }
+        var li = document.createElement('li'); li.textContent = line.slice(2); list.appendChild(li);
       } else {
-        var p = document.createElement('p');
-        lines.forEach(function (l, i) { if (i) p.appendChild(document.createElement('br')); p.appendChild(document.createTextNode(l)); });
-        el.appendChild(p);
+        if (!para) { para = document.createElement('p'); el.appendChild(para); list = null; }
+        else { para.appendChild(document.createElement('br')); }
+        para.appendChild(document.createTextNode(line));
       }
     });
   }
@@ -694,15 +699,14 @@ def _profile_sections(expert: Expert, profile: Profile | None) -> str:
 <div class="card"><p class="label">Languages</p><div class="chips">{''.join(f'<span class="chip">{escape(x)}</span>' for x in profile.languages)}</div></div>"""
 
 
-def render_profile(rec: ExpertRecommendation, expert: Expert) -> str:
+def render_profile(rec: ExpertRecommendation, expert: Expert, profile: Profile | None) -> str:
     first = escape(expert.first_name)
-    profile = get_profile(expert.id)
     reason = rec.reason or f"{expert.title} with {expert.years} years of experience in exactly this."
     repeat = f"{profile.repeat_clients}%" if profile else "-"
     reply_time = escape(profile.response_time.replace("within ", "< ")) if profile else "-"
     paid = rec.paid_at is not None
     schedule = ('<button class="btn btn-accent block" type="button" disabled>&#10003; Call booked</button>' if paid else
-                f'<button class="btn btn-accent block" type="button" data-open-booking>Schedule &middot; ${expert.price_usd}</button>')
+                f'<button class="btn btn-accent block" type="button" data-open-booking>Schedule &middot; {escape(expert.price)}</button>')
     body = f"""
 <div class="wrap" style="padding-bottom:120px">
   {_top()}

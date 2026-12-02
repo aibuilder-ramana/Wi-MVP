@@ -199,7 +199,7 @@ def test_expert_cards_skip_unknown_experts_and_fit_the_reason():
 
 
 def test_expert_card_text_drops_a_reason_with_no_room():
-    expert = SimpleNamespace(name="N" * 140, title="T", rating=4.9, price_usd=50, price_unit="call")
+    expert = SimpleNamespace(name="N" * 140, title="T", rating=4.9, price="$50", price_unit="call")
     assert "\n\n" not in cards._expert_card_text(expert, "a reason")
     assert len(cards._expert_card_text(expert, "a reason")) <= 160
 

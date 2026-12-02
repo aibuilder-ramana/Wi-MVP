@@ -18,7 +18,8 @@ in step: the send must match the approved structure exactly.
 """
 from typing import Any, Dict, List
 
-from wi_common.experts import EXPERTS, Expert, avatar_url, get_expert
+from wi_common.experts import EXPERTS, Expert, avatar_url
+from wi_common.experts.generated import for_card
 
 LANGUAGE = "en"
 TEMPLATE_NAMES = {2: "wi_expert_2_v1", 3: "wi_expert_3_v1"}
@@ -33,7 +34,7 @@ _CARD_BODY_FIXED = len(CARD_BODY) - 3 * len("{{1}}")
 
 
 def _line(expert: Expert) -> str:
-    return f"{expert.title} · ⭐ {expert.rating} · ${expert.price_usd} / {expert.price_unit}"
+    return f"{expert.title} · ⭐ {expert.rating} · {expert.price} / {expert.price_unit}"
 
 
 def card_params(expert: Expert, reason: str) -> list[str]:
@@ -52,7 +53,7 @@ def template_cards(cards: list[dict[str, Any]], base_url: str) -> list[dict[str,
     """Send-time cards for MetaWhatsAppClient.send_carousel_template."""
     out = []
     for card in cards:
-        expert = get_expert(card["expert_id"])
+        expert = for_card(card)
         if expert is None:
             continue
         out.append({

@@ -110,7 +110,7 @@ def test_user_text_cannot_break_out_of_the_page(rows, client):
     assert _cfg(client.get("/expert/tok123").text)["question"] == "</script><script>alert(1)</script>"
 
 
-async def _fake_reply(expert, history, message, *, user_id):
+async def _fake_reply(expert, profile, history, message, *, user_id):
     return f"twin:{expert.id}:{len(history)}:{message}"
 
 
@@ -319,10 +319,11 @@ async def test_the_twin_answers_in_the_experts_voice_with_the_conversation(monke
     expert = get_expert("priya-raman")
     history = [expert_twin.ChatMessage(role="user", text="How much should I raise?"),
                expert_twin.ChatMessage(role="twin", text="What's your traction?")]
-    answer = await expert_twin.reply(expert, history, "$20k MRR", user_id=uuid.uuid4())
+    answer = await expert_twin.reply(expert, PROFILES[expert.id], history, "$20k MRR", user_id=uuid.uuid4())
     assert answer == "Raise for 18 months of runway."
     system, prompt = llm.calls[0]
     assert "digital twin of Priya Raman" in system and "Plain text only" in system
+    assert PROFILES["priya-raman"].why_trust[0] in system
     assert "User: How much should I raise?" in prompt and "Priya: What's your traction?" in prompt
     assert prompt.rstrip().endswith("Reply as Priya.") and "User: $20k MRR" in prompt
 
@@ -331,7 +332,7 @@ async def test_the_twin_only_sees_the_last_turns(monkeypatch):
     llm = _FakeLLM("ok")
     monkeypatch.setattr(expert_twin, "_client", lambda usage: llm)
     history = [expert_twin.ChatMessage(role="user", text=f"m{i}") for i in range(30)]
-    await expert_twin.reply(get_expert("mei-lin"), history, "now", user_id=uuid.uuid4())
+    await expert_twin.reply(get_expert("mei-lin"), None, history, "now", user_id=uuid.uuid4())
     prompt = llm.calls[0][1]
     assert "m29" in prompt and "m17" not in prompt
 
@@ -339,15 +340,15 @@ async def test_the_twin_only_sees_the_last_turns(monkeypatch):
 async def test_a_failed_first_answer_falls_back_to_the_prewritten_one(monkeypatch):
     monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM(error=RuntimeError("budget")))
     expert = get_expert("priya-raman")
-    assert await expert_twin.reply(expert, [], "How much?", user_id=uuid.uuid4()) == expert.answer
-    follow = await expert_twin.reply(expert, [expert_twin.ChatMessage(role="user", text="x")], "y", user_id=uuid.uuid4())
+    assert await expert_twin.reply(expert, None, [], "How much?", user_id=uuid.uuid4()) == expert.answer
+    follow = await expert_twin.reply(expert, None, [expert_twin.ChatMessage(role="user", text="x")], "y", user_id=uuid.uuid4())
     assert follow == expert_twin.FOLLOW_UP_FAILED
 
 
 async def test_an_empty_model_reply_is_treated_as_a_failure(monkeypatch):
     monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM("   "))
     expert = get_expert("ravi-iyer")
-    assert await expert_twin.reply(expert, [], "q", user_id=uuid.uuid4()) == expert.answer
+    assert await expert_twin.reply(expert, None, [], "q", user_id=uuid.uuid4()) == expert.answer
 
 
 def test_the_twin_is_attributed_to_its_own_feature(monkeypatch):
@@ -355,3 +356,72 @@ def test_the_twin_is_attributed_to_its_own_feature(monkeypatch):
     monkeypatch.setattr(expert_twin, "build_client", lambda *a, usage: seen.setdefault("usage", usage))
     expert_twin._client(expert_twin.LLMUsage(expert_twin.Feature.EXPERT_TWIN, None))
     assert seen["usage"].feature == "expert.twin"
+
+
+# --- a generated expert (wi_common.experts.generated) ------------------------------------
+
+GENERATED = {
+    "name": "Ananya Rao", "gender": "Woman", "title": "Pediatric sleep and child care specialist",
+    "location": "Bengaluru, India", "years": 14, "rating": 4.87, "reviews": 312, "consultations": 1840,
+    "currency": "₹", "price": 2500, "price_unit": "30-min call",
+    "bio": "Pediatric nurse turned child care consultant helping Bengaluru parents with sleep, routines and care.",
+    "credentials": ["MSc Pediatric Nursing", "Ex-Rainbow Children's Hospital", "1,800+ families"],
+    "specialties": ["Newborn sleep", "Choosing a nanny", "Daycare readiness"],
+    "why_trust": ["Guided 1,800+ Bengaluru families", "14 years in pediatric care", "Vets nannies and daycares herself"],
+    "certificates": [{"name": "Certified Child Sleep Consultant", "issuer": "Family Sleep Institute", "year": 2017},
+                     {"name": "Pediatric First Aid", "issuer": "Indian Red Cross Society", "year": 2023}],
+    "linkedin_headline": "Child care & pediatric sleep specialist | Bengaluru", "linkedin_recommendations": 44,
+    "testimonials": [{"author": "Kavya S.", "context": "Mother of a 6-month-old", "text": "Our baby sleeps through the night after two weeks."}],
+    "languages": ["English", "Kannada", "Hindi"], "response_time": "within 1 hour", "repeat_clients": 72,
+    "reason": "Has helped 1,800+ Bengaluru parents find and vet child care",
+    "answer": "Happy to help you find the right care.\n\n- First decide: nanny, daycare or both.\n- Visit two daycares this week.",
+}
+
+
+def _generated_row(store, token="gen1", **overrides):
+    row = _row(store, token=token, expert_id="gen-ananya-rao", question="i am looking for a child care specialist",
+               reason=GENERATED["reason"])
+    row.expert_profile = {**GENERATED, **overrides}
+    return row
+
+
+def test_a_generated_expert_gets_the_same_chat_and_profile(rows, client):
+    _generated_row(rows)
+    chat = client.get("/expert/gen1").text
+    assert "Ananya Rao" in chat and "Pediatric sleep and child care specialist" in chat
+    assert "₹2,500" in chat and _cfg(chat)["price"] == "₹2,500"
+    profile = client.get("/expert/gen1/profile").text
+    assert "1,840" in profile and "Guided 1,800+ Bengaluru families" in profile
+    assert "Certified Child Sleep Consultant" in profile and "Kavya S." in profile
+    assert "Child care &amp; pediatric sleep specialist | Bengaluru" in profile
+    assert 'src="/static/experts/' in profile
+
+
+def test_the_first_answer_of_a_generated_expert_is_instant(rows, client, monkeypatch):
+    _generated_row(rows)
+
+    async def no_model(*_a, **_k):
+        raise AssertionError("the first answer was written with the expert")
+
+    monkeypatch.setattr(pages.expert_twin, "reply", no_model)
+    answer = client.post("/expert/gen1/ask", json={"message": "i am looking for a child care specialist"}).json()
+    assert answer == {"answer": GENERATED["answer"]}
+
+
+def test_follow_ups_to_a_generated_expert_go_to_the_twin_with_its_profile(rows, client, monkeypatch):
+    _generated_row(rows)
+    seen = {}
+
+    async def reply(expert, profile, history, message, *, user_id):
+        seen.update(name=expert.name, trust=profile.why_trust[0], message=message)
+        return "ok"
+
+    monkeypatch.setattr(pages.expert_twin, "reply", reply)
+    history = [{"role": "user", "text": "q"}, {"role": "twin", "text": "a"}]
+    assert client.post("/expert/gen1/ask", json={"message": "how much is a nanny?", "history": history}).json() == {"answer": "ok"}
+    assert seen == {"name": "Ananya Rao", "trust": "Guided 1,800+ Bengaluru families", "message": "how much is a nanny?"}
+
+
+def test_a_broken_stored_expert_is_not_found(rows, client):
+    _generated_row(rows, rating="very good")
+    assert client.get("/expert/gen1").status_code == 404

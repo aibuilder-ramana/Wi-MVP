@@ -19,7 +19,8 @@ would wrongly imply it's part of the agent's own toolkit.
 from typing import Any, Dict, List
 from urllib.parse import quote
 
-from wi_common.experts import Expert, avatar_url, get_expert
+from wi_common.experts import Expert, avatar_url
+from wi_common.experts.generated import for_card
 from wi_super_root.whatsapp.send import CarouselCard
 
 # Every synthetic Circle finalist shares this one stand-in number when a
@@ -74,7 +75,7 @@ def _expert_card_text(expert: Expert, reason: str, max_length: int = 160) -> str
     on card body text is 160 characters, so the reason is cut to fit."""
     head = (
         f"*{expert.name}* - {expert.title}\n"
-        f"\u2b50 {expert.rating} \u00b7 ${expert.price_usd} / {expert.price_unit}"
+        f"\u2b50 {expert.rating} \u00b7 {expert.price} / {expert.price_unit}"
     )
     if not reason:
         return head[:max_length]
@@ -98,7 +99,7 @@ def build_expert_cards(cards: list[dict[str, Any]], base_url: str) -> list[Carou
     Unknown expert ids are skipped."""
     built: list[CarouselCard] = []
     for card in cards:
-        expert = get_expert(card["expert_id"])
+        expert = for_card(card)
         if expert is None:
             continue
         built.append({
