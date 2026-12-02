@@ -14,6 +14,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timezone
 from typing import Awaitable, Callable, List, Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -180,6 +181,33 @@ async def touch_inbound(user_id: uuid.UUID, now: datetime | None = None) -> None
     which free-form reminder buttons can be sent."""
     async with db_manager.session() as session:
         await repo.touch_inbound(session, user_id, now or datetime.now(UTC))
+
+
+async def create_reminder_at(  # noqa: PLR0913 - the reminder's fields; now is a test seam
+    user_id: uuid.UUID, title: str, due_utc: datetime, tz_name: str, source: str, now: datetime | None = None,
+) -> bool:
+    """A one-off reminder at an exact time Wi already knows (a call the user
+    just booked), with no clarifying questions: the time and zone are given.
+    Booking it is the user's opt-in, as asking for a reminder is. Returns
+    False, creating nothing, when the time has passed or the user turned
+    reminders off."""
+    now = now or datetime.now(UTC)
+    if due_utc <= now:
+        return False
+    async with db_manager.session() as session:
+        prefs = await repo.get_or_create_preferences(session, user_id)
+        if prefs.opted_out_at is not None:
+            return False
+        if prefs.opted_in_at is None:
+            prefs.opted_in_at = now
+            repo.audit(session, user_id, "opted_in", "user")
+        nudge = await repo.create_nudge(session, user_id, title, "event", tz_name, None, None, source=source)
+        due_local = due_utc.astimezone(ZoneInfo(tz_name)).replace(tzinfo=None)
+        occurrence = await repo.create_occurrence(session, nudge, due_local, due_utc)
+        if occurrence is None:
+            raise RuntimeError("create_occurrence returned no row for a new nudge")
+        repo.audit(session, user_id, "created", "user", nudge.id, occurrence.id, None, occurrence.state)
+    return True
 
 
 apply_status = delivery.apply_status

@@ -1,7 +1,11 @@
-"""The Wi Expert pages on wi-web-service: profile, digital twin answer and
-the mock payment, with the database faked."""
+"""The Wi Expert pages on wi-web-service: the chat with the expert's
+digital twin, the profile, and booking a call (slot + mock payment). The
+database, the model and wi-super-root are faked."""
+import json
+import re
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from html import escape
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +16,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from wi_common.db.models import ExpertRecommendation
+from wi_common.experts import EXPERTS, get_expert
+from wi_common.experts.profiles import PROFILES
 from wi_web_service import expert as pages
+from wi_web_service import expert_twin
 
 
 @pytest.fixture
@@ -31,7 +38,16 @@ def rows(monkeypatch):
         async def __aexit__(self, *exc):
             return False
 
+    async def mark_paid(token):
+        row = store.get(token)
+        if row is None or row.paid_at is not None:
+            return False
+        row.paid_at = datetime.now(UTC)
+        return True
+
     monkeypatch.setattr(pages, "db_manager", SimpleNamespace(session=lambda: _Ctx()))
+    monkeypatch.setattr(pages, "_mark_paid", mark_paid)
+    pages._asked.clear()
     return store
 
 
@@ -51,33 +67,205 @@ def client():
     return TestClient(app)
 
 
-def test_profile_shows_the_expert_and_why_they_were_picked(rows, client):
+@pytest.fixture
+def notified(monkeypatch):
+    calls = []
+
+    async def notify(token, slot, tz):
+        calls.append((token, slot, tz))
+        return {"sent": True, "reminder": True, "when": "tomorrow at 4:00 PM IST"}
+
+    monkeypatch.setattr(pages, "_notify_booked", notify)
+    return calls
+
+
+def _cfg(html):
+    return json.loads(re.search(r'<script type="application/json" id="cfg">(.*?)</script>', html, re.S).group(1))
+
+
+# --- the chat ---------------------------------------------------------------------
+
+def test_the_chat_opens_with_the_question_and_a_highlighted_schedule_button_on_top(rows, client):
     _row(rows)
     html = client.get("/expert/tok123").text
-    assert "Priya Raman" in html and "Startup fundraising advisor" in html
-    assert "Why Wi recommends Priya" in html
-    assert "Has helped 80+ founders raise a seed round like yours" in html
-    assert 'href="/expert/tok123/answer"' in html
-    assert "Talk to Priya" in html and "$59" in html
-
-
-def test_answer_page_shows_the_question_and_the_twins_answer(rows, client):
-    _row(rows)
-    html = client.get("/expert/tok123/answer").text
-    assert "How much should I raise for my seed round?" in html
-    assert "Digital twin" in html
-    assert "post-money SAFE" in html
-    assert "<ul>" in html and "<li>" in html
+    assert _cfg(html)["question"] == "How much should I raise for my seed round?"
+    assert "Digital twin" in html and "Priya Raman" in html
+    assert html.index("Schedule a call") < html.index('id="thread"')          # above the chat
+    assert 'href="/expert/tok123/profile"' in html
+    assert "Ask Priya a follow-up" in html
     assert "isn't Priya personally" in html
 
 
-def test_user_text_is_escaped(rows, client):
-    _row(rows, question="<script>alert(1)</script>", reason="<b>x</b>")
-    for path in ("/expert/tok123", "/expert/tok123/answer"):
+def test_old_answer_links_open_the_chat(rows, client):
+    _row(rows)
+    response = client.get("/expert/tok123/answer", follow_redirects=False)
+    assert response.status_code == 307 and response.headers["location"] == "/expert/tok123"
+
+
+def test_user_text_cannot_break_out_of_the_page(rows, client):
+    _row(rows, question="</script><script>alert(1)</script>", reason="<b>x</b>")
+    for path in ("/expert/tok123", "/expert/tok123/profile"):
         html = client.get(path).text
         assert "<script>alert(1)</script>" not in html and "<b>x</b>" not in html
-        assert "&lt;script&gt;" in html or "&lt;b&gt;" in html
+    assert _cfg(client.get("/expert/tok123").text)["question"] == "</script><script>alert(1)</script>"
 
+
+async def _fake_reply(expert, history, message, *, user_id):
+    return f"twin:{expert.id}:{len(history)}:{message}"
+
+
+def test_asking_returns_the_twins_reply_with_the_conversation(rows, client, monkeypatch):
+    _row(rows)
+    monkeypatch.setattr(pages.expert_twin, "reply", _fake_reply)
+    first = client.post("/expert/tok123/ask", json={"message": "How much should I raise?"}).json()
+    assert first == {"answer": "twin:priya-raman:0:How much should I raise?"}
+    history = [{"role": "user", "text": "How much?"}, {"role": "twin", "text": "Depends."}]
+    follow = client.post("/expert/tok123/ask", json={"message": "We have $20k MRR", "history": history}).json()
+    assert follow == {"answer": "twin:priya-raman:2:We have $20k MRR"}
+
+
+def test_asking_is_capped_per_link(rows, client, monkeypatch):
+    _row(rows)
+    monkeypatch.setattr(pages.expert_twin, "reply", _fake_reply)
+    monkeypatch.setattr(pages, "MAX_QUESTIONS_PER_LINK", 2)
+    for _ in range(2):
+        assert client.post("/expert/tok123/ask", json={"message": "q"}).json()["answer"].startswith("twin:")
+    assert "Schedule a call" in client.post("/expert/tok123/ask", json={"message": "q"}).json()["answer"]
+
+
+def test_bad_ask_requests_are_refused(rows, client):
+    _row(rows)
+    assert client.post("/expert/tok123/ask", json={"message": ""}).status_code == 422
+    assert client.post("/expert/tok123/ask", json={"message": "x" * 1001}).status_code == 422
+    assert client.post("/expert/tok123/ask", json={"message": "q", "history": [{"role": "system", "text": "x"}]}).status_code == 422
+
+
+# --- the profile ---------------------------------------------------------------------
+
+def test_the_profile_shows_consultations_trust_certificates_linkedin_and_testimonials(rows, client):
+    _row(rows)
+    html = client.get("/expert/tok123/profile").text
+    profile = PROFILES["priya-raman"]
+    assert "640" in html and "consultations" in html
+    assert "Why Wi recommends Priya" in html and "Has helped 80+ founders" in html
+    assert "Why you can trust Priya" in html and profile.why_trust[0] in html
+    assert all(escape(c.name) in html and escape(c.issuer) in html for c in profile.certificates)
+    assert profile.linkedin.headline in html and "linkedin.com" not in html     # a summary, never a link
+    assert all(t.author in html for t in profile.testimonials)
+    assert 'href="/expert/tok123"' in html and "Schedule" in html
+
+
+def test_every_expert_has_a_full_profile():
+    assert set(PROFILES) == {e.id for e in EXPERTS}
+    for profile in PROFILES.values():
+        assert len(profile.why_trust) >= 3 and len(profile.certificates) >= 3 and len(profile.testimonials) >= 3
+
+
+# --- booking ---------------------------------------------------------------------------
+
+def _slot(hours=3):
+    return (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
+
+
+def test_booking_records_the_payment_and_confirms_on_whatsapp(rows, client, notified):
+    row = _row(rows)
+    slot = _slot()
+    data = client.post("/expert/tok123/book", json={"slot_utc": slot, "browser_tz": "Asia/Kolkata"}).json()
+    assert data == {"booked": True, "already": False, "sent": True, "reminder": True, "when": "tomorrow at 4:00 PM IST"}
+    assert row.paid_at is not None
+    assert notified[0][0] == "tok123" and notified[0][1] == datetime.fromisoformat(slot) and notified[0][2] == "Asia/Kolkata"
+    html = client.get("/expert/tok123").text
+    assert "Call booked with Priya" in html and _cfg(html)["paid"] is True
+
+
+def test_booking_twice_sends_one_confirmation(rows, client, notified):
+    _row(rows)
+    client.post("/expert/tok123/book", json={"slot_utc": _slot()})
+    again = client.post("/expert/tok123/book", json={"slot_utc": _slot()}).json()
+    assert again["already"] is True and len(notified) == 1
+
+
+@pytest.mark.parametrize("slot", [
+    (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+    (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+    (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+])
+def test_a_slot_too_soon_past_or_far_off_is_refused(rows, client, notified, slot):
+    row = _row(rows)
+    response = client.post("/expert/tok123/book", json={"slot_utc": slot})
+    assert response.status_code == 422 and row.paid_at is None and notified == []
+
+
+def test_a_slot_without_a_zone_is_read_as_utc(rows, client, notified):
+    _row(rows)
+    naive = (datetime.now(UTC) + timedelta(hours=2)).replace(tzinfo=None, microsecond=0)
+    assert client.post("/expert/tok123/book", json={"slot_utc": naive.isoformat()}).json()["booked"] is True
+    assert notified[0][1] == naive.replace(tzinfo=UTC)
+
+
+async def test_the_booking_notification_goes_to_super_root_with_the_service_token(monkeypatch):
+    seen = {}
+
+    class _Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"sent": True, "reminder": False, "when": "today at 5:00 PM"}
+
+    class _Client:
+        def __init__(self, timeout, headers):
+            seen["headers"] = headers
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, json):
+            seen.update(url=url, json=json)
+            return _Response()
+
+    monkeypatch.setattr(pages.httpx, "AsyncClient", _Client)
+    monkeypatch.setattr(pages, "service_headers", lambda: {"X-Service-Token": "t"})
+    slot = datetime(2026, 12, 3, 10, 30, tzinfo=UTC)
+    result = await pages._notify_booked("tok", slot, "Asia/Kolkata")
+    assert result["sent"] is True and seen["headers"] == {"X-Service-Token": "t"}
+    assert seen["url"].endswith("/internal/expert-booked")
+    assert seen["json"] == {"token": "tok", "slot_utc": slot.isoformat(), "browser_tz": "Asia/Kolkata"}
+
+
+async def test_a_failed_notification_still_counts_as_booked(monkeypatch):
+    class _Broken:
+        def __init__(self, **_k):
+            raise pages.httpx.ConnectError("down")
+
+    monkeypatch.setattr(pages.httpx, "AsyncClient", _Broken)
+    assert await pages._notify_booked("tok", datetime.now(UTC), None) == {"sent": False, "reminder": False}
+
+
+async def test_mark_paid_only_counts_the_first_payment(monkeypatch):
+    results = iter([1, 0])
+
+    class _Session:
+        async def execute(self, statement):
+            assert "paid_at IS NULL" in str(statement)
+            return SimpleNamespace(rowcount=next(results))
+
+    class _Ctx:
+        async def __aenter__(self):
+            return _Session()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(pages, "db_manager", SimpleNamespace(session=lambda: _Ctx()))
+    assert await pages._mark_paid("tok") is True
+    assert await pages._mark_paid("tok") is False
+
+
+# --- links that don't work ---------------------------------------------------------------
 
 @pytest.mark.parametrize("token", ["missing", "x" * 40])
 def test_unknown_tokens_are_not_found(rows, client, token):
@@ -85,36 +273,19 @@ def test_unknown_tokens_are_not_found(rows, client, token):
     assert response.status_code == 404 and "expired" in response.text
 
 
-def test_expired_links_are_not_found(rows, client):
+def test_expired_links_are_not_found(rows, client, notified):
     _row(rows, expires_in=timedelta(seconds=-1))
     assert client.get("/expert/tok123").status_code == 404
-    assert client.get("/expert/tok123/answer").status_code == 404
-    assert client.post("/expert/tok123/pay").status_code == 404
-
-
-def test_paying_unlocks_the_whatsapp_chat(rows, client):
-    row = _row(rows)
-    response = client.post("/expert/tok123/pay")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["paid"] is True
-    assert data["chat_url"].startswith(f"https://wa.me/{pages.DEMO_CONTACT_NUMBER}?text=")
-    assert row.paid_at is not None
-    assert 'class="card is-paid"' in client.get("/expert/tok123").text
-
-
-def test_paying_twice_keeps_the_first_payment_time(rows, client):
-    row = _row(rows)
-    client.post("/expert/tok123/pay")
-    first = row.paid_at
-    client.post("/expert/tok123/pay")
-    assert row.paid_at == first
+    assert client.get("/expert/tok123/profile").status_code == 404
+    assert client.post("/expert/tok123/ask", json={"message": "q"}).status_code == 404
+    assert client.post("/expert/tok123/book", json={"slot_utc": _slot()}).status_code == 404
+    assert notified == []
 
 
 def test_every_expert_has_an_image_file_and_the_page_and_whatsapp_card_use_the_same_one(rows, client):
     from pathlib import Path
 
-    from wi_common.experts import EXPERTS, avatar_url
+    from wi_common.experts import avatar_url
     from wi_super_root.whatsapp.cards.carousel_cards import build_expert_cards
 
     static = Path(pages.__file__).parent / "static" / "experts"
@@ -123,7 +294,64 @@ def test_every_expert_has_an_image_file_and_the_page_and_whatsapp_card_use_the_s
         assert image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", expert.id
 
         _row(rows, token=f"t-{expert.id}", expert_id=expert.id)
-        page = client.get(f"/expert/t-{expert.id}").text
+        page = client.get(f"/expert/t-{expert.id}/profile").text
         assert f'src="/static/experts/{expert.id}.png"' in page
         card = build_expert_cards([{"token": "x", "expert_id": expert.id, "reason": ""}], "https://beta.getwi.app")[0]
         assert card["image_url"] == "https://beta.getwi.app" + avatar_url(expert)
+
+
+# --- the twin ---------------------------------------------------------------------------
+
+class _FakeLLM:
+    def __init__(self, reply="", error=None):
+        self.reply, self.error, self.calls = reply, error, []
+
+    def complete(self, system, user, max_tokens, response_format, temperature):
+        self.calls.append((system, user))
+        if self.error:
+            raise self.error
+        return self.reply
+
+
+async def test_the_twin_answers_in_the_experts_voice_with_the_conversation(monkeypatch):
+    llm = _FakeLLM("  Raise for 18 months of runway.  ")
+    monkeypatch.setattr(expert_twin, "_client", lambda usage: llm)
+    expert = get_expert("priya-raman")
+    history = [expert_twin.ChatMessage(role="user", text="How much should I raise?"),
+               expert_twin.ChatMessage(role="twin", text="What's your traction?")]
+    answer = await expert_twin.reply(expert, history, "$20k MRR", user_id=uuid.uuid4())
+    assert answer == "Raise for 18 months of runway."
+    system, prompt = llm.calls[0]
+    assert "digital twin of Priya Raman" in system and "Plain text only" in system
+    assert "User: How much should I raise?" in prompt and "Priya: What's your traction?" in prompt
+    assert prompt.rstrip().endswith("Reply as Priya.") and "User: $20k MRR" in prompt
+
+
+async def test_the_twin_only_sees_the_last_turns(monkeypatch):
+    llm = _FakeLLM("ok")
+    monkeypatch.setattr(expert_twin, "_client", lambda usage: llm)
+    history = [expert_twin.ChatMessage(role="user", text=f"m{i}") for i in range(30)]
+    await expert_twin.reply(get_expert("mei-lin"), history, "now", user_id=uuid.uuid4())
+    prompt = llm.calls[0][1]
+    assert "m29" in prompt and "m17" not in prompt
+
+
+async def test_a_failed_first_answer_falls_back_to_the_prewritten_one(monkeypatch):
+    monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM(error=RuntimeError("budget")))
+    expert = get_expert("priya-raman")
+    assert await expert_twin.reply(expert, [], "How much?", user_id=uuid.uuid4()) == expert.answer
+    follow = await expert_twin.reply(expert, [expert_twin.ChatMessage(role="user", text="x")], "y", user_id=uuid.uuid4())
+    assert follow == expert_twin.FOLLOW_UP_FAILED
+
+
+async def test_an_empty_model_reply_is_treated_as_a_failure(monkeypatch):
+    monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM("   "))
+    expert = get_expert("ravi-iyer")
+    assert await expert_twin.reply(expert, [], "q", user_id=uuid.uuid4()) == expert.answer
+
+
+def test_the_twin_is_attributed_to_its_own_feature(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(expert_twin, "build_client", lambda *a, usage: seen.setdefault("usage", usage))
+    expert_twin._client(expert_twin.LLMUsage(expert_twin.Feature.EXPERT_TWIN, None))
+    assert seen["usage"].feature == "expert.twin"
