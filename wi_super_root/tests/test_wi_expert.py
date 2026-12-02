@@ -175,8 +175,11 @@ async def test_a_single_expert_goes_out_as_one_image_card(sent, monkeypatch):
     out = []
     monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: out.append(a) or "wamid.c")
     await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
-    assert sent.carousels == [] and sent.templates == [] and sent.texts == []
+    assert sent.carousels == [] and sent.templates == []
+    assert sent.texts == [("14155550100", hook.EXPERT_INTRO_MESSAGE)]      # its own message, before the card
+    assert "*Here is the Wi Expert who can help*" in hook.EXPERT_INTRO_MESSAGE
     to, image, body, button, url = out[0]
+    assert "Here is the Wi Expert" not in body
     assert image == "https://beta.getwi.app/static/experts/mei-lin.png"
     assert "Mei Lin" in body and button == "Ask Mei" and url == "https://beta.getwi.app/expert/a"
 
@@ -184,7 +187,8 @@ async def test_a_single_expert_goes_out_as_one_image_card(sent, monkeypatch):
 async def test_a_single_expert_falls_back_to_text_if_the_card_fails(sent, monkeypatch):
     monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: None)
     await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
-    assert sent.texts == [("14155550100", "Here is the Wi Expert who can help: Mei Lin (CPA, personal and small business tax). "
+    assert sent.texts == [("14155550100", hook.EXPERT_INTRO_MESSAGE),
+                          ("14155550100", "Mei Lin (CPA, personal and small business tax). "
                                           "Ask Mei: https://beta.getwi.app/expert/a")]
 
 
