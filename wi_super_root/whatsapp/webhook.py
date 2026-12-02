@@ -303,6 +303,10 @@ async def _send_recommendation_carousel(from_number: str, finalists: list[dict[s
     )
 
 
+# The line above the one expert card (demo).
+EXPERT_INTRO = "Here is the Wi Expert who can help"
+
+
 async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], question: str) -> None:
     """send_expert_carousel_fn for _answer_via_agent - Wi Expert's picks
     (already saved, see recommendations/expert.py) as one card each, whose
@@ -333,7 +337,8 @@ async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], q
         # two). Plain text with the link only if that send fails.
         card = built[0]
         wamid = await asyncio.to_thread(
-            send_cta_url_card, from_number, card["image_url"], card["body_text"], card["button_text"], card["button_url"],
+            send_cta_url_card, from_number, card["image_url"], f"{EXPERT_INTRO}\n\n{card['body_text']}",
+            card["button_text"], card["button_url"],
         )
         if wamid is None:
             expert = for_card(cards[0])
@@ -342,7 +347,7 @@ async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], q
                 return
             send_text_message(
                 from_number,
-                f"{expert.name} ({expert.title}) can help with this. "
+                f"{EXPERT_INTRO}: {expert.name} ({expert.title}). "
                 f"Ask {expert.first_name}: {expert_page_url(base_url, cards[0]['token'])}",
             )
     logger.info("expert carousel sent", extra={"from_number": from_number, "expert_count": len(built)})

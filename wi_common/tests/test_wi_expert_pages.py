@@ -90,10 +90,11 @@ def test_the_chat_opens_with_the_question_and_a_highlighted_schedule_button_on_t
     html = client.get("/expert/tok123").text
     assert _cfg(html)["question"] == "How much should I raise for my seed round?"
     assert "Digital twin" in html and "Priya Raman" in html
-    assert html.index("Schedule a call") < html.index('id="thread"')          # above the chat
+    assert html.index("Book consultation") < html.index('id="thread"')        # above the chat
+    assert "Talk to Priya live" in html and "30-minute consultation" in html and "with Priya personally" in html
     assert 'href="/expert/tok123/profile"' in html
     assert "Ask Priya a follow-up" in html
-    assert "isn't Priya personally" in html
+    assert "A consultation is a live call with Priya personally" in html
 
 
 def test_old_answer_links_open_the_chat(rows, client):
@@ -111,17 +112,17 @@ def test_user_text_cannot_break_out_of_the_page(rows, client):
 
 
 async def _fake_reply(expert, profile, history, message, *, user_id):
-    return f"twin:{expert.id}:{len(history)}:{message}"
+    return expert_twin.Answer(f"twin:{expert.id}:{len(history)}:{message}", {"summary": "s"})
 
 
 def test_asking_returns_the_twins_reply_with_the_conversation(rows, client, monkeypatch):
     _row(rows)
     monkeypatch.setattr(pages.expert_twin, "reply", _fake_reply)
     first = client.post("/expert/tok123/ask", json={"message": "How much should I raise?"}).json()
-    assert first == {"answer": "twin:priya-raman:0:How much should I raise?"}
+    assert first == {"answer": "twin:priya-raman:0:How much should I raise?", "reply": {"summary": "s"}}
     history = [{"role": "user", "text": "How much?"}, {"role": "twin", "text": "Depends."}]
     follow = client.post("/expert/tok123/ask", json={"message": "We have $20k MRR", "history": history}).json()
-    assert follow == {"answer": "twin:priya-raman:2:We have $20k MRR"}
+    assert follow["answer"] == "twin:priya-raman:2:We have $20k MRR"
 
 
 def test_asking_is_capped_per_link(rows, client, monkeypatch):
@@ -130,7 +131,7 @@ def test_asking_is_capped_per_link(rows, client, monkeypatch):
     monkeypatch.setattr(pages, "MAX_QUESTIONS_PER_LINK", 2)
     for _ in range(2):
         assert client.post("/expert/tok123/ask", json={"message": "q"}).json()["answer"].startswith("twin:")
-    assert "Schedule a call" in client.post("/expert/tok123/ask", json={"message": "q"}).json()["answer"]
+    assert "Book a consultation" in client.post("/expert/tok123/ask", json={"message": "q"}).json()["answer"]
 
 
 def test_bad_ask_requests_are_refused(rows, client):
@@ -175,7 +176,7 @@ def test_booking_records_the_payment_and_confirms_on_whatsapp(rows, client, noti
     assert row.paid_at is not None
     assert notified[0][0] == "tok123" and notified[0][1] == datetime.fromisoformat(slot) and notified[0][2] == "Asia/Kolkata"
     html = client.get("/expert/tok123").text
-    assert "Call booked with Priya" in html and _cfg(html)["paid"] is True
+    assert "Consultation booked with Priya" in html and _cfg(html)["paid"] is True
 
 
 def test_booking_twice_sends_one_confirmation(rows, client, notified):
@@ -313,23 +314,35 @@ class _FakeLLM:
         return self.reply
 
 
+REPLY = {
+    "summary": "Raise for 18 months of runway.", "points_title": "How to size the round",
+    "points": [{"title": "Start from the milestone", "detail": "Work out what you must prove next."}],
+    "next_step": {"heading": "Let's make this specific", "text": "We can size it together.", "question": "What's your burn?",
+                  "options": ["Under $50k", "$50k+"]},
+    "sources": [{"label": "SEC - Regulation D", "url": "https://www.sec.gov/"}, {"label": "bad", "url": "javascript:alert(1)"}],
+    "suggestions": ["How much dilution is normal?"], "booking": "Discuss your raise with Priya",
+}
+
+
 async def test_the_twin_answers_in_the_experts_voice_with_the_conversation(monkeypatch):
-    llm = _FakeLLM("  Raise for 18 months of runway.  ")
+    llm = _FakeLLM(json.dumps(REPLY))
     monkeypatch.setattr(expert_twin, "_client", lambda usage: llm)
     expert = get_expert("priya-raman")
     history = [expert_twin.ChatMessage(role="user", text="How much should I raise?"),
                expert_twin.ChatMessage(role="twin", text="What's your traction?")]
     answer = await expert_twin.reply(expert, PROFILES[expert.id], history, "$20k MRR", user_id=uuid.uuid4())
-    assert answer == "Raise for 18 months of runway."
+    assert answer.structured["summary"] == "Raise for 18 months of runway."
+    assert [s["url"] for s in answer.structured["sources"]] == ["https://www.sec.gov/"]      # only https links
+    assert answer.text.startswith("Raise for 18 months of runway.") and "- Start from the milestone:" in answer.text
     system, prompt = llm.calls[0]
-    assert "digital twin of Priya Raman" in system and "Plain text only" in system
+    assert "digital twin of Priya Raman" in system and "Accuracy first" in system
     assert PROFILES["priya-raman"].why_trust[0] in system
     assert "User: How much should I raise?" in prompt and "Priya: What's your traction?" in prompt
     assert prompt.rstrip().endswith("Reply as Priya.") and "User: $20k MRR" in prompt
 
 
 async def test_the_twin_only_sees_the_last_turns(monkeypatch):
-    llm = _FakeLLM("ok")
+    llm = _FakeLLM(json.dumps(REPLY))
     monkeypatch.setattr(expert_twin, "_client", lambda usage: llm)
     history = [expert_twin.ChatMessage(role="user", text=f"m{i}") for i in range(30)]
     await expert_twin.reply(get_expert("mei-lin"), None, history, "now", user_id=uuid.uuid4())
@@ -340,15 +353,15 @@ async def test_the_twin_only_sees_the_last_turns(monkeypatch):
 async def test_a_failed_first_answer_falls_back_to_the_prewritten_one(monkeypatch):
     monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM(error=RuntimeError("budget")))
     expert = get_expert("priya-raman")
-    assert await expert_twin.reply(expert, None, [], "How much?", user_id=uuid.uuid4()) == expert.answer
+    assert await expert_twin.reply(expert, None, [], "How much?", user_id=uuid.uuid4()) == expert_twin.Answer(expert.answer)
     follow = await expert_twin.reply(expert, None, [expert_twin.ChatMessage(role="user", text="x")], "y", user_id=uuid.uuid4())
-    assert follow == expert_twin.FOLLOW_UP_FAILED
+    assert follow == expert_twin.Answer(expert_twin.FOLLOW_UP_FAILED)
 
 
 async def test_an_empty_model_reply_is_treated_as_a_failure(monkeypatch):
-    monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM("   "))
+    monkeypatch.setattr(expert_twin, "_client", lambda usage: _FakeLLM(json.dumps({**REPLY, "summary": ""})))
     expert = get_expert("ravi-iyer")
-    assert await expert_twin.reply(expert, None, [], "q", user_id=uuid.uuid4()) == expert.answer
+    assert await expert_twin.reply(expert, None, [], "q", user_id=uuid.uuid4()) == expert_twin.Answer(expert.answer)
 
 
 def test_the_twin_is_attributed_to_its_own_feature(monkeypatch):
@@ -405,7 +418,7 @@ def test_the_first_answer_of_a_generated_expert_is_instant(rows, client, monkeyp
 
     monkeypatch.setattr(pages.expert_twin, "reply", no_model)
     answer = client.post("/expert/gen1/ask", json={"message": "i am looking for a child care specialist"}).json()
-    assert answer == {"answer": GENERATED["answer"]}
+    assert answer == {"answer": GENERATED["answer"], "reply": None}
 
 
 def test_follow_ups_to_a_generated_expert_go_to_the_twin_with_its_profile(rows, client, monkeypatch):
@@ -414,14 +427,21 @@ def test_follow_ups_to_a_generated_expert_go_to_the_twin_with_its_profile(rows, 
 
     async def reply(expert, profile, history, message, *, user_id):
         seen.update(name=expert.name, trust=profile.why_trust[0], message=message)
-        return "ok"
+        return expert_twin.Answer("ok")
 
     monkeypatch.setattr(pages.expert_twin, "reply", reply)
     history = [{"role": "user", "text": "q"}, {"role": "twin", "text": "a"}]
-    assert client.post("/expert/gen1/ask", json={"message": "how much is a nanny?", "history": history}).json() == {"answer": "ok"}
+    assert client.post("/expert/gen1/ask", json={"message": "how much is a nanny?", "history": history}).json() == {"answer": "ok", "reply": None}
     assert seen == {"name": "Ananya Rao", "trust": "Guided 1,800+ Bengaluru families", "message": "how much is a nanny?"}
 
 
 def test_a_broken_stored_expert_is_not_found(rows, client):
     _generated_row(rows, rating="very good")
     assert client.get("/expert/gen1").status_code == 404
+
+
+def test_a_generated_experts_structured_first_reply_comes_back_instantly(rows, client):
+    _generated_row(rows, first_reply=REPLY, answer="")
+    data = client.post("/expert/gen1/ask", json={"message": "i am looking for a child care specialist"}).json()
+    assert data["reply"]["summary"] == "Raise for 18 months of runway." and data["answer"].startswith("Raise for 18")
+    assert [s["label"] for s in data["reply"]["sources"]] == ["SEC - Regulation D"]

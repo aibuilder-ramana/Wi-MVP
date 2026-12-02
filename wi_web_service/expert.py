@@ -32,7 +32,7 @@ from sqlalchemy import update
 
 from wi_common.db.models import ExpertRecommendation
 from wi_common.db.session import db_manager
-from wi_common.experts import Expert, avatar_url
+from wi_common.experts import Expert, avatar_url, generated
 from wi_common.experts.generated import for_record
 from wi_common.experts.profiles import Profile
 from wi_common.security.service_auth import service_headers
@@ -97,18 +97,21 @@ class AskRequest(BaseModel):
 
 
 @router.post("/{token}/ask", response_model=None)
-async def ask(token: str, body: AskRequest) -> JSONResponse | dict[str, str]:
+async def ask(token: str, body: AskRequest) -> JSONResponse | dict[str, Any]:
     rec = await _load(token)
     found = for_record(rec) if rec else None
     if rec is None or found is None:
         return _gone()
     expert, profile = found
     if _asked.get(token, 0) >= MAX_QUESTIONS_PER_LINK:
-        return {"answer": f"That's all the questions this link allows. Schedule a call to keep going with {expert.first_name}."}
+        return {"answer": f"That's all the questions this link allows. Book a consultation to keep going with {expert.first_name}.",
+                "reply": None}
     _asked[token] = _asked.get(token, 0) + 1
     if rec.expert_profile and not body.history and body.message == rec.question:
-        return {"answer": expert.answer}          # written with the expert: instant, no model call
-    return {"answer": await expert_twin.reply(expert, profile, body.history, body.message, user_id=rec.user_id)}
+        stored = generated.parse(rec.expert_profile)    # written with the expert: instant, no model call
+        return {"answer": expert.answer, "reply": stored.first_reply if stored else None}
+    answer = await expert_twin.reply(expert, profile, body.history, body.message, user_id=rec.user_id)
+    return {"answer": answer.text, "reply": answer.structured}
 
 
 class BookRequest(BaseModel):
@@ -214,7 +217,7 @@ _STYLE = """
   .schedule { margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px;
     background: linear-gradient(120deg, #0f2436, #1d4a3a); color: #fff; }
   .schedule .txt { flex: 1; min-width: 0; }
-  .schedule b { display: block; font-size: 14.5px; }
+  .schedule b { display: block; font-size: 14.5px; line-height: 1.3; }
   .schedule span { font-size: 12.5px; opacity: .8; }
   .schedule .btn { padding: 11px 16px; font-size: 14px; flex: none; }
   .schedule.done { background: var(--green-bg); color: var(--ink); }
@@ -234,6 +237,35 @@ _STYLE = """
   .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: dot 1.2s infinite; }
   .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
   @keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+  /* structured twin reply (wi_common/experts/reply.py) */
+  .bubble.structured { padding: 16px 18px; }
+  .bubble.fade { animation: fadein .35s ease-out; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .twin-head { display: flex; flex-direction: column; margin-bottom: 10px; }
+  .twin-head b { font-size: 14px; }
+  .twin-head span { font-size: 12px; color: var(--violet); font-weight: 500; }
+  .lead { font-size: 15.5px; font-weight: 500; line-height: 1.55; margin: 0 0 14px; }
+  .sec-title { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 4px 0 8px; }
+  ul.recs { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; }
+  ul.recs li { border-left: 3px solid var(--accent-2); background: var(--bg); border-radius: 0 12px 12px 0; padding: 10px 12px; }
+  ul.recs b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+  ul.recs span { display: block; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+  .next { background: var(--violet-bg); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; }
+  .next-h { font-weight: 700; font-size: 14px; color: var(--violet); margin-bottom: 4px; }
+  .next p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+  .next .q { font-weight: 600; color: var(--ink); }
+  .opts, .suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .suggest { margin: -4px 0 0 40px; }
+  .chip-btn { font-family: inherit; font-size: 13px; font-weight: 500; border: 1px solid rgba(15,36,54,.18); background: #fff;
+    color: var(--ink); border-radius: 999px; padding: 7px 13px; cursor: pointer; }
+  .chip-btn:hover { background: var(--bg); }
+  .opts .chip-btn { border-color: rgba(106,75,196,.35); color: var(--violet); }
+  .sources { font-size: 12px; color: var(--muted); margin: 0 0 10px; line-height: 1.6; }
+  .sources a { color: var(--ink-2); font-weight: 500; }
+  .inline-cta { display: block; width: 100%; text-align: left; font-family: inherit; font-size: 14px; font-weight: 600;
+    color: var(--accent); background: var(--green-bg); border: none; border-radius: 12px; padding: 11px 14px; cursor: pointer; }
+  .inline-cta[disabled] { opacity: .5; cursor: default; }
+  .schedule small { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
   .disclaimer { font-size: 11.5px; line-height: 1.5; color: var(--muted); text-align: center; padding: 0 12px; }
   .composer { position: fixed; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%); padding: 18px 0 16px; }
   .composer form { display: flex; gap: 8px; align-items: flex-end; background: var(--card); border: 1px solid rgba(15,36,54,.16);
@@ -352,21 +384,28 @@ def _top() -> str:
 
 def _config(rec: ExpertRecommendation, expert: Expert, **extra: Any) -> str:
     """Page data for the scripts, as JSON that can't close its own tag."""
-    data = {"token": rec.token, "first": expert.first_name, "question": rec.question,
+    data = {"token": rec.token, "first": expert.first_name, "name": expert.name, "title": expert.title,
+            "question": rec.question,
             "price": expert.price, "paid": rec.paid_at is not None, **extra}
     raw = json.dumps(data).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     return f'<script type="application/json" id="cfg">{raw}</script>'
+
+
+def consultation_label(expert: Expert) -> str:
+    """ "30-min call" -> "30-minute consultation"."""
+    minutes = "".join(c for c in expert.price_unit.split("-")[0] if c.isdigit())
+    return f"{minutes}-minute consultation" if minutes else "Consultation"
 
 
 def _schedule_banner(expert: Expert, paid: bool) -> str:
     first = escape(expert.first_name)
     if paid:
         return f"""<div class="schedule done" id="schedule">
-  <div class="txt"><b>&#10003; Call booked with {first}</b><span>Details are on WhatsApp.</span></div>
+  <div class="txt"><b>&#10003; Consultation booked with {first}</b><span>Details are on WhatsApp.</span></div>
 </div>"""
     return f"""<div class="schedule" id="schedule">
-  <div class="txt"><b>Talk to {first} live</b><span>{escape(expert.price_unit)} &middot; {escape(expert.price)}</span></div>
-  <button class="btn btn-accent pulse" type="button" data-open-booking>Schedule a call</button>
+  <div class="txt"><small>Talk to {first} live</small><b>{escape(consultation_label(expert))}</b><span>{escape(expert.price)}</span></div>
+  <button class="btn btn-accent pulse" type="button" data-open-booking>Book consultation</button>
 </div>"""
 
 
@@ -381,7 +420,7 @@ def _booking_sheet(expert: Expert) -> str:
 
     <div data-pane="slot">
       <h3 id="sheet-title">Pick a time with {first}</h3>
-      <p class="sub">{escape(unit)} &middot; video call &middot; times in your time zone</p>
+      <p class="sub">{escape(unit)} with {first} personally &middot; video call &middot; times in your time zone</p>
       <div id="slots"></div>
       <div class="actions">
         <button class="btn btn-primary block" type="button" id="to-pay" disabled>Continue</button>
@@ -438,7 +477,10 @@ _BOOKING_SCRIPT = """
   }
   function open() { if (cfg.paid) return; pane('slot', 1); sheet.classList.add('open'); }
   function close() { sheet.classList.remove('open'); }
-  document.querySelectorAll('[data-open-booking]').forEach(function (b) { b.addEventListener('click', open); });
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-open-booking]') : null;
+    if (t && !t.disabled) open();
+  });
   sheet.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
   sheet.addEventListener('click', function (e) { if (e.target === sheet) close(); });
 
@@ -544,7 +586,7 @@ def _expert_bar(rec: ExpertRecommendation, expert: Expert) -> str:
   </div>"""
 
 
-_CHAT_SCRIPT = """
+_CHAT_SCRIPT = r"""
 <script>
 (function () {
   var cfg = JSON.parse(document.getElementById('cfg').textContent);
@@ -563,7 +605,7 @@ _CHAT_SCRIPT = """
     // Paragraphs, with each run of "- " lines as a list (escaped: text nodes only).
     el.textContent = '';
     var para = null, list = null;
-    text.trim().split('\\n').forEach(function (raw) {
+    text.trim().split('\n').forEach(function (raw) {
       var line = raw.trim();
       if (!line) { para = null; list = null; return; }
       if (/^[-*\u2022] /.test(line)) {
@@ -579,17 +621,80 @@ _CHAT_SCRIPT = """
   function userMsg(text) {
     var d = document.createElement('div'); d.className = 'msg-user'; d.textContent = text; thread.appendChild(d);
   }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e;
+  }
   function twinMsg() {
-    var row = document.createElement('div'); row.className = 'msg-twin';
-    var img = document.createElement('img'); img.className = 'avatar xs'; img.alt = ''; img.src = cfg.avatar;
-    var b = document.createElement('div'); b.className = 'bubble';
+    var row = el('div', 'msg-twin');
+    var img = el('img', 'avatar xs'); img.alt = ''; img.src = cfg.avatar;
+    var b = el('div', 'bubble');
     b.innerHTML = '<span class="typing" aria-label="typing"><i></i><i></i><i></i></span>';
     row.appendChild(img); row.appendChild(b); thread.appendChild(row);
     return b;
   }
+  function chips(list, cls) {
+    var box = el('div', cls);
+    list.forEach(function (text) {
+      var c = el('button', 'chip-btn', text); c.type = 'button';
+      c.addEventListener('click', function () { ask(text, true); });
+      box.appendChild(c);
+    });
+    return box;
+  }
+  function render(bubble, r, latest) {
+    // A structured reply (wi_common/experts/reply.py): summary, recommendations,
+    // next step, sources, booking. Text nodes only.
+    bubble.textContent = ''; bubble.classList.add('structured');
+    var head = el('div', 'twin-head');
+    head.appendChild(el('b', null, cfg.name));
+    head.appendChild(el('span', null, 'Digital twin · ' + cfg.title));
+    bubble.appendChild(head);
+    bubble.appendChild(el('p', 'lead', r.summary));
+    if (r.points && r.points.length) {
+      bubble.appendChild(el('div', 'sec-title', r.points_title || 'Key recommendations'));
+      var ul = el('ul', 'recs');
+      r.points.forEach(function (p) {
+        var li = el('li'); li.appendChild(el('b', null, p.title)); li.appendChild(el('span', null, p.detail)); ul.appendChild(li);
+      });
+      bubble.appendChild(ul);
+    }
+    var step = r.next_step || {};
+    if (step.text || step.question) {
+      var next = el('div', 'next');
+      if (step.heading) next.appendChild(el('div', 'next-h', step.heading));
+      if (step.text) next.appendChild(el('p', null, step.text));
+      if (step.question) next.appendChild(el('p', 'q', step.question));
+      if (latest && step.options && step.options.length) next.appendChild(chips(step.options, 'opts'));
+      bubble.appendChild(next);
+    }
+    if (r.sources && r.sources.length) {
+      var src = el('div', 'sources'); src.appendChild(el('span', null, 'Based on: '));
+      r.sources.forEach(function (s, i) {
+        if (!/^https:\/\//.test(s.url)) return;
+        var a = el('a', null, s.label); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        if (i) src.appendChild(document.createTextNode(' · '));
+        src.appendChild(a);
+      });
+      bubble.appendChild(src);
+    }
+    if (r.booking && !cfg.paid) {
+      var cta = el('button', 'inline-cta', r.booking + ' →'); cta.type = 'button'; cta.setAttribute('data-open-booking', '');
+      bubble.appendChild(cta);
+    }
+    if (latest && r.suggestions && r.suggestions.length) {
+      bubble.parentNode.parentNode.insertBefore(chips(r.suggestions, 'suggest'), bubble.parentNode.nextSibling);
+    }
+  }
+  function clearChoices() {
+    thread.querySelectorAll('.suggest, .opts').forEach(function (n) { n.remove(); });
+  }
+  function show(bubble, data, done) {
+    if (data.reply) { render(bubble, data.reply, true); bubble.classList.add('fade'); done(); return; }
+    reveal(bubble, data.answer, done);
+  }
   function reveal(el, text, done) {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { format(el, text); done(); return; }
-    var words = text.split(/(\\s+)/), i = 0;
+    var words = text.split(/(\s+)/), i = 0;
     (function step() {
       i = Math.min(words.length, i + 4);
       format(el, words.slice(0, i).join(''));
@@ -598,30 +703,32 @@ _CHAT_SCRIPT = """
   }
   function ask(message, showUser) {
     if (busy) return;
-    busy = true; send.disabled = true;
+    busy = true; send.disabled = true; clearChoices();
     if (showUser) userMsg(message);
     var bubble = twinMsg(); scroll();
-    var earlier = history.slice();
+    var earlier = history.map(function (m) { return { role: m.role, text: m.text }; });
     fetch('/expert/' + encodeURIComponent(cfg.token) + '/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: message, history: earlier })
     }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
       .then(function (data) {
-        history.push({ role: 'user', text: message }, { role: 'twin', text: data.answer }); save();
-        reveal(bubble, data.answer, function () { busy = false; send.disabled = !input.value.trim(); scroll(); });
+        history.push({ role: 'user', text: message }, { role: 'twin', text: data.answer, reply: data.reply || null }); save();
+        show(bubble, data, function () { busy = false; send.disabled = !input.value.trim(); scroll(); });
       })
       .catch(function () {
-        bubble.textContent = 'Sorry - that didn\\'t go through. Try again.';
+        bubble.textContent = 'Sorry - that didn\'t go through. Try again.';
         busy = false; send.disabled = !input.value.trim();
       });
   }
 
-  // The question from WhatsApp, then anything already said in this tab.
-  cfg.question.split('\\n').forEach(function (line) { if (line.trim()) userMsg(line.trim()); });
+  // The question, then anything already said in this tab.
+  cfg.question.split('\n').forEach(function (line) { if (line.trim()) userMsg(line.trim()); });
   if (history.length) {
     history.forEach(function (m, i) {
       if (i === 0) return;  // the first question is already shown
-      if (m.role === 'user') { userMsg(m.text); } else { format(twinMsg(), m.text); }
+      if (m.role === 'user') { userMsg(m.text); return; }
+      var b = twinMsg();
+      if (m.reply) { render(b, m.reply, i === history.length - 1); } else { format(b, m.text); }
     });
   } else {
     ask(cfg.question, false);
@@ -656,8 +763,8 @@ def render_chat(rec: ExpertRecommendation, expert: Expert) -> str:
 </div></div>
 <div class="wrap">
   <div class="thread" id="thread" aria-live="polite"></div>
-  <p class="disclaimer">Answers come from {first}'s digital twin, an AI built from {first}'s own advice.
-  It isn't {first} personally and isn't professional advice for your situation.</p>
+  <p class="disclaimer">Free answers from {first}'s digital twin, an AI built from {first}'s own advice - general
+  information, not professional advice for your situation. A consultation is a live call with {first} personally.</p>
 </div>
 <div class="composer"><div class="wrap">
   <form id="composer" autocomplete="off">

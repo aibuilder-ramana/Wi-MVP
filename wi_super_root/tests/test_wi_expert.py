@@ -184,7 +184,7 @@ async def test_a_single_expert_goes_out_as_one_image_card(sent, monkeypatch):
 async def test_a_single_expert_falls_back_to_text_if_the_card_fails(sent, monkeypatch):
     monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: None)
     await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
-    assert sent.texts == [("14155550100", "Mei Lin (CPA, personal and small business tax) can help with this. "
+    assert sent.texts == [("14155550100", "Here is the Wi Expert who can help: Mei Lin (CPA, personal and small business tax). "
                                           "Ask Mei: https://beta.getwi.app/expert/a")]
 
 
