@@ -22,14 +22,16 @@ logger = logging.getLogger("wi_super_root.recommendations")
 __all__ = ["RecommendationResult", "compute_recommendation"]
 
 
-async def compute_recommendation(user_id: uuid.UUID, body: str) -> list[RecommendationResult]:
+async def compute_recommendation(user_id: uuid.UUID, body: str, users_words: str | None = None) -> list[RecommendationResult]:
     """Circle + Wi Expert gathered together. Returns 0-2 results (one per
     source that produced something), kept separate so a carousel-aware
     caller can build one carousel per source. Both self-gate on relevance
-    internally."""
+    internally. `users_words`: the whole question as the user typed it on
+    WhatsApp (their message and their answers to Wi's clarifying
+    questions), for the expert and the chat that shows it."""
     circle_result, expert_result = await asyncio.gather(
         _safe_circle_result(user_id, body),
-        _safe_expert_result(user_id, body),
+        _safe_expert_result(user_id, users_words or body),
     )
     return [r for r in (circle_result, expert_result) if r.addendum]
 

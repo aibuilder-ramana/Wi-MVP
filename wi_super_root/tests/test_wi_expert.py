@@ -213,3 +213,26 @@ def test_template_definitions_match_what_the_send_fills_in():
             button = card["components"][2]["buttons"][0]
             assert button["url"] == "https://beta.getwi.app/expert/{{1}}" and len(button["text"]) <= 25
             assert len(card["components"][1]["example"]["body_text"][0]) == 3
+
+
+async def test_the_expert_gets_the_users_own_words_and_circle_the_message(monkeypatch):
+    from wi_super_root import demo
+
+    seen = {}
+
+    async def circle(user_id, body):
+        seen["circle"] = body
+        return demo.RecommendationResult()
+
+    async def expert(user_id, question):
+        seen["expert"] = question
+        return demo.RecommendationResult()
+
+    flags = SimpleNamespace(circle_recommendations_enabled=True, expert_recommendations_enabled=True)
+    monkeypatch.setattr(demo, "get_data_access_settings", lambda: SimpleNamespace(feature_flags=flags))
+    monkeypatch.setattr(demo, "get_recommendation_result", circle)
+    monkeypatch.setattr(demo, "get_expert_result", expert)
+    await demo.compute_recommendation(TEST_USER, "bangkok and phuket", "hotels i can book?\nbangkok and phuket")
+    assert seen == {"circle": "bangkok and phuket", "expert": "hotels i can book?\nbangkok and phuket"}
+    await demo.compute_recommendation(TEST_USER, "child care specialist")
+    assert seen["expert"] == "child care specialist"
