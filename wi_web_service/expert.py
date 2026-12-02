@@ -617,7 +617,7 @@ _CHAT_SCRIPT = """
   }
 
   // The question from WhatsApp, then anything already said in this tab.
-  userMsg(cfg.question);
+  cfg.question.split('\\n').forEach(function (line) { if (line.trim()) userMsg(line.trim()); });
   if (history.length) {
     history.forEach(function (m, i) {
       if (i === 0) return;  // the first question is already shown

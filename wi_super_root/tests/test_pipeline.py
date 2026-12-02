@@ -51,7 +51,7 @@ def world(monkeypatch):
         flags=flags, user=SimpleNamespace(id=uuid.uuid4(), phone_number="+" + PHONE),
         reply=AgentReply.from_text("the answer"), agent_calls=[], events=[], sent=[], buttons=[],
         button_result="wamid.b", presignup=[], touched=[], disclosed=[], recs=[], rec_queries=[],
-        checkpoint=[], carousels=[],
+        checkpoint=[], carousels=[], users_words=[],
     )
 
     async def get_user(phone):
@@ -76,8 +76,9 @@ def world(monkeypatch):
     async def disclose(user_id, from_number, send_fn):
         state.disclosed.append(user_id)
 
-    async def recommend(user_id, query):
+    async def recommend(user_id, query, users_words=None):
         state.rec_queries.append(query)
+        state.users_words.append(users_words)
         return state.recs
 
     class Graph:
@@ -266,6 +267,29 @@ async def test_a_demo_phone_gets_circle_and_expert_carousels_after_the_answer(wo
     await answer(world, body="who knows visas?", send_carousel_fn=circle, send_expert_carousel_fn=expert)
     assert world.rec_queries == ["who knows visas?"]
     assert order == [("circle", 2, "who knows visas?", ["the answer"]), ("expert", [{"token": "t"}], "who knows visas?")]
+
+
+async def test_the_expert_gets_the_question_as_the_user_typed_it(world):
+    from wi_super_root.clarify import pending as clarify_pending
+    from wi_super_root.clarify import router as clarify_router
+
+    world.flags.demo = True
+    asked = clarify_pending.clarify_message("Which city in Thailand?", "can you recommend some hotels that i can book.", "m1")
+    world.checkpoint = [
+        HumanMessage("can you recommend some hotels that i can book."), asked,
+        HumanMessage(clarify_router.answered_note("can you recommend some hotels that i can book.") + " bangkok, kosamui and phuket"),
+        AIMessage("Here are hotels..."),
+    ]
+    await answer(world, body="bangkok, kosamui and phuket")
+    assert world.rec_queries == ["bangkok, kosamui and phuket"]          # Circle and the score are unchanged
+    assert world.users_words == ["can you recommend some hotels that i can book.\nbangkok, kosamui and phuket"]
+
+
+async def test_a_message_that_answered_nothing_is_its_own_words(world):
+    world.flags.demo = True
+    world.checkpoint = [HumanMessage("i am looking for a child care specialist"), AIMessage("Here's how...")]
+    await answer(world, body="i am looking for a child care specialist")
+    assert world.users_words == ["i am looking for a child care specialist"]
 
 
 async def test_a_failing_carousel_send_does_not_stop_the_next_one(world):

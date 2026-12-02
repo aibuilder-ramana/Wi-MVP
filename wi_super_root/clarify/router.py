@@ -66,12 +66,25 @@ async def _record(graph: Any, user_id: uuid.UUID, message: str, reply: BaseMessa
     )
 
 
+ANSWERED_PREFIX = "[The user is answering Wi's clarifying questions about "
+
+
 def answered_note(question: str, needs_location: bool = False) -> str:
-    note = (f'[The user is answering Wi\'s clarifying questions about "{question}". '
+    note = (f'{ANSWERED_PREFIX}"{question}". '
             "Answer that question, using their answers.")
     if needs_location:
         note += " Wi asked where they are: if they said their area and city, save it with set_location first."
     return note + "]"
+
+
+def clarified_question(thread: list[BaseMessage]) -> str | None:
+    """When the user's latest message in `thread` answered Wi's clarifying
+    questions: their original message, word for word, so the two can be
+    shown together as they wrote them. Else None."""
+    last = next((i for i in range(len(thread) - 1, -1, -1) if isinstance(thread[i], HumanMessage)), None)
+    if last is None or not str(thread[last].content).startswith(ANSWERED_PREFIX):
+        return None
+    return pending.pending_clarification(thread[:last])
 
 
 def details_note(check: readiness.Readiness) -> str:

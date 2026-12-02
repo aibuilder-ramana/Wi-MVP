@@ -397,7 +397,7 @@ async def test_a_message_that_is_only_a_link_is_not_classified(check):
 async def test_recommendations_are_computed_after_the_answer_is_sent(check, monkeypatch):
     seen = []
 
-    async def recommend(user_id, query):
+    async def recommend(user_id, query, users_words=None):
         seen.append(list(check.world.sent))
         return []
 
@@ -407,7 +407,7 @@ async def test_recommendations_are_computed_after_the_answer_is_sent(check, monk
 
 
 async def test_a_recommendation_failure_leaves_the_answer_and_status_alone(check, monkeypatch):
-    async def boom(user_id, query):
+    async def boom(user_id, query, users_words=None):
         raise RuntimeError("recommendations down")
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", boom)
@@ -498,7 +498,7 @@ async def test_a_failed_turn_has_no_score(check):
 
 async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(check, monkeypatch, caplog):
     """The person's next message waits for this turn, so it must end."""
-    async def hang(user_id, query):
+    async def hang(user_id, query, users_words=None):
         await asyncio.Event().wait()
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", hang)
