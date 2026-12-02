@@ -10,7 +10,7 @@ tools/__init__.py). Briefs list and group-chat lifecycle handling are
 still not revived - the former has no agent-side equivalent, the latter
 was explicitly dropped as separate, bigger scope when the carousel came
 back. Wi Expert cards (2026-11-11, replacing Wi Social) use URL buttons
-that open the expert's page, so they need no tap handling here.
+that open the expert chat, so they need no tap handling here.
 
 Meta is the sole WhatsApp channel (2026-10, Twilio removed) - see
 config.py's MetaWhatsAppConfig docstring.
@@ -343,7 +343,7 @@ async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], q
             send_text_message(
                 from_number,
                 f"{expert.name} ({expert.title}) can help with this. "
-                f"See how they'd answer: {expert_page_url(base_url, cards[0]['token'])}",
+                f"Ask {expert.first_name}: {expert_page_url(base_url, cards[0]['token'])}",
             )
     logger.info("expert carousel sent", extra={"from_number": from_number, "expert_count": len(built)})
 

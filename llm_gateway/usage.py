@@ -36,6 +36,8 @@ class Feature(StrEnum):
     # Exa web search and the answer written from its results.
     AGENT_RESEARCH = "agent.research"
     EXPERT_MATCH = "expert.match"
+    # The expert's digital twin answering the user in the Wi Expert chat.
+    EXPERT_TWIN = "expert.twin"
     CIRCLE_SEARCH = "circle.search"
     RAG_ANSWER = "rag.answer"
     RAG_TOPICS = "rag.topics"

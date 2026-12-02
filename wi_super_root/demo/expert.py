@@ -1,15 +1,15 @@
-"""Wi Expert: recommend experts for the user's question (demo only).
+"""Wi Expert: recommend one expert for the user's question (demo only).
 
 A narrow LLM call (fast model, structured output) decides whether the
-message calls for an expert at all, and if so picks up to three from the
-mock pool in wi_common.experts, each with a one-line reason. It is also the
-relevance gate: greetings, small talk and questions about the user's own
-data get no experts.
+message calls for an expert at all, and if so picks the single best fit
+from the mock pool in wi_common.experts, with a one-line reason. It is also
+the relevance gate: greetings, small talk and questions about the user's
+own data get no expert.
 
-Each pick is saved as an ExpertRecommendation row, and its token becomes the
-"See their answer" link (/expert/{token} on wi-web-service). That page shows
-why the expert was picked, their digital twin's answer and the paid "talk to
-them" step.
+The pick is saved as an ExpertRecommendation row, and its token becomes the
+card's "Ask {name}" link (/expert/{token} on wi-web-service): a chat where
+the expert's digital twin answers the question and any follow-ups, with
+the paid "schedule a call" step and the expert's full profile.
 """
 import asyncio
 import json
@@ -29,8 +29,7 @@ from wi_super_root.demo.result import RecommendationResult
 
 logger = logging.getLogger("wi_super_root.recommendations.expert")
 
-MIN_EXPERTS = 2
-MAX_EXPERTS = 3
+MAX_EXPERTS = 1
 LINK_TTL = timedelta(hours=24)
 _MAX_REASON_CHARS = 140
 
@@ -79,14 +78,14 @@ Experts:
 
 First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal. Greetings, small talk, thanks, vague messages and questions about the user's own emails, calendar or contacts get no experts: {{"experts": []}}.
 
-Otherwise return {MIN_EXPERTS} or {MAX_EXPERTS} experts, most relevant first: the best fit, then the next closest ones whose expertise is related to the need (for an insurance question, a financial planner is a reasonable second). For each, "reason" is one sentence (under 120 characters) telling the user why this expert fits their question, written to the user ("Has helped 80+ founders raise a seed round like yours"). Don't use the expert's name in the reason.
+Otherwise return exactly one expert: the best fit for the need. "reason" is one sentence (under 120 characters) telling the user why this expert fits their question, written to the user ("Has helped 80+ founders raise a seed round like yours"). Don't use the expert's name in the reason.
 
 Reply with JSON only."""
 
 
 async def pick_experts(question: str, *, user_id: uuid.UUID) -> list[tuple[str, str]]:
-    """[(expert_id, reason)], best first. Empty when the message doesn't call
-    for an expert, or when the LLM call fails."""
+    """[(expert_id, reason)] - the one best fit. Empty when the message
+    doesn't call for an expert, or when the LLM call fails."""
     try:
         client = _fast_client(LLMUsage(Feature.EXPERT_MATCH, user_id))
         raw = await acomplete(client, _system_prompt(), question, 400, _PICK_RESPONSE_FORMAT, 0.0)
@@ -127,4 +126,4 @@ async def get_expert_result(user_id: uuid.UUID, question: str) -> Recommendation
     cards = await save_recommendations(user_id, question, picks)
     lines = [f"- {expert.name}: {c['reason']}" for c in cards if (expert := get_expert(c["expert_id"])) is not None]
     logger.info("experts recommended", extra={"expert_ids": [c["expert_id"] for c in cards]})
-    return RecommendationResult(addendum="Experts who can help:\n" + "\n".join(lines), kind="expert", candidates=cards)
+    return RecommendationResult(addendum="An expert who can help:\n" + "\n".join(lines), kind="expert", candidates=cards)

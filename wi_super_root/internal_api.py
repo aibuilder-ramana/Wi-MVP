@@ -6,6 +6,8 @@ Meta webhook, so private networking alone is not the boundary.
     POST   /internal/agent/run                 wi_nudges: run a scheduled task the user set up
     POST   /internal/google-connected          wi-web-service: Google just connected - tell the
                                                user on WhatsApp and replay the waiting question
+    POST   /internal/expert-booked             wi-web-service: a Wi Expert call was just booked -
+                                               confirm on WhatsApp, remind before the call
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -20,6 +22,7 @@ as a real, repeated point of confusion.
 import logging
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -38,6 +41,7 @@ from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory.thread import get_checkpointer
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import sync_calendar_timezone
+from wi_super_root.demo import expert_booking
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
 from wi_super_root.whatsapp.turns import send_agent_reply
 
@@ -50,6 +54,12 @@ CONNECTED_MESSAGE = "You're connected! ✅"
 
 class GoogleConnectedRequest(BaseModel):
     user_id: str
+
+
+class ExpertBookedRequest(BaseModel):
+    token: str
+    slot_utc: datetime
+    browser_tz: str | None = None
 
 
 class AgentRunRequest(BaseModel):
@@ -170,6 +180,18 @@ async def google_connected(body: GoogleConnectedRequest) -> dict[str, bool]:
         return {"notified": True, "replayed": False}
 
     return {"notified": True, "replayed": True}
+
+
+@router.post("/expert-booked", response_model=dict)
+async def expert_booked(body: ExpertBookedRequest) -> dict[str, object]:
+    """A Wi Expert call was booked on wi-web-service (demo): send the
+    confirmation on WhatsApp and set a reminder before the call."""
+    slot = body.slot_utc if body.slot_utc.tzinfo else body.slot_utc.replace(tzinfo=UTC)
+    try:
+        result = await expert_booking.booked(body.token, slot, body.browser_tz)
+    except expert_booking.BookingNotFound:
+        raise HTTPException(status_code=404, detail="no such booking link") from None
+    return {"sent": result.sent, "reminder": result.reminder, "when": result.when}
 
 
 async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:

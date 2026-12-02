@@ -92,10 +92,10 @@ def expert_page_url(base_url: str, token: str) -> str:
 
 def build_expert_cards(cards: list[dict[str, Any]], base_url: str) -> list[CarouselCard]:
     """Wi Expert's cards ({"token", "expert_id", "reason"}, see
-    recommendations/expert.py) into one swipeable card each. The button
-    opens the expert's page on wi-web-service, which shows why they were
-    recommended, their digital twin's answer and the paid "talk to them"
-    step. Unknown expert ids are skipped."""
+    demo/expert.py) into one card each. The "Ask {name}" button opens the
+    expert chat on wi-web-service, where their digital twin answers the
+    question, with the paid "schedule a call" step and their profile.
+    Unknown expert ids are skipped."""
     built: list[CarouselCard] = []
     for card in cards:
         expert = get_expert(card["expert_id"])
@@ -104,7 +104,7 @@ def build_expert_cards(cards: list[dict[str, Any]], base_url: str) -> list[Carou
         built.append({
             "image_url": avatar_url(expert, base_url),
             "body_text": _expert_card_text(expert, card.get("reason", "")),
-            "button_text": "See their answer",
+            "button_text": f"Ask {expert.first_name}"[:20],
             "button_url": expert_page_url(base_url, card["token"]),
         })
     return built

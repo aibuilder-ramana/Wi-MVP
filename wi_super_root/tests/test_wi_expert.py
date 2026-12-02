@@ -30,20 +30,23 @@ def _use_llm(monkeypatch, llm):
     monkeypatch.setattr(expert_rec, "_fast_client", lambda usage: llm)
 
 
-async def test_picks_keep_known_experts_in_order_without_duplicates(monkeypatch):
+async def test_only_the_best_known_expert_is_picked(monkeypatch):
     long_reason = "x" * 500
     _use_llm(monkeypatch, _FakeLLM({"experts": [
-        {"id": "priya-raman", "reason": "Raised seed rounds like yours"},
         {"id": "not-an-expert", "reason": "?"},
-        {"id": "priya-raman", "reason": "again"},
         {"id": "mei-lin", "reason": long_reason},
         {"id": "ravi-iyer", "reason": "Plans finances"},
-        {"id": "sara-cohen", "reason": "one too many"},
     ]}))
-    picks = await expert_rec.pick_experts("how do I raise a seed round?", user_id=TEST_USER)
-    assert [p[0] for p in picks] == ["priya-raman", "mei-lin", "ravi-iyer"]
-    assert picks[0][1] == "Raised seed rounds like yours"
-    assert len(picks[1][1]) == 140
+    picks = await expert_rec.pick_experts("how do I file my taxes?", user_id=TEST_USER)
+    assert [p[0] for p in picks] == ["mei-lin"]
+    assert len(picks[0][1]) == 140
+
+
+async def test_the_prompt_asks_for_one_expert(monkeypatch):
+    llm = _FakeLLM({"experts": []})
+    _use_llm(monkeypatch, llm)
+    await expert_rec.pick_experts("help with my visa", user_id=TEST_USER)
+    assert "exactly one expert" in llm.calls[0][0]
 
 
 async def test_small_talk_gets_no_experts(monkeypatch):
@@ -66,7 +69,7 @@ async def test_the_llm_can_only_choose_ids_from_the_pool(monkeypatch):
     assert schema["properties"]["experts"]["items"]["properties"]["id"]["enum"] == [e.id for e in EXPERTS]
 
 
-async def test_each_pick_is_saved_with_its_own_unguessable_token(monkeypatch):
+async def test_the_pick_is_saved_with_an_unguessable_token(monkeypatch):
     added = []
 
     class _Session:
@@ -88,10 +91,10 @@ async def test_each_pick_is_saved_with_its_own_unguessable_token(monkeypatch):
     user_id = uuid.uuid4()
     result = await expert_rec.get_expert_result(user_id, "can I switch jobs on an H-1B?")
 
-    assert result.kind == "expert" and len(result.candidates) == 2
-    assert [r.expert_id for r in added] == ["daniel-okafor", "aisha-khan"]
+    assert result.kind == "expert" and len(result.candidates) == 1
+    assert [r.expert_id for r in added] == ["daniel-okafor"]
     tokens = {r.token for r in added}
-    assert len(tokens) == 2 and all(len(t) >= 20 for t in tokens)
+    assert len(tokens) == 1 and all(len(t) >= 20 for t in tokens)
     assert {c["token"] for c in result.candidates} == tokens
     assert all(r.user_id == user_id and r.question == "can I switch jobs on an H-1B?" for r in added)
     assert "Daniel Okafor" in result.addendum
@@ -105,7 +108,7 @@ def test_cards_fit_whatsapps_limits_and_link_to_the_expert_page():
     for card, expert in zip(built, EXPERTS, strict=True):
         assert len(card["body_text"]) <= 160
         assert expert.name in card["body_text"]
-        assert len(card["button_text"]) <= 20
+        assert card["button_text"] == f"Ask {expert.first_name}" and len(card["button_text"]) <= 20
         assert card["button_url"].startswith("https://beta.getwi.app/expert/tok")
         assert card["image_url"] == f"https://beta.getwi.app/static/experts/{expert.id}.png"
 
@@ -156,14 +159,14 @@ async def test_a_single_expert_goes_out_as_one_image_card(sent, monkeypatch):
     assert sent.carousels == [] and sent.templates == [] and sent.texts == []
     to, image, body, button, url = out[0]
     assert image == "https://beta.getwi.app/static/experts/mei-lin.png"
-    assert "Mei Lin" in body and button == "See their answer" and url == "https://beta.getwi.app/expert/a"
+    assert "Mei Lin" in body and button == "Ask Mei" and url == "https://beta.getwi.app/expert/a"
 
 
 async def test_a_single_expert_falls_back_to_text_if_the_card_fails(sent, monkeypatch):
     monkeypatch.setattr(hook, "send_cta_url_card", lambda *a: None)
     await hook._send_expert_carousel("14155550100", [{"token": "a", "expert_id": "mei-lin", "reason": "r"}], "q")
     assert sent.texts == [("14155550100", "Mei Lin (CPA, personal and small business tax) can help with this. "
-                                          "See how they'd answer: https://beta.getwi.app/expert/a")]
+                                          "Ask Mei: https://beta.getwi.app/expert/a")]
 
 
 def test_template_cards_stay_within_metas_160_character_card_body():
