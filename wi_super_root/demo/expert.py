@@ -24,14 +24,14 @@ from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import ExpertRecommendation, User
 from wi_common.db.session import db_manager
-from wi_common.experts import generated
+from wi_common.experts import generated, reply
 from wi_super_root.demo.config import get_settings
 from wi_super_root.demo.result import RecommendationResult
 
 logger = logging.getLogger("wi_super_root.recommendations.expert")
 
 LINK_TTL = timedelta(hours=24)
-MAX_OUTPUT_TOKENS = 2500
+MAX_OUTPUT_TOKENS = 4000
 
 
 def _client(usage: LLMUsage) -> LLMClient:
@@ -63,7 +63,8 @@ _EXPERT = _obj(
     certificates=_list(_obj(name=_str(), issuer=_str(), year=_int())),
     linkedin_headline=_str(), linkedin_recommendations=_int(),
     testimonials=_list(_obj(author=_str(), context=_str(), text=_str())),
-    languages=_list(_str()), response_time=_str(), repeat_clients=_int(), reason=_str(), answer=_str(),
+    languages=_list(_str()), response_time=_str(), repeat_clients=_int(), reason=_str(), question=_str(),
+    first_reply=reply.json_schema(),
 )
 
 RESPONSE_FORMAT = {
@@ -100,13 +101,14 @@ two sentences that mention a concrete result.
 - bio: 1-2 sentences.
 - reason: one sentence to the user (under 120 characters) on why this expert fits their question. Never use the \
 expert's name or "he"/"she" - start with a verb, like "Has helped 1,200+ Bengaluru parents choose a nanny or daycare".
-- answer: the expert's own first reply, as their AI twin, in first person. It must be genuinely useful on its own:
-  - open with one or two sentences that answer or frame their exact question - no filler like "Great question" or \
-"It's great that you're seeking help";
-  - then 3 to 5 lines starting with "- ", each a concrete, specific point for their situation and where they live \
-(what to look for, typical costs in the local currency, what to ask, what to avoid);
-  - end with one short line: what you'd look at together on a call, or the one detail you need from them.
-  Under 170 words, plain text, no headings or bold.
+- question: the user's question written clearly, as they would put it to an expert, in first person: fix typos and \
+grammar, combine their messages into one, keep every detail they gave (amounts, places, ages, dates) and add nothing \
+they didn't say. E.g. "bangkok, kosamui and phuket" after "can you recommend some hotels" becomes "Can you \
+recommend hotels I can book in Bangkok, Ko Samui and Phuket?".
+- first_reply: the expert's first reply to that question, as their AI twin, in first person. It must be genuinely \
+useful on its own - real, actionable expert advice, not a sales pitch.
+
+{reply.RULES}
 
 Reply with JSON only."""
 
@@ -128,7 +130,7 @@ async def generate_expert(question: str, *, user_id: uuid.UUID) -> generated.Gen
     call fails."""
     try:
         client = _client(LLMUsage(Feature.EXPERT_MATCH, user_id))
-        raw = await acomplete(client, system_prompt(await _where(user_id)), question, MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.7)
+        raw = await acomplete(client, system_prompt(await _where(user_id)), question, MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.4)
         data = json.loads(raw)
     except Exception:
         logger.error("expert generation failed", exc_info=True)
@@ -149,7 +151,7 @@ async def save_recommendation(user_id: uuid.UUID, question: str, expert: generat
             "reason": expert.reason, "profile": profile}
     async with db_manager.session() as session:
         session.add(ExpertRecommendation(
-            token=card["token"], user_id=user_id, expert_id=card["expert_id"], question=question,
+            token=card["token"], user_id=user_id, expert_id=card["expert_id"], question=expert.question or question,
             reason=expert.reason, expert_profile=profile, expires_at=datetime.now(UTC) + LINK_TTL,
         ))
     return card

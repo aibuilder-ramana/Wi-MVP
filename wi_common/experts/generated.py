@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from . import reply
 from .catalog import Expert, get_expert
 from .profiles import Certificate, LinkedIn, Profile, Testimonial, get_profile
 
@@ -57,7 +58,13 @@ class GeneratedExpert(BaseModel):
     response_time: str = Field(max_length=30)
     repeat_clients: int = Field(ge=0, le=100)
     reason: str = Field(max_length=200)
-    answer: str = Field(min_length=20, max_length=2500)
+    # The user's question, written clearly (typos fixed, their messages
+    # combined) - what the chat shows as their message.
+    question: str = Field(default="", max_length=600)
+    # The twin's first reply, structured (wi_common.experts.reply); `answer`
+    # is the same as plain text (older rows have only that).
+    first_reply: dict[str, Any] | None = None
+    answer: str = Field(default="", max_length=4000)
     avatar: str = ""
 
 
@@ -88,7 +95,11 @@ def parse(data: dict[str, Any]) -> GeneratedExpert | None:
         return None
     if not expert.avatar:
         expert.avatar = pick_avatar(expert.name, expert.gender)
-    return expert
+    first = reply.parse(expert.first_reply) if expert.first_reply is not None else None
+    expert.first_reply = first.model_dump() if first is not None else None
+    if first is not None and not expert.answer:
+        expert.answer = reply.to_text(first)
+    return expert if expert.answer else None
 
 
 def build(data: GeneratedExpert) -> tuple[Expert, Profile]:
