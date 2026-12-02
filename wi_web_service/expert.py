@@ -757,7 +757,10 @@ _CHAT_SCRIPT = r"""
       bubble.appendChild(src);
     }
     if (r.booking && !cfg.paid) {
-      var cta = el('button', 'inline-cta', r.booking + ' →'); cta.type = 'button'; cta.setAttribute('data-open-booking', '');
+      // Shown when the twin says the question needs the expert personally;
+      // the label is fixed - the user is already in a discussion with the twin.
+      var cta = el('button', 'inline-cta', 'Book a virtual consultation with ' + cfg.first + ' →');
+      cta.type = 'button'; cta.setAttribute('data-open-booking', '');
       bubble.appendChild(cta);
     }
     if (latest && r.suggestions && r.suggestions.length) {
