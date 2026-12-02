@@ -8,8 +8,8 @@ chat reads like an expert consultation instead of a long paragraph.
                  with tap-to-answer options ("Below ₹10L", "₹10L-₹20L", ...)
     sources      official pages the advice rests on (links)
     suggestions  follow-ups the user can tap ("Compare old vs new regime")
-    booking      a contextual call to book the live consultation, when the
-                 question needs one ("Discuss your tax strategy with Ravi")
+    booking      set when the question needs the expert personally: the
+                 chat then offers "Book a virtual consultation with Ravi"
 
 Used for the first answer (written when the expert is generated, wi_super_root
 demo/expert.py) and every follow-up (wi_web_service expert_twin.py). The
@@ -41,8 +41,8 @@ choices for that question (or [] if it needs a free answer).
 site), as {label, url}; the label says what it is, e.g. "Income Tax Department - deductions". Only URLs you are \
 sure exist; prefer an official home or section page. [] if none fits.
 - suggestions: 2-3 short follow-ups the user could tap next, in their voice ("Compare old vs new regime").
-- booking: when their situation needs a closer look by you personally, a short call to action naming the topic, \
-like "Discuss your tax strategy with Ravi"; else "".
+- booking: when their situation needs a closer look by you personally, the topic in a few words \
+("your tax strategy") - the page then offers a virtual consultation with you; else "".
 Use what they already told you; don't ask again for something they said."""
 
 
