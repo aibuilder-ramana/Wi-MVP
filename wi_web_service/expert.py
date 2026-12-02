@@ -30,7 +30,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import update
 
-from wi_common.db.models import ExpertRecommendation
+from wi_common.db.models import ExpertRecommendation, User
 from wi_common.db.session import db_manager
 from wi_common.experts import Expert, avatar_url, generated
 from wi_common.experts.generated import for_record
@@ -60,6 +60,19 @@ async def _load(token: str) -> ExpertRecommendation | None:
     return rec
 
 
+async def _first_name(rec: ExpertRecommendation) -> str:
+    """The asker's first name, shown over their messages ("" if unknown).
+    First name only: the page opens from a link, without signing in."""
+    try:
+        async with db_manager.session() as session:
+            user = await session.get(User, rec.user_id)
+    except Exception:
+        logger.warning("could not read the asker's name", exc_info=True)
+        return ""
+    name = (user.name or "").strip() if user is not None else ""
+    return name.split()[0][:40] if name else ""
+
+
 def _not_found() -> HTMLResponse:
     return HTMLResponse(render_not_found(), status_code=404)
 
@@ -74,7 +87,7 @@ async def chat_page(token: str) -> HTMLResponse:
     found = for_record(rec) if rec else None
     if rec is None or found is None:
         return _not_found()
-    return HTMLResponse(render_chat(rec, found[0]))
+    return HTMLResponse(render_chat(rec, found[0], await _first_name(rec)))
 
 
 @router.get("/{token}/answer", response_model=None)
@@ -228,6 +241,10 @@ _STYLE = """
   .thread { display: flex; flex-direction: column; gap: 14px; padding: 8px 0 150px; }
   .msg-user { align-self: flex-end; background: var(--ink); color: #fff; border-radius: 18px 18px 4px 18px;
     padding: 12px 16px; font-size: 14.5px; line-height: 1.5; max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg-name { align-self: flex-end; display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600;
+    color: var(--ink-2); margin-bottom: -8px; }
+  .msg-name .initial { width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 11.5px;
+    display: inline-flex; align-items: center; justify-content: center; }
   .msg-twin { align-self: flex-start; display: flex; gap: 10px; max-width: 94%; }
   .bubble { background: var(--card); border: 1px solid var(--line); border-radius: 4px 18px 18px 18px; padding: 14px 16px;
     font-size: 15px; line-height: 1.6; min-width: 0; overflow-wrap: anywhere; }
@@ -265,6 +282,46 @@ _STYLE = """
   .inline-cta { display: block; width: 100%; text-align: left; font-family: inherit; font-size: 14px; font-weight: 600;
     color: var(--accent); background: var(--green-bg); border: none; border-radius: 12px; padding: 11px 14px; cursor: pointer; }
   .inline-cta[disabled] { opacity: .5; cursor: default; }
+  /* header card: the expert + the consultation strip */
+  .xcard { background: var(--card); border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
+    box-shadow: 0 8px 24px rgba(15,36,54,.07); }
+  .xtop { display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px; }
+  .ava-link { flex: none; line-height: 0; }
+  .xtop .who { flex: 1; min-width: 0; text-decoration: none; }
+  .xtop .name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; font-size: 15.5px; }
+  .xtop .role { font-size: 13px; color: var(--ink-2); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xtop .trust { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .xtop .trust .dim { color: var(--muted); }
+  .xtop .sep { opacity: .6; }
+  .profile-link { flex: none; font-size: 12.5px; font-weight: 600; color: var(--ink-2); text-decoration: none;
+    border: 1px solid rgba(15,36,54,.14); border-radius: 999px; padding: 6px 11px; align-self: flex-start; }
+  .profile-link:hover { background: var(--bg); color: var(--ink); }
+  .xcard .schedule { margin: 0; border-radius: 0; padding: 12px 14px; gap: 12px; }
+  .xcard .schedule .cam { width: 36px; height: 36px; border-radius: 10px; background: rgba(255,255,255,.1); flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; }
+  .xcard .schedule b { font-size: 14.5px; font-weight: 600; }
+  .xcard .schedule em { font-style: normal; color: #9fe39b; font-weight: 700; }
+  .xcard .schedule .dot { opacity: .5; font-weight: 400; }
+  .xcard .schedule .btn { padding: 10px 16px; font-size: 14px; border-radius: 12px; }
+  .xcard .schedule.done { background: var(--green-bg); }
+  .xcard .schedule .cam { color: #cfe9d8; }
+  .xcard .schedule .short { display: none; }
+  .xtop .trust { flex-wrap: nowrap; white-space: nowrap; }
+  @media (max-width: 480px) {
+    .xcard .schedule .cam, .xtop .reviews { display: none; }
+    .xcard .schedule .long { display: none; }
+    .xcard .schedule .short { display: inline; }
+    .xcard .schedule .btn { padding: 10px 13px; font-size: 13.5px; }
+    .xtop { gap: 10px; padding: 12px; }
+    .xtop .name { font-size: 15px; flex-wrap: nowrap; }
+    .xtop .name > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .xtop .badge { font-size: 10.5px; padding: 2px 7px; flex: none; }
+    .profile-link { font-size: 12px; padding: 5px 9px; }
+  }
+  @media (max-width: 380px) {
+    .profile-link .lbl { display: none; }
+    .profile-link { font-size: 15px; padding: 3px 11px; }
+  }
   .schedule small { display: block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
   .disclaimer { font-size: 11.5px; line-height: 1.5; color: var(--muted); text-align: center; padding: 0 12px; }
   .composer { position: fixed; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%); padding: 18px 0 16px; }
@@ -404,7 +461,12 @@ def _schedule_banner(expert: Expert, paid: bool) -> str:
   <div class="txt"><b>&#10003; Consultation booked with {first}</b><span>Details are on WhatsApp.</span></div>
 </div>"""
     return f"""<div class="schedule" id="schedule">
-  <div class="txt"><small>Talk to {first} live</small><b>{escape(consultation_label(expert))}</b><span>{escape(expert.price)}</span></div>
+  <div class="cam" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"/>
+    <path d="M16 10l6-3v10l-6-3z"/></svg></div>
+  <div class="txt"><small>Talk to {first} live</small>
+    <b><span class="long">{escape(consultation_label(expert))}</span><span class="short">{escape(expert.price_unit)}</span>
+    <span class="dot">&middot;</span> <em>{escape(expert.price)}</em></b></div>
   <button class="btn btn-accent pulse" type="button" data-open-booking>Book consultation</button>
 </div>"""
 
@@ -558,7 +620,7 @@ _BOOKING_SCRIPT = """
         var banner = document.getElementById('schedule');
         if (banner) {
           banner.className = 'schedule done';
-          banner.innerHTML = '<div class="txt"><b>&#10003; Call booked</b><span></span></div>';
+          banner.innerHTML = '<div class="txt"><b>&#10003; Consultation booked</b><span></span></div>';
           banner.querySelector('span').textContent = whenText(chosen);
         }
         document.querySelectorAll('[data-open-booking]').forEach(function (b) { b.disabled = true; });
@@ -575,15 +637,23 @@ _BOOKING_SCRIPT = """
 """
 
 
-def _expert_bar(rec: ExpertRecommendation, expert: Expert) -> str:
-    return f"""<div class="expert-bar">
-    <img class="avatar sm" src="{escape(avatar_url(expert))}" alt="">
-    <a class="who" href="/expert/{escape(rec.token)}/profile">
-      <div class="name">{escape(expert.name)} <span class="badge">&#10022; Digital twin</span></div>
-      <div class="sub"><span class="stars">&#9733; {expert.rating}</span> &middot; {escape(expert.title)}</div>
+def _expert_header(rec: ExpertRecommendation, expert: Expert) -> str:
+    """One card: who the expert is (with the trust signals) on top, the
+    live consultation and its price in a strip below."""
+    profile = f"/expert/{escape(rec.token)}/profile"
+    return f"""<div class="xcard">
+  <div class="xtop">
+    <a href="{profile}" class="ava-link"><img class="avatar sm" src="{escape(avatar_url(expert))}" alt=""></a>
+    <a class="who" href="{profile}">
+      <div class="name"><span>{escape(expert.name)}</span> <span class="badge">&#10022; Digital twin</span></div>
+      <div class="role">{escape(expert.title)}</div>
+      <div class="trust"><span class="stars">&#9733; {expert.rating}</span><span class="dim reviews">({expert.reviews:,})</span>
+        <span class="sep">&middot;</span><span>{expert.sessions:,} consultations</span></div>
     </a>
-    <a class="profile-link" href="/expert/{escape(rec.token)}/profile">Profile &rsaquo;</a>
-  </div>"""
+    <a class="profile-link" href="{profile}" aria-label="{escape(expert.first_name)}'s profile"><span class="lbl">Profile </span><span aria-hidden="true">&rsaquo;</span></a>
+  </div>
+  {_schedule_banner(expert, rec.paid_at is not None)}
+</div>"""
 
 
 _CHAT_SCRIPT = r"""
@@ -619,6 +689,15 @@ _CHAT_SCRIPT = r"""
     });
   }
   function userMsg(text) {
+    // The asker's name over each run of their messages, as chat apps do.
+    var last = thread.lastElementChild;
+    if (!last || !last.classList.contains('msg-user')) {
+      var who = document.createElement('div'); who.className = 'msg-name';
+      var initial = document.createElement('span'); initial.className = 'initial';
+      initial.textContent = (cfg.asker || 'You').charAt(0).toUpperCase();
+      who.appendChild(document.createTextNode(cfg.asker || 'You')); who.appendChild(initial);
+      thread.appendChild(who);
+    }
     var d = document.createElement('div'); d.className = 'msg-user'; d.textContent = text; thread.appendChild(d);
   }
   function el(tag, cls, text) {
@@ -753,13 +832,12 @@ _CHAT_SCRIPT = r"""
 """
 
 
-def render_chat(rec: ExpertRecommendation, expert: Expert) -> str:
+def render_chat(rec: ExpertRecommendation, expert: Expert, asker: str = "") -> str:
     first = escape(expert.first_name)
     body = f"""
 <div class="wrap">{_top()}</div>
 <div class="bar"><div class="wrap">
-  {_expert_bar(rec, expert)}
-  {_schedule_banner(expert, rec.paid_at is not None)}
+  {_expert_header(rec, expert)}
 </div></div>
 <div class="wrap">
   <div class="thread" id="thread" aria-live="polite"></div>
@@ -773,7 +851,7 @@ def render_chat(rec: ExpertRecommendation, expert: Expert) -> str:
   </form>
 </div></div>
 {_booking_sheet(expert)}
-{_config(rec, expert, avatar=avatar_url(expert))}
+{_config(rec, expert, avatar=avatar_url(expert), asker=asker)}
 """
     return _page(f"Ask {expert.name} on Wi", body, _CHAT_SCRIPT + _BOOKING_SCRIPT)
 
