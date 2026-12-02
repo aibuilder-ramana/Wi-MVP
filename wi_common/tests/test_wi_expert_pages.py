@@ -15,7 +15,7 @@ pytest.importorskip("wi_web_service")
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from wi_common.db.models import ExpertRecommendation
+from wi_common.db.models import ExpertRecommendation, User
 from wi_common.experts import EXPERTS, get_expert
 from wi_common.experts.profiles import PROFILES
 from wi_web_service import expert as pages
@@ -28,6 +28,8 @@ def rows(monkeypatch):
 
     class _Session:
         async def get(self, model, key):
+            if model is User:
+                return store.get(("user", key))
             assert model is ExpertRecommendation
             return store.get(key)
 
@@ -445,3 +447,11 @@ def test_a_generated_experts_structured_first_reply_comes_back_instantly(rows, c
     data = client.post("/expert/gen1/ask", json={"message": "i am looking for a child care specialist"}).json()
     assert data["reply"]["summary"] == "Raise for 18 months of runway." and data["answer"].startswith("Raise for 18")
     assert [s["label"] for s in data["reply"]["sources"]] == ["SEC - Regulation D"]
+
+
+def test_the_askers_first_name_is_shown_over_their_messages(rows, client):
+    row = _row(rows)
+    rows[("user", row.user_id)] = SimpleNamespace(name="Asha Rao")
+    assert _cfg(client.get("/expert/tok123").text)["asker"] == "Asha"
+    rows[("user", row.user_id)] = SimpleNamespace(name=None)
+    assert _cfg(client.get("/expert/tok123").text)["asker"] == ""          # the page says "You"
