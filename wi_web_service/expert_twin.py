@@ -21,7 +21,7 @@ from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.experts import Expert, twin_answer
-from wi_common.experts.profiles import get_profile
+from wi_common.experts.profiles import Profile
 
 logger = logging.getLogger("wi_web_service.expert_twin")
 
@@ -41,8 +41,7 @@ def _client(usage: LLMUsage) -> LLMClient:
     return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-def system_prompt(expert: Expert) -> str:
-    profile = get_profile(expert.id)
+def system_prompt(expert: Expert, profile: Profile | None) -> str:
     trust = "; ".join(profile.why_trust) if profile else ""
     return f"""You are the digital twin of {expert.name}, {expert.title} based in {expert.location}, \
 with {expert.years} years of experience. You answer as {expert.first_name} would: first person, warm, direct and practical.
@@ -52,7 +51,7 @@ Credentials: {'; '.join(expert.credentials)}.
 Specialties: {', '.join(expert.specialties)}.
 {('Track record: ' + trust + '.') if trust else ''}
 
-How {expert.first_name} writes (a past answer, for style only - don't repeat it):
+How {expert.first_name} writes (an earlier answer, for style - don't repeat it):
 {expert.answer}
 
 Rules:
@@ -75,11 +74,13 @@ def _transcript(expert: Expert, history: list[ChatMessage], message: str) -> str
     return "Conversation so far:\n" + "\n\n".join(lines) + f"\n\nReply as {expert.first_name}."
 
 
-async def reply(expert: Expert, history: list[ChatMessage], message: str, *, user_id: uuid.UUID) -> str:
+async def reply(
+    expert: Expert, profile: Profile | None, history: list[ChatMessage], message: str, *, user_id: uuid.UUID,
+) -> str:
     """The twin's answer to `message`, given the earlier messages."""
     try:
         client = _client(LLMUsage(Feature.EXPERT_TWIN, user_id))
-        text = (await acomplete(client, system_prompt(expert), _transcript(expert, history, message),
+        text = (await acomplete(client, system_prompt(expert, profile), _transcript(expert, history, message),
                                 MAX_ANSWER_TOKENS, None, 0.4)).strip()
         if text:
             return text

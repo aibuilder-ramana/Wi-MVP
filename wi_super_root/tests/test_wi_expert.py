@@ -26,55 +26,32 @@ class _FakeLLM:
         return json.dumps(self.reply)
 
 
-def _use_llm(monkeypatch, llm):
-    monkeypatch.setattr(expert_rec, "_fast_client", lambda usage: llm)
+GENERATED = {
+    "name": "Ananya Rao", "gender": "Woman", "title": "Pediatric sleep and child care specialist",
+    "location": "Bengaluru, India", "years": 14, "rating": 4.8, "reviews": 312, "consultations": 1840,
+    "currency": "₹", "price": 2500, "price_unit": "30-min call",
+    "bio": "Pediatric nurse turned child care consultant.", "credentials": ["MSc Pediatric Nursing"],
+    "specialties": ["Newborn sleep"], "why_trust": ["Guided 1,800+ families"],
+    "certificates": [{"name": "Certified Child Sleep Consultant", "issuer": "Family Sleep Institute", "year": 2017}],
+    "linkedin_headline": "Child care specialist", "linkedin_recommendations": 44,
+    "testimonials": [{"author": "Kavya S.", "context": "Parent", "text": "Brilliant."}],
+    "languages": ["English", "Kannada"], "response_time": "within 1 hour", "repeat_clients": 72,
+    "reason": "Has helped 1,800+ Bengaluru parents find and vet child care",
+    "answer": "Happy to help you find the right care for your child.",
+}
 
 
-async def test_only_the_best_known_expert_is_picked(monkeypatch):
-    long_reason = "x" * 500
-    _use_llm(monkeypatch, _FakeLLM({"experts": [
-        {"id": "not-an-expert", "reason": "?"},
-        {"id": "mei-lin", "reason": long_reason},
-        {"id": "ravi-iyer", "reason": "Plans finances"},
-    ]}))
-    picks = await expert_rec.pick_experts("how do I file my taxes?", user_id=TEST_USER)
-    assert [p[0] for p in picks] == ["mei-lin"]
-    assert len(picks[0][1]) == 140
-
-
-async def test_the_prompt_asks_for_one_expert(monkeypatch):
-    llm = _FakeLLM({"experts": []})
-    _use_llm(monkeypatch, llm)
-    await expert_rec.pick_experts("help with my visa", user_id=TEST_USER)
-    assert "exactly one expert" in llm.calls[0][0]
-
-
-async def test_small_talk_gets_no_experts(monkeypatch):
-    _use_llm(monkeypatch, _FakeLLM({"experts": []}))
-    assert await expert_rec.pick_experts("hi", user_id=TEST_USER) == []
-    result = await expert_rec.get_expert_result(uuid.uuid4(), "hi")
-    assert result.addendum == "" and result.candidates == []
-
-
-async def test_an_llm_failure_means_no_experts(monkeypatch):
-    _use_llm(monkeypatch, _FakeLLM(error=RuntimeError("429")))
-    assert await expert_rec.pick_experts("help with my taxes", user_id=TEST_USER) == []
-
-
-async def test_the_llm_can_only_choose_ids_from_the_pool(monkeypatch):
-    llm = _FakeLLM({"experts": []})
-    _use_llm(monkeypatch, llm)
-    await expert_rec.pick_experts("help with my visa", user_id=TEST_USER)
-    schema = llm.calls[0][2]["json_schema"]["schema"]
-    assert schema["properties"]["experts"]["items"]["properties"]["id"]["enum"] == [e.id for e in EXPERTS]
-
-
-async def test_the_pick_is_saved_with_an_unguessable_token(monkeypatch):
+@pytest.fixture
+def saved(monkeypatch):
     added = []
+    users = {}
 
     class _Session:
         def add(self, row):
             added.append(row)
+
+        async def get(self, model, key):
+            return users.get(key)
 
     class _Ctx:
         async def __aenter__(self):
@@ -84,20 +61,62 @@ async def test_the_pick_is_saved_with_an_unguessable_token(monkeypatch):
             return False
 
     monkeypatch.setattr(expert_rec, "db_manager", SimpleNamespace(session=lambda: _Ctx()))
-    _use_llm(monkeypatch, _FakeLLM({"experts": [
-        {"id": "daniel-okafor", "reason": "Handles H-1B transfers"},
-        {"id": "aisha-khan", "reason": "Helps with job changes"},
-    ]}))
-    user_id = uuid.uuid4()
-    result = await expert_rec.get_expert_result(user_id, "can I switch jobs on an H-1B?")
+    return SimpleNamespace(rows=added, users=users)
 
-    assert result.kind == "expert" and len(result.candidates) == 1
-    assert [r.expert_id for r in added] == ["daniel-okafor"]
-    tokens = {r.token for r in added}
-    assert len(tokens) == 1 and all(len(t) >= 20 for t in tokens)
-    assert {c["token"] for c in result.candidates} == tokens
-    assert all(r.user_id == user_id and r.question == "can I switch jobs on an H-1B?" for r in added)
-    assert "Daniel Okafor" in result.addendum
+
+def _use_llm(monkeypatch, llm):
+    monkeypatch.setattr(expert_rec, "_client", lambda usage: llm)
+
+
+async def test_an_expert_is_generated_for_the_question_where_the_user_lives(monkeypatch, saved):
+    saved.users[TEST_USER] = SimpleNamespace(location_city="Bengaluru", location_country="India", location_area="HSR Layout")
+    llm = _FakeLLM({"needs_expert": True, "expert": GENERATED})
+    _use_llm(monkeypatch, llm)
+    result = await expert_rec.get_expert_result(TEST_USER, "i am looking for a child care specialist")
+
+    system, question, response_format = llm.calls[0]
+    assert "Bengaluru, India" in system and "HSR Layout" not in system      # city and country only
+    assert question == "i am looking for a child care specialist"
+    assert response_format["json_schema"]["strict"] is True
+    assert result.kind == "expert" and "Ananya Rao" in result.addendum
+    (row,) = saved.rows
+    assert row.user_id == TEST_USER and row.expert_id == "gen-ananya-rao" and len(row.token) >= 20
+    assert row.expert_profile["title"] == "Pediatric sleep and child care specialist"
+    assert row.expert_profile["avatar"] in {"priya-raman", "mei-lin"}
+    (card,) = result.candidates
+    assert card["token"] == row.token and card["profile"] == row.expert_profile
+
+
+async def test_without_a_known_city_the_model_picks_one_from_the_message(monkeypatch, saved):
+    llm = _FakeLLM({"needs_expert": False, "expert": None})
+    _use_llm(monkeypatch, llm)
+    await expert_rec.get_expert_result(TEST_USER, "my visa expires next week")
+    assert "pick the country their message suggests" in llm.calls[0][0]
+
+
+async def test_small_talk_gets_no_expert(monkeypatch, saved):
+    _use_llm(monkeypatch, _FakeLLM({"needs_expert": False, "expert": None}))
+    result = await expert_rec.get_expert_result(TEST_USER, "hi")
+    assert result.addendum == "" and result.candidates == [] and saved.rows == []
+
+
+@pytest.mark.parametrize("reply", [
+    None,                                                       # the call fails
+    {"needs_expert": True, "expert": None},
+    {"needs_expert": True, "expert": {**GENERATED, "rating": 9.5}},   # fails validation
+])
+async def test_a_failed_or_unusable_generation_means_no_expert(monkeypatch, saved, reply):
+    _use_llm(monkeypatch, _FakeLLM(reply, error=RuntimeError("429") if reply is None else None))
+    assert (await expert_rec.get_expert_result(TEST_USER, "help with my taxes")).candidates == []
+    assert saved.rows == []
+
+
+def test_the_generated_card_shows_the_local_price():
+    card = {"token": "t", "expert_id": "gen-ananya-rao", "reason": GENERATED["reason"], "profile": GENERATED}
+    (built,) = carousel_cards.build_expert_cards([card], "https://beta.getwi.app")
+    assert "Ananya Rao" in built["body_text"] and "₹2,500 / 30-min call" in built["body_text"]
+    assert built["button_text"] == "Ask Ananya" and built["button_url"] == "https://beta.getwi.app/expert/t"
+    assert len(built["body_text"]) <= 160
 
 
 def test_cards_fit_whatsapps_limits_and_link_to_the_expert_page():

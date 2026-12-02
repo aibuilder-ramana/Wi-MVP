@@ -33,7 +33,7 @@ from fastapi.responses import PlainTextResponse
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
-from wi_common.experts import get_expert
+from wi_common.experts.generated import for_card
 from wi_common.security.whatsapp_signing import verify_token as verify_whatsapp_token
 from wi_meta import Sent
 from wi_nudges import NudgeReply
@@ -336,7 +336,7 @@ async def _send_expert_carousel(from_number: str, cards: list[dict[str, Any]], q
             send_cta_url_card, from_number, card["image_url"], card["body_text"], card["button_text"], card["button_url"],
         )
         if wamid is None:
-            expert = get_expert(cards[0]["expert_id"])
+            expert = for_card(cards[0])
             if expert is None:
                 logger.warning("expert card fallback skipped: unknown expert", extra={"expert_id": cards[0]["expert_id"]})
                 return

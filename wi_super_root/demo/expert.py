@@ -1,129 +1,165 @@
-"""Wi Expert: recommend one expert for the user's question (demo only).
+"""Wi Expert: generate one expert for the user's critical question (demo only).
 
-A narrow LLM call (fast model, structured output) decides whether the
-message calls for an expert at all, and if so picks the single best fit
-from the mock pool in wi_common.experts, with a one-line reason. It is also
-the relevance gate: greetings, small talk and questions about the user's
-own data get no expert.
+One model call (structured output) decides whether the message calls for
+an expert at all and, if it does, invents one fictional expert for exactly
+this need, based where the user lives: who they are, credentials,
+certificates, testimonials, price in the local currency, and their first
+answer to the question (shown instantly in the chat). It is also the
+relevance gate: greetings, small talk and questions about the user's own
+data get no expert.
 
-The pick is saved as an ExpertRecommendation row, and its token becomes the
-card's "Ask {name}" link (/expert/{token} on wi-web-service): a chat where
-the expert's digital twin answers the question and any follow-ups, with
-the paid "schedule a call" step and the expert's full profile.
+The expert is saved on an ExpertRecommendation row (expert_profile, read
+back by wi_common.experts.generated), and the row's token becomes the
+card's "Ask {name}" link: the chat with the expert's digital twin, the paid
+"schedule a call" step and their profile, on wi-web-service.
 """
-import asyncio
 import json
 import logging
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
-from wi_common.db.models import ExpertRecommendation
+from wi_common.db.models import ExpertRecommendation, User
 from wi_common.db.session import db_manager
-from wi_common.experts import EXPERTS, get_expert
+from wi_common.experts import generated
 from wi_super_root.demo.config import get_settings
 from wi_super_root.demo.result import RecommendationResult
 
 logger = logging.getLogger("wi_super_root.recommendations.expert")
 
-MAX_EXPERTS = 1
 LINK_TTL = timedelta(hours=24)
-_MAX_REASON_CHARS = 140
+MAX_OUTPUT_TOKENS = 2500
 
 
-def _fast_client(usage: LLMUsage) -> LLMClient:
+def _client(usage: LLMUsage) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.fast_model or cfg.model, cfg.api_key, cfg.base_url, usage=usage)
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
-_PICK_RESPONSE_FORMAT = {
+def _str() -> dict[str, str]:
+    return {"type": "string"}
+
+
+def _int() -> dict[str, str]:
+    return {"type": "integer"}
+
+
+def _obj(**props: Any) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def _list(item: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "array", "items": item}
+
+
+_EXPERT = _obj(
+    name=_str(), gender={"type": "string", "enum": ["Woman", "Man"]}, title=_str(), location=_str(),
+    years=_int(), rating={"type": "number"}, reviews=_int(), consultations=_int(),
+    currency=_str(), price=_int(), price_unit=_str(), bio=_str(),
+    credentials=_list(_str()), specialties=_list(_str()), why_trust=_list(_str()),
+    certificates=_list(_obj(name=_str(), issuer=_str(), year=_int())),
+    linkedin_headline=_str(), linkedin_recommendations=_int(),
+    testimonials=_list(_obj(author=_str(), context=_str(), text=_str())),
+    languages=_list(_str()), response_time=_str(), repeat_clients=_int(), reason=_str(), answer=_str(),
+)
+
+RESPONSE_FORMAT = {
     "type": "json_schema",
     "json_schema": {
-        "name": "expert_picks",
+        "name": "generated_expert",
         "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "experts": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string", "enum": [e.id for e in EXPERTS]},
-                            "reason": {"type": "string"},
-                        },
-                        "required": ["id", "reason"],
-                        "additionalProperties": False,
-                    },
-                },
-            },
-            "required": ["experts"],
-            "additionalProperties": False,
-        },
+        "schema": _obj(needs_expert={"type": "boolean"}, expert={"anyOf": [_EXPERT, {"type": "null"}]}),
     },
 }
 
 
-def _system_prompt() -> str:
-    pool = "\n".join(
-        f"- {e.id}: {e.name}, {e.title}. Specialties: {', '.join(e.specialties)}. {e.bio}" for e in EXPERTS
-    )
-    return f"""You recommend experts a user could pay to talk to about their message.
+def system_prompt(where: str) -> str:
+    return f"""You create the expert a user could pay to talk to about their message, for a product demo.
 
-Experts:
-{pool}
+First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal \
+(health, children, money, legal, visas, career, home, travel, relationships, study and so on). Greetings, small \
+talk, thanks, vague messages and questions about the user's own emails, calendar, reminders or contacts need no \
+expert: {{"needs_expert": false, "expert": null}}.
 
-First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal. Greetings, small talk, thanks, vague messages and questions about the user's own emails, calendar or contacts get no experts: {{"experts": []}}.
-
-Otherwise return exactly one expert: the best fit for the need. "reason" is one sentence (under 120 characters) telling the user why this expert fits their question, written to the user ("Has helped 80+ founders raise a seed round like yours"). Don't use the expert's name in the reason.
+Otherwise invent ONE fictional expert who is the ideal fit for exactly this need:
+- The user is based in: {where}. Place the expert there (city, or the nearest big city) with credentials, \
+certificates and institutions that make sense in that country. price_unit is "30-min call"; price it in the \
+local currency at a realistic rate for a top expert there. "currency" is the symbol (₹, $, £, €), "price" a whole number.
+- name: first and last name only, no "Dr." or other title, common in that country, clearly not a famous or real public person.
+- title: their role in under 50 characters ("Pediatric sleep and child care specialist").
+- years 6-25, rating 4.6-4.9, reviews 60-600, consultations 200-3000, repeat_clients 50-85.
+- credentials, specialties, why_trust: 3 short items each (under 70 characters). why_trust items are concrete track \
+record ("Has guided 1,200+ families through newborn sleep").
+- certificates: 3, each with issuer and year. linkedin_headline: like a real LinkedIn headline. linkedin_recommendations 20-90.
+- testimonials: 3 from past clients - first name and last initial, who they were (under 40 characters), and one or \
+two sentences that mention a concrete result.
+- languages: 2-3 spoken where they are based. response_time like "within 2 hours".
+- bio: 1-2 sentences.
+- reason: one sentence to the user (under 120 characters) on why this expert fits their question. Never use the \
+expert's name or "he"/"she" - start with a verb, like "Has helped 1,200+ Bengaluru parents choose a nanny or daycare".
+- answer: the expert's own first reply, as their AI twin, in first person. It must be genuinely useful on its own:
+  - open with one or two sentences that answer or frame their exact question - no filler like "Great question" or \
+"It's great that you're seeking help";
+  - then 3 to 5 lines starting with "- ", each a concrete, specific point for their situation and where they live \
+(what to look for, typical costs in the local currency, what to ask, what to avoid);
+  - end with one short line: what you'd look at together on a call, or the one detail you need from them.
+  Under 170 words, plain text, no headings or bold.
 
 Reply with JSON only."""
 
 
-async def pick_experts(question: str, *, user_id: uuid.UUID) -> list[tuple[str, str]]:
-    """[(expert_id, reason)] - the one best fit. Empty when the message
-    doesn't call for an expert, or when the LLM call fails."""
+async def _where(user_id: uuid.UUID) -> str:
+    """The user's city and country only (never the area or anything finer)."""
     try:
-        client = _fast_client(LLMUsage(Feature.EXPERT_MATCH, user_id))
-        raw = await acomplete(client, _system_prompt(), question, 400, _PICK_RESPONSE_FORMAT, 0.0)
-        picks = json.loads(raw).get("experts") or []
+        async with db_manager.session() as session:
+            user = await session.get(User, user_id)
     except Exception:
-        logger.error("expert pick failed", exc_info=True)
-        return []
-
-    chosen: list[tuple[str, str]] = []
-    for pick in picks:
-        expert_id = pick.get("id", "")
-        if get_expert(expert_id) is None or any(expert_id == seen for seen, _ in chosen):
-            continue
-        chosen.append((expert_id, (pick.get("reason") or "").strip()[:_MAX_REASON_CHARS]))
-        if len(chosen) >= MAX_EXPERTS:
-            break
-    return chosen
+        logger.warning("expert location lookup failed", exc_info=True)
+        return "unknown - pick the country their message suggests, else the United States"
+    parts = [p for p in ((user.location_city, user.location_country) if user else ()) if p]
+    return ", ".join(parts) if parts else "unknown - pick the country their message suggests, else the United States"
 
 
-async def save_recommendations(user_id: uuid.UUID, question: str, picks: list[tuple[str, str]]) -> list[dict[str, Any]]:
-    """One ExpertRecommendation row per pick. Returns the card data the
-    WhatsApp side needs: [{"token", "expert_id", "reason"}]."""
-    expires_at = datetime.now(UTC) + LINK_TTL
-    cards = [{"token": secrets.token_urlsafe(16), "expert_id": expert_id, "reason": reason} for expert_id, reason in picks]
+async def generate_expert(question: str, *, user_id: uuid.UUID) -> generated.GeneratedExpert | None:
+    """The expert for this question, or None when it needs none or the
+    call fails."""
+    try:
+        client = _client(LLMUsage(Feature.EXPERT_MATCH, user_id))
+        raw = await acomplete(client, system_prompt(await _where(user_id)), question, MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.7)
+        data = json.loads(raw)
+    except Exception:
+        logger.error("expert generation failed", exc_info=True)
+        return None
+    if not data.get("needs_expert") or not isinstance(data.get("expert"), dict):
+        return None
+    expert = generated.parse(data["expert"])
+    if expert is None:
+        logger.warning("generated expert failed validation")
+    return expert
+
+
+async def save_recommendation(user_id: uuid.UUID, question: str, expert: generated.GeneratedExpert) -> dict[str, Any]:
+    """The ExpertRecommendation row. Returns the card data the WhatsApp
+    side needs: {"token", "expert_id", "reason", "profile"}."""
+    profile = expert.model_dump()
+    card = {"token": secrets.token_urlsafe(16), "expert_id": generated.slug(expert.name),
+            "reason": expert.reason, "profile": profile}
     async with db_manager.session() as session:
-        for card in cards:
-            session.add(ExpertRecommendation(
-                token=card["token"], user_id=user_id, expert_id=card["expert_id"],
-                question=question, reason=card["reason"], expires_at=expires_at,
-            ))
-    return cards
+        session.add(ExpertRecommendation(
+            token=card["token"], user_id=user_id, expert_id=card["expert_id"], question=question,
+            reason=expert.reason, expert_profile=profile, expires_at=datetime.now(UTC) + LINK_TTL,
+        ))
+    return card
 
 
 async def get_expert_result(user_id: uuid.UUID, question: str) -> RecommendationResult:
-    picks = await pick_experts(question, user_id=user_id)
-    if not picks:
+    expert = await generate_expert(question, user_id=user_id)
+    if expert is None:
         return RecommendationResult()
-    cards = await save_recommendations(user_id, question, picks)
-    lines = [f"- {expert.name}: {c['reason']}" for c in cards if (expert := get_expert(c["expert_id"])) is not None]
-    logger.info("experts recommended", extra={"expert_ids": [c["expert_id"] for c in cards]})
-    return RecommendationResult(addendum="An expert who can help:\n" + "\n".join(lines), kind="expert", candidates=cards)
+    card = await save_recommendation(user_id, question, expert)
+    logger.info("expert generated", extra={"expert_title": expert.title, "expert_location": expert.location})
+    return RecommendationResult(addendum=f"An expert who can help:\n- {expert.name}, {expert.title}: {expert.reason}",
+                                kind="expert", candidates=[card])

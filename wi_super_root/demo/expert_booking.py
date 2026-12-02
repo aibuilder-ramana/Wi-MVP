@@ -13,7 +13,8 @@ from datetime import UTC, datetime, timedelta
 
 from wi_common.db.models import ExpertRecommendation, User
 from wi_common.db.session import db_manager
-from wi_common.experts import Expert, get_expert
+from wi_common.experts import Expert
+from wi_common.experts.generated import for_record
 from wi_common.utils.timezones import valid_timezone
 from wi_nudges import presentation
 from wi_nudges import service as nudges_service
@@ -49,7 +50,7 @@ def confirmation_text(expert: Expert, when: str, reminder: bool) -> str:
     lines = [
         f"✅ You're booked with {expert.name} ({expert.title}).",
         f"📅 {when[0].upper() + when[1:]} · {expert.price_unit}",
-        f"💳 ${expert.price_usd} paid (demo - nothing was charged)",
+        f"💳 {expert.price} paid (demo - nothing was charged)",
     ]
     if reminder:
         lines += ["", "I'll remind you here 15 minutes before the call."]
@@ -61,7 +62,8 @@ async def booked(token: str, slot_utc: datetime, browser_tz: str | None, now: da
     async with db_manager.session() as session:
         rec = await session.get(ExpertRecommendation, token)
         user = await session.get(User, rec.user_id) if rec is not None else None
-    expert = get_expert(rec.expert_id) if rec is not None else None
+    found = for_record(rec) if rec is not None else None
+    expert = found[0] if found is not None else None
     if rec is None or user is None or expert is None or rec.expires_at < now:
         raise BookingNotFound(token)
 

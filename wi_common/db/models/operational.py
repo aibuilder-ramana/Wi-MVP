@@ -11,7 +11,7 @@ dashboard in wi_web_service.
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -63,6 +63,9 @@ class ExpertRecommendation(Base, TimestampMixin):
     expert_id: Mapped[str] = mapped_column(String(64), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The expert Wi generated for this question (wi_common.experts.generated),
+    # as JSON. None for the older rows that point at the fixed pool.
+    expert_profile: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
