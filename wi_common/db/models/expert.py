@@ -140,7 +140,9 @@ class Expert(Base, UUIDMixin, TimestampMixin):
     # Hash of source + answer at the last generation: regenerating with the
     # same inputs returns the stored profile without calling the model.
     profile_inputs_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    profile_edited: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Last AI generation, and the expert's last edit of any profile field.
+    profile_generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    profile_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     silver_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
