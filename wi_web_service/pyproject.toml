@@ -34,6 +34,7 @@ packages = [
     "wi_web_service.auth",
     "wi_web_service.circle",
     "wi_web_service.config",
+    "wi_web_service.expert_onboarding",
 ]
 
 [tool.setuptools.package-dir]
