@@ -7,12 +7,18 @@ contract §6.2). Behind EXPERT_ONBOARDING_ENABLED: off, every route is a 404.
     POST   /api/me/expert/consents   accept a text, or revoke one
     PUT    /api/me/expert/source     the expert's LinkedIn (existing connector)
     POST   /api/me/expert/source/resume  a PDF or .docx résumé, turned into text here
+    POST   /api/me/expert/ai/ideas   "ideas you can mention", from the source
+    PUT    /api/me/expert/about-you  what the expert said (text or a reviewed transcript)
+    POST   /api/me/expert/ai/profile the profile, from the source and the answer
+    POST   /api/me/expert/ai/expertises  name their expertises with the taxonomy
+    PATCH  /api/me/expert/expertises/{expertise}  confirmed / not_me
     DELETE /api/me/expert            delete the expert side, keep the account
 
 The user always comes from the session, never from the body. Every write
 returns the full ExpertOut, so the front never needs a second GET.
 """
 import asyncio
+import hashlib
 import logging
 from datetime import UTC, datetime
 from typing import Any, NoReturn
@@ -21,17 +27,28 @@ from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Expert, ExpertConsent, ExpertOffering, ExpertSource, User
+from wi_common.db.models import (
+    Expert,
+    ExpertConsent,
+    ExpertExpertise,
+    ExpertOffering,
+    ExpertSource,
+    TaxonomyDomain,
+    TaxonomyExpertise,
+    User,
+)
 from wi_common.db.session import db_manager
 from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
 from ..api.workspace import _normalize_linkedin_url
 from ..auth.session import CurrentUser, signed_in_row
 from ..config import get_settings
-from . import resume, rules, state
+from . import ai, resume, rules, state
 from .schemas import (
+    AboutYouIn,
     ConsentChangeIn,
     CreateExpertIn,
+    ExpertiseStatusIn,
     ExpertOut,
     ExpertSummaryOut,
     IdentityIn,
@@ -40,6 +57,7 @@ from .schemas import (
     SourceIn,
     UpdateExpertIn,
 )
+from .taxonomy import slug
 
 logger = logging.getLogger("wi_web_service.expert_onboarding")
 
@@ -338,4 +356,180 @@ async def set_resume_source(file: UploadFile, user: User = CurrentUser) -> Exper
     async with db_manager.session() as session:
         expert = await _expert_of(session, user, lock=True)
         await _set_source(session, expert, kind="resume", file_name=file_name, text=text)
+        return await _out(session, expert)
+
+
+# --- AI steps (contract §6.5) --------------------------------------------------
+
+async def _ai_allowed(session: AsyncSession, user: User) -> None:
+    if await ai.calls_today(session, user.id) >= ai.AI_CALLS_PER_DAY:
+        fail(429, "ai_budget", limit=ai.AI_CALLS_PER_DAY)
+
+
+async def _source_of(session: AsyncSession, expert: Expert) -> ExpertSource:
+    source = await session.get(ExpertSource, expert.id)
+    if source is None:
+        fail(409, "source_missing")
+    return source
+
+
+def _inputs_hash(source_text: str, about_you: dict[str, Any] | None) -> str:
+    answer = (about_you or {}).get("answer", "")
+    skipped = (about_you or {}).get("skipped", False)
+    return hashlib.sha256(f"{source_text}\0{answer}\0{skipped}".encode()).hexdigest()
+
+
+@router.post("/ai/ideas", response_model=ExpertOut)
+async def generate_ideas(user: User = CurrentUser) -> ExpertOut:
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user)
+        source = await _source_of(session, expert)
+        await _ai_allowed(session, user)
+        first_name, text = expert.first_name, source.text
+    # No transaction open during the model call.
+    try:
+        found = await ai.ideas(user.id, first_name, text)
+    except ai.AiFailed:
+        fail(502, "ai_failed")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        current = expert.about_you or {"answer": "", "input_mode": None, "skipped": False}
+        expert.about_you = {**current, "ideas": found}
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+@router.put("/about-you", response_model=ExpertOut)
+async def set_about_you(body: AboutYouIn, user: User = CurrentUser) -> ExpertOut:
+    if body.skipped and body.answer.strip():
+        fail(422, "validation", field="answer", reason="must be empty when skipped")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        await _source_of(session, expert)
+        ideas = (expert.about_you or {}).get("ideas", [])
+        expert.about_you = {"ideas": ideas, "answer": body.answer.strip(),
+                            "input_mode": None if body.skipped else body.input_mode, "skipped": body.skipped}
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+@router.post("/ai/profile", response_model=ExpertOut)
+async def generate_profile(user: User = CurrentUser) -> ExpertOut:
+    """Idempotent: same source and answer as the last generation returns the
+    stored profile without calling the model."""
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user)
+        source = await _source_of(session, expert)
+        inputs = _inputs_hash(source.text, expert.about_you)
+        if expert.profile is not None and expert.profile_inputs_hash == inputs:
+            return state.to_out(await state.load(session, expert))
+        await _ai_allowed(session, user)
+        market, text = expert.market, source.text
+        name = " ".join(p for p in (expert.first_name, expert.last_name) if p)
+        answer = None if (expert.about_you or {}).get("skipped") else (expert.about_you or {}).get("answer")
+    try:
+        generated = await ai.profile(user.id, market, name, text, answer)
+    except ai.AiFailed:
+        fail(502, "ai_failed")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        now = datetime.now(UTC)
+        expert.profile = generated
+        expert.profile_inputs_hash = inputs
+        expert.profile_generated_at = now
+        expert.profile_edited_at = None
+        expert.updated_at = now
+        return await _out(session, expert)
+
+
+async def _taxonomy_row(session: AsyncSession, proposal: dict[str, Any],
+                        known: dict[str, TaxonomyExpertise]) -> TaxonomyExpertise | None:
+    """The known expertise the AI picked, or the "new" one it named (created
+    for our review the first time it shows up)."""
+    if proposal.get("expertise") in known:
+        return known[proposal["expertise"]]
+    expertise_id, domain_id = slug(proposal.get("new_expertise", "")), slug(proposal.get("new_domain", ""))
+    if not expertise_id or not domain_id:
+        return None
+    existing = await session.get(TaxonomyExpertise, expertise_id)
+    if existing is not None:
+        while existing.merged_into_id:   # a merged slug points at the kept one
+            kept = await session.get(TaxonomyExpertise, existing.merged_into_id)
+            if kept is None:
+                break
+            existing = kept
+        return existing
+    if await session.get(TaxonomyDomain, domain_id) is None:
+        session.add(TaxonomyDomain(id=domain_id, name=domain_id.replace("_", " ").capitalize(), status="new"))
+        await session.flush()
+    row = TaxonomyExpertise(id=expertise_id, domain_id=domain_id, name=expertise_id.replace("_", " ").capitalize(),
+                            status="new", recruiting=False)
+    session.add(row)
+    await session.flush()
+    logger.info("new taxonomy expertise", extra={"expertise": expertise_id, "domain": domain_id})
+    return row
+
+
+@router.post("/ai/expertises", response_model=ExpertOut)
+async def generate_expertises(user: User = CurrentUser) -> ExpertOut:
+    """Names the expert's expertises with the taxonomy: known ones first, a
+    new one only when nothing known fits. What the expert already confirmed
+    or rejected keeps its status."""
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user)
+        if not expert.profile:
+            fail(409, "wrong_lifecycle", lifecycle=expert.lifecycle, reason="no profile yet")
+        await _ai_allowed(session, user)
+        known = list((await session.execute(
+            select(TaxonomyExpertise).where(TaxonomyExpertise.status == "known").order_by(TaxonomyExpertise.id)
+        )).scalars().all())
+        domains = list((await session.execute(
+            select(TaxonomyDomain.id).where(TaxonomyDomain.status == "known").order_by(TaxonomyDomain.id)
+        )).scalars().all())
+        profile = dict(expert.profile)
+    try:
+        proposals = await ai.expertises(user.id, known, domains, profile)
+    except ai.AiFailed:
+        fail(502, "ai_failed")
+
+    tags = set(profile.get("expertise", []))
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        by_id = {e.id: e for e in known}
+        existing = {x.expertise_id: x for x in (await session.execute(
+            select(ExpertExpertise).where(ExpertExpertise.expert_id == expert.id)
+        )).scalars().all()}
+        kept: set[str] = set()
+        for rank, proposal in enumerate(proposals[:3], start=1):
+            row = await _taxonomy_row(session, proposal, by_id)
+            if row is None or row.id in kept:
+                continue
+            kept.add(row.id)
+            title = str(proposal.get("title", "")).strip()[:60] or row.name
+            covers = [c for c in proposal.get("covers", []) if c in tags]
+            current = existing.get(row.id)
+            if current is None:
+                session.add(ExpertExpertise(expert_id=expert.id, expertise_id=row.id, title=title, covers=covers,
+                                            status="proposed", rank=rank))
+            else:
+                current.title, current.covers, current.rank = title, covers, rank
+        # Proposals the AI no longer makes go away; what the expert decided stays.
+        for expertise_id, row_ in existing.items():
+            if expertise_id not in kept and row_.status == "proposed":
+                await session.delete(row_)
+        expert.updated_at = datetime.now(UTC)
+        return await _out(session, expert)
+
+
+@router.patch("/expertises/{expertise}", response_model=ExpertOut)
+async def set_expertise_status(expertise: str, body: ExpertiseStatusIn, user: User = CurrentUser) -> ExpertOut:
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        row = (await session.execute(select(ExpertExpertise).where(
+            ExpertExpertise.expert_id == expert.id, ExpertExpertise.expertise_id == expertise,
+        ))).scalar_one_or_none()
+        if row is None:
+            fail(404, "no_expertise")
+        row.status = body.status
+        expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)

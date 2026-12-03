@@ -126,7 +126,8 @@ def next_action(b: ExpertBundle) -> str:
             return "connect_google"
         if b.source is None:
             return "add_source"
-        if e.about_you is None:
+        # Ideas alone don't finish the step: an answer, or skipping it, does.
+        if not e.about_you or not (e.about_you.get("answer") or e.about_you.get("skipped")):
             return "about_you"
         if e.profile is None:
             return "review_profile"
