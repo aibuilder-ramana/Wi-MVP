@@ -15,6 +15,7 @@ cffi==2.1.1
 charset-normalizer==3.5.2
 click==8.5.1
 cryptography==50.0.2
+defusedxml==0.7.1
 distro==1.9.0
 dnspython==2.9.2
 docstring_parser==0.18.0
@@ -78,6 +79,7 @@ pydantic==2.14.3
 pydantic_core==2.50.4
 PyJWT==2.15.1
 pyparsing==3.3.3
+pypdf==7.2.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
 PyYAML==6.0.3
