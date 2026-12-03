@@ -19,6 +19,8 @@ from wi_common.utils.timezones import e164, phone_timezone
 
 from ..auth import otp
 from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
+from ..expert_onboarding.router import expert_summary
+from ..expert_onboarding.schemas import ExpertSummaryOut
 from . import account_deletion
 
 logger = logging.getLogger("wi_web_service")
@@ -34,6 +36,8 @@ class MeResponse(BaseModel):
     reply_channel: str
     preferences: dict[str, Any]
     timezone: str | None = None
+    # The expert side, if any (Wi Experts; null while EXPERT_ONBOARDING_ENABLED is off).
+    expert: ExpertSummaryOut | None = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -57,8 +61,11 @@ async def get_me(user: User = CurrentUser) -> MeResponse:
             db_user = await signed_in_row(session, user)
             db_user.set_timezone(phone_timezone(e164(db_user.phone_number)), "phone")
             await session.flush()
-            return MeResponse.from_user(db_user)
-    return MeResponse.from_user(user)
+            me = MeResponse.from_user(db_user)
+    else:
+        me = MeResponse.from_user(user)
+    me.expert = await expert_summary(user)
+    return me
 
 
 class UpdateMeRequest(BaseModel):
@@ -92,6 +99,7 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser) -> MeRespon
             db_user.preferences = {**db_user.preferences, **body.preferences}
         await session.flush()
         result = MeResponse.from_user(db_user)
+    result.expert = await expert_summary(user)
     return result
 
 
