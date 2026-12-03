@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
-from wi_common.utils.phone import find_user_by_phone, national_number
+from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory import context as memory_context
@@ -208,10 +208,14 @@ async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> 
     gets created and no real wi_welcome_v1 template gets sent, with
     nothing to show for it in Postgres.
     """
-    national = national_number(phone_number)
+    # Every digit, country code included: the last ten alone would also
+    # delete another country's number that ends the same way.
+    digits = phone_digits(phone_number)
+    if not digits:
+        return
     for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
         # S608: table names come from the fixed tuple above, never from input.
-        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{national}"})  # noqa: S608
+        await session.execute(text(f"DELETE FROM {table} WHERE thread_id LIKE :pat"), {"pat": f"%{digits}"})  # noqa: S608
 
 
 async def delete_account_everywhere(user: User | None, phone_number: str | None) -> dict[str, object]:
