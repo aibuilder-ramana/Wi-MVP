@@ -8,6 +8,7 @@ contract §6.2). Behind EXPERT_ONBOARDING_ENABLED: off, every route is a 404.
     PUT    /api/me/expert/source     the expert's LinkedIn (existing connector)
     POST   /api/me/expert/source/resume  a PDF or .docx résumé, turned into text here
     POST   /api/me/expert/ai/ideas   "ideas you can mention", from the source
+    POST   /api/me/expert/ai/transcribe  a voice note → text (nothing stored)
     PUT    /api/me/expert/about-you  what the expert said (text or a reviewed transcript)
     POST   /api/me/expert/ai/profile the profile, from the source and the answer
     POST   /api/me/expert/ai/expertises  name their expertises with the taxonomy
@@ -27,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.clients import TranscriptionUnavailable
 from wi_common.db.models import (
     Expert,
     ExpertConsent,
@@ -533,3 +535,32 @@ async def set_expertise_status(expertise: str, body: ExpertiseStatusIn, user: Us
         row.status = body.status
         expert.updated_at = datetime.now(UTC)
         return await _out(session, expert)
+
+
+@router.post("/ai/transcribe")
+async def transcribe_voice(file: UploadFile, user: User = CurrentUser) -> dict[str, str]:
+    """A voice note from "Tell us about you" → {"text"}. Needs the voice
+    consent. The audio is sent to the provider and not kept; nothing is
+    stored here either - the expert reviews the text and sends it with PUT
+    about-you."""
+    data = await file.read(ai.MAX_AUDIO_BYTES + 1)
+    if len(data) > ai.MAX_AUDIO_BYTES:
+        fail(413, "file_too_large", max_bytes=ai.MAX_AUDIO_BYTES)
+    if not data:
+        fail(422, "validation", field="file", reason="no recording received")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user)
+        if "voice" not in state.active_consents(await state.load(session, expert)):
+            fail(422, "consent_required", kind="voice", current_version=rules.CURRENT_CONSENTS[expert.market]["voice"])
+        await _ai_allowed(session, user)
+    try:
+        text = await ai.transcribe(user.id, data)
+    except ai.UnsupportedAudio:
+        fail(415, "unsupported_file", accepted=["webm", "mp4"])
+    except TranscriptionUnavailable:
+        fail(503, "transcription_unavailable")
+    except ai.AiFailed:
+        fail(502, "ai_failed")
+    if not text:
+        fail(422, "no_speech", reason="we didn't catch anything: try again, closer to the mic")
+    return {"text": text[: ai.MAX_ANSWER_CHARS]}
