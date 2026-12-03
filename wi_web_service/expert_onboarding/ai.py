@@ -23,6 +23,8 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import LLMUsageDaily, TaxonomyExpertise
 
+from ..config import get_settings
+
 logger = logging.getLogger("wi_web_service.expert_onboarding.ai")
 
 MAX_SOURCE_CHARS = 8_000
@@ -53,9 +55,15 @@ async def calls_today(session: AsyncSession, user_id: uuid.UUID) -> int:
 
 
 def _client(user_id: uuid.UUID) -> LLMClient:
+    """OpenAI: EXPERT_LLM_MODEL (gpt-6-luna, reasoning "none" by default).
+    Any other provider: its LLM_MODEL, no reasoning setting."""
     cfg = get_data_access_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url,
-                        usage=LLMUsage(Feature.EXPERT_ONBOARDING, user_id))
+    app = get_settings().app
+    usage = LLMUsage(Feature.EXPERT_ONBOARDING, user_id)
+    if cfg.provider == "openai" and app.expert_llm_model:
+        return build_client(cfg.provider, app.expert_llm_model, cfg.api_key, cfg.base_url, usage=usage,
+                            reasoning_effort=app.expert_llm_reasoning_effort or None)
+    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=usage)
 
 
 def _schema(name: str, properties: dict[str, Any]) -> dict[str, Any]:

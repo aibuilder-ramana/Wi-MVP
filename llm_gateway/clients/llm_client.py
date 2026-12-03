@@ -236,13 +236,30 @@ class OpenAIChatLLMClient(LLMClient):
     Supports response_format so callers wanting structured/JSON output (e.g.
     Graphiti's OpenAIGenericClient) get it enforced API-side rather than
     just prompted for.
+
+    `reasoning_effort` is for OpenAI's reasoning models (e.g. gpt-6-luna,
+    whose default effort is "medium"; "none" answers with no reasoning
+    tokens). When it is set, the request sends it and uses
+    max_completion_tokens, which those models require instead of
+    max_tokens. Unset (the default), the request is exactly as before - so
+    OpenAI-compatible self-hosted servers that don't know these parameters
+    keep working.
     """
 
-    def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage):
+    def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage,
+                 reasoning_effort: str | None = None):
         self._client = _sdk("openai", api_key, base_url or None, sync=True)
         self._api_key, self._base_url = api_key, base_url or None
         self._model = model
         self._usage = usage
+        self._reasoning_effort = reasoning_effort
+
+    def _limits(self, max_tokens: int) -> dict[str, Any]:
+        # getattr: some tests build the client without __init__.
+        effort = getattr(self, "_reasoning_effort", None)
+        if effort is None:
+            return {"max_tokens": max_tokens}
+        return {"max_completion_tokens": max_tokens, "reasoning_effort": effort}
 
     def complete(
         self,
@@ -274,7 +291,7 @@ class OpenAIChatLLMClient(LLMClient):
         with llm_span("chat", "openai", self._model, self._usage):
             response = self._client.chat.completions.create(
                 model=self._model,
-                max_tokens=max_tokens,
+                **self._limits(max_tokens),
                 **OPENAI_ZDR_KWARGS,
                 messages=[
                     {"role": "system", "content": system},
@@ -308,7 +325,7 @@ class OpenAIChatLLMClient(LLMClient):
             with llm_span("chat", "openai", self._model, self._usage), _timed("openai", self._model, self._usage):
                 response = await _sdk("openai", self._api_key, self._base_url, sync=False).chat.completions.create(
                     model=self._model,
-                    max_tokens=max_tokens,
+                    **self._limits(max_tokens),
                     **OPENAI_ZDR_KWARGS,
                     messages=[
                         {"role": "system", "content": system},
@@ -443,19 +460,22 @@ def check_base_url(base_url: str) -> None:
         )
 
 
-def build_client(
+def build_client(  # noqa: PLR0913 - provider settings, plus usage and the optional reasoning effort
     provider: str, model: str = "", api_key: str = "", base_url: str = "", *, usage: LLMUsage,
+    reasoning_effort: str | None = None,
 ) -> LLMClient:
     """Pure factory - the caller resolves provider/model/api_key from its
     own config and passes them explicitly, along with who and what the
     calls are for (usage: see llm_gateway.usage). Enforces the ZDR
-    endpoint allowlist above (check_base_url).
+    endpoint allowlist above (check_base_url). `reasoning_effort` only
+    applies to OpenAI (see OpenAIChatLLMClient).
     """
     check_base_url(base_url)
     if provider == "anthropic":
         return AnthropicLLMClient(model=model, api_key=api_key, usage=usage)
     if provider == "openai":
-        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None, usage=usage)
+        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None, usage=usage,
+                                   reasoning_effort=reasoning_effort)
     return OfflineTemplateLLMClient()
 
 

@@ -232,3 +232,22 @@ def test_profile_output_is_cleaned(monkeypatch):
     assert out["years_experience"] is None
     assert out["expertise"] == ["Pet nutrition"] and out["extras"] == ["trekking"]
     assert "(the expert skipped this question)" in fake.calls[0]["prompt"]
+
+
+@pytest.mark.parametrize("provider,model,effort", [
+    ("openai", "gpt-6-luna", "none"),     # the onboarding's own model, no reasoning
+    ("anthropic", "claude-x", None),      # other providers: their LLM_MODEL
+])
+def test_the_onboarding_model(monkeypatch, provider, model, effort):
+    from llm_gateway.clients import llm_client
+    from wi_common.config import get_settings as data_settings
+
+    llm = data_settings().llm
+    monkeypatch.setattr(llm, "provider", provider)
+    monkeypatch.setattr(llm, "model", "claude-x")
+    monkeypatch.setattr(llm, "openai_api_key", "sk-test")
+    monkeypatch.setattr(llm, "anthropic_api_key", "sk-ant-test")
+    built = ai._client(uuid.uuid4())
+    assert built._model == model
+    if provider == "openai":
+        assert isinstance(built, llm_client.OpenAIChatLLMClient) and built._limits(10)["reasoning_effort"] == effort
