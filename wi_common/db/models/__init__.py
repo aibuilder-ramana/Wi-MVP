@@ -18,6 +18,17 @@ from .enums import (
     SyncStatus,
     UserStatus,
 )
+from .expert import (
+    Expert,
+    ExpertConsent,
+    ExpertCredential,
+    ExpertExpertise,
+    ExpertIdentityCheck,
+    ExpertOffering,
+    ExpertSource,
+    TaxonomyDomain,
+    TaxonomyExpertise,
+)
 from .expertise import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -75,6 +86,8 @@ __all__ = [
     "QueryEvent",
     "ExpertRecommendation", "LLMDailySpend", "LLMUsageDaily", "WaitlistEntry",
     "TopicAlias", "TopicLink",
+    "Expert", "ExpertSource", "ExpertOffering", "ExpertConsent", "ExpertIdentityCheck",
+    "ExpertExpertise", "ExpertCredential", "TaxonomyDomain", "TaxonomyExpertise",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
