@@ -3,11 +3,13 @@ what the server owns: next_action, bookable, the credential status of each
 expertise and the identity-check summary (contract §4, §5). Nothing here is
 ever taken from the client.
 """
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +17,7 @@ from wi_common.db.models import (
     Expert,
     ExpertConsent,
     ExpertCredential,
+    ExpertCredentialFile,
     ExpertExpertise,
     ExpertIdentityCheck,
     ExpertOffering,
@@ -26,6 +29,8 @@ from . import rules
 from .schemas import (
     AboutYouOut,
     ConsentOut,
+    CredentialOut,
+    CredentialRule,
     ExpertiseOut,
     ExpertOut,
     ExpertSummaryOut,
@@ -39,6 +44,7 @@ from .schemas import (
 )
 
 ID_CHECK_ATTEMPTS_PER_DAY = 3
+logger = logging.getLogger("wi_web_service.expert_onboarding.state")
 
 
 @dataclass
@@ -49,6 +55,8 @@ class ExpertBundle:
     consents: list[ExpertConsent]
     checks: list[ExpertIdentityCheck]                 # newest first
     expertises: list[tuple[ExpertExpertise, TaxonomyExpertise, ExpertCredential | None]]
+    # Current credentials that carry a certificate file (decision log D15).
+    credential_files: frozenset[uuid.UUID] = frozenset()
 
 
 async def load(session: AsyncSession, expert: Expert) -> ExpertBundle:
@@ -76,6 +84,12 @@ async def load(session: AsyncSession, expert: Expert) -> ExpertBundle:
             .order_by(ExpertCredential.created_at)
         )).scalars().all()
         latest = {c.expert_expertise_id: c for c in credentials}   # newest wins
+    files: frozenset[uuid.UUID] = frozenset()
+    if latest:
+        files = frozenset((await session.execute(
+            select(ExpertCredentialFile.credential_id)
+            .where(ExpertCredentialFile.credential_id.in_([c.id for c in latest.values()]))
+        )).scalars().all())
     return ExpertBundle(
         expert=expert,
         source=await session.get(ExpertSource, expert.id),
@@ -83,6 +97,7 @@ async def load(session: AsyncSession, expert: Expert) -> ExpertBundle:
         consents=list(consents),
         checks=list(checks),
         expertises=[(e, t, latest.get(e.id)) for e, t in rows],
+        credential_files=files,
     )
 
 
@@ -149,6 +164,21 @@ def credential_status(b: ExpertBundle, taxonomy: TaxonomyExpertise, credential: 
     if not (taxonomy.credential_rules or {}).get(b.expert.market):
         return "not_required"
     return credential.status if credential else "missing"
+
+
+def credential_rule(market: str, taxonomy: TaxonomyExpertise) -> CredentialRule | None:
+    """The rule shown to the expert. Rules are written through the internal
+    taxonomy API (validated); a malformed hand-edited row is logged and left
+    out rather than breaking every GET of its experts. The credential status
+    still reads it as required."""
+    rule = (taxonomy.credential_rules or {}).get(market)
+    if not rule:
+        return None
+    try:
+        return CredentialRule.model_validate(rule)
+    except ValidationError:
+        logger.warning("malformed credential rule", extra={"expertise": taxonomy.id, "market": market})
+        return None
 
 
 def identity_check(b: ExpertBundle) -> IdentityCheckOut:
@@ -232,6 +262,12 @@ def to_out(b: ExpertBundle) -> ExpertOut:
                 title=x.title, covers=x.covers, status=x.status,  # type: ignore[arg-type]
                 credential=credential_status(b, t, c),  # type: ignore[arg-type]
                 credential_note=c.note if c and c.status == "rejected" else None,
+                credential_rule=credential_rule(e.market, t),
+                submitted=CredentialOut(
+                    register_name=c.register, registration_number=c.registration_number,
+                    name_on_register=c.name_on_register, has_file=c.id in b.credential_files,
+                    submitted_at=c.created_at,
+                ) if c else None,
             )
             for x, t, c in b.expertises
         ],

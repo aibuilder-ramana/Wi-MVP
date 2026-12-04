@@ -56,6 +56,15 @@ class AppConfig(BaseSettings):
     # (2026-11-29): same accuracy as larger models on English, twice as fast.
     expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
 
+    # The real-person check (/api/me/expert/identity-check). The method is
+    # still being chosen (contract §7.1), so there is no "live" yet:
+    # "off" (default) answers 503; "mock" decides from the file name and is
+    # refused when APP_ENV=production, so it can never verify a real expert.
+    expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
+
+    def expert_identity_mock(self) -> bool:
+        return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
+
     def expert_markets_open(self) -> frozenset[str]:
         return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 

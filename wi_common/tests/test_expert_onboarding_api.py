@@ -243,7 +243,8 @@ def test_expertises_show_the_credential_status_for_the_market(live_db, client, e
     live_db.add(TaxonomyDomain(id="pet_care", name="Pet care"), TaxonomyDomain(id="health", name="Health", status="new"))
     live_db.add(
         TaxonomyExpertise(id="veterinarian", domain_id="pet_care", name="Veterinarian",
-                          credential_rules={"IN": {"registers": ["State Veterinary Council"]}}),
+                          credential_rules={"IN": {"registers": ["State Veterinary Council"], "number_label": "Registration number",
+                                                  "what": "Your registration, looked up in the register."}}),
         TaxonomyExpertise(id="dog_walker", domain_id="pet_care", name="Dog walker"),
         TaxonomyExpertise(id="pediatrician", domain_id="health", name="Pediatrician", status="new"),
     )
