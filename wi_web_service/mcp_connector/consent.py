@@ -56,6 +56,7 @@ h1{{font-size:20px;margin:0 0 8px}} p{{line-height:1.5;color:#4a5263}} .muted{{c
 ul{{padding-left:18px;margin:6px 0 14px}} li{{margin:6px 0;line-height:1.4}} h2{{font-size:14px;margin:18px 0 4px}}
 input{{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #d6dae2;border-radius:10px;margin:8px 0}}
 button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margin-top:8px;cursor:pointer}}
+.phone-row{{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}} label{{font-size:13px;color:#4a5263}}
 .primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
 </style></head><body><main class="card">{body}</main></body></html>""", status_code=status)
 
@@ -68,7 +69,10 @@ def _sign_in(request_id: str) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
     return _page(f"""<h1>Sign in to Wi</h1>
 <p>Enter the WhatsApp number you use with Wi. We'll send you a code on WhatsApp.</p>
-<div id="step-phone"><input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210">
+<div id="step-phone"><div class="phone-row">
+<div><label for="country">Country code</label><input id="country" type="tel" inputmode="tel" autocomplete="tel-country-code" value="+91" aria-label="Country code"></div>
+<div><label for="phone">WhatsApp number</label><input id="phone" type="tel" autocomplete="tel-national" placeholder="98765 43210"></div>
+</div>
 <button class="primary" id="send">Send code</button></div>
 <div id="step-code" hidden><input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code">
 <button class="primary" id="verify">Sign in</button></div>
@@ -76,6 +80,14 @@ def _sign_in(request_id: str) -> HTMLResponse:
 <script>
 (function () {{
   var msg = document.getElementById('msg');
+  // The country code is its own field (+91 by default, anyone can change it);
+  // a number typed with its own "+..." is used as it is.
+  function fullNumber() {{
+    var number = document.getElementById('phone').value.trim();
+    if (number.charAt(0) === '+') return number;
+    var code = document.getElementById('country').value.replace(/[^0-9]/g, '');
+    return (code ? '+' + code + ' ' : '') + number;
+  }}
   function post(path, body) {{
     return fetch(path, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(body),
                          credentials: 'same-origin'}})
@@ -83,13 +95,13 @@ def _sign_in(request_id: str) -> HTMLResponse:
   }}
   document.getElementById('send').addEventListener('click', function () {{
     msg.textContent = '';
-    post('/consent/code', {{phone_number: document.getElementById('phone').value}})
+    post('/consent/code', {{phone_number: fullNumber()}})
       .then(function () {{ document.getElementById('step-phone').hidden = true; document.getElementById('step-code').hidden = false; }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
   document.getElementById('verify').addEventListener('click', function () {{
     msg.textContent = '';
-    post('/consent/verify', {{phone_number: document.getElementById('phone').value, code: document.getElementById('code').value}})
+    post('/consent/verify', {{phone_number: fullNumber(), code: document.getElementById('code').value}})
       .then(function () {{ window.location.href = '/consent?request=' + encodeURIComponent('{rid}'); }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
