@@ -77,6 +77,12 @@ Jev reads literally, so put boundary cases in the criteria; name the part of
 |---|---|
 | `criticality/v1.0` | First draft. Suppressed "Bruno is inactive, worried" (0.45). |
 | `criticality/v1.1` (default) | One condition; counts a short worry about a named someone. [dev](bundles/criticality/v1.1/report-dev.md) and [holdout](bundles/criticality/v1.1/report-holdout.md) reports. |
+| `criticality/v1.3` | Extends v1.1 to count substantive planning for a real personal milestone, such as a close friend's bachelor party. Generic ideas, fictional events, routine gatherings and event lookups stay outside the milestone criterion. |
+
+Select the milestone bundle with `CRITICALITY_BUNDLE=criticality/v1.3`. It uses
+the same model, earlier-message context and thresholds as v1.1. The local
+benchmark can include the milestone cases with
+`python -m scripts.benchmark_wi_criticality --milestones --output docs/wi-criticality-v1.3-benchmark.html`.
 
 ## How much to trust the scores
 
