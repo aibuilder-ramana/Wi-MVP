@@ -11,6 +11,10 @@ answer:
                    suggested reminder from an email deadline
     details        a tool asking for what it can't act without ("What
                    should the email say?" - drafts/awaiting.py)
+    questions      clarifying questions before an answer, and the plan
+                   offer after one (drafts/open_items.py)
+All of them are "open items": one list, so a reply is matched against
+everything Wi is waiting on, and a button carries its item's id.
 
 How an answer is found (one path for all of them):
 1. live_items: every unexpired item, newest first.
@@ -45,6 +49,12 @@ NUDGE_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "n
 # giving them ("d"), or dropped ("n").
 AWAITING_KIND = "awaiting_details"
 DETAILS_ANSWER = "g"   # its own code: "d" already means "show details" for a suggested reminder
+# Clarifying questions before an answer, and the plan offer after one (open_items.py).
+CLARIFY_KIND = "clarify_questions"
+PLAN_OFFER_KIND = "plan_offer"
+JUST_SUGGEST_ANSWER = "s"
+MAKE_PLAN_ANSWER = "m"
+QUESTION_KINDS = (AWAITING_KIND, CLARIFY_KIND, PLAN_OFFER_KIND)
 
 # Every draft kind confirm_pending / cancel_pending carry out themselves.
 WRITE_KINDS = (
@@ -61,6 +71,8 @@ _LABELS = {
     "forget_memory": "request to forget",
     "nudge_deadline_suggestion": "suggested reminder",
     AWAITING_KIND: "request waiting for details",
+    CLARIFY_KIND: "clarifying questions",
+    PLAN_OFFER_KIND: "plan offer",
 }
 
 YES_NO = (("y", "yes, go ahead"), ("n", "no, drop it"))
@@ -73,7 +85,7 @@ def label_for(kind: str) -> str:
 def kinds_in_play() -> tuple[str, ...]:
     """Reminder questions count only when the Nudges plumbing is on."""
     plumbing = get_data_access_settings().feature_flags.nudges_plumbing_enabled
-    return (*WRITE_KINDS, AWAITING_KIND, *NUDGE_KINDS) if plumbing else (*WRITE_KINDS, AWAITING_KIND)
+    return (*WRITE_KINDS, *QUESTION_KINDS, *NUDGE_KINDS) if plumbing else (*WRITE_KINDS, *QUESTION_KINDS)
 
 
 def ref(action: PendingAgentAction) -> str:
@@ -87,6 +99,11 @@ def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     payload = action.payload or {}
     if action.kind == AWAITING_KIND:
         return ((DETAILS_ANSWER, "gives any of the details Wi asked for (free text)"), ("n", "never mind, drop the request"))
+    if action.kind == CLARIFY_KIND:
+        return ((DETAILS_ANSWER, "answers any of the questions (free text)"),
+                (JUST_SUGGEST_ANSWER, "just suggest / you decide / go ahead without answering"), ("n", "never mind"))
+    if action.kind == PLAN_OFFER_KIND:
+        return ((MAKE_PLAN_ANSWER, "yes, make it a plan Wi tracks"), ("n", "no thanks"))
     if action.kind == "nudge_deadline_suggestion":
         return (("y", "yes, set the reminder"), ("n", "no, skip it"), ("d", "show the details first - why Wi suggested it, which email it came from"),
                 ("s", "don't suggest this again"), ("1", "the first date offered"), ("2", "the second date offered"))
@@ -103,13 +120,26 @@ def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     return YES_NO
 
 
+def _describe_awaiting(p: dict[str, Any]) -> str:
+    known = "; ".join(f"{key}: {value}" for key, value in (p.get("known") or {}).items())
+    return f"Wi asked for details before {p.get('action', 'doing it')}: \"{p.get('question', '')}\" " \
+           f"(their request: \"{p.get('request', '')}\"" + (f"; already given - {known}" if known else "") + ")"
+
+
+def _describe_question(kind: str, p: dict[str, Any]) -> str:
+    parked = "(parked - asked before a newer question) " if p.get("parked") else ""
+    if kind == CLARIFY_KIND:
+        return f"{parked}clarifying questions before answering \"{p.get('request', '')}\": {p.get('question', '')}"
+    if kind == PLAN_OFFER_KIND:
+        return f"the offer to turn \"{p.get('question', '')}\" into a plan Wi tracks"
+    return parked + _describe_awaiting(p)
+
+
 def describe(action: PendingAgentAction) -> str:
     """What the item is, for the classifier and for "which one?"."""
     p = action.payload or {}
-    if action.kind == AWAITING_KIND:
-        known = "; ".join(f"{key}: {value}" for key, value in (p.get("known") or {}).items())
-        return f"Wi asked for details before {p.get('action', 'doing it')}: \"{p.get('question', '')}\" " \
-               f"(their request: \"{p.get('request', '')}\"" + (f"; already given - {known}" if known else "") + ")"
+    if action.kind in QUESTION_KINDS:
+        return _describe_question(action.kind, p)
     if action.kind in NUDGE_KINDS:
         return f"{label_for(action.kind)}: {p.get('question') or p.get('summary') or 'waiting for an answer'}"
     if action.kind == "send_email":
@@ -182,18 +212,23 @@ async def choose(
     return items[0]
 
 
-async def create_pending_action(user_id: uuid.UUID, kind: str, payload: dict[str, Any], ttl_minutes: int) -> None:
+async def create_pending_action(
+    user_id: uuid.UUID, kind: str, payload: dict[str, Any], ttl_minutes: int,
+) -> PendingAgentAction:
     """Saves a freshly drafted write action awaiting the user's yes -
-    every draft tool calls this with its own `kind` and `payload`."""
+    every draft tool calls this with its own `kind` and `payload` - or an
+    open question (open_items.py). Returns the saved item."""
     async with db_manager.session() as session:
-        session.add(PendingAgentAction(
+        item = PendingAgentAction(
             user_id=user_id,
             kind=kind,
             payload=payload,
             status=PendingActionStatus.PENDING,
             expires_at=datetime.now(UTC) + timedelta(minutes=ttl_minutes),
-        ))
+        )
+        session.add(item)
         await session.commit()
+    return item
 
 
 @dataclass(frozen=True)

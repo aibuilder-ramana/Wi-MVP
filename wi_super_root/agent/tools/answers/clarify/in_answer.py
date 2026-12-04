@@ -246,6 +246,12 @@ def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None =
     return _replace(base, ask=missing[:limit], assumed=missing[limit:])
 
 
+def answered(check: Check) -> Check:
+    """The user just answered these questions (an open item said so): ask
+    nothing more, assume what's still missing."""
+    return _replace(check, ask=(), assumed=(*check.ask, *check.assumed), asked_before=True)
+
+
 def _replace(check: Check, **changes: Any) -> Check:
     return Check(**{**check.__dict__, **changes})
 

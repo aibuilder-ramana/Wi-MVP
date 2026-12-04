@@ -42,6 +42,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone
 from wi_super_root.agent.graph import record_assistant_message
 from wi_super_root.agent.tools.answers import plan as answer_buttons
+from wi_super_root.agent.tools.drafts import open_items
 from wi_super_root.config import get_settings
 from wi_super_root.onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
 from wi_super_root.whatsapp import inbound
@@ -511,6 +512,10 @@ async def _handle_tap(delivery: _Delivery) -> None:
             delivery.background_tasks, delivery.plumbing, message_id, _handle_nudge_tap,
             delivery.from_number, tap.payload, message_id,
         )
+    elif tap is not None and tap.payload.startswith(open_items.TAP_PREFIX):
+        # A button that carries its open item's id (agent/tools/drafts/open_items.py):
+        # the agent entry point sends it straight to that item.
+        delivery.schedule_agent_answer(tap.payload)
     elif tap is not None and tap.payload in answer_buttons.TAP_MESSAGES:
         # "Just suggest" on clarifying questions, "Make it a plan" / "No
         # thanks" after an answer (agent/tools/answers/plan.py): the same as

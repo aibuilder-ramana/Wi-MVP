@@ -58,7 +58,7 @@ from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
-from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.drafts import open_items, pending
 from wi_super_root.agent.tools.drafts.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
@@ -256,9 +256,23 @@ async def ainvoke_agent(
     # as a note the system prompt says to trust; modify and unrelated
     # leave the message as it is. Nothing waiting: no call at all.
     content = question
-    answer = await _decide_waiting(graph, user_id, question)
-    if (note := answer.note()) is not None:
-        content = f"{note} {question}"
+    open_items_on = get_agent_settings().agent.open_items_enabled
+    tap = open_items.parse_tap(question) if open_items_on else None
+    if tap is not None:
+        # A button that carries its item's id (open_items.py): straight to
+        # that item - no matching, no guessing.
+        handled = await open_items.handle_tap(user_id, *tap)
+        if handled.reply is not None:
+            return AgentReply([OutboundMessage(text=handled.reply, buttons=handled.buttons)])
+        question = handled.words
+        content = f"{handled.note} {question}"
+    else:
+        answer = await _decide_waiting(graph, user_id, question)
+        note = await _open_item_note(user_id, answer, question) if open_items_on else None
+        if note is None:
+            note = answer.note()
+        if note is not None:
+            content = f"{note} {question}"
 
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
@@ -284,7 +298,36 @@ async def ainvoke_agent(
          "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)},
         config=_run_config(user_id, from_number, inbound_message_id),
     )
-    return reply_from_result(result)
+    reply = reply_from_result(result)
+    if open_items_on and not _asked_this_turn(result):
+        # Nothing new was asked: an interrupted question gets one plain offer.
+        offer = await open_items.resume_offer(user_id)
+        if offer is not None:
+            reply.messages.append(OutboundMessage(text=offer[0], buttons=offer[1]))
+    return reply
+
+
+async def _open_item_note(user_id: uuid.UUID, answer: waiting_answer.Decision, question: str) -> str | None:
+    """A typed answer to clarifying questions or the plan offer: that item is
+    done, and the agent is told exactly what it answered. None for anything
+    else (drafts, reminders and a tool's details keep their own notes)."""
+    if answer.decision != "answer" or not answer.item:
+        return None
+    item = await open_items.find(user_id, answer.item)
+    if item is None or item.kind not in (pending.CLARIFY_KIND, pending.PLAN_OFFER_KIND):
+        return None
+    await open_items.close(user_id, answer.item)
+    return open_items.answered(item, answer.answer, question)[0]
+
+
+def _asked_this_turn(result: dict[str, Any]) -> bool:
+    """This turn's reply asks the user something (questions, a tool's
+    question, or Wi's own reply_to_user)."""
+    messages: list[BaseMessage] = result["messages"]
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
+    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND, REPLY_ARTIFACT_KIND}
+    return any(isinstance(getattr(m, "artifact", None), dict) and m.artifact.get("kind") in asking
+               for m in messages[start:] if isinstance(m, ToolMessage))
 
 
 def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> RunnableConfig:

@@ -31,7 +31,7 @@ from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES
-from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.drafts import open_items, pending
 from wi_super_root.agent.tools.drafts.pending import AWAITING_KIND, create_pending_action
 from wi_super_root.config import get_settings
 
@@ -93,12 +93,13 @@ async def ask(  # noqa: PLR0913 - the waiting request's parts
     answer - with what is already known, so it isn't asked again (live, the
     recipient given at the start was lost by the time the content came)."""
     text = question(action, needed)
+    await open_items.park_older(user_id, AWAITING_KIND)
     await create_pending_action(user_id, AWAITING_KIND, {
         "tool": tool, "action": action, "question": text,
         "request": _latest_user_words(state.get("messages") or [])[:500],
         "needs": [d.key for d in needed],
         "known": {key: value for key, value in (known or {}).items() if str(value or "").strip()},
-    }, get_settings().agent.pending_action_ttl_minutes)
+    }, open_items.ttl_for(AWAITING_KIND))
     return text, {"kind": TOOL_QUESTION_KIND, "text": text}
 
 

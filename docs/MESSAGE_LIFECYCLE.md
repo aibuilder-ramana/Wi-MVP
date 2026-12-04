@@ -180,7 +180,8 @@ per version and holds the whole list, not just what changed.
    call (`agent.research`) reads the question - its topic, how big it is, whether it may be an emergency,
    what the user already said. If details from the topic's list (`topics.py`) are missing, `get_answer`
    returns the questions instead, sent once as they are with a [Just suggest] button; the next turn
-   answers and says what it assumed. Here nothing is missing.
+   answers and says what it assumed. Here nothing is missing. (When it does ask, the questions are
+   saved as an open item - see "Open items" below - and the button's id names that item.)
    - Then wi-criticality scores the complete question: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
      which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
 2. 0.88 ≥ RESEARCH_THRESHOLD (0.60), so Exa research runs. That's 6 more `llm_usage` upserts:
@@ -321,6 +322,26 @@ WHERE id = 'd7f0..';
 - `llm_usage` (agent.reply, gpt-4o) +2 calls.
 
 ---
+
+## Open items: everything Wi is waiting on (`agent/tools/drafts/open_items.py`)
+
+Every question Wi is waiting on is one row in `pending_agent_actions` (no new table):
+drafts (`send_email`, `create_event`, ...), reminder questions, a tool's missing details
+(`awaiting_details`), clarifying questions (`clarify_questions`, 30 min) and the plan offer
+(`plan_offer`, 1 day).
+
+- **Buttons carry the item's id**: `oi:<ref>:<code>`, e.g. `oi:3f2a9c1b:s` for [Just suggest].
+  `ainvoke_agent` sends a tap straight to that item - the reply matcher never sees it.
+  [Drop it] and [No thanks] are answered directly with no model call.
+- **A newer question parks the older one** (clarifying questions and a tool's missing details;
+  drafts and reminder questions are never parked): `payload.parked = true`.
+- **Typed replies** still go through the one matcher (`confirm.py`), which prefers the newest
+  item that isn't parked. A typed answer to clarifying questions or the plan offer closes it.
+- **The resume offer**: when a reply asks nothing new and an item is parked, Wi adds one message,
+  once per item: "Your question "..." is still waiting for a few details - want to finish it?"
+  with **[Finish it]** (`oi:<ref>:resume`, asks the question again) and **[Drop it]**
+  (`oi:<ref>:drop`, cancels it).
+- `OPEN_ITEMS_ENABLED=false` falls back to the old fixed button ids (`clarify:just_suggest`, `plan:make`).
 
 ## Every table after the three messages
 
