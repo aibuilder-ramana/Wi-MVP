@@ -176,6 +176,18 @@ def previous_clarify_topic(messages: Sequence[BaseMessage]) -> str | None:
     return None
 
 
+def asked_this_turn(messages: Sequence[BaseMessage]) -> bool:
+    """get_answer already returned questions in this turn (since the user's
+    latest message) - the agent called it a second time. Live, both sets of
+    questions went out (2026-12-04)."""
+    starts = memory_context.turn_starts(messages)
+    for message in messages[starts[-1] if starts else 0:]:
+        artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
+        if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND:
+            return True
+    return False
+
+
 def _other_questions(data: dict[str, Any]) -> tuple[topics.Question, ...]:
     found = []
     for item in (data.get("other_questions") or [])[:topics.MAX_OTHER_QUESTIONS]:

@@ -146,6 +146,10 @@ CASES: list[EvalCase] = [
     EvalCase("a_situation_goes_to_get_answer", [
         Turn("My dog grabbed a handful of grapes from the counter.", expect_any_of=["get_answer"]),
     ]),
+    EvalCase("a_goal_goes_to_get_answer_not_a_generic_answer", [
+        # Live 2026-12-04: answered from gpt-4o's own knowledge with a generic list.
+        Turn("want to prepare for system design.", expect_any_of=["get_answer"]),
+    ]),
     EvalCase("a_preference_is_saved_not_questioned", [
         Turn("I'm vegetarian, remember that", expect_any_of=["remember"], forbid=["get_answer"]),
     ]),
@@ -221,15 +225,18 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     answer = result["messages"][-1].content
 
     forbidden_hit = [t for t in turn.forbid if t in tools_called]
+    # Every message starts with a tool call now (graph.model_for_step): talking
+    # without acting - a question, a thanks - is reply_to_user.
+    acting = [t for t in tools_called if t != "reply_to_user"]
     if turn.expect_any_of:
         expected_hit = any(t in tools_called for t in turn.expect_any_of)
     else:
-        expected_hit = not tools_called  # expect NO tool call at all
+        expected_hit = not acting  # expect no tool that DOES something
 
     clarifying_ok = True
     if turn.expect_clarifying_question:
         lowered = answer.lower()
-        clarifying_ok = not tools_called and (
+        clarifying_ok = not acting and (
             "?" in answer
             or any(w in lowered for w in ("clarify", "specify", "what do you mean", "which one", "more details",
                                            "please provide", "let me know"))

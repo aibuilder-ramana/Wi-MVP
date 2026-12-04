@@ -36,6 +36,8 @@ from wi_super_root.config import get_settings
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
 RESEARCH_ARTIFACT_KIND = "research"
+ALREADY_ASKED = ("These questions were already sent to the user. Stop here and wait for their reply - "
+                 "don't call get_answer again in this turn.")
 
 
 def with_profile(details: str, profile_text: str | None) -> str:
@@ -83,11 +85,25 @@ async def get_answer(
     Wi decides how deep to go. If the reply comes back as a finished answer
     with steps and sources, it goes to the user exactly as returned: add
     nothing after it. It may instead come back as a few questions for the
-    user: those are sent as they are, once. When the user replies to them,
-    call get_answer again with the complete question including their
-    answers (put what they answered in details); it will not ask again.
+    user: those are sent as they are - stop there and don't call get_answer
+    again until the user replies. When they reply, call get_answer with the
+    complete question including their answers (put what they answered in
+    details); it will not ask again.
     """
+    return await answer(question, details, config, state)
+
+
+async def answer(
+    question: str, details: str, config: RunnableConfig, state: dict[str, Any],
+) -> tuple[str, dict[str, Any] | None]:
+    """get_answer itself, callable from code (reply_to_user sends a too-long
+    reply here instead)."""
     user_id = config["configurable"]["user_id"]
+    # A second call in the same turn after questions went out: ask nothing,
+    # research nothing - the user hasn't answered yet.
+    if in_answer.asked_this_turn(state.get("messages") or []):
+        logger.info("get_answer", extra={"route": "already_asked"})
+        return ALREADY_ASKED, None
     verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
     deep = criticality_gate.goes_deep(verdict)
 
