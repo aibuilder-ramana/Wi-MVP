@@ -56,10 +56,22 @@ init_telemetry("wi-web-service")  # OpenTelemetry - export off until OTEL_EXPORT
 logger = logging.getLogger("wi_web_service")
 
 
+# The Claude connector (mcp_connector/): its own host, off unless MCP_ENABLED.
+_mcp_server = None
+if get_settings().mcp.enabled:
+    from .mcp_connector.server import build_app as build_mcp_app
+
+    _mcp_server, _mcp_app = build_mcp_app()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-web-service")
-    yield
+    if _mcp_server is None:
+        yield
+        return
+    async with _mcp_server.session_manager.run():
+        yield
 
 
 app = FastAPI(
@@ -81,7 +93,9 @@ app.add_middleware(StrictCSPMiddleware)
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
 # The per-phone OTP limits in auth/otp.py still apply on top of this.
-_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/")
+_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/",
+                    # the Claude connector's sign-in and OAuth endpoints (MCP_PUBLIC_URL's host)
+                    "/consent", "/register", "/token", "/authorize")
 PUBLIC_REQUESTS_PER_MINUTE = 30
 
 
@@ -130,6 +144,12 @@ app.include_router(expert_onboarding_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+if _mcp_server is not None:
+    # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
+    # every other path there is the web app as before.
+    from .mcp_connector.server import ConnectorPaths
+
+    app.router.routes.insert(0, ConnectorPaths(get_settings().mcp.host, _mcp_app))
 
 STATE_COOKIE = "oauth_state"
 SOURCES_COOKIE = "oauth_sources"

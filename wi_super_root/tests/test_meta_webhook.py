@@ -145,6 +145,20 @@ async def test_a_tap_on_an_old_wi_social_card_is_ignored(wired, message):
     assert calls.nudge_taps == calls.answers == [] and calls.finished == ["wamid.s"]
 
 
+@pytest.mark.parametrize(("payload", "title", "words"), [
+    ("clarify:just_suggest", "Just suggest", "Just suggest - go ahead and assume the rest."),
+    ("plan:make", "Make it a plan", "Yes, make it a plan Wi tracks with me."),
+    ("plan:no", "No thanks", "No thanks, I don't need a plan."),
+])
+async def test_an_answer_button_tap_reaches_the_agent_as_words(wired, payload, title, words):
+    """The "Just suggest" and plan-offer buttons (agent/tools/answers/plan.py) work like typing those words."""
+    calls, _ = wired
+    await handle({"id": "wamid.b", "from": "14155550100", "type": "interactive",
+                  "interactive": {"type": "button_reply", "button_reply": {"id": payload, "title": title}}})
+    [(from_number, body, _kwargs)] = calls.answers
+    assert (from_number, body) == ("14155550100", words) and calls.nudge_taps == []
+
+
 async def test_an_unknown_payload_is_ignored_and_finished(wired):
     calls, _ = wired
     await handle({"id": "wamid.u", "from": "14155550100", "type": "button", "button": {"payload": "who-knows", "text": "?"}})

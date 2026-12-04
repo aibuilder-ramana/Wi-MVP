@@ -170,15 +170,16 @@ def test_rows_left_finds_every_trace_of_a_number(checkpoints):
     checkpoints.user(phone_number="+918000000002")
     checkpoints.sql("INSERT INTO checkpoints VALUES ('whatsapp:918000000001'), (:u), ('someone-else')", u=str(asha.id))
 
-    assert run(ops._user_ids_for("8000000001")) == [asha.id]
-    left = run(ops._rows_left([asha.id], "8000000001"))
+    assert run(ops._user_ids_for("918000000001")) == [asha.id]
+    assert run(ops._user_ids_for("8000000001")) == []          # the last ten digits alone match nobody
+    left = run(ops._rows_left([asha.id], "918000000001"))
     assert left == {"whatsapp_threads": 2, "users": 1}
 
 
 @requires_db
 def test_rows_left_is_empty_once_everything_is_gone(checkpoints):
-    assert run(ops._user_ids_for("8000000001")) == []
-    assert run(ops._rows_left([uuid.uuid4()], "8000000001")) == {}
+    assert run(ops._user_ids_for("918000000001")) == []
+    assert run(ops._rows_left([uuid.uuid4()], "918000000001")) == {}
 
 
 def test_a_failed_ops_deletion_is_a_503_and_stops(monkeypatch):
@@ -196,6 +197,27 @@ def test_a_failed_ops_deletion_is_a_503_and_stops(monkeypatch):
 
     response = TestClient(app).delete("/internal/ops/accounts/by-phone/+918000000001", headers={"X-Service-Token": "t" * 40})
     assert response.status_code == 503 and "safe to retry" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("phone", ["8000000001", "80000-00001", "1234"])
+def test_ops_deletion_needs_the_country_code(monkeypatch, phone):
+    """The last ten digits are shared across countries (+1 / +91): without the
+    country code nothing is looked up or deleted, and ops is told why."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    import wi_common.security.service_auth as service_auth
+
+    lookup = AsyncMock(return_value=[uuid.uuid4()])
+    monkeypatch.setattr(ops, "_user_ids_for", lookup)
+    monkeypatch.setattr(service_auth, "get_settings", lambda: SimpleNamespace(
+        security=SimpleNamespace(internal_service_token="t" * 40), app=SimpleNamespace(env="production")))
+    app = FastAPI()
+    app.include_router(ops.router)
+
+    response = TestClient(app).delete(f"/internal/ops/accounts/by-phone/{phone}", headers={"X-Service-Token": "t" * 40})
+    assert response.status_code == 400 and "country code" in response.json()["detail"]
+    lookup.assert_not_called()
 
 
 # --- settings ---------------------------------------------------------------------------

@@ -19,14 +19,18 @@ dependencies = [
     "sentry-sdk>=2.10.0,<3",
     # Traces, metrics and logs over OTLP; export only when
     # OTEL_EXPORTER_OTLP_ENDPOINT is set (telemetry/).
-    "opentelemetry-api>=1.45.0",
-    "opentelemetry-sdk>=1.45.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.45.0",
-    "opentelemetry-instrumentation-fastapi>=0.66b0",
-    "opentelemetry-instrumentation-httpx>=0.66b0",
-    "opentelemetry-instrumentation-asyncpg>=0.66b0",
-    "opentelemetry-instrumentation-aiokafka>=0.66b0",
-    "opentelemetry-instrumentation-logging>=0.66b0",
+    # Capped below 1.46 / 0.67b0: 1.46 deprecates opentelemetry.sdk._logs (which
+    # telemetry/ imports) and its warning fails pytest. Production builds from
+    # requirements.lock (1.45.2); lift the cap when telemetry/ moves to
+    # opentelemetry.sdk.logs and the lock is refreshed.
+    "opentelemetry-api>=1.45.0,<1.46",
+    "opentelemetry-sdk>=1.45.0,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.0,<1.46",
+    "opentelemetry-instrumentation-fastapi>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-httpx>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-asyncpg>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-aiokafka>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-logging>=0.66b0,<0.67b0",
 ]
 
 [project.optional-dependencies]

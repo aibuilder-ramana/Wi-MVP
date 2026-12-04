@@ -10,11 +10,11 @@ sends the reply back on WhatsApp.
 ```
 Meta webhook                    whatsapp/webhook.py
   └─ one turn per person        whatsapp/turns.py         (in order; "still working" note; time limit)
-       ├─ 1. ask first?         clarify/                  (the ONE place Wi asks clarifying questions)
-       └─ 2. the agent          agent/graph.py + agent/tools/
-            ├─ Gmail, Calendar, reminders, food, user tools
+       └─ the agent             agent/graph.py + agent/tools/
+            ├─ Gmail, Calendar, reminders, food, user tools (missing details: asked by the agent, shown in drafts)
             └─ get_answer       agent/tools/answers/      (only for questions that need the web)
                  ├─ score once  answers/criticality/      (Ramana's wi-criticality, the question alone)
+                 ├─ >= 0.60     answers/clarify/          (missing details? ask once, assume the rest)
                  ├─ >= 0.85     research.py + exa.py      (Exa: steps, videos, sources; expert cards after)
                  └─ otherwise   web_search.py             (quick answer)
   └─ reply                      whatsapp/formatting.py -> whatsapp/send.py
@@ -51,11 +51,6 @@ whatsapp/            WhatsApp in and out
   reply.py send.py     AgentReply / OutboundMessage, sending through wi_meta
   cards/               carousel cards and templates (demo)
 
-clarify/             before the agent: the one clarifying step
-  readiness.py         is the message ready? which details are missing?
-  router.py            ask, or hand the agent the message with the details note
-  pending.py           Wi's questions in the thread; does the reply answer them?
-
 agent/               the one LangGraph agent
   graph.py             system prompt, graph, ainvoke_agent()
   state.py
@@ -67,7 +62,7 @@ agent/               the one LangGraph agent
     memory.py            long-term facts (user_memories) - only the ones that match
     shape.py             the small model calls for remember / forget
     context.py           how much of the conversation each part sees (agent: summary + last 10 turns;
-                         clarify 3 turns; yes/no 2; criticality: user's last 2 from 30 min) - the only reader
+                         clarification: the user's last 3 turns; yes/no 2; criticality: user's last 2 from 30 min) - the only reader
     thread.py            storage (checkpoint after every step) + repair of a turn a restart cut off
     messages.py          time-stamped message ids, the summary message
     retention.py         the 30-day sweep: old turns become a summary
@@ -77,6 +72,7 @@ agent/               the one LangGraph agent
                          + location.py timezone.py connections/ (google, swiggy, linkedin)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)
+                         + clarify/ topics.py (the questions per topic) in_answer.py (ask once, assume the rest)
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track

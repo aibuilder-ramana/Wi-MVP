@@ -31,16 +31,19 @@ import functools
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any, Dict, List, Literal, Optional, ParamSpec, Tuple, overload
+from typing import Annotated, Any, Dict, List, Literal, Optional, ParamSpec, Tuple, overload
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent.tools.drafts import awaiting
 from wi_super_root.agent.tools.drafts.pending import create_pending_action
+from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.user.connections.swiggy import SwiggyCaller, authed_swiggy, not_connected_message
 from wi_super_root.config import get_settings
 
@@ -121,14 +124,20 @@ async def _default_address(call_tool: SwiggyCaller) -> tuple[str | None, str | N
 
 @tool(response_format="content_and_artifact")
 @_safe(as_artifact=True)
-async def search_food(query: str, config: RunnableConfig) -> _ArtifactReply:
+async def search_food(
+    config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState], query: str = "",
+) -> _ArtifactReply:
     """Search Swiggy for restaurants or dishes matching a free-text query
     (e.g. "biryani", "healthy under 250"). Returns open restaurants and/or
     matching dishes with their ids, for get_food_menu/add_to_food_cart to
-    use afterwards.
+    use afterwards. Leave `query` empty if the user hasn't said what they
+    want - never guess a cuisine; the tool asks them and keeps it waiting.
     """
     if _not_enabled(config):
         return "Food ordering isn't turned on for this number yet.", None
+    needed = awaiting.missing(food_clarify.ORDER, {"query": query})
+    if needed:
+        return await awaiting.ask(config["configurable"]["user_id"], "search_food", "your food order", needed, state)
     user_id = config["configurable"]["user_id"]
     call_tool, connection = await authed_swiggy(user_id)
     if call_tool is None:
