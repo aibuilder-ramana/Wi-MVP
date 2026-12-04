@@ -80,7 +80,7 @@ def test_every_account_on_the_number_is_deleted_and_reported(env):
 def test_anything_left_is_reported_not_hidden(env):
     state, client = env
     state.left = {"nudges": 1}
-    body = client.delete("/internal/ops/accounts/by-phone/8307952536", headers={"X-Service-Token": TOKEN}).json()
+    body = client.delete("/internal/ops/accounts/by-phone/918307952536", headers={"X-Service-Token": TOKEN}).json()
     assert body["complete"] is False and body["left"] == {"nudges": 1}
 
 

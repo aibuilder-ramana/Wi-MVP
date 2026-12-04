@@ -72,10 +72,12 @@ async def _rows_left(user_ids: list[uuid.UUID], digits: str) -> dict[str, int]:
 @router.delete("/accounts/by-phone/{phone_number}", response_model=dict)
 async def delete_account_by_phone(phone_number: str) -> dict[str, object]:
     digits = phone_digits(phone_number)
-    # A whole number, country code included: anything shorter could match
-    # (and delete) other people's WhatsApp threads by suffix.
-    if len(digits) < NATIONAL_NUMBER_LENGTH:
-        raise HTTPException(status_code=400, detail="not a phone number")
+    # A whole number, country code included: the last ten digits alone are
+    # shared across countries (+1 / +91), and anything shorter could match
+    # other people's WhatsApp threads by suffix. Refused, not just unmatched,
+    # so ops sees why nothing was deleted.
+    if len(digits) <= NATIONAL_NUMBER_LENGTH:
+        raise HTTPException(status_code=400, detail="a full number with its country code, e.g. +918000000001")
 
     user_ids = await _user_ids_for(digits)
     for user_id in user_ids:
