@@ -18,9 +18,9 @@ USER = uuid.uuid4()
 PROFILE = "Lives in Pune, India."
 
 
-def _raw(topic="trip", complexity="multi_step", urgent=False, known=(), label="", other=()):
-    return json.dumps({"topic": topic, "complexity": complexity, "urgent": urgent, "known": list(known),
-                       "other_label": label, "other_questions": list(other)})
+def _raw(topic="trip", complexity="multi_step", urgent=False, known=(), label="", other=(), answers=False):
+    return json.dumps({"topic": topic, "complexity": complexity, "urgent": urgent, "answers_wis_questions": answers,
+                       "known": list(known), "other_label": label, "other_questions": list(other)})
 
 
 def _known(key, quote, source="user"):
@@ -81,12 +81,39 @@ def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
 
 
 def test_one_round_only_after_questions_on_the_same_topic_nothing_is_asked():
-    check = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala, 4 days", PROFILE, asked_topic="trip")
+    check = in_answer.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala, 4 days", PROFILE,
+                            asked_topic="trip")
     assert check.asked_before and check.ask == ()
     assert [q.key for q in check.assumed] == ["days", "people", "budget", "from_where"]
     note = check.details_note()
     assert note.startswith("[details they gave: destination: Kerala | not given - assume and say so in one line: ")
     assert "budget: mid-range" in note
+
+
+def test_a_new_message_on_the_same_topic_that_doesnt_answer_is_asked_again():
+    """Live 2026-12-04: questions went unanswered, 40 minutes later "want to prepare for system design" was taken
+    as the answer and got a plan built only on assumptions."""
+    check = in_answer.parse(_raw("interview_prep", "goal", answers=False), "want to prepare for system design", "",
+                            asked_topic="interview_prep")
+    assert not check.asked_before and len(check.ask) == 5
+
+
+def test_the_model_sees_wis_previous_questions(monkeypatch):
+    seen = {}
+
+    class Model:
+        def complete(self, system, user, *a, **k):
+            seen["prompt"] = user
+            return _raw("interview_prep", "goal", answers=True)
+
+    monkeypatch.setattr(in_answer, "fast_client", lambda usage: Model())
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer",
+                        artifact={"kind": "clarify", "text": "1. When is the interview?", "topic": "interview_prep"})
+    messages = [HumanMessage("plan for system design"), asked, AIMessage("q"), HumanMessage("in 3 weeks")]
+    import asyncio
+    check = asyncio.run(in_answer.check("system design plan", "", {"messages": messages}, user_id=USER))
+    assert "Questions Wi asked just before their latest message: 1. When is the interview?" in seen["prompt"]
+    assert check.asked_before
 
 
 def test_questions_on_a_different_topic_before_do_not_stop_new_ones():
@@ -214,7 +241,8 @@ async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
 
 
 async def test_after_the_answers_research_gets_what_to_assume(world):
-    world["check"] = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala", PROFILE, "trip")
+    world["check"] = in_answer.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala", PROFILE,
+                                     "trip")
     text, artifact = await _get_answer("Plan a family holiday to Kerala")
     assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
                         "question": "Plan a family holiday to Kerala"}
@@ -238,7 +266,7 @@ async def test_a_question_below_the_clarify_line_is_just_answered(world):
 
 async def test_between_the_lines_the_quick_answer_gets_the_assumptions(world):
     world["score"] = 0.7                                                # clarify, but no research
-    world["check"] = in_answer.parse(_raw(), "Kerala", PROFILE, "trip")
+    world["check"] = in_answer.parse(_raw(answers=True), "Kerala", PROFILE, "trip")
     text, artifact = await _get_answer()
     assert artifact is None and "not given - assume and say so" in world["quick"][0]
 

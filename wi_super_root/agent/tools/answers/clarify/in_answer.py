@@ -23,8 +23,12 @@ Code then decides, so the rules hold whatever the model says:
   what is known, at most MAX_QUESTIONS[complexity], all in ONE message
   ending "answer what you can - anything you skip, I'll assume and tell
   you";
-- never a second round: if Wi's previous turn asked about the same topic,
-  nothing is asked - the answer goes ahead and says what it assumed;
+- never a second round: if Wi's previous turn asked about the same topic
+  and this message answers it (the model judges, seeing Wi's questions),
+  nothing is asked - the answer goes ahead and says what it assumed. A new
+  message on the same topic that doesn't answer them is asked again (live,
+  a restated request 40 minutes later was taken as the answer and got a
+  plan built only on assumptions, 2026-12-04);
 - a possible emergency is never held up: it is answered at once, and the
   first two questions follow the answer.
 
@@ -72,6 +76,7 @@ Return JSON:
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
 - "known": for the chosen topic, each of its details that the user has ALREADY given, as {{"key": the detail's key, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. A detail counts as given even when only partly stated - quote the part that states it: "my dog" gives the pet, "grabbed a handful of grapes" gives what's happening, "Lives in Pune" gives where they travel from. Never guess, and never count something only Wi said. Leave a detail out only if nothing states it.
+- "answers_wis_questions": true if Wi asked the user questions just before (shown below) and their latest message replies to them - gives any of the details asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering.
 - "other_label": for "other" only, a short generic name for the kind of question ("wedding planning", "visa application") - never names, places or personal details. "" otherwise.
 - "other_questions": for "other" only, up to 3 details that would change the answer and aren't known, each {{"key": short_snake_case, "ask": a short plain question asking for one fact (never "What about ...?", never contact details), "assume": what to assume if they skip it}}. [] otherwise."""
 
@@ -83,11 +88,13 @@ RESPONSE_FORMAT: dict[str, Any] = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["topic", "complexity", "urgent", "known", "other_label", "other_questions"],
+            "required": ["topic", "complexity", "urgent", "answers_wis_questions", "known", "other_label",
+                         "other_questions"],
             "properties": {
                 "topic": {"type": "string", "enum": list(topics.KEYS)},
                 "complexity": {"type": "string", "enum": list(topics.COMPLEXITIES)},
                 "urgent": {"type": "boolean"},
+                "answers_wis_questions": {"type": "boolean"},
                 "known": {"type": "array", "items": {
                     "type": "object", "additionalProperties": False, "required": ["key", "quote", "source"],
                     "properties": {"key": {"type": "string"}, "quote": {"type": "string"},
@@ -163,17 +170,22 @@ def quoted_in(quote: str, corpus: str) -> bool:
     return len(q) >= 2 and q in _normalize(corpus)
 
 
-def previous_clarify_topic(messages: Sequence[BaseMessage]) -> str | None:
-    """The topic Wi asked about in the turn just before this one, if that
-    turn's reply was get_answer's questions."""
+def previous_questions(messages: Sequence[BaseMessage]) -> tuple[str, str] | None:
+    """(topic, the questions' text) Wi asked in the turn just before this one,
+    if that turn's reply was get_answer's questions."""
     starts = memory_context.turn_starts(messages)
     if len(starts) < 2:
         return None
     for message in messages[starts[-2]:starts[-1]]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
-        if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND:
-            return str(artifact.get("topic") or "") or None
+        if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND and artifact.get("topic"):
+            return str(artifact["topic"]), str(artifact.get("text") or "")
     return None
+
+
+def previous_clarify_topic(messages: Sequence[BaseMessage]) -> str | None:
+    asked = previous_questions(messages)
+    return asked[0] if asked else None
 
 
 def asked_this_turn(messages: Sequence[BaseMessage]) -> bool:
@@ -218,7 +230,8 @@ def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None =
             known.setdefault(str(item["key"]), quote.strip())
 
     missing = tuple(q for q in candidates if q.key not in known)
-    asked_before = asked_topic is not None and asked_topic == topic
+    # Only an actual reply to Wi's questions ends the asking (see the module docstring).
+    asked_before = asked_topic is not None and asked_topic == topic and data.get("answers_wis_questions") is True
     limit = topics.MAX_QUESTIONS[complexity]
     base = Check(topic, complexity, urgent, tuple(known.items()), asked_before=asked_before,
                  other_label=str(data.get("other_label") or "").strip()[:40] if topic == topics.OTHER else "")
@@ -239,9 +252,11 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
     users = memory_context.recent_exchanges(messages, USER_TURNS, users_only=True)
     user_text = "\n".join(e.text for e in users)
     profile_text = "\n".join(str(state.get(key) or "") for key in ("profile", "about_user"))
+    asked = previous_questions(messages)
     prompt = (
         f"What Wi knows about the user: {profile_text.strip() or 'nothing'}\n"
         f"The user's recent messages, oldest first:\n{user_text or '(none)'}\n"
+        f"Questions Wi asked just before their latest message: {asked[1] if asked else '(none)'}\n"
         f"The question to answer: {question}\n"
         f"Details the assistant passed: {details or 'none'}"
     )
@@ -249,7 +264,7 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
         raw = await acomplete(client, _PROMPT.format(catalog=topics.catalog()), prompt, MAX_OUTPUT_TOKENS,
                               RESPONSE_FORMAT, 0.0)
-        result = parse(raw, user_text, profile_text, previous_clarify_topic(messages))
+        result = parse(raw, user_text, profile_text, asked[0] if asked else None)
     except Exception:
         logger.warning("clarify in answer failed, answering without questions", exc_info=True)
         return None
