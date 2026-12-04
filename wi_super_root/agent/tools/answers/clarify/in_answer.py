@@ -32,6 +32,7 @@ Any failure means no questions: the answer goes ahead as before.
 """
 import json
 import logging
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -42,8 +43,6 @@ from langchain_core.messages import BaseMessage, ToolMessage
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
-from wi_super_root.agent.clarify_first.readiness import quoted_in
-from wi_super_root.agent.clarify_first.router import enabled_for as front_gate_enabled_for
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers.clarify import topics
@@ -149,12 +148,19 @@ class Check:
 
 
 def enabled_for(from_number: str) -> bool:
-    """CLARIFY_IN_ANSWER: "off", "demo" (demo numbers) or "all". Never
-    while the old front gate (agent/clarify_first/router.py) runs for this number, so a
-    user is not asked twice."""
+    """CLARIFY_IN_ANSWER: "off", "demo" (demo numbers) or "all"."""
     mode = get_settings().agent.clarify_in_answer.strip().lower()
-    on = mode == "all" or (mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number))
-    return on and not front_gate_enabled_for(from_number)
+    return mode == "all" or (mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number))
+
+
+def _normalize(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().strip(".,!?;:\"'").lower()
+
+
+def quoted_in(quote: str, corpus: str) -> bool:
+    """The quote really appears in the text (case and spacing aside)."""
+    q = _normalize(quote)
+    return len(q) >= 2 and q in _normalize(corpus)
 
 
 def previous_clarify_topic(messages: Sequence[BaseMessage]) -> str | None:

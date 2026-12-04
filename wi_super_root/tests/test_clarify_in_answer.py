@@ -148,16 +148,23 @@ async def test_a_failed_model_call_means_no_questions(monkeypatch):
     assert await in_answer.check("plan a trip", "", {"messages": []}, user_id=USER) is None
 
 
-@pytest.mark.parametrize(("mode", "demo", "front_gate", "on"), [
-    ("off", True, "off", False), ("all", False, "off", True), ("demo", True, "off", True),
-    ("demo", False, "off", False), ("all", True, "all", False),          # never while the front gate asks
+@pytest.mark.parametrize(("mode", "demo", "on"), [
+    ("off", True, False), ("all", False, True), ("demo", True, True), ("demo", False, False),
 ])
-def test_enabled_for(monkeypatch, mode, demo, front_gate, on):
+def test_enabled_for(monkeypatch, mode, demo, on):
     monkeypatch.setattr(get_settings().agent, "clarify_in_answer", mode)
-    monkeypatch.setattr(get_settings().agent, "clarify_first", front_gate)
     flags = in_answer.get_data_access_settings().feature_flags
     monkeypatch.setattr(type(flags), "is_demo_phone", lambda self, number: demo)
     assert in_answer.enabled_for("910000000000") is on
+
+
+def test_it_is_on_by_default():
+    assert get_settings().agent.__class__().clarify_in_answer == "all"
+
+
+def test_quotes_match_whatever_the_case_spacing_or_punctuation():
+    assert in_answer.quoted_in("  KERALA, ", "trip to   kerala in Jan")
+    assert not in_answer.quoted_in("Goa", "trip to Kerala") and not in_answer.quoted_in("a", "a trip")
 
 
 # --- inside get_answer --------------------------------------------------------

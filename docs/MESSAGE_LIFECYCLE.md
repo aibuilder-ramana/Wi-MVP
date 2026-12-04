@@ -103,10 +103,12 @@ WHERE user_id = '7e1c2a90..' AND kind IN ('send_email','create_event','update_ev
 
 `users` is read (`timezone`, `location_*`, `linkedin_*`). Nothing is written.
 
-### 6. Clarify step: `clarify/readiness.check`
+### 6. How every model call is recorded
 
-One gpt-4o call decides the message is ready. Then `llm_usage` gets one row per
-(day, user, feature, model), and `llm_daily_spend` one row per day:
+There is no step in front of the agent: clarifying questions are asked
+inside `get_answer` (step 8), only for important questions. Every model
+call, there and below, adds to `llm_usage` (one row per day, user, feature,
+model) and `llm_daily_spend` (one row per day):
 
 ```sql
 -- llm_gateway/budget.py _RECORD_SQL: one statement, both tables
@@ -176,6 +178,11 @@ per version and holds the whole list, not just what changed.
 
 1. wi-criticality is called: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
    which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
+   - 0.88 ≥ CLARIFY_THRESHOLD (0.60), so clarification (`agent/tools/answers/clarify/in_answer.py`)
+     reads the question (one gpt-4o call, `agent.research`): its topic, how big it is, whether it may be
+     an emergency, and what the user already said. If details from the topic's list (`topics.py`) are
+     missing, `get_answer` returns the questions instead, sent once as they are ("anything you skip,
+     I'll assume"); the next turn answers and says what it assumed. Here nothing is missing.
 2. 0.88 ≥ 0.85, so Exa research runs. That's 6 more `llm_usage` upserts:
 
 | feature | model | calls added | input tok | output tok | cost added (USD) | step |
@@ -276,7 +283,6 @@ d7f0.. | send_email | PENDING | expires 11:01:12
 every waiting item with its answers, the last 2 turns and the message, and answers `{"decision": "answer", "item":
 "d7f0a1b2", "answer": "y"}`. The message the agent sees becomes `[Pending-action classifier: CONFIRM item=d7f0a1b2] yes`.
 (With two drafts and nothing showing which one was meant, it says `ask`, and Wi asks which one.)
-The clarify step is skipped for a yes or no.
 
 **The agent** chooses `confirm_pending`, which then:
 
@@ -335,7 +341,7 @@ WHERE id = 'd7f0..';
 | feature | model | calls | what |
 |---|---|---|---|
 | agent.reply | gpt-4o | 6 | 2 per turn: the agent choosing a tool, then answering |
-| agent.research | gpt-4o | 5 | clarify ×2, research plan, write, review |
+| agent.research | gpt-4o | 4 | clarification, research plan, write, review |
 | agent.research | exa | 3 | 2 searches + 1 video search |
 | agent.confirmation | gpt-4o | 1 | "yes" → CONFIRM |
 | expert.match | gpt-4o | 1 | picking the experts |

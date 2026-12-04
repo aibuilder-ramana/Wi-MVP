@@ -4,9 +4,8 @@ the owner chose area + city (2026-11-28) for data minimisation, and
 clean() strips anything that looks like one before it is saved.
 
 Set only by the set_location tool, which the agent calls when the user says
-where they live or answers Wi's question about it (agent/clarify_first/router.py's
-note tells it to). Read once per message (graph.ainvoke_agent) so the agent,
-the readiness check and research all know it. Only the area and city ever
+where they live or answers Wi's question about it. Read once per message
+(graph.ainvoke_agent) so the agent, clarification and research all know it. Only the area and city ever
 go into a web search.
 """
 import asyncio

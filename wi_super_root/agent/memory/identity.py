@@ -59,7 +59,7 @@ async def load(user_id: uuid.UUID, tz_name: str | None) -> Identity:
 
 def prompt_section(identity_text: str | None) -> str:
     """For the agent's prompt. Asking where they live is the clarify step's
-    job (agent/clarify_first/readiness.py), not the agent's."""
+    job (agent/tools/answers/clarify/in_answer.py), not the agent's."""
     if identity_text:
         return (f"\n\nAbout the user:\n{identity_text}\nUse this to fit every answer to them (their city for "
                 "anything local, their work for career questions) unless they name something else.")

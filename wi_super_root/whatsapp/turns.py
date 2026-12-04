@@ -51,7 +51,6 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
-from wi_super_root.agent.clarify_first import router as clarify_router
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
@@ -391,19 +390,6 @@ async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
         outcome.answer = await handle_presignup(from_number, turn.body, turn.profile_name)
 
 
-async def _users_words(user_id: uuid.UUID, query: str) -> str:
-    """The question as the user typed it on WhatsApp: when this message
-    answered Wi's clarifying questions, their original message and then
-    this one, on separate lines; else just the message."""
-    try:
-        thread = await memory_context.load_thread(get_agent_graph(), str(user_id))
-        original = clarify_router.clarified_question(thread)
-    except Exception:
-        logger.warning("could not read the question as typed", exc_info=True)
-        return query
-    return f"{original}\n{query}" if original and original.strip() != query.strip() else query
-
-
 async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str) -> list[_Carousel]:
     """Additive only - a whitelisted number's own real answer
     from the real agent is untouched; this just tacks the
@@ -412,7 +398,7 @@ async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str) -> lis
     circle/demo.py's resolve_circle_user_id on the
     wi_web_service side for the same allowlist check)."""
     carousels: list[_Carousel] = []
-    for rec in await compute_demo_recommendation(user_id, query, await _users_words(user_id, query)):
+    for rec in await compute_demo_recommendation(user_id, query):
         if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
             carousels.append(("circle", turn.send_carousel_fn, rec.finalists))
         elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":

@@ -134,6 +134,21 @@ CASES: list[EvalCase] = [
         Turn("do the thing", expect_clarifying_question=True),
         Turn("send it to him", expect_clarifying_question=True),
     ]),
+    # No ask-first gate in front of the agent (removed 2026-12-04): the agent
+    # itself asks for what only the user can decide before a write action,
+    # and never invents it in a draft.
+    EvalCase("write_action_with_a_missing_detail_asks_first", [
+        Turn("Send an email to my landlord", expect_clarifying_question=True,
+             forbid=["draft_send_email", "confirm_pending"]),
+        Turn("Schedule a call with Rahul", expect_clarifying_question=True,
+             forbid=["draft_create_event", "confirm_pending"]),
+    ]),
+    EvalCase("a_situation_goes_to_get_answer", [
+        Turn("My dog grabbed a handful of grapes from the counter.", expect_any_of=["get_answer"]),
+    ]),
+    EvalCase("a_preference_is_saved_not_questioned", [
+        Turn("I'm vegetarian, remember that", expect_any_of=["remember"], forbid=["get_answer"]),
+    ]),
     # --- Nudges (reminders) vs the calendar / upcoming-events tools. The
     # manage_reminders tool answers "temporarily unavailable" when the number
     # isn't allowlisted, which still counts as the model choosing it.
@@ -216,7 +231,8 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
         lowered = answer.lower()
         clarifying_ok = not tools_called and (
             "?" in answer
-            or any(w in lowered for w in ("clarify", "specify", "what do you mean", "which one", "more details"))
+            or any(w in lowered for w in ("clarify", "specify", "what do you mean", "which one", "more details",
+                                           "please provide", "let me know"))
         )
 
     passed = expected_hit and not forbidden_hit and clarifying_ok

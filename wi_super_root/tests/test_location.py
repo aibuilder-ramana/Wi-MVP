@@ -10,8 +10,6 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.clarify_first import readiness
-from wi_super_root.agent.clarify_first import router as research_turn
 from wi_super_root.agent.memory import identity as user_identity
 from wi_super_root.agent.memory.identity import Identity
 from wi_super_root.agent.tools.answers import exa as _exa
@@ -66,12 +64,12 @@ def test_the_profile_lists_what_wi_knows():
     assert Identity().text() == ""
 
 
-def test_the_agent_prompt_has_the_user_and_leaves_asking_to_the_clarify_step():
+def test_the_agent_prompt_has_the_user_and_leaves_asking_to_clarification():
     known = user_identity.prompt_section("Lives in: HSR Layout, Bangalore, India")
     assert "Lives in: HSR Layout, Bangalore, India" in known and "set_location" not in known
     unknown = user_identity.prompt_section("")
     assert "don't guess it" in unknown and "set_location" in unknown
-    assert "ask" not in unknown                     # one place asks: agent/clarify_first/readiness.py
+    assert "ask" not in unknown                     # asking happens in clarification (in_answer.py)
 
 
 async def test_the_profile_reaches_the_agent_state(monkeypatch):
@@ -91,9 +89,6 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
     async def load(user_id, tz_name):
         return Identity(Location(None, "Pune", "India"), tz_name)
 
-    async def passthrough(*a):
-        return research_turn.PASS
-
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
     async def nothing_waiting(*a):
         return graph_module.waiting_answer.UNRELATED
@@ -109,28 +104,8 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
     monkeypatch.setattr(graph_module.user_memory, "recall", no_memories)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)
     monkeypatch.setattr(graph_module.user_identity, "load", load)
-    monkeypatch.setattr(graph_module.research_turn, "handle", passthrough)
     await graph_module.ainvoke_agent(USER, "910000000000", "hi")
     assert seen["profile"] == "Lives in: Pune, India\nTime zone: Asia/Kolkata"
-
-
-# -------------------------------------------- asking for location, then keeping it
-
-def test_readiness_marks_a_question_about_where_the_user_is():
-    raw = json.dumps({"kind": "request", "factors": [
-        {"name": "your area", "blocking": True, "source": None, "quote": None,
-         "question": "Which area and city are you in?", "user_location": True},
-    ]})
-    check = readiness.parse(raw, "find me a good dentist", "")
-    assert check.asks_location and check.missing[0].user_location
-
-
-def test_a_known_location_comes_from_the_profile():
-    raw = json.dumps({"kind": "request", "factors": [
-        {"name": "your area", "blocking": True, "source": "profile", "quote": "HSR Layout, Bangalore",
-         "question": "Where?", "user_location": True},
-    ]})
-    assert readiness.parse(raw, "find me a good dentist", "Lives in: HSR Layout, Bangalore, India").ready
 
 
 # ------------------------------------------------------ videos and titled sources

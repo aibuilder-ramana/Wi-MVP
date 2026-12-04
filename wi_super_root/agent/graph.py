@@ -39,7 +39,6 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
-from wi_super_root.agent.clarify_first import router as research_turn
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import identity as user_identity
@@ -206,24 +205,14 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
-    # identity: who they are (users table) - for the prompt, readiness and research.
+    # identity: who they are (users table) - for the prompt, clarification and research.
     identity = await user_identity.load(user_id, tz_name)
     # preferences: how to treat them, all of them; memory: what Wi remembers
     # that matches this message. Never sent to the web-search model.
     preferences = await user_preferences.load(user_id)
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
-    # The same, as plain lines, for the helpers (clarify, criticality).
+    # The same, as plain lines, for the helpers (clarification, criticality).
     known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
-
-    # Ask first when details are missing (agent/clarify_first/router.py); otherwise
-    # the agent gets the message, with the details note if there is one.
-    # Not for a reply to a pending draft.
-    if answer.decision == "unrelated":
-        decision = await research_turn.handle(graph, user_id, from_number, question, known)
-        if decision.reply is not None:
-            return decision.reply
-        if decision.note:
-            content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).

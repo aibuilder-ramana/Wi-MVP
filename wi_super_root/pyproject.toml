@@ -33,7 +33,6 @@ dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
 packages = [
     "wi_super_root",
     "wi_super_root.agent",
-    "wi_super_root.agent.clarify_first",
     "wi_super_root.agent.memory",
     "wi_super_root.agent.tools",
     "wi_super_root.agent.tools.answers",
