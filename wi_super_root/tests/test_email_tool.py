@@ -3,11 +3,13 @@ is a fake that records every call; the pending-action store and DB session
 are faked. (build_reply / build_message details are in test_reply.py.)"""
 import base64
 import email
+import inspect
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent.tools.drafts import tools as drafts_tools
@@ -103,6 +105,8 @@ def world(monkeypatch):
 
 
 async def run(tool, **kwargs):
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+        kwargs.setdefault("state", {"messages": []})
     return await tool.coroutine(config=CONFIG, **kwargs)
 
 
@@ -156,7 +160,8 @@ async def test_every_live_tool_asks_to_connect_google_first(world, tool, kwargs)
 # --- drafting -----------------------------------------------------------------------
 
 async def test_drafting_an_email_sends_nothing(world):
-    text = await run(mail.draft_send_email, to="a@example.test", subject="Hi", body="Lunch?")
+    text, _ = await run(mail.draft_send_email, to="a@example.test", subject="Hi", body="Lunch?", user_said="Lunch?",
+                        state={"messages": [HumanMessage("email a@example.test: Lunch?")]})
     assert world.drafts == [("send_email", {"to": "a@example.test", "subject": "Hi", "body": "Lunch?"})]
     assert "Reply 'yes' to send it" in text and world.gmail.calls == []
 

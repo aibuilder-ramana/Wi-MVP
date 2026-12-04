@@ -178,6 +178,38 @@ class ServiceUrlsConfig(BaseSettings):
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
 
 
+class McpConfig(BaseSettings):
+    """The Claude connector (wi_web_service/mcp_connector/): an MCP server plus the
+    OAuth sign-in Claude uses to reach one Wi account. Off until MCP_ENABLED
+    is true and MCP_TOKEN_SECRET is a real secret."""
+
+    model_config = SettingsConfigDict(env_prefix="MCP_", extra="ignore")
+
+    enabled: bool = Field(default=False)
+    # Where the connector lives: Claude is given f"{public_url}/mcp". It
+    # answers only its own paths there (mcp_connector/server.ConnectorPaths), so it
+    # shares beta.getwi.app with the web app - no extra custom domain.
+    public_url: str = Field(default="https://beta.getwi.app")
+    # Signs the connector's access and refresh tokens - its own secret, so
+    # a leak of the session secret doesn't also open the connector.
+    token_secret: str = Field(default="")
+    access_token_minutes: int = Field(default=60, ge=5, le=24 * 60)
+    refresh_token_days: int = Field(default=30, ge=1, le=90)
+    # Where Claude may send the user back after "Allow" (exact match), plus
+    # loopback addresses for desktop clients (RFC 8252).
+    allowed_redirect_uris: str = Field(
+        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback",
+    )
+    allow_loopback_redirects: bool = Field(default=True)
+
+    @property
+    def host(self) -> str:
+        return self.public_url.split("://", 1)[-1].split("/", 1)[0]
+
+    def redirect_allowlist(self) -> set[str]:
+        return {uri.strip() for uri in self.allowed_redirect_uris.split(",") if uri.strip()}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -191,6 +223,7 @@ class Settings(BaseSettings):
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
     admin: ServiceUrlsConfig = ServiceUrlsConfig()
+    mcp: McpConfig = McpConfig()
 
     @model_validator(mode="after")
     def _require_real_secrets_outside_dev(self) -> "Settings":
@@ -208,6 +241,8 @@ class Settings(BaseSettings):
             leaked.append("SESSION_SECRET_KEY")
         if self.session.otp_secret_key == _DEV_PLACEHOLDER_OTP_SECRET_KEY:
             leaked.append("SESSION_OTP_SECRET_KEY")
+        if self.mcp.enabled and len(self.mcp.token_secret) < 32:
+            leaked.append("MCP_TOKEN_SECRET (32+ characters, with MCP_ENABLED)")
         if leaked:
             raise RuntimeError(
                 f"{' and '.join(leaked)} must be set to a real secret when APP_ENV "
