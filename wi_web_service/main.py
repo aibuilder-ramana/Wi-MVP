@@ -10,6 +10,7 @@ from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Reques
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.routing import Host
 
 from llm_gateway.api_docs import api_docs_kwargs
 from llm_gateway.build_info import build_commit
@@ -53,10 +54,22 @@ init_telemetry("wi-web-service")  # OpenTelemetry - export off until OTEL_EXPORT
 logger = logging.getLogger("wi_web_service")
 
 
+# The Claude connector (mcp/): its own host, off unless MCP_ENABLED.
+_mcp_server = None
+if get_settings().mcp.enabled:
+    from .mcp.server import build_app as build_mcp_app
+
+    _mcp_server, _mcp_app = build_mcp_app()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_code_matches_database("wi-web-service")
-    yield
+    if _mcp_server is None:
+        yield
+        return
+    async with _mcp_server.session_manager.run():
+        yield
 
 
 app = FastAPI(
@@ -78,7 +91,9 @@ app.add_middleware(StrictCSPMiddleware)
 # Per-IP limit on every endpoint reachable without signing in (login, OTP,
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
 # The per-phone OTP limits in auth/otp.py still apply on top of this.
-_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/")
+_PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/",
+                    # the Claude connector's sign-in and OAuth endpoints (mcp.getwi.app only)
+                    "/consent", "/register", "/token", "/authorize")
 PUBLIC_REQUESTS_PER_MINUTE = 30
 
 
@@ -124,6 +139,9 @@ app.include_router(waitlist_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+if _mcp_server is not None:
+    # Everything on the connector's host goes to it (first, so no other route can answer there).
+    app.router.routes.insert(0, Host(get_settings().mcp.host, app=_mcp_app))
 
 STATE_COOKIE = "oauth_state"
 SOURCES_COOKIE = "oauth_sources"
