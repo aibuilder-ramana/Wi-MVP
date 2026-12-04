@@ -192,3 +192,30 @@ def test_drafts_and_questions_wait_15_minutes_not_an_hour():
 def test_the_answer_steps_run_in_their_numbered_order():
     assert [type(s).__name__ for s in steps.ANSWER_PIPELINE] == [
         "AlreadyAsked", "Clarify", "Score", "FollowUp", "WriteAnswer", "PlanOffer"]
+
+
+# --- live 2026-12-04: "Just suggest" on interview questions became an email's content ---
+
+@pytest.mark.parametrize("tap", list(__import__("wi_super_root.agent.tools.answers.plan", fromlist=["x"]).TAP_MESSAGES.values()))
+async def test_a_button_tap_never_answers_an_older_waiting_item(tap, monkeypatch):
+    called = []
+
+    async def waiting(user_id):
+        called.append(user_id)
+        return []
+
+    monkeypatch.setattr(graph_module.pending, "waiting", waiting)
+    decision = await graph_module._decide_waiting(object(), USER, tap)
+    assert decision == confirm.UNRELATED and called == []          # the waiting items aren't even consulted
+
+
+def test_a_tapped_message_is_never_content():
+    state = {"messages": [HumanMessage("Send an email to test@example.com"), HumanMessage("i want to prepare for lld"),
+                          HumanMessage("Just suggest - go ahead and assume the rest.")]}
+    assert not awaiting.said_by_user("Just suggest - go ahead and assume the rest", state)
+    assert not awaiting.said_by_user("assume the rest", state)
+    assert awaiting.said_by_user("prepare for lld", state)          # their own typed words still count
+
+
+def test_the_classifier_is_told_a_reply_belongs_to_the_latest_question():
+    assert "belongs to that question, not to an older waiting item" in confirm._PROMPT

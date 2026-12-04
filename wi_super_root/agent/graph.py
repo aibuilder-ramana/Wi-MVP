@@ -54,6 +54,7 @@ from wi_super_root.agent.memory.thread import (
 )
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
@@ -217,6 +218,11 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
 async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> waiting_answer.Decision:
     """What the message does to what is waiting; unrelated when nothing is
     waiting (no model call) or on any failure."""
+    # A button tap ("Just suggest", "Make it a plan", "No thanks") answers the
+    # message it was on, never an older waiting item (live 2026-12-04: "Just
+    # suggest" on interview questions was taken as an email's content).
+    if question.strip() in answer_buttons.TAP_MESSAGES.values():
+        return waiting_answer.UNRELATED
     try:
         items = pending.as_items(await pending.waiting(user_id))
         if not items:
@@ -226,7 +232,9 @@ async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> wait
     except Exception:
         logger.warning("could not read what is waiting", exc_info=True)
         return waiting_answer.UNRELATED
-    return await waiting_answer.decide(question, recent, items, user_id=user_id)
+    decision = await waiting_answer.decide(question, recent, items, user_id=user_id)
+    logger.info("waiting answer", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items)})
+    return decision
 
 
 async def ainvoke_agent(

@@ -30,6 +30,7 @@ from langchain_core.messages import HumanMessage
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
 from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES
 from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.drafts.pending import AWAITING_KIND, create_pending_action
 from wi_super_root.config import get_settings
@@ -56,6 +57,7 @@ def question(action: str, needed: Sequence[Detail]) -> str:
 
 
 USER_TURNS = 3
+TAPS = frozenset(TAP_MESSAGES.values())
 
 
 def _normalize(text: str) -> str:
@@ -70,7 +72,10 @@ def said_by_user(quote: str, state: dict[str, Any]) -> bool:
     if len(q) < 2:
         return False
     recent = memory_context.recent_exchanges(state.get("messages") or [], USER_TURNS, users_only=True)
-    return q in _normalize(" ".join(e.text for e in recent))
+    # A button tap ("Just suggest") is never content: live, the agent quoted it
+    # as an email's body.
+    words = [e.text for e in recent if e.text.strip() not in TAPS]
+    return q in _normalize(" ".join(words))
 
 
 def _latest_user_words(messages: Sequence[Any]) -> str:
