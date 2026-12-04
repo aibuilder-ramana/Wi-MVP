@@ -34,7 +34,7 @@ from . import tokens
 from .consent import ConsentRoutes
 from .provider import SCOPE, WiOAuthProvider
 
-logger = logging.getLogger("wi_web_service.mcp")
+logger = logging.getLogger("wi_web_service.mcp_connector")
 
 INSTRUCTIONS = (
     "Wi connects people with Wi Experts - professionals they can chat with and book a call with. When the user's "

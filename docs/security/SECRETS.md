@@ -33,7 +33,7 @@ the two disagree.
 | `OPENAI_API_KEY` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway | LLM calls, under the $5/day budget |
 | `OTEL_EXPORTER_OTLP_HEADERS` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality | Ingest token for our own telemetry collector |
 | `SESSION_OTP_SECRET_KEY` | wi-web-service, wi-super-root | HMAC key for one-time WhatsApp links and login-code records |
-| `MCP_TOKEN_SECRET` | wi-web-service | Signs the Claude connector's OAuth tokens (wi_web_service/mcp) |
+| `MCP_TOKEN_SECRET` | wi-web-service | Signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector) |
 | `SESSION_SECRET_KEY` | wi-web-service | Signs browser session cookies |
 
 ## Infrastructure services

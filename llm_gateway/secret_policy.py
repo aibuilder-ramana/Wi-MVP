@@ -60,7 +60,7 @@ POLICY: dict[str, Secret] = {
     "OPENAI_API_KEY": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY), "LLM calls, under the daily budget"),
     "OTEL_EXPORTER_OTLP_HEADERS": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Ingest token for our own telemetry collector"),
     "SESSION_OTP_SECRET_KEY": Secret(_only(WEB, SUPER_ROOT), "HMAC key: one-time WhatsApp links and login-code records"),
-    "MCP_TOKEN_SECRET": Secret(_only(WEB), "signs the Claude connector's OAuth tokens (wi_web_service/mcp)"),
+    "MCP_TOKEN_SECRET": Secret(_only(WEB), "signs the Claude connector's OAuth tokens (wi_web_service/mcp_connector)"),
     "SESSION_SECRET_KEY": Secret(_only(WEB), "Signs browser session cookies"),
 }
 

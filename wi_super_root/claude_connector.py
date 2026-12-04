@@ -1,5 +1,5 @@
 """What the Claude connector does for a user (wi-web-service's MCP server,
-wi_web_service/mcp/, calls it through internal_api.py with the service
+wi_web_service/mcp_connector/, calls it through internal_api.py with the service
 token; the user was identified there by their OAuth access token).
 
 One thing only, by the owner's choice (2026-12-04): find_expert - one

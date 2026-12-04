@@ -53,10 +53,10 @@ init_telemetry("wi-web-service")  # OpenTelemetry - export off until OTEL_EXPORT
 logger = logging.getLogger("wi_web_service")
 
 
-# The Claude connector (mcp/): its own host, off unless MCP_ENABLED.
+# The Claude connector (mcp_connector/): its own host, off unless MCP_ENABLED.
 _mcp_server = None
 if get_settings().mcp.enabled:
-    from .mcp.server import build_app as build_mcp_app
+    from .mcp_connector.server import build_app as build_mcp_app
 
     _mcp_server, _mcp_app = build_mcp_app()
 
@@ -141,7 +141,7 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 if _mcp_server is not None:
     # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
     # every other path there is the web app as before.
-    from .mcp.server import ConnectorPaths
+    from .mcp_connector.server import ConnectorPaths
 
     app.router.routes.insert(0, ConnectorPaths(get_settings().mcp.host, _mcp_app))
 
