@@ -58,6 +58,7 @@ from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
 from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.drafts.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
@@ -148,7 +149,7 @@ def _text_of(content: object) -> str:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
-    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND,
+    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
 }
 
 
@@ -179,8 +180,10 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
             # Never the same message twice, and one set of clarifying questions
             # per turn (live, a second get_answer call sent them again).
             text = str(artifact.get("text") or "")
-            is_questions = artifact.get("kind") == CLARIFY_ARTIFACT_KIND
-            if text in sent_texts or (is_questions and asked):
+            is_questions = artifact.get("kind") in (CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND)
+            # A tool already asked: the agent asking again in its own words is the same question twice.
+            asks_again = asked and artifact.get("kind") == REPLY_ARTIFACT_KIND
+            if text in sent_texts or (is_questions and asked) or asks_again:
                 continue
             sent_texts.add(text)
             asked = asked or is_questions

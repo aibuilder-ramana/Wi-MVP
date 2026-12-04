@@ -9,6 +9,8 @@ answer:
     reminder       wi_nudges: "cancel it?", "this one or all future?",
     questions      "the 5th or the 12th?", "turn reminders on?", a
                    suggested reminder from an email deadline
+    details        a tool asking for what it can't act without ("What
+                   should the email say?" - drafts/awaiting.py)
 
 How an answer is found (one path for all of them):
 1. live_items: every unexpired item, newest first.
@@ -39,6 +41,11 @@ from wi_common.db.session import db_manager
 # isn't a yes/no: manage_reminders takes that answer.
 NUDGE_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
 
+# A tool waiting for details it asked for (drafts/awaiting.py): answered by
+# giving them ("d"), or dropped ("n").
+AWAITING_KIND = "awaiting_details"
+DETAILS_ANSWER = "g"   # its own code: "d" already means "show details" for a suggested reminder
+
 # Every draft kind confirm_pending / cancel_pending carry out themselves.
 WRITE_KINDS = (
     "send_email", "create_event", "update_event", "delete_event", "respond_event", "place_food_order", "forget_memory",
@@ -53,6 +60,7 @@ _LABELS = {
     "place_food_order": "food order",
     "forget_memory": "request to forget",
     "nudge_deadline_suggestion": "suggested reminder",
+    AWAITING_KIND: "request waiting for details",
 }
 
 YES_NO = (("y", "yes, go ahead"), ("n", "no, drop it"))
@@ -65,7 +73,7 @@ def label_for(kind: str) -> str:
 def kinds_in_play() -> tuple[str, ...]:
     """Reminder questions count only when the Nudges plumbing is on."""
     plumbing = get_data_access_settings().feature_flags.nudges_plumbing_enabled
-    return (*WRITE_KINDS, *NUDGE_KINDS) if plumbing else WRITE_KINDS
+    return (*WRITE_KINDS, AWAITING_KIND, *NUDGE_KINDS) if plumbing else (*WRITE_KINDS, AWAITING_KIND)
 
 
 def ref(action: PendingAgentAction) -> str:
@@ -77,6 +85,8 @@ def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     """What each possible answer means for this item. () when it isn't
     waiting for a choice (a reminder question that needs a time zone)."""
     payload = action.payload or {}
+    if action.kind == AWAITING_KIND:
+        return ((DETAILS_ANSWER, "gives any of the details Wi asked for (free text)"), ("n", "never mind, drop the request"))
     if action.kind == "nudge_deadline_suggestion":
         return (("y", "yes, set the reminder"), ("n", "no, skip it"), ("d", "show the details first - why Wi suggested it, which email it came from"),
                 ("s", "don't suggest this again"), ("1", "the first date offered"), ("2", "the second date offered"))
@@ -96,6 +106,10 @@ def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
 def describe(action: PendingAgentAction) -> str:
     """What the item is, for the classifier and for "which one?"."""
     p = action.payload or {}
+    if action.kind == AWAITING_KIND:
+        known = "; ".join(f"{key}: {value}" for key, value in (p.get("known") or {}).items())
+        return f"Wi asked for details before {p.get('action', 'doing it')}: \"{p.get('question', '')}\" " \
+               f"(their request: \"{p.get('request', '')}\"" + (f"; already given - {known}" if known else "") + ")"
     if action.kind in NUDGE_KINDS:
         return f"{label_for(action.kind)}: {p.get('question') or p.get('summary') or 'waiting for an answer'}"
     if action.kind == "send_email":

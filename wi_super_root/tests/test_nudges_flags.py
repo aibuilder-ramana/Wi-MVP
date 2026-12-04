@@ -56,8 +56,9 @@ from wi_super_root.whatsapp.reply import AgentReply
 # situation - a symptom, a pet that ate something - goes to get_answer; and
 # a goal to work on or prepare for goes to get_answer too; and every message
 # starts with a tool call, reply_to_user for questions and thanks; and "make it
-# a plan" goes to get_answer with make_plan).
-ORIGINAL_AGENT_PROMPT_SHA256 = "714563f4a07b237227fa0b7366652aea29aa8c23f774517b959b5645f5afd29e"
+# a plan" goes to get_answer with make_plan; and action tools get only what the
+# user said - each asks for what it is missing itself).
+ORIGINAL_AGENT_PROMPT_SHA256 = "9b6a3d493de517e810918e046f85fa0f528ff0b819d2700f6791e3ca52baa2fb"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
@@ -186,9 +187,9 @@ async def test_with_everything_dark_nobody_gets_the_reminder_tool(flags, chosen)
 # -------------------------------------------- email/calendar arbitration, classifier
 
 def test_reminder_questions_join_the_one_yes_no_step_only_when_the_plumbing_is_on(flags):
-    assert pending.kinds_in_play() == pending.WRITE_KINDS
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, pending.AWAITING_KIND)
     flags.nudges_plumbing_enabled = True
-    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.NUDGE_KINDS)
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, pending.AWAITING_KIND, *pending.NUDGE_KINDS)
 
 
 # ------------------------------------------------------------ webhook, plumbing OFF

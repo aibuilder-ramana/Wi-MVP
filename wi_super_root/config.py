@@ -63,7 +63,10 @@ class AgentConfig(BaseSettings):
     # How long a drafted write action (send_email/create_event) stays
     # confirmable before it's treated as expired - see tools/email_tool.py
     # and tools/calendar_tool.py.
-    pending_action_ttl_minutes: int = Field(default=60, ge=1)
+    # How long a draft, a reminder question or a tool's question for details
+    # waits for the user's answer. Short, so a "yes" meant for something
+    # else much later can't land on an old draft.
+    pending_action_ttl_minutes: int = Field(default=15, ge=1)
     # How long the agent keeps a conversation (retention.py): older
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)

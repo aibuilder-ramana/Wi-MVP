@@ -76,7 +76,7 @@ Return JSON:
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
 - "known": for the chosen topic, each of its details that the user has ALREADY given, as {{"key": the detail's key, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. A detail counts as given even when only partly stated - quote the part that states it: "my dog" gives the pet, "grabbed a handful of grapes" gives what's happening, "Lives in Pune" gives where they travel from. Never guess, and never count something only Wi said. Leave a detail out only if nothing states it.
-- "answers_wis_questions": true if Wi asked the user questions just before (shown below) and their latest message replies to them - gives any of the details asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering.
+- "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the details asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering.
 - "other_label": for "other" only, a short generic name for the kind of question ("wedding planning", "visa application") - never names, places or personal details. "" otherwise.
 - "other_questions": for "other" only, up to 3 details that would change the answer and aren't known, each {{"key": short_snake_case, "ask": a short plain question asking for one fact (never "What about ...?", never contact details), "assume": what to assume if they skip it}}. [] otherwise."""
 
@@ -170,16 +170,20 @@ def quoted_in(quote: str, corpus: str) -> bool:
     return len(q) >= 2 and q in _normalize(corpus)
 
 
+LOOK_BACK_TURNS = 3
+
+
 def previous_questions(messages: Sequence[BaseMessage]) -> tuple[str, str] | None:
-    """(topic, the questions' text) Wi asked in the turn just before this one,
-    if that turn's reply was get_answer's questions."""
+    """(topic, the questions' text) of the questions Wi asked most recently in
+    the last LOOK_BACK_TURNS turns before this one - so answers that come
+    after another message in between still count (the model then judges
+    whether this message answers them)."""
     starts = memory_context.turn_starts(messages)
-    if len(starts) < 2:
-        return None
-    for message in messages[starts[-2]:starts[-1]]:
-        artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
-        if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND and artifact.get("topic"):
-            return str(artifact["topic"]), str(artifact.get("text") or "")
+    for back in range(2, min(LOOK_BACK_TURNS + 1, len(starts)) + 1):
+        for message in messages[starts[-back]:starts[-back + 1]]:
+            artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
+            if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND and artifact.get("topic"):
+                return str(artifact["topic"]), str(artifact.get("text") or "")
     return None
 
 
@@ -256,7 +260,7 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
     prompt = (
         f"What Wi knows about the user: {profile_text.strip() or 'nothing'}\n"
         f"The user's recent messages, oldest first:\n{user_text or '(none)'}\n"
-        f"Questions Wi asked just before their latest message: {asked[1] if asked else '(none)'}\n"
+        f"Questions Wi asked recently: {asked[1] if asked else '(none)'}\n"
         f"The question to answer: {question}\n"
         f"Details the assistant passed: {details or 'none'}"
     )
