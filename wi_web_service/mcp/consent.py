@@ -31,14 +31,12 @@ from .provider import WiOAuthProvider
 logger = logging.getLogger("wi_web_service.mcp.consent")
 
 CAN = (
-    "See your name, where you live, your time zone, and what you've asked Wi to remember",
-    "Set, list, change and cancel your Wi reminders (they still arrive on WhatsApp)",
-    "Find a Wi Expert for a question and give you the link to chat or book",
+    "Find a Wi Expert for your question (using your city) and give you the link to chat with them or book a call",
 )
 CANNOT = (
-    "Read your email, calendar or contacts",
-    "See your WhatsApp chats with Wi",
-    "Pay for or book anything without you",
+    "Read your email, calendar, contacts or reminders",
+    "See your WhatsApp chats with Wi or what Wi remembers about you",
+    "Pay for or book anything - that happens only on Wi's page, by you",
 )
 
 

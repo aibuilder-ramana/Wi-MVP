@@ -180,7 +180,8 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
 
     page = app.get(consent_url)
     assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
-    assert "Read your email, calendar or contacts" in page.text           # says what it can't do
+    assert "Read your email, calendar, contacts or reminders" in page.text   # says what it can't do
+    assert "Find a Wi Expert" in page.text
 
     back = _allow(app, request_id)
     assert back.status_code == 303
@@ -199,16 +200,15 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"about_me", "list_reminders", "set_reminder", "update_reminder", "find_wi_expert"}
-    assert tools["about_me"]["annotations"]["readOnlyHint"] is True
-    assert tools["update_reminder"]["annotations"]["destructiveHint"] is True
+    assert set(tools) == {"find_wi_expert"}                                  # experts only
+    assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
 
-    result = _mcp(app, access, "tools/call", {"name": "set_reminder",
-                                              "arguments": {"what": "call mom", "when": "tomorrow at 9am"}}, id_=3)
-    assert "set_reminder ok" in json.dumps(result.json())
+    result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
+                                              "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
+    assert "Dr Meera Rao" in json.dumps(result.json())
     path, payload, tool, who = world["calls"][-1]
-    assert (path, tool, who) == ("reminders", "set_reminder", USER)            # the user comes from the token
-    assert payload["action"] == "create" and payload["title"] == "call mom" and payload["when_text"] == "tomorrow at 9am"
+    assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
+    assert payload == {"question": "my dog ate grapes, what should I do?"}
 
     refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
     assert app.post("/token", data=refresh).status_code == 200

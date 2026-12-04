@@ -10,18 +10,15 @@ Off until `MCP_ENABLED=true` (see "Turning it on").
 
 ## What Claude can do with Wi
 
+**Wi Experts only** (owner's choice, 2026-12-04):
+
 | Tool | What it does | Runs |
 |---|---|---|
-| `about_me` | name, where they live, time zone, preferences, what they asked Wi to remember | read-only |
-| `list_reminders` | their upcoming reminders, numbered | read-only |
-| `set_reminder` | a new reminder (the user's own time words) - **arrives on WhatsApp** | wi_nudges, as on WhatsApp |
-| `update_reminder` | move, snooze, done, skip, pause, resume, cancel, undo | wi_nudges (marked destructive: Claude asks first) |
-| `find_wi_expert` | a Wi Expert for a question, with the link to chat or book | demo/expert.py (one gpt-4o call, $5/day budget) |
+| `find_wi_expert` | a Wi Expert for the user's question (their city shapes it), with the link to chat with them or book a call on Wi | demo/expert.py (one gpt-4o call, $5/day budget) |
 
-**Never through this door:** Gmail, Calendar or Contacts content, the
-user's phone number or email, their connected Google account, their
-WhatsApp chats with Wi. (Google approved Wi's Gmail access for Wi itself;
-passing it to another company's AI is a separate question for Google.)
+Booking and payment happen only on Wi's page. Nothing else goes through this
+door: not reminders, not what Wi remembers, not Gmail, Calendar or Contacts,
+not the user's phone, email or WhatsApp chats.
 
 ## How a user connects
 
@@ -50,12 +47,12 @@ Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends
 
 | File | Role |
 |---|---|
-| `wi_web_service/mcp/server.py` | MCP server (mcp 2.x `MCPServer`), the 5 tools, DNS-rebinding protection |
+| `wi_web_service/mcp/server.py` | MCP server (mcp 2.x `MCPServer`), the one tool, `ConnectorPaths`, DNS-rebinding protection |
 | `wi_web_service/mcp/provider.py` | OAuth: clients, codes, tokens; redirect allowlist; refresh rotation |
 | `wi_web_service/mcp/tokens.py` | signed JWT tokens (HS256, `MCP_TOKEN_SECRET`), bound to issuer, audience, kind |
 | `wi_web_service/mcp/consent.py` | sign-in and Allow pages; the Allow form is bound to request + user |
-| `wi_super_root/claude_connector.py` | the abilities: about_me, reminders, find_expert |
-| `wi_super_root/internal_api.py` | `/internal/claude/about-me`, `/reminders`, `/find-expert` |
+| `wi_super_root/claude_connector.py` | find_expert |
+| `wi_super_root/internal_api.py` | `/internal/claude/find-expert` |
 
 **Storage: no new tables.** Redis (wi-web-service's) holds registered
 clients (a year from last use), pending Allow requests (10 min), codes
@@ -92,7 +89,4 @@ domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect agai
 
 ## Not yet
 
-- Goals (create, log progress, show progress): needs tables - a later
-  migration, then three more tools.
-- Gmail / Calendar tools: only after checking Google's Limited Use rules.
 - Listing the connector in Claude's directory.
