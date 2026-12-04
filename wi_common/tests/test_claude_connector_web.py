@@ -309,6 +309,12 @@ async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
     assert response.status_code == 404 and checked == []
 
 
+def test_the_sign_in_form_has_its_own_country_code_field():
+    page = consent._sign_in("req-1").body.decode()
+    assert 'id="country"' in page and 'value="+91"' in page          # +91 by default, editable
+    assert "fullNumber()" in page                                    # both requests send code + number
+
+
 def test_the_connector_is_off_by_default():
     assert get_settings().mcp.__class__().enabled is False
 
