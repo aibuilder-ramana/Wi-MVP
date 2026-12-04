@@ -1,0 +1,256 @@
+"""Clarification inside get_answer (agent/tools/answers/clarify/in_answer.py, agent/tools/answers/clarify/topics.py):
+the model only reads; code decides what is asked, once, and what is
+assumed."""
+import json
+import uuid
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
+from wi_super_root.agent.tools.answers.clarify import in_answer, topics
+from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.tools.answers.criticality.client import Verdict
+from wi_super_root.config import get_settings
+
+USER = uuid.uuid4()
+PROFILE = "Lives in Pune, India."
+
+
+def _raw(topic="trip", complexity="multi_step", urgent=False, known=(), label="", other=()):
+    return json.dumps({"topic": topic, "complexity": complexity, "urgent": urgent, "known": list(known),
+                       "other_label": label, "other_questions": list(other)})
+
+
+def _known(key, quote, source="user"):
+    return {"key": key, "quote": quote, "source": source}
+
+
+# --- the topic table ----------------------------------------------------------
+
+def test_every_topic_is_well_formed():
+    assert len(topics.TOPICS) >= 20
+    assert len(topics.BY_KEY) == len(topics.TOPICS)                       # unique topic keys
+    for topic in topics.TOPICS:
+        keys = [q.key for q in topic.questions]
+        assert len(keys) == len(set(keys)), topic.key                    # unique detail keys
+        assert 1 <= len(keys) <= topics.MAX_QUESTIONS["goal"], topic.key
+        assert topic.description and topic.examples, topic.key
+        for q in topic.questions:
+            assert q.ask.endswith("?") and q.assume, (topic.key, q.key)
+            assert not q.ask.lower().startswith("what about"), (topic.key, q.key)
+    assert topics.OTHER in topics.KEYS and topics.OTHER not in topics.BY_KEY
+
+
+def test_the_model_sees_every_topic():
+    catalog = topics.catalog()
+    assert all(f"- {key}:" in catalog for key in topics.KEYS)
+
+
+# --- code decides what to ask -------------------------------------------------
+
+def test_asks_the_topics_questions_minus_what_is_known_in_one_message():
+    message = "Plan a holiday for my family"
+    check = in_answer.parse(_raw(known=[_known("from_where", "Pune", "profile")]), message, PROFILE)
+    assert [q.key for q in check.ask] == ["destination", "days", "people", "budget"]
+    assert check.known == (("from_where", "Pune"),)
+    assert check.questions_message() == (
+        "To get this right for you, a few quick questions:\n1. Where would you like to go?\n"
+        "2. When, and for how many days?\n3. How many people - any kids or elders?\n4. Rough budget?\n\n"
+        "Answer whatever you can - anything you skip, I'll assume and tell you."
+    )
+
+
+def test_a_detail_the_model_claims_but_nobody_wrote_is_not_known():
+    check = in_answer.parse(_raw(known=[_known("destination", "Goa"), _known("budget", "50k", "profile")]),
+                            "Plan a holiday", PROFILE)
+    assert check.known == () and "destination" in [q.key for q in check.ask]
+
+
+def test_a_known_key_from_another_topic_is_ignored():
+    check = in_answer.parse(_raw(known=[_known("ages", "Plan")]), "Plan a holiday", "")
+    assert check.known == ()
+
+
+@pytest.mark.parametrize(("complexity", "asked"), [("instant", 0), ("simple", 1), ("multi_step", 4), ("goal", 6)])
+def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
+    check = in_answer.parse(_raw("weight_loss", complexity), "Help me lose weight", "")
+    assert len(check.ask) == asked
+    assert len(check.ask) + len(check.assumed) == len(topics.BY_KEY["weight_loss"].questions)
+
+
+def test_one_round_only_after_questions_on_the_same_topic_nothing_is_asked():
+    check = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala, 4 days", PROFILE, asked_topic="trip")
+    assert check.asked_before and check.ask == ()
+    assert [q.key for q in check.assumed] == ["days", "people", "budget", "from_where"]
+    note = check.details_note()
+    assert note.startswith("[details they gave: destination: Kerala | not given - assume and say so in one line: ")
+    assert "budget: mid-range" in note
+
+
+def test_questions_on_a_different_topic_before_do_not_stop_new_ones():
+    check = in_answer.parse(_raw("health_insurance"), "which health insurance?", "", asked_topic="trip")
+    assert not check.asked_before and len(check.ask) == 4
+
+
+def test_a_possible_emergency_is_answered_first_and_asked_after():
+    message = "My dog grabbed a handful of grapes from the counter"
+    raw = _raw("pet_care", "simple", urgent=True, known=[_known("pet", "My dog")])
+    check = in_answer.parse(raw, message, "")
+    assert check.urgent and check.ask == ()
+    assert [q.key for q in check.follow_ups] == ["what_since", "other_signs"]
+    assert check.details_note().startswith("[possible emergency | details they gave: pet: My dog")
+    assert check.follow_up_text().startswith("To help further: What's happening")
+
+
+def test_other_uses_the_models_questions_without_what_about_and_logs_a_label():
+    other = [{"key": "country", "ask": "Which country?", "assume": "France"},
+             {"key": "x", "ask": "What about health concern?", "assume": "-"},
+             {"key": "when", "ask": "When do you travel?", "assume": "next month"},
+             {"key": "why", "ask": "Why are you going?", "assume": "tourism"},
+             {"key": "extra", "ask": "A fourth?", "assume": "-"}]
+    check = in_answer.parse(_raw("other", label="visa application", other=other), "Schengen visa?", "")
+    assert [q.ask for q in check.ask] == ["Which country?", "When do you travel?"]   # max 3, "What about" dropped
+    assert check.record()["other_label"] == "visa application"
+
+
+def test_an_unknown_topic_counts_as_other_and_a_label_only_for_other():
+    check = in_answer.parse(_raw("astrology", label="x"), "?", "")
+    assert check.topic == topics.OTHER
+    assert in_answer.parse(_raw("trip", label="trip label"), "?", "").other_label == ""
+
+
+def test_the_log_has_names_and_counts_never_words():
+    record = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala trip", "").record()
+    assert record == {"topic": "trip", "complexity": "multi_step", "urgent": False, "asked": 4, "assumed": 0,
+                      "known": ["destination"], "asked_before": False, "other_label": ""}
+
+
+def test_a_single_question_is_not_numbered():
+    check = in_answer.parse(_raw("school_choice", "simple"), "which school?", "")
+    assert check.questions_message().splitlines()[1] == "Your child's age or grade?"
+
+
+def test_previous_clarify_topic_is_only_the_turn_just_before():
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={"kind": "clarify", "topic": "trip"})
+    assert in_answer.previous_clarify_topic([HumanMessage("plan a trip"), asked, HumanMessage("Kerala")]) == "trip"
+    later = [HumanMessage("plan a trip"), asked, HumanMessage("Kerala"), AIMessage("plan"), HumanMessage("thanks")]
+    assert in_answer.previous_clarify_topic(later) is None
+    assert in_answer.previous_clarify_topic([HumanMessage("hi")]) is None
+
+
+async def test_a_failed_model_call_means_no_questions(monkeypatch):
+    class Broken:
+        def complete(self, *a, **k):
+            raise RuntimeError("down")
+    monkeypatch.setattr(in_answer, "fast_client", lambda usage: Broken())
+    assert await in_answer.check("plan a trip", "", {"messages": []}, user_id=USER) is None
+
+
+@pytest.mark.parametrize(("mode", "demo", "on"), [
+    ("off", True, False), ("all", False, True), ("demo", True, True), ("demo", False, False),
+])
+def test_enabled_for(monkeypatch, mode, demo, on):
+    monkeypatch.setattr(get_settings().agent, "clarify_in_answer", mode)
+    flags = in_answer.get_data_access_settings().feature_flags
+    monkeypatch.setattr(type(flags), "is_demo_phone", lambda self, number: demo)
+    assert in_answer.enabled_for("910000000000") is on
+
+
+def test_it_is_on_by_default():
+    assert get_settings().agent.__class__().clarify_in_answer == "all"
+
+
+def test_quotes_match_whatever_the_case_spacing_or_punctuation():
+    assert in_answer.quoted_in("  KERALA, ", "trip to   kerala in Jan")
+    assert not in_answer.quoted_in("Goa", "trip to Kerala") and not in_answer.quoted_in("a", "a trip")
+
+
+# --- inside get_answer --------------------------------------------------------
+
+CONFIG = {"configurable": {"user_id": USER, "from_number": "910000000000"}}
+STATE = {"profile": PROFILE, "messages": [HumanMessage("Plan a holiday for my family")]}
+
+
+@pytest.fixture
+def world(monkeypatch):
+    seen = {"research": [], "quick": [], "checked": [], "check": None, "score": 0.9}
+
+    async def classify_turn(question, about_user=""):
+        return Verdict("r", "ok", "critical", seen["score"])
+
+    async def research(question, details, user_id):
+        seen["research"].append((question, details))
+        return "*Steps*\n1. Go"
+
+    async def quick(question, *, user_id, tz_name, about_user):
+        seen["quick"].append(about_user)
+        return "Goa"
+
+    async def check(question, details, state, *, user_id):
+        seen["checked"].append(question)
+        return seen["check"]
+
+    monkeypatch.setattr(criticality_gate, "classify_turn", classify_turn)
+    monkeypatch.setattr(tool_module._research, "research", research)
+    monkeypatch.setattr(tool_module.web_search, "quick_answer", quick)
+    monkeypatch.setattr(in_answer, "check", check)
+    monkeypatch.setattr(in_answer, "enabled_for", lambda number: True)
+    monkeypatch.setattr(get_settings().agent, "research_threshold", 0.85)
+    monkeypatch.setattr(get_settings().agent, "clarify_threshold", 0.6)
+    return seen
+
+
+async def _get_answer(question="Plan a holiday for my family", details=""):
+    return await tool_module.get_answer.coroutine(question=question, details=details, config=CONFIG, state=STATE)
+
+
+async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
+    world["check"] = in_answer.parse(_raw(), "Plan a holiday for my family", PROFILE)
+    text, artifact = await _get_answer()
+    assert artifact == {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "trip"}
+    assert text.startswith("To get this right for you") and world["research"] == []
+
+
+async def test_after_the_answers_research_gets_what_to_assume(world):
+    world["check"] = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala", PROFILE, "trip")
+    text, artifact = await _get_answer("Plan a family holiday to Kerala")
+    assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
+                        "question": "Plan a family holiday to Kerala"}
+    details = world["research"][0][1]
+    assert details.startswith("[details they gave: destination: Kerala | not given - assume and say so")
+
+
+async def test_an_emergency_gets_research_then_the_follow_up_questions(world):
+    raw = _raw("pet_care", "simple", urgent=True, known=[_known("pet", "My dog")])
+    world["check"] = in_answer.parse(raw, "My dog grabbed grapes", "")
+    text, _ = await _get_answer("My dog grabbed grapes")
+    assert world["research"][0][1].startswith("[possible emergency")
+    assert text.startswith("*Steps*") and text.endswith("Any other signs - eating, energy, vomiting?")
+
+
+async def test_a_question_below_the_clarify_line_is_just_answered(world):
+    world["score"] = 0.3
+    assert await _get_answer("best time to visit Goa?") == ("Goa", None)
+    assert world["checked"] == []
+
+
+async def test_between_the_lines_the_quick_answer_gets_the_assumptions(world):
+    world["score"] = 0.7                                                # clarify, but no research
+    world["check"] = in_answer.parse(_raw(), "Kerala", PROFILE, "trip")
+    text, artifact = await _get_answer()
+    assert artifact is None and "not given - assume and say so" in world["quick"][0]
+
+
+async def test_no_check_result_answers_as_before(world):
+    text, artifact = await _get_answer()
+    assert artifact["kind"] == tool_module.RESEARCH_ARTIFACT_KIND
+    assert world["research"][0][1] == f"about the user: {PROFILE}"          # no note added
+
+
+def test_the_questions_are_sent_verbatim_not_rephrased_by_the_agent():
+    questions = ToolMessage("q", tool_call_id="t", name="get_answer",
+                            artifact={"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": "1. Where?", "topic": "trip"})
+    result = {"messages": [HumanMessage("plan a trip"), questions, AIMessage("Sure! Where would you like to go?")]}
+    assert graph_module.reply_from_result(result).text == "1. Where?"

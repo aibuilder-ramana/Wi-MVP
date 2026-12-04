@@ -4,6 +4,11 @@ it; the agent never chooses between them.
 
     1. score the question once with wi-criticality (criticality/gate.py),
        the question alone - it already stands on its own
+    1b. score >= CLARIFY_THRESHOLD (and CLARIFY_IN_ANSWER on for this
+       number) -> agent/tools/answers/clarify/in_answer.py: if details that change the answer
+       are missing, the questions go to the user exactly as returned, once
+       ("anything you skip, I'll assume"); otherwise what to assume, and
+       whether it may be an emergency, go into the answer's details
     2. score >= RESEARCH_THRESHOLD -> Exa research (answers/research.py):
        steps, videos, sources, sent to the user exactly as returned; the
        Circle and Wi Expert cards follow the reply (demo numbers)
@@ -24,7 +29,9 @@ from langgraph.prebuilt import InjectedState
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers import web_search
+from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
+from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
@@ -75,20 +82,47 @@ async def get_answer(
 
     Wi decides how deep to go. If the reply comes back as a finished answer
     with steps and sources, it goes to the user exactly as returned: add
-    nothing after it.
+    nothing after it. It may instead come back as a few questions for the
+    user: those are sent as they are, once. When the user replies to them,
+    call get_answer again with the complete question including their
+    answers (put what they answered in details); it will not ask again.
     """
     user_id = config["configurable"]["user_id"]
     verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
     deep = criticality_gate.goes_deep(verdict)
+
+    check = await _clarify(question, details, state, config, verdict)
+    if check is not None and check.ask:
+        text = check.questions_message()
+        logger.info("get_answer", extra={"route": "clarify", "score": verdict.score if verdict else None})
+        return text, {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic}
+    if check is not None and (note := check.details_note()):
+        details = f"{note} {details}".strip()
+
     logger.info("get_answer", extra={
         "route": "research" if deep else "quick",
         "score": verdict.score if verdict else None,
         "status": verdict.status if verdict else "not_scored",
     })
+    follow_up = check.follow_up_text() if check is not None else ""
     if deep:
         text = await _research.research(question, with_profile(details, state.get("profile")), user_id)
-        return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text}
+        if follow_up:
+            text = f"{text}\n\n{follow_up}"
+        return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text, "question": question}
     text = await web_search.quick_answer(
         question, user_id=user_id, tz_name=state.get("timezone"), about_user=about_user(state, details),
     )
-    return text, None
+    return (f"{text}\n\n{follow_up}" if follow_up else text), None
+
+
+async def _clarify(
+    question: str, details: str, state: dict[str, Any], config: RunnableConfig, verdict: Any,
+) -> in_answer.Check | None:
+    """The questions to ask first, or what to assume - only for a question
+    scored at or above CLARIFY_THRESHOLD, on numbers where it is on."""
+    from_number = str(config["configurable"].get("from_number") or "")
+    score = getattr(verdict, "score", None)
+    if score is None or score < get_settings().agent.clarify_threshold or not in_answer.enabled_for(from_number):
+        return None
+    return await in_answer.check(question, details, state, user_id=config["configurable"]["user_id"])

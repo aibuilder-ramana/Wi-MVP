@@ -50,8 +50,11 @@ from wi_super_root.whatsapp.reply import AgentReply
 # agent decides on Exa research from the criticality score; and later on
 # 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
 # search_the_web + research_with_sources replaced by get_answer, and the 12
-# confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending).
-ORIGINAL_AGENT_PROMPT_SHA256 = "f71edf72ede09db77ab851d3bf4dbe865ed8108b493b023b704e84394ed1a5f0"
+# confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending; and
+# 2026-12-04, the ask-first gate removed: one rule for write actions - ask
+# only for what only the user can decide, all at once; and a described
+# situation - a symptom, a pet that ate something - goes to get_answer).
+ORIGINAL_AGENT_PROMPT_SHA256 = "09640fdb2228a54bec12613598cd05351d4dea027f6704f59118131819f59059"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
@@ -152,12 +155,8 @@ def chosen(monkeypatch):
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
-    async def nothing_to_ask(*args):
-        return graph_module.research_turn.PASS
-
     monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
-    monkeypatch.setattr(graph_module.research_turn, "handle", nothing_to_ask)
     return picks
 
 

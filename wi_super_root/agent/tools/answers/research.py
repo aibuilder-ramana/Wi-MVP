@@ -83,6 +83,7 @@ Rules:
 - Check the advice fits THEIR constraints (team size, timeline, age, budget, plans). If the usual answer doesn't fit them, say so and adapt it (e.g. for 3 developers in 3 months: one well-structured app first, not microservices).
 - Prefer sources written by people who did it (their own blog, a forum post, an engineering write-up) over sites selling the thing.
 - Never recommend a specific doctor, clinic, school, agency or shop whose only source is its own website or an ad; never copy a phone number. Instead tell them how to choose (qualifications, independent reviews, what to ask), and name options only when an independent source mentions them.
+- If the details say "possible emergency": before anything else, one bold line saying what to do right now (call the local emergency number, go to the nearest emergency room, or call a vet or an emergency animal hospital now) and, in one line, why it is urgent. Then the steps for while they get help.
 - Health questions MUST: say which kind of specialist to see and what to prepare, list the warning signs that need urgent care the same day, and include this exact line after the steps: "_This is general information, not a diagnosis._" Legal or money decisions: say when to get a qualified professional.
 - Cite with [1], [2] right after the step or fact each source supports. Only state facts the sources support; if something important isn't covered, say so in one line instead of guessing.
 - Bold only the first few words of a step (the action), never a whole step.
@@ -100,7 +101,7 @@ Check the draft against every rule below. Fix only what breaks a rule, keep ever
 1. FIT: the one-line recommendation and the steps must fit the user's details. If the draft recommends something its own Cost line or sources show is over their budget, or that doesn't fit their constraints (team size, timeline, ages, plans), change the recommendation to the best option that fits, and mention the other as an alternative with its trade-off.
 2. NO SELF-PROMOTION: if the draft names a specific doctor, clinic, school, agency or shop and the only source for it ([n]) is that business's own website (see the source list: its title or domain is the business), remove the name and instead tell the user how to choose (qualifications, independent reviews such as Practo or Google ratings, what to ask). Never keep a phone number.
 3. COSTS: every figure must have a [n]. Remove any figure without one; if the Cost line has no cited figures left, replace it with "The sources don't give enough prices to add up - check current fares and rates."
-4. HEALTH: a health answer must list urgent warning signs and include the line "_This is general information, not a diagnosis._"
+4. HEALTH: a health answer must list urgent warning signs and include the line "_This is general information, not a diagnosis._" If the user's details say "possible emergency", the answer must open with a bold line saying what to do right now (emergency number, emergency room, or a vet now); add it if it is missing.
 5. VIDEOS: the "VIDEOS:" line must not name a video that is an advert or promotes a clinic, school or agency (see the video titles); drop those.
 
 Sources:

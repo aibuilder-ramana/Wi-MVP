@@ -54,6 +54,7 @@ from wi_super_root.agent.memory.thread import (
 )
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
 from wi_super_root.agent.tools.drafts import pending
@@ -61,7 +62,6 @@ from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
-from wi_super_root.clarify import router as research_turn
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
@@ -113,7 +113,9 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {
+    REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
+}
 
 
 def reply_from_result(result: dict[str, Any]) -> AgentReply:
@@ -203,24 +205,14 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
-    # identity: who they are (users table) - for the prompt, readiness and research.
+    # identity: who they are (users table) - for the prompt, clarification and research.
     identity = await user_identity.load(user_id, tz_name)
     # preferences: how to treat them, all of them; memory: what Wi remembers
     # that matches this message. Never sent to the web-search model.
     preferences = await user_preferences.load(user_id)
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
-    # The same, as plain lines, for the helpers (clarify, criticality).
+    # The same, as plain lines, for the helpers (clarification, criticality).
     known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
-
-    # Ask first when details are missing (clarify/router.py); otherwise
-    # the agent gets the message, with the details note if there is one.
-    # Not for a reply to a pending draft.
-    if answer.decision == "unrelated":
-        decision = await research_turn.handle(graph, user_id, from_number, question, known)
-        if decision.reply is not None:
-            return decision.reply
-        if decision.note:
-            content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
