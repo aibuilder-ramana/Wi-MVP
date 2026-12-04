@@ -151,6 +151,36 @@ class ConsentChangeIn(BaseModel):
 CredentialStatus = Literal["not_required", "missing", "pending", "verified", "rejected", "unclassified"]
 
 
+class CredentialRule(BaseModel):
+    """What proves an expertise's credential in one market (contract §5.11)."""
+    model_config = ConfigDict(extra="forbid")
+    registers: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]],
+                         Field(min_length=1, max_length=10)]
+    number_label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+    what: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=300)]
+    # The register can't be looked up online, so the expert may upload the
+    # certificate (decision log D15). False for every launch rule.
+    file_accepted: bool = False
+
+
+class CredentialIn(BaseModel):
+    """PUT .../expertises/{expertise}/credential (decision log D15): the
+    register and the public registration number, not a personal ID."""
+    model_config = ConfigDict(extra="forbid")
+    register_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    registration_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    name_on_register: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+
+
+class CredentialOut(BaseModel):
+    """What the expert sent for the current check, so the front can show it."""
+    register_name: str
+    registration_number: str
+    name_on_register: str | None
+    has_file: bool
+    submitted_at: datetime
+
+
 class ExpertiseOut(BaseModel):
     domain: str
     expertise: str
@@ -160,6 +190,8 @@ class ExpertiseOut(BaseModel):
     status: Literal["proposed", "confirmed", "not_me"]
     credential: CredentialStatus
     credential_note: str | None
+    credential_rule: CredentialRule | None = None   # what proves it in the expert's market
+    submitted: CredentialOut | None = None
 
 
 class ExpertOut(BaseModel):
@@ -195,3 +227,59 @@ class UpdateExpertIn(BaseModel):
     identity: IdentityIn | None = None
     profile: ProfileIn | None = None
     offerings: Annotated[list[OfferingIn], Field(max_length=6)] | None = None
+
+
+# --- Internal (our team, X-Service-Token) -----------------------------------
+
+class TaxonomyExpertiseOut(BaseModel):
+    id: str
+    domain: str
+    name: str
+    describe: str
+    status: Literal["known", "new"]
+    recruiting: bool
+    credential_rules: dict[str, CredentialRule] | None
+    merged_into: str | None
+    experts: int                  # how many experts have it (any status but not_me)
+
+
+class TaxonomyExpertiseIn(BaseModel):
+    """PUT /internal/taxonomy/expertises/{expertise}: the review (decision
+    log D14). Omitted = unchanged. `credential_rules` replaces the whole map;
+    a market left out (or null for all) needs no credential there."""
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["known", "new"] | None = None
+    domain: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=64)] | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    describe: Annotated[str, StringConstraints(strip_whitespace=True, max_length=600)] | None = None
+    recruiting: bool | None = None
+    credential_rules: dict[Market, CredentialRule] | None = None
+
+
+class MergeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    into: str = Field(min_length=2, max_length=64)
+
+
+class CredentialResultIn(BaseModel):
+    """POST /internal/experts/{id}/expertises/{expertise}/credential."""
+    model_config = ConfigDict(extra="forbid")
+    result: Literal["verified", "rejected"]
+    checked_by: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    checked_register_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=512)] | None = None
+
+
+class CredentialReviewOut(BaseModel):
+    """One row of the review queue: what our team needs to look it up."""
+    expert_id: uuid.UUID
+    expert_name: str | None
+    market: Market
+    expertise: str
+    title: str
+    register_name: str
+    registration_number: str
+    name_on_register: str | None
+    has_file: bool
+    submitted_at: datetime
+    rule: CredentialRule | None

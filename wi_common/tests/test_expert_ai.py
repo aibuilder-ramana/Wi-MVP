@@ -65,7 +65,8 @@ def expert(live_db, client, monkeypatch):
     live_db.add(TaxonomyDomain(id="pet_care", name="Pet care"), TaxonomyDomain(id="education", name="Education"))
     live_db.add(
         TaxonomyExpertise(id="veterinarian", domain_id="pet_care", name="Veterinarian", describe="A qualified vet.",
-                          credential_rules={"IN": {"registers": ["State Veterinary Council"]}}),
+                          credential_rules={"IN": {"registers": ["State Veterinary Council"], "number_label": "Registration number",
+                                                  "what": "Your registration, looked up in the register."}}),
         TaxonomyExpertise(id="career_coach", domain_id="education", name="Career coach", describe="Careers."),
     )
     user = live_db.user(phone_number="+919822061234")
@@ -184,7 +185,7 @@ def test_a_new_expertise_is_stored_for_review(expert, model, live_db):
     [found] = signed.post("/api/me/expert/ai/expertises").json()["expertises"]
     assert found == {"domain": "health", "expertise": "pediatrician", "taxonomy_status": "new",
                      "title": "Pediatrician", "covers": [], "status": "proposed", "credential": "unclassified",
-                     "credential_note": None}
+                     "credential_note": None, "credential_rule": None, "submitted": None}
     assert live_db.get(TaxonomyDomain, "health").status == "new"
     assert live_db.get(TaxonomyExpertise, "pediatrician").recruiting is False
 

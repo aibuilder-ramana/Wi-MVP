@@ -14,11 +14,13 @@ Not to be confused with:
                     ├──< expert_identity_checks one row per attempt
                     └──< expert_expertises >── taxonomy_expertises
                            └──< expert_credentials  one row per submission
+                                  └── expert_credential_files  0..1, deleted once checked
 
 Everything owned by an expert cascades from users.id, so account deletion
 needs no extra code. Minimal personal data by design: no ID numbers, ID
 photos, résumé files, voice recordings, bank/UPI numbers, SSN or PAN - only
-results, masked labels and provider references.
+results, masked labels and provider references. The one file kept is a
+credential certificate, and only while our team checks it (decision log D15).
 
 The taxonomy only NAMES experts consistently so matching can use them; it
 doesn't decide who gets recommended for what. `recruiting` says whether Wi
@@ -37,6 +39,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Text,
@@ -290,4 +293,22 @@ class ExpertCredential(Base, UUIDMixin):
     __table_args__ = (
         CheckConstraint(_one_of("status", CREDENTIAL_STATUSES), name="ck_expert_credentials_status"),
         Index("ix_expert_credentials_expertise_created", "expert_expertise_id", "created_at"),
+    )
+
+
+class ExpertCredentialFile(Base):
+    """A photo or PDF of the certificate, for registers our team can't look
+    up online (decision log D15). Kept only while the check is pending: the
+    internal result endpoint deletes it. Its own table so the bytes are never
+    loaded with the credential rows."""
+    __tablename__ = "expert_credential_files"
+
+    credential_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("expert_credentials.id", ondelete="CASCADE"), primary_key=True,
+    )
+    # "application/pdf", "image/jpeg" or "image/png", detected from the bytes.
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
     )
