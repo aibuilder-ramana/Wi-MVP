@@ -113,7 +113,7 @@ def test_the_model_sees_wis_previous_questions(monkeypatch):
     messages = [HumanMessage("plan for system design"), asked, AIMessage("q"), HumanMessage("in 3 weeks")]
     import asyncio
     check = asyncio.run(in_answer.check("system design plan", "", {"messages": messages}, user_id=USER))
-    assert "Questions Wi asked just before their latest message: 1. When is the interview?" in seen["prompt"]
+    assert "Questions Wi asked recently: 1. When is the interview?" in seen["prompt"]
     assert check.asked_before
 
 
@@ -160,11 +160,15 @@ def test_a_single_question_is_not_numbered():
     assert check.questions_message().splitlines()[1] == "Your child's age or grade?"
 
 
-def test_previous_clarify_topic_is_only_the_turn_just_before():
+def test_previous_questions_look_back_a_few_turns():
+    """Answers after one other message in between still count; after LOOK_BACK_TURNS they don't."""
     asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={"kind": "clarify", "topic": "trip"})
-    assert in_answer.previous_clarify_topic([HumanMessage("plan a trip"), asked, HumanMessage("Kerala")]) == "trip"
-    later = [HumanMessage("plan a trip"), asked, HumanMessage("Kerala"), AIMessage("plan"), HumanMessage("thanks")]
-    assert in_answer.previous_clarify_topic(later) is None
+    start = [HumanMessage("plan a trip"), asked, AIMessage("q")]
+    assert in_answer.previous_clarify_topic([*start, HumanMessage("Kerala")]) == "trip"
+    one_between = [*start, HumanMessage("what's 2+2"), AIMessage("4"), HumanMessage("Kerala")]
+    assert in_answer.previous_clarify_topic(one_between) == "trip"
+    many = [*start] + [m for i in range(in_answer.LOOK_BACK_TURNS) for m in (HumanMessage(f"m{i}"), AIMessage("x"))]
+    assert in_answer.previous_clarify_topic([*many, HumanMessage("Kerala")]) is None
     assert in_answer.previous_clarify_topic([HumanMessage("hi")]) is None
 
 

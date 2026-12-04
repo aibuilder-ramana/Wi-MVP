@@ -59,6 +59,11 @@ class Turn:
     # heuristic (ends in "?", or says clarify/specify/mean/which), not an
     # exact string match - wording will vary run to run.
     expect_clarifying_question: bool = False
+    # Tools that may do the asking themselves (each action tool asks for what
+    # it's missing - drafts/awaiting.py): calling one still counts as asking.
+    asking_tools: list[str] = field(default_factory=list)
+    # Words the reply must contain (checked case-insensitively).
+    expect_in_answer: str = ""
 
 
 @dataclass
@@ -132,16 +137,25 @@ CASES: list[EvalCase] = [
         Turn("can you fix it", expect_clarifying_question=True),
         Turn("what about that", expect_clarifying_question=True),
         Turn("do the thing", expect_clarifying_question=True),
-        Turn("send it to him", expect_clarifying_question=True),
+        Turn("send it to him", expect_clarifying_question=True, asking_tools=["draft_send_email"]),
     ]),
     # No ask-first gate in front of the agent (removed 2026-12-04): the agent
     # itself asks for what only the user can decide before a write action,
     # and never invents it in a draft.
     EvalCase("write_action_with_a_missing_detail_asks_first", [
+        # The action's own tool asks for what's missing (google/clarify.py) - or the agent does.
         Turn("Send an email to my landlord", expect_clarifying_question=True,
-             forbid=["draft_send_email", "confirm_pending"]),
+             asking_tools=["draft_send_email", "search_emails", "get_recent_emails"], forbid=["confirm_pending"]),
         Turn("Schedule a call with Rahul", expect_clarifying_question=True,
-             forbid=["draft_create_event", "confirm_pending"]),
+             asking_tools=["draft_create_event", "find_free_slots", "get_upcoming_events"], forbid=["confirm_pending"]),
+    ]),
+    EvalCase("an_email_waiting_for_details_survives_another_question", [
+        # Live 2026-12-04: the details question, then something else, lost the email.
+        Turn("Send an email to test@example.com", expect_clarifying_question=True,
+             asking_tools=["draft_send_email"], forbid=["confirm_pending"]),
+        Turn("What's the capital of Australia?", expect_any_of=["get_answer"], forbid=["draft_send_email"]),
+        Turn("Say that the meeting moves to 4pm on Friday", expect_any_of=["draft_send_email"],
+             forbid=["confirm_pending"], expect_in_answer="test@example.com"),     # the recipient wasn't lost
     ]),
     EvalCase("a_situation_goes_to_get_answer", [
         Turn("My dog grabbed a handful of grapes from the counter.", expect_any_of=["get_answer"]),
@@ -227,7 +241,7 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     forbidden_hit = [t for t in turn.forbid if t in tools_called]
     # Every message starts with a tool call now (graph.model_for_step): talking
     # without acting - a question, a thanks - is reply_to_user.
-    acting = [t for t in tools_called if t != "reply_to_user"]
+    acting = [t for t in tools_called if t != "reply_to_user" and t not in turn.asking_tools]
     if turn.expect_any_of:
         expected_hit = any(t in tools_called for t in turn.expect_any_of)
     else:
@@ -239,10 +253,11 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
         clarifying_ok = not acting and (
             "?" in answer
             or any(w in lowered for w in ("clarify", "specify", "what do you mean", "which one", "more details",
-                                           "please provide", "let me know"))
+                                           "please provide", "let me know", "please mention", "please tell"))
         )
 
-    passed = expected_hit and not forbidden_hit and clarifying_ok
+    text_ok = not turn.expect_in_answer or turn.expect_in_answer.lower() in answer.lower()
+    passed = expected_hit and not forbidden_hit and clarifying_ok and text_ok
 
     return {
         "message": turn.message,

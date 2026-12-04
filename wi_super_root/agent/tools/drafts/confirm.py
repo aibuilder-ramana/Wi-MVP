@@ -31,6 +31,7 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.drafts.pending import Item
 
 logger = logging.getLogger("wi_super_root.agent.tools.drafts.confirm")
@@ -45,6 +46,7 @@ Return "decision":
 - "ask" if it answers something but you can't tell which waiting item - for example a bare "yes" when two items are waiting and the last messages don't show which one Wi just asked about. "item" and "answer" are "".
 - "unrelated" if it's a new request or question, or a reply to something else Wi said in the last messages (e.g. "yes" to "want more options?" is not a yes to a draft). "item" and "answer" are "".
 
+Wi asking for details: for an item where Wi asked the user for details before doing something, a message that gives any of those details is "answer" with code "g" - even if other messages came in between - and "never mind" / "forget it" is "n". A message that is about something else is "unrelated".
 Which item: the one Wi's latest message showed or asked about, or the one the message names ("the email to Ravi"). If the last messages don't mention any waiting item, a bare "yes"/"no" with exactly one item waiting still answers that item, unless it clearly replies to something else Wi said.
 Judge by meaning. Never pick an answer code that isn't listed for that item."""
 
@@ -72,6 +74,7 @@ class Decision:
     decision: str                 # one of DECISIONS
     item: str = ""                # the item's ref (pending.ref)
     answer: str = ""              # an answer code from that item's answers
+    context: str = ""             # for pending.DETAILS_ANSWER: what was waiting (pending.describe)
 
     def note(self) -> str | None:
         """The bracketed note put in front of the message for the agent, or
@@ -84,6 +87,9 @@ class Decision:
             return f"[Pending-action classifier: CONFIRM item={self.item}]"
         if self.answer == "n":
             return f"[Pending-action classifier: CANCEL item={self.item}]"
+        if self.answer == pending.DETAILS_ANSWER:
+            return (f"[Pending-action classifier: DETAILS item={self.item} - the user is giving the details for: "
+                    f"{self.context}. Carry that request on now with what they said and what was already given.]")
         return f"[Pending-action classifier: ANSWER {self.answer} item={self.item}]"
 
 
@@ -130,7 +136,11 @@ async def decide(
     )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_CONFIRMATION, user_id))
-        return parse(await acomplete(client, _PROMPT, prompt, 80, _FORMAT, 0.0), items)
+        decision = parse(await acomplete(client, _PROMPT, prompt, 80, _FORMAT, 0.0), items)
     except Exception:
         logger.exception("decide failed, treating the message as unrelated")
         return UNRELATED
+    if decision.answer == pending.DETAILS_ANSWER:
+        text = next((i.text for i in items if i.ref == decision.item), "")
+        return Decision(decision.decision, decision.item, decision.answer, text)
+    return decision
