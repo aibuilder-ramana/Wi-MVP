@@ -203,7 +203,7 @@ async def test_deleting_by_phone_clears_a_presignup_thread_even_without_an_accou
 @needs_db
 async def test_deleting_by_phone_finds_the_account_despite_formatting(world):
     user_id = await add_user(world.db, phone_number="+14155550123")
-    result = await api.delete_account_by_phone("(415) 555-0123")
+    result = await api.delete_account_by_phone("+1 (415) 555-0123")
     assert result == {"status": "ok", "had_account": True}
     assert world.deleted_graphs == [user_id]
 

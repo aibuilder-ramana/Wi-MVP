@@ -344,6 +344,7 @@ def test_settings_are_cached():
 async def test_get_user_by_phone_matches_regardless_of_formatting(pg, monkeypatch):
     monkeypatch.setattr(answer_pkg, "db_manager", pg)
     user_id = await pg.user(phone_number="+91 98765 43210")
-    user = await answer_pkg.get_user_by_phone("9876543210")
+    user = await answer_pkg.get_user_by_phone("919876543210")
     assert user is not None and user.id == user_id
-    assert await answer_pkg.get_user_by_phone("1111111111") is None
+    # Same last ten digits, another country: a different person.
+    assert await answer_pkg.get_user_by_phone("+19876543210") is None
