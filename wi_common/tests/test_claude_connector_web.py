@@ -331,6 +331,8 @@ def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
     text = server.INSTRUCTIONS.lower()
     assert "without being asked" in text and "trips and travel" in text
     assert "small talk" in text and "once per topic" in text          # and when not to
+    # Live 2026-12-05: "my parents have diabetes" -> Claude asked questions first and never called Wi.
+    assert "first reply" in text and "don't wait to ask follow-up questions" in text
 
 
 def test_the_connector_is_off_by_default():
