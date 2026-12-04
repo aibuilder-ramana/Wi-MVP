@@ -1,4 +1,4 @@
-"""The Claude connector on wi-web-service (wi_web_service/mcp): tokens, the
+"""The Claude connector on wi-web-service (wi_web_service/mcp_connector): tokens, the
 OAuth provider, the sign-in and Allow pages, and Claude's whole flow end to
 end against the real app - register, authorize (PKCE), Allow, token,
 refresh, then the tools over MCP. Redis is an in-memory stand-in; the
@@ -16,7 +16,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from wi_web_service.config import get_settings
-from wi_web_service.mcp import consent, provider, server, tokens
+from wi_web_service.mcp_connector import consent, provider, server, tokens
 
 CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 USER = uuid.uuid4()

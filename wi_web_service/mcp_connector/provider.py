@@ -44,7 +44,7 @@ from ..auth.redis_client import get_redis
 from ..config import get_settings
 from . import tokens
 
-logger = logging.getLogger("wi_web_service.mcp.provider")
+logger = logging.getLogger("wi_web_service.mcp_connector.provider")
 
 SCOPE = "wi"
 CLIENT_TTL = 365 * 86400

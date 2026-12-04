@@ -28,7 +28,7 @@ from ..auth.session import get_signed_in_user_or_none, issue_session_cookie
 from ..config import get_settings
 from .provider import WiOAuthProvider
 
-logger = logging.getLogger("wi_web_service.mcp.consent")
+logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
 CAN = (
     "Find a Wi Expert for your question (using your city) and give you the link to chat with them or book a call",

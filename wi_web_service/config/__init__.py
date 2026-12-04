@@ -132,7 +132,7 @@ class ServiceUrlsConfig(BaseSettings):
 
 
 class McpConfig(BaseSettings):
-    """The Claude connector (wi_web_service/mcp/): an MCP server plus the
+    """The Claude connector (wi_web_service/mcp_connector/): an MCP server plus the
     OAuth sign-in Claude uses to reach one Wi account. Off until MCP_ENABLED
     is true and MCP_TOKEN_SECRET is a real secret."""
 
@@ -140,7 +140,7 @@ class McpConfig(BaseSettings):
 
     enabled: bool = Field(default=False)
     # Where the connector lives: Claude is given f"{public_url}/mcp". It
-    # answers only its own paths there (mcp/server.ConnectorPaths), so it
+    # answers only its own paths there (mcp_connector/server.ConnectorPaths), so it
     # shares beta.getwi.app with the web app - no extra custom domain.
     public_url: str = Field(default="https://beta.getwi.app")
     # Signs the connector's access and refresh tokens - its own secret, so
