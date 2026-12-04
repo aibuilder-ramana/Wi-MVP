@@ -165,9 +165,11 @@ async def account_for(phone_number: str) -> Account | None:
     """The existing Wi account for this number (None: no account - never creates one).
 
     The code is sent to, and checked against, the number stored on the account,
-    never the typed one: the lookup matches without a country code, so live
-    (2026-12-05) "8307952536" found the account but the code went to
-    "+8307952536", a number that doesn't exist."""
+    never the typed one: the lookup ignores formatting ("+", spaces), so the
+    typed text isn't a number to send to. Live (2026-12-05), when the lookup
+    still matched without a country code, "8307952536" found the account but
+    the code went to "+8307952536", a number that doesn't exist. Since
+    find_user_by_phone matches every digit, the country code is required."""
     async with db_manager.session() as session:
         user = await find_user_by_phone(session, phone_number)
         if user is None or not user.phone_number:
