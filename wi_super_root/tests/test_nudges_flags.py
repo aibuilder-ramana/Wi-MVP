@@ -53,8 +53,9 @@ from wi_super_root.whatsapp.reply import AgentReply
 # confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending; and
 # 2026-12-04, the ask-first gate removed: one rule for write actions - ask
 # only for what only the user can decide, all at once; and a described
-# situation - a symptom, a pet that ate something - goes to get_answer).
-ORIGINAL_AGENT_PROMPT_SHA256 = "09640fdb2228a54bec12613598cd05351d4dea027f6704f59118131819f59059"
+# situation - a symptom, a pet that ate something - goes to get_answer; and
+# a goal to work on or prepare for goes to get_answer too).
+ORIGINAL_AGENT_PROMPT_SHA256 = "216eea6819c17c612a382a56c98d3b28598c4ebd42b5bf13c700dabe87e17482"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",

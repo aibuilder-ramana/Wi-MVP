@@ -254,3 +254,43 @@ def test_the_questions_are_sent_verbatim_not_rephrased_by_the_agent():
                             artifact={"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": "1. Where?", "topic": "trip"})
     result = {"messages": [HumanMessage("plan a trip"), questions, AIMessage("Sure! Where would you like to go?")]}
     assert graph_module.reply_from_result(result).text == "1. Where?"
+
+
+# --- one set of questions per turn (live 2026-12-04: the agent called get_answer twice) ---
+
+def _questions(text="1. When?", tool_call_id="t1"):
+    return ToolMessage("q", tool_call_id=tool_call_id, name="get_answer",
+                       artifact={"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "interview_prep"})
+
+
+def test_asked_this_turn_looks_only_at_the_current_turn():
+    assert in_answer.asked_this_turn([HumanMessage("plan it"), _questions()])
+    assert not in_answer.asked_this_turn([HumanMessage("plan it"), _questions(), AIMessage("q"), HumanMessage("in 3 weeks")])
+    assert not in_answer.asked_this_turn([])
+
+
+async def test_a_second_call_in_the_same_turn_asks_nothing_and_researches_nothing(world, monkeypatch):
+    state = {"profile": PROFILE, "messages": [HumanMessage("can you create a plan for it"), _questions()]}
+    text, artifact = await tool_module.get_answer.coroutine(question="system design plan", details="", config=CONFIG,
+                                                            state=state)
+    assert (text, artifact) == (tool_module.ALREADY_ASKED, None)
+    assert world["checked"] == [] and world["research"] == [] and world["quick"] == []
+
+
+def test_the_same_questions_twice_in_a_turn_go_out_once():
+    result = {"messages": [HumanMessage("can you create a plan for it"), _questions("1. When?", "t1"),
+                           _questions("1. When?", "t2"), AIMessage("")]}
+    assert [m.text for m in graph_module.reply_from_result(result).messages] == ["1. When?"]
+
+
+def test_only_the_first_set_of_questions_goes_out_even_if_worded_differently():
+    result = {"messages": [HumanMessage("plan it"), _questions("1. When is it?", "t1"),
+                           _questions("1. What date?", "t2"), AIMessage("")]}
+    assert [m.text for m in graph_module.reply_from_result(result).messages] == ["1. When is it?"]
+
+
+def test_different_ready_made_replies_in_a_turn_still_all_go_out():
+    reminder = ToolMessage("r", tool_call_id="t3", name="manage_reminders",
+                           artifact={"kind": graph_module.REMINDER_ARTIFACT_KIND, "text": "Reminder set."})
+    result = {"messages": [HumanMessage("x"), reminder, _questions("1. When?", "t4"), AIMessage("")]}
+    assert [m.text for m in graph_module.reply_from_result(result).messages] == ["Reminder set.", "1. When?"]

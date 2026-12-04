@@ -136,10 +136,20 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False
+    sent_texts: set[str] = set()
+    asked = False
     for message in messages[start:]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
         if isinstance(artifact, dict) and artifact.get("kind") in _VERBATIM_ARTIFACT_KINDS:
             found_verbatim_artifact = True
+            # Never the same message twice, and one set of clarifying questions
+            # per turn (live, a second get_answer call sent them again).
+            text = str(artifact.get("text") or "")
+            is_questions = artifact.get("kind") == CLARIFY_ARTIFACT_KIND
+            if text in sent_texts or (is_questions and asked):
+                continue
+            sent_texts.add(text)
+            asked = asked or is_questions
             if artifact.get("text"):
                 outbound.append(OutboundMessage(
                     text=artifact["text"],
