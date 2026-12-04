@@ -3,7 +3,8 @@
 Wi as a **custom connector** in Claude (web, desktop, mobile, Claude Code):
 Claude does the talking and thinking; Wi provides its own abilities for the
 signed-in user. Built on MCP (Model Context Protocol), served by
-**wi-web-service** on its own host, **`https://mcp.getwi.app/mcp`**.
+**wi-web-service** at **`https://beta.getwi.app/mcp`** - on its own paths of
+the web app's host (Railway's plan allows only 2 custom domains per service).
 
 Off until `MCP_ENABLED=true` (see "Turning it on").
 
@@ -24,8 +25,8 @@ passing it to another company's AI is a separate question for Google.)
 
 ## How a user connects
 
-1. Claude → **Settings → Connectors → Add custom connector** → `https://mcp.getwi.app/mcp`.
-2. Claude opens **mcp.getwi.app/consent**: sign in with the usual 6-digit
+1. Claude → **Settings → Connectors → Add custom connector** → `https://beta.getwi.app/mcp`.
+2. Claude opens **beta.getwi.app/consent**: sign in with the usual 6-digit
    code on WhatsApp (existing Wi accounts only - no sign-up here), see what
    Claude can and can't do, **Allow** or **Not now**.
 3. Claude gets tokens for that one account and lists Wi's tools.
@@ -37,7 +38,7 @@ checked against `users.sessions_revoked_at` on every call).
 ## How it works
 
 ```
-Claude ──HTTPS──► mcp.getwi.app (wi-web-service, Host route → wi_web_service/mcp/)
+Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends these paths → wi_web_service/mcp/)
                     /.well-known/oauth-authorization-server   discovery (MCP SDK)
                     /.well-known/oauth-protected-resource/mcp
                     /register   dynamic client registration (only allowed redirect URIs)
@@ -76,19 +77,18 @@ are signed, not stored.
 ## Turning it on (production)
 
 1. **Secret** on wi-web-service: `MCP_TOKEN_SECRET` = 32+ random characters
-   (e.g. `python3 -c "import secrets; print(secrets.token_hex(32))"`).
-   Only wi-web-service reads it (llm_gateway/secret_policy.py).
-2. **Domain**: Railway → wi-web-service → add custom domain `mcp.getwi.app`;
-   in Cloudflare add the CNAME Railway shows (proxied, like beta.getwi.app).
-3. **Flag**: `MCP_ENABLED=true` on wi-web-service (optional:
-   `MCP_PUBLIC_URL`, default `https://mcp.getwi.app`).
-4. **Session cookie**: `SESSION_COOKIE_DOMAIN=.getwi.app` (already set) lets
-   someone signed in on beta.getwi.app skip the code on mcp.getwi.app.
-5. **Privacy policy**: add that, if the user connects Wi to Claude, the
+   (only wi-web-service reads it - llm_gateway/secret_policy.py). Set 2026-12-04.
+2. **Flag**: `MCP_ENABLED=true` on wi-web-service (`MCP_PUBLIC_URL` defaults
+   to `https://beta.getwi.app`; the connector answers only its own paths there).
+3. **Privacy policy**: add that, if the user connects Wi to Claude, the
    information the tools return goes to Anthropic.
-6. Deploy wi-web-service and wi-super-root; check
-   `https://mcp.getwi.app/.well-known/oauth-authorization-server`, then
+4. Deploy wi-web-service; check
+   `https://beta.getwi.app/.well-known/oauth-authorization-server`, then
    connect from a Claude account.
+
+(A separate `mcp.getwi.app` would need a third custom domain on
+wi-web-service - not on the current Railway plan. To move later: add the
+domain, set `MCP_PUBLIC_URL=https://mcp.getwi.app`; connected users connect again.)
 
 ## Not yet
 

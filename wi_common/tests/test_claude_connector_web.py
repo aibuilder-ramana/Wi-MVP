@@ -296,3 +296,36 @@ def test_only_the_connectors_host_is_served(world):
     with TestClient(fresh, base_url="https://evil.example") as other:
         response = other.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert response.status_code in (401, 421)
+
+
+# --- sharing a host with the web app (beta.getwi.app/mcp) ---------------------------
+
+def test_the_connector_shares_a_host_with_the_web_app_by_path(world, monkeypatch):
+    from fastapi import FastAPI
+
+    monkeypatch.setattr(get_settings().mcp, "public_url", "https://beta.getwi.app")
+    _, connector = server.build_app()
+    web = FastAPI()
+
+    @web.get("/health")
+    async def health():
+        return {"web": True}
+
+    @web.get("/{path:path}")
+    async def anything(path: str):
+        return {"web": path}
+
+    web.router.routes.insert(0, server.ConnectorPaths("beta.getwi.app", connector))
+    with TestClient(connector), TestClient(web, base_url="https://beta.getwi.app") as beta:
+        assert beta.get("/health").json() == {"web": True}                          # the web app is untouched
+        assert beta.get("/workspace").json() == {"web": "workspace"}
+        meta = beta.get("/.well-known/oauth-authorization-server").json()
+        assert meta["issuer"].rstrip("/") == "https://beta.getwi.app"
+        assert meta["token_endpoint"] == "https://beta.getwi.app/token"
+        assert beta.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 401
+        client_id = beta.post("/register", json={"redirect_uris": [CLAUDE_CALLBACK], "client_name": "Claude",
+                                                 "token_endpoint_auth_method": "none"}).json()["client_id"]
+        assert client_id
+    with TestClient(web, base_url="https://demo.getwi.app") as demo:
+        assert demo.get("/.well-known/oauth-authorization-server").json() == {"web": ".well-known/oauth-authorization-server"}
+        assert demo.post("/mcp", json={}).status_code == 405                       # not the connector on other hosts

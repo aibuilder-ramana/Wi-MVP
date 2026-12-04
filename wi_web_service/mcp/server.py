@@ -1,4 +1,4 @@
-"""Wi as a Claude connector: an MCP server at MCP_PUBLIC_URL/mcp (mcp.getwi.app).
+"""Wi as a Claude connector: an MCP server at MCP_PUBLIC_URL/mcp (beta.getwi.app/mcp).
 
 Claude does the thinking; each tool runs one of Wi's own abilities for the
 signed-in user, through wi-super-root's internal API (service token) -
@@ -26,6 +26,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.routing import BaseRoute, Match
+from starlette.types import Receive, Scope, Send
 
 from wi_common.security.service_auth import service_headers
 
@@ -152,6 +154,35 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
     mcp.custom_route("/consent/verify", methods=["POST"])(routes.verify)
     logger.info("mcp server built", extra={"host": cfg.host})
     return mcp
+
+
+# Every path the connector answers (MCP, OAuth, sign-in); nothing else on the host is touched.
+PATHS = frozenset({"/mcp", "/authorize", "/token", "/register", "/consent", "/consent/code", "/consent/verify"})
+PATH_PREFIXES = ("/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource")
+
+
+class ConnectorPaths(BaseRoute):
+    """Sends the connector's own paths, on its own host only, to the connector
+    app - unchanged, so its auth middleware still runs. Lets it share a host
+    with the web app (beta.getwi.app/mcp: no extra custom domain)."""
+
+    def __init__(self, host: str, app: Starlette) -> None:
+        self.host = host
+        self.app = app
+
+    def _ours(self, scope: Scope) -> bool:
+        if scope.get("type") != "http":
+            return False
+        headers = dict(scope.get("headers") or [])
+        host = headers.get(b"host", b"").decode("latin-1").split(":", 1)[0].lower()
+        path = str(scope.get("path") or "")
+        return host == self.host and (path in PATHS or path.startswith(PATH_PREFIXES))
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        return (Match.FULL, {}) if self._ours(scope) else (Match.NONE, {})
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self.app(scope, receive, send)
 
 
 def build_app() -> tuple[MCPServer, Starlette]:

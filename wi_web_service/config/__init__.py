@@ -139,9 +139,10 @@ class McpConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MCP_", extra="ignore")
 
     enabled: bool = Field(default=False)
-    # The connector's own host: Claude is given f"{public_url}/mcp", and
-    # this host serves only the connector (the sign-in pages included).
-    public_url: str = Field(default="https://mcp.getwi.app")
+    # Where the connector lives: Claude is given f"{public_url}/mcp". It
+    # answers only its own paths there (mcp/server.ConnectorPaths), so it
+    # shares beta.getwi.app with the web app - no extra custom domain.
+    public_url: str = Field(default="https://beta.getwi.app")
     # Signs the connector's access and refresh tokens - its own secret, so
     # a leak of the session secret doesn't also open the connector.
     token_secret: str = Field(default="")
