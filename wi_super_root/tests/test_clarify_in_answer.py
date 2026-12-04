@@ -18,6 +18,10 @@ from wi_super_root.config import get_settings
 USER = uuid.uuid4()
 PROFILE = "Lives in Pune, India."
 
+# The plan offer's buttons carry its open item's id (drafts/open_items.py; tests get ref 0123abcd).
+OFFER_WITH_IDS = {"text": plan.OFFER_TEXT, "buttons": [{"id": "oi:0123abcd:m", "title": "Make it a plan"},
+                                                       {"id": "oi:0123abcd:n", "title": "No thanks"}]}
+
 
 def _raw(topic="trip", complexity="multi_step", urgent=False, known=(), label="", other=(), answers=False):
     return json.dumps({"topic": topic, "complexity": complexity, "urgent": urgent, "answers_wis_questions": answers,
@@ -248,7 +252,7 @@ async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
     world["check"] = in_answer.parse(_raw(), "Plan a holiday for my family", PROFILE)
     text, artifact = await _get_answer()
     assert artifact == {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "trip",
-                        "buttons": [plan.JUST_SUGGEST]}
+                        "buttons": [{"id": "oi:0123abcd:s", "title": "Just suggest"}]}   # carries its item id
     assert text.startswith("To get this right for you") and world["research"] == []
     assert world["scored"] == []                          # no score before the questions: clarification comes first
 
@@ -258,7 +262,7 @@ async def test_after_the_answers_research_gets_what_to_assume(world):
                                      "trip")
     text, artifact = await _get_answer("Plan a family holiday to Kerala")
     assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
-                        "question": "Plan a family holiday to Kerala", "follow_up": plan.offer("multi_step", False, False)}
+                        "question": "Plan a family holiday to Kerala", "follow_up": OFFER_WITH_IDS}
     assert world["scored"] == ["Plan a family holiday to Kerala"]   # scored once, on the complete question
     details = world["research"][0][1]
     assert details.startswith("[details they gave: destination: Kerala | not given - assume and say so")
@@ -291,7 +295,7 @@ async def test_a_low_score_goal_gets_the_quick_answer_and_still_the_plan_offer(w
     text, artifact = await _get_answer("prepare for system design interviews")
     assert artifact == {"kind": tool_module.ANSWER_ARTIFACT_KIND, "text": "Goa",
                         "question": "prepare for system design interviews",
-                        "follow_up": {"text": plan.OFFER_TEXT, "buttons": [plan.MAKE_PLAN, plan.NO_PLAN]}}
+                        "follow_up": OFFER_WITH_IDS}
     assert "not given - assume and say so" in world["quick"][0]
 
 

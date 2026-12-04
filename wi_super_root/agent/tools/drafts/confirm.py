@@ -48,6 +48,7 @@ Return "decision":
 
 Wi asking for details: for an item where Wi asked the user for details before doing something, a message that gives any of those details is "answer" with code "g" - even if other messages came in between - and "never mind" / "forget it" is "n". A message that is about something else is "unrelated".
 A reply to the question Wi asked MOST RECENTLY belongs to that question, not to an older waiting item: if Wi's latest message asked something else (for example questions about a plan or a trip), then "just suggest", "you decide", "go ahead" or answers to those questions are "unrelated" - never the details of an older item.
+Parked items: an item marked "(parked ...)" was interrupted by a newer question. Prefer the newest item that is not parked; pick a parked one only if the message clearly gives its details or names it.
 Which item: the one Wi's latest message showed or asked about, or the one the message names ("the email to Ravi"). If the last messages don't mention any waiting item, a bare "yes"/"no" with exactly one item waiting still answers that item, unless it clearly replies to something else Wi said.
 Judge by meaning. Never pick an answer code that isn't listed for that item."""
 

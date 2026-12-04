@@ -187,9 +187,9 @@ async def test_with_everything_dark_nobody_gets_the_reminder_tool(flags, chosen)
 # -------------------------------------------- email/calendar arbitration, classifier
 
 def test_reminder_questions_join_the_one_yes_no_step_only_when_the_plumbing_is_on(flags):
-    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, pending.AWAITING_KIND)
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.QUESTION_KINDS)
     flags.nudges_plumbing_enabled = True
-    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, pending.AWAITING_KIND, *pending.NUDGE_KINDS)
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.QUESTION_KINDS, *pending.NUDGE_KINDS)
 
 
 # ------------------------------------------------------------ webhook, plumbing OFF
