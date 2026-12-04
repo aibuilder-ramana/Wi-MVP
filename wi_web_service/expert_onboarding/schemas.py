@@ -49,6 +49,13 @@ class SourceOut(BaseModel):
     updated_at: datetime
 
 
+class SourceIn(BaseModel):
+    """PUT /api/me/expert/source. The résumé has its own multipart route."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["linkedin"]
+    linkedin_url: str = Field(max_length=512)
+
+
 class AboutYouOut(BaseModel):
     ideas: list[str]
     answer: str

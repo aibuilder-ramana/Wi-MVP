@@ -5,25 +5,30 @@ contract §6.2). Behind EXPERT_ONBOARDING_ENABLED: off, every route is a 404.
     GET    /api/me/expert            everything the front needs (ExpertOut)
     PATCH  /api/me/expert            identity / profile / offerings
     POST   /api/me/expert/consents   accept a text, or revoke one
+    PUT    /api/me/expert/source     the expert's LinkedIn (existing connector)
+    POST   /api/me/expert/source/resume  a PDF or .docx résumé, turned into text here
     DELETE /api/me/expert            delete the expert side, keep the account
 
 The user always comes from the session, never from the body. Every write
 returns the full ExpertOut, so the front never needs a second GET.
 """
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Expert, ExpertConsent, ExpertOffering, User
+from wi_common.db.models import Expert, ExpertConsent, ExpertOffering, ExpertSource, User
 from wi_common.db.session import db_manager
+from wi_connectors.wi_linkedin import lookup_linkedin_profile
 
-from ..auth.session import CurrentUser
+from ..api.workspace import _normalize_linkedin_url
+from ..auth.session import CurrentUser, signed_in_row
 from ..config import get_settings
-from . import rules, state
+from . import resume, rules, state
 from .schemas import (
     ConsentChangeIn,
     CreateExpertIn,
@@ -32,6 +37,7 @@ from .schemas import (
     IdentityIn,
     OfferingIn,
     ProfileIn,
+    SourceIn,
     UpdateExpertIn,
 )
 
@@ -220,3 +226,116 @@ async def delete_expert(user: User = CurrentUser) -> Response:
         await session.delete(expert)
         logger.info("expert deleted", extra={"expert_id": str(expert.id)})
     return Response(status_code=204)
+
+
+# --- Source: what the AI reads ----------------------------------------------
+
+def _linkedin_text(profile: dict[str, Any]) -> str:
+    """The connector's structured profile as plain text for the AI."""
+    lines = [" - ".join(p for p in (profile.get("name"), profile.get("headline")) if p)]
+    if profile.get("location"):
+        lines.append(f"Location: {profile['location']}")
+    if profile.get("summary"):
+        lines.append(f"About: {profile['summary']}")
+    jobs = [
+        ", ".join(p for p in (job.get("title"), job.get("company"), job.get("dates")) if p)
+        for job in profile.get("work_experience") or []
+    ]
+    if jobs:
+        lines.append("Experience:\n" + "\n".join(f"- {j}" for j in jobs if j))
+    schools = [
+        ", ".join(p for p in (e.get("degree"), e.get("school"), e.get("dates")) if p)
+        for e in profile.get("education") or []
+    ]
+    if schools:
+        lines.append("Education:\n" + "\n".join(f"- {s}" for s in schools if s))
+    if profile.get("skills"):
+        lines.append("Skills: " + ", ".join(profile["skills"]))
+    return resume.normalize("\n".join(line for line in lines if line))
+
+
+async def _set_source(session: AsyncSession, expert: Expert, **fields: Any) -> None:
+    """Replaces the source. The same text again is a no-op. A new one clears
+    what was built from the old one: before registered, about_you and the
+    profile; from registered on, only the ideas (a bookable expert never
+    loses their profile; they can regenerate it). Contract §6.4."""
+    now = datetime.now(UTC)
+    source = await session.get(ExpertSource, expert.id)
+    if source is not None and source.text == fields["text"]:
+        return
+    if source is None:
+        source = ExpertSource(expert_id=expert.id, **fields, extracted_at=now)
+        session.add(source)
+    else:
+        for key, value in {"linkedin_url": None, "file_name": None, **fields}.items():
+            setattr(source, key, value)
+        source.extracted_at = now
+    if expert.lifecycle == "onboarding":
+        expert.about_you = None
+        expert.profile = None
+        expert.profile_inputs_hash = None
+        expert.profile_generated_at = None
+        expert.profile_edited_at = None
+    elif expert.about_you:
+        expert.about_you = {**expert.about_you, "ideas": []}
+    expert.updated_at = now
+
+
+@router.put("/source", response_model=ExpertOut)
+async def set_linkedin_source(body: SourceIn, user: User = CurrentUser) -> ExpertOut:
+    """Runs the existing LinkedIn connector (the same lookup Workspace uses)
+    and keeps a snapshot of the text: disconnecting LinkedIn in Workspace
+    later doesn't take it away. Also connects LinkedIn on the account, as
+    Workspace would. An unchanged link reuses the stored lookup instead of
+    a new, paid one."""
+    url = _normalize_linkedin_url(body.linkedin_url)
+    if url is None:
+        fail(422, "validation", field="linkedin_url", reason="not a LinkedIn profile link")
+    async with db_manager.session() as session:
+        await _expert_of(session, user)   # 404 before paying for a lookup
+        db_user = await signed_in_row(session, user)
+        stored = db_user.linkedin_profile if db_user.linkedin_url == url else None
+
+    if stored is None:
+        try:
+            found = await lookup_linkedin_profile(url, user_id=user.id)
+        except Exception:  # noqa: BLE001 - provider/LLM failure: the client can retry
+            logger.warning("linkedin lookup failed", exc_info=True, extra={"user_id": str(user.id)})
+            fail(502, "provider_failed")
+        if not found.found:
+            fail(422, "linkedin_not_found")
+        stored = found.model_dump(
+            include={"name", "headline", "location", "work_experience", "education", "skills", "summary"}
+        )
+        async with db_manager.session() as session:
+            db_user = await signed_in_row(session, user)
+            db_user.set_linkedin(found.linkedin_url, found.source, found.raw_snippet, stored)
+
+    text = _linkedin_text(stored)
+    if not text:
+        fail(422, "linkedin_not_found")
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        await _set_source(session, expert, kind="linkedin", linkedin_url=url, text=text)
+        return await _out(session, expert)
+
+
+@router.post("/source/resume", response_model=ExpertOut)
+async def set_resume_source(file: UploadFile, user: User = CurrentUser) -> ExpertOut:
+    """A PDF or Word (.docx) résumé, at most 5 MB. The text is taken out here;
+    the file is never stored and never sent anywhere."""
+    data = await file.read(resume.MAX_UPLOAD_BYTES + 1)
+    if len(data) > resume.MAX_UPLOAD_BYTES:
+        fail(413, "file_too_large", max_bytes=resume.MAX_UPLOAD_BYTES)
+    try:
+        # Parsing is CPU work: off the event loop.
+        _kind, text = await asyncio.to_thread(resume.extract_text, data)
+    except resume.UnsupportedFile:
+        fail(415, "unsupported_file", accepted=["pdf", "docx"])
+    except resume.NoText:
+        fail(422, "no_text", reason="no readable text: a scanned PDF? Upload a PDF with text, or a .docx")
+    file_name = (file.filename or "resume")[-255:]
+    async with db_manager.session() as session:
+        expert = await _expert_of(session, user, lock=True)
+        await _set_source(session, expert, kind="resume", file_name=file_name, text=text)
+        return await _out(session, expert)
