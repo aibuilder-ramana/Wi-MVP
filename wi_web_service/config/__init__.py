@@ -41,6 +41,15 @@ class AppConfig(BaseSettings):
     # wi_common/config, this is a narrow, deliberate allowlist, not a
     # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
+    # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
+    # default: every route answers 404 and /api/me carries no expert.
+    expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
+    # Markets an expert can sign up from, comma-separated: "IN,US". Closed
+    # by default (empty = nobody), like every new allowlist.
+    expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
+
+    def expert_markets_open(self) -> frozenset[str]:
+        return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 
     def is_demo_phone(self, phone_number: str | None) -> bool:
         if not phone_number:

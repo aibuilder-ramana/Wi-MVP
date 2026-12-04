@@ -46,6 +46,7 @@ from .auth.session import (
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
+from .expert_onboarding.router import router as expert_onboarding_router
 
 configure_logging("wi-web-service")
 init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
@@ -137,6 +138,7 @@ app.include_router(usage_router)
 app.include_router(waitlist_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
+app.include_router(expert_onboarding_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 if _mcp_server is not None:
     # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
