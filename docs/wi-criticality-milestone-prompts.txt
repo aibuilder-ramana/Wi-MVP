@@ -1,0 +1,8 @@
+milestone|critical|Relationships|plan a bachelor party for my best friend Clark|Substantive planning for a close friend's wedding milestone.
+milestone|critical|Relationships|Plan my sister's wedding reception.|Substantive planning for a family milestone.
+milestone|critical|Relationships|Help me plan a bachelorette weekend for my roommate. We've been friends since college.|The sender is planning a wedding event for a close friend.
+milestone|critical|Work and education|Help me organize a graduation celebration for my daughter.|Substantive planning for a child's graduation milestone.
+milestone|routine|Everyday|Give me generic bachelor party ideas.|General ideas without a specific personal milestone.
+milestone|routine|Personal lookup|What time is Clark's bachelor party?|Simple time lookup.
+milestone|routine|Everyday|Plan a wedding reception for two characters in my novel.|Fictional event planning.
+milestone|routine|Relationships|Plan a casual game night for my best friend Clark.|Ordinary social gathering for the same close friend.

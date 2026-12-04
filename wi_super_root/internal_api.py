@@ -8,6 +8,8 @@ Meta webhook, so private networking alone is not the boundary.
                                                user on WhatsApp and replay the waiting question
     POST   /internal/expert-booked             wi-web-service: a Wi Expert call was just booked -
                                                confirm on WhatsApp, remind before the call
+    POST   /internal/claude/find-expert        wi-web-service's Claude connector (MCP): a Wi Expert
+                                               for the user's question (claude_connector.py)
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -27,7 +29,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,6 +38,7 @@ from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
+from wi_super_root import claude_connector
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory.thread import get_checkpointer
@@ -192,6 +195,19 @@ async def expert_booked(body: ExpertBookedRequest) -> dict[str, object]:
     except expert_booking.BookingNotFound:
         raise HTTPException(status_code=404, detail="no such booking link") from None
     return {"sent": result.sent, "reminder": result.reminder, "when": result.when}
+
+
+class ClaudeExpertRequest(BaseModel):
+    user_id: uuid.UUID
+    question: str = Field(min_length=3, max_length=1000)
+
+
+@router.post("/claude/find-expert", response_model=dict)
+async def claude_find_expert(body: ClaudeExpertRequest) -> dict[str, object]:
+    try:
+        return await claude_connector.find_expert(body.user_id, body.question)
+    except claude_connector.UnknownUser:
+        raise HTTPException(status_code=404, detail="no such user") from None
 
 
 async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
