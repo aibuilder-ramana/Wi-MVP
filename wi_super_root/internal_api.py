@@ -8,9 +8,8 @@ Meta webhook, so private networking alone is not the boundary.
                                                user on WhatsApp and replay the waiting question
     POST   /internal/expert-booked             wi-web-service: a Wi Expert call was just booked -
                                                confirm on WhatsApp, remind before the call
-    POST   /internal/claude/about-me           wi-web-service's Claude connector (MCP): what Wi
-    POST   /internal/claude/reminders          knows about the user, their reminders, a Wi Expert
-    POST   /internal/claude/find-expert        for a question (claude_connector.py)
+    POST   /internal/claude/find-expert        wi-web-service's Claude connector (MCP): a Wi Expert
+                                               for the user's question (claude_connector.py)
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -198,30 +197,9 @@ async def expert_booked(body: ExpertBookedRequest) -> dict[str, object]:
     return {"sent": result.sent, "reminder": result.reminder, "when": result.when}
 
 
-class ClaudeUserRequest(BaseModel):
-    user_id: uuid.UUID
-
-
 class ClaudeExpertRequest(BaseModel):
     user_id: uuid.UUID
     question: str = Field(min_length=3, max_length=1000)
-
-
-@router.post("/claude/about-me", response_model=dict)
-async def claude_about_me(body: ClaudeUserRequest) -> dict[str, str]:
-    try:
-        return {"text": await claude_connector.about_me(body.user_id)}
-    except claude_connector.UnknownUser:
-        raise HTTPException(status_code=404, detail="no such user") from None
-
-
-@router.post("/claude/reminders", response_model=dict)
-async def claude_reminders(body: claude_connector.ReminderRequest) -> dict[str, str]:
-    try:
-        reply = await claude_connector.reminders(body)
-    except claude_connector.UnknownUser:
-        raise HTTPException(status_code=404, detail="no such user") from None
-    return {"status": reply.status.value, "text": reply.text}
 
 
 @router.post("/claude/find-expert", response_model=dict)

@@ -1,14 +1,12 @@
 """Wi as a Claude connector: an MCP server at MCP_PUBLIC_URL/mcp (beta.getwi.app/mcp).
 
-Claude does the thinking; each tool runs one of Wi's own abilities for the
-signed-in user, through wi-super-root's internal API (service token) -
-the same code WhatsApp uses:
+One tool, by the owner's choice (2026-12-04): Wi Experts only.
 
-    about_me          what Wi knows about them (no phone, email, Gmail or Calendar)
-    list_reminders    their reminders
-    set_reminder      a new reminder - it arrives on WhatsApp
-    update_reminder   move, snooze, finish, skip, pause, resume, cancel, undo
-    find_wi_expert    a Wi Expert for a question, with the link to chat or book
+    find_wi_expert    a Wi Expert for the user's question, with the link to
+                      chat with them or book a call on Wi
+
+It runs wi-super-root's expert generator (internal API, service token) for
+the signed-in user - their city shapes the expert, and the link is theirs.
 
 Who the user is comes only from the OAuth access token (provider.py),
 never from what Claude sends. The sign-in and Allow pages (consent.py) live
@@ -16,7 +14,7 @@ on the same host. Logs carry the tool and the user id, never their words.
 """
 import logging
 import uuid
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -39,9 +37,9 @@ from .provider import SCOPE, WiOAuthProvider
 logger = logging.getLogger("wi_web_service.mcp")
 
 INSTRUCTIONS = (
-    "Wi is the user's personal assistant on WhatsApp. Use these tools for their Wi reminders (Wi sends them on "
-    "WhatsApp at the right time), for what Wi knows about them, and to find a Wi Expert they can chat with or book "
-    "a call with. Wi can't read their email or calendar through this connector."
+    "Wi connects people with Wi Experts - professionals they can chat with and book a call with. When the user's "
+    "question would benefit from a real expert (health, money, legal, career, parenting, pets, home and similar), "
+    "use find_wi_expert and share the link."
 )
 TIMEOUT_SECONDS = 30.0
 
@@ -73,11 +71,6 @@ async def _call(path: str, payload: dict[str, Any], tool: str) -> dict[str, Any]
         raise WiUnavailable("Wi couldn't do that just now - nothing was changed. Please try again in a moment.") from error
 
 
-def _reminders(action: str, request: str, **fields: str | None) -> dict[str, Any]:
-    return {"action": action, "request": request, "request_id": uuid.uuid4().hex,
-            **{key: value for key, value in fields.items() if value}}
-
-
 def build_server(provider: WiOAuthProvider) -> MCPServer:
     cfg = get_settings().mcp
     mcp = MCPServer(
@@ -94,50 +87,6 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
             validate_token_resource=False,      # tokens.read checks the audience itself
         ),
     )
-
-    @mcp.tool(annotations=ToolAnnotations(title="What Wi knows about me", read_only_hint=True, open_world_hint=False))
-    async def about_me() -> str:
-        """What Wi knows about the user: their name, where they live, their time zone, how they like Wi to treat
-        them, and what they've asked Wi to remember. Use it to personalise answers, or when they ask what Wi knows."""
-        return str((await _call("about-me", {}, "about_me"))["text"])
-
-    @mcp.tool(annotations=ToolAnnotations(title="List my Wi reminders", read_only_hint=True, open_world_hint=False))
-    async def list_reminders() -> str:
-        """The user's upcoming Wi reminders, numbered. Use the numbers (or words from a title) in update_reminder."""
-        return str((await _call("reminders", _reminders("list", "list my reminders"), "list_reminders"))["text"])
-
-    @mcp.tool(annotations=ToolAnnotations(title="Set a Wi reminder", destructive_hint=False, open_world_hint=False))
-    async def set_reminder(what: str, when: str, kind: Literal["todo", "event"] = "todo") -> str:
-        """Set a reminder that Wi will send the user on WhatsApp.
-
-        what: what to remind them about, without the time ("call mom", "pay rent").
-        when: the time in the user's own words - "tomorrow at 9am", "every Friday at 5pm", "in 2 hours",
-              "on 3 Jan at 10" - never a computed timestamp; Wi reads it in their time zone.
-        kind: "event" for an appointment, flight or meeting they just want a heads-up about; "todo" otherwise.
-        Wi's reply says exactly what was set; if Wi asks a question (for example their time zone), ask the user."""
-        payload = _reminders("create", f"remind me to {what} {when}", title=what, when_text=when, kind=kind)
-        return str((await _call("reminders", payload, "set_reminder"))["text"])
-
-    @mcp.tool(annotations=ToolAnnotations(title="Change a Wi reminder", destructive_hint=True, open_world_hint=False))
-    async def update_reminder(
-        action: Literal["modify", "snooze", "complete", "skip", "pause", "resume", "cancel", "undo"],
-        which: str,
-        when: str | None = None,
-        new_title: str | None = None,
-        scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
-    ) -> str:
-        """Change one of the user's Wi reminders.
-
-        action: modify (move or rename) | snooze | complete (done) | skip (just the next one of a repeating
-                reminder) | pause | resume | cancel | undo.
-        which: the number from list_reminders ("3"), words from its title, or "all".
-        when: for modify or snooze, the new time in the user's words ("Friday at 10", "in 1 hour").
-        new_title: for modify, the new wording.
-        scope: "series" for all future ones of a repeating reminder, "occurrence" for just this one.
-        Confirm with the user before cancelling."""
-        payload = _reminders(action, f"{action} reminder {which}", target_text=which, when_text=when,
-                             title=new_title, scope=scope)
-        return str((await _call("reminders", payload, "update_reminder"))["text"])
 
     @mcp.tool(annotations=ToolAnnotations(title="Find a Wi Expert", read_only_hint=True, open_world_hint=True))
     async def find_wi_expert(question: str) -> dict[str, Any]:
