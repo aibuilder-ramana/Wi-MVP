@@ -19,6 +19,7 @@ that receives Wi codes.
 """
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import UTC, datetime
@@ -51,11 +52,14 @@ SCOPE = "wi"
 AUTH_REQUEST_TTL = 600
 CODE_TTL = 300
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
+# ChatGPT's callback for one connection: https://chatgpt.com/connector/oauth/{callback_id}
+# (developers.openai.com/apps-sdk/build/auth) - one id segment, nothing after it.
+CHATGPT_CALLBACK = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,128}")
 
 
 def redirect_allowed(uri: str) -> bool:
     cfg = get_settings().mcp
-    if uri in cfg.redirect_allowlist():
+    if uri in cfg.redirect_allowlist() or CHATGPT_CALLBACK.fullmatch(uri):
         return True
     parsed = urlparse(uri)
     return cfg.allow_loopback_redirects and parsed.scheme == "http" and (parsed.hostname or "") in _LOOPBACK_HOSTS

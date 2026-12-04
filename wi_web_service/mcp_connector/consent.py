@@ -110,28 +110,38 @@ def _sign_in(request_id: str) -> HTMLResponse:
 </script>""")
 
 
+def _assistant(client_name: str) -> tuple[str, str]:
+    """(app, company) for the page's wording: ChatGPT/OpenAI or Claude/Anthropic."""
+    lowered = client_name.lower()
+    if "chatgpt" in lowered or "openai" in lowered:
+        return "ChatGPT", "OpenAI"
+    return "Claude", "Anthropic"
+
+
 def _returning(target: str) -> HTMLResponse:
     """Back to Claude after Allow / Not now - by a link and a script, not a
     redirect: the site's CSP has form-action 'self', and Chrome applies it to
     a form's redirect, so a 303 to claude.ai was silently blocked (live
     2026-12-05: Allow did nothing, and a second click found the request used)."""
     href = html.escape(target, quote=True)
-    return _page(f"""<h1>Returning to Claude…</h1>
-<p>If nothing happens, <a id="back" href="{href}">continue to Claude</a>.</p>
+    app = "ChatGPT" if target.startswith("https://chatgpt.com/") else "Claude"
+    return _page(f"""<h1>Returning to {app}…</h1>
+<p>If nothing happens, <a id="back" href="{href}">continue to {app}</a>.</p>
 <script>window.location.replace(document.getElementById('back').href);</script>""")
 
 
 def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
     name = html.escape(client_name or "Claude")
+    app, company = _assistant(client_name or "")
     can = "".join(f"<li>{html.escape(item)}</li>" for item in CAN)
     cannot = "".join(f"<li>{html.escape(item)}</li>" for item in CANNOT)
     return _page(f"""<h1>Allow {name} to use Wi?</h1>
 <p class="muted">Signed in as {html.escape(who)}</p>
 <h2>{name} will be able to</h2><ul>{can}</ul>
 <h2>It won't be able to</h2><ul>{cannot}</ul>
-<p class="muted">Anything you share there goes to Anthropic, which runs Claude. You can disconnect any time
-in Claude's settings, or by signing out of Wi everywhere.</p>
+<p class="muted">Anything you share there goes to {company}, which runs {app}. You can disconnect any time
+in {app}'s settings, or by signing out of Wi everywhere.</p>
 <form method="post" action="/consent" id="decide">
 <input type="hidden" name="request" value="{rid}">
 <input type="hidden" name="token" value="{form_token(request_id, user_id)}">
