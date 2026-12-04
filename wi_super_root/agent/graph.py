@@ -55,7 +55,7 @@ from wi_super_root.agent.memory.thread import (
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
-from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
+from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
 from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
@@ -148,7 +148,7 @@ def _text_of(content: object) -> str:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
-    REPLY_ARTIFACT_KIND,
+    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND,
 }
 
 
@@ -188,6 +188,14 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
                 outbound.append(OutboundMessage(
                     text=artifact["text"],
                     buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
+                ))
+            # A second message after it, with its own buttons (the plan offer:
+            # a long answer can't carry buttons itself).
+            follow_up = artifact.get("follow_up")
+            if isinstance(follow_up, dict) and follow_up.get("text"):
+                outbound.append(OutboundMessage(
+                    text=str(follow_up["text"]),
+                    buttons=[{"id": b["id"], "title": b["title"]} for b in follow_up.get("buttons", [])],
                 ))
     if found_verbatim_artifact:
         return AgentReply(outbound)
