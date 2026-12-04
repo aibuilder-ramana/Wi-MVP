@@ -5,16 +5,19 @@ separate tools rather than one combined module.
 """
 import uuid
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import Any, List, Literal, Optional, Tuple
+from typing import Annotated, Any, List, Literal, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent.tools.drafts import awaiting
 from wi_super_root.agent.tools.drafts.pending import create_pending_action
+from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import authed_service, not_connected_message
 from wi_super_root.agent.tools.user.timezone import stored_timezone
 from wi_super_root.config import get_settings
@@ -48,15 +51,17 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
     return ("\n".join(lines) if lines else "No upcoming events found."), None
 
 
-@tool
+@tool(response_format="content_and_artifact")
 async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
-    summary: str,
-    start_iso: str,
-    end_iso: str,
     config: RunnableConfig,
+    state: Annotated[dict[str, Any], InjectedState],
+    summary: str = "",
+    start_iso: str = "",
+    end_iso: str = "",
     attendees: list[str] | None = None,
     location: str = "",
-) -> str:
+    when_said: str = "",
+) -> tuple[str, dict[str, Any] | None]:
     """Draft a calendar event. This does NOT create it - it only prepares
     a draft and asks the user to confirm. start_iso/end_iso must be ISO
     8601 datetimes INCLUDING a UTC offset (e.g. "2026-10-20T15:00:00-07:00"
@@ -64,17 +69,42 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     since Google Calendar's API itself rejects it later with a much less
     actionable error. Only call confirm_pending after the user has
     explicitly confirmed in their very next message.
+    Fill in only what the user said: leave `summary` or `start_iso` empty if
+    they haven't said what it is or when - never invent them; the tool asks
+    them itself and keeps the request waiting. No end time given: 30 minutes.
+    when_said: the user's own words for when, copied exactly from their
+    message ("tomorrow at 3pm"); start_iso is your reading of them. Without
+    them the tool asks - and its question is then your whole reply: stop.
     """
     user_id = config["configurable"]["user_id"]
+    # What they already gave while this event waited for details.
+    remembered = await awaiting.recall(user_id, "draft_create_event")
+    summary, location = summary or remembered.get("summary", ""), location or remembered.get("location", "")
+    if not attendees and remembered.get("attendees"):
+        attendees = [a.strip() for a in remembered["attendees"].split(",") if a.strip()]
+    # The time must come from the user: words they actually wrote.
+    start = start_iso if awaiting.said_by_user(when_said, state) else ""
+    needed = awaiting.missing(google_clarify.EVENT, {"summary": summary, "start_iso": start})
+    if needed:
+        return await awaiting.ask(user_id, "draft_create_event",
+                                  f"the calendar event{' ' + repr(summary) if summary else ''}", needed, state,
+                                  known={"summary": summary, "when": when_said,
+                                         "attendees": ", ".join(attendees or []), "location": location})
+    if not end_iso.strip():
+        try:
+            end_iso = (datetime.fromisoformat(start_iso) + timedelta(minutes=30)).isoformat()
+        except ValueError:
+            return "start_iso must be a valid ISO 8601 datetime.", None
     try:
         start_has_offset = datetime.fromisoformat(start_iso).tzinfo is not None
         end_has_offset = datetime.fromisoformat(end_iso).tzinfo is not None
     except ValueError:
-        return "start_iso/end_iso must be valid ISO 8601 datetimes."
+        return "start_iso/end_iso must be valid ISO 8601 datetimes.", None
     if not (start_has_offset and end_has_offset):
-        return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user."
+        return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
 
     ttl = get_settings().agent.pending_action_ttl_minutes
+    await awaiting.done(user_id, "draft_create_event")
     await create_pending_action(user_id, _KIND, {
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
         "attendees": attendees or [], "location": location,
@@ -83,7 +113,7 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     return (
         f"Draft ready - {summary} from {start_iso} to {end_iso}{attendee_note}.\n"
         f"Reply 'yes' to create it, or tell me what to change."
-    )
+    ), None
 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:

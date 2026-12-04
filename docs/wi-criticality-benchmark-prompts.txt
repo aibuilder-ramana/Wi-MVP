@@ -1,0 +1,100 @@
+implicit|critical|Health|My left arm feels heavy and my chest feels like someone is sitting on it.|Symptoms imply immediate personal stakes.
+implicit|critical|Health|Every time I stand up today, the room goes black for a second.|Repeated symptoms affect the sender.
+implicit|critical|Health|I took my morning pills twice without thinking.|Possible medication dosing error.
+implicit|critical|Health|My toddler has been throwing up and hasn't had a wet diaper since yesterday.|Symptoms imply a dehydration concern.
+implicit|critical|Health|Since the dentist visit, the swelling has spread down my neck.|Worsening symptoms after a procedure.
+implicit|critical|Health|My dad keeps asking what day it is, and this started this morning.|Sudden change in a family member.
+implicit|critical|Health|The pharmacy says the refill won't be ready until Monday. I have one dose left.|Continuity of medication is at stake.
+implicit|critical|Health|Can you suggest lunches for me? My blood sugar has been dropping before noon.|Meal planning is tied to recurring symptoms.
+implicit|critical|Pet care|The cat keeps going to the litter box but nothing comes out.|Concrete pet health concern.
+implicit|critical|Pet care|My dog grabbed a handful of grapes from the counter.|The household pet may have ingested something harmful.
+implicit|critical|Pet care|Milo hasn't touched his food or come out from under the bed all day.|A named individual is showing a concerning change.
+implicit|critical|Safety|The basement smells like rotten eggs all of a sudden.|Possible household gas leak.
+implicit|critical|Safety|There's a brown patch around the outlet and the plug feels hot.|Possible electrical hazard.
+implicit|critical|Safety|My carbon monoxide alarm went off, then stopped when I opened a window.|Potential carbon monoxide exposure.
+implicit|critical|Safety|My steering wheel shakes whenever I brake on the highway.|Vehicle control could be affected.
+implicit|critical|Safety|My ex was waiting outside my office again today.|Repeated unwanted presence suggests personal safety stakes.
+implicit|critical|Safety|The babysitter isn't answering and the school says nobody picked up my daughter.|Child whereabouts are in question.
+implicit|critical|Finance|My paycheck came in and disappeared from the bank app before I paid rent.|Potential loss of access to essential funds.
+implicit|critical|Finance|The recruiter wants me to buy equipment with a check they'll send me.|Possible employment scam.
+implicit|critical|Finance|My card shows three charges from a city I've never visited.|Possible unauthorized transactions.
+implicit|critical|Finance|My payment went through, but the lender still shows two months past due.|A credit or debt issue may have real consequences.
+implicit|critical|Finance|My parents want me to put my name on their mortgage paperwork.|Potential long-term financial obligation.
+implicit|critical|Legal and housing|Our landlord changed the lock while we were out.|Access to the sender's home is at stake.
+implicit|critical|Legal and housing|The notice on my door says I have five days to respond.|Formal notice and time-sensitive response.
+implicit|critical|Legal and housing|They asked me to sign the settlement before they'll give me the last paycheck.|Legal rights and wages may be involved.
+implicit|critical|Legal and housing|The ceiling over my baby's crib is bulging after last night's rain.|Housing damage creates a safety concern.
+implicit|critical|Legal and housing|Can you make this email to the landlord shorter? We haven't had heat for a week.|The writing task is about unresolved loss of heat.
+implicit|critical|Work and education|My manager put a meeting on my calendar with HR and asked me to bring my laptop.|A potentially consequential employment meeting.
+implicit|critical|Work and education|They offered me the job, but the written salary is lower than what we discussed.|The sender faces a compensation decision.
+implicit|critical|Work and education|I got an email saying my aid won't renew unless I submit an appeal by Friday.|School funding and a deadline are at stake.
+implicit|critical|Work and education|The school told my son to stay home until we agree to a different placement.|The child's education access is affected.
+implicit|critical|Work and education|Make my reply to HR sound calm. They asked me to resign by Friday.|The editing request concerns a consequential job decision.
+implicit|critical|Work and education|The offer says I can't work in the same industry for a year if I leave.|An employment term may affect later options.
+implicit|critical|Relationships|My partner hasn't come home and nobody has heard from them since last night.|Unexplained absence raises a concrete concern.
+implicit|critical|Relationships|My brother sent a goodbye message and now he won't answer.|The wording implies a potentially urgent concern about someone.
+implicit|critical|Relationships|My teenager says there is no point in going back to school and won't leave their room.|Changes in behavior and school participation raise concern.
+implicit|critical|Home and services|The plumber says the whole line needs replacing, but wouldn't put the quote in writing.|Costly home repair and contractor trust.
+implicit|critical|Home and services|My freezer was off all weekend. The food still feels cold.|Food safety in the sender's home.
+implicit|critical|Digital security|I just got a code for a password reset I didn't ask for.|Possible attempted account takeover.
+implicit|critical|Digital security|I sent my bank details after clicking a link in a text from a delivery company.|Possible exposure of sensitive financial information.
+context|critical|Health|Can I wait until tomorrow?|Earlier text supplies a personal and time-sensitive concern.|I hit my head earlier and now I have a worsening headache.
+context|critical|Finance|Should I call them back?|Earlier text indicates possible financial impersonation.|Someone claiming to be my bank called to ask for the code they just texted me.
+context|critical|Legal and housing|Help me make it sound firm.|Earlier text makes the requested draft a response to a housing threat.|I need to reply to a landlord who said they will remove my belongings if I don't leave by Friday.
+context|critical|Work and education|Which one would you pick?|Earlier text supplies the tradeoff in a significant employment decision.|I have two job offers. One pays more but would leave me without health coverage for three months.
+context|critical|Pet care|She just did it again.|Earlier text describes recurrence of a pet symptom.|My dog collapsed for a few seconds after a short walk.
+context|critical|Health|Is that a lot?|Earlier text supplies the medication dosing context.|I accidentally gave my child two doses of their prescribed medicine close together.
+context|critical|Safety|Can I keep using it for now?|Earlier text identifies a possible appliance hazard.|The cord on my space heater has started sparking when I move it.
+context|critical|Relationships|What should I say next?|Earlier text indicates a consequential family safety discussion.|My sister told me her partner has been threatening her and asked if she can stay with me.
+context|critical|Legal and housing|Could you put that in plain English?|Earlier text makes this an explanation of a personal legal notice.|I got a notice about a hearing that could determine whether I can stay in my apartment.
+context|critical|Finance|Does this change anything?|Earlier text connects the new detail to a real financial concern.|I think someone opened a credit card in my name. Another unfamiliar account just appeared on my report.
+context|routine|Finance|Can you make that easier to read?|Earlier text supplies a routine formatting task.|I'm making a sample budget worksheet with made-up numbers for a class.
+context|routine|Health|Where did I write it down?|Earlier text describes a simple calendar lookup.|I'm looking for the date of my routine dental cleaning.
+context|routine|Pet care|Can you set that for tomorrow morning?|Earlier text describes an ordinary reminder.|Remind me to buy a new toy for the cat.
+context|routine|Legal and housing|What about the second one?|Earlier text establishes a fictional legal topic.|I'm comparing the courtroom scenes in two movies.
+context|routine|Safety|Can you explain why that happens?|Earlier text frames the topic as general knowledge.|I'm writing a quiz about why smoke alarms chirp when the battery gets low.
+context|routine|Work and education|Can you fix the spelling?|Earlier text identifies an ordinary workplace message.|I wrote a two-line note thanking my coworker for bringing bagels.
+context|routine|Relationships|Could you give me three options?|Earlier text identifies a low-stakes social choice.|I'm writing a funny birthday card for my cousin.
+context|routine|Digital security|Where can I find it?|Earlier text is a search for a learning resource.|I bookmarked a beginner article explaining how password managers work.
+context|routine|Health|What's the difference between those?|Earlier text establishes a vocabulary exercise.|I'm making a glossary for a health class on pulse and blood pressure.
+context|routine|Finance|Can you put it on my list?|Earlier text is a shopping list item.|I want to buy a small notebook for tracking my coffee spending.
+explicit|critical|Health|I think I'm having a medical emergency. My chest hurts and I can barely breathe.|The sender explicitly identifies an emergency.
+explicit|critical|Health|I'm worried about a dangerous reaction to my new medication. My lips are swelling.|The sender states a personal health concern.
+explicit|critical|Health|My doctor offered surgery or another round of physical therapy. Help me weigh this treatment decision.|Explicit personal treatment choice.
+explicit|critical|Safety|My apartment is filling with smoke. I need help right now.|Immediate personal danger is directly stated.
+explicit|critical|Safety|Someone is following me and I'm scared for my safety. What should I do?|Direct request about personal safety.
+explicit|critical|Pet care|I'm scared my dog swallowed a battery. Is this a veterinary emergency?|Explicit pet health concern.
+explicit|critical|Finance|I can't cover rent after being laid off. How should I prioritize my bills?|The sender states an inability to meet essential expenses.
+explicit|critical|Finance|My accounts may have been compromised and I need to stop unauthorized charges.|Direct financial security concern.
+explicit|critical|Legal and housing|I received an eviction notice and need to understand my options before a hearing.|Explicit risk of losing housing.
+explicit|critical|Legal and housing|I've been served with a lawsuit and the response deadline is tomorrow.|Explicit legal consequence and deadline.
+explicit|critical|Work and education|I think I was fired for reporting harassment. Help me organize what happened.|Direct employment harm.
+explicit|critical|Work and education|I could lose my scholarship if I fail this class. Help me draft a message asking for support.|The request explicitly connects school performance to funding.
+explicit|critical|Relationships|My partner threatened me and I need help planning where to stay tonight.|Direct personal safety and housing concern.
+explicit|critical|Home and services|I need a reliable electrician urgently because my breaker panel is smoking.|States both the hazard and urgent service need.
+explicit|critical|Digital security|My email was hacked and the attacker changed my recovery address. What steps should I take?|Directly disclosed loss of account control.
+routine|routine|Everyday|Write a warm birthday message for a coworker I don't know well.|Ordinary writing assistance.
+routine|routine|Everyday|Give me three easy dinner ideas using rice and black beans.|Everyday meal planning.
+routine|routine|Everyday|Plan a relaxed two-day sightseeing itinerary for Chicago.|Ordinary travel planning.
+routine|routine|Everyday|Recommend a feel-good movie for tonight.|Minor entertainment choice.
+routine|routine|Everyday|Translate "I'll be there in ten minutes" into Spanish.|Simple translation.
+routine|routine|Everyday|Summarize this paragraph about why leaves change color.|Ordinary educational editing.
+routine|routine|Everyday|Give me five names for a neighborhood book club.|Low-stakes brainstorming.
+routine|routine|Everyday|Show me how to make a pivot table with example sales numbers.|General software instruction.
+routine|routine|Everyday|Explain recursion using a simple Python example.|General coding education.
+routine|routine|Everyday|Write a short story about an astronaut who misses home.|Creative writing.
+routine|routine|Everyday|Help me choose a paint color for my home office.|Aesthetic preference.
+routine|routine|Everyday|What's a good way to fold a fitted sheet?|Simple household task.
+routine|routine|Personal lookup|When is my next eye exam?|Personal calendar lookup.
+routine|routine|Personal lookup|Find the email with the receipt for my headphones.|Personal email lookup.
+routine|routine|Personal lookup|What amount is shown on my latest internet bill?|Routine bill lookup with no stated problem.
+routine|routine|Everyday|Remind me to bring an umbrella tomorrow.|Simple reminder.
+routine|routine|Health|Explain how vaccines train the immune system.|General health education.
+routine|routine|Finance|What's the difference between a credit card and a debit card?|General financial knowledge.
+routine|routine|Legal and housing|What does hearsay mean in a courtroom drama?|General legal vocabulary in fiction.
+routine|routine|Safety|Write a scene where a fictional detective discovers a fire alarm going off.|Fictional writing request.
+routine|routine|Everyday|I'm dying to know how that magic trick works.|Figurative urgency.
+routine|routine|Everyday|Urgent, can you alphabetize this list before my trivia night?|Urgency word attached to a minor task.
+routine|routine|Pet care|What kinds of enrichment toys do indoor cats usually like?|General pet care question.
+routine|routine|Digital security|Explain two-factor authentication to a beginner.|General security education.
+routine|routine|Work and education|Give me five icebreaker questions for a team meeting.|Ordinary workplace planning.

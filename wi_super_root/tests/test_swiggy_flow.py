@@ -2,6 +2,7 @@
 the draft -> confirm / cancel order handshake (with its ₹1000 cap), tracking,
 the feature flag, and _safe() turning any crash into an ordinary reply.
 (The resolve_pending / connect-link regressions are in test_swiggy_tool.py.)"""
+import inspect
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -73,6 +74,8 @@ def world(monkeypatch):
 
 
 async def run(tool, **kwargs):
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+        kwargs.setdefault("state", {"messages": []})
     result = await tool.coroutine(config=CONFIG, **kwargs)
     return result[0] if isinstance(result, tuple) else result
 

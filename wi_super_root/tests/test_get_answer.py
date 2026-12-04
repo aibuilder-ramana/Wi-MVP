@@ -50,7 +50,8 @@ async def ask(question="landlord wants me out in 3 days, what can I do?", detail
 async def test_a_score_at_the_threshold_gets_research_sent_verbatim(monkeypatch, calls):
     score(monkeypatch, calls, Verdict("r", "ok", "critical", 0.85))
     text, artifact = await ask()
-    assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text}
+    assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
+                        "question": "landlord wants me out in 3 days, what can I do?"}
     assert calls["quick"] == []
     question, details, user_id = calls["research"][0]
     assert details == "Bangalore, renting 2 years | about the user: Lives in: HSR Layout, Bangalore" and user_id == USER

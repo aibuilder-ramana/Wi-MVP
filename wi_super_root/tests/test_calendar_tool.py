@@ -2,11 +2,13 @@
 draft -> confirm / cancel handshake. Google Calendar is a fake that records
 every call; the pending-action store and DB session are faked. (Free slots and
 invite replies are in test_reply_slots_rsvp.py.)"""
+import inspect
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent.tools.drafts import tools as drafts_tools
@@ -104,6 +106,8 @@ def _pending(kind, payload):
 
 
 async def run(tool, **kwargs):
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+        kwargs.setdefault("state", {"messages": []})
     return await tool.coroutine(config=CONFIG, **kwargs)
 
 
@@ -134,7 +138,8 @@ async def test_every_live_tool_asks_to_connect_google_first(world, tool):
 # --- create -------------------------------------------------------------------------
 
 async def test_drafting_an_event_creates_nothing_yet(world):
-    text = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+                        when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
                      end_iso="2026-11-20T14:00:00+05:30", attendees=["a@example.test"], location="Cafe")
     assert "Draft ready - Lunch" in text and "with a@example.test" in text and "Reply 'yes'" in text
     assert world.drafts == [("create_event", {"summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
@@ -149,7 +154,8 @@ async def test_drafting_an_event_creates_nothing_yet(world):
     ("2026-11-20T13:00:00Z", "2026-11-20T14:00:00", "UTC offset"),   # naive end
 ])
 async def test_a_draft_with_a_bad_time_is_refused(world, start, end, error):
-    text = await run(cal.draft_create_event, summary="Lunch", start_iso=start, end_iso=end)
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso=start, end_iso=end, when_said="at 1",
+                        state={"messages": [HumanMessage("lunch at 1")]})
     assert error in text and world.drafts == []
 
 
