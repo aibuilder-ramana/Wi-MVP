@@ -3,24 +3,25 @@ authorization server (mcp.server.auth): the SDK serves the endpoints and
 checks the protocol (dynamic client registration, PKCE S256, the redirect
 URI matching between /authorize and /token); this decides who and what.
 
-Storage, all in Redis, none in Postgres:
-    mcp:client:<id>       a registered client (Claude), kept a year from last use
-    mcp:authreq:<id>      an /authorize request waiting for the user's Allow, 10 minutes
-    mcp:code:<sha256>     an authorization code, 5 minutes, usable once
-    mcp:used:<jti>        a refresh token already exchanged (rotation), until it expires
-Tokens are signed JWTs (tokens.py), checked against users.sessions_revoked_at,
-so "sign out everywhere" also disconnects Claude.
+No server-side storage beyond Postgres' existing auth_used_tokens (production
+has no Redis; a first version used it and failed live, 2026-12-04):
+    a registered client     encrypted into its own client id (tokens.seal_client)
+    a pending Allow request  a signed token in the consent link, 10 minutes, used once
+    an authorization code    a signed token, 5 minutes, used once
+    a refresh token          a signed JWT, used once (rotation)
+"Used once" = auth.store.use_token (auth_used_tokens, hashed keys, with
+expiry). Access and refresh tokens are checked against
+users.sessions_revoked_at, so "sign out everywhere" also disconnects Claude.
 
 Only allowed redirect URIs can register (MCP_ALLOWED_REDIRECT_URIS, plus
 loopback for desktop clients): a stranger's site can't pose as a client
 that receives Wi codes.
 """
-import hashlib
 import json
 import logging
-import secrets
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -40,21 +41,16 @@ from sqlalchemy import select
 from wi_common.db.models import User, UserStatus
 from wi_common.db.session import db_manager
 
-from ..auth.redis_client import get_redis
+from ..auth import store
 from ..config import get_settings
 from . import tokens
 
 logger = logging.getLogger("wi_web_service.mcp_connector.provider")
 
 SCOPE = "wi"
-CLIENT_TTL = 365 * 86400
 AUTH_REQUEST_TTL = 600
 CODE_TTL = 300
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
-
-
-def _code_key(code: str) -> str:
-    return f"mcp:code:{hashlib.sha256(code.encode()).hexdigest()}"
 
 
 def redirect_allowed(uri: str) -> bool:
@@ -63,6 +59,11 @@ def redirect_allowed(uri: str) -> bool:
         return True
     parsed = urlparse(uri)
     return cfg.allow_loopback_redirects and parsed.scheme == "http" and (parsed.hostname or "") in _LOOPBACK_HOSTS
+
+
+async def use_once(kind: str, token_id: str, expires_at: int) -> bool:
+    """True the first time this token is used, False ever after."""
+    return await store.current().use_token(f"mcp:{kind}:{token_id}", datetime.fromtimestamp(expires_at, UTC))
 
 
 async def user_may_connect(user_id: uuid.UUID, issued_at: int) -> bool:
@@ -82,68 +83,71 @@ class WiOAuthProvider:
 
     # --- clients (dynamic registration) ---------------------------------------
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        redis = get_redis()
-        raw = await redis.get(f"mcp:client:{client_id}")
-        if raw is None:
+        sealed = tokens.open_client(client_id)
+        if sealed is None:
             return None
-        await redis.expire(f"mcp:client:{client_id}", CLIENT_TTL)
-        return OAuthClientInformationFull.model_validate_json(raw)
+        return OAuthClientInformationFull.model_validate({**_json(sealed), "client_id": client_id})
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         uris = [str(uri) for uri in client_info.redirect_uris or []]
         if not uris or not all(redirect_allowed(uri) for uri in uris):
             raise RegistrationError("invalid_redirect_uri", "This redirect URI isn't allowed to connect to Wi.")
-        await get_redis().set(f"mcp:client:{client_info.client_id}", client_info.model_dump_json(), ex=CLIENT_TTL)
+        # The SDK returns this same object to the client: the id it gets carries the
+        # registration, encrypted, so nothing has to be stored.
+        client_info.client_id = tokens.seal_client(client_info.model_dump_json(exclude={"client_id"}))
         logger.info("mcp client registered", extra={"client_name": (client_info.client_name or "")[:60]})
 
     # --- authorize: the user signs in and allows ---------------------------------
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
-        request_id = secrets.token_urlsafe(24)
-        await get_redis().set(f"mcp:authreq:{request_id}", json.dumps({
+        request = tokens.sign_record("authreq", {
             "client_id": client.client_id, "client_name": client.client_name or "",
             "params": params.model_dump(mode="json"),
-        }), ex=AUTH_REQUEST_TTL)
-        return f"{tokens.issuer()}/consent?request={request_id}"
+        }, AUTH_REQUEST_TTL)
+        return f"{tokens.issuer()}/consent?request={request}"
 
     async def pending_request(self, request_id: str) -> dict[str, Any] | None:
-        raw = await get_redis().get(f"mcp:authreq:{request_id}")
-        return json.loads(raw) if raw else None
+        found = tokens.read_record("authreq", request_id)
+        return found[0] if found else None
+
+    async def _take_request(self, request_id: str) -> dict[str, Any] | None:
+        found = tokens.read_record("authreq", request_id)
+        # The token's signature (its last 43 characters) is unique to it.
+        if found is None or not await use_once("authreq", request_id[-43:], found[1]):
+            return None
+        return found[0]
 
     async def approve(self, request_id: str, user_id: uuid.UUID) -> str | None:
         """The user allowed: a one-time code for them, and where to send the
         browser. None if the request expired or was already used."""
-        redis = get_redis()
-        raw = await redis.getdel(f"mcp:authreq:{request_id}")
-        if raw is None:
+        request = await self._take_request(request_id)
+        if request is None:
             return None
-        request = json.loads(raw)
         params = AuthorizationParams.model_validate(request["params"])
-        code = secrets.token_urlsafe(32)                    # 256 bits
         auth_code = AuthorizationCode(
-            code=code, scopes=params.scopes or [SCOPE], expires_at=time.time() + CODE_TTL,
+            code="", scopes=params.scopes or [SCOPE], expires_at=time.time() + CODE_TTL,
             client_id=request["client_id"], code_challenge=params.code_challenge, redirect_uri=params.redirect_uri,
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly, resource=params.resource,
             subject=str(user_id),
         )
-        await redis.set(_code_key(code), auth_code.model_dump_json(), ex=CODE_TTL)
+        code = tokens.sign_record("code", auth_code.model_dump(mode="json", exclude={"code"}), CODE_TTL)
         logger.info("mcp access allowed", extra={"user_id": str(user_id)})
         return construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state)
 
     async def deny(self, request_id: str) -> str | None:
-        raw = await get_redis().getdel(f"mcp:authreq:{request_id}")
-        if raw is None:
+        request = await self._take_request(request_id)
+        if request is None:
             return None
-        params = AuthorizationParams.model_validate(json.loads(raw)["params"])
+        params = AuthorizationParams.model_validate(request["params"])
         return construct_redirect_uri(str(params.redirect_uri), error="access_denied",
                                       error_description="The user didn't allow access.", state=params.state)
 
     # --- codes and tokens -------------------------------------------------------
     async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str) -> AuthorizationCode | None:
-        raw = await get_redis().get(_code_key(authorization_code))
-        if raw is None:
+        found = tokens.read_record("code", authorization_code)
+        if found is None:
             return None
-        code = AuthorizationCode.model_validate_json(raw)
-        return code if code.client_id == client.client_id and code.expires_at > time.time() else None
+        code = AuthorizationCode.model_validate({**found[0], "code": authorization_code})
+        return code if code.client_id == client.client_id else None
 
     def _tokens(self, user_id: uuid.UUID, client_id: str, scopes: list[str]) -> OAuthToken:
         access, access_expires = tokens.issue("access", user_id, client_id, scopes)
@@ -154,8 +158,9 @@ class WiOAuthProvider:
                           scope=" ".join(scopes), refresh_token=refresh)
 
     async def exchange_authorization_code(self, client: OAuthClientInformationFull, authorization_code: AuthorizationCode) -> OAuthToken:
-        # Single use: whoever takes it from Redis first gets the tokens.
-        if await get_redis().getdel(_code_key(authorization_code.code)) is None or not authorization_code.subject:
+        # Single use: the first exchange marks it; any later one is refused.
+        used_first = await use_once("code", authorization_code.code[-43:], int(authorization_code.expires_at) + 1)
+        if not used_first or not authorization_code.subject:
             raise TokenError("invalid_grant", "The authorization code was already used or has expired.")
         return self._tokens(uuid.UUID(authorization_code.subject), client.client_id, authorization_code.scopes)
 
@@ -173,8 +178,7 @@ class WiOAuthProvider:
         if claims is None:
             raise TokenError("invalid_grant", "The refresh token is no longer valid.")
         # Rotation: each refresh token works once.
-        ttl = max(claims.expires_at - int(time.time()), 1)
-        if not await get_redis().set(f"mcp:used:{claims.token_id}", "1", ex=ttl, nx=True):
+        if not await use_once("refresh", claims.token_id, claims.expires_at):
             logger.warning("mcp refresh token reused", extra={"user_id": str(claims.user_id)})
             raise TokenError("invalid_grant", "The refresh token was already used.")
         return self._tokens(claims.user_id, client.client_id, scopes or claims.scopes)
@@ -197,3 +201,8 @@ class WiOAuthProvider:
         """Tokens aren't stored, so there is nothing to delete; "sign out
         everywhere" on Wi ends every token (user_may_connect)."""
         return
+
+
+def _json(text: str) -> dict[str, Any]:
+    data = json.loads(text)
+    return data if isinstance(data, dict) else {}

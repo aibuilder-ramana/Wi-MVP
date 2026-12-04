@@ -54,10 +54,12 @@ Claude ──HTTPS──► beta.getwi.app (wi-web-service; ConnectorPaths sends
 | `wi_super_root/claude_connector.py` | find_expert |
 | `wi_super_root/internal_api.py` | `/internal/claude/find-expert` |
 
-**Storage: no new tables.** Redis (wi-web-service's) holds registered
-clients (a year from last use), pending Allow requests (10 min), codes
-(5 min, single use) and used refresh tokens (rotation). Tokens themselves
-are signed, not stored.
+**Storage: no Redis, no new tables** (production has no Redis). A
+registered client's details are encrypted into its client id; the pending
+Allow request (10 min) and the authorization code (5 min) are signed tokens;
+"works once" for requests, codes and refresh tokens is a row in Postgres'
+existing `auth_used_tokens` (hashed keys, expiring). Access and refresh
+tokens are signed, not stored.
 
 **Security notes**
 - The MCP SDK enforces the protocol: PKCE S256, redirect URI matching between
