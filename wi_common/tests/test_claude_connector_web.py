@@ -78,6 +78,11 @@ def test_a_tampered_expired_or_foreign_token_is_refused(world, monkeypatch):
     ("http://localhost:6274/oauth/callback", True), ("http://127.0.0.1:9000/cb", True),
     ("https://evil.example/callback", False), ("https://claude.ai.evil.example/api/mcp/auth_callback", False),
     ("https://localhost/cb", False),                                 # loopback only over http (RFC 8252)
+    ("https://chatgpt.com/connector_platform_oauth_redirect", True),
+    ("https://chatgpt.com/connector/oauth/abc_123-XY", True),        # ChatGPT's per-connection callback
+    ("https://chatgpt.com/connector/oauth/abc/../evil", False), ("https://chatgpt.com/connector/oauth/", False),
+    ("https://chatgpt.com/connector/oauth/abc?x=https://evil.example", False),
+    ("https://chatgpt.com.evil.example/connector/oauth/abc", False),
 ])
 def test_only_allowed_redirect_uris_can_register(world, uri, allowed):
     assert provider.redirect_allowed(uri) is allowed
@@ -327,6 +332,13 @@ async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
     routes = consent.ConsentRoutes(provider.WiOAuthProvider())
     response = await routes.verify(_Json({"phone_number": "+919800000000", "code": "123456"}))
     assert response.status_code == 404 and checked == []
+
+
+def test_chatgpt_sees_its_own_name_and_company():
+    page = consent._allow("req-1", "ChatGPT", "Asha", USER).body.decode()
+    assert "Allow ChatGPT to use Wi?" in page and "goes to OpenAI, which runs ChatGPT" in page
+    back = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x").body.decode()
+    assert "Returning to ChatGPT" in back
 
 
 def test_the_sign_in_form_has_its_own_country_code_field():

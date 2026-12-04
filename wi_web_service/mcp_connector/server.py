@@ -213,10 +213,10 @@ def build_app() -> tuple[MCPServer, Starlette]:
     server = build_server(WiOAuthProvider())
     cfg = get_settings().mcp
     # DNS-rebinding protection stays on: only the connector's own host is
-    # served, and browser requests only from there or Claude's sites.
+    # served, and browser requests only from there or Claude's and ChatGPT's sites.
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=[cfg.host, f"{cfg.host}:*"],
-        allowed_origins=[cfg.public_url.rstrip("/"), "https://claude.ai", "https://claude.com"],
+        allowed_origins=[cfg.public_url.rstrip("/"), "https://claude.ai", "https://claude.com", "https://chatgpt.com"],
     )
     return server, server.streamable_http_app(stateless_http=True, json_response=True, transport_security=security)

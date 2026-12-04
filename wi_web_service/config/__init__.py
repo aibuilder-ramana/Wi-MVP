@@ -162,10 +162,12 @@ class McpConfig(BaseSettings):
     token_secret: str = Field(default="")
     access_token_minutes: int = Field(default=60, ge=5, le=24 * 60)
     refresh_token_days: int = Field(default=30, ge=1, le=90)
-    # Where Claude may send the user back after "Allow" (exact match), plus
-    # loopback addresses for desktop clients (RFC 8252).
+    # Where Claude or ChatGPT may send the user back after "Allow" (exact
+    # match), plus loopback addresses for desktop clients (RFC 8252) and
+    # ChatGPT's per-connection callbacks (provider.CHATGPT_CALLBACK).
     allowed_redirect_uris: str = Field(
-        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback",
+        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,"
+                "https://chatgpt.com/connector_platform_oauth_redirect",
     )
     allow_loopback_redirects: bool = Field(default=True)
 
