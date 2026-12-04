@@ -15,6 +15,7 @@ import hmac
 import html
 import logging
 import uuid
+from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
@@ -122,11 +123,24 @@ def _who(name: str | None, phone: str | None) -> str:
     return f"••••{digits[-4:]}" if len(digits) >= 4 else "your Wi account"
 
 
-async def account_for(phone_number: str) -> uuid.UUID | None:
-    """The existing Wi account for this number (None: no account - never creates one)."""
+@dataclass(frozen=True)
+class Account:
+    id: uuid.UUID
+    phone_number: str        # as stored on the account: E.164, country code included
+
+
+async def account_for(phone_number: str) -> Account | None:
+    """The existing Wi account for this number (None: no account - never creates one).
+
+    The code is sent to, and checked against, the number stored on the account,
+    never the typed one: the lookup matches without a country code, so live
+    (2026-12-05) "8307952536" found the account but the code went to
+    "+8307952536", a number that doesn't exist."""
     async with db_manager.session() as session:
         user = await find_user_by_phone(session, phone_number)
-        return user.id if user is not None else None
+        if user is None or not user.phone_number:
+            return None
+        return Account(user.id, user.phone_number)
 
 
 class _Phone(BaseModel):
@@ -166,10 +180,11 @@ class ConsentRoutes:
     async def send_code(self, request: Request) -> Response:
         try:
             body = _Phone.model_validate(await request.json())
-            if await account_for(body.phone_number) is None:
+            account = await account_for(body.phone_number)
+            if account is None:
                 return JSONResponse({"detail": "There's no Wi account for this number yet. Start Wi on WhatsApp first."},
                                     status_code=404)
-            await otp.generate_and_send_otp(body.phone_number)
+            await otp.generate_and_send_otp(account.phone_number)
         except (ValidationError, ValueError):
             return JSONResponse({"detail": "Please enter a valid phone number."}, status_code=400)
         except otp.OTPRateLimited as error:
@@ -181,16 +196,16 @@ class ConsentRoutes:
     async def verify(self, request: Request) -> Response:
         try:
             body = _Verify.model_validate(await request.json())
-            await otp.verify_otp(body.phone_number, body.code)
+            account = await account_for(body.phone_number)
+            if account is None:
+                return JSONResponse({"detail": "There's no Wi account for this number yet."}, status_code=404)
+            await otp.verify_otp(account.phone_number, body.code)
         except (ValidationError, ValueError):
             return JSONResponse({"detail": "Please enter a valid phone number and code."}, status_code=400)
         except otp.OTPRateLimited as error:
             return JSONResponse({"detail": str(error)}, status_code=429)
         except otp.OTPInvalid as error:
             return JSONResponse({"detail": str(error)}, status_code=401)
-        user_id = await account_for(body.phone_number)
-        if user_id is None:
-            return JSONResponse({"detail": "There's no Wi account for this number yet."}, status_code=404)
         response = JSONResponse({"status": "signed_in"})
-        issue_session_cookie(response, user_id)
+        issue_session_cookie(response, account.id)
         return response

@@ -258,6 +258,57 @@ async def test_sign_in_only_for_existing_accounts(world, monkeypatch):
     assert response.status_code == 404 and sent == []                        # never creates an account
 
 
+class _Json:
+    def __init__(self, body):
+        self.body = body
+
+    async def json(self):
+        return self.body
+
+
+@pytest.mark.parametrize("typed", ["8307952536", "+91 83079 52536", "918307952536"])
+async def test_the_code_goes_to_the_accounts_own_number_however_it_was_typed(world, monkeypatch, typed):
+    """Live 2026-12-05: "8307952536" found the account, but the code went to
+    "+8307952536" (no country code) and never arrived."""
+    stored = "+918307952536"
+    account = consent.Account(uuid.uuid4(), stored)
+    sent, checked = [], []
+
+    async def found(phone):
+        return account
+
+    async def send(phone):
+        sent.append(phone)
+
+    async def check(phone, code):
+        checked.append((phone, code))
+
+    monkeypatch.setattr(consent, "account_for", found)
+    monkeypatch.setattr(consent.otp, "generate_and_send_otp", send)
+    monkeypatch.setattr(consent.otp, "verify_otp", check)
+    routes = consent.ConsentRoutes(provider.WiOAuthProvider())
+    assert (await routes.send_code(_Json({"phone_number": typed}))).status_code == 200
+    response = await routes.verify(_Json({"phone_number": typed, "code": "123456"}))
+    assert response.status_code == 200
+    assert sent == [stored] and checked == [(stored, "123456")]
+
+
+async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
+    checked = []
+
+    async def nobody(phone):
+        return None
+
+    async def check(phone, code):
+        checked.append(phone)
+
+    monkeypatch.setattr(consent, "account_for", nobody)
+    monkeypatch.setattr(consent.otp, "verify_otp", check)
+    routes = consent.ConsentRoutes(provider.WiOAuthProvider())
+    response = await routes.verify(_Json({"phone_number": "+919800000000", "code": "123456"}))
+    assert response.status_code == 404 and checked == []
+
+
 def test_the_connector_is_off_by_default():
     assert get_settings().mcp.__class__().enabled is False
 
