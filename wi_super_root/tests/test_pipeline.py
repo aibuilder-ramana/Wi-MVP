@@ -12,6 +12,7 @@ import pytest_asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests._pg import bound_database, needs_db
@@ -269,27 +270,11 @@ async def test_a_demo_phone_gets_circle_and_expert_carousels_after_the_answer(wo
     assert order == [("circle", 2, "who knows visas?", ["the answer"]), ("expert", [{"token": "t"}], "who knows visas?")]
 
 
-async def test_the_expert_gets_the_question_as_the_user_typed_it(world):
-    from wi_super_root.clarify import pending as clarify_pending
-    from wi_super_root.clarify import router as clarify_router
-
-    world.flags.demo = True
-    asked = clarify_pending.clarify_message("Which city in Thailand?", "can you recommend some hotels that i can book.", "m1")
-    world.checkpoint = [
-        HumanMessage("can you recommend some hotels that i can book."), asked,
-        HumanMessage(clarify_router.answered_note("can you recommend some hotels that i can book.") + " bangkok, kosamui and phuket"),
-        AIMessage("Here are hotels..."),
-    ]
-    await answer(world, body="bangkok, kosamui and phuket")
-    assert world.rec_queries == ["bangkok, kosamui and phuket"]          # Circle and the score are unchanged
-    assert world.users_words == ["can you recommend some hotels that i can book.\nbangkok, kosamui and phuket"]
-
-
-async def test_a_message_that_answered_nothing_is_its_own_words(world):
+async def test_the_expert_gets_the_turns_question(world):
     world.flags.demo = True
     world.checkpoint = [HumanMessage("i am looking for a child care specialist"), AIMessage("Here's how...")]
     await answer(world, body="i am looking for a child care specialist")
-    assert world.users_words == ["i am looking for a child care specialist"]
+    assert world.rec_queries == ["i am looking for a child care specialist"] and world.users_words == [None]
 
 
 async def test_a_failing_carousel_send_does_not_stop_the_next_one(world):
@@ -317,6 +302,31 @@ async def test_no_carousel_when_career_context_just_sent_the_linkedin_prompt(wor
     ]
     await answer(world)
     assert world.rec_queries == []
+
+
+async def test_no_carousel_with_clarifying_questions_from_get_answer(world):
+    """The expert card waits for the answer that follows the user's reply."""
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("plan a holiday for my family"),
+        ToolMessage("q", name="get_answer", tool_call_id="1",
+                    artifact={"kind": CLARIFY_ARTIFACT_KIND, "text": "1. Where?", "topic": "trip"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="plan a holiday for my family")
+    assert world.rec_queries == []
+
+
+async def test_after_research_the_card_is_for_the_question_researched_not_the_reply(world):
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("Kerala, 4 days"),
+        ToolMessage("plan", name="get_answer", tool_call_id="1",
+                    artifact={"kind": "research", "text": "plan", "question": "Plan a 4-day family trip to Kerala"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="Kerala, 4 days")
+    assert world.rec_queries == ["Plan a 4-day family trip to Kerala"]
 
 
 async def test_connecting_linkedin_replays_the_earlier_career_question(world):
