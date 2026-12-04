@@ -1,12 +1,15 @@
 """Wi as a Claude connector: an MCP server at MCP_PUBLIC_URL/mcp (beta.getwi.app/mcp).
 
-One tool, by the owner's choice (2026-12-04): Wi Experts only.
-
     find_wi_expert    a Wi Expert for the user's question, with the link to
                       chat with them or book a call on Wi
+    get_wi_profile    what Wi knows about the user now
+    save_wi_profile   the "about me" summary and facts the user approved,
+                      drafted by the assistant from what it already knows
+                      about them and a short interview
 
-It runs wi-super-root's expert generator (internal API, service token) for
-the signed-in user - their city shapes the expert, and the link is theirs.
+Each runs on wi-super-root (internal API, service token) for the signed-in
+user. Which assistant is calling (Claude, ChatGPT) comes from the name its
+client registered with.
 
 Who the user is comes only from the OAuth access token (provider.py),
 never from what Claude sends. The sign-in and Allow pages (consent.py) live
@@ -46,13 +49,33 @@ INSTRUCTIONS = (
     "member's health (\"my parents have diabetes\"). Call it in your FIRST reply with what you already know: "
     "don't wait to ask follow-up questions first - you can still ask them in the same reply. Answer the question "
     "yourself as usual, then add the Wi Expert at the end with their link. Skip it for small talk, quick facts, coding and writing tasks, and "
-    "questions about the conversation itself. Call it once per topic, not on every follow-up message."
+    "questions about the conversation itself. Call it once per topic, not on every follow-up message.\n\n"
+    "Wi also keeps a profile of the user so it can help them better on WhatsApp and pick better experts. When "
+    "the user asks you to tell Wi about them, set up or update their Wi profile, or when Wi is newly connected and "
+    "they want that: call get_wi_profile, then draft what Wi should know from what you already know about them "
+    "(earlier chats, memory, this conversation) - work, projects, background, how they think, goals, who they want "
+    "to meet, how they can help others, family and health they've chosen to mention, likes, dislikes and how they "
+    "want to be treated. Ask a few short questions to fill real gaps and what they don't want shared. Show them the "
+    "exact summary and the exact list of items, and call save_wi_profile only after they approve that text; "
+    "leave out anything they say to keep private. Never send passwords, codes, money amounts, account or ID "
+    "numbers, full addresses, or anyone's phone number or email."
 )
 TIMEOUT_SECONDS = 30.0
+SAVE_TIMEOUT_SECONDS = 90.0     # Wi checks the whole summary with a model call first
 
 
 class WiUnavailable(Exception):
     pass
+
+
+def source_of(client_name: str) -> str:
+    """"claude" or "chatgpt" from the name the calling client registered with."""
+    name = client_name.lower()
+    if "claude" in name or "anthropic" in name:
+        return "claude"
+    if "chatgpt" in name or "openai" in name:
+        return "chatgpt"
+    return "assistant"
 
 
 def _user_id() -> uuid.UUID:
@@ -62,13 +85,13 @@ def _user_id() -> uuid.UUID:
     return uuid.UUID(token.subject)
 
 
-async def _call(path: str, payload: dict[str, Any], tool: str) -> dict[str, Any]:
+async def _call(path: str, payload: dict[str, Any], tool: str, timeout: float = TIMEOUT_SECONDS) -> dict[str, Any]:
     """POST to wi-super-root's internal API as the signed-in user."""
     user_id = _user_id()
     url = f"{get_settings().admin.super_root_url}/internal/claude/{path}"
     logger.info("mcp tool", extra={"tool": tool, "user_id": str(user_id)})
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, headers=service_headers()) as client:
+        async with httpx.AsyncClient(timeout=timeout, headers=service_headers()) as client:
             response = await client.post(url, json={"user_id": str(user_id), **payload})
         response.raise_for_status()
         data: dict[str, Any] = response.json()
@@ -80,6 +103,12 @@ async def _call(path: str, payload: dict[str, Any], tool: str) -> dict[str, Any]
 
 def build_server(provider: WiOAuthProvider) -> MCPServer:
     cfg = get_settings().mcp
+
+    async def _source() -> str:
+        token = get_access_token()
+        client = await provider.get_client(token.client_id) if token else None
+        return source_of((client.client_name or "") if client else "")
+
     mcp = MCPServer(
         name="Wi",
         instructions=INSTRUCTIONS,
@@ -111,6 +140,34 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         Returns the expert's name, title, why they fit, and the link to open. Share the link; chatting, booking and
         payment happen on Wi's page, never here."""
         return await _call("find-expert", {"question": question}, "find_wi_expert")
+
+    @mcp.tool(annotations=ToolAnnotations(title="See your Wi profile", read_only_hint=True, open_world_hint=False))
+    async def get_wi_profile() -> dict[str, Any]:
+        """What Wi knows about the user now: their preferences (how Wi should treat them), the facts Wi
+        remembers about their life, and the last summary you sent. Call it before drafting or updating their Wi
+        profile, so you add only what's new and can show what would change."""
+        return await _call("profile", {"source": await _source()}, "get_wi_profile")
+
+    @mcp.tool(annotations=ToolAnnotations(
+        title="Save your Wi profile", read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+        open_world_hint=False,
+    ))
+    async def save_wi_profile(summary: str, items: list[str]) -> dict[str, Any]:
+        """Send Wi the profile the user approved, so Wi knows them on WhatsApp and picks better experts.
+        Only after you showed them this exact text and they said yes - never on your own.
+
+        summary: a few paragraphs about them in the third person, drafted from what you know about them and
+            their answers: work and projects, background, how they think, goals, who they'd like to meet, how
+            they can help others, family or health they chose to share, likes and dislikes. Up to ~6000
+            characters. It replaces the last summary you sent.
+        items: up to 30 short standalone facts or preferences, one sentence each ("Vegetarian", "Prefers short
+            answers", "Works as a backend engineer", "Daughter Anya is 7"). A changed item replaces the old one.
+
+        Never include passwords, codes, money amounts, card, account or ID numbers, full addresses, or anyone's
+        phone number or email - Wi drops them anyway. Where they live and their time zone are set in Wi itself.
+        Returns what was saved and what wasn't (with why), to tell the user."""
+        return await _call("save-profile", {"source": await _source(), "summary": summary, "items": items},
+                           "save_wi_profile", SAVE_TIMEOUT_SECONDS)
 
     routes = ConsentRoutes(provider)
     mcp.custom_route("/consent", methods=["GET"])(routes.page)

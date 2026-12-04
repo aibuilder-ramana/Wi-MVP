@@ -249,7 +249,7 @@ def test_every_internal_route_in_the_app_needs_the_service_token():
     assert {r.path for r in api.router.routes} == {
         "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
         "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}",
-        "/internal/claude/find-expert",
+        "/internal/claude/find-expert", "/internal/claude/profile", "/internal/claude/save-profile",
     }
     routers = [getattr(r, "original_router", None) for r in server.app.routes]
     internal = [r for r in routers if r is not None and r.prefix == "/internal"]

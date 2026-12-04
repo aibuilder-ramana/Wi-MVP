@@ -2,9 +2,12 @@
 wi_web_service/mcp_connector/, calls it through internal_api.py with the service
 token; the user was identified there by their OAuth access token).
 
-One thing only, by the owner's choice (2026-12-04): find_expert - one
-generated Wi Expert for their question (their city shapes it, demo/expert.py),
-with the link to chat with them and book a call on Wi.
+    find_expert     one generated Wi Expert for their question (their city
+                    shapes it, demo/expert.py), with the link to chat with
+                    them and book a call on Wi
+    profile         what Wi knows about them, for the assistant to build on
+    save_profile    the "about me" summary and facts the user approved in
+                    the assistant (agent/memory/imported.py)
 """
 import logging
 import uuid
@@ -12,6 +15,7 @@ from typing import Any
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_super_root.agent.memory import imported
 from wi_super_root.config import get_settings
 from wi_super_root.demo.expert import get_expert_result
 from wi_super_root.whatsapp.cards.carousel_cards import expert_page_url
@@ -45,3 +49,14 @@ async def find_expert(user_id: uuid.UUID, question: str) -> dict[str, Any]:
         "why": card.get("reason") or profile.get("reason"),
         "link": expert_page_url(get_settings().app.web_service_url, card["token"]),
     }
+
+
+async def profile(user_id: uuid.UUID, source: str) -> dict[str, Any]:
+    await _user(user_id)
+    return await imported.current(user_id, source)
+
+
+async def save_profile(user_id: uuid.UUID, source: str, summary: str, items: list[str]) -> dict[str, Any]:
+    await _user(user_id)
+    result = await imported.save(user_id, source, summary, items)
+    return {"summary_saved": result.summary_saved, "saved": result.saved, "not_saved": result.skipped}
