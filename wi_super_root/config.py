@@ -83,6 +83,13 @@ class AgentConfig(BaseSettings):
     # Ask-first and research (clarify/router.py): "off", "demo" (demo
     # numbers only) or "all".
     clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
+    # Clarification inside get_answer (clarify/in_answer.py): "off", "demo"
+    # or "all". It never runs for a number the front gate above still
+    # covers - to switch over, set CLARIFY_FIRST=off as well.
+    clarify_in_answer: str = Field(default="off", alias="CLARIFY_IN_ANSWER")
+    # Only questions scored at or above this are checked for questions to
+    # ask first; an everyday question is just answered.
+    clarify_threshold: float = Field(default=0.60, ge=0, le=1, alias="CLARIFY_THRESHOLD")
     # get_answer (agent/tools/answers/get_answer_tool.py): a criticality
     # score at or above this gets Exa research and the expert cards; below
     # it, the quick web answer. 0.85 is the service's own "critical" line.

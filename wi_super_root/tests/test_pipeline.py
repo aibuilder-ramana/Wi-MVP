@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.whatsapp import turns as pipeline
@@ -317,6 +318,31 @@ async def test_no_carousel_when_career_context_just_sent_the_linkedin_prompt(wor
     ]
     await answer(world)
     assert world.rec_queries == []
+
+
+async def test_no_carousel_with_clarifying_questions_from_get_answer(world):
+    """The expert card waits for the answer that follows the user's reply."""
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("plan a holiday for my family"),
+        ToolMessage("q", name="get_answer", tool_call_id="1",
+                    artifact={"kind": CLARIFY_ARTIFACT_KIND, "text": "1. Where?", "topic": "trip"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="plan a holiday for my family")
+    assert world.rec_queries == []
+
+
+async def test_after_research_the_card_is_for_the_question_researched_not_the_reply(world):
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("Kerala, 4 days"),
+        ToolMessage("plan", name="get_answer", tool_call_id="1",
+                    artifact={"kind": "research", "text": "plan", "question": "Plan a 4-day family trip to Kerala"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="Kerala, 4 days")
+    assert world.rec_queries == ["Plan a 4-day family trip to Kerala"]
 
 
 async def test_connecting_linkedin_replays_the_earlier_career_question(world):

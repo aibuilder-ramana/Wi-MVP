@@ -57,6 +57,7 @@ from wi_super_root.agent.tools.answers.criticality import context as criticality
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.clarify import router as clarify_router
+from wi_super_root.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import handle_presignup
@@ -312,7 +313,17 @@ async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> s
     # connected yet, don't recommend," so gating on kind
     # alone is correct; requiring truthy text too made
     # this only ever fire on the rare fallback case.
+    # get_answer asked the user questions first (clarify/in_answer.py): the
+    # expert card waits for the answer that follows their reply.
+    if last_tool_name == "get_answer" and isinstance(last_tool_artifact, dict) \
+            and last_tool_artifact.get("kind") == CLARIFY_ARTIFACT_KIND:
+        return None
     recommendation_query = turn.body
+    # The question research answered: after clarifying questions the user's
+    # message is only their answers ("Kerala, 4 days").
+    if last_tool_name == "get_answer" and isinstance(last_tool_artifact, dict) \
+            and last_tool_artifact.get("question"):
+        recommendation_query = str(last_tool_artifact["question"])
     if last_tool_name == "connect_linkedin":
         previous_question = await _previous_human_message(user.id)
         if previous_question:

@@ -62,6 +62,7 @@ from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_K
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 from wi_super_root.clarify import router as research_turn
+from wi_super_root.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
@@ -113,7 +114,9 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {
+    REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
+}
 
 
 def reply_from_result(result: dict[str, Any]) -> AgentReply:
