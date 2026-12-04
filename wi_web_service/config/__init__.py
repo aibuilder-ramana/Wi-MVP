@@ -62,6 +62,27 @@ class AppConfig(BaseSettings):
     # refused when APP_ENV=production, so it can never verify a real expert.
     expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
 
+    # "Sign in with Google" for the expert's name and verified email
+    # (/api/me/expert/google/connect). "off" (default): 503. "live": Google,
+    # identity scopes only, through EXPERT_GOOGLE_REDIRECT_URI (register it
+    # in the Google client). "mock": no Google, a fixed identity; ignored in
+    # production. After the callback the browser goes to
+    # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
+    expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
+    expert_google_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
+    )
+    expert_onboarding_return_url: str = Field(
+        default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
+    )
+
+    def expert_google(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.expert_google_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
+
     def expert_identity_mock(self) -> bool:
         return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
 

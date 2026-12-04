@@ -15,6 +15,7 @@ contract §6.2). Behind EXPERT_ONBOARDING_ENABLED: off, every route is a 404.
     PATCH  /api/me/expert/expertises/{expertise}  confirmed / not_me
     DELETE /api/me/expert            delete the expert side, keep the account
 
+Google (name + verified email): google.py.
 Completing the onboarding, the identity check and credentials: verify.py.
 Our team's review (credentials, taxonomy): internal.py.
 
