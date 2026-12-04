@@ -51,32 +51,45 @@ def normalize_phone_number(raw: str) -> str:
     return phone
 
 
+def phone_digits(phone_number: str) -> str:
+    """Every digit of the number, country code included: "+91 83079-52536",
+    "918307952536" and "whatsapp:+918307952536" all give "918307952536".
+    This is the identity key - two numbers are the same person only if all
+    of their digits are equal.
+    """
+    return re.sub(r"\D", "", phone_number)
+
+
 def national_number(phone_number: str) -> str:
     """Strip everything but digits, then keep only the last
-    NATIONAL_NUMBER_LENGTH - lets two numbers match even when one has a
-    country code and the other doesn't, or either has formatting baked in
-    (both happen in practice: Twilio always sends full E.164, but numbers
-    typed into a form have shown up as e.g. "+91 83079-52536").
+    NATIONAL_NUMBER_LENGTH. Only for the feature allowlists in config, whose
+    entries may have been written without a country code. Never use it to
+    decide who a number belongs to: +1 9876543210 and +91 9876543210 share
+    their last ten digits (see find_user_by_phone).
     """
-    digits = re.sub(r"\D", "", phone_number)
-    return digits[-NATIONAL_NUMBER_LENGTH:]
+    return phone_digits(phone_number)[-NATIONAL_NUMBER_LENGTH:]
 
 
 async def find_user_by_phone(session: AsyncSession, phone_number: str) -> User | None:
-    """Look up a user by phone number, tolerant of country code/formatting
-    differences on either side (see national_number). Caller owns the
+    """Look up a user by phone number: every digit must match, country code
+    included, so a number from one country can never resolve to an account
+    in another. Formatting on either side doesn't matter ("+91 83079-52536"
+    stored still matches "918307952536" from Meta). Caller owns the
     session/transaction.
+
+    Until 2026-12 this matched the last ten digits with LIKE, which let
+    +1 9876543210 sign in to +91 9876543210's account. A stored number
+    without its country code no longer matches anything: such rows must be
+    fixed by hand (the PR that made this change lists the query).
     """
-    number = national_number(phone_number)
-    if not number:
+    digits = phone_digits(phone_number)
+    if not digits:
         return None
 
     # Normalize the stored column the same way at query time rather than
     # requiring stored numbers to already be clean E.164.
     normalized_column = func.regexp_replace(User.phone_number, r"\D", "", "g")
-    result = await session.execute(
-        select(User).where(normalized_column.like(f"%{number}"))
-    )
+    result = await session.execute(select(User).where(normalized_column == digits))
     return result.scalars().first()
 
 

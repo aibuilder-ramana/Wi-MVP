@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from wi_common.utils import phone as phone_utils
-from wi_common.utils.phone import national_number, normalize_phone_number
+from wi_common.utils.phone import national_number, normalize_phone_number, phone_digits
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 
@@ -54,6 +54,15 @@ def test_normalize_rejects_too_short_numbers():
 ])
 def test_national_number_keeps_the_last_ten_digits(raw, expected):
     assert national_number(raw) == expected
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("+91 83079-52536", "918307952536"),
+    ("whatsapp:+14155550123", "14155550123"),
+    ("918307952536", "918307952536"),
+])
+def test_phone_digits_keeps_the_country_code(raw, expected):
+    assert phone_digits(raw) == expected
 
 
 @pytest.mark.asyncio
@@ -207,13 +216,45 @@ async def _add_connection(db, user_id, *, is_demo=False, status=None):
 @pytest.mark.parametrize("stored,incoming", [
     ("+918307952536", "918307952536"),       # stored E.164, Meta sends bare digits
     ("+91 83079-52536", "+918307952536"),    # stored with formatting
-    ("8307952536", "whatsapp:+918307952536"),  # stored without country code
+    ("+918307952536", "whatsapp:+918307952536"),  # wire-format prefix
 ])
-async def test_phone_lookup_ignores_country_code_and_formatting(db, stored, incoming):
+async def test_phone_lookup_ignores_formatting(db, stored, incoming):
     user_id = await _add_user(db, stored)
     async with db.session() as session:
         found = await phone_utils.find_user_by_phone(session, incoming)
     assert found is not None and found.id == user_id
+
+
+@needs_db
+@pytest.mark.asyncio
+@pytest.mark.parametrize("victim,attacker", [
+    ("+919876543210", "+19876543210"),   # same last ten digits, India vs US
+    ("+919876543210", "+449876543210"),  # India vs UK
+    ("+14155550123", "+914155550123"),   # US vs India
+])
+async def test_a_number_from_another_country_never_finds_the_account(db, victim, attacker):
+    await _add_user(db, victim)
+    async with db.session() as session:
+        assert await phone_utils.find_user_by_phone(session, attacker) is None
+
+
+@needs_db
+@pytest.mark.asyncio
+async def test_signing_in_from_another_country_creates_a_separate_account(db):
+    victim_id = await _add_user(db, "+919876543210")
+    async with db.session() as session:
+        user = await phone_utils.find_or_create_user_by_phone(session, "+19876543210")
+        assert user.id != victim_id and user.phone_number == "+19876543210"
+
+
+@needs_db
+@pytest.mark.asyncio
+async def test_a_stored_number_without_country_code_no_longer_matches(db):
+    # Such rows have to be fixed by hand: guessing the country is what let
+    # numbers from two countries share an account.
+    await _add_user(db, "8307952536")
+    async with db.session() as session:
+        assert await phone_utils.find_user_by_phone(session, "+918307952536") is None
 
 
 @needs_db
@@ -229,7 +270,7 @@ async def test_phone_lookup_misses_a_different_number(db):
 async def test_find_or_create_reuses_an_existing_user(db):
     user_id = await _add_user(db, "+14155550123")
     async with db.session() as session:
-        user = await phone_utils.find_or_create_user_by_phone(session, "4155550123")
+        user = await phone_utils.find_or_create_user_by_phone(session, "+1 (415) 555-0123")
     assert user.id == user_id
 
 

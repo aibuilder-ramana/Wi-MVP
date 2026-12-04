@@ -39,7 +39,7 @@ def build_chat_model() -> BaseChatModel:
 
 def fast_client(usage: LLMUsage) -> LLMClient:
     """The agent's fast model, for small structured calls: the draft-reply
-    classifier, readiness, research planning, the reminders time-phrase
+    classifier, clarification, research planning, the reminders time-phrase
     fallback, chat-retention summaries."""
     cfg = get_settings().agent
     model = cfg.fast_model or cfg.model

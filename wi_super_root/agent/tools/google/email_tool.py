@@ -11,15 +11,18 @@ import base64
 import uuid
 from email.mime.text import MIMEText
 from email.utils import getaddresses
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Optional, Tuple
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langgraph.prebuilt import InjectedState
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent.tools.drafts import awaiting
 from wi_super_root.agent.tools.drafts.pending import create_pending_action
+from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import (
     GMAIL_MODIFY_SCOPE,
     GMAIL_SEND_SCOPE,
@@ -100,20 +103,42 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
     return ("\n".join(lines) if lines else "No emails found matching that search."), None
 
 
-@tool
-async def draft_send_email(to: str, subject: str, body: str, config: RunnableConfig) -> str:
+@tool(response_format="content_and_artifact")
+async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
+    config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState], to: str = "", subject: str = "",
+    body: str = "", user_said: str = "",
+) -> tuple[str, dict[str, Any] | None]:
     """Draft an email to send. This does NOT send it - it only prepares a
     draft and asks the user to confirm. Only call confirm_pending after
     the user has explicitly confirmed (e.g. replied "yes" or "send it") in
     their very next message.
+    Fill in only what the user said: leave `to` or `body` empty if they
+    haven't said who it's for or what it should say - never invent them;
+    the tool asks them itself and keeps the request waiting. Write the
+    subject yourself if they didn't give one.
+    user_said: the user's own words saying what the email should say,
+    copied exactly from their message ("the meeting moves to 4pm on
+    Friday"); body is your wording of it. Without them the tool asks - and
+    its question is then your whole reply: stop there.
     """
     user_id = config["configurable"]["user_id"]
+    # What they already gave while this email waited for details.
+    remembered = await awaiting.recall(user_id, "draft_send_email")
+    to, subject = to or remembered.get("to", ""), subject or remembered.get("subject", "")
+    # The content must come from the user: words they actually wrote.
+    content = body if awaiting.said_by_user(user_said, state) else ""
+    needed = awaiting.missing(google_clarify.EMAIL, {"to": to, "body": content})
+    if needed:
+        return await awaiting.ask(user_id, "draft_send_email", f"the email{' to ' + to if to else ''}", needed, state,
+                                  known={"to": to, "subject": subject})
+    subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
     await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
+    await awaiting.done(user_id, "draft_send_email")
     return (
         f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
         f"Reply 'yes' to send it, or tell me what to change."
-    )
+    ), None
 
 
 _REPLY_HEADERS = ["From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "References"]

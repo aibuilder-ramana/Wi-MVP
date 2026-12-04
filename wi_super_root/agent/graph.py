@@ -26,13 +26,13 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timezone
 from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
@@ -54,14 +54,17 @@ from wi_super_root.agent.memory.thread import (
 )
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
-from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
+from wi_super_root.agent.tools.answers import plan as answer_buttons
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
+from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
-from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.drafts import open_items, pending
+from wi_super_root.agent.tools.drafts.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.agent.tools.user.reply_tool import REPLY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
-from wi_super_root.clarify import router as research_turn
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
@@ -88,13 +91,45 @@ def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[An
     return prompt
 
 
+# How each provider says "you must call one of the tools". Anthropic's newest
+# models refuse a forced tool choice, so there the first step stays free.
+_FORCED_TOOL_CHOICE = {"openai": "required"}
+
+
+def tool_ran_this_turn(messages: Sequence[BaseMessage]) -> bool:
+    """A tool has already answered since the user's latest message."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, ToolMessage):
+            return True
+    return False
+
+
+def model_for_step(tools: Sequence[Any]) -> Callable[[Any, Any], Runnable[Any, BaseMessage]]:
+    """The first step on a message must call a tool (gpt-4o picks which), so
+    it can't answer from its own knowledge - live it sent a generic list for
+    "want to prepare for system design" (2026-12-04). Later steps are free,
+    to write the reply from what the tools returned."""
+    model = build_chat_model()
+    free = model.bind_tools(tools)
+    cfg = get_agent_settings().agent
+    choice = _FORCED_TOOL_CHOICE.get(cfg.provider)
+    forced = model.bind_tools(tools, tool_choice=choice) if choice and cfg.require_tool_first else free
+
+    def select(state: Any, runtime: Any) -> Runnable[Any, BaseMessage]:   # reads only state["messages"]
+        return free if tool_ran_this_turn(state["messages"]) else forced
+
+    return select
+
+
 def build_agent_graph(include_reminders: bool = False) -> AgentGraph:
     """include_reminders=False is the agent exactly as it was before reminders
     existed (same tools, same prompt). True adds manage_reminders and its
     prompt text - used only for numbers allowed to use reminders."""
     tools = ALL_TOOLS if include_reminders else BASE_TOOLS
     return create_react_agent(
-        build_chat_model(), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders),
+        model_for_step(tools), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders),
         checkpointer=get_checkpointer(),
     )
 
@@ -113,7 +148,10 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
-_VERBATIM_ARTIFACT_KINDS = {REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND}
+_VERBATIM_ARTIFACT_KINDS = {
+    REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
+    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
+}
 
 
 def reply_from_result(result: dict[str, Any]) -> AgentReply:
@@ -134,14 +172,34 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False
+    sent_texts: set[str] = set()
+    asked = False
     for message in messages[start:]:
         artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
         if isinstance(artifact, dict) and artifact.get("kind") in _VERBATIM_ARTIFACT_KINDS:
             found_verbatim_artifact = True
+            # Never the same message twice, and one set of clarifying questions
+            # per turn (live, a second get_answer call sent them again).
+            text = str(artifact.get("text") or "")
+            is_questions = artifact.get("kind") in (CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND)
+            # A tool already asked: the agent asking again in its own words is the same question twice.
+            asks_again = asked and artifact.get("kind") == REPLY_ARTIFACT_KIND
+            if text in sent_texts or (is_questions and asked) or asks_again:
+                continue
+            sent_texts.add(text)
+            asked = asked or is_questions
             if artifact.get("text"):
                 outbound.append(OutboundMessage(
                     text=artifact["text"],
                     buttons=[{"id": b["id"], "title": b["title"]} for b in artifact.get("buttons", [])],
+                ))
+            # A second message after it, with its own buttons (the plan offer:
+            # a long answer can't carry buttons itself).
+            follow_up = artifact.get("follow_up")
+            if isinstance(follow_up, dict) and follow_up.get("text"):
+                outbound.append(OutboundMessage(
+                    text=str(follow_up["text"]),
+                    buttons=[{"id": b["id"], "title": b["title"]} for b in follow_up.get("buttons", [])],
                 ))
     if found_verbatim_artifact:
         return AgentReply(outbound)
@@ -160,6 +218,11 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
 async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> waiting_answer.Decision:
     """What the message does to what is waiting; unrelated when nothing is
     waiting (no model call) or on any failure."""
+    # A button tap ("Just suggest", "Make it a plan", "No thanks") answers the
+    # message it was on, never an older waiting item (live 2026-12-04: "Just
+    # suggest" on interview questions was taken as an email's content).
+    if question.strip() in answer_buttons.TAP_MESSAGES.values():
+        return waiting_answer.UNRELATED
     try:
         items = pending.as_items(await pending.waiting(user_id))
         if not items:
@@ -169,7 +232,9 @@ async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> wait
     except Exception:
         logger.warning("could not read what is waiting", exc_info=True)
         return waiting_answer.UNRELATED
-    return await waiting_answer.decide(question, recent, items, user_id=user_id)
+    decision = await waiting_answer.decide(question, recent, items, user_id=user_id)
+    logger.info("waiting answer", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items)})
+    return decision
 
 
 async def ainvoke_agent(
@@ -191,9 +256,23 @@ async def ainvoke_agent(
     # as a note the system prompt says to trust; modify and unrelated
     # leave the message as it is. Nothing waiting: no call at all.
     content = question
-    answer = await _decide_waiting(graph, user_id, question)
-    if (note := answer.note()) is not None:
-        content = f"{note} {question}"
+    open_items_on = get_agent_settings().agent.open_items_enabled
+    tap = open_items.parse_tap(question) if open_items_on else None
+    if tap is not None:
+        # A button that carries its item's id (open_items.py): straight to
+        # that item - no matching, no guessing.
+        handled = await open_items.handle_tap(user_id, *tap)
+        if handled.reply is not None:
+            return AgentReply([OutboundMessage(text=handled.reply, buttons=handled.buttons)])
+        question = handled.words
+        content = f"{handled.note} {question}"
+    else:
+        answer = await _decide_waiting(graph, user_id, question)
+        note = await _open_item_note(user_id, answer, question) if open_items_on else None
+        if note is None:
+            note = answer.note()
+        if note is not None:
+            content = f"{note} {question}"
 
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
@@ -203,24 +282,14 @@ async def ainvoke_agent(
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
-    # identity: who they are (users table) - for the prompt, readiness and research.
+    # identity: who they are (users table) - for the prompt, clarification and research.
     identity = await user_identity.load(user_id, tz_name)
     # preferences: how to treat them, all of them; memory: what Wi remembers
     # that matches this message. Never sent to the web-search model.
     preferences = await user_preferences.load(user_id)
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
-    # The same, as plain lines, for the helpers (clarify, criticality).
+    # The same, as plain lines, for the helpers (clarification, criticality).
     known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
-
-    # Ask first when details are missing (clarify/router.py); otherwise
-    # the agent gets the message, with the details note if there is one.
-    # Not for a reply to a pending draft.
-    if answer.decision == "unrelated":
-        decision = await research_turn.handle(graph, user_id, from_number, question, known)
-        if decision.reply is not None:
-            return decision.reply
-        if decision.note:
-            content = f"{decision.note} {content}"
 
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
@@ -229,7 +298,36 @@ async def ainvoke_agent(
          "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)},
         config=_run_config(user_id, from_number, inbound_message_id),
     )
-    return reply_from_result(result)
+    reply = reply_from_result(result)
+    if open_items_on and not _asked_this_turn(result):
+        # Nothing new was asked: an interrupted question gets one plain offer.
+        offer = await open_items.resume_offer(user_id)
+        if offer is not None:
+            reply.messages.append(OutboundMessage(text=offer[0], buttons=offer[1]))
+    return reply
+
+
+async def _open_item_note(user_id: uuid.UUID, answer: waiting_answer.Decision, question: str) -> str | None:
+    """A typed answer to clarifying questions or the plan offer: that item is
+    done, and the agent is told exactly what it answered. None for anything
+    else (drafts, reminders and a tool's details keep their own notes)."""
+    if answer.decision != "answer" or not answer.item:
+        return None
+    item = await open_items.find(user_id, answer.item)
+    if item is None or item.kind not in (pending.CLARIFY_KIND, pending.PLAN_OFFER_KIND):
+        return None
+    await open_items.close(user_id, answer.item)
+    return open_items.answered(item, answer.answer, question)[0]
+
+
+def _asked_this_turn(result: dict[str, Any]) -> bool:
+    """This turn's reply asks the user something (questions, a tool's
+    question, or Wi's own reply_to_user)."""
+    messages: list[BaseMessage] = result["messages"]
+    start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
+    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND, REPLY_ARTIFACT_KIND}
+    return any(isinstance(getattr(m, "artifact", None), dict) and m.artifact.get("kind") in asking
+               for m in messages[start:] if isinstance(m, ToolMessage))
 
 
 def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | None) -> RunnableConfig:

@@ -203,7 +203,7 @@ async def test_deleting_by_phone_clears_a_presignup_thread_even_without_an_accou
 @needs_db
 async def test_deleting_by_phone_finds_the_account_despite_formatting(world):
     user_id = await add_user(world.db, phone_number="+14155550123")
-    result = await api.delete_account_by_phone("(415) 555-0123")
+    result = await api.delete_account_by_phone("+1 (415) 555-0123")
     assert result == {"status": "ok", "had_account": True}
     assert world.deleted_graphs == [user_id]
 
@@ -249,6 +249,7 @@ def test_every_internal_route_in_the_app_needs_the_service_token():
     assert {r.path for r in api.router.routes} == {
         "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
         "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}",
+        "/internal/claude/find-expert",
     }
     routers = [getattr(r, "original_router", None) for r in server.app.routes]
     internal = [r for r in routers if r is not None and r.prefix == "/internal"]
