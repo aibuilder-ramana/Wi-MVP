@@ -46,6 +46,8 @@ from .auth.session import (
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
+from .expert_onboarding.google import callback_router as expert_google_callback_router
+from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
@@ -143,6 +145,8 @@ app.include_router(expert_router)
 app.include_router(expert_onboarding_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
+app.include_router(expert_google_router)
+app.include_router(expert_google_callback_router)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 if _mcp_server is not None:
     # The connector's own paths on its host (MCP_PUBLIC_URL) go to it, first;
