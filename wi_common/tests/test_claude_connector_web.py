@@ -1,0 +1,298 @@
+"""The Claude connector on wi-web-service (wi_web_service/mcp): tokens, the
+OAuth provider, the sign-in and Allow pages, and Claude's whole flow end to
+end against the real app - register, authorize (PKCE), Allow, token,
+refresh, then the tools over MCP. Redis is an in-memory stand-in; the
+database and wi-super-root are replaced at their single entry points."""
+import base64
+import hashlib
+import json
+import secrets
+import time
+import uuid
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from starlette.testclient import TestClient
+
+from wi_web_service.config import get_settings
+from wi_web_service.mcp import consent, provider, server, tokens
+
+CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+USER = uuid.uuid4()
+SECRET = "s" * 48
+
+
+class FakeRedis:
+    def __init__(self):
+        self.data: dict[str, str] = {}
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.data:
+            return None
+        self.data[key] = value
+        return True
+
+    async def getdel(self, key):
+        return self.data.pop(key, None)
+
+    async def expire(self, key, seconds):
+        return key in self.data
+
+
+@pytest.fixture
+def world(monkeypatch):
+    cfg = get_settings().mcp
+    monkeypatch.setattr(cfg, "token_secret", SECRET)
+    monkeypatch.setattr(cfg, "public_url", "https://mcp.getwi.app")
+    redis = FakeRedis()
+    monkeypatch.setattr(provider, "get_redis", lambda: redis)
+    state = {"may_connect": True, "signed_in": True, "calls": []}
+
+    async def may_connect(user_id, issued_at):
+        return state["may_connect"]
+
+    async def signed_in(request):
+        return SimpleNamespace(id=USER, name="Asha", phone_number="+919800000000") if state["signed_in"] else None
+
+    async def call(path, payload, tool):
+        state["calls"].append((path, payload, tool, server._user_id()))
+        if path == "find-expert":
+            return {"found": True, "name": "Dr Meera Rao", "link": "https://beta.getwi.app/expert/t"}
+        return {"text": f"{tool} ok"}
+
+    monkeypatch.setattr(provider, "user_may_connect", may_connect)
+    monkeypatch.setattr(consent, "get_signed_in_user_or_none", signed_in)
+    monkeypatch.setattr(server, "_call", call)
+    state["redis"] = redis
+    return state
+
+
+# --- tokens -------------------------------------------------------------------
+
+def test_a_token_reads_back_only_as_its_own_kind(world):
+    token, expires = tokens.issue("access", USER, "client-1", ["wi"])
+    claims = tokens.read(token, "access")
+    assert claims.user_id == USER and claims.client_id == "client-1" and claims.scopes == ["wi"]
+    assert expires > time.time() and claims.token_id
+    assert tokens.read(token, "refresh") is None                     # never accepted as the other kind
+
+
+def test_a_tampered_expired_or_foreign_token_is_refused(world, monkeypatch):
+    token, _ = tokens.issue("access", USER, "c", ["wi"])
+    assert tokens.read(token[:-2] + ("A" if token[-2] != "A" else "B") + token[-1], "access") is None
+    old, _ = tokens.issue("access", USER, "c", ["wi"], now=int(time.time()) - 10 * 3600)
+    assert tokens.read(old, "access") is None
+    monkeypatch.setattr(get_settings().mcp, "public_url", "https://other.example")
+    assert tokens.read(token, "access") is None                      # issued for another server
+    monkeypatch.setattr(get_settings().mcp, "token_secret", "")
+    assert tokens.read(token, "access") is None                      # no secret: nothing is valid
+
+
+@pytest.mark.parametrize(("uri", "allowed"), [
+    (CLAUDE_CALLBACK, True), ("https://claude.com/api/mcp/auth_callback", True),
+    ("http://localhost:6274/oauth/callback", True), ("http://127.0.0.1:9000/cb", True),
+    ("https://evil.example/callback", False), ("https://claude.ai.evil.example/api/mcp/auth_callback", False),
+    ("https://localhost/cb", False),                                 # loopback only over http (RFC 8252)
+])
+def test_only_allowed_redirect_uris_can_register(world, uri, allowed):
+    assert provider.redirect_allowed(uri) is allowed
+
+
+def test_loopback_can_be_turned_off(world, monkeypatch):
+    monkeypatch.setattr(get_settings().mcp, "allow_loopback_redirects", False)
+    assert not provider.redirect_allowed("http://localhost:6274/oauth/callback")
+
+
+# --- the whole flow, as Claude does it ------------------------------------------
+
+def _pkce():
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    return verifier, challenge
+
+
+@pytest.fixture
+def app(world):
+    _, starlette_app = server.build_app()
+    with TestClient(starlette_app, base_url="https://mcp.getwi.app") as client:
+        yield client
+
+
+def _register(app, redirect=CLAUDE_CALLBACK):
+    return app.post("/register", json={"redirect_uris": [redirect], "client_name": "Claude",
+                                       "token_endpoint_auth_method": "none",
+                                       "grant_types": ["authorization_code", "refresh_token"],
+                                       "response_types": ["code"]})
+
+
+def _authorize(app, client_id, challenge, state="st-1"):
+    return app.get("/authorize", params={
+        "response_type": "code", "client_id": client_id, "redirect_uri": CLAUDE_CALLBACK, "code_challenge": challenge,
+        "code_challenge_method": "S256", "state": state, "scope": "wi",
+        "resource": "https://mcp.getwi.app/mcp"}, follow_redirects=False)
+
+
+def _consent_url(response):
+    location = response.headers["location"]
+    assert location.startswith("https://mcp.getwi.app/consent?request=")
+    return location, parse_qs(urlparse(location).query)["request"][0]
+
+
+def _allow(app, request_id, decision="allow"):
+    return app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
+                                      "decision": decision}, follow_redirects=False)
+
+
+def _mcp(app, token, method, params=None, id_=1):
+    return app.post("/mcp", headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream",
+                                     "MCP-Protocol-Version": "2025-06-18"},
+                    json={"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}})
+
+
+def test_discovery_points_claude_at_the_right_places(app):
+    meta = app.get("/.well-known/oauth-authorization-server").json()
+    assert meta["issuer"].rstrip("/") == "https://mcp.getwi.app"
+    assert meta["registration_endpoint"] == "https://mcp.getwi.app/register"
+    assert meta["code_challenge_methods_supported"] == ["S256"]
+    resource = app.get("/.well-known/oauth-protected-resource/mcp").json()
+    assert resource["resource"] == "https://mcp.getwi.app/mcp"
+
+
+def test_the_mcp_endpoint_needs_a_token(app):
+    response = app.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert response.status_code == 401
+    assert "oauth-protected-resource" in response.headers.get("www-authenticate", "")
+
+
+def test_a_strangers_redirect_cannot_register(app):
+    response = _register(app, "https://evil.example/callback")
+    assert response.status_code == 400 and response.json()["error"] == "invalid_redirect_uri"
+
+
+def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
+    client_id = _register(app).json()["client_id"]
+    verifier, challenge = _pkce()
+    consent_url, request_id = _consent_url(_authorize(app, client_id, challenge))
+
+    page = app.get(consent_url)
+    assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
+    assert "Read your email, calendar or contacts" in page.text           # says what it can't do
+
+    back = _allow(app, request_id)
+    assert back.status_code == 303
+    target = urlparse(back.headers["location"])
+    query = parse_qs(target.query)
+    assert f"{target.scheme}://{target.netloc}{target.path}" == CLAUDE_CALLBACK and query["state"] == ["st-1"]
+
+    grant = {"grant_type": "authorization_code", "code": query["code"][0], "redirect_uri": CLAUDE_CALLBACK,
+             "client_id": client_id, "code_verifier": verifier}
+    issued = app.post("/token", data=grant).json()
+    assert issued["token_type"].lower() == "bearer" and issued["refresh_token"]
+    assert app.post("/token", data=grant).status_code == 400               # a code works once
+
+    access = issued["access_token"]
+    init = _mcp(app, access, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "test", "version": "1"}})
+    assert init.status_code == 200, init.text
+    tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
+    assert set(tools) == {"about_me", "list_reminders", "set_reminder", "update_reminder", "find_wi_expert"}
+    assert tools["about_me"]["annotations"]["readOnlyHint"] is True
+    assert tools["update_reminder"]["annotations"]["destructiveHint"] is True
+
+    result = _mcp(app, access, "tools/call", {"name": "set_reminder",
+                                              "arguments": {"what": "call mom", "when": "tomorrow at 9am"}}, id_=3)
+    assert "set_reminder ok" in json.dumps(result.json())
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("reminders", "set_reminder", USER)            # the user comes from the token
+    assert payload["action"] == "create" and payload["title"] == "call mom" and payload["when_text"] == "tomorrow at 9am"
+
+    refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
+    assert app.post("/token", data=refresh).status_code == 200
+    assert app.post("/token", data=refresh).status_code == 400               # each refresh token works once
+
+    world["may_connect"] = False                                             # signed out everywhere
+    assert _mcp(app, access, "tools/list", id_=4).status_code == 401
+
+
+def test_not_now_sends_claude_back_with_access_denied(app):
+    client_id = _register(app).json()["client_id"]
+    _, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    query = parse_qs(urlparse(_allow(app, request_id, "deny").headers["location"]).query)
+    assert query["error"] == ["access_denied"] and "code" not in query
+
+
+def test_a_forged_allow_is_refused(app):
+    client_id = _register(app).json()["client_id"]
+    _, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    forged = app.post("/consent", data={"request": request_id, "token": "0" * 64, "decision": "allow"},
+                      follow_redirects=False)
+    assert forged.status_code == 403
+    assert _allow(app, request_id).status_code == 303                       # the real one still works, once
+    assert _allow(app, request_id).status_code == 400                       # and only once
+
+
+def test_signed_out_users_see_the_sign_in_step(app, world):
+    world["signed_in"] = False
+    client_id = _register(app).json()["client_id"]
+    consent_url, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
+    page = app.get(consent_url)
+    assert "Sign in to Wi" in page.text and "Allow" not in page.text
+    assert _allow(app, request_id).status_code == 403                       # no Allow without signing in
+
+
+def test_an_expired_or_unknown_request_says_so(app):
+    assert "expired" in app.get("/consent?request=nope").text
+
+
+def test_the_client_name_is_shown_safely(app):
+    response = app.post("/register", json={"redirect_uris": [CLAUDE_CALLBACK], "client_name": "<script>x</script>",
+                                           "token_endpoint_auth_method": "none"})
+    client_id = response.json()["client_id"]
+    page = app.get(_consent_url(_authorize(app, client_id, _pkce()[1]))[0]).text
+    assert "<script>x</script>" not in page and "&lt;script&gt;x&lt;/script&gt;" in page
+
+
+async def test_sign_in_only_for_existing_accounts(world, monkeypatch):
+    async def nobody(phone):
+        return None
+
+    sent = []
+
+    async def send(phone):
+        sent.append(phone)
+
+    monkeypatch.setattr(consent, "account_for", nobody)
+    monkeypatch.setattr(consent.otp, "generate_and_send_otp", send)
+    routes = consent.ConsentRoutes(provider.WiOAuthProvider())
+
+    class Req:
+        async def json(self):
+            return {"phone_number": "+919800000000"}
+
+    response = await routes.send_code(Req())
+    assert response.status_code == 404 and sent == []                        # never creates an account
+
+
+def test_the_connector_is_off_by_default():
+    assert get_settings().mcp.__class__().enabled is False
+
+
+def test_enabling_it_needs_a_real_secret():
+    from wi_web_service.config import AppConfig, McpConfig, SessionConfig, Settings
+
+    real = {"app": AppConfig(APP_ENV="production"), "session": SessionConfig(secret_key="x" * 40, otp_secret_key="y" * 40)}
+    with pytest.raises(RuntimeError, match="MCP_TOKEN_SECRET"):
+        Settings(**real, mcp=McpConfig(enabled=True, token_secret="short"))
+    assert Settings(**real, mcp=McpConfig(enabled=True, token_secret="z" * 40)).mcp.enabled
+    assert not Settings(**real, mcp=McpConfig(enabled=False)).mcp.enabled     # off: no secret needed
+
+
+def test_only_the_connectors_host_is_served(world):
+    _, fresh = server.build_app()
+    with TestClient(fresh, base_url="https://evil.example") as other:
+        response = other.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert response.status_code in (401, 421)
