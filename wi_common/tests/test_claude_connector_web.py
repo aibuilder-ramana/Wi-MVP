@@ -325,6 +325,14 @@ def test_the_sign_in_form_has_its_own_country_code_field():
     assert "fullNumber()" in page                                    # both requests send code + number
 
 
+def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
+    """Live 2026-12-05: "travel planning to Thailand" got no expert - travel wasn't
+    listed and the wording waited to be asked."""
+    text = server.INSTRUCTIONS.lower()
+    assert "without being asked" in text and "trips and travel" in text
+    assert "small talk" in text and "once per topic" in text          # and when not to
+
+
 def test_the_connector_is_off_by_default():
     assert get_settings().mcp.__class__().enabled is False
 
