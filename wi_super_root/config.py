@@ -56,11 +56,21 @@ class AgentConfig(BaseSettings):
     # "use `model`" - falls back automatically rather than requiring a
     # second model to be configured before this works at all.
     fast_model: str = Field(default="", alias="AGENT_LLM_FAST_MODEL")
+    # The first step on every message must be a tool call (graph.py): the
+    # model chooses which tool, but can't answer from its own knowledge.
+    require_tool_first: bool = Field(default=True, alias="AGENT_REQUIRE_TOOL_FIRST")
+    # Open items (agent/tools/drafts/open_items.py): every question Wi asks on
+    # one list, buttons that carry their item's id, parking, and
+    # "... still waiting - want to finish it?" [Finish it] [Drop it].
+    open_items_enabled: bool = Field(default=True, alias="OPEN_ITEMS_ENABLED")
     max_tool_iterations: int = Field(default=6, ge=1)
     # How long a drafted write action (send_email/create_event) stays
     # confirmable before it's treated as expired - see tools/email_tool.py
     # and tools/calendar_tool.py.
-    pending_action_ttl_minutes: int = Field(default=60, ge=1)
+    # How long a draft, a reminder question or a tool's question for details
+    # waits for the user's answer. Short, so a "yes" meant for something
+    # else much later can't land on an old draft.
+    pending_action_ttl_minutes: int = Field(default=15, ge=1)
     # How long the agent keeps a conversation (retention.py): older
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)
@@ -73,16 +83,18 @@ class AgentConfig(BaseSettings):
     still_working_seconds: float = Field(default=15.0, gt=0)
     turn_timeout_seconds: float = Field(default=180.0, gt=0)
 
-    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
-    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY", repr=False)
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY", repr=False)
 
     # Critical web questions (answers/research.py): Exa finds real
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
-    exa_api_key: str = Field(default="", alias="EXA_API_KEY")
-    # Ask-first and research (clarify/router.py): "off", "demo" (demo
-    # numbers only) or "all".
-    clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
+    exa_api_key: str = Field(default="", alias="EXA_API_KEY", repr=False)
+    # Clarification inside get_answer (agent/tools/answers/clarify/
+    # in_answer.py): "off", "demo" (demo numbers) or "all". It needs a
+    # criticality score, and only scored (demo) numbers have one, so "all"
+    # reaches the demo numbers today.
+    clarify_in_answer: str = Field(default="all", alias="CLARIFY_IN_ANSWER")
     # get_answer (agent/tools/answers/get_answer_tool.py): a criticality
     # score at or above this gets Exa research and the expert cards; below
     # it, the quick web answer. 0.85 is the service's own "critical" line.

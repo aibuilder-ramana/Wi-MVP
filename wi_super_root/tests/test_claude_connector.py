@@ -1,0 +1,82 @@
+"""The Claude connector on wi-super-root (claude_connector.py, /internal/claude/*):
+experts only - find-expert, with the service token, for a real user. The
+about-me and reminder routes are gone (owner's choice, 2026-12-04)."""
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from wi_super_root import claude_connector as cc
+from wi_super_root import internal_api as api
+
+USER = uuid.uuid4()
+
+
+@pytest.fixture
+def client(monkeypatch):
+    from wi_common.config import get_settings
+
+    monkeypatch.setattr(get_settings().security, "internal_service_token", "test-token")
+    app = FastAPI()
+    app.include_router(api.router)
+    return TestClient(app), {"X-Service-Token": "test-token"}
+
+
+@pytest.fixture
+def user(monkeypatch):
+    async def lookup(user_id):
+        if user_id != USER:
+            raise cc.UnknownUser(str(user_id))
+        return SimpleNamespace(id=USER)
+    monkeypatch.setattr(cc, "_user", lookup)
+
+
+def test_find_expert_needs_the_service_token(client):
+    http, _ = client
+    assert http.post("/internal/claude/find-expert", json={"user_id": str(USER), "question": "q?"}).status_code == 401
+
+
+@pytest.mark.parametrize("path", ["about-me", "reminders"])
+def test_only_experts_are_offered(client, path):
+    http, headers = client
+    assert http.post(f"/internal/claude/{path}", json={"user_id": str(USER)}, headers=headers).status_code == 404
+
+
+def test_an_unknown_user_is_a_404(client, user):
+    http, headers = client
+    body = {"user_id": str(uuid.uuid4()), "question": "my dog ate grapes"}
+    assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 404
+
+
+def test_find_expert_returns_the_link(client, user, monkeypatch):
+    async def result(user_id, question):
+        card = {"token": "tok123", "reason": "Fits", "profile": {"name": "Dr Meera Rao", "title": "Veterinarian"}}
+        return SimpleNamespace(candidates=[card])
+
+    monkeypatch.setattr(cc, "get_expert_result", result)
+    monkeypatch.setattr(cc.get_settings().app, "web_service_url", "https://beta.getwi.app")
+    http, headers = client
+    data = http.post("/internal/claude/find-expert", json={"user_id": str(USER), "question": "my dog ate grapes"},
+                     headers=headers).json()
+    assert data == {"found": True, "name": "Dr Meera Rao", "title": "Veterinarian", "why": "Fits",
+                    "link": "https://beta.getwi.app/expert/tok123"}
+
+
+def test_find_expert_with_no_expert(client, user, monkeypatch):
+    async def none(user_id, question):
+        return SimpleNamespace(candidates=[])
+
+    monkeypatch.setattr(cc, "get_expert_result", none)
+    http, headers = client
+    data = http.post("/internal/claude/find-expert", json={"user_id": str(USER), "question": "what's 2+2"},
+                     headers=headers).json()
+    assert data == {"found": False}
+
+
+def test_a_question_too_short_or_too_long_is_refused(client, user):
+    http, headers = client
+    for question in ("a", "x" * 1001):
+        body = {"user_id": str(USER), "question": question}
+        assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 422

@@ -27,6 +27,7 @@ from wi_super_root.agent.tools.user.google_connect_tool import connect_account
 from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.user.location_tool import set_location
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
+from wi_super_root.agent.tools.user.reply_tool import reply_to_user
 from wi_super_root.agent.tools.user.timezone_tool import set_timezone
 
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
@@ -79,6 +80,7 @@ BASE_TOOLS = [
     add_to_food_cart,
     draft_place_food_order,
     track_my_food_order,
+    reply_to_user,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).
