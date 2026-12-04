@@ -1,5 +1,5 @@
 """Wi's clarifying-questions message in the thread, and whether the user's
-next message answers it (clarify/router.py).
+next message answers it (agent/clarify_first/router.py).
 
 The message is marked in its response_metadata (kept by the checkpointer,
 never sent to the model provider), so the next turn knows what was asked.
@@ -14,7 +14,7 @@ from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
 
-logger = logging.getLogger("wi_super_root.clarify.pending")
+logger = logging.getLogger("wi_super_root.agent.clarify_first.pending")
 
 # The value is stored in existing threads: keep it as it is.
 CLARIFY_MARK = "wi_research_clarify"

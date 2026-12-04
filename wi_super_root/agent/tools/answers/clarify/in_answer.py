@@ -8,7 +8,7 @@ about here. Only questions whose criticality score reaches
 CLARIFY_THRESHOLD are checked; an everyday question is just answered.
 
 One fast-model call READS the question and returns:
-    topic       one of clarify/topics.py, or "other"
+    topic       one of agent/tools/answers/clarify/topics.py, or "other"
     complexity  instant | simple | multi_step | goal
     urgent      a possible emergency
     known       the topic's details already stated, each with the exact
@@ -42,14 +42,14 @@ from langchain_core.messages import BaseMessage, ToolMessage
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root.agent.clarify_first.readiness import quoted_in
+from wi_super_root.agent.clarify_first.router import enabled_for as front_gate_enabled_for
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.clarify import topics
-from wi_super_root.clarify.readiness import quoted_in
-from wi_super_root.clarify.router import enabled_for as front_gate_enabled_for
+from wi_super_root.agent.tools.answers.clarify import topics
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.clarify.in_answer")
+logger = logging.getLogger("wi_super_root.agent.tools.answers.clarify.in_answer")
 
 CLARIFY_ARTIFACT_KIND = "clarify"
 USER_TURNS = 3
@@ -150,7 +150,7 @@ class Check:
 
 def enabled_for(from_number: str) -> bool:
     """CLARIFY_IN_ANSWER: "off", "demo" (demo numbers) or "all". Never
-    while the old front gate (clarify/router.py) runs for this number, so a
+    while the old front gate (agent/clarify_first/router.py) runs for this number, so a
     user is not asked twice."""
     mode = get_settings().agent.clarify_in_answer.strip().lower()
     on = mode == "all" or (mode == "demo" and get_data_access_settings().feature_flags.is_demo_phone(from_number))

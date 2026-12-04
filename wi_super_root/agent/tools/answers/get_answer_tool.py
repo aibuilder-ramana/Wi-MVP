@@ -5,7 +5,7 @@ it; the agent never chooses between them.
     1. score the question once with wi-criticality (criticality/gate.py),
        the question alone - it already stands on its own
     1b. score >= CLARIFY_THRESHOLD (and CLARIFY_IN_ANSWER on for this
-       number) -> clarify/in_answer.py: if details that change the answer
+       number) -> agent/tools/answers/clarify/in_answer.py: if details that change the answer
        are missing, the questions go to the user exactly as returned, once
        ("anything you skip, I'll assume"); otherwise what to assume, and
        whether it may be an emergency, go into the answer's details
@@ -29,8 +29,8 @@ from langgraph.prebuilt import InjectedState
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers import web_search
+from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.clarify import in_answer
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")

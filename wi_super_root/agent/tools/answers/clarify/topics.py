@@ -1,5 +1,5 @@
 """The questions Wi asks before answering, per topic - written and reviewed
-by people, not generated (clarify/in_answer.py uses them).
+by people, not generated (agent/tools/answers/clarify/in_answer.py uses them).
 
 Each topic has:
 - description and examples: how the model recognises it;

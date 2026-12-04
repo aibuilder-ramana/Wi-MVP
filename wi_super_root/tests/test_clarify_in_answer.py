@@ -1,4 +1,4 @@
-"""Clarification inside get_answer (clarify/in_answer.py, clarify/topics.py):
+"""Clarification inside get_answer (agent/tools/answers/clarify/in_answer.py, agent/tools/answers/clarify/topics.py):
 the model only reads; code decides what is asked, once, and what is
 assumed."""
 import json
@@ -9,9 +9,9 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
+from wi_super_root.agent.tools.answers.clarify import in_answer, topics
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.answers.criticality.client import Verdict
-from wi_super_root.clarify import in_answer, topics
 from wi_super_root.config import get_settings
 
 USER = uuid.uuid4()

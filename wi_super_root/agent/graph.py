@@ -39,6 +39,7 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root.agent.clarify_first import router as research_turn
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import identity as user_identity
@@ -54,6 +55,7 @@ from wi_super_root.agent.memory.thread import (
 )
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.drafts import confirm as waiting_answer
 from wi_super_root.agent.tools.drafts import pending
@@ -61,8 +63,6 @@ from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
-from wi_super_root.clarify import router as research_turn
-from wi_super_root.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
@@ -215,7 +215,7 @@ async def ainvoke_agent(
     # The same, as plain lines, for the helpers (clarify, criticality).
     known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
 
-    # Ask first when details are missing (clarify/router.py); otherwise
+    # Ask first when details are missing (agent/clarify_first/router.py); otherwise
     # the agent gets the message, with the details note if there is one.
     # Not for a reply to a pending draft.
     if answer.decision == "unrelated":

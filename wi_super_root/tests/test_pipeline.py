@@ -12,8 +12,8 @@ import pytest_asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from wi_super_root.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.whatsapp import turns as pipeline
@@ -271,8 +271,8 @@ async def test_a_demo_phone_gets_circle_and_expert_carousels_after_the_answer(wo
 
 
 async def test_the_expert_gets_the_question_as_the_user_typed_it(world):
-    from wi_super_root.clarify import pending as clarify_pending
-    from wi_super_root.clarify import router as clarify_router
+    from wi_super_root.agent.clarify_first import pending as clarify_pending
+    from wi_super_root.agent.clarify_first import router as clarify_router
 
     world.flags.demo = True
     asked = clarify_pending.clarify_message("Which city in Thailand?", "can you recommend some hotels that i can book.", "m1")

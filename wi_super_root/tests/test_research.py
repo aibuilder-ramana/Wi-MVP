@@ -1,4 +1,4 @@
-"""Exa research (answers/research.py), the clarify step (clarify/router.py), the Exa client
+"""Exa research (answers/research.py), the clarify step (agent/clarify_first/router.py), the Exa client
 (research/exa.py) and the WhatsApp formatting every reply goes through
 (whatsapp/formatting.py)."""
 import asyncio
@@ -13,13 +13,13 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.clarify_first import pending, readiness
+from wi_super_root.agent.clarify_first import router as research_turn
 from wi_super_root.agent.memory.context import Exchange
 from wi_super_root.agent.tools.answers import exa as _exa
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.answers.criticality.client import Verdict
-from wi_super_root.clarify import pending, readiness
-from wi_super_root.clarify import router as research_turn
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp.formatting import (
     TARGET_CHARS,

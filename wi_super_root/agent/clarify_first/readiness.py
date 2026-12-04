@@ -61,7 +61,7 @@ from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory.context import Exchange
 
-logger = logging.getLogger("wi_super_root.clarify.readiness")
+logger = logging.getLogger("wi_super_root.agent.clarify_first.readiness")
 
 MAX_QUESTIONS = 3
 MAX_FACTORS = 5

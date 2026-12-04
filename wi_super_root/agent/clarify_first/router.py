@@ -37,13 +37,13 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root.agent.clarify_first import pending, readiness
 from wi_super_root.agent.memory import context as memory_context
 from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.clarify import pending, readiness
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp.reply import AgentReply
 
-logger = logging.getLogger("wi_super_root.clarify.router")
+logger = logging.getLogger("wi_super_root.agent.clarify_first.router")
 
 
 @dataclass(frozen=True)

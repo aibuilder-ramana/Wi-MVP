@@ -10,6 +10,8 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.clarify_first import readiness
+from wi_super_root.agent.clarify_first import router as research_turn
 from wi_super_root.agent.memory import identity as user_identity
 from wi_super_root.agent.memory.identity import Identity
 from wi_super_root.agent.tools.answers import exa as _exa
@@ -17,8 +19,6 @@ from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.user import location as _location
 from wi_super_root.agent.tools.user import location_tool
 from wi_super_root.agent.tools.user.location import Location
-from wi_super_root.clarify import readiness
-from wi_super_root.clarify import router as research_turn
 
 USER = uuid.uuid4()
 
@@ -71,7 +71,7 @@ def test_the_agent_prompt_has_the_user_and_leaves_asking_to_the_clarify_step():
     assert "Lives in: HSR Layout, Bangalore, India" in known and "set_location" not in known
     unknown = user_identity.prompt_section("")
     assert "don't guess it" in unknown and "set_location" in unknown
-    assert "ask" not in unknown                     # one place asks: clarify/readiness.py
+    assert "ask" not in unknown                     # one place asks: agent/clarify_first/readiness.py
 
 
 async def test_the_profile_reaches_the_agent_state(monkeypatch):

@@ -80,10 +80,10 @@ class AgentConfig(BaseSettings):
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
     exa_api_key: str = Field(default="", alias="EXA_API_KEY")
-    # Ask-first and research (clarify/router.py): "off", "demo" (demo
+    # Ask-first and research (agent/clarify_first/router.py): "off", "demo" (demo
     # numbers only) or "all".
     clarify_first: str = Field(default="all", alias="CLARIFY_FIRST")
-    # Clarification inside get_answer (clarify/in_answer.py): "off", "demo"
+    # Clarification inside get_answer (agent/tools/answers/clarify/in_answer.py): "off", "demo"
     # or "all". It never runs for a number the front gate above still
     # covers - to switch over, set CLARIFY_FIRST=off as well.
     clarify_in_answer: str = Field(default="off", alias="CLARIFY_IN_ANSWER")
