@@ -56,6 +56,9 @@ class AgentConfig(BaseSettings):
     # "use `model`" - falls back automatically rather than requiring a
     # second model to be configured before this works at all.
     fast_model: str = Field(default="", alias="AGENT_LLM_FAST_MODEL")
+    # The first step on every message must be a tool call (graph.py): the
+    # model chooses which tool, but can't answer from its own knowledge.
+    require_tool_first: bool = Field(default=True, alias="AGENT_REQUIRE_TOOL_FIRST")
     max_tool_iterations: int = Field(default=6, ge=1)
     # How long a drafted write action (send_email/create_event) stays
     # confirmable before it's treated as expired - see tools/email_tool.py

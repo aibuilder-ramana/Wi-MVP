@@ -26,13 +26,13 @@ that note when present, not re-derive the judgment itself from examples.
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timezone
 from typing import Any, List, Optional
 from zoneinfo import ZoneInfo
 
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables import Runnable, RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import create_react_agent
 
@@ -61,6 +61,7 @@ from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.agent.tools.user.reply_tool import REPLY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
@@ -88,13 +89,45 @@ def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[An
     return prompt
 
 
+# How each provider says "you must call one of the tools". Anthropic's newest
+# models refuse a forced tool choice, so there the first step stays free.
+_FORCED_TOOL_CHOICE = {"openai": "required"}
+
+
+def tool_ran_this_turn(messages: Sequence[BaseMessage]) -> bool:
+    """A tool has already answered since the user's latest message."""
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, ToolMessage):
+            return True
+    return False
+
+
+def model_for_step(tools: Sequence[Any]) -> Callable[[Any, Any], Runnable[Any, BaseMessage]]:
+    """The first step on a message must call a tool (gpt-4o picks which), so
+    it can't answer from its own knowledge - live it sent a generic list for
+    "want to prepare for system design" (2026-12-04). Later steps are free,
+    to write the reply from what the tools returned."""
+    model = build_chat_model()
+    free = model.bind_tools(tools)
+    cfg = get_agent_settings().agent
+    choice = _FORCED_TOOL_CHOICE.get(cfg.provider)
+    forced = model.bind_tools(tools, tool_choice=choice) if choice and cfg.require_tool_first else free
+
+    def select(state: Any, runtime: Any) -> Runnable[Any, BaseMessage]:   # reads only state["messages"]
+        return free if tool_ran_this_turn(state["messages"]) else forced
+
+    return select
+
+
 def build_agent_graph(include_reminders: bool = False) -> AgentGraph:
     """include_reminders=False is the agent exactly as it was before reminders
     existed (same tools, same prompt). True adds manage_reminders and its
     prompt text - used only for numbers allowed to use reminders."""
     tools = ALL_TOOLS if include_reminders else BASE_TOOLS
     return create_react_agent(
-        build_chat_model(), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders),
+        model_for_step(tools), tools, state_schema=AgentState, prompt=_prompt_with_date(include_reminders),
         checkpointer=get_checkpointer(),
     )
 
@@ -115,6 +148,7 @@ def _text_of(content: object) -> str:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
+    REPLY_ARTIFACT_KIND,
 }
 
 

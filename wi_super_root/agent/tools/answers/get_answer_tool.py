@@ -90,6 +90,14 @@ async def get_answer(
     complete question including their answers (put what they answered in
     details); it will not ask again.
     """
+    return await answer(question, details, config, state)
+
+
+async def answer(
+    question: str, details: str, config: RunnableConfig, state: dict[str, Any],
+) -> tuple[str, dict[str, Any] | None]:
+    """get_answer itself, callable from code (reply_to_user sends a too-long
+    reply here instead)."""
     user_id = config["configurable"]["user_id"]
     # A second call in the same turn after questions went out: ask nothing,
     # research nothing - the user hasn't answered yet.

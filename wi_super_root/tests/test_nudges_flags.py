@@ -54,8 +54,9 @@ from wi_super_root.whatsapp.reply import AgentReply
 # 2026-12-04, the ask-first gate removed: one rule for write actions - ask
 # only for what only the user can decide, all at once; and a described
 # situation - a symptom, a pet that ate something - goes to get_answer; and
-# a goal to work on or prepare for goes to get_answer too).
-ORIGINAL_AGENT_PROMPT_SHA256 = "216eea6819c17c612a382a56c98d3b28598c4ebd42b5bf13c700dabe87e17482"
+# a goal to work on or prepare for goes to get_answer too; and every message
+# starts with a tool call, reply_to_user for questions and thanks).
+ORIGINAL_AGENT_PROMPT_SHA256 = "5b9804fb46265c2362bfa6858fb77309df75a072823455eebdfa33c6ce36693a"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
@@ -63,6 +64,7 @@ ORIGINAL_TOOL_NAMES = [
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "set_timezone", "set_location", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
+    "reply_to_user",
 ]
 
 
