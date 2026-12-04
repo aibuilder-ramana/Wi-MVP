@@ -52,6 +52,9 @@ class AppConfig(BaseSettings):
     # setup. Empty effort = the model's default reasoning.
     expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
     expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
+    # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
+    # (2026-11-29): same accuracy as larger models on English, twice as fast.
+    expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
 
     def expert_markets_open(self) -> frozenset[str]:
         return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())

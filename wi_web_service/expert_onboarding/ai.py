@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from llm_gateway.clients import LLMClient, acomplete, build_client
+from llm_gateway.clients import LLMClient, TranscriptionUnavailable, acomplete, atranscribe, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import LLMUsageDaily, TaxonomyExpertise
@@ -244,3 +244,39 @@ async def expertises(user_id: uuid.UUID, known: list[TaxonomyExpertise], domains
                        expertises_format([e.id for e in known]), 400)
     items = data.get("expertises")
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+# --- Voice notes ---------------------------------------------------------------
+
+MAX_AUDIO_BYTES = 10 * 1024 * 1024    # ~3 minutes of opus is far less; room for mp4/aac
+
+
+class UnsupportedAudio(Exception):
+    """Not a WebM or MP4 recording."""
+
+
+def audio_kind(data: bytes) -> tuple[str, str]:
+    """(file name, content type) from the bytes: what browsers record with
+    MediaRecorder - WebM/Opus (Chrome, Android) or MP4/AAC (Safari, iOS)."""
+    if data.startswith(b"\x1a\x45\xdf\xa3"):            # EBML: WebM
+        return "voice.webm", "audio/webm"
+    if len(data) > 12 and data[4:8] == b"ftyp":          # ISO media: MP4 / M4A
+        return "voice.m4a", "audio/mp4"
+    raise UnsupportedAudio
+
+
+async def transcribe(user_id: uuid.UUID, data: bytes) -> str:
+    """The text of a voice note. Nothing is stored: the expert reviews it and
+    sends it with PUT about-you."""
+    filename, content_type = audio_kind(data)
+    cfg = get_data_access_settings().llm
+    try:
+        return await atranscribe(
+            data, filename, content_type, provider=cfg.provider, model=get_settings().app.expert_transcribe_model,
+            api_key=cfg.api_key, base_url=cfg.base_url, usage=LLMUsage(Feature.EXPERT_ONBOARDING, user_id),
+        )
+    except TranscriptionUnavailable:
+        raise
+    except Exception as error:  # noqa: BLE001 - provider or budget failure: the client retries
+        logger.warning("expert voice transcription failed", exc_info=True, extra={"user_id": str(user_id)})
+        raise AiFailed from error
