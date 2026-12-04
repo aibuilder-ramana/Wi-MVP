@@ -12,21 +12,29 @@
 Who they are (name, phone, time zone, city, LinkedIn) is identity: the users
 table. Who Wi is, is soul: the system prompt in code.
 
-Both come only from what the user says to Wi, never from Gmail, Calendar or
-any tool result (MEMORY_DESIGN hard rule 1). Both cascade with the user.
+Both come only from what the user says to Wi, or approves in Claude or
+ChatGPT through Wi's connector - never from Gmail, Calendar or any tool
+result (MEMORY_DESIGN hard rule 1). All three tables cascade with the user.
+
+    user_profile_imports  the "about me" summary an assistant (Claude,
+                          ChatGPT) wrote from what it knows of the user and
+                          sent with their approval. One per user and
+                          assistant; a new one replaces it.
 """
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Computed, DateTime, ForeignKey, Index, Integer, SmallInteger, String, UniqueConstraint
+from sqlalchemy import Computed, DateTime, ForeignKey, Index, Integer, SmallInteger, String, Text, UniqueConstraint
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, UUIDMixin
 
-# "explicit": the user said it to Wi; "consolidated": the nightly job (P3).
-MEMORY_SOURCES = ("explicit", "consolidated")
+# "explicit": the user said it to Wi; "consolidated": the nightly job (P3);
+# "claude" / "chatgpt": the user approved it in that assistant, which sent it
+# through Wi's connector (user_profile_imports).
+MEMORY_SOURCES = ("explicit", "consolidated", "claude", "chatgpt", "assistant")
 
 
 class UserPreference(Base, UUIDMixin, TimestampMixin):
@@ -75,3 +83,15 @@ class UserMemory(Base, UUIDMixin, TimestampMixin):
         Index("ix_user_memories_user_active", "user_id", postgresql_where=sql_text("valid_to IS NULL")),
         Index("ix_user_memories_search", "search", postgresql_using="gin"),
     )
+
+
+class UserProfileImport(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "user_profile_imports"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # Which assistant sent it: "claude", "chatgpt" or "assistant".
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    # The summary as the user approved it, at most SUMMARY_MAX characters.
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "source", name="uq_user_profile_imports_user_source"),)

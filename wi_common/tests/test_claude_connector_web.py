@@ -39,7 +39,7 @@ def world(monkeypatch):
     async def signed_in(request):
         return SimpleNamespace(id=USER, name="Asha", phone_number="+919800000000") if state["signed_in"] else None
 
-    async def call(path, payload, tool):
+    async def call(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
         state["calls"].append((path, payload, tool, server._user_id()))
         if path == "find-expert":
             return {"found": True, "name": "Dr Meera Rao", "link": "https://beta.getwi.app/expert/t"}
@@ -191,8 +191,10 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"find_wi_expert"}                                  # experts only
+    assert set(tools) == {"find_wi_expert", "get_wi_profile", "save_wi_profile"}
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
+    assert tools["get_wi_profile"]["annotations"]["readOnlyHint"] is True
+    assert tools["save_wi_profile"]["annotations"]["readOnlyHint"] is False
 
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
@@ -200,6 +202,14 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     path, payload, tool, who = world["calls"][-1]
     assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
     assert payload == {"question": "my dog ate grapes, what should I do?"}
+
+    _mcp(app, access, "tools/call", {"name": "get_wi_profile", "arguments": {}}, id_=5)
+    assert world["calls"][-1][:3] == ("profile", {"source": "claude"}, "get_wi_profile")   # from client_name
+    _mcp(app, access, "tools/call", {"name": "save_wi_profile",
+                                     "arguments": {"summary": "Asha builds things.", "items": ["Vegetarian"]}}, id_=6)
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("save-profile", "save_wi_profile", USER)
+    assert payload == {"source": "claude", "summary": "Asha builds things.", "items": ["Vegetarian"]}
 
     refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
     assert app.post("/token", data=refresh).status_code == 200
@@ -333,6 +343,20 @@ def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
     assert "small talk" in text and "once per topic" in text          # and when not to
     # Live 2026-12-05: "my parents have diabetes" -> Claude asked questions first and never called Wi.
     assert "first reply" in text and "don't wait to ask follow-up questions" in text
+
+
+def test_claude_is_told_to_save_a_profile_only_after_approval():
+    text = server.INSTRUCTIONS.lower()
+    assert "get_wi_profile" in text and "save_wi_profile" in text
+    assert "only after they approve" in text and "private" in text
+
+
+@pytest.mark.parametrize(("name", "source"), [
+    ("Claude", "claude"), ("claude.ai", "claude"), ("ChatGPT", "chatgpt"), ("OpenAI connector", "chatgpt"),
+    ("", "assistant"), ("Cursor", "assistant"),
+])
+def test_which_assistant_is_calling_comes_from_its_registered_name(name, source):
+    assert server.source_of(name) == source
 
 
 def test_the_connector_is_off_by_default():

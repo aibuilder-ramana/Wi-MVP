@@ -10,6 +10,8 @@ Meta webhook, so private networking alone is not the boundary.
                                                confirm on WhatsApp, remind before the call
     POST   /internal/claude/find-expert        wi-web-service's Claude connector (MCP): a Wi Expert
                                                for the user's question (claude_connector.py)
+    POST   /internal/claude/profile            what Wi knows about the user, for the connector
+    POST   /internal/claude/save-profile       the profile the user approved in Claude/ChatGPT
     DELETE /internal/users/{user_id}           wi-web-service: delete the account everywhere
     DELETE /internal/users/by-phone/{phone}    wi-web-service ops: the same, by phone number
 
@@ -206,6 +208,36 @@ class ClaudeExpertRequest(BaseModel):
 async def claude_find_expert(body: ClaudeExpertRequest) -> dict[str, object]:
     try:
         return await claude_connector.find_expert(body.user_id, body.question)
+    except claude_connector.UnknownUser:
+        raise HTTPException(status_code=404, detail="no such user") from None
+
+
+class ClaudeProfileRequest(BaseModel):
+    user_id: uuid.UUID
+    source: str = Field(default="assistant", max_length=20)
+
+
+@router.post("/claude/profile", response_model=dict)
+async def claude_profile(body: ClaudeProfileRequest) -> dict[str, object]:
+    try:
+        return await claude_connector.profile(body.user_id, body.source)
+    except claude_connector.UnknownUser:
+        raise HTTPException(status_code=404, detail="no such user") from None
+
+
+class ClaudeSaveProfileRequest(BaseModel):
+    user_id: uuid.UUID
+    source: str = Field(default="assistant", max_length=20)
+    summary: str = Field(default="", max_length=8000)
+    items: list[str] = Field(default_factory=list, max_length=40)
+
+
+@router.post("/claude/save-profile", response_model=dict)
+async def claude_save_profile(body: ClaudeSaveProfileRequest) -> dict[str, object]:
+    if not body.summary.strip() and not any(i.strip() for i in body.items):
+        raise HTTPException(status_code=400, detail="nothing to save")
+    try:
+        return await claude_connector.save_profile(body.user_id, body.source, body.summary, body.items)
     except claude_connector.UnknownUser:
         raise HTTPException(status_code=404, detail="no such user") from None
 

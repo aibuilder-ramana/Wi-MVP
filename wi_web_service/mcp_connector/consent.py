@@ -33,10 +33,11 @@ logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
 CAN = (
     "Find a Wi Expert for your question (using your city) and give you the link to chat with them or book a call",
+    "See what Wi remembers about you, and save the profile of you that you approve there",
 )
 CANNOT = (
     "Read your email, calendar, contacts or reminders",
-    "See your WhatsApp chats with Wi or what Wi remembers about you",
+    "See your WhatsApp chats with Wi",
     "Pay for or book anything - that happens only on Wi's page, by you",
 )
 

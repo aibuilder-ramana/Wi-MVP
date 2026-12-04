@@ -1,5 +1,5 @@
 """The Claude connector on wi-super-root (claude_connector.py, /internal/claude/*):
-experts only - find-expert, with the service token, for a real user. The
+find-expert (profile and save-profile: test_imported_profile.py), with the service token, for a real user. The
 about-me and reminder routes are gone (owner's choice, 2026-12-04)."""
 import uuid
 from types import SimpleNamespace
