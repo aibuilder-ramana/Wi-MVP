@@ -2,24 +2,28 @@
 from the web. Research and the quick web answer are plain functions behind
 it; the agent never chooses between them.
 
-    1. score the question once with wi-criticality (criticality/gate.py),
-       the question alone - it already stands on its own
-    1b. score >= CLARIFY_THRESHOLD (and CLARIFY_IN_ANSWER on for this
-       number) -> agent/tools/answers/clarify/in_answer.py: if details that change the answer
-       are missing, the questions go to the user exactly as returned, once
-       ("anything you skip, I'll assume"); otherwise what to assume, and
-       whether it may be an emergency, go into the answer's details
-    2. score >= RESEARCH_THRESHOLD -> Exa research (answers/research.py):
+    1. clarification first (agent/tools/answers/clarify/in_answer.py, on
+       numbers where CLARIFY_IN_ANSWER is on), before any score: details
+       that change the answer missing -> the questions go to the user
+       exactly as returned, once, with a "Just suggest" button; otherwise
+       what to assume, and whether it may be an emergency, go into the
+       answer's details. A simple fact asks nothing.
+    2. then score the complete question (what they asked + their answers)
+       once with wi-criticality (criticality/gate.py)
+    3. score >= RESEARCH_THRESHOLD, a plan the user asked for (make_plan)
+       or a possible emergency -> Exa research (answers/research.py):
        steps, videos, sources, sent to the user exactly as returned; the
-       Circle and Wi Expert cards follow the reply (demo numbers)
-    3. otherwise (lower, the service failed, or no score because this
-       number isn't scored) -> the quick web answer (research/web_search.py),
-       which goes back to the agent to reply with
+       Wi Expert card follows the reply (demo numbers, score >= threshold)
+    4. otherwise -> the quick web answer (research/web_search.py), which
+       goes back to the agent to reply with
+    After an answer to a goal or a bigger request, whatever the score: the
+    plan offer [Make it a plan] [No thanks] (answers/plan.py).
 
 Only questions reach the service: greetings, reminders, email, calendar
 and food never call get_answer.
 """
 import logging
+import uuid
 from typing import Annotated, Any
 
 from langchain_core.runnables import RunnableConfig
@@ -27,8 +31,8 @@ from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
 from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.tools.answers import plan, web_search
 from wi_super_root.agent.tools.answers import research as _research
-from wi_super_root.agent.tools.answers import web_search
 from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.config import get_settings
@@ -36,6 +40,7 @@ from wi_super_root.config import get_settings
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
 RESEARCH_ARTIFACT_KIND = "research"
+ANSWER_ARTIFACT_KIND = "answer"   # a quick answer sent as it is (with a plan offer after it)
 ALREADY_ASKED = ("These questions were already sent to the user. Stop here and wait for their reply - "
                  "don't call get_answer again in this turn.")
 
@@ -67,6 +72,7 @@ def about_user(state: dict[str, Any], details: str = "") -> str:
 @tool(response_format="content_and_artifact")
 async def get_answer(
     question: str, details: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState],
+    make_plan: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
     """Answer any question that needs information or advice from the web:
     facts, news, prices, recommendations, plans, what to do, which to
@@ -89,12 +95,15 @@ async def get_answer(
     again until the user replies. When they reply, call get_answer with the
     complete question including their answers (put what they answered in
     details); it will not ask again.
+    make_plan: true when the user wants a plan Wi tracks with them ("make it
+    a plan", or they tapped Make it a plan) - question is then the goal the
+    plan is for, from the conversation.
     """
-    return await answer(question, details, config, state)
+    return await answer(question, details, config, state, make_plan=make_plan)
 
 
 async def answer(
-    question: str, details: str, config: RunnableConfig, state: dict[str, Any],
+    question: str, details: str, config: RunnableConfig, state: dict[str, Any], *, make_plan: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
     """get_answer itself, callable from code (reply_to_user sends a too-long
     reply here instead)."""
@@ -104,41 +113,63 @@ async def answer(
     if in_answer.asked_this_turn(state.get("messages") or []):
         logger.info("get_answer", extra={"route": "already_asked"})
         return ALREADY_ASKED, None
-    verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
-    deep = criticality_gate.goes_deep(verdict)
 
-    check = await _clarify(question, details, state, config, verdict)
-    if check is not None and check.ask:
+    # 1. Clarification first, before any score: whether to ask doesn't
+    #    depend on how important the bare question looks.
+    check = await _clarify(question, details, state, config)
+    if check is not None and check.ask and not make_plan:
         text = check.questions_message()
-        logger.info("get_answer", extra={"route": "clarify", "score": verdict.score if verdict else None})
-        return text, {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic}
+        logger.info("get_answer", extra={"route": "clarify", "topic": check.topic})
+        return text, {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic,
+                      "buttons": [plan.JUST_SUGGEST]}
     if check is not None and (note := check.details_note()):
         details = f"{note} {details}".strip()
 
+    # 2. Then the score, on the complete question (what they asked plus their
+    #    answers): research and the expert card. A plan the user asked for
+    #    and a possible emergency are always researched.
+    verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
+    urgent = check is not None and check.urgent
+    deep = criticality_gate.goes_deep(verdict) or make_plan or urgent
     logger.info("get_answer", extra={
         "route": "research" if deep else "quick",
         "score": verdict.score if verdict else None,
         "status": verdict.status if verdict else "not_scored",
+        "make_plan": make_plan,
     })
+
     follow_up = check.follow_up_text() if check is not None else ""
+    offer = plan.offer(check.complexity if check else None, urgent, make_plan)
+    if make_plan:
+        follow_up = await plan.weekly_check_in(
+            user_id, str(config["configurable"].get("from_number") or ""), question,
+            str(config["configurable"].get("inbound_message_id") or uuid.uuid4().hex),
+        )
     if deep:
         text = await _research.research(question, with_profile(details, state.get("profile")), user_id)
         if follow_up:
             text = f"{text}\n\n{follow_up}"
-        return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text, "question": question}
+        artifact: dict[str, Any] = {"kind": RESEARCH_ARTIFACT_KIND, "text": text, "question": question}
+        if offer:
+            artifact["follow_up"] = offer
+        return text, artifact
     text = await web_search.quick_answer(
         question, user_id=user_id, tz_name=state.get("timezone"), about_user=about_user(state, details),
     )
-    return (f"{text}\n\n{follow_up}" if follow_up else text), None
+    text = f"{text}\n\n{follow_up}" if follow_up else text
+    if offer:
+        # Sent as it is, with the plan offer after it (the agent can't add buttons).
+        return text, {"kind": ANSWER_ARTIFACT_KIND, "text": text, "question": question, "follow_up": offer}
+    return text, None
 
 
 async def _clarify(
-    question: str, details: str, state: dict[str, Any], config: RunnableConfig, verdict: Any,
+    question: str, details: str, state: dict[str, Any], config: RunnableConfig,
 ) -> in_answer.Check | None:
-    """The questions to ask first, or what to assume - only for a question
-    scored at or above CLARIFY_THRESHOLD, on numbers where it is on."""
+    """The questions to ask first, or what to assume, on numbers where
+    clarification is on. No score needed: an "instant" question (a fact)
+    asks nothing."""
     from_number = str(config["configurable"].get("from_number") or "")
-    score = getattr(verdict, "score", None)
-    if score is None or score < get_settings().agent.clarify_threshold or not in_answer.enabled_for(from_number):
+    if not in_answer.enabled_for(from_number):
         return None
     return await in_answer.check(question, details, state, user_id=config["configurable"]["user_id"])

@@ -76,21 +76,18 @@ class AgentConfig(BaseSettings):
     still_working_seconds: float = Field(default=15.0, gt=0)
     turn_timeout_seconds: float = Field(default=180.0, gt=0)
 
-    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
-    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
+    openai_api_key: str = Field(default="", alias="OPENAI_API_KEY", repr=False)
+    anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY", repr=False)
 
     # Critical web questions (answers/research.py): Exa finds real
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
-    exa_api_key: str = Field(default="", alias="EXA_API_KEY")
+    exa_api_key: str = Field(default="", alias="EXA_API_KEY", repr=False)
     # Clarification inside get_answer (agent/tools/answers/clarify/
     # in_answer.py): "off", "demo" (demo numbers) or "all". It needs a
     # criticality score, and only scored (demo) numbers have one, so "all"
     # reaches the demo numbers today.
     clarify_in_answer: str = Field(default="all", alias="CLARIFY_IN_ANSWER")
-    # Only questions scored at or above this are checked for questions to
-    # ask first; an everyday question is just answered.
-    clarify_threshold: float = Field(default=0.60, ge=0, le=1, alias="CLARIFY_THRESHOLD")
     # get_answer (agent/tools/answers/get_answer_tool.py): a criticality
     # score at or above this gets Exa research and the expert cards; below
     # it, the quick web answer. 0.85 is the service's own "critical" line.

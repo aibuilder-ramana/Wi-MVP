@@ -176,14 +176,14 @@ per version and holds the whole list, not just what changed.
 
 ### 8. What happens inside `get_answer` (between steps 1 and 2)
 
-1. wi-criticality is called: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
-   which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
-   - 0.88 ≥ CLARIFY_THRESHOLD (0.60), so clarification (`agent/tools/answers/clarify/in_answer.py`)
-     reads the question (one gpt-4o call, `agent.research`): its topic, how big it is, whether it may be
-     an emergency, and what the user already said. If details from the topic's list (`topics.py`) are
-     missing, `get_answer` returns the questions instead, sent once as they are ("anything you skip,
-     I'll assume"); the next turn answers and says what it assumed. Here nothing is missing.
-2. 0.88 ≥ 0.85, so Exa research runs. That's 6 more `llm_usage` upserts:
+1. Clarification first, before any score (`agent/tools/answers/clarify/in_answer.py`): one gpt-4o
+   call (`agent.research`) reads the question - its topic, how big it is, whether it may be an emergency,
+   what the user already said. If details from the topic's list (`topics.py`) are missing, `get_answer`
+   returns the questions instead, sent once as they are with a [Just suggest] button; the next turn
+   answers and says what it assumed. Here nothing is missing.
+   - Then wi-criticality scores the complete question: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
+     which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
+2. 0.88 ≥ RESEARCH_THRESHOLD (0.60), so Exa research runs. That's 6 more `llm_usage` upserts:
 
 | feature | model | calls added | input tok | output tok | cost added (USD) | step |
 |---|---|---|---|---|---|---|

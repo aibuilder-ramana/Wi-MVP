@@ -4,8 +4,8 @@ ask the user once for what would change the answer, and assume the rest.
 It runs only from get_answer (agent/tools/answers/get_answer_tool.py), so
 preferences, small talk, facts and actions (email, calendar, reminders,
 food - they have their own drafts and confirmations) are never asked
-about here. Only questions whose criticality score reaches
-CLARIFY_THRESHOLD are checked; an everyday question is just answered.
+about here. It runs before any criticality score (get_answer scores the
+complete question afterwards); a simple fact ("instant") asks nothing.
 
 One fast-model call READS the question and returns:
     topic       one of agent/tools/answers/clarify/topics.py, or "other"
@@ -60,7 +60,7 @@ MAX_OUTPUT_TOKENS = 700
 URGENT_FOLLOW_UPS = 2
 
 QUESTIONS_INTRO = "To get this right for you, a few quick questions:"
-QUESTIONS_OUTRO = "Answer whatever you can - anything you skip, I'll assume and tell you."
+QUESTIONS_OUTRO = "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
 
 _PROMPT = """You help a personal assistant, Wi, decide what to ask before answering a user's question. You only READ: you never write the answer.
 
