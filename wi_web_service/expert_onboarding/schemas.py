@@ -63,6 +63,18 @@ class AboutYouOut(BaseModel):
     skipped: bool
 
 
+class AboutYouIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: str = Field(max_length=6000)
+    input_mode: Literal["voice", "text"] | None = None
+    skipped: bool = False
+
+
+class ExpertiseStatusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["confirmed", "not_me"]
+
+
 class ProfileOut(BaseModel):
     headline: str
     about: str

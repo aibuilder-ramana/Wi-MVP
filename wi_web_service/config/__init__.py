@@ -47,6 +47,11 @@ class AppConfig(BaseSettings):
     # Markets an expert can sign up from, comma-separated: "IN,US". Closed
     # by default (empty = nobody), like every new allowlist.
     expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
+    # The model for the onboarding's AI steps (OpenAI only; other providers
+    # use LLM_MODEL). gpt-6-luna with reasoning "none": the demo's tuned
+    # setup. Empty effort = the model's default reasoning.
+    expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
+    expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
 
     def expert_markets_open(self) -> frozenset[str]:
         return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
