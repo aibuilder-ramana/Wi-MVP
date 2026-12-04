@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone
@@ -109,6 +109,17 @@ def _sign_in(request_id: str) -> HTMLResponse:
 </script>""")
 
 
+def _returning(target: str) -> HTMLResponse:
+    """Back to Claude after Allow / Not now - by a link and a script, not a
+    redirect: the site's CSP has form-action 'self', and Chrome applies it to
+    a form's redirect, so a 303 to claude.ai was silently blocked (live
+    2026-12-05: Allow did nothing, and a second click found the request used)."""
+    href = html.escape(target, quote=True)
+    return _page(f"""<h1>Returning to Claude…</h1>
+<p>If nothing happens, <a id="back" href="{href}">continue to Claude</a>.</p>
+<script>window.location.replace(document.getElementById('back').href);</script>""")
+
+
 def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
     name = html.escape(client_name or "Claude")
@@ -120,12 +131,21 @@ def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> H
 <h2>It won't be able to</h2><ul>{cannot}</ul>
 <p class="muted">Anything you share there goes to Anthropic, which runs Claude. You can disconnect any time
 in Claude's settings, or by signing out of Wi everywhere.</p>
-<form method="post" action="/consent">
+<form method="post" action="/consent" id="decide">
 <input type="hidden" name="request" value="{rid}">
 <input type="hidden" name="token" value="{form_token(request_id, user_id)}">
 <button class="primary" name="decision" value="allow">Allow</button>
 <button class="secondary" name="decision" value="deny">Not now</button>
-</form>""")
+</form>
+<script>
+// One answer per request: a second click would find it already used.
+document.getElementById('decide').addEventListener('submit', function (e) {{
+  var chosen = e.submitter;
+  if (chosen) {{ var keep = document.createElement('input'); keep.type = 'hidden'; keep.name = chosen.name;
+                 keep.value = chosen.value; this.appendChild(keep); }}
+  this.querySelectorAll('button').forEach(function (b) {{ b.disabled = true; }});
+}});
+</script>""")
 
 
 def _who(name: str | None, phone: str | None) -> str:
@@ -187,7 +207,7 @@ class ConsentRoutes:
         target = await (self.provider.approve(request_id, user.id) if decision == "allow" else self.provider.deny(request_id))
         if target is None:
             return _expired()
-        return RedirectResponse(target, status_code=303)
+        return _returning(target)
 
     async def send_code(self, request: Request) -> Response:
         try:

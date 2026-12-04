@@ -123,6 +123,15 @@ def _consent_url(response):
     return location, parse_qs(urlparse(location).query)["request"][0]
 
 
+def _back_to_claude(response):
+    """Where the page sends the browser after Allow / Not now (a link, not a redirect)."""
+    import html as _html
+    import re as _re
+    match = _re.search(r'id="back" href="([^"]+)"', response.text)
+    assert match, response.text[:300]
+    return _html.unescape(match.group(1))
+
+
 def _allow(app, request_id, decision="allow"):
     return app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
                                       "decision": decision}, follow_redirects=False)
@@ -165,8 +174,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     assert "Find a Wi Expert" in page.text
 
     back = _allow(app, request_id)
-    assert back.status_code == 303
-    target = urlparse(back.headers["location"])
+    assert back.status_code == 200 and "Returning to Claude" in back.text
+    assert "location" not in back.headers          # CSP form-action 'self' blocks a redirect to claude.ai
+    target = urlparse(_back_to_claude(back))
     query = parse_qs(target.query)
     assert f"{target.scheme}://{target.netloc}{target.path}" == CLAUDE_CALLBACK and query["state"] == ["st-1"]
 
@@ -202,7 +212,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
 def test_not_now_sends_claude_back_with_access_denied(app):
     client_id = _register(app).json()["client_id"]
     _, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
-    query = parse_qs(urlparse(_allow(app, request_id, "deny").headers["location"]).query)
+    query = parse_qs(urlparse(_back_to_claude(_allow(app, request_id, "deny"))).query)
     assert query["error"] == ["access_denied"] and "code" not in query
 
 
@@ -212,7 +222,7 @@ def test_a_forged_allow_is_refused(app):
     forged = app.post("/consent", data={"request": request_id, "token": "0" * 64, "decision": "allow"},
                       follow_redirects=False)
     assert forged.status_code == 403
-    assert _allow(app, request_id).status_code == 303                       # the real one still works, once
+    assert _allow(app, request_id).status_code == 200                       # the real one still works, once
     assert _allow(app, request_id).status_code == 400                       # and only once
 
 
