@@ -15,6 +15,13 @@ OUT = Path(__file__).resolve().parent / "dashboards"
 PROM = {"type": "prometheus", "uid": "prometheus"}
 LOKI = {"type": "loki", "uid": "loki"}
 PG = {"type": "grafana-postgresql-datasource", "uid": "wi-postgres"}
+OPENAI = {"type": "yesoreyeram-infinity-datasource", "uid": "openai-costs"}
+
+# OpenAI projects by id -> the name shown. Ids are not secret. Any other
+# project shows its id until it is added here.
+OPENAI_PROJECTS = {
+    "proj_EpOqq030G0wIvq1mEPMOF4s1": "local dev (wi-dev)",
+}
 
 Panel = dict[str, Any]
 
@@ -87,6 +94,68 @@ def sql_timeseries(title: str, sql: str, unit: str = "short", description: str =
                      "editorMode": "code", "rawSql": sql}],
         "fieldConfig": {"defaults": {"unit": unit, "custom": {"fillOpacity": 15, "stacking": {"mode": "normal"},
                                                                "drawStyle": "bars"}}, "overrides": []},
+    }
+
+
+def _openai_costs_target() -> dict[str, Any]:
+    """OpenAI's Costs API (GET /v1/organization/costs): what OpenAI billed,
+    per day and project, whoever made the calls - production, local runs,
+    anything that bypassed llm_usage."""
+    return {
+        "refId": "A", "datasource": OPENAI, "type": "json", "source": "url", "parser": "backend",
+        "format": "table", "url": "https://api.openai.com/v1/organization/costs",
+        "url_options": {"method": "GET", "params": [
+            {"key": "start_time", "value": "${__from:date:seconds}"},
+            {"key": "end_time", "value": "${__to:date:seconds}"},
+            {"key": "bucket_width", "value": "1d"},
+            {"key": "group_by[]", "value": "project_id"},
+            {"key": "limit", "value": "180"},
+        ]},
+        # One row per day and project.
+        "root_selector": 'data.($t := start_time; results.{"time": $t, "project": project_id, "usd": amount.value})',
+        "columns": [
+            {"selector": "time", "text": "time", "type": "timestamp_epoch_s"},
+            {"selector": "project", "text": "project", "type": "string"},
+            {"selector": "usd", "text": "cost", "type": "number"},
+        ],
+    }
+
+
+def _project_names() -> list[dict[str, Any]]:
+    return [{"type": "value", "options": {pid: {"text": name} for pid, name in OPENAI_PROJECTS.items()}}]
+
+
+def openai_daily_cost(title: str, description: str) -> Panel:
+    renames = [{"id": "renameByRegex", "options": {"regex": f".*{pid}.*", "renamePattern": name}}
+               for pid, name in OPENAI_PROJECTS.items()]
+    return {
+        "type": "timeseries", "title": title, "description": description, "datasource": OPENAI,
+        "timeFrom": "30d", "targets": [_openai_costs_target()],
+        "transformations": [
+            {"id": "partitionByValues", "options": {"fields": ["project"], "keepFields": False,
+                                                     "naming": {"asLabels": False}}},
+            *renames,
+        ],
+        "fieldConfig": {"defaults": {"unit": "currencyUSD", "custom": {
+            "drawStyle": "bars", "fillOpacity": 60, "stacking": {"mode": "normal"}}}, "overrides": []},
+        "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["sum"]},
+                    "tooltip": {"mode": "multi"}},
+    }
+
+
+def openai_cost_by_project(title: str, description: str) -> Panel:
+    return {
+        "type": "table", "title": title, "description": description, "datasource": OPENAI,
+        "timeFrom": "30d", "targets": [_openai_costs_target()],
+        "transformations": [{"id": "groupBy", "options": {"fields": {
+            "project": {"aggregations": [], "operation": "groupby"},
+            "cost": {"aggregations": ["sum"], "operation": "aggregate"},
+        }}}, {"id": "sortBy", "options": {"sort": [{"field": "cost (sum)", "desc": True}]}}],
+        "fieldConfig": {"defaults": {}, "overrides": [
+            {"matcher": {"id": "byName", "options": "project"}, "properties": [{"id": "mappings", "value": _project_names()}]},
+            {"matcher": {"id": "byName", "options": "cost (sum)"},
+             "properties": [{"id": "unit", "value": "currencyUSD"}, {"id": "displayName", "value": "billed (USD)"}]},
+        ]},
     }
 
 
@@ -174,6 +243,13 @@ def llm() -> dict[str, Any]:
         (sql_table("Cost by feature and model, last 7 days",
                    "SELECT feature, model, sum(calls) AS calls, sum(cost_usd)::numeric(12,4) AS cost_usd\n"
                    "FROM llm_usage WHERE day >= current_date - 7\nGROUP BY feature, model ORDER BY cost_usd DESC"), 24, 8),
+        (openai_daily_cost("OpenAI billed per day, by project (last 30 days)",
+                           "From OpenAI's own billing, so it includes local runs and anything not in llm_usage. "
+                           "Production and local development are separate OpenAI projects. OpenAI's figures can "
+                           "lag by a few hours."), 16, 9),
+        (openai_cost_by_project("OpenAI billed by project (last 30 days)",
+                                "Total per OpenAI project. An unnamed project shows its id; add it to "
+                                "OPENAI_PROJECTS in build_dashboards.py."), 8, 9),
     ])
 
 

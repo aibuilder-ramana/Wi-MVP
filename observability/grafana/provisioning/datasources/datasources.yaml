@@ -56,3 +56,18 @@ datasources:
       maxOpenConns: 2
     secureJsonData:
       password: ${GRAFANA_PG_PASSWORD}
+
+  # OpenAI's own billing, by project (production and local development are
+  # separate projects). OPENAI_ADMIN_KEY is an organization admin key with
+  # read-only usage access, set only on the grafana service. Calls may go to
+  # api.openai.com and nowhere else. Without the key the panels show an error.
+  - name: OpenAI costs
+    uid: openai-costs
+    type: yesoreyeram-infinity-datasource
+    editable: false
+    jsonData:
+      auth_method: bearerToken
+      allowedHosts:
+        - https://api.openai.com
+    secureJsonData:
+      bearerToken: ${OPENAI_ADMIN_KEY}

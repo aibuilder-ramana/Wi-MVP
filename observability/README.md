@@ -45,7 +45,7 @@ Each folder's Dockerfile pins an exact image version and bakes in its config.
 
 - **Dashboards:** `grafana/build_dashboards.py` writes `grafana/dashboards/*.json`. Edit the Python, run it, and commit both. There are five:
   - Overview;
-  - LLM usage;
+  - LLM usage (our own records per feature, model and user, plus what OpenAI actually billed per project: production and local development);
   - Ingestion;
   - Agent & Nudges;
   - Platform (Postgres: size against the 5 GB volume, connections, load, largest tables, scans, locks).
@@ -96,6 +96,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer local-dev-token"
    | | `GRAFANA_PG_DATABASE` / `GRAFANA_PG_USER` / `GRAFANA_PG_PASSWORD` | the database name, `grafana_ro`, its password (step 3) |
    | | `GRAFANA_PG_SSLMODE` | `disable` (private network) |
    | | `ALERT_EMAIL` | the team's alert address |
+   | | `OPENAI_ADMIN_KEY` | an OpenAI **admin key** with read-only usage access (platform.openai.com, Settings, Organization, Admin keys). Only for the OpenAI spend panels; set it on grafana and nowhere else |
    | | `GF_SMTP_ENABLED`, `GF_SMTP_HOST`, `GF_SMTP_USER`, `GF_SMTP_PASSWORD`, `GF_SMTP_FROM_ADDRESS` | the SMTP account alerts are sent from |
    | each of the 5 Wi services | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://otel-collector.railway.internal:4318` |
    | | `OTEL_EXPORTER_OTLP_HEADERS` | `authorization=Bearer <OTEL_INGEST_TOKEN>` |
