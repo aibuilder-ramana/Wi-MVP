@@ -103,10 +103,12 @@ WHERE user_id = '7e1c2a90..' AND kind IN ('send_email','create_event','update_ev
 
 `users` is read (`timezone`, `location_*`, `linkedin_*`). Nothing is written.
 
-### 6. Clarify step: `clarify/readiness.check`
+### 6. How every model call is recorded
 
-One gpt-4o call decides the message is ready. Then `llm_usage` gets one row per
-(day, user, feature, model), and `llm_daily_spend` one row per day:
+There is no step in front of the agent: clarifying questions are asked
+inside `get_answer` (step 8), only for important questions. Every model
+call, there and below, adds to `llm_usage` (one row per day, user, feature,
+model) and `llm_daily_spend` (one row per day):
 
 ```sql
 -- llm_gateway/budget.py _RECORD_SQL: one statement, both tables
@@ -174,9 +176,15 @@ per version and holds the whole list, not just what changed.
 
 ### 8. What happens inside `get_answer` (between steps 1 and 2)
 
-1. wi-criticality is called: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
-   which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
-2. 0.88 ≥ 0.85, so Exa research runs. That's 6 more `llm_usage` upserts:
+1. Clarification first, before any score (`agent/tools/answers/clarify/in_answer.py`): one gpt-4o
+   call (`agent.research`) reads the question - its topic, how big it is, whether it may be an emergency,
+   what the user already said. If details from the topic's list (`topics.py`) are missing, `get_answer`
+   returns the questions instead, sent once as they are with a [Just suggest] button; the next turn
+   answers and says what it assumed. Here nothing is missing. (When it does ask, the questions are
+   saved as an open item - see "Open items" below - and the button's id names that item.)
+   - Then wi-criticality scores the complete question: `POST /v1/classify {"prompt": "What's the best way ...", "context": []}`,
+     which answers `{"status": "ok", "band": "critical", "score": 0.88}`. Wi writes no row for it.
+2. 0.88 ≥ RESEARCH_THRESHOLD (0.60), so Exa research runs. That's 6 more `llm_usage` upserts:
 
 | feature | model | calls added | input tok | output tok | cost added (USD) | step |
 |---|---|---|---|---|---|---|
@@ -276,7 +284,6 @@ d7f0.. | send_email | PENDING | expires 11:01:12
 every waiting item with its answers, the last 2 turns and the message, and answers `{"decision": "answer", "item":
 "d7f0a1b2", "answer": "y"}`. The message the agent sees becomes `[Pending-action classifier: CONFIRM item=d7f0a1b2] yes`.
 (With two drafts and nothing showing which one was meant, it says `ask`, and Wi asks which one.)
-The clarify step is skipped for a yes or no.
 
 **The agent** chooses `confirm_pending`, which then:
 
@@ -316,6 +323,26 @@ WHERE id = 'd7f0..';
 
 ---
 
+## Open items: everything Wi is waiting on (`agent/tools/drafts/open_items.py`)
+
+Every question Wi is waiting on is one row in `pending_agent_actions` (no new table):
+drafts (`send_email`, `create_event`, ...), reminder questions, a tool's missing details
+(`awaiting_details`), clarifying questions (`clarify_questions`, 30 min) and the plan offer
+(`plan_offer`, 1 day).
+
+- **Buttons carry the item's id**: `oi:<ref>:<code>`, e.g. `oi:3f2a9c1b:s` for [Just suggest].
+  `ainvoke_agent` sends a tap straight to that item - the reply matcher never sees it.
+  [Drop it] and [No thanks] are answered directly with no model call.
+- **A newer question parks the older one** (clarifying questions and a tool's missing details;
+  drafts and reminder questions are never parked): `payload.parked = true`.
+- **Typed replies** still go through the one matcher (`confirm.py`), which prefers the newest
+  item that isn't parked. A typed answer to clarifying questions or the plan offer closes it.
+- **The resume offer**: when a reply asks nothing new and an item is parked, Wi adds one message,
+  once per item: "Your question "..." is still waiting for a few details - want to finish it?"
+  with **[Finish it]** (`oi:<ref>:resume`, asks the question again) and **[Drop it]**
+  (`oi:<ref>:drop`, cancels it).
+- `OPEN_ITEMS_ENABLED=false` falls back to the old fixed button ids (`clarify:just_suggest`, `plan:make`).
+
 ## Every table after the three messages
 
 **`inbound_messages`**
@@ -335,7 +362,7 @@ WHERE id = 'd7f0..';
 | feature | model | calls | what |
 |---|---|---|---|
 | agent.reply | gpt-4o | 6 | 2 per turn: the agent choosing a tool, then answering |
-| agent.research | gpt-4o | 5 | clarify ×2, research plan, write, review |
+| agent.research | gpt-4o | 4 | clarification, research plan, write, review |
 | agent.research | exa | 3 | 2 searches + 1 video search |
 | agent.confirmation | gpt-4o | 1 | "yes" → CONFIRM |
 | expert.match | gpt-4o | 1 | picking the experts |

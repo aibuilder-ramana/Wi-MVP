@@ -2,62 +2,44 @@
 from the web. Research and the quick web answer are plain functions behind
 it; the agent never chooses between them.
 
-    1. score the question once with wi-criticality (criticality/gate.py),
-       the question alone - it already stands on its own
-    2. score >= RESEARCH_THRESHOLD -> Exa research (answers/research.py):
-       steps, videos, sources, sent to the user exactly as returned; the
-       Circle and Wi Expert cards follow the reply (demo numbers)
-    3. otherwise (lower, the service failed, or no score because this
-       number isn't scored) -> the quick web answer (research/web_search.py),
-       which goes back to the agent to reply with
+    The steps, one file each, in answers/steps/ (see its __init__ for the
+    order and how to add one): already asked this turn? -> clarification
+    first -> score the complete question -> the follow-up line -> research
+    or the quick answer -> the plan offer.
 
 Only questions reach the service: greetings, reminders, email, calendar
 and food never call get_answer.
 """
 import logging
+import uuid
 from typing import Annotated, Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from wi_super_root.agent.memory import context as memory_context
+from wi_common.pipeline import run_pipeline
+from wi_super_root.agent.tools.answers import plan, web_search
 from wi_super_root.agent.tools.answers import research as _research
-from wi_super_root.agent.tools.answers import web_search
+from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.tools.answers.steps import ANSWER_PIPELINE
+from wi_super_root.agent.tools.answers.steps import context as steps_context
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
-RESEARCH_ARTIFACT_KIND = "research"
-
-
-def with_profile(details: str, profile_text: str | None) -> str:
-    known = (profile_text or "").replace("\n", "; ").strip()
-    details = details.strip()
-    if not known:
-        return details
-    return f"{details} | about the user: {known}" if details else f"about the user: {known}"
-
-
-def about_user(state: dict[str, Any], details: str = "") -> str:
-    """For the quick answer: time zone, profile, the agent's details and the
-    last turns of the conversation (agent/memory/context.py)."""
-    parts = []
-    if tz_name := state.get("timezone"):
-        parts.append(f"time zone {tz_name}")
-    if profile := with_profile(details, state.get("profile")):
-        parts.append(profile)
-    # The user's words only: this model searches the web with them, and Wi's
-    # replies can quote email or calendar content.
-    recent = memory_context.recent_exchanges(state.get("messages") or [], memory_context.QUICK_ANSWER_TURNS, users_only=True)
-    if recent:
-        parts.append("their recent messages, oldest first: " + " | ".join(e.text[:300] for e in recent))
-    return "; ".join(parts)
+# Kept here for the callers (graph.py, turns.py, reply_tool.py, tests).
+RESEARCH_ARTIFACT_KIND = steps_context.RESEARCH_ARTIFACT_KIND
+ANSWER_ARTIFACT_KIND = steps_context.ANSWER_ARTIFACT_KIND
+ALREADY_ASKED = steps_context.ALREADY_ASKED
+with_profile = steps_context.with_profile
+about_user = steps_context.about_user
 
 
 @tool(response_format="content_and_artifact")
 async def get_answer(
     question: str, details: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState],
+    make_plan: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
     """Answer any question that needs information or advice from the web:
     facts, news, prices, recommendations, plans, what to do, which to
@@ -75,20 +57,24 @@ async def get_answer(
 
     Wi decides how deep to go. If the reply comes back as a finished answer
     with steps and sources, it goes to the user exactly as returned: add
-    nothing after it.
+    nothing after it. It may instead come back as a few questions for the
+    user: those are sent as they are - stop there and don't call get_answer
+    again until the user replies. When they reply, call get_answer with the
+    complete question including their answers (put what they answered in
+    details); it will not ask again.
+    make_plan: true when the user wants a plan Wi tracks with them ("make it
+    a plan", or they tapped Make it a plan) - question is then the goal the
+    plan is for, from the conversation.
     """
-    user_id = config["configurable"]["user_id"]
-    verdict = await criticality_gate.classify_turn(question, str(state.get("about_user") or ""))
-    deep = criticality_gate.goes_deep(verdict)
-    logger.info("get_answer", extra={
-        "route": "research" if deep else "quick",
-        "score": verdict.score if verdict else None,
-        "status": verdict.status if verdict else "not_scored",
-    })
-    if deep:
-        text = await _research.research(question, with_profile(details, state.get("profile")), user_id)
-        return text, {"kind": RESEARCH_ARTIFACT_KIND, "text": text}
-    text = await web_search.quick_answer(
-        question, user_id=user_id, tz_name=state.get("timezone"), about_user=about_user(state, details),
-    )
-    return text, None
+    return await answer(question, details, config, state, make_plan=make_plan)
+
+
+async def answer(
+    question: str, details: str, config: RunnableConfig, state: dict[str, Any], *, make_plan: bool = False,
+) -> tuple[str, dict[str, Any] | None]:
+    """get_answer itself, callable from code (reply_to_user sends a too-long
+    reply here instead): the steps in answers/steps/, in order, until one
+    has the reply."""
+    ctx = steps_context.AnswerContext(question, details, config, state, make_plan=make_plan)
+    await run_pipeline(ANSWER_PIPELINE, ctx, steps_context.is_done)
+    return ctx.reply if ctx.reply is not None else (ctx.text, ctx.artifact)
