@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from starlette.testclient import TestClient
 
+from wi_web_service.auth import store as auth_store
 from wi_web_service.config import get_settings
 from wi_web_service.mcp_connector import consent, provider, server, tokens
 
@@ -23,33 +24,13 @@ USER = uuid.uuid4()
 SECRET = "s" * 48
 
 
-class FakeRedis:
-    def __init__(self):
-        self.data: dict[str, str] = {}
-
-    async def get(self, key):
-        return self.data.get(key)
-
-    async def set(self, key, value, ex=None, nx=False):
-        if nx and key in self.data:
-            return None
-        self.data[key] = value
-        return True
-
-    async def getdel(self, key):
-        return self.data.pop(key, None)
-
-    async def expire(self, key, seconds):
-        return key in self.data
-
-
 @pytest.fixture
 def world(monkeypatch):
     cfg = get_settings().mcp
     monkeypatch.setattr(cfg, "token_secret", SECRET)
     monkeypatch.setattr(cfg, "public_url", "https://mcp.getwi.app")
-    redis = FakeRedis()
-    monkeypatch.setattr(provider, "get_redis", lambda: redis)
+    # The real single-use store, in memory (production: Postgres auth_used_tokens).
+    previous = auth_store.use(auth_store.MemoryStore())
     state = {"may_connect": True, "signed_in": True, "calls": []}
 
     async def may_connect(user_id, issued_at):
@@ -67,8 +48,8 @@ def world(monkeypatch):
     monkeypatch.setattr(provider, "user_may_connect", may_connect)
     monkeypatch.setattr(consent, "get_signed_in_user_or_none", signed_in)
     monkeypatch.setattr(server, "_call", call)
-    state["redis"] = redis
-    return state
+    yield state
+    auth_store.use(previous)
 
 
 # --- tokens -------------------------------------------------------------------
@@ -329,3 +310,23 @@ def test_the_connector_shares_a_host_with_the_web_app_by_path(world, monkeypatch
     with TestClient(web, base_url="https://demo.getwi.app") as demo:
         assert demo.get("/.well-known/oauth-authorization-server").json() == {"web": ".well-known/oauth-authorization-server"}
         assert demo.post("/mcp", json={}).status_code == 405                       # not the connector on other hosts
+
+
+
+# --- no server-side storage: what replaced Redis ---------------------------------
+
+def test_the_client_id_carries_the_registration_encrypted(app):
+    response = app.post("/register", json={"redirect_uris": [CLAUDE_CALLBACK], "client_name": "Claude",
+                                           "token_endpoint_auth_method": "client_secret_post"}).json()
+    client_id, secret = response["client_id"], response.get("client_secret")
+    assert client_id.startswith(tokens.CLIENT_ID_PREFIX)
+    assert secret and secret not in client_id and "claude.ai" not in client_id      # encrypted, not just encoded
+    assert tokens.open_client(client_id) is not None
+    assert tokens.open_client(client_id[:-4] + "AAAA") is None                       # tampered: refused
+
+
+def test_a_record_of_one_kind_is_never_accepted_as_another(world):
+    request = tokens.sign_record("authreq", {"x": 1}, 60)
+    assert tokens.read_record("authreq", request)[0] == {"x": 1}
+    assert tokens.read_record("code", request) is None
+    assert tokens.read_record("authreq", tokens.sign_record("authreq", {}, 60, now=int(time.time()) - 120)) is None
