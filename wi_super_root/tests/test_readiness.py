@@ -12,13 +12,13 @@ from wi_super_root.clarify import readiness
 USER = uuid.uuid4()
 
 
-def _raw(kind="request", factors=()):
-    return json.dumps({"kind": kind, "factors": list(factors)})
+def _raw(kind="request", factors=(), urgent=False, action="other"):
+    return json.dumps({"kind": kind, "urgent": urgent, "action": action, "factors": list(factors)})
 
 
-def _factor(name, blocking=True, source=None, quote=None, question=None):
-    return {"name": name, "blocking": blocking, "why": "changes the answer", "source": source, "quote": quote,
-            "question": question}
+def _factor(name, blocking=True, source=None, quote=None, question=None, slot="other"):
+    return {"name": name, "slot": slot, "blocking": blocking, "why": "changes the answer", "source": source,
+            "quote": quote, "question": question}
 
 
 USER_TEXT = "Bachelor party in Dec, from Hyderabad, 6 of us, around 20k each"
@@ -92,9 +92,67 @@ def test_at_most_three_questions_and_one_per_missing_detail():
     assert readiness.questions_message(check.missing).splitlines()[1:4] == ["1. Q0?", "2. Q1?", "3. Q2?"]
 
 
-def test_a_missing_question_gets_a_plain_one():
-    check = readiness.parse(_raw(factors=[_factor("budget")]), "", "")
-    assert check.missing[0].question == "What about budget?"
+def test_a_blocking_detail_without_a_real_question_is_assumed_not_asked():
+    """Live, a made-up fallback sent "What about health concern?"."""
+    check = readiness.parse(_raw(factors=[_factor("health concern"), _factor("budget", question="  ")]), "", "")
+    assert check.ready and check.missing == []
+    assert check.assumptions() == ["health concern", "budget"]
+
+
+# Ramana's live reports (2026-12-03): each got a nonsense question instead of help.
+@pytest.mark.parametrize("message", [
+    "hey Wi, Every time I stand up today, the room goes black for a second.",
+    "My dad keeps asking what day it is, and this started this morning.",
+    "My dog grabbed a handful of grapes from the counter.",
+])
+def test_a_possible_emergency_is_never_held_up_by_a_question(message):
+    raw = _raw("situation", [_factor("dog's health concern", question="What do you want to do about the grapes?")],
+               urgent=True)
+    check = readiness.parse(raw, message, "", message)
+    assert check.urgent and check.ready and check.missing == []
+    assert readiness.record(check, "urgent")["urgent"] is True
+
+
+@pytest.mark.parametrize("kind", ["fact", "chat"])
+def test_urgent_is_kept_whatever_the_kind(kind):
+    assert readiness.parse(_raw(kind, urgent=True), "", "").urgent
+
+
+def test_a_situation_is_checked_like_a_request():
+    message = "My dog keeps scratching his ears"
+    check = readiness.parse(_raw("situation", [_factor("dog's age", question="How old is your dog?")]), message, "",
+                            message)
+    assert check.kind == "situation" and not check.urgent
+    assert [f.question for f in check.missing] == ["How old is your dog?"]
+
+
+@pytest.mark.parametrize(("action", "slot", "asked"), [
+    ("reminder", "when", True),
+    ("reminder", "other", False),        # a contact, a title: never blocks a reminder
+    ("email", "recipient", True),
+    ("email", "message", True),
+    ("email", "other", False),
+    ("calendar", "what", True),
+    ("calendar", "when", True),
+    ("food_order", "what", True),
+    ("food_order", "other", False),      # cuisine, restaurant: assumed
+    ("other", "other", True),            # an action not in the table keeps the model's judgment
+])
+def test_only_an_actions_required_details_can_block_it(action, slot, asked):
+    check = readiness.parse(_raw("action", [_factor("x", question="Which?", slot=slot)], action=action), "", "")
+    assert (check.missing != []) is asked
+
+
+def test_the_required_details_table_covers_every_listed_action():
+    assert set(readiness.REQUIRED) | {"other"} == set(readiness.ACTIONS)
+    assert all(slots <= set(readiness.SLOTS) for slots in readiness.REQUIRED.values())
+
+
+def test_the_schema_requires_urgent_action_and_slot():
+    schema = readiness.RESPONSE_FORMAT["json_schema"]["schema"]
+    assert {"urgent", "action"} <= set(schema["required"])
+    assert "situation" in schema["properties"]["kind"]["enum"]
+    assert "slot" in schema["properties"]["factors"]["items"]["required"]
 
 
 async def test_a_failed_or_junk_check_means_ready(monkeypatch):
@@ -135,7 +193,7 @@ async def test_a_detail_only_wi_said_is_not_proof(monkeypatch):
     """Only the user's own words count: Wi suggesting Goa is not the user choosing it."""
     class Model:
         def complete(self, *a, **k):
-            return _raw(factors=[_factor("destination", source="user", quote="Goa")])
+            return _raw(factors=[_factor("destination", source="user", quote="Goa", question="Where to?")])
 
     monkeypatch.setattr(readiness, "fast_client", lambda usage: Model())
     earlier = [Exchange("user", "plan a beach trip"), Exchange("wi", "Goa or Gokarna?")]
@@ -146,7 +204,8 @@ async def test_a_detail_only_wi_said_is_not_proof(monkeypatch):
 def test_the_log_record_has_factor_names_only():
     check = readiness.parse(_raw(factors=[_factor("budget", source="user", quote="around 20k each"),
                                           _factor("days", question="How many days?")]), USER_TEXT, "")
-    assert readiness.record(check, "ask") == {"route": "ask", "kind": "request", "missing": ["days"], "known": ["budget"]}
+    assert readiness.record(check, "ask") == {"route": "ask", "kind": "request", "urgent": False,
+                                              "missing": ["days"], "known": ["budget"]}
 
 
 def test_quoting_the_whole_request_proves_nothing():

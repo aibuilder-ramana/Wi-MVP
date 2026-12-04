@@ -10,10 +10,14 @@ get_answer tool, on the complete question (criticality/gate.py).
    says this message answers them (or says "just suggest") -> never a
    second round: the agent gets a note saying what was asked and - if Wi
    asked where they are - to save it with set_location.
-2. Otherwise the readiness check (readiness.py) on this message: a request
-   or an action with blocking details missing -> Wi asks for exactly those
-   (no set number; none when the message is clear). Ready -> the agent gets
-   the message and, for a request, the verified details and what to assume.
+2. Otherwise the readiness check (readiness.py) on this message:
+   - a possible emergency -> never a question: the agent gets the message
+     with URGENT_NOTE (what to do right now comes first);
+   - a request, a situation or an action with blocking details missing ->
+     Wi asks for exactly those (no set number; none when the message is
+     clear);
+   - ready -> the agent gets the message and, for a request or a
+     situation, the verified details and what to assume.
 
 A reply to a pending draft or reminder question is never checked
 (graph.ainvoke_agent skips this for those). Questions a tool finds only
@@ -87,6 +91,15 @@ def clarified_question(thread: list[BaseMessage]) -> str | None:
     return pending.pending_clarification(thread[:last])
 
 
+URGENT_NOTE = (
+    "[This may be an emergency. Answer now, without asking first. Start with what to do right now: "
+    "if it could be serious (a stroke, a heart problem, a poisoning, a bad fall), tell them to call the "
+    "local emergency number or go to the nearest emergency room - or, for a pet, to call a vet or an "
+    "emergency animal hospital now. Pass \"possible emergency\" in get_answer's details. Ask at most one "
+    "short question, at the end, and only if the answer changes what they should do.]"
+)
+
+
 def details_note(check: readiness.Readiness) -> str:
     """For a request: what the user said and what to assume, for
     get_answer's details."""
@@ -122,6 +135,10 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
         return Decision(note=answered_note(asked_about, bool(mark and mark.get("needs_location"))))
 
     check = await readiness.check(message, earlier, profile_text, user_id=user_id)
+    if check.urgent:
+        logger.info("clarify-first", extra=readiness.record(check, "urgent"))
+        details = details_note(check)
+        return Decision(note=f"{URGENT_NOTE} {details}".strip())
     if not check.ready:
         logger.info("clarify-first", extra=readiness.record(check, "ask"))
         text = readiness.questions_message(check.missing)
@@ -129,6 +146,6 @@ async def _handle(graph: Any, user_id: uuid.UUID, message: str, profile_text: st
         await _record(graph, user_id, message, clarify)
         return Decision(reply=AgentReply.from_text(text))
 
-    note = details_note(check) if check.kind == "request" else ""
+    note = details_note(check) if check.kind in ("request", "situation") else ""
     logger.info("clarify-first", extra=readiness.record(check, "agent"))
     return Decision(note=note or None)

@@ -307,6 +307,23 @@ async def test_a_ready_action_fact_or_chat_gets_no_note(turn, flow, kind):
     assert decision == research_turn.PASS and flow["searched"] == []
 
 
+async def test_a_possible_emergency_goes_straight_to_the_agent(turn, flow):
+    """Live: "My dog grabbed a handful of grapes" got "What do you want to do about the grapes?"."""
+    check = _check(kind="situation", missing=["dog's health concern"], known=())
+    turn["check"] = readiness.Readiness("situation", check.factors, urgent=True)
+    graph = FakeGraph()
+    decision = await _say(graph, "My dog grabbed a handful of grapes from the counter.")
+    assert decision.reply is None and graph.messages == [] and flow["searched"] == []
+    assert decision.note.startswith(research_turn.URGENT_NOTE)
+    assert "possible emergency" in decision.note and "without asking first" in decision.note
+
+
+async def test_a_situation_gets_its_details_note_like_a_request(turn, flow):
+    turn["check"] = _check(kind="situation", known=(("since when", "since yesterday"),))
+    decision = await _say(FakeGraph(), "I've had a mild headache since yesterday")
+    assert decision.note == "[details they gave: since when: since yesterday]"
+
+
 async def test_an_answer_tells_the_agent_what_was_asked(turn, flow):
     graph = FakeGraph()
     turn["check"] = _check(missing=["starting city"])
