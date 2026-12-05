@@ -21,13 +21,25 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: "**/pyproject.toml"
+          cache-dependency-path: |
+            **/pyproject.toml
+            **/requirements.lock
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
       - name: Install
         run: |
           # Same versions as .pre-commit-config.yaml - bump both together.
@@ -51,6 +63,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -69,6 +82,15 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
       - name: Install every package (same order as the Dockerfiles)
         run: |
           pip install pytest pytest-asyncio pytest-cov
@@ -93,6 +115,7 @@ jobs:
     needs: [lint, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 45   # build + wait for six services + smoke tests
     permissions:
       contents: write   # to move the `production` tag
     concurrency:
