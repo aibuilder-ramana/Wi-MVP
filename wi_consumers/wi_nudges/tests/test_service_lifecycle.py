@@ -263,7 +263,7 @@ async def test_with_one_reminder_listed_a_bare_cancel_means_that_one_not_a_hidde
     _, old = await make_nudge(db, user_id, "old fired one", due=at(hours=-30), fired=True)
     _, shown = await make_nudge(db, user_id, "the listed one", due=at(hours=5))
     listing = await run(user_id, phone, "list")
-    assert "old fired one" not in listing.text and 'Reply "done" or "cancel".' in listing.text
+    assert "old fired one" not in listing.text and 'Reply "done", "cancel" or "move to 5pm".' in listing.text
     ask = await run(user_id, phone, "cancel", "cancel")
     await tap(user_id, phone, ask.buttons[0].id)
     assert (await get_occurrence_row(db, shown)).state == "CANCELLED"

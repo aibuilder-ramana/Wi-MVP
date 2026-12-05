@@ -1,20 +1,10 @@
 # Turning on the criticality check
 
 Code for steps 0 to 3 of
-[the plan](WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md). How to verify it on
-production: [CRITICALITY_PRODUCTION_TEST_CASES.md](CRITICALITY_PRODUCTION_TEST_CASES.md).
-
-## State on 2026-11-26
-
-- Merged (#158, `b802bcf`) and deployed; `wi-criticality` is live.
-- `wi-super-root`: `FEATURE_CRITICALITY_MODE=gate` and
-  `FEATURE_CRITICALITY_SHOW_SCORE=true`, so numbers on `DEMO_PHONE_ALLOWLIST`
-  only.
-- Turned on for testing on the owner's decision, **without** the shadow period or
-  the evidence listed under [Gate](#gate).
-- Still open: seal `JEV_API_KEY` and `CRITICALITY_LOG_HMAC_KEY` in Railway;
-  TypeSafe AI's data terms; turn the score off when testing ends; Gourav's
-  review.
+[the plan](WI_INTELLIGENCE_GATEWAY_PROPOSED_PLAN.md) is written. Nothing is
+deployed, and the check is `off` until the steps below are done. How to verify
+each step on production:
+[CRITICALITY_PRODUCTION_TEST_CASES.md](CRITICALITY_PRODUCTION_TEST_CASES.md).
 
 ## Before merging
 

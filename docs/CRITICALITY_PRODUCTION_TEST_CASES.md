@@ -29,8 +29,6 @@ No database migration is involved.
 
 ## Testing from WhatsApp with the score shown
 
-Start here: this is the state production is in.
-
 With `FEATURE_CRITICALITY_MODE=gate` and `FEATURE_CRITICALITY_SHOW_SCORE=true`,
 each reply to a demo number ends with a `[test] Jev criticality` line, so these
 can be checked on the phone. Send them one at a time from a demo number, waiting
@@ -231,9 +229,9 @@ deploying again.
 
 | Stage | Date | Tester | Pass / fail | Notes (messages that differed, scores) |
 |---|---|---|---|---|
-| 0 | 2026-11-26 | Claude Code | Pass | Live on `/ready`; `self-check passed` |
-| 1 | 2026-11-26 | Claude Code | Part | All services live, smoke tests pass. WhatsApp baseline (T1.2 to T1.4) not run |
-| 2 | 2026-11-26 | Claude Code | Part | `criticality canary ok`; checks answered in 143 to 158 ms; alert rules provisioned. Alert states not viewed |
-| 3 | | | Skipped | Went to `gate` on the owner's decision |
+| 0 | | | | |
+| 1 | | | | |
+| 2 | | | | |
+| 3 | | | | |
 | 4 | | | | |
-| 5 | | | Pending | `gate` on since 19:46 UTC; W1 to W8 to be run from WhatsApp |
+| 5 | | | | |
