@@ -41,8 +41,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.drafts import awaiting
-from wi_super_root.agent.tools.drafts.pending import create_pending_action
+from wi_super_root.agent.tools.approvals import awaiting
+from wi_super_root.agent.tools.approvals.pending import create_pending_action
 from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.user.connections.swiggy import SwiggyCaller, authed_swiggy, not_connected_message
 from wi_super_root.config import get_settings

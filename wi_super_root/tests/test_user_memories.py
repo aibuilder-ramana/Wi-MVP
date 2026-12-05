@@ -17,8 +17,8 @@ from wi_super_root.agent.memory import save_checks as shape
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.tools import BASE_TOOLS
-from wi_super_root.agent.tools.drafts import pending
-from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.approvals import pending
+from wi_super_root.agent.tools.approvals import tools as drafts_tools
 from wi_super_root.agent.tools.user import about_me_tool, memory_tool
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 

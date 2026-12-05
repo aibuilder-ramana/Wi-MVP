@@ -12,7 +12,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.approvals import tools as drafts_tools
 from wi_super_root.agent.tools.google import email_tool as mail
 from wi_super_root.agent.tools.user.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 
@@ -105,7 +105,7 @@ def world(monkeypatch):
 
 
 async def run(tool, **kwargs):
-    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (approvals/awaiting.py)
         kwargs.setdefault("state", {"messages": []})
     return await tool.coroutine(config=CONFIG, **kwargs)
 

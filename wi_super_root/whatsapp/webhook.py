@@ -42,7 +42,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone
 from wi_super_root.agent.graph import record_assistant_message
 from wi_super_root.agent.tools.answers import plan as answer_buttons
-from wi_super_root.agent.tools.drafts import open_items
+from wi_super_root.agent.tools.approvals import open_items
 from wi_super_root.config import get_settings
 from wi_super_root.onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
 from wi_super_root.whatsapp import inbound
@@ -412,7 +412,7 @@ async def _handle_possible_suggestion_toggle(
     """"stop suggesting promises" / "suggest deadlines again": a setting,
     applied directly; anything else goes to the agent as usual. (An answer
     to a suggestion - yes, no, details - is the agent's one yes/no step,
-    like every other answer: agent/tools/drafts/confirm.py.)"""
+    like every other answer: agent/tools/approvals/confirm.py.)"""
     async def resolve() -> tuple[User | None, NudgeReply | None]:
         user = await get_user_by_phone(from_number)
         if user is None:
@@ -513,7 +513,7 @@ async def _handle_tap(delivery: _Delivery) -> None:
             delivery.from_number, tap.payload, message_id,
         )
     elif tap is not None and tap.payload.startswith(open_items.TAP_PREFIX):
-        # A button that carries its open item's id (agent/tools/drafts/open_items.py):
+        # A button that carries its open item's id (agent/tools/approvals/open_items.py):
         # the agent entry point sends it straight to that item.
         delivery.schedule_agent_answer(tap.payload)
     elif tap is not None and tap.payload in answer_buttons.TAP_MESSAGES:
