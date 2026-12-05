@@ -239,7 +239,7 @@ def _missing(data: dict[str, Any], known: dict[str, str]) -> tuple[Question, ...
             continue
         if not str(item.get("changes_answer") or "").strip():
             continue                                   # doesn't change the answer: never asked, never assumed aloud
-        cost = item.get("cost_if_wrong") if item.get("cost_if_wrong") in COSTS else "low"
+        cost = str(item.get("cost_if_wrong")) if item.get("cost_if_wrong") in COSTS else "low"
         found.append(Question(key, ask, str(item.get("assume") or "something sensible").strip(), cost))
     return tuple(found)
 
