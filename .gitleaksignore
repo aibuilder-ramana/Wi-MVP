@@ -1,2 +1,4 @@
 # Fake OPENAI_API_KEY="test-key" in a test settings object (PR #125), not a credential.
 4ad222099ff92eecebe35ae6b06fe9b7cf3d0b14:wi_consumers/wi_rag/tests/test_answer_helpers.py:generic-api-key:34
+# "shortLinkedinUrl" (a function name in an import) matches the LinkedIn client-secret rule (PR #245), not a credential.
+c08bc16aba5db6c180851778d915fb873571f91c:wi_experts_front/src/app/onboarding/linkedin/page.tsx:linkedin-client-secret:24
