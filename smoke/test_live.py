@@ -47,7 +47,7 @@ _PROTECTED = [
     ("ingestion", "POST", f"/push/gmail/watch/{_ANY_USER}"),
     ("ingestion", "POST", f"/push/gmail/stop/{_ANY_USER}"),
     ("super_root", "POST", "/internal/google-connected"),
-    ("super_root", "DELETE", f"/internal/users/{_ANY_USER}/graph"),
+    ("super_root", "POST", "/internal/agent/run"),
     # Not a phone number: even with auth broken this could never match an account.
     ("web", "DELETE", "/internal/ops/accounts/by-phone/not-a-phone"),
     ("llm_gateway", "GET", "/v1/models"),

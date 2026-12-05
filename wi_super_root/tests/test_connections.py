@@ -20,11 +20,8 @@ from wi_common.db.models import (
 )
 from wi_common.security.whatsapp_signing import verify_token
 from wi_meta import Rejected, Sent
-from wi_super_root.agent.helpers import _google_connection as google
-from wi_super_root.agent.helpers import _linkedin as linkedin
-from wi_super_root.agent.helpers import _swiggy_connection as swiggy
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root.agent.tools.user.connections import google, linkedin, swiggy
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
 
@@ -76,8 +73,8 @@ class FakeWhatsApp:
         self.result = result
         self.calls = []
 
-    def send_url_button_template(self, *args):
-        self.calls.append(("url_button", args))
+    def send_cta_url_button(self, *args):
+        self.calls.append(("cta_url", args))
         return self.result
 
     def send_template(self, *args):
@@ -134,36 +131,37 @@ async def test_recording_a_refresh_failure_is_transition_only(db):
 async def test_the_connect_link_is_a_signed_token_for_this_user(db):
     user_id = uuid.uuid4()
     link = await google.build_connect_link(user_id)
-    prefix, token = link.rsplit("/connect/whatsapp/", 1)
-    assert not prefix.endswith("/")
+    prefix, token = link.rsplit("/connect/whatsapp#", 1)   # the token is only ever in the #fragment
+    assert not prefix.endswith("/") and "?" not in link
     assert verify_token("connect", token) == user_id
 
 
-async def test_the_connect_template_goes_to_the_users_number(db, monkeypatch):
+async def test_the_connect_button_goes_to_the_users_number(db, monkeypatch):
     user_id = await add_user(db, phone_number="+14155550123")
-    fake = FakeWhatsApp(Sent("wamid.1"))
+    fake = FakeWhatsApp("wamid.1")
     monkeypatch.setattr(google, "_whatsapp_client", fake)
     content, artifact = await google.not_connected_message(user_id, None)
     assert content.startswith("I just sent you a button")
-    assert artifact == {"kind": google.CONNECT_ARTIFACT_KIND, "text": ""}   # the template is the whole reply
-    (_, (to, template, language, token)), = fake.calls
-    assert (to, template, language) == ("14155550123", "wi_connect_google_v1", "en")
-    assert verify_token("connect", token) == user_id
+    assert artifact == {"kind": google.CONNECT_ARTIFACT_KIND, "text": ""}   # the button is the whole reply
+    (kind, (to, _body, button, url)), = fake.calls
+    assert (kind, to, button) == ("cta_url", "14155550123", "Connect Google")
+    path, token = url.split("#", 1)
+    assert path.endswith("/connect/whatsapp") and verify_token("connect", token) == user_id
 
 
 @pytest.mark.parametrize(("connection", "expected"), [
     (None, "You haven't connected your Google account yet - connect here: "),
     (SimpleNamespace(id="c"), "Your Google connection needs to be refreshed - reconnect here: "),
 ])
-async def test_a_rejected_template_falls_back_to_a_plain_link(db, monkeypatch, connection, expected):
+async def test_a_failed_button_send_falls_back_to_a_plain_link(db, monkeypatch, connection, expected):
     user_id = await add_user(db)
-    monkeypatch.setattr(google, "_whatsapp_client", FakeWhatsApp(Rejected(400, "131047", "no opt-in", False)))
+    monkeypatch.setattr(google, "_whatsapp_client", FakeWhatsApp(None))
     content, artifact = await google.not_connected_message(user_id, connection)
-    assert content.startswith(expected) and "/connect/whatsapp/" in content
+    assert content.startswith(expected) and "/connect/whatsapp#" in content
     assert artifact == {"kind": google.CONNECT_ARTIFACT_KIND, "text": content}
 
 
-async def test_no_template_is_attempted_without_a_phone_number(db, monkeypatch):
+async def test_no_button_is_sent_without_a_phone_number(db, monkeypatch):
     user_id = await add_user(db, phone_number=None)
     fake = FakeWhatsApp(Sent("wamid.1"))
     monkeypatch.setattr(google, "_whatsapp_client", fake)
@@ -265,7 +263,7 @@ async def test_swiggy_connect_and_reconnect_links(db):
     again = await swiggy.not_connected_message(user_id, SimpleNamespace(id="c"))
     assert first.startswith("You haven't connected your Swiggy account yet - connect here: ")
     assert again.startswith("Your Swiggy connection needs to be refreshed - reconnect here: ")
-    token = first.rsplit("/connect/swiggy/", 1)[1]
+    token = first.rsplit("/connect/swiggy#", 1)[1]
     assert verify_token("connect_swiggy", token) == user_id
     assert verify_token("connect", token) is None   # not usable as a Google connect link
 

@@ -223,10 +223,70 @@ def agent_and_nudges() -> dict[str, Any]:
     ])
 
 
+# The Railway Postgres volume (Railway, Postgres service, Volumes). Keep in
+# step with the database-size alert in provisioning/alerting/rules.yaml.
+PG_VOLUME_BYTES = 5000 * 1000 ** 2
+MB = 1000 ** 2
+# On the volume: every database plus the WAL (sqlquery/postgres in the
+# collector). Railway's own figure is ~60 MB higher (system files).
+PG_ON_DISK = "(sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes))"
+
+
+def platform() -> dict[str, Any]:
+    """What runs underneath Wi: Postgres, read by the collector's
+    postgresql receiver (statistics views only, as wi_pgmon), and which
+    secrets each service was given at startup."""
+    return dashboard("wi-platform", "Wi · Platform", "Postgres health: size, connections, load, tables. Secrets each service holds.", [
+        (stat("On disk (data + WAL)", PG_ON_DISK, "decbytes",
+              [(None, "green"), (0.6 * PG_VOLUME_BYTES, "orange"), (0.75 * PG_VOLUME_BYTES, "red")],
+              f"Every database plus the write-ahead log, on a {PG_VOLUME_BYTES // MB} MB volume."), 6, 4),
+        (stat("Volume used", f"{PG_ON_DISK} / {PG_VOLUME_BYTES}", "percentunit",
+              [(None, "green"), (0.6, "orange"), (0.75, "red")],
+              "Data + WAL against the volume. Railway's figure is ~60 MB higher (system files). "
+              "The alert fires at 75%: grow the volume in Railway before then."), 6, 4),
+        (stat("Connections used", "sum(postgresql_backends) / max(postgresql_connection_max)", "percentunit",
+              [(None, "green"), (0.6, "orange"), (0.8, "red")]), 6, 4),
+        (stat("Cache hit ratio", "sum(rate(postgresql_blks_hit_total[15m])) / "
+              "(sum(rate(postgresql_blks_hit_total[15m])) + sum(rate(postgresql_blks_read_total[15m])))", "percentunit",
+              [(None, "red"), (0.9, "orange"), (0.99, "green")],
+              "Reads served from memory. Below 99% for long means Postgres needs more memory."), 6, 4),
+        (timeseries("Disk", ("sum(postgresql_storage_databases_bytes)", "all databases"),
+                    ("sum(postgresql_storage_wal_bytes)", "write-ahead log (WAL)"),
+                    (f"vector({PG_VOLUME_BYTES})", "volume"), unit="decbytes",
+                    description="WAL may grow to max_wal_size (1 GB) during heavy writes."), 12, 8),
+        (timeseries("Connections", ("sum(postgresql_backends)", "open"), ("max(postgresql_connection_max)", "max"),
+                    unit="short"), 12, 8),
+        (timeseries("Transactions / s", ("sum(rate(postgresql_commits_total[5m]))", "commits"),
+                    ("sum(rate(postgresql_rollbacks_total[5m]))", "rollbacks"), unit="ops"), 12, 8),
+        (timeseries("Rows written / s", ("sum(rate(postgresql_tup_inserted_total[5m]))", "inserted"),
+                    ("sum(rate(postgresql_tup_updated_total[5m]))", "updated"),
+                    ("sum(rate(postgresql_tup_deleted_total[5m]))", "deleted"), unit="ops", stack=True), 12, 8),
+        (timeseries("Largest tables", ("topk(10, sum by (postgresql_table_name) (postgresql_table_size_bytes))",
+                                       "{{postgresql_table_name}}"), unit="decbytes"), 12, 8),
+        (timeseries("Sequential scans / min (top 10)",
+                    ("topk(10, sum by (postgresql_table_name) (rate(postgresql_sequential_scans_total[10m]) * 60))",
+                     "{{postgresql_table_name}}"),
+                    description="A busy table read top to bottom often is missing an index."), 12, 8),
+        (timeseries("Deadlocks and temp files",
+                    ("sum(increase(postgresql_deadlocks_total[15m]))", "deadlocks / 15 min"),
+                    ("sum(increase(postgresql_temp_files_total[15m]))", "temp files / 15 min"),
+                    description="Temp files mean a query ran out of work_mem and spilled to disk."), 12, 8),
+        (timeseries("Locks by mode", ("sum by (mode) (postgresql_database_locks)", "{{mode}}"), stack=True), 12, 8),
+        # Secrets (llm_gateway/secret_policy.py, CASA 6.7.1).
+        (stat("Secret policy violations", "sum(max by (service_name) (wi_secrets_policy_violations)) or vector(0)", "short",
+              [(None, "green"), (1, "red")],
+              "Secrets a service holds that docs/security/SECRETS.md doesn't give it. Alert: wi-secret-policy."), 6, 8),
+        (timeseries("Secrets each service holds", ("count by (service_name) (wi_secrets_loaded)", "{{service_name}}"),
+                    description="From each service's own startup check. Names are in the log panel."), 6, 8),
+        (logs("Secret retrievals (every service start)",
+              '{service_name=~".+"} |~ "secret (loaded|not permitted for this service|not in the access policy)"'), 12, 8),
+    ])
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     for name, build in [("overview", overview), ("llm-usage", llm), ("ingestion", ingestion),
-                        ("agent-nudges", agent_and_nudges)]:
+                        ("agent-nudges", agent_and_nudges), ("platform", platform)]:
         (OUT / f"{name}.json").write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
         print(f"wrote {name}.json")
 

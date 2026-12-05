@@ -1,6 +1,10 @@
 """/settings mockup's endpoints - GET/PATCH the current user's profile,
 plus account deletion. The sign-in phone number is not user-changeable
 here - it's fixed once set at login.
+
+Deleting the account needs a fresh WhatsApp code, not just the session
+(CASA 2.4.1): POST /api/me/delete-code sends one to the account's own
+number, and DELETE /api/me takes it.
 """
 import logging
 from typing import Any, Dict, Optional
@@ -13,7 +17,10 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import e164, phone_timezone
 
+from ..auth import otp
 from ..auth.session import CurrentUser, clear_session_cookie, signed_in_row
+from ..expert_onboarding.router import expert_summary
+from ..expert_onboarding.schemas import ExpertSummaryOut
 from . import account_deletion
 
 logger = logging.getLogger("wi_web_service")
@@ -29,6 +36,8 @@ class MeResponse(BaseModel):
     reply_channel: str
     preferences: dict[str, Any]
     timezone: str | None = None
+    # The expert side, if any (Wi Experts; null while EXPERT_ONBOARDING_ENABLED is off).
+    expert: ExpertSummaryOut | None = None
 
     @classmethod
     def from_user(cls, user: User) -> "MeResponse":
@@ -52,8 +61,11 @@ async def get_me(user: User = CurrentUser) -> MeResponse:
             db_user = await signed_in_row(session, user)
             db_user.set_timezone(phone_timezone(e164(db_user.phone_number)), "phone")
             await session.flush()
-            return MeResponse.from_user(db_user)
-    return MeResponse.from_user(user)
+            me = MeResponse.from_user(db_user)
+    else:
+        me = MeResponse.from_user(user)
+    me.expert = await expert_summary(user)
+    return me
 
 
 class UpdateMeRequest(BaseModel):
@@ -87,14 +99,45 @@ async def update_me(body: UpdateMeRequest, user: User = CurrentUser) -> MeRespon
             db_user.preferences = {**db_user.preferences, **body.preferences}
         await session.flush()
         result = MeResponse.from_user(db_user)
+    result.expert = await expert_summary(user)
     return result
 
 
+class DeleteAccountRequest(BaseModel):
+    code: str
+
+
+@router.post("/delete-code", response_model=None)
+async def send_delete_code(user: User = CurrentUser) -> dict[str, str]:
+    """Sends a one-time code to the account's own WhatsApp number, to
+    confirm a deletion. Same limits as a sign-in code."""
+    if not user.phone_number:
+        raise HTTPException(status_code=400, detail="This account has no phone number to confirm with.")
+    try:
+        await otp.generate_and_send_otp(user.phone_number)
+    except otp.OTPRateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
+    except otp.OTPSendFailed as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return {"status": "sent"}
+
+
 @router.delete("", response_model=None)
-async def delete_account(response: Response, user: User = CurrentUser) -> dict[str, str]:
+async def delete_account(
+    body: DeleteAccountRequest, response: Response, user: User = CurrentUser,
+) -> dict[str, str]:
     """Deletes everything: revokes Google access and stops the Gmail watch,
     then the conversation history, the graph and every database row (see
-    account_deletion.py). A failure returns 503 so the user can retry."""
+    account_deletion.py). Needs the code from /delete-code (401 if wrong or
+    expired). A failure returns 503 so the user can retry."""
+    if not user.phone_number:
+        raise HTTPException(status_code=400, detail="This account has no phone number to confirm with.")
+    try:
+        await otp.verify_otp(user.phone_number, body.code)
+    except otp.OTPRateLimited as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
+    except otp.OTPInvalid as error:
+        raise HTTPException(status_code=401, detail="Incorrect or expired code") from error
     try:
         await account_deletion.delete_account(user.id)
     except account_deletion.AccountDeletionFailed as error:

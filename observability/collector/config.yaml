@@ -1,6 +1,7 @@
 # OpenTelemetry Collector: the one place every Wi service sends telemetry.
 #
 #   services --OTLP/HTTP + bearer token--> collector --> Prometheus (metrics)
+#   Postgres statistics views ------------>    ^
 #                                                    --> Loki       (logs)
 #                                                    --> Tempo      (traces)
 #
@@ -23,6 +24,41 @@ receivers:
         endpoint: "[::]:4318"
         auth:
           authenticator: bearertokenauth
+  # Postgres health: connections, size, commits/rollbacks, deadlocks, locks,
+  # cache hits, per-table size and scans. Reads only statistics views, as
+  # the read-only role wi_pgmon (member of pg_monitor) - never a table's rows.
+  postgresql:
+    endpoint: ${env:POSTGRES_MONITOR_ENDPOINT}
+    username: ${env:POSTGRES_MONITOR_USER}
+    password: ${env:POSTGRES_MONITOR_PASSWORD}
+    databases: ["${env:POSTGRES_MONITOR_DATABASE}"]
+    collection_interval: 60s
+    tls:
+      insecure: true   # private network only
+    metrics:
+      postgresql.database.locks: {enabled: true}
+      postgresql.deadlocks: {enabled: true}
+      postgresql.sequential_scans: {enabled: true}
+      postgresql.temp_files: {enabled: true}
+      postgresql.blks_hit: {enabled: true}
+      postgresql.blks_read: {enabled: true}
+      postgresql.tup_inserted: {enabled: true}
+      postgresql.tup_updated: {enabled: true}
+      postgresql.tup_deleted: {enabled: true}
+  # What Postgres keeps on its volume: every database plus the write-ahead
+  # log (WAL), which the receiver above doesn't count and which can be as
+  # large as the data. pg_monitor may read both sizes; no rows are read.
+  sqlquery/postgres:
+    driver: postgres
+    datasource: "postgresql://${env:POSTGRES_MONITOR_USER}:${env:POSTGRES_MONITOR_PASSWORD}@${env:POSTGRES_MONITOR_ENDPOINT}/${env:POSTGRES_MONITOR_DATABASE}?sslmode=disable"
+    collection_interval: 60s
+    queries:
+      - sql: >-
+          SELECT (SELECT sum(pg_database_size(datname)) FROM pg_database)::bigint AS databases,
+                 (SELECT coalesce(sum(size), 0) FROM pg_ls_waldir())::bigint AS wal
+        metrics:
+          - {metric_name: postgresql.storage.databases, value_column: databases, unit: By, value_type: int}
+          - {metric_name: postgresql.storage.wal, value_column: wal, unit: By, value_type: int}
 
 processors:
   memory_limiter:
@@ -40,12 +76,17 @@ processors:
           - replace_pattern(attributes["url.full"], "\\?.*$", "")
           - replace_pattern(attributes["http.url"], "\\?.*$", "")
           - replace_pattern(attributes["http.target"], "\\?.*$", "")
+          # One-time link tokens in the path (llm_gateway.pii._PATH_TOKEN).
+          - replace_pattern(attributes["url.path"], "/(connect/whatsapp|connect/swiggy|expert)/[^/?#]+", "/$${1}/<redacted>")
+          - replace_pattern(attributes["url.full"], "/(connect/whatsapp|connect/swiggy|expert)/[^/?#]+", "/$${1}/<redacted>")
+          - replace_pattern(attributes["http.target"], "/(connect/whatsapp|connect/swiggy|expert)/[^/?#]+", "/$${1}/<redacted>")
     log_statements:
       - context: log
         statements:
           - delete_key(attributes, "url.query")
           # Query strings in the text of a log line (request lines, URLs).
           - replace_pattern(body, "(/[^\\s?#\"']*)\\?[^\\s#\"']+", "$${1}?<redacted>")
+          - replace_pattern(body, "/(connect/whatsapp|connect/swiggy|expert)/[^\\s/?#\"']+", "/$${1}/<redacted>")
   batch:
     send_batch_size: 2048
     timeout: 5s
@@ -75,7 +116,7 @@ service:
       level: warn
   pipelines:
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, postgresql, sqlquery/postgres]
       processors: [memory_limiter, batch]
       exporters: [prometheusremotewrite]
     logs:

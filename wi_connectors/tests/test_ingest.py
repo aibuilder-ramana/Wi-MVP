@@ -38,12 +38,11 @@ def fakes(monkeypatch):
     ))
     fake = SimpleNamespace(
         source_id=source_id, when=when, upsert=upsert, emit=AsyncMock(),
-        existing=AsyncMock(return_value=None), earliest=AsyncMock(),
+        existing=AsyncMock(return_value=None),
     )
     monkeypatch.setattr(ingest.db_manager, "session", lambda: _SessionCM())
     monkeypatch.setattr(ingest.persistence, "get_ingestion_document", fake.existing)
     monkeypatch.setattr(ingest.persistence, "upsert_ingestion_document", upsert)
-    monkeypatch.setattr(ingest.persistence, "update_earliest_reference_time", fake.earliest)
     monkeypatch.setattr(ingest, "emit_ingestion_event", fake.emit)
     return fake
 
@@ -59,7 +58,6 @@ async def test_a_new_item_records_ids_only_and_sends_the_text_in_the_event(fakes
     assert sent["content"] == _CONTENT
     assert sent["metadata"] == {"sender": "example.test", "message_id": "m1", "title": "Invoice", "connection_id": str(connection_id)}
     assert sent["source_id"] == fakes.source_id
-    fakes.earliest.assert_awaited_once()
 
 
 async def test_an_item_already_recorded_with_the_same_content_is_skipped(fakes):

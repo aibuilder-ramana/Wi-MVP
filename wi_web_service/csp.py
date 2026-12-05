@@ -58,7 +58,8 @@ HANDLER_SHIM = r"""
     if (a === 'null') return null;
     if (/^-?\d+(\.\d+)?$/.test(a)) return Number(a);
     var q = a[0];
-    if ((q === "'" || q === '"') && a[a.length - 1] === q) return a.slice(1, -1).replace(/\\(.)/g, '$1');
+    if (q === '"' && a[a.length - 1] === q) return JSON.parse(a);   // from jsArg(): a JSON string
+    if (q === "'" && a[a.length - 1] === q) return a.slice(1, -1).replace(/\\(.)/g, '$1');
     throw new Error('unsupported handler argument: ' + a);
   }
   function run(code, el, ev) {

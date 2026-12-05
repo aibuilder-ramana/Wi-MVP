@@ -1,0 +1,112 @@
+"""confirm_pending / cancel_pending: one pair of tools for every waiting item.
+They act on the item pending.choose finds (the one the yes/no step named),
+hand a draft to its domain's write and a reminder question to wi_nudges,
+and never raise."""
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from wi_common.db.models import PendingActionStatus
+from wi_nudges import NudgeReply, NudgeStatus
+from wi_super_root.agent.tools.drafts import tools
+from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
+
+USER = uuid.uuid4()
+CONFIG = {"configurable": {"user_id": USER, "from_number": "910000000000", "inbound_message_id": "wamid.1"}}
+
+
+@pytest.fixture
+def world(monkeypatch):
+    state = SimpleNamespace(found=None, executed=[], commits=0, answered=[])
+
+    async def choose(_session, user_id, item, verb):
+        state.asked = (user_id, item, verb)
+        if isinstance(state.found, Exception):
+            raise state.found
+        return state.found
+
+    class _Session:
+        async def commit(self):
+            state.commits += 1
+
+    @asynccontextmanager
+    async def session():
+        yield _Session()
+
+    def executor(kind):
+        async def run(action, _session, user_id):
+            state.executed.append((kind, user_id))
+            return f"did {kind}", None
+        return run
+
+    async def answer_pending(user_id, from_number, wamid, pending_id, answer, **_k):
+        state.answered.append((user_id, wamid, pending_id, answer))
+        return NudgeReply(status=NudgeStatus.COMPLETED, text=f"reminder answered {answer}")
+
+    monkeypatch.setattr(tools.pending, "choose", choose)
+    monkeypatch.setattr(tools.db_manager, "session", session)
+    monkeypatch.setattr(tools, "EXECUTE", {k: executor(k) for k in tools.EXECUTE})
+    monkeypatch.setattr(tools.swiggy_tool, "_not_enabled", lambda _config: False)
+    monkeypatch.setattr(tools.nudges_service, "answer_pending", answer_pending)
+    return state
+
+
+def _action(kind):
+    return SimpleNamespace(id=uuid.uuid4(), kind=kind, payload={}, status=PendingActionStatus.PENDING)
+
+
+@pytest.mark.parametrize("kind", list(tools.EXECUTE))
+async def test_confirm_hands_each_kind_to_its_own_write(world, kind):
+    world.found = _action(kind)
+    assert await tools.confirm_pending.coroutine(config=CONFIG, item="abcd1234") == (f"did {kind}", None)
+    assert world.executed == [(kind, USER)] and world.asked == (USER, "abcd1234", "confirm")
+
+
+@pytest.mark.parametrize("kind", list(tools.CANCELLED))
+async def test_cancel_drops_each_kind_with_its_own_words(world, kind):
+    world.found = _action(kind)
+    assert await tools.cancel_pending.coroutine(config=CONFIG) == (tools.CANCELLED[kind], None)
+    assert world.found.status == PendingActionStatus.CANCELLED and world.commits == 1
+    assert world.executed == [] and world.asked == (USER, "", "cancel")
+
+
+def test_every_write_kind_can_be_confirmed_and_cancelled():
+    from wi_super_root.agent.tools.drafts.pending import WRITE_KINDS
+    assert set(tools.EXECUTE) == set(tools.CANCELLED) == set(WRITE_KINDS)
+
+
+async def test_a_reminder_question_is_answered_by_wi_nudges_and_sent_as_it_is(world):
+    world.found = _action("nudge_cancel")
+    text, artifact = await tools.confirm_pending.coroutine(config=CONFIG, item="x", answer="2")
+    assert text == "reminder answered 2" and artifact["kind"] == REMINDER_ARTIFACT_KIND
+    assert world.answered == [(USER, "wamid.1", world.found.id, "2")]
+    text, _ = await tools.cancel_pending.coroutine(config=CONFIG)
+    assert text == "reminder answered n" and world.executed == []
+
+
+async def test_a_draft_only_takes_yes_or_no(world):
+    world.found = _action("send_email")
+    text, _ = await tools.confirm_pending.coroutine(config=CONFIG, answer="2")
+    assert text == "That email draft only takes yes or no." and world.executed == []
+
+
+async def test_a_message_from_the_lookup_is_returned_and_nothing_happens(world):
+    world.found = "More than one thing is waiting - ask the user which one to confirm: ..."
+    assert (await tools.confirm_pending.coroutine(config=CONFIG))[0] == world.found
+    assert (await tools.cancel_pending.coroutine(config=CONFIG))[0] == world.found
+    assert world.executed == [] and world.commits == 0 and world.answered == []
+
+
+async def test_a_food_order_needs_food_ordering_on_for_the_number(world, monkeypatch):
+    monkeypatch.setattr(tools.swiggy_tool, "_not_enabled", lambda _config: True)
+    world.found = _action("place_food_order")
+    assert (await tools.confirm_pending.coroutine(config=CONFIG))[0] == "Food ordering isn't turned on for this number yet."
+    assert world.executed == []
+
+
+async def test_a_failure_is_an_ordinary_reply(world):
+    world.found = RuntimeError("db down")
+    assert await tools.confirm_pending.coroutine(config=CONFIG) == (tools.FAILED, None)
+    assert await tools.cancel_pending.coroutine(config=CONFIG) == (tools.FAILED, None)

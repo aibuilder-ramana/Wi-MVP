@@ -13,11 +13,12 @@ from typing import List, Optional, Tuple
 from graphiti_core.search.search_config import SearchResults
 from sqlalchemy import select
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import TopicAlias
 from wi_common.db.session import db_manager
+from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.graph.ontology import ENTITY_TYPES
 
 from .config import QueryConfig, get_settings
@@ -67,9 +68,7 @@ async def classify_message(text: str, *, user_id: uuid.UUID) -> str:
     try:
         client = _fast_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            CLASSIFY_SYSTEM_PROMPT,
+        result = await acomplete(client, CLASSIFY_SYSTEM_PROMPT,
             text,
             query_settings.classify_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -159,9 +158,7 @@ async def extract_topic_keywords(question: str, *, user_id: uuid.UUID) -> list[s
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            EXTRACT_TOPIC_SYSTEM_PROMPT,
+        result = await acomplete(client, EXTRACT_TOPIC_SYSTEM_PROMPT,
             question,
             query_settings.extract_topic_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -184,9 +181,7 @@ async def extract_relevant_entity_types(question: str, *, user_id: uuid.UUID) ->
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_entity_types_prompt(),
+        result = await acomplete(client, build_extract_entity_types_prompt(),
             question,
             query_settings.extract_topic_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -207,9 +202,7 @@ async def extract_date_range(question: str, *, user_id: uuid.UUID | None) -> tup
         # worth getting right even though it's a narrow extraction task.
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_date_range_prompt(),
+        result = await acomplete(client, build_extract_date_range_prompt(),
             question,
             query_settings.extract_date_range_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -242,9 +235,7 @@ async def extract_comparison_periods(
     try:
         client = _default_client(LLMUsage(Feature.RAG_ANSWER, user_id))
         query_settings = get_settings().query
-        result = await asyncio.to_thread(
-            client.complete,
-            build_extract_comparison_periods_prompt(),
+        result = await acomplete(client, build_extract_comparison_periods_prompt(),
             question,
             query_settings.extract_comparison_periods_max_tokens,
             temperature=query_settings.llm_temperature,
@@ -330,7 +321,32 @@ def merge_search_results(results_list: list[SearchResults]) -> SearchResults:
     )
 
 
-async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) -> str:
+def general_knowledge_system_prompt(today: str | None = None) -> str:
+    """The prompt plus today's date, rules for answering for this user, and
+    the WhatsApp style. Without the date the search model answered
+    "bachelor party destinations for December" with December 2023, for a
+    user in India it listed Miami and Vegas, and it wrote "### headings"
+    and "**bold**", which WhatsApp shows as raw symbols."""
+    today = today or f"{datetime.now(UTC):%A, %B} {datetime.now(UTC).day}, {datetime.now(UTC).year}"
+    return (
+        f"{GENERAL_KNOWLEDGE_SYSTEM_PROMPT}\n\n"
+        f"Today is {today}. Use it for anything date-sensitive; never present a past year's dates or events "
+        "as upcoming, and don't name a year unless it matters.\n"
+        "Answer for this user: if \"About the user\" gives their time zone or place, answer for that country "
+        "and city, in its currency and units (e.g. Asia/Kolkata: India, rupees, km), unless they ask about "
+        "somewhere else. Use the details from their earlier messages (group size, budget, dates) - don't "
+        "answer generically when they already told you.\n"
+        "Prices, schedules, rules and news change: use current sources and say \"as of\" the date when it "
+        "matters. If you can't find a reliable answer, say so plainly instead of guessing.\n"
+        "For a factual claim someone may want to check (a price, a rule, a schedule), end with one line: "
+        "Source: <the plain URL>.\n\n"
+        f"{WHATSAPP_STYLE}"
+    )
+
+
+async def answer_from_general_knowledge(
+    question: str, *, user_id: uuid.UUID, today: str | None = None, about_user: str = "",
+) -> str:
     """Uses the search-enabled model (see LLMConfig.search_model) instead
     of the plain fast model - lets the model itself decide, per question,
     whether answering well actually requires searching the live web
@@ -343,10 +359,8 @@ async def answer_from_general_knowledge(question: str, *, user_id: uuid.UUID) ->
     """
     usage = LLMUsage(Feature.AGENT_GENERAL_KNOWLEDGE, user_id)
     client = _search_client(usage) if get_data_access_settings().feature_flags.web_search_enabled else _fast_client(usage)
-    result = await asyncio.to_thread(
-        client.complete,
-        GENERAL_KNOWLEDGE_SYSTEM_PROMPT,
-        question,
+    result = await acomplete(client, general_knowledge_system_prompt(today),
+        f"{question}\n\nAbout the user: {about_user}" if about_user else question,
         get_settings().query.general_knowledge_max_tokens,
     )
     return result.strip() or NOT_FOUND_MESSAGE
@@ -592,9 +606,7 @@ async def _first_grounded_answer(
     """Up to synthesize_max_attempts tries for a well-formed answer that names
     no one absent from `sources` (facts, entities, messages, communities)."""
     for _ in range(query_settings.synthesize_max_attempts):
-        result = await asyncio.to_thread(
-            client.complete,
-            system_prompt,
+        result = await acomplete(client, system_prompt,
             prompt,
             query_settings.synthesize_max_tokens,
             _STRUCTURED_ANSWER_RESPONSE_FORMAT,
@@ -631,18 +643,12 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
     messages: list[str],
     communities: list[str] | None = None,
     comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
-    completeness_caveat: str | None = None,
     *,
     user_id: uuid.UUID,
 ) -> str | None:
     communities = communities or []
     if not facts and not entities and not messages and not communities:
-        # Still worth a real answer, not NotFoundFallback's generic
-        # message, when the only reason there's nothing here yet is that
-        # ingestion hasn't caught up - "nothing found" and "nothing
-        # imported yet" are different situations and shouldn't read the
-        # same to the user.
-        return completeness_caveat
+        return None
 
     sections = [
         section for section in (
@@ -652,8 +658,6 @@ async def synthesize_grounded_answer(  # noqa: PLR0913 - step06 and the groundin
             _numbered_section("Communities", communities),
         ) if section
     ]
-    if completeness_caveat:
-        sections.append(f"Data completeness note:\n{completeness_caveat}")
     prompt = f"Question: {question}\n\n" + "\n\n".join(sections)
     system_prompt = build_synthesize_prompt(comparison_periods=comparison_periods)
     query_settings = get_settings().query

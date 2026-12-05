@@ -1,9 +1,8 @@
 """The smaller agent tools and helpers: connect_account, the LinkedIn tools,
-find_people's flag/failure handling, web search, the confirmation classifier,
-carousel card building, the Meta send wrappers, the chat-model factory, the
-graph admin route and the server's own health / error handler / lifespan.
+the confirmation classifier,
+carousel card building, the Meta send wrappers, the chat-model factory and the server's own health / error handler / lifespan.
 Every outside service (Meta, OpenAI/Anthropic, Neo4j, Kafka consumers,
-PersonFinder, LinkedIn lookup) is faked."""
+LinkedIn lookup) is faked."""
 import asyncio
 import uuid
 from types import SimpleNamespace
@@ -12,13 +11,13 @@ import pytest
 
 from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
+from wi_super_root import server
 from wi_super_root.agent import llm as agent_llm
-from wi_super_root.agent import server
-from wi_super_root.agent.channel import carousel_cards as cards
-from wi_super_root.agent.channel import graph_admin_api
-from wi_super_root.agent.helpers import _confirmation_classifier as classifier
-from wi_super_root.agent.helpers import meta_tool
-from wi_super_root.agent.tools import connector_tool, linkedin_tool, personfinder_tool, search_tool
+from wi_super_root.agent.tools.drafts import confirm as classifier
+from wi_super_root.agent.tools.user import google_connect_tool as connector_tool
+from wi_super_root.agent.tools.user import linkedin_tool
+from wi_super_root.whatsapp import send as meta_tool
+from wi_super_root.whatsapp.cards import carousel_cards as cards
 
 TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 
@@ -125,54 +124,6 @@ async def test_a_profile_that_could_not_be_found_says_so(li):
     assert await run(linkedin_tool.connect_linkedin, linkedin_url="linkedin.com/in/x") == "Saved your LinkedIn info."
 
 
-# --- find_people ------------------------------------------------------------------------------
-
-@pytest.fixture
-def finder(monkeypatch):
-    state = SimpleNamespace(enabled=True, requests=[], error=None)
-
-    flags = SimpleNamespace(personfinder_enabled_for=lambda phone: state.enabled)
-    monkeypatch.setattr(personfinder_tool, "get_data_access_settings", lambda: SimpleNamespace(feature_flags=flags))
-
-    async def find(user_id, request):
-        state.requests.append((user_id, request))
-        if state.error:
-            raise state.error
-        return personfinder_tool.FindPeopleResponse(status="no_match")
-
-    monkeypatch.setattr(personfinder_tool, "run_personfinder", find)
-    return state
-
-
-async def test_find_people_is_unavailable_when_flagged_off(finder):
-    finder.enabled = False
-    result = await run(personfinder_tool.find_people, request="who knows tax?")
-    assert result["status"] == "temporarily_unavailable" and finder.requests == []
-
-
-async def test_find_people_clamps_the_result_count(finder):
-    await run(personfinder_tool.find_people, request="who knows tax?", max_results=10)
-    await run(personfinder_tool.find_people, request="who knows tax?", max_results=0)
-    assert [r.max_results for _, r in finder.requests] == [3, 1]
-    assert finder.requests[0][0] == USER
-
-
-async def test_a_personfinder_failure_is_reported_as_unavailable(finder):
-    finder.error = RuntimeError("graph down")
-    assert (await run(personfinder_tool.find_people, request="x"))["status"] == "temporarily_unavailable"
-
-
-async def test_web_search_delegates_to_general_knowledge(monkeypatch):
-    user_id = uuid.uuid4()
-
-    async def answer(query, *, user_id):
-        return f"answer to {query} for {user_id}"
-
-    monkeypatch.setattr(search_tool, "answer_from_general_knowledge", answer)
-    config = {"configurable": {"user_id": user_id}}
-    assert await search_tool.search_the_web.coroutine(query="weather", config=config) == f"answer to weather for {user_id}"
-
-
 # --- confirmation classifier ------------------------------------------------------------------------
 
 @pytest.fixture
@@ -192,32 +143,20 @@ def fast_llm(monkeypatch):
 
     agent = SimpleNamespace(provider="anthropic", model="big", fast_model="small",
                             anthropic_api_key="ak", openai_api_key="ok")
-    monkeypatch.setattr(classifier, "get_settings", lambda: SimpleNamespace(agent=agent))
-    monkeypatch.setattr(classifier, "build_client", build)
-    monkeypatch.setattr(classifier, "get_data_access_settings", lambda: SimpleNamespace(
-        feature_flags=SimpleNamespace(nudges_plumbing_enabled=state.nudges)))
+    monkeypatch.setattr(agent_llm, "get_settings", lambda: SimpleNamespace(agent=agent))
+    monkeypatch.setattr(agent_llm, "build_client", build)
     state.agent = agent
     return state
 
 
-@pytest.mark.parametrize(("reply", "label"), [
-    (" confirm\n", "CONFIRM"), ("CANCEL", "CANCEL"), ("modify", "MODIFY"), ("Sure!", "UNRELATED"),
-    (RuntimeError("rate limited"), "UNRELATED"),
-])
-async def test_the_classifier_returns_a_known_label_or_unrelated(fast_llm, reply, label):
-    fast_llm.reply = reply
-    assert await classifier.classify_pending_reply("book it", "a calendar event 'x'", user_id=TEST_USER) == label
-
-
-async def test_the_classifier_uses_the_fast_model_and_mentions_reminders_only_when_on(fast_llm):
-    await classifier.classify_pending_reply("yes", "an email", user_id=TEST_USER)
-    fast_llm.nudges = True
-    fast_llm.agent.provider, fast_llm.agent.fast_model = "openai", ""
-    await classifier.classify_pending_reply("yes", "a reminder question", user_id=TEST_USER)
-    assert fast_llm.built == [("anthropic", "small", "ak"), ("openai", "big", "ok")]
-    (first, user, max_tokens, temperature), (second, *_rest) = fast_llm.calls
-    assert "reminder" not in first and "reminder" in second
-    assert user == "Pending: an email\nUser's message: 'yes'" and (max_tokens, temperature) == (10, 0.0)
+async def test_the_yes_no_step_uses_the_fast_model(fast_llm):
+    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y"}'
+    item = classifier.Item("aaaa1111", "an email", (("y", "yes"), ("n", "no")))
+    decision = await classifier.decide("yes", [], [item], user_id=TEST_USER)
+    assert decision == classifier.Decision("answer", "aaaa1111", "y")
+    assert fast_llm.built == [("anthropic", "small", "ak")]
+    (_system, user, max_tokens, temperature), = fast_llm.calls
+    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (80, 0.0)
 
 
 # --- carousel cards ------------------------------------------------------------------------------------
@@ -260,7 +199,7 @@ def test_expert_cards_skip_unknown_experts_and_fit_the_reason():
 
 
 def test_expert_card_text_drops_a_reason_with_no_room():
-    expert = SimpleNamespace(name="N" * 140, title="T", rating=4.9, price_usd=50, price_unit="call")
+    expert = SimpleNamespace(name="N" * 140, title="T", rating=4.9, price="$50", price_unit="call")
     assert "\n\n" not in cards._expert_card_text(expert, "a reason")
     assert len(cards._expert_card_text(expert, "a reason")) <= 160
 
@@ -320,19 +259,7 @@ def test_the_chat_model_follows_the_provider_with_the_budget_callback(monkeypatc
         assert kwargs["api_key"] == "ak"
 
 
-# --- graph admin + server ---------------------------------------------------------------------------------------
-
-async def test_the_graph_admin_route_deletes_that_users_graph(monkeypatch):
-    deleted = []
-
-    class Graph:
-        async def delete_user(self, user_id):
-            deleted.append(user_id)
-
-    monkeypatch.setattr(graph_admin_api, "get_graph_service", lambda: Graph())
-    assert await graph_admin_api.delete_user_graph(str(USER)) == {"status": "deleted"}
-    assert deleted == [USER]
-
+# --- server ---------------------------------------------------------------------------------------
 
 async def test_health_reports_the_service_and_commit():
     body = await server.health_check()

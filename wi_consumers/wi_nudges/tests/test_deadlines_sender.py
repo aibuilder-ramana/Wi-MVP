@@ -16,7 +16,7 @@ from wi_nudges.deadlines import sender as dl
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, bill, deadline_json, email_text, only_row, rows, update_row
-from .helpers import NOW
+from .helpers import NOW, typed_answer
 
 
 @pytest.fixture
@@ -664,7 +664,7 @@ async def accepted_with_reminder(db, make_user, live):
     live(phone)
     await pending_row(db, user_id)
     await run(FakeSender())
-    reply = await service.handle_deadline_reply(user_id, phone, "yes", "wamid.in.1", NOW)
+    reply = await typed_answer(user_id, phone, "yes", "wamid.in.1", NOW)
     assert reply.nudge_id
     return user_id, phone, await only_row(db)
 
@@ -828,7 +828,7 @@ class AnsweringSender(FakeSender):
         from wi_nudges import service
         result = super().send_text_checked(to_number, body)
         asyncio.run_coroutine_threadsafe(
-            service.handle_deadline_reply(self.user_id, self.phone, self.answer, "wamid.in.race", NOW), self.loop,
+            typed_answer(self.user_id, self.phone, self.answer, "wamid.in.race", NOW), self.loop,
         ).result(10)
         return result
 
@@ -878,7 +878,7 @@ async def test_an_answered_question_whose_send_was_never_recorded_is_settled_by_
         await run(FakeSender())
     monkeypatch.setattr(dl, "_send", real)
     await update_row(db, (await only_row(db)).id, delivery_state="SENDING")             # claimed, never recorded
-    assert (await service.handle_deadline_reply(user_id, phone, "yes", "wamid.in.3", NOW)).text.startswith("Done.")
+    assert (await typed_answer(user_id, phone, "yes", "wamid.in.3", NOW)).text.startswith("Done.")
     row = await only_row(db)
     assert (row.status, row.delivery_state) == ("ACCEPTED", "SENT")                      # the answer settled it
     await update_row(db, row.id, delivery_state="SENDING", claimed_by="dead-worker", lease_until=NOW - timedelta(minutes=5))

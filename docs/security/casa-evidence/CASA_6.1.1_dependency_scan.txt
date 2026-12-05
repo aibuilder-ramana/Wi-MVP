@@ -1,0 +1,18 @@
+# CASA 6.1.1 evidence: dependency scan of every Wi service (pip-audit, PyPA advisory database + OSV)
+# Run 2026-11-25T01:37:12Z on main 21906ee; one pinned lockfile per service
+# pip-audit 2.10.1
+
+== llm_gateway/requirements.lock (58 pinned packages)
+No known vulnerabilities found
+
+== wi_connectors/requirements.lock (102 pinned packages)
+No known vulnerabilities found
+
+== wi_consumers/wi_nudges/requirements.lock (85 pinned packages)
+No known vulnerabilities found
+
+== wi_super_root/requirements.lock (117 pinned packages)
+No known vulnerabilities found
+
+== wi_web_service/requirements.lock (107 pinned packages)
+No known vulnerabilities found

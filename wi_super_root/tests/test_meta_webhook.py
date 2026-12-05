@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from wi_common.config import get_settings
-from wi_super_root.agent import inbound
-from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.reply import AgentReply
+from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import webhook as hook
+from wi_super_root.whatsapp.reply import AgentReply
 
 NUDGE_PAYLOAD = f"nudge:done:{uuid.uuid4()}"
 
@@ -64,7 +64,7 @@ def wired(monkeypatch):
     async def status(event):
         calls.statuses.append(event)
 
-    async def deadline_reply(from_number, body, display_name, message_id):
+    async def suggestion_toggle(from_number, body, display_name, message_id):
         calls.deadline_replies.append((from_number, body, message_id))
 
     async def fail(wamid, now=None):
@@ -78,7 +78,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(hook, "_answer_via_agent", answer)
     monkeypatch.setattr(hook, "_handle_possible_link_code", link_code)
     monkeypatch.setattr(hook, "_handle_status", status)
-    monkeypatch.setattr(hook, "_handle_possible_deadline_reply", deadline_reply)
+    monkeypatch.setattr(hook, "_handle_possible_suggestion_toggle", suggestion_toggle)
     monkeypatch.setattr(hook, "_recent_message_ids", type(hook._recent_message_ids)())
     monkeypatch.setattr(hook, "_recent_message_ids_set", set())
     return calls, state
@@ -143,6 +143,20 @@ async def test_a_tap_on_an_old_wi_social_card_is_ignored(wired, message):
     calls, _ = wired
     await handle({"id": "wamid.s", "from": "14155550100", **message})
     assert calls.nudge_taps == calls.answers == [] and calls.finished == ["wamid.s"]
+
+
+@pytest.mark.parametrize(("payload", "title", "words"), [
+    ("clarify:just_suggest", "Just suggest", "Just suggest - go ahead and assume the rest."),
+    ("plan:make", "Make it a plan", "Yes, make it a plan Wi tracks with me."),
+    ("plan:no", "No thanks", "No thanks, I don't need a plan."),
+])
+async def test_an_answer_button_tap_reaches_the_agent_as_words(wired, payload, title, words):
+    """The "Just suggest" and plan-offer buttons (agent/tools/answers/plan.py) work like typing those words."""
+    calls, _ = wired
+    await handle({"id": "wamid.b", "from": "14155550100", "type": "interactive",
+                  "interactive": {"type": "button_reply", "button_reply": {"id": payload, "title": title}}})
+    [(from_number, body, _kwargs)] = calls.answers
+    assert (from_number, body) == ("14155550100", words) and calls.nudge_taps == []
 
 
 async def test_an_unknown_payload_is_ignored_and_finished(wired):
@@ -253,7 +267,7 @@ async def test_the_tap_outcome_is_written_into_the_agents_thread(tap_env):
 
 
 async def test_a_demo_account_taps_reach_nudges_like_anyone_else(tap_env):
-    """Signed-in demo accounts use the real reminder and agent paths (pipeline.py); a stale
+    """Signed-in demo accounts use the real reminder and agent paths (whatsapp/turns.py); a stale
     guard here once dropped their taps and typed answers, so a question Wi had sent them
     could never be answered."""
     tap_env.demo = True
@@ -386,7 +400,7 @@ async def test_a_status_that_keeps_failing_is_logged_and_swallowed(monkeypatch, 
         raise ConnectionError("db down")
 
     monkeypatch.setattr(hook.nudges_service, "record_status", always_fails)
-    with caplog.at_level(logging.ERROR, logger="wi_super_root.agent.channel.meta_webhook"):
+    with caplog.at_level(logging.ERROR, logger="wi_super_root.whatsapp.webhook"):
         await hook._handle_status(inbound.StatusEvent("wamid.X", "delivered", None, None, None))   # must not raise
     assert any("failed to apply delivery status" in r.getMessage() for r in caplog.records)
 
@@ -403,42 +417,41 @@ async def test_an_unknown_tap_is_not_retried_or_reported_as_a_failure(tap_env, m
     assert tap_env.handled == [] and told == [] and instant_retries == []
 
 
-# ------------------------------------------- typed answers to a deadline suggestion
+# ------------------------------- the only typed message that skips the agent: a toggle
 
-@pytest.mark.parametrize("body", ["yes", "Yes", "no", "No thanks", "details", "why"])
-async def test_a_bare_answer_is_offered_to_the_deadline_suggestion_handler_first(wired, body):
+@pytest.mark.parametrize("body", ["stop suggesting promises", "suggest deadlines again"])
+async def test_a_suggestion_toggle_is_applied_directly(wired, body):
     calls, _ = wired
     await handle(text(body, "wamid.ans"))
     assert calls.deadline_replies == [("14155550100", body, "wamid.ans")]
     assert calls.answers == [] and calls.finished == ["wamid.ans"]
 
 
-@pytest.mark.parametrize("body", ["remind me to call mom", "yes and remind me tomorrow", "what's on my calendar"])
-async def test_anything_longer_goes_straight_to_the_agent(wired, body):
+@pytest.mark.parametrize("body", ["yes", "No thanks", "details", "why", "remind me to call mom", "what's on my calendar"])
+async def test_an_answer_goes_to_the_agent_and_its_one_yes_no_step(wired, body):
+    """A yes, no or "details" to a suggestion is read by the agent's one
+    yes/no step, like every other answer (agent/tools/drafts/confirm.py)."""
     calls, _ = wired
     await handle(text(body))
     assert calls.deadline_replies == [] and len(calls.answers) == 1
 
 
-async def test_with_the_plumbing_off_a_bare_yes_goes_to_the_agent_as_before(wired, monkeypatch):
+async def test_with_the_plumbing_off_a_toggle_goes_to_the_agent_as_before(wired, monkeypatch):
     calls, _ = wired
     monkeypatch.setattr(get_settings().feature_flags, "nudges_plumbing_enabled", False)
-    await handle(text("yes"))
+    await handle(text("stop suggesting promises"))
     assert calls.deadline_replies == [] and len(calls.answers) == 1
 
 
 @pytest.fixture
 def reply_env(monkeypatch):
-    env = SimpleNamespace(sent=[], touched=[], disclosures=[], recorded=[], asked_agent=[], demo=False, reply=None,
+    env = SimpleNamespace(sent=[], touched=[], disclosures=[], recorded=[], asked_agent=[], reply=None,
                           user=SimpleNamespace(id=uuid.uuid4()), handled=[])
 
     async def get_user(phone):
         return env.user
 
-    async def is_demo(user_id):
-        return env.demo
-
-    async def handle_reply(user_id, from_number, body, message_id):
+    async def handle_toggle(user_id, from_number, body, message_id):
         env.handled.append((user_id, from_number, body, message_id))
         return env.reply
 
@@ -458,7 +471,7 @@ def reply_env(monkeypatch):
         env.asked_agent.append((from_number, body, kwargs))
 
     monkeypatch.setattr(hook, "get_user_by_phone", get_user)
-    monkeypatch.setattr(hook.nudges_service, "handle_deadline_reply", handle_reply)
+    monkeypatch.setattr(hook.nudges_service, "handle_suggestion_toggle", handle_toggle)
     monkeypatch.setattr(hook, "touch_nudge_window", touch)
     monkeypatch.setattr(hook, "send_pending_nudge_disclosures", disclosures)
     monkeypatch.setattr(hook, "send_agent_reply", send)
@@ -467,34 +480,24 @@ def reply_env(monkeypatch):
     return env
 
 
-async def test_an_answer_to_a_suggestion_is_sent_with_its_buttons_and_written_into_the_thread(reply_env):
-    reply_env.reply = SimpleNamespace(text="Done. I'll remind you on Friday at 9 AM.", buttons=[SimpleNamespace(id="nudge:cf:x:y", title="Yes")])
-    await hook._handle_possible_deadline_reply("14155550100", "yes", "Sam", "wamid.in.1")
-    assert reply_env.handled == [(reply_env.user.id, "14155550100", "yes", "wamid.in.1")]
+async def test_a_toggle_reply_is_sent_and_written_into_the_thread(reply_env):
+    reply_env.reply = SimpleNamespace(text="Okay - no more promise suggestions.", buttons=[SimpleNamespace(id="nudge:x", title="Undo")])
+    await hook._handle_possible_suggestion_toggle("14155550100", "stop suggesting promises", "Sam", "wamid.in.1")
+    assert reply_env.handled == [(reply_env.user.id, "14155550100", "stop suggesting promises", "wamid.in.1")]
     [sent] = reply_env.sent
-    assert sent.messages[0].text == "Done. I'll remind you on Friday at 9 AM." and sent.messages[0].buttons == [{"id": "nudge:cf:x:y", "title": "Yes"}]
-    assert reply_env.recorded == [(reply_env.user.id, "14155550100", "Done. I'll remind you on Friday at 9 AM.")]
+    assert sent.messages[0].text == "Okay - no more promise suggestions." and sent.messages[0].buttons == [{"id": "nudge:x", "title": "Undo"}]
+    assert reply_env.recorded == [(reply_env.user.id, "14155550100", "Okay - no more promise suggestions.")]
     assert reply_env.touched == [reply_env.user.id] and reply_env.disclosures == ["14155550100"] and reply_env.asked_agent == []
 
 
-async def test_when_nothing_is_waiting_the_message_goes_to_the_agent_unchanged(reply_env):
+async def test_text_that_is_not_a_toggle_goes_to_the_agent_unchanged(reply_env):
     reply_env.reply = None
-    await hook._handle_possible_deadline_reply("14155550100", "yes", "Sam", "wamid.in.2")
+    await hook._handle_possible_suggestion_toggle("14155550100", "stop suggesting promises please?", "Sam", "wamid.in.2")
     [(from_number, body, kwargs)] = reply_env.asked_agent
-    assert (from_number, body) == ("14155550100", "yes")
+    assert (from_number, body) == ("14155550100", "stop suggesting promises please?")
     assert kwargs["message_id"] == "wamid.in.2" and kwargs["profile_name"] == "Sam"
     assert kwargs["send_buttons_fn"] is hook.send_reply_buttons_message
     assert reply_env.sent == [] and reply_env.recorded == []
-
-
-async def test_a_demo_account_s_yes_is_answered_not_handed_to_the_agent(reply_env):
-    """The incident: a demo-flagged account said "yes" to a deadline question, the route
-    skipped it, the agent read it as an answer to its Diwali question, and nothing was confirmed."""
-    reply_env.demo = True
-    reply_env.reply = SimpleNamespace(text="Done. I'll remind you on Monday at 9 AM.", buttons=[])
-    await hook._handle_possible_deadline_reply("14155550100", "yes", None, "wamid.in.3")
-    assert len(reply_env.handled) == 1 and reply_env.asked_agent == []
-    assert reply_env.sent and reply_env.sent[0].messages[0].text.startswith("Done.")
 
 
 async def test_an_unknown_number_falls_through_to_the_agent(reply_env, monkeypatch):
@@ -502,7 +505,7 @@ async def test_an_unknown_number_falls_through_to_the_agent(reply_env, monkeypat
         return None
 
     monkeypatch.setattr(hook, "get_user_by_phone", nobody)
-    await hook._handle_possible_deadline_reply("19990000000", "no", None, "wamid.in.4")
+    await hook._handle_possible_suggestion_toggle("19990000000", "stop suggesting promises", None, "wamid.in.4")
     assert len(reply_env.asked_agent) == 1 and reply_env.sent == []
 
 
@@ -513,11 +516,11 @@ async def test_a_database_error_is_retried_then_surfaces_so_the_message_is_repro
         attempts["n"] += 1
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(hook.nudges_service, "handle_deadline_reply", flaky)
+    monkeypatch.setattr(hook.nudges_service, "handle_suggestion_toggle", flaky)
     async def no_wait(_seconds):
         return None
 
     monkeypatch.setattr(hook.asyncio, "sleep", no_wait)
     with pytest.raises(RuntimeError):
-        await hook._handle_possible_deadline_reply("14155550100", "yes", None, "wamid.in.5")
+        await hook._handle_possible_suggestion_toggle("14155550100", "stop suggesting promises", None, "wamid.in.5")
     assert attempts["n"] == 3 and reply_env.asked_agent == [] and reply_env.sent == []

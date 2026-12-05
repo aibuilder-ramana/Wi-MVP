@@ -1,0 +1,23 @@
+{
+  "version": "criticality/v1.2",
+  "model": "jev-1.14.0",
+  "questions": {
+    "critical": {
+      "instructions": "Does `prompt` raise a real problem, worry or decision that matters to the sender or to someone they care about? Use `conversation` (the latest messages between the sender and their assistant Wi, oldest first) and `summary` (older chats) only to understand what `prompt` refers to. Use `about_user` (what the sender has told Wi about themselves) to judge what `prompt` means for this sender - a detail there can make an everyday request matter, or leave it everyday.",
+      "criteria": {
+        "true": "It raises something with real consequences, such as health, safety, money, legal standing, work, education, housing or a relationship, including finding a trusted person or service to handle it. A worry about someone counts even when the message is very short, or names them without saying who they are (they may be a family member, a friend or a pet).",
+        "false": "It is a greeting, thanks, small talk, a figure of speech, trivia or general knowledge, a lookup of the sender's own email, calendar, reminders, bills or contacts, a simple command or reminder, or a minor everyday choice such as what to eat or watch."
+      }
+    }
+  },
+  "scoring": {
+    "type": "single",
+    "question": "critical"
+  },
+  "thresholds": {
+    "suppress_below": 0.65,
+    "critical": 0.85
+  },
+  "notes": "v1.1's question, criteria and thresholds, given Wi's own window instead of the last two user messages: `conversation` (last 10 turns, user and Wi, no tool results), `summary`, `about_user` (identity, preferences, matched memories). Thresholds not refitted: to be compared with v1.1 on the same examples before it is made live (CRITICALITY_BUNDLE).",
+  "inputs": "conversation"
+}

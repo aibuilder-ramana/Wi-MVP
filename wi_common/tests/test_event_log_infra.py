@@ -93,6 +93,20 @@ async def test_emit_event_is_an_idempotent_insert():
     assert params["user_id"] == user_id and params["content"] == "body" and params["event_metadata"] == {"subject": "s"}
 
 
+async def test_emit_event_never_stores_null_metadata():
+    """The relay reads NULL metadata as 'already sent by the old relay'."""
+    statements = []
+
+    async def execute(statement):
+        statements.append(statement)
+
+    await event_log.emit_event(
+        SimpleNamespace(execute=execute), user_id=uuid.uuid4(), source_type="GMAIL_MESSAGE",
+        source_id=uuid.uuid4(), content_hash="h", content="body", metadata=None,
+    )
+    assert statements[0].compile(dialect=postgresql.dialect()).params["event_metadata"] == {}
+
+
 # -------------------------------------------------------- log_task_exception
 
 async def test_a_crashed_background_task_is_logged_critically(caplog):
@@ -129,46 +143,11 @@ async def test_a_cancelled_or_finished_task_logs_nothing(caplog):
 
 # --------------------------------------------------------------- relay loop
 
-async def test_the_relay_creates_its_cursor_on_first_run(monkeypatch):
-    stop = asyncio.Event()
-    added = []
-
-    class Session:
-        async def get(self, model, key):
-            return None
-
-        def add(self, row):
-            added.append(row)
-
-        async def flush(self):
-            pass
-
-        async def execute(self, statement):
-            stop.set()
-            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
-
-    class SessionCM:
-        async def __aenter__(self):
-            return Session()
-
-        async def __aexit__(self, *exc):
-            return False
-
-    monkeypatch.setattr(event_log, "_get_producer", AsyncMock())
-    monkeypatch.setattr(event_log.db_manager, "session", lambda: SessionCM())
-    await asyncio.wait_for(event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0), 5)
-    [cursor] = added
-    assert cursor.consumer_name == event_log._RELAY_CURSOR_NAME and cursor.last_processed_event_id == 0
-
-
 async def test_the_relay_waits_out_its_poll_interval_between_passes(monkeypatch):
     stop = asyncio.Event()
     passes = []
 
     class Session:
-        async def get(self, model, key):
-            return SimpleNamespace(last_processed_event_id=0)
-
         async def execute(self, statement):
             passes.append(1)
             if len(passes) == 2:

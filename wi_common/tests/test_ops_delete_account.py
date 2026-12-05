@@ -18,15 +18,16 @@ TOKEN = "t" * 40
 
 @pytest.fixture
 def env(monkeypatch):
-    state = SimpleNamespace(users=[uuid.uuid4(), uuid.uuid4()], deleted=[], super_root_calls=[], left={})
+    state = SimpleNamespace(users=[uuid.uuid4(), uuid.uuid4()], deleted=[], super_root_calls=[], left={}, asked=[])
 
-    async def user_ids_for(national):
+    async def user_ids_for(digits):
+        state.asked.append(digits)
         return [u for u in state.users if u not in state.deleted]
 
     async def delete_account(user_id):
         state.deleted.append(user_id)
 
-    async def rows_left(user_ids, national):
+    async def rows_left(user_ids, digits):
         return state.left
 
     class _Http:
@@ -71,24 +72,33 @@ def test_every_account_on_the_number_is_deleted_and_reported(env):
     assert response.status_code == 200
     assert response.json() == {"phone": "****2536", "accounts_deleted": 2, "complete": True, "left": {}}
     assert state.deleted == state.users
-    assert state.super_root_calls == ["http://sr/internal/users/by-phone/8307952536"]
+    # Every digit, country code included: never the last ten alone.
+    assert state.asked[0] == "918307952536"
+    assert state.super_root_calls == ["http://sr/internal/users/by-phone/918307952536"]
 
 
 def test_anything_left_is_reported_not_hidden(env):
     state, client = env
     state.left = {"nudges": 1}
-    body = client.delete("/internal/ops/accounts/by-phone/8307952536", headers={"X-Service-Token": TOKEN}).json()
+    body = client.delete("/internal/ops/accounts/by-phone/918307952536", headers={"X-Service-Token": TOKEN}).json()
     assert body["complete"] is False and body["left"] == {"nudges": 1}
 
 
 def test_a_number_with_no_account_still_clears_whatsapp_history(env):
     state, client = env
     state.users = []
-    body = client.delete("/internal/ops/accounts/by-phone/8307952536", headers={"X-Service-Token": TOKEN}).json()
+    body = client.delete("/internal/ops/accounts/by-phone/918307952536", headers={"X-Service-Token": TOKEN}).json()
     assert body["accounts_deleted"] == 0 and body["complete"] is True
-    assert state.super_root_calls == ["http://sr/internal/users/by-phone/8307952536"]
+    assert state.super_root_calls == ["http://sr/internal/users/by-phone/918307952536"]
 
 
 def test_garbage_is_refused(env):
     _, client = env
     assert client.delete("/internal/ops/accounts/by-phone/12", headers={"X-Service-Token": TOKEN}).status_code == 400
+
+
+def test_a_partial_number_is_refused(env):
+    # A suffix this short could match (and delete) other people's threads.
+    state, client = env
+    assert client.delete("/internal/ops/accounts/by-phone/307952536", headers={"X-Service-Token": TOKEN}).status_code == 400
+    assert state.deleted == [] and state.super_root_calls == []

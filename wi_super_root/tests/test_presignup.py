@@ -18,10 +18,9 @@ from sqlalchemy.exc import IntegrityError
 
 from wi_common.db.models import User
 from wi_meta import Sent, Unknown
-from wi_super_root.agent import onboarding
-from wi_super_root.agent.onboarding import presignup_graph as pg
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root import onboarding
+from wi_super_root.onboarding import presignup_graph as pg
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 PHONE = "14155550123"
 

@@ -1,6 +1,7 @@
-"""The command handlers behind manage_nudges: create, list, modify,
-snooze, complete, skip, cancel, undo, settings, and confirm/decline of a
-pending question. Each runs inside the caller's transaction and returns a
+"""The command handlers behind manage_reminders: create, list, modify,
+snooze, complete, skip, cancel, undo and settings, plus resolve_pending:
+the answer to a parked question (a tapped button, or a typed answer the
+agent's one yes/no step worked out - service.answer_pending). Each runs inside the caller's transaction and returns a
 NudgeReply - it never raises for a user-level problem (unknown reminder,
 illegal state, stale list); those become replies.
 
@@ -65,16 +66,7 @@ _OPT_IN = re.compile(
 _PRIVATE = re.compile(r"\b(private|hide|don'?t show|not show|lock ?screen)\b", re.I)
 _DETAILED = re.compile(r"\b(detailed|show (the )?(text|details|reminder)|show it)\b", re.I)
 _TZ_CHANGE = re.compile(r"\b(time ?zone|timezone)\b", re.I)
-# The model picks confirm/decline from a conversation that can still END on
-# a reminder question the user already answered by tapping a button (taps
-# never enter the agent's history), so a fresh request such as "what
-# reminders do I have" sometimes arrives as confirm/decline. A question
-# about the list is never an answer to a pending question.
-_LIST_REQUEST = re.compile(
-    r"\b(?:what|which|show|list|see|view|any)\b[^?.!]*\b(?:reminders?|nudges?)\b|\bmy (?:reminders?|nudges?)\b", re.I)
-_BARE_ANSWER = re.compile(
-    r"^\W*(?:y|yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|do it|go ahead|please do|sounds good|that works"
-    r"|n|no|nope|nah|no thanks|no thank you|cancel(?: it)?|never ?mind|don'?t)\W*$", re.I)
+
 
 
 @dataclass
@@ -860,43 +852,7 @@ async def _latest_pending_create(session: AsyncSession, ctx: NudgeContext, await
     return None
 
 
-# --------------------------------------------------- confirm / decline pending
-
-async def typed_answer(
-    session: AsyncSession, ctx: NudgeContext, answer: str, llm_complete: LlmComplete, request: str = "",
-) -> NudgeReply:
-    """A typed "yes" / "no" / "cancel it": arbitrated over EVERY live pending
-    action (nudge, email draft, calendar draft) - guessing which one the
-    user meant would be a real mistake, so more than one kind asks."""
-    live = await repo.live_pending(session, ctx.user_id, ctx.now)
-    if not live:
-        if request and not _BARE_ANSWER.search(request):
-            # Not a yes/no at all - say what Wi can do instead of a wrong "nothing waiting".
-            return reply(S.NEEDS_CLARIFICATION,
-                         "I can set, list, move, snooze, finish or cancel reminders - what would you like to do?")
-        return reply(S.NOT_FOUND, "I'm not waiting on an answer from you right now. What would you like to do?")
-    if len({p.kind for p in live}) > 1:
-        labels = sorted({_kind_label(p.kind) for p in live})
-        return reply(S.NEEDS_CLARIFICATION, f"You have more than one thing waiting ({' and '.join(labels)}) - say which one you mean.")
-    pending = live[0]
-    if not pending.kind.startswith("nudge_"):
-        return reply(S.NOT_FOUND, f"There's no pending reminder to {'confirm' if answer == 'y' else 'cancel'} - did you mean the pending {_kind_label(pending.kind)}?")
-    if _needs_choice(pending) and answer == "y":
-        return reply(S.NEEDS_CLARIFICATION, pending.payload.get("question", "Which one?"), _buttons_for_pending(pending),
-                     pending_id=pending.id)
-    return await resolve_pending(session, ctx, pending, answer, llm_complete)
-
-
-def _kind_label(kind: str) -> str:
-    return {
-        "send_email": "email draft", "create_event": "calendar event draft", "nudge_deadline_suggestion": "deadline question",
-    }.get(kind, "reminder question")
-
-
-def _needs_choice(pending: PendingAgentAction) -> bool:
-    awaiting = pending.payload.get("awaiting")
-    return bool(pending.payload.get("awaiting_scope")) or awaiting in ("which_day", "month_end")
-
+# ----------------------------------------------------- answer a pending question
 
 def _ask_again(pending: PendingAgentAction, fallback: str) -> NudgeReply:
     """The parked question again, with its buttons, when the answer did not fit it."""
@@ -1007,8 +963,4 @@ async def dispatch(
         return await _WITH_MODEL[action](session, ctx, command, llm_complete)
     if action in _PLAIN:
         return await _PLAIN[action](session, ctx, command)
-    if action in ("confirm", "decline"):
-        if _LIST_REQUEST.search(command.request or ""):
-            return await list_nudges(session, ctx, command)
-        return await typed_answer(session, ctx, "y" if action == "confirm" else "n", llm_complete, command.request or "")
     return reply(S.NEEDS_CLARIFICATION, "I can set, list, move, snooze, finish or cancel reminders - what would you like to do?")

@@ -8,7 +8,7 @@ import logging
 import uuid
 from typing import Any, TypedDict
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 
@@ -135,9 +135,7 @@ async def rank_candidates(  # noqa: PLR0913 - user_id and client are keyword-onl
     )
     try:
         llm = client or _client(user_id)
-        raw = await asyncio.to_thread(
-            llm.complete,
-            RANK_PEOPLE_SYSTEM_PROMPT,
+        raw = await acomplete(llm, RANK_PEOPLE_SYSTEM_PROMPT,
             prompt,
             700,
             _RANK_RESPONSE_FORMAT,

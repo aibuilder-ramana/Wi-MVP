@@ -235,3 +235,32 @@ async def test_a_missing_title_asks_what_to_remind(db, make_user):
     user_id, phone = await make_user()
     reply = await service.handle_command(ctx(user_id, phone), cmd("create", "remind me", when_text="tomorrow"))
     assert reply.status == S.NEEDS_CLARIFICATION and "What should I remind you about" in reply.text
+
+
+# --- create_reminder_at: a reminder at a time Wi already knows (a booked call) -----
+
+async def test_a_reminder_at_an_exact_time_needs_no_questions(db, make_user):
+    user_id, _ = await make_user(tz="Asia/Kolkata")
+    due = datetime(2026, 10, 30, 10, 15, tzinfo=UTC)
+    assert await service.create_reminder_at(user_id, "Call with Priya Raman", due, "Asia/Kolkata", "expert_booking", NOW)
+    occurrence, nudge = await only_occurrence(db, user_id)
+    assert occurrence.due_at == due and occurrence.due_local == datetime(2026, 10, 30, 15, 45)
+    assert occurrence.state == "SCHEDULED" and occurrence.next_fire_at == due
+    assert nudge.title == "Call with Priya Raman" and nudge.kind == "event" and nudge.source == "expert_booking"
+
+
+async def test_booking_is_the_opt_in(db, make_user):
+    user_id, _ = await make_user(opted_in=False)
+    assert await service.create_reminder_at(user_id, "Call", NOW.replace(hour=23), "UTC", "expert_booking", NOW)
+    async with db.session() as session:
+        assert (await session.get(NudgePreference, user_id)).opted_in_at == NOW
+
+
+async def test_no_reminder_for_someone_who_turned_reminders_off_or_a_past_time(db, make_user):
+    user_id, _ = await make_user()
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).opted_out_at = NOW
+    assert not await service.create_reminder_at(user_id, "Call", NOW.replace(hour=23), "UTC", "expert_booking", NOW)
+    other, _ = await make_user()
+    assert not await service.create_reminder_at(other, "Call", NOW, "UTC", "expert_booking", NOW)
+    assert await occurrences(db, user_id) == [] and await occurrences(db, other) == []

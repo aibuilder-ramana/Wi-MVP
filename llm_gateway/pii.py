@@ -8,6 +8,11 @@ other ids are left alone - they are how a log line is traced.
 Query strings are cut from every URL and request path in the text
 (`/auth/callback?<redacted>`): they carry OAuth codes, state tokens and
 search terms, and request lines (uvicorn's access log, httpx) include them.
+
+So is the last path segment of /expert/... share links, and of the old
+/connect/whatsapp/<token> and /connect/swiggy/<token> shape (connect links
+now carry their token in the #fragment, which never reaches a server):
+a log line or trace must never hold a usable link (CASA 2.1.1, 6.5.1).
 """
 import re
 from typing import Any
@@ -19,6 +24,9 @@ _WA_ID = re.compile(r"\b(whatsapp:)?\+?\d{7,11}(\d{4})\b(?![\-:])")
 # A URL (scheme://host/path) or an absolute path at a word boundary, then "?query".
 _QUERY = re.compile(r"((?:\b[a-zA-Z][a-zA-Z0-9+.\-]*://|(?<![\w/.:?=&%-])/)[^\s?#\"'<>]*)\?[^\s#\"'<>]+")
 QUERY_REDACTED = "?<redacted>"
+# Paths whose last segment is a bearer token.
+_PATH_TOKEN = re.compile(r"(/(?:connect/whatsapp|connect/swiggy|expert)/)[^\s/?#\"'<>]+")
+PATH_TOKEN_REDACTED = "<redacted>"  # noqa: S105 - a placeholder, not a secret
 PII_KEYS = frozenset({
     "phone", "phone_number", "from_number", "to_number", "wa_id", "email", "google_email",
     "email_address", "emailaddress", "sender", "recipients", "name", "icloud_email",
@@ -27,6 +35,7 @@ PII_KEYS = frozenset({
 
 def mask_text(text: str) -> str:
     text = _QUERY.sub(lambda m: m.group(1) + QUERY_REDACTED, text)
+    text = _PATH_TOKEN.sub(lambda m: m.group(1) + PATH_TOKEN_REDACTED, text)
     text = _EMAIL.sub(lambda m: f"***@{m.group(1)}", text)
     return _PHONE.sub(lambda m: f"+********{m.group(1)}", text)
 

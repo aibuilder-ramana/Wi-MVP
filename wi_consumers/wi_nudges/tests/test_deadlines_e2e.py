@@ -16,7 +16,7 @@ from wi_nudges.deadlines import sender as dl
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
-from .helpers import NOW
+from .helpers import NOW, typed_answer
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires_privately(db, make_
     await dl.run_once(sender, "w1", NOW)
     assert [c[0] for c in sender.calls] == ["text"] and "Reply YES or NO" in sender.calls[0][2]
 
-    answer = await service.handle_deadline_reply(user_id, phone, "Yes", "wamid.in.1", NOW + timedelta(minutes=5))
+    answer = await typed_answer(user_id, phone, "Yes", "wamid.in.1", NOW + timedelta(minutes=5))
     assert answer.text == "Done. I'll remind you on Friday, November 13 at 9:00 AM."
 
     fire_time = datetime(2026, 11, 13, 17, 0, 10, tzinfo=UTC)
@@ -78,7 +78,7 @@ async def test_the_declined_path_ends_quietly(db, make_user, live):
     event = await add_email(db, user_id)
     await intake.handle(event, event.content, FakeLlm(), "m", NOW)
     await dl.run_once(FakeSender(), "w1", NOW)
-    assert (await service.handle_deadline_reply(user_id, phone, "no", "wamid.in.1", NOW)).text == "Okay, no reminder."
+    assert (await typed_answer(user_id, phone, "no", "wamid.in.1", NOW)).text == "Okay, no reminder."
     sender = FakeSender()
     await dl.run_once(sender, "w1", NOW + timedelta(days=2))
     assert sender.calls == [] and (await only_row(db)).status == "DECLINED"

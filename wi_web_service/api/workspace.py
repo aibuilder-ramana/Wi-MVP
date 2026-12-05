@@ -24,7 +24,7 @@ logger = logging.getLogger("wi_web_service")
 
 REPLY_CHANNELS = ("messages", "whatsapp")
 
-# Same pattern as wi_super_root/agent/tools/linkedin_tool.py's
+# Same pattern as wi_super_root/agent/tools/user/linkedin_tool.py's
 # _LINKEDIN_URL_RE - duplicated rather than imported, since wi_web_service
 # and wi_super_root deliberately share no code of their own, only the
 # wi_linkedin lookup package and the users DB underneath both of them.
@@ -206,7 +206,7 @@ async def disconnect_sms(request: Request, user: User = CurrentUser) -> Workspac
 async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user: User = CurrentUser) -> WorkspaceResponse:
     """Pasting a LinkedIn link directly on the website - same lookup+
     persist work as WhatsApp's connect_linkedin tool (wi_super_root/
-    agent/tools/linkedin_tool.py's call to store_linkedin_profile),
+    agent/tools/user/linkedin_tool.py's call to store_linkedin_profile),
     duplicated here rather than imported for the same reason
     disconnect_linkedin's own docstring gives: wi_web_service and
     wi_super_root share no code of their own, only the wi_linkedin
@@ -237,7 +237,7 @@ async def disconnect_linkedin(request: Request, user: User = CurrentUser) -> Wor
     generic app_ui.py disconnectConnector(key) call, just a different
     key) - there's no live connection to flip a status on here, so this
     just clears the stored lookup off the user's row. get_stored_linkedin_context
-    (wi_super_root/agent/helpers/_linkedin.py) then correctly reports
+    (wi_super_root/agent/tools/user/connections/linkedin.py) then correctly reports
     nothing on file again, so the next career question re-prompts for a
     LinkedIn link instead of reusing stale data.
     """

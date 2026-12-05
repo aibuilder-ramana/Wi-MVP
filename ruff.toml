@@ -65,7 +65,7 @@ extend-ignore = [
 # Wi's own packages, so imports sort the same way in every directory.
 known-first-party = [
     "wi_common", "wi_connectors", "wi_consumers", "wi_super_root", "wi_web_service",
-    "llm_gateway", "wi_meta", "wi_nudges", "wi_rag", "wi_personfinder",
+    "llm_gateway", "wi_meta", "wi_nudges", "wi_rag", "wi_personfinder", "wi_criticality",
 ]
 
 # --- Complexity limits (quality/complexity-limit) ---------------------------

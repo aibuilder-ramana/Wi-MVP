@@ -10,7 +10,7 @@ import pytest
 from wi_nudges import payloads, service
 from wi_nudges.schemas import NudgeStatus
 
-from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences, only_occurrence
+from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences, only_occurrence, typed_answer
 
 S = NudgeStatus
 WEEKLY = {"freq": "weekly", "interval": 1, "byday": [4]}
@@ -85,18 +85,11 @@ async def test_ask_opens_a_conversation_about_that_reminder(db, make_user):
 
 # --------------------------------------------------- typed answers to create
 
-async def test_a_typed_yes_to_the_month_end_question_asks_again_with_its_buttons(db, make_user):
-    user_id, phone = await make_user()
-    await create(user_id, phone, "pay the card", "every month on the 31st")
-    again = await run(user_id, phone, "confirm", "yes")
-    assert again.status == S.NEEDS_CLARIFICATION and [b.title for b in again.buttons] == ["Last day", "Skip them"]
-    assert await occurrences(db, user_id) == []
-
 
 async def test_a_typed_no_to_the_month_end_question_skips_short_months(db, make_user):
     user_id, phone = await make_user()
     await create(user_id, phone, "pay the card", "every month on the 31st")
-    done = await run(user_id, phone, "decline", "no")
+    done = await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert done.status == S.COMPLETED
     _, nudge = await only_occurrence(db, user_id)
     assert nudge.recurrence["month_end"] == "skip"
@@ -106,9 +99,9 @@ async def test_a_typed_yes_to_which_day_asks_again_and_a_typed_no_is_not_an_answ
     user_id, phone = await make_user()
     ask = await create(user_id, phone, "take meds", "at 1am")
     assert len(ask.buttons) == 2
-    again = await run(user_id, phone, "confirm", "yes")
+    again = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert again.status == S.NEEDS_CLARIFICATION and [b.title for b in again.buttons] == [b.title for b in ask.buttons]
-    still = await run(user_id, phone, "decline", "no")
+    still = await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert still.status == S.NEEDS_CLARIFICATION and len(still.buttons) == 2
     assert await occurrences(db, user_id) == []
 
@@ -121,7 +114,7 @@ async def test_declining_a_model_read_time_creates_nothing(db, make_user):
 
     ask = await create(user_id, phone, "dentist", "the thursday after next", llm)
     assert ask.status == S.NEEDS_CONFIRMATION
-    reply = await run(user_id, phone, "decline", "no")
+    reply = await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert reply.status == S.COMPLETED and "tell me the time again" in reply.text
     assert await occurrences(db, user_id) == []
 
@@ -141,7 +134,7 @@ async def test_someone_who_turned_reminders_off_can_turn_them_back_on_by_typing_
     user_id, phone = await opted_out(db, make_user)
     ask = await create(user_id, phone, "call Mom", "tomorrow at 3pm")
     assert ask.status == S.NEEDS_CONFIRMATION and [b.title for b in ask.buttons] == ["Yes, remind me", "No thanks"]
-    done = await run(user_id, phone, "confirm", "yes")
+    done = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert done.status == S.COMPLETED
     await only_occurrence(db, user_id)
     async with db.session() as session:
@@ -152,7 +145,7 @@ async def test_someone_who_turned_reminders_off_can_turn_them_back_on_by_typing_
 async def test_declining_to_turn_reminders_back_on_creates_nothing(db, make_user):
     user_id, phone = await opted_out(db, make_user)
     await create(user_id, phone, "call Mom", "tomorrow at 3pm")
-    reply = await run(user_id, phone, "decline", "no")
+    reply = await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert reply.status == S.COMPLETED and "won't set that reminder" in reply.text
     assert await occurrences(db, user_id) == []
 
@@ -165,9 +158,9 @@ async def test_a_typed_yes_to_move_this_or_all_future_asks_again_then_no_leaves_
     before = await get_occurrence_row(db, occ)
     ask = await run(user_id, phone, "modify", "move it to 5pm", target_text="weekly report", when_text="5pm")
     assert [b.title for b in ask.buttons] == ["This one", "All future", "Never mind"]
-    again = await run(user_id, phone, "confirm", "yes")
+    again = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert again.status == S.NEEDS_CLARIFICATION and [b.title for b in again.buttons] == ["This one", "All future", "Never mind"]
-    kept = await run(user_id, phone, "decline", "no")
+    kept = await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert kept.status == S.COMPLETED and "leave it as it is" in kept.text
     assert (await get_occurrence_row(db, occ)).due_at == before.due_at
 

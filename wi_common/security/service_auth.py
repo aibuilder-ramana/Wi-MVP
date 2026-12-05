@@ -7,7 +7,8 @@
 - Gmail Pub/Sub push: Google's signed OIDC token (verify_pubsub_push).
 
 Also the browser-facing hardening every public app installs:
-install_http_hardening(app) adds the CORS allowlist and security headers.
+install_http_hardening(app) adds the CORS allowlist, security headers and the
+repeated-query-parameter guard (llm_gateway.security.install_query_guard).
 """
 import hmac
 import logging
@@ -15,7 +16,9 @@ from collections.abc import Awaitable, Callable
 from typing import Dict, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
+from llm_gateway.security import install_query_guard
 from wi_common.config import get_settings
 
 logger = logging.getLogger("wi_common.security.service_auth")
@@ -47,11 +50,17 @@ def service_headers() -> dict[str, str]:
     return {SERVICE_TOKEN_HEADER: token} if token else {}
 
 
-def verify_google_oidc(authorization: str | None, *, audience: str, service_account: str, purpose: str) -> bool:
-    """True if `authorization` is "Bearer <token>" for a valid Google-signed
-    OIDC token: signature, expiry, audience and the signing service account
-    (verified email) are all checked. Used for every call Google makes to us
-    (Gmail Pub/Sub push, Cloud Tasks). `purpose` names the caller in logs."""
+def verify_pubsub_push(authorization: str | None) -> bool:
+    """True if the push carries a valid Google-signed OIDC token for our
+    subscription: signature, expiry, audience and the signing service
+    account are all checked. Unconfigured means refused, except in
+    development."""
+    security = get_settings().security
+    if not security.gmail_pubsub_audience or not security.gmail_pubsub_service_account:
+        if _is_development():
+            return True
+        logger.error("gmail pubsub push refused: GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT not set")
+        return False
     if not authorization or not authorization.startswith("Bearer "):
         return False
     from google.auth.exceptions import GoogleAuthError
@@ -60,26 +69,15 @@ def verify_google_oidc(authorization: str | None, *, audience: str, service_acco
 
     try:
         claims = id_token.verify_oauth2_token(
-            authorization.removeprefix("Bearer ").strip(), google_requests.Request(), audience=audience,
+            authorization.removeprefix("Bearer ").strip(), google_requests.Request(),
+            audience=security.gmail_pubsub_audience,
         )
     except (ValueError, GoogleAuthError):     # bad, expired or wrong-audience token; certs unreachable
-        logger.warning("%s refused: invalid OIDC token", purpose)
+        logger.warning("gmail pubsub push refused: invalid OIDC token")
         return False
-    return claims.get("email") == service_account and bool(claims.get("email_verified"))
-
-
-def verify_pubsub_push(authorization: str | None) -> bool:
-    """True if the push carries a valid Google-signed OIDC token for our
-    subscription. Unconfigured means refused, except in development."""
-    security = get_settings().security
-    if not security.gmail_pubsub_audience or not security.gmail_pubsub_service_account:
-        if _is_development():
-            return True
-        logger.error("gmail pubsub push refused: GMAIL_PUBSUB_AUDIENCE / GMAIL_PUBSUB_SERVICE_ACCOUNT not set")
-        return False
-    return verify_google_oidc(
-        authorization, audience=security.gmail_pubsub_audience,
-        service_account=security.gmail_pubsub_service_account, purpose="gmail pubsub push",
+    return (
+        claims.get("email") == security.gmail_pubsub_service_account
+        and bool(claims.get("email_verified"))
     )
 
 
@@ -95,6 +93,33 @@ SECURITY_HEADERS = {
 }
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def cross_site_refused(request: Request) -> bool:
+    """Anti-CSRF on top of the SameSite=Lax session cookie (CASA 3.1.5): a
+    state-changing request (POST, PATCH, DELETE, ...) a browser sends from
+    another site is refused. Browsers say where a request came from in
+    Sec-Fetch-Site (and Origin); allowed are our own origin, a direct
+    navigation ("none") and the CORS allowlist. Server-to-server callers
+    (webhooks, our own services) send neither header and are unaffected;
+    they have their own authentication. This decides nothing about who
+    the caller is (CASA 6.3.1) - it only refuses a forged browser request."""
+    if request.method in _SAFE_METHODS:
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    origin = request.headers.get("origin")
+    if fetch_site in ("same-origin", "none"):
+        return False
+    if origin:
+        if origin in get_settings().security.cors_origins:
+            return False
+        own_host = request.headers.get("host", "")
+        return origin.split("://", 1)[-1] != own_host
+    # No Origin: only a cross-site browser request says so, via Sec-Fetch-Site.
+    return fetch_site in ("cross-site", "same-site")
+
+
 def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_facing: bool = False) -> None:
     """Security headers on every response; for a browser-facing app also
     a CORS allowlist (CORS_ALLOWED_ORIGINS) - never "*" with credentials."""
@@ -105,6 +130,10 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
         # Cross-origin isolation without breaking the few cross-origin images
         # we show (Google profile pictures): they load, just without cookies.
         headers["Cross-Origin-Embedder-Policy"] = "credentialless"
+
+    # Registered first, so it runs inside the headers middleware below and
+    # its 400 still carries the security headers.
+    install_query_guard(app)
 
     @app.middleware("http")
     async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -118,6 +147,13 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
         return response
 
     if browser_facing:
+        @app.middleware("http")
+        async def _refuse_cross_site(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+            if cross_site_refused(request):
+                logger.warning("cross-site request refused", extra={"path": request.url.path, "method": request.method})
+                return JSONResponse(status_code=403, content={"detail": "Cross-site request refused"})
+            return await call_next(request)
+
         from fastapi.middleware.cors import CORSMiddleware
 
         app.add_middleware(

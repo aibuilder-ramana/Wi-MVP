@@ -65,10 +65,11 @@ class FakeAPI:
         return json.loads(self.requests[-1].content)
 
 
-def _openai_client(respond, model="gpt-4o-mini"):
+def _openai_client(respond, model="gpt-4o-mini", reasoning_effort=None):
     mod = _sdk_httpx(openai)
     api = FakeAPI(respond, mod)
-    client = llm_client.OpenAIChatLLMClient(model=model, api_key="sk-test", usage=TEST_USAGE)
+    client = llm_client.OpenAIChatLLMClient(model=model, api_key="sk-test", usage=TEST_USAGE,
+                                            reasoning_effort=reasoning_effort)
     client._client = openai.OpenAI(
         api_key="sk-test", max_retries=0, http_client=mod.Client(transport=mod.MockTransport(api.handler)),
     )
@@ -126,6 +127,26 @@ def test_openai_request_shape_and_usage(usage):
     assert body["messages"] == [{"role": "system", "content": "sys"}, {"role": "user", "content": "user prompt"}]
     assert usage["checks"] == 1
     assert usage["usage"] == [("gpt-4o-mini-2024-07-18", 12, 3)]  # priced by the model that answered
+    assert "reasoning_effort" not in body and "max_completion_tokens" not in body   # unchanged without it
+
+
+def test_openai_reasoning_models_get_their_own_limit_and_effort(usage):
+    client, api = _openai_client(lambda request: _chat_completion("Hi"), model="gpt-6-luna", reasoning_effort="none")
+    assert client.complete("sys", "prompt", 300) == "Hi"
+    body = api.last_json
+    # Reasoning models refuse max_tokens; "none" answers with no reasoning tokens.
+    assert body["max_completion_tokens"] == 300 and "max_tokens" not in body
+    assert body["reasoning_effort"] == "none" and body["store"] is False
+
+
+def test_build_client_passes_reasoning_effort_to_openai_only():
+    from llm_gateway.clients import build_client
+
+    openai_client = build_client("openai", "gpt-6-luna", "sk-test", usage=TEST_USAGE, reasoning_effort="none")
+    assert openai_client._limits(100) == {"max_completion_tokens": 100, "reasoning_effort": "none"}
+    assert build_client("openai", "gpt-4o-mini", "sk-test", usage=TEST_USAGE)._limits(100) == {"max_tokens": 100}
+    assert isinstance(build_client("anthropic", "claude", "sk-ant", usage=TEST_USAGE, reasoning_effort="none"),
+                      llm_client.AnthropicLLMClient)
 
 
 def test_openai_without_usage_or_content_returns_empty_text(usage):

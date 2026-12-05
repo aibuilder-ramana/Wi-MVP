@@ -87,6 +87,8 @@ class GoogleProfile:
     email_verified: bool
     name: str | None = None
     picture: str | None = None
+    given_name: str | None = None
+    family_name: str | None = None
 
 
 class ExchangedGoogleTokens(TypedDict):
@@ -234,6 +236,27 @@ class GoogleOAuthManager:
         )
         return authorization_url, flow.code_verifier
 
+    def get_identity_authorization_url(self, redirect_uri: str, state: str) -> tuple[str, str]:
+        """Consent URL for WHO the user is and nothing else (openid, email,
+        profile): no data scopes, no offline access. Used by the Wi Experts
+        onboarding, which only needs a verified name and email. Returns
+        (authorization_url, code_verifier) like get_authorization_url."""
+        flow = Flow.from_client_config(self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES))
+        flow.redirect_uri = redirect_uri
+        authorization_url, _ = flow.authorization_url(access_type="online", state=state, prompt="select_account")
+        return authorization_url, flow.code_verifier
+
+    def exchange_identity_code(self, code: str, redirect_uri: str, code_verifier: str) -> GoogleProfile:
+        """The verified identity behind an identity-only grant. The tokens
+        are dropped right here: nothing is stored or refreshed. Blocking
+        (google-auth's Flow is sync): call it from a thread."""
+        flow = Flow.from_client_config(
+            self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES), code_verifier=code_verifier,
+        )
+        flow.redirect_uri = redirect_uri
+        flow.fetch_token(code=code)
+        return self._verify_identity(flow.credentials)
+
     async def exchange_code_for_tokens(
         self,
         code: str,
@@ -280,6 +303,8 @@ class GoogleOAuthManager:
             email_verified=bool(claims.get("email_verified", False)),
             name=claims.get("name"),
             picture=claims.get("picture"),
+            given_name=claims.get("given_name"),
+            family_name=claims.get("family_name"),
         )
 
     async def refresh_access_token(

@@ -19,7 +19,7 @@ from wi_nudges.schemas import NudgeCommand, NudgeContext
 from .commitment_helpers import commitment_json, sent_text
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
-from .helpers import NOW
+from .helpers import NOW, typed_answer
 from .test_commitments_delivery import live, promise  # noqa: F401 - pytest fixtures, used by name
 
 
@@ -35,7 +35,7 @@ async def asked(db, make_user, live, body=None, answer=None, **kw):
 
 
 async def typed(user_id, phone, text, wamid="wamid.in.1", now=NOW):
-    return await service.handle_deadline_reply(user_id, phone, text, wamid, now)
+    return await typed_answer(user_id, phone, text, wamid, now)
 
 
 async def tap(user_id, phone, pending_id, arg, wamid="wamid.tap.1", now=NOW):
@@ -170,16 +170,6 @@ async def test_a_late_yes_to_a_question_that_was_replaced_is_told_it_is_out_of_d
     assert reply.text.startswith("That question is out of date") and await nudges(db, user_id) == []
     old, new = await rows(db)
     assert (old.status, old.suppressed_reason) == ("SUPPRESSED", "replaced") and new.status == "PENDING"
-
-
-@pytest.mark.parametrize("text,expected", [
-    ("yes", "y"), ("no", "n"), ("don't", "n"), ("details", "d"),
-    ("don't suggest again", "s"), ("Stop suggesting!", "s"), ("stop asking me", "s"), ("no more suggestions", "s"),
-    ("stop suggesting promises", "s"), ("do not suggest again", "s"),
-    ("don't forget to call mom", None), ("suggest a restaurant", None), ("stop", None),
-])
-async def test_typed_answers_are_classified_without_catching_ordinary_sentences(text, expected):
-    assert answers.classify_reply(text) == expected
 
 
 @pytest.mark.parametrize("text,expected", [

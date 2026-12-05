@@ -1,4 +1,4 @@
-"""agent/pipeline.py: who gets the agent (disabled number, unknown number with
+"""whatsapp/turns.py: who gets the agent (disabled number, unknown number with
 and without WhatsApp onboarding, signed-in user), what is sent back (chunked
 text, buttons with a text fallback, the generic apology on failure), what is
 recorded for monitoring, and the demo-only recommendation carousels
@@ -12,12 +12,12 @@ import pytest_asyncio
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 
-from wi_super_root.agent import pipeline
-from wi_super_root.agent.recommendations.result import RecommendationResult
-from wi_super_root.agent.reply import AgentReply, OutboundMessage
-from wi_super_root.agent.tools.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-
-from ._pg import bound_database, needs_db
+from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
+from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
+from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.tests._pg import bound_database, needs_db
+from wi_super_root.whatsapp import turns as pipeline
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 PHONE = "14155550100"
 
@@ -29,6 +29,8 @@ class Flags:
         self.demo = False
         self.nudges_plumbing_enabled = False
         self.chunked_delivery_enabled = False
+        self.criticality_mode = "off"
+        self.criticality_show_score = False
 
     def agent_enabled_for(self, phone):
         return self.agent_enabled
@@ -39,6 +41,9 @@ class Flags:
     def is_demo_phone(self, phone):
         return self.demo
 
+    def criticality_mode_for(self, phone):
+        return self.criticality_mode if self.demo else "off"
+
 
 @pytest.fixture
 def world(monkeypatch):
@@ -47,7 +52,7 @@ def world(monkeypatch):
         flags=flags, user=SimpleNamespace(id=uuid.uuid4(), phone_number="+" + PHONE),
         reply=AgentReply.from_text("the answer"), agent_calls=[], events=[], sent=[], buttons=[],
         button_result="wamid.b", presignup=[], touched=[], disclosed=[], recs=[], rec_queries=[],
-        checkpoint=[], carousels=[],
+        checkpoint=[], carousels=[], users_words=[],
     )
 
     async def get_user(phone):
@@ -72,8 +77,9 @@ def world(monkeypatch):
     async def disclose(user_id, from_number, send_fn):
         state.disclosed.append(user_id)
 
-    async def recommend(user_id, query):
+    async def recommend(user_id, query, users_words=None):
         state.rec_queries.append(query)
+        state.users_words.append(users_words)
         return state.recs
 
     class Graph:
@@ -201,16 +207,26 @@ async def test_buttons_without_a_buttons_sender_are_sent_as_text(world):
     assert world.sent == ["Set it?"]
 
 
-async def test_chunked_delivery_splits_long_answers_on_paragraphs(world):
+async def test_a_reply_that_fits_goes_as_one_message(world):
+    """It used to be one WhatsApp message per paragraph: a short answer
+    arrived as three pings."""
     world.flags.chunked_delivery_enabled = True
     world.reply = AgentReply.from_text("one\n\ntwo\n\nthree\n\nfour")
     await answer(world)
-    assert world.sent == ["one", "two", "three\n\nfour"]
+    assert world.sent == ["one\n\ntwo\n\nthree\n\nfour"]
 
 
-async def test_chunked_delivery_waits_for_each_chunk_to_be_confirmed(world):
+async def test_a_long_reply_is_split_between_sections(world):
     world.flags.chunked_delivery_enabled = True
-    world.reply = AgentReply.from_text("one\n\ntwo")
+    sections = [f"*Section {i}*\n" + "word " * 600 for i in range(3)]      # ~3,000 characters each
+    world.reply = AgentReply.from_text("\n\n".join(sections))
+    await answer(world)
+    assert len(world.sent) == 3 and [m.split("\n")[0] for m in world.sent] == ["*Section 0*", "*Section 1*", "*Section 2*"]
+
+
+async def test_chunked_delivery_waits_for_each_part_to_be_confirmed(world):
+    world.flags.chunked_delivery_enabled = True
+    world.reply = AgentReply.from_text("a" * 3000 + "\n\n" + "b" * 3000)
     confirmed = []
 
     async def confirm(wamid):
@@ -220,14 +236,11 @@ async def test_chunked_delivery_waits_for_each_chunk_to_be_confirmed(world):
     assert confirmed == ["wamid.1", "wamid.2"]
 
 
-@pytest.mark.parametrize(("text", "chunks"), [
-    ("", []),
-    ("   ", ["   "]),
-    ("a\n\n\n\nb", ["a", "b"]),
-    ("a\n\nb\n\nc\n\nd\n\ne", ["a", "b", "c\n\nd\n\ne"]),
-])
-def test_split_into_chunks(text, chunks):
-    assert pipeline._split_into_chunks(text, 3) == chunks
+async def test_with_chunking_off_a_reply_over_the_whatsapp_limit_is_still_split(world):
+    world.flags.chunked_delivery_enabled = False
+    world.reply = AgentReply.from_text("a" * 3000 + "\n\n" + "b" * 3000)
+    await answer(world)
+    assert [len(m) for m in world.sent] == [3000, 3000]
 
 
 # --- demo recommendations -------------------------------------------------------------
@@ -257,6 +270,13 @@ async def test_a_demo_phone_gets_circle_and_expert_carousels_after_the_answer(wo
     assert order == [("circle", 2, "who knows visas?", ["the answer"]), ("expert", [{"token": "t"}], "who knows visas?")]
 
 
+async def test_the_expert_gets_the_turns_question(world):
+    world.flags.demo = True
+    world.checkpoint = [HumanMessage("i am looking for a child care specialist"), AIMessage("Here's how...")]
+    await answer(world, body="i am looking for a child care specialist")
+    assert world.rec_queries == ["i am looking for a child care specialist"] and world.users_words == [None]
+
+
 async def test_a_failing_carousel_send_does_not_stop_the_next_one(world):
     world.flags.demo = True
     world.recs = [RecommendationResult(addendum="x", kind="circle_people", finalists=_people(2)),
@@ -282,6 +302,31 @@ async def test_no_carousel_when_career_context_just_sent_the_linkedin_prompt(wor
     ]
     await answer(world)
     assert world.rec_queries == []
+
+
+async def test_no_carousel_with_clarifying_questions_from_get_answer(world):
+    """The expert card waits for the answer that follows the user's reply."""
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("plan a holiday for my family"),
+        ToolMessage("q", name="get_answer", tool_call_id="1",
+                    artifact={"kind": CLARIFY_ARTIFACT_KIND, "text": "1. Where?", "topic": "trip"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="plan a holiday for my family")
+    assert world.rec_queries == []
+
+
+async def test_after_research_the_card_is_for_the_question_researched_not_the_reply(world):
+    world.flags.demo = True
+    world.checkpoint = [
+        HumanMessage("Kerala, 4 days"),
+        ToolMessage("plan", name="get_answer", tool_call_id="1",
+                    artifact={"kind": "research", "text": "plan", "question": "Plan a 4-day family trip to Kerala"}),
+        AIMessage(""),
+    ]
+    await answer(world, body="Kerala, 4 days")
+    assert world.rec_queries == ["Plan a 4-day family trip to Kerala"]
 
 
 async def test_connecting_linkedin_replays_the_earlier_career_question(world):

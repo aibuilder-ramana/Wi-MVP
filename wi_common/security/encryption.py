@@ -10,7 +10,7 @@ from typing import Any, Dict
 
 from cryptography.fernet import Fernet, MultiFernet
 
-from wi_common.config import get_settings
+from wi_common.config import PLACEHOLDER_ENCRYPTION_KEY, get_settings
 
 
 def _to_fernet_key(raw_key: str) -> bytes:
@@ -24,7 +24,12 @@ class TokenEncryption:
     """Encrypts/decrypts small JSON-serializable payloads (refresh tokens, etc.)."""
 
     def __init__(self) -> None:
-        keys = get_settings().encryption.keys
+        settings = get_settings()
+        keys = settings.encryption.keys
+        # The default is a valid key that is committed to git: outside
+        # development, refuse to encrypt anything with it (CASA 1.2.1, 6.7.1).
+        if settings.app.env != "development" and PLACEHOLDER_ENCRYPTION_KEY in keys:
+            raise RuntimeError("ENCRYPTION_KEY must be set to a real key when APP_ENV is not 'development'")
         self._fernet = MultiFernet([Fernet(_to_fernet_key(key)) for key in keys])
 
     def encrypt(self, payload: dict[str, Any]) -> str:

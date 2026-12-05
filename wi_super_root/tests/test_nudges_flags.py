@@ -15,12 +15,14 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent import inbound, pipeline
-from wi_super_root.agent.channel import meta_webhook as hook
-from wi_super_root.agent.helpers import _confirmation_classifier as classifier
-from wi_super_root.agent.helpers import _pending_actions as pending
-from wi_super_root.agent.reply import AgentReply
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
+from wi_super_root.agent.memory import soul
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
+from wi_super_root.agent.tools.drafts import confirm as classifier
+from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import turns as pipeline
+from wi_super_root.whatsapp import webhook as hook
+from wi_super_root.whatsapp.reply import AgentReply
 
 # SHA-256 of the prompt and the tool list the dark (nudges-off) agent is
 # pinned to. If one of these changes the dark path is no longer
@@ -41,23 +43,36 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, NUDGE_TOOLS
 # draft/confirm/cancel_place_food_order trio plus track_my_food_order
 # were added for real Swiggy ordering - off by default everywhere via
 # FeatureFlags.swiggy_connectors_enabled, but still permanent, unflagged
-# BASE_TOOLS the same way personfinder's find_people is: the tool itself
-# checks the flag/allowlist, not this list).
-ORIGINAL_AGENT_PROMPT_SHA256 = "3fdc2e1aa652002a9d840502cd8f15a7569046e23e0b52ed34c241d0c2b1fc50"
-ORIGINAL_CLASSIFIER_PROMPT_SHA256 = "8f3d07c5049c937df79a27d10dc8b086e1557161b2d7004372c20c689f710df0"
+# BASE_TOOLS: the tool itself
+# checks the flag/allowlist, not this list; and 2026-11-28, when the
+# WhatsApp formatting rule was added, and set_location - where the user
+# lives, area and city only; and 2026-11-29, research_with_sources - the
+# agent decides on Exa research from the criticality score; and later on
+# 2026-11-29, find_people removed, manage_nudges renamed manage_reminders, and
+# search_the_web + research_with_sources replaced by get_answer, and the 12
+# confirm_*/cancel_* tools replaced by confirm_pending / cancel_pending; and
+# 2026-12-04, the ask-first gate removed: one rule for write actions - ask
+# only for what only the user can decide, all at once; and a described
+# situation - a symptom, a pet that ate something - goes to get_answer; and
+# a goal to work on or prepare for goes to get_answer too; and every message
+# starts with a tool call, reply_to_user for questions and thanks; and "make it
+# a plan" goes to get_answer with make_plan; and action tools get only what the
+# user said - each asks for what it is missing itself).
+ORIGINAL_AGENT_PROMPT_SHA256 = "9b6a3d493de517e810918e046f85fa0f528ff0b819d2700f6791e3ca52baa2fb"
 ORIGINAL_TOOL_NAMES = [
-    "search_the_web", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
-    "search_emails", "draft_send_email", "confirm_send_email", "cancel_send_email", "get_upcoming_events",
-    "find_people", "draft_create_event", "confirm_create_event", "cancel_create_event",
-    "draft_update_event", "confirm_update_event", "cancel_update_event",
-    "draft_delete_event", "confirm_delete_event", "cancel_delete_event",
-    "draft_reply_email", "find_free_slots",
-    "draft_respond_to_invite", "confirm_respond_to_invite", "cancel_respond_to_invite",
-    "set_timezone", "about_me",
-    "search_food", "get_food_menu", "add_to_food_cart",
-    "draft_place_food_order", "confirm_place_food_order", "cancel_place_food_order",
-    "track_my_food_order",
+    "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
+    "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
+    "draft_create_event", "draft_update_event", "draft_delete_event",
+    "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
+    "set_timezone", "set_location", "about_me", "remember", "forget",
+    "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
+    "reply_to_user",
 ]
+
+
+async def _nothing_waiting(*_args):
+    return graph_module.waiting_answer.UNRELATED
+
 
 
 def sha(text: str) -> str:
@@ -100,19 +115,19 @@ def test_creation_needs_the_plumbing_the_flag_and_the_allowlist(plumbing, enable
 
 def test_the_dark_agent_prompt_is_byte_identical_to_the_one_before_nudges():
     assert sha(graph_module.build_system_prompt(False)) == ORIGINAL_AGENT_PROMPT_SHA256
-    assert "manage_nudges" not in graph_module.build_system_prompt(False)
+    assert "manage_reminders" not in graph_module.build_system_prompt(False)
 
 
 def test_the_dark_agent_has_exactly_the_original_tools():
     assert [t.name for t in BASE_TOOLS] == ORIGINAL_TOOL_NAMES
-    assert [t.name for t in NUDGE_TOOLS] == ["manage_nudges"]
-    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_nudges"]
+    assert [t.name for t in REMINDER_TOOLS] == ["manage_reminders"]
+    assert [t.name for t in ALL_TOOLS] == ORIGINAL_TOOL_NAMES + ["manage_reminders"]
 
 
 def test_the_nudge_prompt_only_adds_text():
     base, nudge = graph_module.build_system_prompt(False), graph_module.build_system_prompt(True)
-    assert "manage_nudges" in nudge and "reminder question" in nudge
-    removed = nudge.replace(graph_module._NUDGES_BULLET, "").replace(graph_module._NUDGES_PENDING_NOTE, "")
+    assert "manage_reminders" in nudge and "reminder question" in nudge
+    removed = nudge.replace(soul._REMINDERS_BULLET, "")
     assert removed == base                                   # nothing in the original was altered or dropped
 
 
@@ -134,8 +149,8 @@ class _StubGraph:
 def chosen(monkeypatch):
     picks = []
 
-    def get(include_nudges=False):
-        picks.append(include_nudges)
+    def get(include_reminders=False):
+        picks.append(include_reminders)
         return _StubGraph()
 
     async def no_pending(user_id):
@@ -145,7 +160,7 @@ def chosen(monkeypatch):
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
-    monkeypatch.setattr(graph_module, "describe_single_pending_action", no_pending)
+    monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     return picks
 
@@ -171,16 +186,10 @@ async def test_with_everything_dark_nobody_gets_the_reminder_tool(flags, chosen)
 
 # -------------------------------------------- email/calendar arbitration, classifier
 
-def test_reminder_questions_join_the_arbitration_only_when_the_plumbing_is_on(flags):
-    assert pending.nudge_kinds_in_play() == ()
+def test_reminder_questions_join_the_one_yes_no_step_only_when_the_plumbing_is_on(flags):
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.QUESTION_KINDS)
     flags.nudges_plumbing_enabled = True
-    assert pending.nudge_kinds_in_play() == pending.NUDGE_KINDS
-
-
-def test_the_confirmation_classifier_prompt_is_the_original_unless_the_plumbing_is_on(flags):
-    assert sha(classifier._system_prompt()) == ORIGINAL_CLASSIFIER_PROMPT_SHA256
-    flags.nudges_plumbing_enabled = True
-    assert "reminder" in classifier._system_prompt() and classifier._system_prompt() != classifier._BASE_SYSTEM_PROMPT
+    assert pending.kinds_in_play() == (*pending.WRITE_KINDS, *pending.QUESTION_KINDS, *pending.NUDGE_KINDS)
 
 
 # ------------------------------------------------------------ webhook, plumbing OFF

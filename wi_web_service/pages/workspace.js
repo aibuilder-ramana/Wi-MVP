@@ -37,7 +37,7 @@ function connectorRow(c) {
     const linkedinCleanUrl = c.linkedin_url ? c.linkedin_url.split('?')[0] : '';
     const desc = c.key === 'linkedin'
       ? (c.linkedin_url
-          ? `Connected &middot; <a href="${escapeHtml(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(linkedinCleanUrl)}</a>`
+          ? `Connected &middot; <a href="${safeUrl(c.linkedin_url)}" target="_blank" rel="noopener">${escapeHtml(linkedinCleanUrl)}</a>`
           : 'Connected')
       : `Connected as ${escapeHtml(c.google_email || '')}${c.is_demo ? ' <span class="pill ok" style="margin-left:6px">Demo</span>' : ''}`;
     return `
@@ -47,7 +47,7 @@ function connectorRow(c) {
           <span class="row-label">${escapeHtml(c.name)}</span>
           <span class="row-sub">${desc}</span>
         </span>
-        <button class="btn" onclick="disconnectConnector('${c.key}')">Disconnect</button>
+        <button class="btn" onclick="disconnectConnector(${jsArg(c.key)})">Disconnect</button>
       </div>`;
   }
   // LinkedIn's "Connect" has no website OAuth flow to send the user
@@ -126,7 +126,7 @@ function contactRow(label, phoneNumber, channelKey, active) {
   const trailing = active ? '<span class="pill ok">Active</span>' : '<span class="chevron">&rsaquo;</span>';
   const icon = channelKey === 'messages' ? MESSAGES_ICON : PHONE_ICON;
   return `
-    <div class="row clickable" onclick="setChannel('${channelKey}')">
+    <div class="row clickable" onclick="setChannel(${jsArg(channelKey)})">
       <span class="row-icon row-icon-whatsapp">${icon}</span>
       <span style="flex:1;min-width:0">
         <span class="row-label">${escapeHtml(label)}</span>

@@ -2,7 +2,7 @@
 
 Nullable string column on users - NULL for every existing row and for
 website/OTP signups (unchanged); set/advanced only by the new
-WhatsApp-first cold-start onboarding flow (wi_super_root/agent/onboarding.py).
+WhatsApp-first cold-start onboarding flow (wi_super_root/onboarding/).
 See User.onboarding_step's own docstring for why this is a plain string,
 not a Postgres enum, and why has_connected_google() - not this column -
 is the real source of truth for "is onboarding done."

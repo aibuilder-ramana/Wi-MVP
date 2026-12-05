@@ -23,6 +23,7 @@ concurrency:
 jobs:
   secrets-and-static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read   # gitleaks lists the PR's commits
@@ -40,5 +41,5 @@ jobs:
       - name: bandit (medium+ severity and confidence)
         run: |
           pip install bandit
-          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta \
+          bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta wi_criticality \
             -x '*/tests/*,*/wi_rag_testing/*' -ll -ii

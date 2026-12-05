@@ -11,13 +11,13 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
 
 | Topic | Decision | Why |
 |---|---|---|
-| Shape | Standalone `wi_nudges` package plus one thin `manage_nudges` adapter in `wi_super_root/agent/tools/`, the same pattern as `personfinder_tool.py` | Matches existing structure; keeps nudge logic testable without the agent |
-| Agent output | `ainvoke_agent` returns a structured `AgentReply`, built from **tool artifacts**. `manage_nudges` also uses `return_direct` so the model cannot reword confirmed times | `ainvoke_agent` returns only `result["messages"][-1].content` today ([graph.py](../wi_super_root/agent/graph.py)), and `_send_chunked` sends text only. `return_direct` alone doesn't carry buttons. Spike in M1 (§4.1) |
+| Shape | Standalone `wi_nudges` package plus one thin `manage_reminders` adapter in `wi_super_root/agent/tools/`, the same pattern as `personfinder_tool.py` | Matches existing structure; keeps nudge logic testable without the agent |
+| Agent output | `ainvoke_agent` returns a structured `AgentReply`, built from **tool artifacts**. `manage_reminders` also uses `return_direct` so the model cannot reword confirmed times | `ainvoke_agent` returns only `result["messages"][-1].content` today ([graph.py](../wi_super_root/agent/graph.py)), and `_send_chunked` sends text only. `return_direct` alone doesn't carry buttons. Spike in M1 (§4.1) |
 | Tool contract | **Hybrid envelope**: typed `action` / `scope`, plus the user's own words in `request`, `when_text`, `target_text`. The model never produces timestamps | Avoids a second model hop and an LLM-invented date; the system prompt carries no date or timezone today |
 | Parsing | `time_rules.py` resolves `when_text` deterministically with an injected `now` and verified timezone. A schema-constrained LLM parser runs **only** when the deterministic parser cannot resolve it, and its output is re-validated by the same rules | Predictable, testable, cheap |
 | Timezone | Resolution order: (1) stored preference, (2) Calendar timezone, disclosed in the reply, (3) explicit timezone or place in the request, (4) ask once with buttons. Store the timezone **and its source**. Never infer from the phone number | `users` has no timezone column; non-Google users reach the agent |
 | Confirmations | Extend `pending_agent_actions` with a kind registry (no table rename). Buttons carry an immutable `pending_action_id` and resolve directly; typed "yes" / "cancel it" go through the existing arbitration | One pending-action system, not two. Rename later if a third domain appears |
-| Expiry | No change needed. `_resolve_pending` already filters expired rows ([_pending_actions.py:64](../wi_super_root/agent/tools/_pending_actions.py#L64)) | Corrects my earlier review, which misread the docstring |
+| Expiry | No change needed. `_resolve_pending` already filters expired rows ([_pending_actions.py:64](../wi_super_root/agent/tools/drafts/pending.py#L64)) | Corrects my earlier review, which misread the docstring |
 | Idempotency | Two layers: durable `inbound_messages` (webhook) and `nudge_operations` (effects). Key = `user_id + inbound_message_id + operation_kind + command_key` (a hash of the normalised command; not an index, because parallel tool calls run in nondeterministic order) | In-memory `_already_processed` is lost on restart; a retry would create a second reminder |
 | Versioning | `version` on each occurrence (compare-and-set and list staleness) and `series_version` on the nudge | Buttons act on occurrences; edits can act on a series |
 | Button payloads | Carry **no version**. A tap is valid if the action is legal from the occurrence's current state; already-in-target-state is a no-op success | A strict version check would reject "Done" on the original message after the user snoozed it, which is wrong UX |
@@ -34,12 +34,12 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
  WhatsApp user
    │ text / interactive tap / template tap                       ▲ buttons or text
    ▼                                                             │
- Meta webhook  (wi_super_root/agent/meta_webhook.py)             │
+ Meta webhook  (wi_super_root/whatsapp/webhook.py)             │
    1. durable dedupe  (inbound_messages)                         │
    2. statuses ───────────────► wi_nudges.delivery.apply_status  │
    3. pending disclosures (failed deliveries) sent first         │
    4. taps  nudge:* ──────────► wi_nudges.service.handle_tap ────┤
-   5. text, "Ask Wi" ─► pipeline ─► agent ─► manage_nudges ──────┤
+   5. text, "Ask Wi" ─► pipeline ─► agent ─► manage_reminders ──────┤
                                                 │ artifact       │
                                                 ▼                │
                                           AgentReply ─► pipeline sender
@@ -52,7 +52,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
                   └──────────────► Meta Graph API (session buttons / template)
 ```
 
-Demo users branch off before the agent in [pipeline.py](../wi_super_root/agent/pipeline.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
+Demo users branch off before the agent in [pipeline.py](../wi_super_root/whatsapp/turns.py), so Nudges is unreachable from the demo flow. Keep that, and add a test.
 
 ---
 
@@ -77,7 +77,7 @@ Demo users branch off before the agent in [pipeline.py](../wi_super_root/agent/p
 Elsewhere, following repo convention:
 - Models: `wi_common/db/models/nudge.py`. Migrations: `wi_common/db/migrations/versions/`. Run migrations **before** deploying the webhook or worker.
 - Flags: `wi_common/config/__init__.py`, mirroring `personfinder_enabled(_for)` with the `FEATURE_` env prefix.
-- Adapter: `wi_super_root/agent/tools/nudges_tool.py`, registered in `ALL_TOOLS`.
+- Adapter: `wi_super_root/agent/tools/reminders/reminders_tool.py`, registered in `ALL_TOOLS`.
 - Worker deploy shape (same image as `wi_super_root` with a different start command, or its own Dockerfile) is an M0 decision. Either way it is a separate Railway service with its own Meta and DB environment variables.
 
 ---
@@ -86,8 +86,8 @@ Elsewhere, following repo convention:
 
 ### 4.1 Structured replies (graph.py, pipeline.py)
 
-- New `wi_super_root/agent/reply.py`: `OutboundMessage(text, buttons=[], atomic=False)` and `AgentReply(messages: list[OutboundMessage])`, with `AgentReply.from_text(str)`.
-- `manage_nudges` is `@tool(response_format="content_and_artifact", return_direct=True)`. Content is a one-line summary; the artifact is the `NudgeReply`.
+- New `wi_super_root/whatsapp/reply.py`: `OutboundMessage(text, buttons=[], atomic=False)` and `AgentReply(messages: list[OutboundMessage])`, with `AgentReply.from_text(str)`.
+- `manage_reminders` is `@tool(response_format="content_and_artifact", return_direct=True)`. Content is a one-line summary; the artifact is the `NudgeReply`.
 - `ainvoke_agent` collects artifacts from `ToolMessage`s **after the last `HumanMessage` of this turn** (the checkpointer keeps earlier turns), in order. If present they are sent verbatim and the model's prose is ignored. Otherwise the final model text is used. A message with two reminders yields two artifacts and two messages.
 - The sender chunks text as today; a message with buttons is sent atomically with `send_reply_buttons`. Meta limits (3 buttons, button-title length, body length) are enforced in `presentation.py` and confirmed in M0.
 - Update `evals.py` and any other `ainvoke_agent` caller for the new return type.
@@ -135,7 +135,7 @@ Three independent switches; with the first off, the system behaves exactly as it
   email/calendar arbitration (and the confirmation classifier's wording). Off, none of it runs and the new tables
   are never touched.
 - `nudges_enabled` + `nudges_phone_allowlist` + `nudges_enabled_for(phone)` (default off; needs the plumbing): who may
-  **create** reminders. Only an allowlisted number is served by the agent graph that has `manage_nudges` and its
+  **create** reminders. Only an allowlisted number is served by the agent graph that has `manage_reminders` and its
   prompt text (`graph.get_agent_graph(include_nudges)`); everyone else gets the original agent, tool list and prompt.
 - `nudges_delivery_enabled` (default True): read by the worker every cycle. Env gives the baseline; a DB override
   row is checked each poll so a pause takes effect in seconds without a redeploy. While paused nothing is claimed
@@ -150,7 +150,7 @@ The creation flag does not stop delivery of existing reminders or their taps; on
 ## 5. Tool contract
 
 ```python
-manage_nudges(
+manage_reminders(
     action: Literal["create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause",
                     "resume", "undo", "settings", "confirm", "decline", "unknown"],
     request: str,                       # the user's message, verbatim
@@ -246,12 +246,12 @@ Rules: reads `user_id`, `from_number`, `inbound_message_id` from `config["config
 
 ## 10. Conversation and routing
 
-- Add to `_SYSTEM_PROMPT` in graph.py: use `manage_nudges` for "remind me / nudge me / don't let me forget"; use calendar tools for "schedule / book / put on my calendar / invite"; pass the user's own words in `when_text`; never compute timestamps; the tool reply is final.
+- Add to `_SYSTEM_PROMPT` in graph.py: use `manage_reminders` for "remind me / nudge me / don't let me forget"; use calendar tools for "schedule / book / put on my calendar / invite"; pass the user's own words in `when_text`; never compute timestamps; the tool reply is final.
 - Phase 1 does not create a calendar event from a reminder.
 - Lists show at most 5 items, numbered; "cancel 3" resolves against the latest unexpired snapshot and only acts if that occurrence's `version` is unchanged, otherwise re-lists.
 - "Stop messaging me" sets the global opt-out without deleting reminders. "Why?" answers that the user created it (no Gmail/Calendar source in Phase 1).
 - First reminder: if the timezone is unknown, ask once; asking for a reminder is itself the opt-in, so it is recorded and the reminder is set at once, and the confirmation says Wi will message them here and how to stop ("stop messaging me"). Only someone who has turned reminders off is asked (Yes, remind me / No thanks) before a new one is set.
-- Routing evals added to [evals.py](../wi_super_root/agent/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
+- Routing evals added to [evals.py](../wi_super_root/evals.py): reminder vs calendar draft vs upcoming events; "what reminders do I have" vs "what's coming up"; bare "yes" and "cancel it" with each combination of pending items; "cancel 3" after a list; opt-out phrasing.
 
 ---
 
@@ -277,7 +277,7 @@ Structured log line per state transition (ids only). Counters: created, fired, d
 - Exit: a stub tool returns buttons end to end; a replayed webhook after restart does nothing twice.
 
 **M2 — One-time vertical slice**
-- Models and migration; flags; `manage_nudges` for create, list, complete; consent; timezone resolution order; one-time `time_rules`; defaults and quiet hours; sanitizing and Private mode.
+- Models and migration; flags; `manage_reminders` for create, list, complete; consent; timezone resolution order; one-time `time_rules`; defaults and quiet hours; sanitizing and Private mode.
 - Worker with claim, lease, reaper; window-aware send; status application; Done / Got it / Snooze taps. The worker honors the delivery switch from its first deploy.
 - Exit: an allowlisted number creates "remind me tomorrow at 3 to call Mom", receives it within 30 s of 3:00, and taps Done.
 
@@ -326,7 +326,7 @@ Structured log line per state transition (ids only). Counters: created, fired, d
 26. "Cancel 3" after the list changed or expired re-lists instead of acting.
 27. In-window sends use session buttons; out-of-window sends use a template; a window rejection falls back to a template; no approved template → `not_delivered`.
 28. Delivery paused: nothing sent, nothing lost; on resume, delivered with the late label. Creation flag off: new reminders blocked, existing reminders still deliver and taps still work.
-29. Demo users never reach `manage_nudges`; non-allowlisted beta users get `temporarily_unavailable`; no send to a user without `opted_in_at` or with `opted_out_at`.
+29. Demo users never reach `manage_reminders`; non-allowlisted beta users get `temporarily_unavailable`; no send to a user without `opted_in_at` or with `opted_out_at`.
 30. A message with two reminders creates two (distinct `command_key`) and sends two replies; buttons are never chunked.
 31. The model cannot reword a confirmation: artifact text is sent verbatim.
 32. A tap on another user's occurrence id is refused.
@@ -360,7 +360,7 @@ Structured log line per state transition (ids only). Counters: created, fired, d
 
 **Built and tested** (`pytest wi_nudges wi_meta wi_super_root`; the database-backed tests need a disposable Postgres via `NUDGES_TEST_DATABASE_URL`):
 
-- M1 plumbing: structured `AgentReply`; `manage_nudges` as a `return_direct` + artifact tool (spiked on LangGraph 1.2.18 / langchain-core 1.7.3); atomic button sending; typed `Sent/Rejected/Unknown` Meta results with `send_reply_buttons` and `send_template`; durable inbound dedupe; status webhooks; both tap shapes routed before the model; the pending-action registry extended to nudge questions.
+- M1 plumbing: structured `AgentReply`; `manage_reminders` as a `return_direct` + artifact tool (spiked on LangGraph 1.2.18 / langchain-core 1.7.3); atomic button sending; typed `Sent/Rejected/Unknown` Meta results with `send_reply_buttons` and `send_template`; durable inbound dedupe; status webhooks; both tap shapes routed before the model; the pending-action registry extended to nudge questions.
 - M2-M4: the full lifecycle (create, list, modify, snooze, done/got it, skip, cancel, pause/resume, undo/reopen, settings, why), consent, timezone resolution with provenance, time grammar with a guard against half-understood phrases, recurrence with the month-end policy and DST, quiet hours, an LLM fallback that is always confirmed.
 - M5: the leased worker, retry/backoff, unknown-outcome quarantine, window-aware sending, templates (behind `NUDGES_TEMPLATES_APPROVED`), failed-delivery disclosure, both delivery switches, metrics CLI and lag warnings.
 - All 33 acceptance tests in section 13 are covered by automated tests (plus test 34 for skip); the migration is verified to match the models and to downgrade cleanly.

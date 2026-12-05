@@ -262,3 +262,210 @@ groups:
               type: threshold
               expression: A
               conditions: [{evaluator: {type: gt, params: [120]}}]
+
+  # Postgres, from the collector's postgresql receiver (Platform dashboard).
+  - orgId: 1
+    name: wi-database
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-db-size
+        title: Database volume above 75%
+        condition: B
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "Postgres is using {{ humanizePercentage $values.A.Value }} of its 5 GB volume"
+          description: "Grow the Postgres volume in Railway (Postgres, Volumes) before it fills: a full volume stops every write. Largest tables are on the Platform dashboard."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Every database plus the WAL, against the 5 GB volume (5000 MB, grown 2026-11-25).
+              expr: >-
+                (sum(postgresql_storage_databases_bytes) + sum(postgresql_storage_wal_bytes)) / 5000e6
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.75]}}]
+
+      - uid: wi-db-connections
+        title: Postgres connections above 80%
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "{{ humanizePercentage $values.A.Value }} of Postgres connections are in use"
+          description: "New connections will soon be refused. Look for a service leaking connections (Platform dashboard, Connections) or a stuck deploy running twice."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(postgresql_backends) / max(postgresql_connection_max)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.8]}}]
+
+      - uid: wi-db-deadlocks
+        title: Postgres deadlocks
+        condition: B
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "Postgres resolved {{ $values.A.Value }} deadlock(s) in the last 15 minutes"
+          description: "Two transactions waited on each other and one was cancelled. Find the ERROR in Loki (deadlock detected) for the queries involved."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(increase(postgresql_deadlocks_total[15m]))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+      - uid: wi-db-unmonitored
+        title: Postgres metrics missing
+        condition: B
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "No Postgres metrics for 15 minutes"
+          description: "Either Postgres is down (every service would also be failing) or the collector cannot log in as wi_pgmon: check otel-collector's logs in Railway."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                absent(postgresql_backends)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+  - orgId: 1
+    name: wi-security
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-secret-policy
+        title: A service holds a secret it shouldn't
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.service_name }} holds {{ $values.A.Value }} secret(s) outside the access policy"
+          description: "Its startup log names them (\"secret not permitted for this service\" or \"secret not in the access policy\"). Remove the variable from that service in Railway, or add it to llm_gateway/secret_policy.py and docs/security/SECRETS.md after review."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: max by (service_name) (wi_secrets_policy_violations)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+
+  # The criticality check (wi_criticality/README.md). Both stay quiet while
+  # CRITICALITY_URL is unset: no series is reported.
+  - orgId: 1
+    name: wi-criticality
+    folder: Wi
+    interval: 1m
+    rules:
+      - uid: wi-criticality-canary
+        title: Criticality check has no good answer
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "The criticality canary has had no good answer for over 15 minutes"
+          description: "wi-super-root logs 'criticality canary failed' with a status: unavailable (URL, token or network), provider_error or timeout (wi-criticality: Jev key, egress). Users still get answers and recommendations."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 1200, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(wi_agent_criticality_canary_age_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [900]}}]
+
+      - uid: wi-criticality-failures
+        title: Criticality verdicts failing on real turns
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {severity: warn}
+        annotations:
+          summary: "Over 20% of criticality checks on demo turns failed in the last hour"
+          description: "Split wi_agent_criticality_decisions_total by status. A failed check runs the recommendations as if there were none, so gate mode is not filtering."
+        data:
+          - refId: A
+            relativeTimeRange: {from: 3900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(increase(wi_agent_criticality_decisions_total{status!~"ok|not_classified"}[1h])) / sum(increase(wi_agent_criticality_decisions_total{status!="not_classified"}[1h])) and sum(increase(wi_agent_criticality_decisions_total{status!~"ok|not_classified"}[1h])) >= 3
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0.2]}}]

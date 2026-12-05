@@ -347,3 +347,13 @@ def test_typing_indicator_marks_the_message_read(graph):
 def test_typing_indicator_failure_is_swallowed(graph):
     graph.respond = lambda request: httpx.Response(400, json={"error": {"code": 100, "message": "bad id"}})
     assert _client().mark_read_with_typing_indicator("wamid.GONE") is None
+
+
+def test_cta_url_button_payload_has_no_header_and_keeps_the_whole_url(graph):
+    url = "https://beta.getwi.app/connect/whatsapp#abc.123.def"
+    assert _client().send_cta_url_button("1555", "Connect your Google account", "Connect Google", url) == "wamid.OK"
+    assert graph.last_json["interactive"] == {
+        "type": "cta_url",
+        "body": {"text": "Connect your Google account"},
+        "action": {"name": "cta_url", "parameters": {"display_text": "Connect Google", "url": url}},
+    }
