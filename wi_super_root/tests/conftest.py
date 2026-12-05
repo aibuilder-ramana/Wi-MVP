@@ -1,7 +1,7 @@
 """Shared test setup for wi_super_root."""
 import pytest
 
-from wi_super_root.agent.tools.drafts import awaiting, open_items
+from wi_super_root.agent.tools.approvals import awaiting, open_items
 from wi_super_root.config import get_settings
 
 
@@ -31,7 +31,7 @@ def _no_waiting_requests_in_the_database(monkeypatch):
 @pytest.fixture(autouse=True)
 def _no_open_items_in_the_database(monkeypatch):
     """Clarifying questions, plan offers and tool questions are saved as open
-    items (drafts/open_items.py); in tests they get a fixed ref and nothing
+    items (approvals/open_items.py); in tests they get a fixed ref and nothing
     is parked or offered again unless a test says so (test_open_items.py
     uses the real functions on a fake store)."""
     async def open_item(user_id, kind, payload):

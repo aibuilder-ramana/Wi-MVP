@@ -23,13 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_nudges import service as nudges_service
-from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.approvals import pending
 from wi_super_root.agent.tools.food import swiggy_tool
 from wi_super_root.agent.tools.google import calendar_tool, email_tool
 from wi_super_root.agent.tools.reminders import reminders_tool
 from wi_super_root.agent.tools.user import memory_tool
 
-logger = logging.getLogger("wi_super_root.agent.tools.drafts")
+logger = logging.getLogger("wi_super_root.agent.tools.approvals")
 
 _Reply = tuple[str, dict[str, Any] | None]
 # A raised exception would leave a tool call with no reply in the saved

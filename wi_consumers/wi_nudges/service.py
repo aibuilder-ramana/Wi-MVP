@@ -129,7 +129,7 @@ async def answer_pending(  # noqa: PLR0913 - entry point the agent and tests cal
 ) -> NudgeReply:
     """The user's answer to one waiting reminder question - y | n | 1 | 2 |
     d | s, already worked out by the agent's one yes/no step
-    (wi_super_root agent/tools/drafts/confirm.py). The same path a tapped
+    (wi_super_root agent/tools/approvals/confirm.py). The same path a tapped
     button takes (commands.resolve_pending), once per inbound message."""
     ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(UTC))
 

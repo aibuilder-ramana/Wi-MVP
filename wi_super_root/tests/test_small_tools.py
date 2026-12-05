@@ -13,7 +13,7 @@ from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
 from wi_super_root import server
 from wi_super_root.agent import llm as agent_llm
-from wi_super_root.agent.tools.drafts import confirm as classifier
+from wi_super_root.agent.tools.approvals import confirm as classifier
 from wi_super_root.agent.tools.user import google_connect_tool as connector_tool
 from wi_super_root.agent.tools.user import linkedin_tool
 from wi_super_root.whatsapp import send as meta_tool

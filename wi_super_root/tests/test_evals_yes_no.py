@@ -2,7 +2,7 @@
 well-formed - an expected item that is waiting, an answer it takes - or a
 pass would mean nothing."""
 from wi_super_root import evals_yes_no as ev
-from wi_super_root.agent.tools.drafts.confirm import DECISIONS, Decision
+from wi_super_root.agent.tools.approvals.confirm import DECISIONS, Decision
 
 
 def test_every_case_expects_something_that_can_actually_be_answered():
