@@ -82,6 +82,10 @@ class AgentConfig(BaseSettings):
     # never silence.
     still_working_seconds: float = Field(default=15.0, gt=0)
     turn_timeout_seconds: float = Field(default=180.0, gt=0)
+    # At most this many rounds of "model -> tools" in one turn (tools the
+    # model calls together count as one round). Past it the run ends and the
+    # person gets OUT_OF_STEPS_MESSAGE (graph.py). A normal turn needs 1-3.
+    max_tool_rounds: int = Field(default=10, ge=1, le=50)
 
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY", repr=False)
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY", repr=False)
