@@ -1,0 +1,210 @@
+"use client";
+// The expert's home after onboarding. One ladder: profile ready, verified by
+// Wi (bookable), and payouts arranged by hand in v1. The server's lifecycle
+// and identity_check decide what's next.
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import {
+  AwardIcon,
+  Badge,
+  Button,
+  Callout,
+  CalendarIcon,
+  IconTile,
+  NavRow,
+  Screen,
+  ScreenHeader,
+  SelectableCard,
+  SetupSteps,
+  Spinner,
+  UserIcon,
+  type SetupStep,
+} from "@/components/ui";
+import type { ExpertOut, ExpertiseOut } from "@/lib/api/types";
+import { refresh } from "@/lib/expert/store";
+import { useExpertAreaGuard } from "@/lib/expert/use-guard";
+import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
+
+export default function ExpertArea() {
+  const state = useExpertAreaGuard();
+  const router = useRouter();
+  const expert = state.expert;
+
+  useEffect(() => {
+    if (state.status === "signed_out") router.replace("/onboarding/phone");
+  }, [state.status, router]);
+
+  if (state.status === "loading" || !expert) {
+    return (
+      <Screen header={<ScreenHeader label="Expert area" />}>
+        <div className="flex flex-1 items-center justify-center">
+          {state.status === "error" ? (
+            <div className="flex flex-col items-center gap-3">
+              <Callout variant="consent">{state.error ?? "Something went wrong."}</Callout>
+              <Button onClick={() => void refresh()}>Try again</Button>
+            </div>
+          ) : (
+            <Spinner size={24} className="text-brand-blue" />
+          )}
+        </div>
+      </Screen>
+    );
+  }
+
+  const name = fullName(expert) || "Your Expert area";
+  const verified = expert.identity_check.status === "verified";
+  const pending = expert.identity_check.status === "pending";
+  const credential = expert.expertises.find((item) => item.status !== "not_me" && item.credential === "verified");
+  const todo = expert.expertises.filter(
+    (item) => item.status !== "not_me" && (item.credential === "missing" || item.credential === "rejected"),
+  );
+
+  return (
+    <Screen
+      header={<ScreenHeader label="Expert area" />}
+      footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} />}
+    >
+      <div className="flex flex-col items-start gap-2">
+        <h1 className="h1 m-0 text-ink">{name}</h1>
+        {expert.profile && <p className="body m-0 text-text-secondary">{expert.profile.headline}</p>}
+        {verified && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="verified">Verified by Wi</Badge>
+            {credential && <Badge variant="credential">{credentialBadge(credential)}</Badge>}
+          </div>
+        )}
+        {expert.blocked && (
+          <Callout variant="consent">
+            Your expert account is blocked. Contact support if you think this is a mistake.
+          </Callout>
+        )}
+      </div>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="h3 m-0 text-ink">Your setup</h2>
+        <SetupSteps label="Your setup" steps={ladder(expert, verified, pending)} />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="h3 m-0 text-ink">Your work</h2>
+        <p className="caption m-0 text-text-secondary">
+          How Wi describes what you do. Some kinds of work need a registration Wi checks.
+        </p>
+        {expert.expertises.length === 0 && (
+          <p className="caption m-0 text-text-muted">No expertises yet. Finish your profile first.</p>
+        )}
+        {expert.expertises
+          .filter((item) => item.status !== "not_me")
+          .map((item) =>
+            item.credential === "missing" || item.credential === "rejected" ? (
+              <NavRow
+                key={item.expertise}
+                href="/me/verify"
+                icon={<AwardIcon />}
+                title={item.title}
+                detail={expertiseDetail(item)}
+              />
+            ) : (
+              <SelectableCard
+                key={item.expertise}
+                leading={
+                  <IconTile>
+                    <AwardIcon />
+                  </IconTile>
+                }
+                title={item.title}
+                detail={expertiseDetail(item)}
+                state={item.credential === "verified" ? "connected" : "default"}
+              />
+            ),
+          )}
+      </section>
+
+      <nav className="flex flex-col gap-3" aria-label="Your Wi">
+        <NavRow
+          href="/onboarding/consultations"
+          icon={<CalendarIcon />}
+          title="Your consultations"
+          detail={
+            expert.offerings
+              .map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`)
+              .join("  ·  ") || "Not set"
+          }
+        />
+        <NavRow
+          href="/onboarding/profile"
+          icon={<UserIcon />}
+          title="Your profile"
+          detail={expert.profile?.headline ?? ""}
+        />
+      </nav>
+    </Screen>
+  );
+}
+
+function fullName(expert: ExpertOut): string {
+  if (!expert.identity) return "";
+  return [expert.identity.first_name, expert.identity.last_name].filter(Boolean).join(" ");
+}
+
+function ladder(expert: ExpertOut, verified: boolean, pending: boolean): SetupStep[] {
+  const payouts = expert.lifecycle === "silver" || expert.lifecycle === "gold";
+  return [
+    {
+      title: "Your profile",
+      detail: `Ready · ${expert.offerings.length} consultation${expert.offerings.length === 1 ? "" : "s"}`,
+      status: "done",
+    },
+    {
+      title: "Get verified",
+      status: verified ? "done" : pending ? "review" : "next",
+      detail: verified
+        ? "Verified by Wi · people can book you"
+        : pending
+          ? "We're checking your ID"
+          : "About 2 min · so people can book you",
+      href: verified || pending ? undefined : "/me/verify",
+    },
+    {
+      title: "Get paid",
+      status: payouts ? "review" : "later",
+      detail: verified
+        ? "We'll contact you about payouts"
+        : "Opens once you're verified",
+    },
+  ];
+}
+
+function Footer({ expert, verified, todo }: { expert: ExpertOut; verified: boolean; todo: boolean }) {
+  if (expert.blocked) return undefined;
+  if (!verified) {
+    return <Button href="/me/verify">Get verified</Button>;
+  }
+  if (todo) {
+    return <Button href="/me/verify">Add your registration</Button>;
+  }
+  return undefined;
+}
+
+function expertiseDetail(item: ExpertiseOut): string {
+  const scope = item.covers.join(", ") || item.title;
+  switch (item.credential) {
+    case "missing":
+      return "Add your registration · Wi checks it at the source";
+    case "pending":
+      return "In review · Wi's team is checking your registration";
+    case "verified":
+      return `Registration verified · ${scope}`;
+    case "rejected":
+      return "We couldn't confirm it · send it again";
+    case "unclassified":
+      return `New to Wi · our team will review it · ${scope}`;
+    default:
+      return scope;
+  }
+}
+
+function credentialBadge(item: ExpertiseOut): string {
+  const register = item.submitted?.register_name ?? "";
+  return register ? `${item.title} · ${register}` : item.title;
+}

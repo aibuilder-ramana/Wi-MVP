@@ -1,0 +1,205 @@
+{
+  "manifestVersion": 3,
+  "name": "Wi Design System",
+  "namespace": "Wi",
+  "files": [
+    "assets/Logos/README.md",
+    "components/AddField/README.md",
+    "components/Avatar/README.md",
+    "components/Badge/README.md",
+    "components/Button/README.md",
+    "components/Callout/README.md",
+    "components/ChatBubble/README.md",
+    "components/Chip/README.md",
+    "components/ExpandableText/README.md",
+    "components/Icons/README.md",
+    "components/InfoTip/README.md",
+    "components/LinkField/README.md",
+    "components/NavRow/README.md",
+    "components/NudgeCard/README.md",
+    "components/OtpInput/README.md",
+    "components/PhoneField/README.md",
+    "components/PriceRow/README.md",
+    "components/ProfileMatchCard/README.md",
+    "components/ProgressSteps/README.md",
+    "components/ScreenHeader/README.md",
+    "components/SelectableCard/README.md",
+    "components/SetupSteps/README.md",
+    "components/TextAction/README.md",
+    "components/TextArea/README.md",
+    "components/TextField/README.md",
+    "components/TrustNote/README.md",
+    "components/VoiceInput/README.md",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [
+    {
+      "name": "AddField",
+      "group": "Inputs",
+      "summary": "One-line input to add an item to a list, with a + button that turns on at 3 characters."
+    },
+    {
+      "name": "Avatar",
+      "group": "Status",
+      "summary": "A round photo, or the person's initials on tint-blue when there's none."
+    },
+    {
+      "name": "Badge",
+      "group": "Status",
+      "summary": "Tags and status badges: Required, Optional, AI, Verified by Wi, Credential."
+    },
+    {
+      "name": "Button",
+      "group": "Actions",
+      "summary": "Buttons move people forward; each screen has exactly one primary button, placed in the sticky footer."
+    },
+    {
+      "name": "Callout",
+      "group": "Containers",
+      "summary": "A short boxed note that explains privacy, consent or what happens next."
+    },
+    {
+      "name": "ChatBubble",
+      "group": "Containers",
+      "summary": "Chat messages: mine on the right in brand-blue; the AI twin on the left, with the sender outside the bubble."
+    },
+    {
+      "name": "Chip",
+      "group": "Inputs",
+      "summary": "Chips pick from a short set or show removable values."
+    },
+    {
+      "name": "ExpandableText",
+      "group": "Containers",
+      "summary": "Long text the reader already knows: two lines, then More / Less."
+    },
+    {
+      "name": "Icons",
+      "group": "Layout",
+      "summary": "Lucide line icons, 20px, currentColor. The only icons screens use."
+    },
+    {
+      "name": "InfoTip",
+      "group": "Status",
+      "summary": "A small ⓘ button that explains something in one or two sentences, on tap."
+    },
+    {
+      "name": "LinkField",
+      "group": "Inputs",
+      "summary": "A highlighted card for pasting a link (a LinkedIn profile URL), with a tick once it's valid."
+    },
+    {
+      "name": "NavRow",
+      "group": "Containers",
+      "summary": "A card-shaped link to another screen: icon tile, title, one line of detail and a chevron."
+    },
+    {
+      "name": "NudgeCard",
+      "group": "Status",
+      "summary": "One concrete reason to take the next step, with the expert's own numbers."
+    },
+    {
+      "name": "OtpInput",
+      "group": "Inputs",
+      "summary": "Six boxes over one real input (autocomplete=\"one-time-code\", inputmode=\"numeric\"), so SMS auto-read and typing both work."
+    },
+    {
+      "name": "PhoneField",
+      "group": "Inputs",
+      "summary": "Mobile number with the country code in its own box: India +91 by default, +1 for US numbers."
+    },
+    {
+      "name": "PriceRow",
+      "group": "Inputs",
+      "summary": "One line of a price list: tick to offer it, the price editable in place; off rows show the suggestion in grey."
+    },
+    {
+      "name": "ProfileMatchCard",
+      "group": "Containers",
+      "summary": "\"Is this you?\": a profile Wi found, big enough to recognize yourself at a glance."
+    },
+    {
+      "name": "ProgressSteps",
+      "group": "Status",
+      "summary": "A short checklist that shows AI or verification work happening, step by step."
+    },
+    {
+      "name": "ScreenHeader",
+      "group": "Layout",
+      "summary": "The top of every onboarding screen: the 28px Wi logo, the header label and a progress bar."
+    },
+    {
+      "name": "SelectableCard",
+      "group": "Containers",
+      "summary": "A whole card that is one tap target: profile matches, services, payout types, connected accounts."
+    },
+    {
+      "name": "SetupSteps",
+      "group": "Status",
+      "summary": "Profile → verified → paid, with the next step highlighted."
+    },
+    {
+      "name": "TextAction",
+      "group": "Actions",
+      "summary": "A quiet text button inside a card (Edit, Add expertise, More), on the line it acts on."
+    },
+    {
+      "name": "TextArea",
+      "group": "Inputs",
+      "summary": "A multi-line TextField for open answers (\"Tell us about you\", corrections to the AI twin)."
+    },
+    {
+      "name": "TextField",
+      "group": "Inputs",
+      "summary": "A label, a 50px input and optional helper or error text, stacked with an 8px gap."
+    },
+    {
+      "name": "TrustNote",
+      "group": "Status",
+      "summary": "One reassuring line at the end of the content, right above the footer."
+    },
+    {
+      "name": "VoiceInput",
+      "group": "Inputs",
+      "summary": "Tap to talk: a WhatsApp-style recorder that stops on silence and writes into the TextArea."
+    }
+  ],
+  "assetGroups": [
+    {
+      "name": "Logos",
+      "tile": "l",
+      "order": [
+        "wi-logo.png",
+        "wi-qr-code.png"
+      ],
+      "files": [
+        {
+          "path": "assets/Logos/wi-logo.png",
+          "id": "029968867420b55d3b23540371806c0b"
+        },
+        {
+          "path": "assets/Logos/wi-qr-code.png",
+          "id": "894518b6bc397df407b94207fd862c15"
+        }
+      ]
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Logos/wi-logo.png": {
+        "store": "blob",
+        "id": "029968867420b55d3b23540371806c0b",
+        "bytes": 45831,
+        "type": "image/png"
+      },
+      "assets/Logos/wi-qr-code.png": {
+        "store": "blob",
+        "id": "894518b6bc397df407b94207fd862c15",
+        "bytes": 50290,
+        "type": "image/png"
+      }
+    },
+    "blobBytesUsed": 96121
+  }
+}

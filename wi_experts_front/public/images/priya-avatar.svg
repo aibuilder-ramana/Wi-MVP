@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Profile photo">
+  <!-- Placeholder: replace with the profile photo exported from the canvas. -->
+  <rect width="120" height="120" fill="#E3EDFC"/>
+  <circle cx="60" cy="48" r="22" fill="#9DB4D9"/>
+  <path d="M18 120c3-26 20-40 42-40s39 14 42 40z" fill="#9DB4D9"/>
+</svg>

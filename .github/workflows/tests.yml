@@ -108,11 +108,36 @@ jobs:
           wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests wi_criticality/tests tests_e2e
 
-  # Continuous deployment: every push to main that passes lint and test is
+  # The Wi Experts front (Next.js/Node) is part of the image wi_web_service
+  # builds; lint, typecheck and the static export must pass before deploy.
+  front:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: wi_experts_front/package-lock.json
+      - name: npm ci
+        working-directory: wi_experts_front
+        run: npm ci
+      - name: lint
+        working-directory: wi_experts_front
+        run: npm run lint
+      - name: typecheck
+        working-directory: wi_experts_front
+        run: npx tsc --noEmit
+      - name: build (static export)
+        working-directory: wi_experts_front
+        run: npm run build
+
+  # Continuous deployment: every push to main that passes lint, test and front is
   # deployed to Railway production - the same `railway up` as scripts/deploy.sh.
   # A failing check means no deploy, and production keeps the previous build.
   deploy:
-    needs: [lint, test]
+    needs: [lint, test, front]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45   # build + wait for six services + smoke tests

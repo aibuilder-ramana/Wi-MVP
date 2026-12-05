@@ -1,0 +1,70 @@
+# Wi Design System
+
+Wi connects people with verified experts and their AI digital twins. This system is the look, voice and building blocks of the Wi Experts experience: a calm, light, blue-and-white mobile web app where every screen asks for one thing at a time.
+
+Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 and the customer WhatsApp flow). Values here are the exact ones used in those screens.
+
+## Principles
+
+- **One thing per screen.** Each screen has one title, one job and one main button. If a screen needs explaining, split it.
+- **Wi does the typing.** Prefill everything we can (browser autofill, Google name and photo, LinkedIn match, sample URLs on focus) and let people correct it.
+- **Clear about AI and privacy.** Anything AI-made is labelled (the AI tag, "Verified by Wi" only after a real check). Say what we read and what stays private, in one short line.
+- **Friendly, not loud.** Soft blue page, white cards, rounded corners, a little motion when something finishes. No gradients washes, no emoji in UI chrome.
+
+## Voice and content
+
+- Short, warm and plain. Second person: "Please add your email", "Where should we send your earnings?"
+- Sentence case for titles and buttons ("Continue with Google", "Publish my profile"). The header label is the exception: **Building Your Wi**.
+- Buttons say what happens: "Verify and continue", "Link my bank", "Yes, call me". Avoid "Submit" and "OK".
+- Optional steps say so with an **Optional** tag and always offer a way out ("Skip LinkedIn for now", "Not now").
+- Money: currency symbol, no decimals for whole amounts ("$75 per 30-min consultation").
+- Emoji only inside chat messages, never in buttons, labels or headers.
+- Don't use step counters like "02 / 10": the thin progress bar is enough.
+
+## Visual foundations
+
+**Color.** `surface-page` behind everything, `surface-card` for cards, inputs and bars. `ink` for headings and main text, `text-secondary` for supporting text, `text-muted` for fine print. `brand-blue` is the only action color: filled buttons, links, selected states and focus. Green means done or verified (`success`, `success-tint`). Yellow (`warning-tint`) is for consent and placeholder notes only. `brand-green` and `brand-blue-logo` are logo colors, decorative only.
+
+**Type.** Space Grotesk (`display`) for screen titles and big moments; Inter (`sans`) for everything else. One `h1` per screen. Body is `body-lg` for intros and `body` inside cards. Labels are `label` (14/600). Both fonts load from Google Fonts:
+
+```html
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+```
+
+**Layout.** Mobile first at `size-screen` (390px). Every web screen has three parts:
+1. **Address bar + header**: Wi logo, the screen's header label (`header-title`) and a 6px progress bar (`border-subtle` track, `brand-blue` fill).
+2. **Scrolling content**: `space-5` side padding, about 20–22px between sections.
+3. **Sticky footer**: white, `border-subtle` top hairline, `shadow-footer`, holding the main button (and at most one quiet link under it).
+
+**Shape.** Inputs and small buttons `radius-md`, main buttons `radius-lg`, cards `radius-xl`, tags and badges `radius-pill`. Cards use a 1px `border-subtle` border rather than shadows; shadows are for the few raised hero cards only.
+
+**States.** Selected = `tint-selected` fill + `border-emphasis` (1.5px) `brand-blue` border. Connected or verified = `success-tint` fill + `success-border` + a green tick. Disabled main buttons = `disabled-fill` with a one-line hint under them saying what's missing ("Enter your 10-digit mobile number").
+
+**Motion.** Small and purposeful: content pops in (fade + 8px rise, 0.3–0.45s), spinners while waiting, a tick that scales in when done, a soft pulse around the Wi logo while AI works. Respect `prefers-reduced-motion`.
+
+## Iconography
+
+**[Lucide](https://lucide.dev)** line icons: 24×24 grid, 2px stroke, round caps and joins, `currentColor`, 20px by default. The set and its sizes are in `components/Icons/README.md`; add an icon there before a screen uses it. Icon tiles are 36–44px squares with `radius-md` on `tint-blue` with `brand-blue` icons. Never use emoji as icons. Third-party marks (Google, LinkedIn, Plaid, YouTube) are not redrawn: use a generic icon plus the name in text.
+
+## Third-party screens
+
+Google sign-in, Plaid bank linking and similar flows are shown by the provider itself. In designs, use a clearly labelled placeholder ("Placeholder for Google's own sign-in screen") — never a copy of their UI.
+
+## Accessibility
+
+- Text meets 4.5:1 on its background (3:1 for 24px+). `brand-green` and `brand-blue-logo` fail on white, so never use them for text.
+- Touch targets are at least `size-touch` (44px). One accepted exception: the × that removes a value chip is 30px, so chips stay compact in a wrap of many (see Chip).
+- Real `<button>`, `<a href>`, `<input>` with `<label>`. Icon-only buttons get `aria-label`.
+- Status changes ("Number verified", "Reading code from Messages…") sit in `aria-live="polite"` regions.
+
+## Components
+
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+
+## Changes and source of truth
+
+This folder lives inside the Wi Experts front repo and is the source of truth. When a screen needs a new pattern, token or rule, add it here in the same change (tokens.json + tokens.css + the component README + manifest.json). `api/` is generated by the design canvas export: regenerate it there, don't hand-edit it.
+
+## Assets
+
+The Wi logo (blue "W", green dot on the "i") and the sign-up QR code live under Logos. Use the logo at 28px in screen headers and 40–66px in hero moments; give it clear space of half its width.

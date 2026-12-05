@@ -43,3 +43,9 @@ jobs:
           pip install bandit
           bandit -r wi_common wi_connectors wi_consumers wi_super_root wi_web_service llm_gateway wi_meta wi_criticality \
             -x '*/tests/*,*/wi_rag_testing/*' -ll -ii
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: npm audit (Wi Experts front)
+        working-directory: wi_experts_front
+        run: npm audit --audit-level=high --package-lock-only

@@ -1,0 +1,24 @@
+<!-- @dsCard group="Inputs" height=300 subtitle="Labelled text input with hint, autofill and error states." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{padding:20px;display:flex;flex-direction:column;gap:12px;max-width:390px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{height:var(--size-button);border-radius:var(--radius-lg);font:600 16px/1.2 var(--font-sans);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 20px;cursor:pointer;text-decoration:none;box-sizing:border-box}
+.btn-primary{background:var(--brand-blue);color:#FFFFFF;border:0}
+.btn-secondary{background:var(--surface-card);color:var(--ink);border:1px solid var(--border-control)}
+.btn-disabled{background:var(--disabled-fill);color:var(--disabled-ink);border:0;cursor:not-allowed}
+.hint{margin:0;text-align:center;font-size:12.5px;color:var(--text-muted)}
+.link{color:var(--brand-blue);font-weight:600;font-size:15px;text-decoration:none;align-self:center}
+.lbl{font:600 14px/1.4 var(--font-sans);color:var(--ink)}
+.input{height:var(--size-input);box-sizing:border-box;padding:0 14px;border-radius:var(--radius-md);background:var(--surface-card);border:1px solid var(--border-control);font:400 16px var(--font-sans);color:var(--ink);width:100%}
+.card{background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:var(--radius-xl);padding:16px;display:flex;flex-direction:column;gap:12px}
+.tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-pill);font:600 11.5px/1.4 var(--font-sans)}
+</style></head><body><div class="wrap">
+<label class="lbl" for="a">First name</label>
+<input id="a" class="input" value="Priya">
+<label class="lbl" for="b">Mobile number</label>
+<div class="row" style="flex-wrap:nowrap"><span class="input" style="width:auto;display:inline-flex;align-items:center;gap:6px;flex-shrink:0"><span class="tag" style="background:var(--tint-blue);color:var(--text-secondary);border-radius:4px">US</span>+1</span><input id="b" class="input" style="background:var(--autofill)" value="(415) 555-0123"></div>
+<label class="lbl" for="c">Re-enter account number</label>
+<input id="c" class="input" value="000123456780">
+<span style="font-size:12.5px;color:var(--danger-text)">Account numbers don't match</span>
+</div></body></html>

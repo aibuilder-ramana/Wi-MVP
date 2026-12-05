@@ -1,0 +1,15 @@
+/* Animations shared by the screens, copied from the canvas. */
+@keyframes wiSpin{to{transform:rotate(360deg)}}
+@keyframes wiHide{to{opacity:0}}
+@keyframes wiShow{from{opacity:0;transform:scale(.5)}to{opacity:1;transform:none}}
+@keyframes wiInk{from{color:#5A6B88}to{color:#0E2F6B}}
+@keyframes wiPop{from{opacity:0;transform:translateY(8px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes wiPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.7);opacity:0}}
+@keyframes wiShimmer{0%{background-position:-320px 0}100%{background-position:320px 0}}
+@keyframes wiFill{from{width:28.5%}to{width:42.8%}}
+@keyframes wiDot{0%,80%,100%{transform:translateY(0);opacity:.35}40%{transform:translateY(-4px);opacity:1}}
+@keyframes wiGlow{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:.9;transform:scale(1.08)}}
+@keyframes wiFall{0%{transform:translateY(-40px) rotate(0deg);opacity:0}10%{opacity:1}100%{transform:translateY(420px) rotate(540deg);opacity:0}}
+@keyframes wiRing{0%{transform:scale(.6);opacity:.7}100%{transform:scale(2.2);opacity:0}}
+@keyframes wiFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes wiWave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
