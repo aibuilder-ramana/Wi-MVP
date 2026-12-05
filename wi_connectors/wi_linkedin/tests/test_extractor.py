@@ -3,7 +3,11 @@ shape on any failure (malformed/erroring provider call, or empty input
 text) - the rest of the package relies on this to keep service.py free
 of its own try/except.
 """
+import uuid
+
 from wi_connectors.wi_linkedin.extractor import _EMPTY_RESULT, _Extraction, extract_fields
+
+USER = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 class _StubStructuredModel:
@@ -30,13 +34,13 @@ class _StubModel:
 async def test_empty_input_text_returns_safe_empty_without_calling_the_model(monkeypatch):
     called = False
 
-    def fail_if_called():
+    def fail_if_called(user_id):
         nonlocal called
         called = True
 
     monkeypatch.setattr("wi_connectors.wi_linkedin.extractor._build_model", fail_if_called)
 
-    fields = await extract_fields("")
+    fields = await extract_fields("", user_id=USER)
 
     assert fields == _EMPTY_RESULT
     assert called is False
@@ -45,10 +49,10 @@ async def test_empty_input_text_returns_safe_empty_without_calling_the_model(mon
 async def test_a_provider_error_returns_safe_empty(monkeypatch):
     monkeypatch.setattr(
         "wi_connectors.wi_linkedin.extractor._build_model",
-        lambda: _StubModel(_StubStructuredModel(error=RuntimeError("provider down"))),
+        lambda user_id: _StubModel(_StubStructuredModel(error=RuntimeError("provider down"))),
     )
 
-    fields = await extract_fields("Jane Doe is an engineer.")
+    fields = await extract_fields("Jane Doe is an engineer.", user_id=USER)
 
     assert fields == _EMPTY_RESULT
 
@@ -61,10 +65,10 @@ async def test_a_well_formed_structured_result_is_mapped_through(monkeypatch):
     )
     monkeypatch.setattr(
         "wi_connectors.wi_linkedin.extractor._build_model",
-        lambda: _StubModel(_StubStructuredModel(result=parsed)),
+        lambda user_id: _StubModel(_StubStructuredModel(result=parsed)),
     )
 
-    fields = await extract_fields("Jane Doe is an engineer at Acme.")
+    fields = await extract_fields("Jane Doe is an engineer at Acme.", user_id=USER)
 
     assert fields["name"] == "Jane Doe"
     assert fields["headline"] == "Engineer at Acme"
