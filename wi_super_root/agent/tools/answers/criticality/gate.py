@@ -42,6 +42,10 @@ class Classification:
     history: "asyncio.Future[Sequence[BaseMessage]]"
     task: "asyncio.Task[Verdict] | None" = None
     launched: bool = False
+    # get_answer's decision for this turn (step03_score): research or the
+    # quick answer. The cards follow it - one decision per turn, never a
+    # second score. None: get_answer didn't decide (not called this turn).
+    deep: bool | None = None
 
     def _launch(self, question: str, *, replayed: bool = False, about_user: str = "") -> None:
         self.launched = True
@@ -79,10 +83,12 @@ class Classification:
         self.history.cancel()
 
     def retarget(self, question: str) -> None:
-        """An earlier question is being answered instead of this message:
-        drop this message's verdict and classify that question, with the
-        messages that came before it."""
+        """An earlier question is being answered instead of this message
+        (the LinkedIn replay): drop this message's verdict and classify that
+        question, with the messages that came before it. Never after
+        get_answer scored this turn (see needs_retarget)."""
         self._drop_call()
+        self.deep = None                    # decided for the message, not the replayed question
         self._launch(question, replayed=True)
 
     async def verdict(self) -> Verdict | None:
@@ -109,6 +115,31 @@ def start(
     return classification
 
 
+def needs_retarget(classification: "Classification", question: str, body: str, *, replayed: bool) -> bool:
+    """Whether `question` needs a score of its own: in gate mode only when
+    this turn replayed an earlier question (the LinkedIn replay). Otherwise
+    get_answer's verdict stands - re-scoring its rewritten question without
+    the conversation gave the same turn two different scores (live
+    2026-12-05: 0.84 for research, 0.53 for the cards)."""
+    if question == body:
+        return False
+    return replayed or classification.mode == "shadow"
+
+
+def cards_follow(classification: "Classification", verdict: Verdict | None) -> bool:
+    """Gate mode: the cards follow get_answer's decision for this turn
+    (score at or above RESEARCH_THRESHOLD, or a plan, or a possible
+    emergency); without one (the LinkedIn replay), the score alone."""
+    return classification.deep if classification.deep is not None else goes_deep(verdict)
+
+
+def decided(deep: bool) -> None:
+    """get_answer's decision for this turn (step03_score), for the cards."""
+    classification = _turn.get()
+    if classification is not None:
+        classification.deep = deep
+
+
 def goes_deep(verdict: Verdict | None) -> bool:
     """Research and expert cards: a successful score at or above
     RESEARCH_THRESHOLD."""
@@ -118,9 +149,10 @@ def goes_deep(verdict: Verdict | None) -> bool:
     )
 
 
-def score_note(mode: str, verdict: Verdict | None, recommending: bool) -> str:
+def score_note(mode: str, verdict: Verdict | None, recommending: bool, deep: bool | None = None) -> str:
     """The test line shown under a reply (FEATURE_CRITICALITY_SHOW_SCORE):
-    the score, and what it means for this turn's Circle and Expert cards."""
+    the score, and what it means for this turn's Circle and Expert cards
+    (`deep`: get_answer's decision, when it made one)."""
     if verdict is None:
         scored = "not scored"
     elif verdict.status != "ok" or verdict.score is None:
@@ -131,7 +163,7 @@ def score_note(mode: str, verdict: Verdict | None, recommending: bool) -> str:
         cards = "no cards this turn"
     elif mode == "shadow":
         cards = "shadow mode, cards not affected"
-    elif not goes_deep(verdict):
+    elif not (deep if deep is not None else goes_deep(verdict)):
         cards = "cards skipped"
     else:
         cards = "cards follow if there are any"

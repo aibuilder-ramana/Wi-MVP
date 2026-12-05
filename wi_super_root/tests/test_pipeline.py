@@ -77,7 +77,7 @@ def world(monkeypatch):
     async def disclose(user_id, from_number, send_fn):
         state.disclosed.append(user_id)
 
-    async def recommend(user_id, query, users_words=None):
+    async def recommend(user_id, query, users_words=None, **_):
         state.rec_queries.append(query)
         state.users_words.append(users_words)
         return state.recs

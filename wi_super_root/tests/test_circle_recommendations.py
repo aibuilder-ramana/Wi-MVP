@@ -392,12 +392,12 @@ def sources(monkeypatch):
                             circle=RecommendationResult(addendum="c", kind="circle_people"),
                             expert=RecommendationResult(addendum="e", kind="expert"))
 
-    async def circle_result(user_id, body):
+    async def circle_result(user_id, body, **_):
         if isinstance(state.circle, Exception):
             raise state.circle
         return state.circle
 
-    async def expert_result(user_id, body):
+    async def expert_result(user_id, body, **_):
         if isinstance(state.expert, Exception):
             raise state.expert
         return state.expert
@@ -445,3 +445,12 @@ async def test_the_circle_llm_helper_uses_the_fast_model_and_configured_temperat
     ) == "YES"
     assert built == [("openai", "big", "k", "u")]
     assert completed == [("sys", "user", 50, {"type": "json_object"}, 0.3)]
+
+
+async def test_already_decided_circle_skips_its_relevance_call(llm, monkeypatch):
+    """The criticality gate already decided: no YES/NO model call here."""
+    llm.relevant(False)                       # would say NO if it were asked
+    monkeypatch.setattr(s01.get_settings().demo, "expertise_template_user_id", "")
+    ctx = ExpertiseContext(user_id=uuid.uuid4(), question="who can help with my visa?", is_relevant=True)
+    await s01.ClassifyRelevance().run(ctx)
+    assert llm.asked(prompts.CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT) == [] and ctx.addendum is None

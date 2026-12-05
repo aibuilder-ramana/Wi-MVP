@@ -207,6 +207,7 @@ class _Outcome:
     agent_reply: AgentReply | None = None
     # Demo only. None: no carousels this turn.
     recommendation_query: str | None = None
+    replayed: bool = False          # an earlier question was answered instead (LinkedIn replay)
     # Demo only, when the criticality check is on (criticality/gate.py).
     classification: criticality_gate.Classification | None = None
 
@@ -333,6 +334,7 @@ async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> s
             # callback HTTP call to hang a replay off of.
             outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, previous_question)
             outcome.answer = outcome.agent_reply.text
+            outcome.replayed = True
             recommendation_query = previous_question
         else:
             skip_recommendation = True  # nothing to replay against
@@ -367,7 +369,9 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
     if flags.is_demo_phone(user.phone_number):
         # Before sending: a LinkedIn replay replaces the answer.
         query = outcome.recommendation_query = await _recommendation_query(turn, user, outcome)
-        if outcome.classification is not None and query is not None and query != turn.body:
+        if outcome.classification is not None and query is not None \
+                and criticality_gate.needs_retarget(outcome.classification, query, turn.body,
+                                                    replayed=outcome.replayed):
             outcome.classification.retarget(query)
 
 
@@ -390,7 +394,7 @@ async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
         outcome.answer = await handle_presignup(from_number, turn.body, turn.profile_name)
 
 
-async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str) -> list[_Carousel]:
+async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str, *, decided: bool = False) -> list[_Carousel]:
     """Additive only - a whitelisted number's own real answer
     from the real agent is untouched; this just tacks the
     demo Circle "people you might ask" and Wi Expert carousels
@@ -398,7 +402,7 @@ async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str) -> lis
     circle/demo.py's resolve_circle_user_id on the
     wi_web_service side for the same allowlist check)."""
     carousels: list[_Carousel] = []
-    for rec in await compute_demo_recommendation(user_id, query):
+    for rec in await compute_demo_recommendation(user_id, query, decided=decided):
         if turn.send_carousel_fn is not None and rec.kind == "circle_people" and len(rec.finalists) >= 2:
             carousels.append(("circle", turn.send_carousel_fn, rec.finalists))
         elif turn.send_expert_carousel_fn is not None and rec.kind == "expert":
@@ -418,10 +422,10 @@ async def _send_carousels(turn: _Turn, carousels: list[_Carousel], query: str) -
             logger.error("carousel send failed", exc_info=True, extra={"from_number": turn.from_number, "kind": kind})
 
 
-async def _recommend(turn: _Turn, user_id: uuid.UUID, query: str, mode: str) -> set[str]:
+async def _recommend(turn: _Turn, user_id: uuid.UUID, query: str, mode: str, *, decided: bool = False) -> set[str]:
     """Computes and sends the carousels; returns which sources produced one."""
     started = time.monotonic()
-    carousels = await _compute_carousels(turn, user_id, query)
+    carousels = await _compute_carousels(turn, user_id, query, decided=decided)
     agent_telemetry.recommendation_duration.record(time.monotonic() - started, {"mode": mode})
     await _send_carousels(turn, carousels, query)
     return {kind for kind, _, _ in carousels}
@@ -442,12 +446,13 @@ async def _send_recommendations(turn: _Turn, outcome: _Outcome) -> None:
             return
         mode = classification.mode
         verdict = await classification.verdict() if mode == "gate" else None
-        # Gate mode: cards only with research - get_answer scored the
-        # question at or above RESEARCH_THRESHOLD. No get_answer, no score.
-        if mode == "gate" and not criticality_gate.goes_deep(verdict):
+        # Gate mode: the cards follow get_answer's one decision for this turn
+        # (research or not). No get_answer, no score, no cards.
+        if mode == "gate" and not criticality_gate.cards_follow(classification, verdict):
             criticality_gate.record(mode, verdict, None)
             return
-        produced = await _recommend(turn, user_id, query, mode)
+        # Already decided: the card sources don't check relevance again.
+        produced = await _recommend(turn, user_id, query, mode, decided=mode == "gate")
         if mode == "shadow":
             verdict = await classification.verdict()
         criticality_gate.record(mode, verdict, produced)
@@ -476,6 +481,7 @@ async def _with_criticality_note(reply: AgentReply, outcome: _Outcome) -> AgentR
     try:
         note = criticality_gate.score_note(
             classification.mode, await classification.verdict(), outcome.recommendation_query is not None,
+            classification.deep,
         )
     except Exception:
         logger.error("criticality note failed", exc_info=True)

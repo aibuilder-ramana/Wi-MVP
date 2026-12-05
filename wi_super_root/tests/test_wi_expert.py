@@ -224,11 +224,11 @@ async def test_the_expert_gets_the_users_own_words_and_circle_the_message(monkey
 
     seen = {}
 
-    async def circle(user_id, body):
+    async def circle(user_id, body, **_):
         seen["circle"] = body
         return demo.RecommendationResult()
 
-    async def expert(user_id, question):
+    async def expert(user_id, question, **_):
         seen["expert"] = question
         return demo.RecommendationResult()
 
@@ -240,3 +240,14 @@ async def test_the_expert_gets_the_users_own_words_and_circle_the_message(monkey
     assert seen == {"circle": "bangkok and phuket", "expert": "hotels i can book?\nbangkok and phuket"}
     await demo.compute_recommendation(TEST_USER, "child care specialist")
     assert seen["expert"] == "child care specialist"
+
+
+async def test_already_decided_the_model_never_judges_relevance_again(monkeypatch, saved):
+    """The criticality gate already decided (one decision per turn): the
+    prompt says so, and a stray needs_expert=false doesn't drop the card."""
+    llm = _FakeLLM({"needs_expert": False, "expert": GENERATED})
+    _use_llm(monkeypatch, llm)
+    result = await expert_rec.get_expert_result(TEST_USER, "help with my taxes", decided=True)
+    system = llm.calls[0][0]
+    assert "already been judged" in system and "First decide" not in system
+    assert result.kind == "expert"
