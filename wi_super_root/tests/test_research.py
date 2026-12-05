@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.memory.chat.window import Exchange
 from wi_super_root.agent.tools.answers import exa as _exa
 from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate

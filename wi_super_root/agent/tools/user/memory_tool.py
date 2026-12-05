@@ -4,7 +4,7 @@ docs/MEMORY_DESIGN.md, phase P1. Learning without being asked is the
 nightly job (P3).
 
 remember saves straight away, to the right place, worded and checked by
-agent/memory/shape.py against the user's own message. forget shows what it
+agent/memory/save_checks.py against the user's own message. forget shows what it
 matched and waits for a yes, like every other change Wi makes for the
 user: a pending action ("forget_memory") that confirm_pending carries out
 (forget_memories below) or cancel_pending drops.
@@ -25,10 +25,10 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction, UserPre
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
 from wi_super_root import telemetry
-from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.agent.memory import memory as user_memory
-from wi_super_root.agent.memory import preferences as user_preferences
-from wi_super_root.agent.memory import shape as memory_shape
+from wi_super_root.agent.memory import save_checks as memory_shape
+from wi_super_root.agent.memory import user_memories as user_memory
+from wi_super_root.agent.memory import user_preferences as user_preferences
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.drafts.pending import create_pending_action
 from wi_super_root.config import get_settings
 

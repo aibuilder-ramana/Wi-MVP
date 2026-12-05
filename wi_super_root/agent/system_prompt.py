@@ -1,8 +1,8 @@
 """soul.md - who Wi is: its personality, its rules, how it uses each tool.
 The system prompt, in code; the same for every user. What is about the
-user comes after it in the prompt: identity.py (who they are),
-preferences.py (how to treat them), memory.py (what Wi remembers that
-matters now) and the conversation (context.py).
+user comes after it in the prompt: user_attributes.py (who they are),
+user_preferences.py (how to treat them), user_memories.py (what Wi remembers that
+matters now) and the conversation (chat/window.py).
 
 _BASE_PROMPT is pinned byte-for-byte for numbers without reminders
 (tests/test_nudges_flags.py).

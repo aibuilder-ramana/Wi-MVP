@@ -1,4 +1,4 @@
-"""Chat retention (agent/memory/retention.py): turns older than 30 days become a
+"""Chat retention (agent/memory/chat/retention.py): turns older than 30 days become a
 summary, the checkpoints holding them are deleted, and expired drafts, old
 message previews and ended short-term memories go too. Runs against a real Postgres checkpointer: deleting
 the old checkpoints is the point."""
@@ -16,8 +16,8 @@ from sqlalchemy import text
 
 from wi_common.tests.test_web_live_db import live_db  # noqa: F401 - fixture
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.agent.memory import retention
+from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import retention as retention
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL", "")
 requires_db = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_URL to a disposable Postgres")

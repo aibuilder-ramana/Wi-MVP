@@ -42,8 +42,8 @@ from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
-from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.agent.memory.thread import get_checkpointer
+from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import sync_calendar_timezone
 from wi_super_root.demo import expert_booking

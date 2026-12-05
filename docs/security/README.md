@@ -111,7 +111,7 @@ database access.
   rate limits in Postgres, CSRF check, token redaction in logs and traces,
   account deletion needs a fresh code, placeholder encryption key refused.
 - Grafana is Google sign-in only; password login and basic auth are off.
-- Conversations with Wi are kept 30 days (`wi_super_root/agent/memory/retention.py`).
+- Conversations with Wi are kept 30 days (`wi_super_root/agent/memory/chat/retention.py`).
 - Postgres monitored in Grafana (Platform dashboard), volume 5 GB.
 - GitHub Actions is not running (billing). The checks run locally before
   each merge; the last secret scan (gitleaks, all 411 commits, 2026-11-25)

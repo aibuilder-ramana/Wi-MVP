@@ -1,5 +1,5 @@
 """The profile an assistant (Claude, ChatGPT) sends through Wi's connector
-after the user approved it (agent/memory/imported.py, /internal/claude/profile
+after the user approved it (agent/memory/user_profile_imports.py, /internal/claude/profile
 and /internal/claude/save-profile). The model check is faked: no live calls."""
 import json
 import uuid
@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from wi_common.db.models import UserMemory, UserPreference, UserProfileImport
 from wi_super_root import claude_connector as cc
 from wi_super_root import internal_api as api
-from wi_super_root.agent.memory import imported
+from wi_super_root.agent.memory import user_profile_imports as imported
 from wi_super_root.agent.tools.user.about_me_tool import describe_imports
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 

@@ -3,7 +3,7 @@
 How Wi should remember each user across conversations: what it keeps, where,
 how it finds it again, and how it tidies it up over time. Based on a review
 of the main open-source designs (section 3) and on what Wi already has
-(section 2). Status: **P0 built** (2026-11-29, `agent/memory/context.py`); **P1 built**
+(section 2). Status: **P0 built** (2026-11-29, `agent/memory/chat/window.py`); **P1 built**
 (2026-11-30: soul / identity / preferences / memory in `agent/memory/`,
 tables `user_preferences` + `user_memories`, the `remember` / `forget`
 tools, `about_me`) except the settings page and the memory-off switch,
@@ -206,11 +206,11 @@ Like OpenClaw's files, one place each - all in `wi_super_root/agent/memory/`:
 
 | File | What it holds | Stored in | Sent to the model |
 |---|---|---|---|
-| **soul** (`soul.py`) | Who Wi is: personality, rules, how to use each tool | Code (the system prompt) | Always |
-| **identity** (`identity.py`) | Who the user is: name, phone, email, time zone, area and city, work (LinkedIn) | The `users` table | Always (time zone, city, work); the rest via `about_me` |
-| **preferences** (`preferences.py`) | How Wi should treat them: "Reply in Hindi", "Keep it short", "Call me Raj", "Vegetarian" | `user_preferences` | **Always**, capped at ~400 tokens |
-| **memory** (`memory.py`) | Long-term facts about their life: "Daughter Anya is 7", "Anniversary 3 March" | `user_memories` | **Only the ones that match the message**, at most 5 |
-| conversation (`context.py`, `thread.py`) | What was said recently | LangGraph checkpoints (30 days, then a summary) | Last 10 turns + the older-turns summary |
+| **soul** (`system_prompt.py`) | Who Wi is: personality, rules, how to use each tool | Code (the system prompt) | Always |
+| **identity** (`user_attributes.py`) | Who the user is: name, phone, email, time zone, area and city, work (LinkedIn) | The `users` table | Always (time zone, city, work); the rest via `about_me` |
+| **preferences** (`user_preferences.py`) | How Wi should treat them: "Reply in Hindi", "Keep it short", "Call me Raj", "Vegetarian" | `user_preferences` | **Always**, capped at ~400 tokens |
+| **memory** (`user_memories.py`) | Long-term facts about their life: "Daughter Anya is 7", "Anniversary 3 March" | `user_memories` | **Only the ones that match the message**, at most 5 |
+| conversation (`chat/window.py`, `chat/checkpoints.py`) | What was said recently | LangGraph checkpoints (30 days, then a summary) | Last 10 turns + the older-turns summary |
 | (reminders) | Things to do later | `nudges` | When due |
 
 **Preference or memory?** If it should change how Wi answers *every time*,
@@ -367,7 +367,7 @@ message even before any memory exists, so it ships first.
 
 | Phase | What ships | Why first |
 |---|---|---|
-| **P0** ✅ | Send the last 10 turns + summary instead of the whole thread; tool results only from the last 2 turns. Every helper (clarify, yes/no, criticality, quick answer) takes its window from the same module, `agent/memory/context.py` | Immediate cost and latency win, no new tables |
+| **P0** ✅ | Send the last 10 turns + summary instead of the whole thread; tool results only from the last 2 turns. Every helper (clarify, yes/no, criticality, quick answer) takes its window from the same module, `agent/memory/chat/window.py` | Immediate cost and latency win, no new tables |
 | **P1** ✅ | soul / identity / preferences / memory: `user_preferences` + `user_memories`, `remember` / `forget`, `about_me` extended. Still to do: the settings page and memory off (with the preferences PR) | User-visible value, fully user-controlled |
 | **P2** | Embeddings on memories (vector match) + `memory_search` over memories and the conversation | Answers "what did I say about…" |
 | **P3** | Nightly consolidation with the gates in 4.3. It also takes over the chat summary's job: when turns pass the 30-day window, lasting preferences and facts go to `user_preferences` / `user_memories`, and the summary (`retention.py`) keeps only what is still in progress or promised (decided 2026-11-30) | Learns without being told; one place for each kind of thing |

@@ -1,12 +1,12 @@
-"""agent/memory/context.py: how much of the conversation each part of Wi
+"""agent/memory/chat/window.py: how much of the conversation each part of Wi
 sees (docs/MEMORY_DESIGN.md layer 3, phase P0)."""
 from datetime import UTC, datetime, timedelta
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import context
-from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import window as context
 
 
 def _turn(n, with_tool=False):

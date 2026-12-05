@@ -18,7 +18,7 @@ from wi_common.db.models import User
 from wi_common.db.session import db_manager
 from wi_super_root.agent.tools.user.location import Location
 
-logger = logging.getLogger("wi_super_root.agent.memory.identity")
+logger = logging.getLogger("wi_super_root.agent.memory.user_attributes")
 
 
 @dataclass(frozen=True)

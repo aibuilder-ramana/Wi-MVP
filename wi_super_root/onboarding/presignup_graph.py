@@ -37,7 +37,7 @@ from wi_common.db.session import db_manager
 from wi_common.utils.phone import count_active_users, find_or_create_user_by_phone
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 from wi_super_root.agent.llm import build_chat_model
-from wi_super_root.agent.memory.thread import get_checkpointer
+from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 
 logger = logging.getLogger("wi_super_root.onboarding.presignup_graph")
 

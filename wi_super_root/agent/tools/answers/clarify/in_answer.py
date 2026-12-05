@@ -48,7 +48,7 @@ from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers.clarify import topics
 from wi_super_root.config import get_settings
 

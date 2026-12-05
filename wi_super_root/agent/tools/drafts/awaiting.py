@@ -29,7 +29,7 @@ from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
-from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES
 from wi_super_root.agent.tools.drafts import open_items, pending
 from wi_super_root.agent.tools.drafts.pending import AWAITING_KIND, create_pending_action

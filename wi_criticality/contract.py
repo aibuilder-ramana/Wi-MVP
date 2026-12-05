@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 MAX_PROMPT_CHARS = 2000
 MAX_CONTEXT_MESSAGES = 2
 MAX_CONTEXT_CHARS = 500
-# The agent's own window (wi_super_root agent/memory/context.py): the last 10
+# The agent's own window (wi_super_root agent/memory/chat/window.py): the last 10
 # turns as the user's and Wi's words, never tool results; the older-turns
 # summary; and what the user told Wi about themselves. Optional: a bundle
 # reads them only with "inputs": "conversation" (criticality/v1.2).

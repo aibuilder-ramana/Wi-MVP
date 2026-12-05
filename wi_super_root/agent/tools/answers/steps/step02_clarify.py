@@ -60,6 +60,6 @@ def _just_answered(ctx: AnswerContext) -> bool:
 
 
 def _latest_words(ctx: AnswerContext) -> str:
-    from wi_super_root.agent.memory import context as memory_context  # noqa: PLC0415 - only here
+    from wi_super_root.agent.memory.chat import window as memory_context  # noqa: PLC0415 - only here
 
     return memory_context.user_text(_latest_human(ctx))

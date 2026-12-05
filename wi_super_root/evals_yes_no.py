@@ -15,7 +15,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 
-from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.memory.chat.window import Exchange
 from wi_super_root.agent.tools.drafts.confirm import Decision, decide
 from wi_super_root.agent.tools.drafts.pending import YES_NO, Item
 

@@ -52,7 +52,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
-from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate

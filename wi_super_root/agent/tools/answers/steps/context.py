@@ -5,7 +5,7 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
-from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers.clarify import in_answer
 
 RESEARCH_ARTIFACT_KIND = "research"
@@ -55,7 +55,7 @@ def with_profile(details: str, profile_text: str | None) -> str:
 
 def about_user(state: dict[str, Any], details: str = "") -> str:
     """For the quick answer: time zone, profile, the agent's details and the
-    last turns of the conversation (agent/memory/context.py)."""
+    last turns of the conversation (agent/memory/chat/window.py)."""
     parts = []
     if tz_name := state.get("timezone"):
         parts.append(f"time zone {tz_name}")

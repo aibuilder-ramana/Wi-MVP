@@ -7,9 +7,9 @@ structured output, metered as agent.memory under the daily budget):
                    "forget..." means
 
 Where it goes:
-    preference (preferences.py)  changes how Wi answers every time -
+    preference (user_preferences.py)  changes how Wi answers every time -
                                  "Reply in Hindi", "Vegetarian"
-    memory (memory.py)           a fact about their life that matters
+    memory (user_memories.py)           a fact about their life that matters
                                  sometimes - "Daughter Anya is 7"
 
 The safety rules are checked here, before anything is stored
@@ -25,7 +25,7 @@ The safety rules are checked here, before anything is stored
 A memory can be short-term: true only for a while ("I'm in Delhi till
 Friday", "down with flu this week", "exam on the 12th"). The model gives
 the last day it matters ("until", from today's date in the user's time
-zone); memory.py ends it after that day.
+zone); user_memories.py ends it after that day.
 """
 import json
 import logging
@@ -39,7 +39,7 @@ from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
 
-logger = logging.getLogger("wi_super_root.agent.memory.shape")
+logger = logging.getLogger("wi_super_root.agent.memory.save_checks")
 
 MAX_TEXT = 200
 PLACES = ("preference", "memory")

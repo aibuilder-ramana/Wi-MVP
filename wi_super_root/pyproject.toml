@@ -34,6 +34,7 @@ packages = [
     "wi_super_root",
     "wi_super_root.agent",
     "wi_super_root.agent.memory",
+    "wi_super_root.agent.memory.chat",
     "wi_super_root.agent.tools",
     "wi_super_root.agent.tools.answers",
     "wi_super_root.agent.tools.answers.criticality",

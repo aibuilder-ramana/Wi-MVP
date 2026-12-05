@@ -36,11 +36,11 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.agent.memory.thread import get_checkpointer
+from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.memory.retention")
+logger = logging.getLogger("wi_super_root.agent.memory.chat.retention")
 
 # Any fixed number shared by every super-root replica.
 _LOCK_KEY = 7_291_830_114

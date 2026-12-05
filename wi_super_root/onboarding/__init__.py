@@ -23,7 +23,7 @@ from typing import Optional
 
 from langchain_core.messages import BaseMessage
 
-from wi_super_root.agent.memory.thread import repair_interrupted_turn
+from wi_super_root.agent.memory.chat.checkpoints import repair_interrupted_turn
 from wi_super_root.config import get_settings
 from wi_super_root.onboarding.presignup_graph import get_presignup_graph
 

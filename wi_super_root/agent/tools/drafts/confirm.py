@@ -4,7 +4,7 @@ the one yes/no step for drafts and reminder questions alike (pending.py).
 Run once per message in graph.ainvoke_agent, before the agent, whenever
 anything is waiting. One small structured call (fast model, metered as
 agent.confirmation) sees every waiting item with what each answer means,
-the last CONFIRM_TURNS turns (agent/memory/context.py) and the message:
+the last CONFIRM_TURNS turns (agent/memory/chat/window.py) and the message:
 
     answer     the message answers one item: which one, and which answer
     modify     it changes a detail of one draft ("make it 3pm")
@@ -29,8 +29,8 @@ from dataclasses import dataclass
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.window import Exchange
 from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.drafts.pending import Item
 

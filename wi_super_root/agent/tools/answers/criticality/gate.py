@@ -4,7 +4,7 @@
 - "gate": nothing is sent at the start of the turn. The service is called
   only when the agent calls get_answer (agent/tools/answers/get_answer_tool.py),
   once, on the complete question and the user's recent messages
-  (agent/memory/context.py). A score at or above
+  (agent/memory/chat/window.py). A score at or above
   RESEARCH_THRESHOLD gets Exa research and, after the reply, the Circle and
   Wi Expert cards; anything else (lower, failed, never asked) gets the quick
   web answer and no cards. Greetings, reminders, email, calendar and food
@@ -51,7 +51,7 @@ class Classification:
 
     async def classify_now(self, question: str, about_user: str = "") -> Verdict | None:
         """The verdict on `question`, the complete question get_answer was
-        given, with the user's recent messages (agent/memory/context.py:
+        given, with the user's recent messages (agent/memory/chat/window.py:
         the last 2 from the last 30 minutes). Sent once per turn: a later
         call returns the same verdict."""
         if not self.launched:

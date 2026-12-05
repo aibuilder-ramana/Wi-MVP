@@ -7,7 +7,7 @@ token; the user was identified there by their OAuth access token).
                     them and book a call on Wi
     profile         what Wi knows about them, for the assistant to build on
     save_profile    the "about me" summary and facts the user approved in
-                    the assistant (agent/memory/imported.py)
+                    the assistant (agent/memory/user_profile_imports.py)
 """
 import logging
 import uuid
@@ -15,7 +15,7 @@ from typing import Any
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
-from wi_super_root.agent.memory import imported
+from wi_super_root.agent.memory import user_profile_imports as imported
 from wi_super_root.config import get_settings
 from wi_super_root.demo.expert import get_expert_result
 from wi_super_root.whatsapp.cards.carousel_cards import expert_page_url

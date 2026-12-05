@@ -22,8 +22,8 @@ from wi_common.db.models import (
     UserProfileImport,
 )
 from wi_common.db.session import db_manager
-from wi_super_root.agent.memory import memory as user_memory
-from wi_super_root.agent.memory import preferences as user_preferences
+from wi_super_root.agent.memory import user_memories as user_memory
+from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.tools.user.connections.linkedin import linkedin_summary
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 

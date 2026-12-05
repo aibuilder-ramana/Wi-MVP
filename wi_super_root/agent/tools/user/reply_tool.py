@@ -21,7 +21,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
-from wi_super_root.agent.memory import context as memory_context
+from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers import get_answer_tool
 
 logger = logging.getLogger("wi_super_root.agent.tools.reply")
