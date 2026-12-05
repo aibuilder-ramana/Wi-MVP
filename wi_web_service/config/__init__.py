@@ -76,6 +76,13 @@ class AppConfig(BaseSettings):
         default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
     )
 
+    # The Wi Experts front (static export) served under /experts. Off by
+    # default; when off, those paths are a plain 404. EXPERT_FRONT_DIR is
+    # where the Docker build copies out/ (outside /app, which the compose
+    # volume would shadow).
+    expert_front_enabled: bool = Field(default=False, alias="EXPERT_FRONT_ENABLED")
+    expert_front_dir: str = Field(default="/srv/experts_front", alias="EXPERT_FRONT_DIR")
+
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
         mode = self.expert_google_mode.strip().lower()
