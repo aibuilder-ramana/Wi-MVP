@@ -1,0 +1,107 @@
+"""Serve the Wi Experts static export under /experts (flag EXPERT_FRONT_ENABLED).
+
+The export is built by the Dockerfile from wi_experts_front/ and copied to
+/srv/experts_front (outside /app: the local compose volume shadows /app).
+This module only reads files from EXPERT_FRONT_DIR; it never lists a
+directory and refuses paths that resolve outside it.
+
+The global StrictCSPMiddleware hardens every text/html response (nonce +
+handler shim) and install_http_hardening sets the other security headers.
+This handler adds only what is specific to the front: the microphone policy
+and the cache policy (the global middleware uses setdefault, so these win).
+"""
+import mimetypes
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
+
+from .config import get_settings
+
+# Python's mimetypes doesn't know every asset Next can emit; register the
+# common ones so the browser gets a usable Content-Type.
+for _type, _extensions in {
+    "font/woff2": (".woff2",),
+    "font/woff": (".woff",),
+    "image/webp": (".webp",),
+    "image/avif": (".avif",),
+    "text/javascript": (".js", ".mjs"),
+    "text/css": (".css",),
+}.items():
+    for _extension in _extensions:
+        mimetypes.add_type(_type, _extension)
+
+
+def require_enabled() -> None:
+    if not get_settings().app.expert_front_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+router = APIRouter(tags=["expert-front"], dependencies=[Depends(require_enabled)])
+
+_HTML_POLICY = "camera=(), microphone=(self), geolocation=(), payment=()"
+
+
+def _root() -> Path:
+    return Path(get_settings().app.expert_front_dir).resolve()
+
+
+def _resolve(path: str) -> Path | None:
+    """A real file inside the front directory, or None (never directory listing)."""
+    root = _root()
+    if not root.is_dir():
+        return None
+    cleaned = path.strip("/")
+    if not cleaned:
+        candidates = [root / "index.html"]
+    else:
+        base = root / cleaned
+        candidates = [base]
+        if not base.suffix:
+            # Next's export uses x.html, but accept x/index.html too.
+            candidates += [base.with_suffix(".html"), base / "index.html"]
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.is_relative_to(root) and resolved.is_file():
+            return resolved
+    return None
+
+
+def _headers(file: Path) -> dict[str, str]:
+    relative = file.relative_to(_root()).as_posix()
+    if file.suffix == ".html":
+        return {"Permissions-Policy": _HTML_POLICY, "Cache-Control": "no-store"}
+    if relative.startswith("_next/static/"):
+        return {"Cache-Control": "public, max-age=31536000, immutable"}
+    return {"Cache-Control": "public, max-age=86400"}
+
+
+def _not_found() -> Response:
+    page = _root() / "404.html"
+    try:
+        resolved = page.resolve()
+    except OSError:
+        resolved = None
+    if resolved is not None and resolved.is_relative_to(_root()) and resolved.is_file():
+        return FileResponse(resolved, status_code=404, headers=_headers(resolved))
+    raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _serve(path: str) -> Response:
+    file = _resolve(path)
+    if file is None:
+        return _not_found()
+    return FileResponse(file, headers=_headers(file))
+
+
+@router.api_route("/experts", methods=["GET", "HEAD"], include_in_schema=False)
+async def expert_front_root() -> Response:
+    return _serve("")
+
+
+@router.api_route("/experts/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+async def expert_front_path(path: str) -> Response:
+    return _serve(path)

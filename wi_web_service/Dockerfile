@@ -1,3 +1,17 @@
+# Build the Wi Experts static front first (Node is only needed at build time).
+FROM node:22-slim AS expert-front-build
+
+WORKDIR /front
+
+# Install dependencies from the lockfile first, so a source-only change
+# doesn't reinstall node_modules.
+COPY wi_experts_front/package.json wi_experts_front/package-lock.json ./
+RUN npm ci
+
+COPY wi_experts_front/ ./
+RUN npm run build
+
+
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -30,6 +44,10 @@ RUN pip install --no-cache-dir --no-deps -e /wi_connectors
 
 COPY wi_web_service /app
 RUN pip install --no-cache-dir --no-deps -e .
+
+# Outside /app on purpose: local docker-compose mounts ./wi_web_service over
+# /app and would hide the export. EXPERT_FRONT_DIR defaults to this path.
+COPY --from=expert-front-build /front/out /srv/experts_front
 
 EXPOSE 8000
 
