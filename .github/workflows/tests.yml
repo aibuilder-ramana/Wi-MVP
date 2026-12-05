@@ -109,15 +109,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Skip if not configured
+      # Skips (green) when there's nothing for this run to do:
+      # - no RAILWAY_TOKEN;
+      # - main has moved on: when merges land close together, each run would
+      #   otherwise deploy its own, older commit over the newer one (2026-12-04:
+      #   runs for #200-#204 and #228 were queued behind 0d2397c and cancelled
+      #   by hand). The newer run deploys main, which includes this commit;
+      # - production is already this commit or newer (make deploy got there
+      #   first) - deploying now would only repeat it or roll it back.
+      # A bug here can only skip a deploy, never deploy the wrong commit.
+      - name: Skip if not configured, or if this commit is not the newest
         id: configured
         run: |
+          ok=true
+          git fetch --quiet origin main
+          git fetch --quiet --force origin 'refs/tags/production:refs/tags/production' || true
+          latest="$(git rev-parse origin/main)"
           if [ -z "$RAILWAY_TOKEN" ]; then
             echo "RAILWAY_TOKEN secret is not set - skipping deploy (use make deploy)."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
+            ok=false
+          elif [ "$GITHUB_SHA" != "$latest" ]; then
+            echo "main has moved on to ${latest:0:7} - its run deploys this commit too; skipping ${GITHUB_SHA:0:7}."
+            ok=false
+          elif prod="$(git rev-parse -q --verify 'refs/tags/production^{commit}')" \
+               && git merge-base --is-ancestor "$GITHUB_SHA" "$prod"; then
+            echo "production is already ${prod:0:7}, which includes ${GITHUB_SHA:0:7} - skipping."
+            ok=false
           fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
       # Production migrations are applied by hand before the code that needs
       # them. The schema guard only stops code OLDER than the database, so
       # newer code would start against the old schema. The `production` tag
