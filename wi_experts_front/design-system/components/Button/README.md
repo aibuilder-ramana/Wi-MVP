@@ -1,0 +1,11 @@
+# Button
+
+Buttons move people forward; each screen has exactly one primary button, placed in the sticky footer.
+
+- **Primary**: `brand-blue` fill, white `button` text, `size-button` tall, `radius-lg`, full width in the footer. Label says what happens ("Verify and continue", "Publish my profile").
+- **Secondary**: `surface-card` with a `border-control` border, `ink` text. Use for the alternative path (Cancel, Prefer to type) — side by side with the primary only when both are equal choices.
+- **Disabled**: `disabled-fill` + `disabled-ink`, never just a faded primary. Always add a one-line `caption` hint underneath saying what's missing.
+- **Compact**: the same primary or secondary button, 20% shorter (`size-button-compact`, 42px), with `px-4`. A CTA of lower rank for actions inside the content ("Ask again" in an inline editor), never in the sticky footer. Its hit area is extended to `size-touch` (44px). The footer still holds the screen's one main button.
+- **Link**: `brand-blue` `link-text` (15/600) for quiet exits ("Not now", "Skip LinkedIn for now"). One per footer at most.
+- Optional leading icon: 18–20px line icon, 8px gap.
+- Busy state: a 16px white spinner before the label and a present-tense label ("Connecting to Google…").

@@ -1,0 +1,213 @@
+// The server's /api/me/expert contract, exactly as it comes (snake_case).
+// Copied from wi-mvp/wi_web_service/expert_onboarding/schemas.py; the code
+// there is the source of truth. Everything the front stores about an expert
+// is derived from this and lives on the server.
+
+export type Market = "IN" | "US";
+export type Currency = "INR" | "USD";
+export type Lifecycle = "onboarding" | "registered" | "silver" | "gold" | "blocked";
+
+export type NextAction =
+  | "connect_google"
+  | "add_source"
+  | "about_you"
+  | "review_profile"
+  | "set_offerings"
+  | "complete"
+  | "verify_identity"
+  | "wait_identity"
+  | "add_payout"
+  | "wait_payout"
+  | "none";
+
+export type ConsentKind = "terms" | "privacy_notice" | "id_check" | "voice";
+
+export type CredentialStatus =
+  | "not_required"
+  | "missing"
+  | "pending"
+  | "verified"
+  | "rejected"
+  | "unclassified";
+
+export type ExpertiseStatus = "proposed" | "confirmed" | "not_me";
+
+export interface IdentityOut {
+  first_name: string;
+  last_name: string | null;
+  email: string;
+  avatar_url: string | null;
+}
+
+export interface SourceOut {
+  kind: "linkedin" | "resume";
+  linkedin_url: string | null;
+  file_name: string | null;
+  text_chars: number;
+  updated_at: string;
+}
+
+export interface AboutYouOut {
+  ideas: string[];
+  answer: string;
+  input_mode: "voice" | "text" | null;
+  skipped: boolean;
+}
+
+export interface ProfileOut {
+  headline: string;
+  about: string;
+  city: string;
+  years_experience: number | null;
+  expertise: string[];
+  extras: string[];
+  generated_at: string | null;
+  edited_at: string | null;
+}
+
+export interface OfferingOut {
+  id: string;
+  duration_minutes: number;
+  price_minor: number;
+  currency: Currency;
+}
+
+export interface PriceSuggestion {
+  duration_minutes: number;
+  price_minor: number;
+}
+
+export interface PricingOut {
+  currency: Currency;
+  hourly_minor: number;
+  suggestions: PriceSuggestion[];
+}
+
+export interface IdentityCheckOut {
+  status: "none" | "pending" | "verified" | "failed";
+  document: string | null;
+  failure: string | null;
+  attempts_left: number;
+  checked_at: string | null;
+}
+
+export interface ConsentOut {
+  kind: ConsentKind;
+  version: string;
+  accepted_at: string;
+  revoked_at: string | null;
+}
+
+export interface CredentialRule {
+  registers: string[];
+  number_label: string;
+  what: string;
+  file_accepted: boolean;
+}
+
+export interface CredentialOut {
+  register_name: string;
+  registration_number: string;
+  name_on_register: string | null;
+  has_file: boolean;
+  submitted_at: string;
+}
+
+export interface ExpertiseOut {
+  domain: string;
+  expertise: string;
+  taxonomy_status: "known" | "new";
+  title: string;
+  covers: string[];
+  status: ExpertiseStatus;
+  credential: CredentialStatus;
+  credential_note: string | null;
+  credential_rule: CredentialRule | null;
+  submitted: CredentialOut | null;
+}
+
+export interface ExpertOut {
+  id: string;
+  market: Market;
+  lifecycle: Lifecycle;
+  bookable: boolean;
+  blocked: boolean;
+  next_action: NextAction;
+  identity: IdentityOut | null;
+  source: SourceOut | null;
+  about_you: AboutYouOut | null;
+  profile: ProfileOut | null;
+  offerings: OfferingOut[];
+  pricing: PricingOut;
+  identity_check: IdentityCheckOut;
+  payout_account: null;
+  created_at: string;
+  registered_at: string | null;
+  silver_at: string | null;
+  gold_at: string | null;
+  consents: ConsentOut[];
+  expertises: ExpertiseOut[];
+}
+
+export interface ExpertSummaryOut {
+  id: string;
+  lifecycle: Lifecycle;
+  bookable: boolean;
+  next_action: NextAction;
+}
+
+export interface MeResponse {
+  name: string | null;
+  avatar_url: string | null;
+  phone_number: string | null;
+  icloud_email: string | null;
+  reply_channel: string;
+  preferences: Record<string, unknown>;
+  timezone: string | null;
+  expert: ExpertSummaryOut | null;
+}
+
+// --- Request bodies ---------------------------------------------------------
+
+export interface ConsentIn {
+  kind: ConsentKind;
+  version: string;
+}
+
+export interface IdentityIn {
+  first_name: string;
+  last_name?: string | null;
+}
+
+export interface ProfileIn {
+  headline?: string;
+  about?: string;
+  city?: string;
+  years_experience?: number | null;
+  expertise?: string[];
+  extras?: string[];
+}
+
+export interface OfferingIn {
+  duration_minutes: number;
+  price_minor: number;
+  currency: Currency;
+}
+
+export interface UpdateExpertIn {
+  identity?: IdentityIn;
+  profile?: ProfileIn;
+  offerings?: OfferingIn[];
+}
+
+export interface AboutYouIn {
+  answer: string;
+  input_mode: "voice" | "text" | null;
+  skipped: boolean;
+}
+
+export interface CredentialIn {
+  register_name: string;
+  registration_number: string;
+  name_on_register?: string | null;
+}

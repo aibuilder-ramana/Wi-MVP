@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+/*
+ * Wi design tokens — single source of truth: design-system/tokens.css.
+ *
+ * Never write a token value (hex, px, font name) in this file or in components.
+ * To change a token, change design-system/tokens.css (it comes from the Wi
+ * Design System canvas). This file only maps those variables to Tailwind.
+ *
+ * Imported into layer(base) so that:
+ *   - its variables override Tailwind's defaults (theme layer) — e.g.
+ *     rounded-md/lg/xl and font-sans use Wi's values;
+ *   - its type classes (.h1, .body, .caption, ...) lose to Tailwind utilities.
+ */
+@import "../../design-system/tokens.css" layer(base);
+
+/*
+ * Colors: the Tailwind name is EXACTLY the token name.
+ *   --brand-blue      → bg-brand-blue, text-brand-blue, border-brand-blue
+ *   --text-secondary  → text-text-secondary
+ *   --border-control  → border-border-control
+ * Tailwind's default palette is removed on purpose: only Wi colors exist.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-logo: var(--brand-blue-logo);
+  --color-brand-green: var(--brand-green);
+
+  --color-ink: var(--ink);
+  --color-ink-strong-blue: var(--ink-strong-blue);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-chip: var(--text-chip);
+
+  --color-surface-page: var(--surface-page);
+  --color-surface-card: var(--surface-card);
+  --color-surface-subtle: var(--surface-subtle);
+
+  --color-tint-blue: var(--tint-blue);
+  --color-tint-blue-soft: var(--tint-blue-soft);
+  --color-tint-selected: var(--tint-selected);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-control: var(--border-control);
+  --color-border-info: var(--border-info);
+  --color-border-selected: var(--border-selected);
+  --color-border-dashed: var(--border-dashed);
+
+  --color-success: var(--success);
+  --color-success-ink: var(--success-ink);
+  --color-success-tint: var(--success-tint);
+  --color-success-border: var(--success-border);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-ink: var(--warning-ink);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-disabled-fill: var(--disabled-fill);
+  --color-disabled-ink: var(--disabled-ink);
+  --color-autofill: var(--autofill);
+  --color-ai-tint: var(--ai-tint);
+  --color-ai-ink: var(--ai-ink);
+
+}
+
+/*
+ * Tokens with no matching Tailwind namespace (or whose name would collide
+ * with one) get explicit utilities. Spacing needs nothing: Tailwind's 4px
+ * scale already equals --space-1..6 (p-5 = 20px = --space-5).
+ */
+/*
+ * Type styles: use the design system classes (.display .h1 .h2 .h3
+ * .header-title .body-lg .body .label .button .caption .tag .link-text .action-text
+ * .error-text .callout-text) — EXCEPT
+ * .overline, which collides with Tailwind's `overline` (text-decoration).
+ * Use `type-overline` instead.
+ */
+@utility type-overline {
+  font: var(--text-overline);
+  letter-spacing: 0.04em;
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+}
+@utility rounded-pill {
+  border-radius: var(--radius-pill);
+}
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+@utility shadow-lift {
+  box-shadow: var(--shadow-lift);
+}
+@utility shadow-footer {
+  box-shadow: var(--shadow-footer);
+}
+@utility h-button {
+  height: var(--size-button);
+}
+@utility h-button-compact {
+  height: var(--size-button-compact);
+}
+@utility border-emphasis {
+  border-width: var(--border-emphasis);
+}
+@utility h-input {
+  height: var(--size-input);
+}
+@utility min-h-touch {
+  min-height: var(--size-touch);
+}
+@utility min-w-touch {
+  min-width: var(--size-touch);
+}
+@utility w-screen-mobile {
+  width: var(--size-screen);
+}
+
+@layer base {
+  /* Legacy aliases used by the v3 mockup in src/screens/. Delete with them. */
+  :root {
+    --font-inter: var(--font-sans);
+    --font-space-grotesk: var(--font-display);
+  }
+
+  body {
+    margin: 0;
+    /* Desktop backdrop around the 390px phone frame (not a product surface). */
+    background: color-mix(in srgb, var(--border-subtle) 45%, var(--surface-page));
+    color: var(--ink);
+    font-family: var(--font-sans);
+  }
+
+  a {
+    color: var(--brand-blue);
+  }
+  a:hover {
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* On a phone the frame takes the full width. */
+@media (max-width: 420px) {
+  main > div {
+    width: 100% !important;
+  }
+}

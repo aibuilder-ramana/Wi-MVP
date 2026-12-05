@@ -27,3 +27,7 @@ wi_criticality/data/.cache/
 
 # Real user data used for local RAG testing - never leaves this machine.
 **/real_user_data/
+# The front's build output and dependencies are built on Railway, not uploaded.
+wi_experts_front/node_modules/
+wi_experts_front/.next/
+wi_experts_front/out/

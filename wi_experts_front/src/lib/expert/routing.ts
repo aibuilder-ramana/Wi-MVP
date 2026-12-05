@@ -1,0 +1,45 @@
+// Where the server says the expert can go. `next_action` is authoritative:
+// a previous step can be visited (to edit), a later one redirects back.
+import type { ExpertOut, NextAction } from "@/lib/api/types";
+import { stepIndex, type StepSlug } from "@/lib/onboarding/steps";
+
+/** The step the server allows right now, or null when the expert side is open. */
+export function actionTarget(action: NextAction, expert: ExpertOut | null): StepSlug | null {
+  switch (action) {
+    case "connect_google":
+      return "google";
+    case "add_source":
+      return "linkedin";
+    case "about_you":
+      return expert?.about_you?.ideas?.length ? "about-you" : "reading";
+    case "review_profile":
+      return "profile";
+    case "set_offerings":
+      return "consultations";
+    case "complete":
+      return "ready";
+    default:
+      // verify_identity / wait_identity / add_payout / wait_payout / none:
+      // the onboarding is done; the expert area handles it.
+      return null;
+  }
+}
+
+export function pathFor(expert: ExpertOut | null): string {
+  if (!expert) return "/onboarding/start";
+  const target = actionTarget(expert.next_action, expert);
+  return target ? `/onboarding/${target}` : "/me";
+}
+
+/** True when `slug` is at or before the step the server allows. */
+export function canVisit(slug: StepSlug, expert: ExpertOut): boolean {
+  if (expert.lifecycle !== "onboarding") return true;
+  const target = actionTarget(expert.next_action, expert);
+  if (!target) return true;
+  return stepIndex(slug) <= stepIndex(target);
+}
+
+/** The screen after this one, when the server still allows it. */
+export function nextOnboardingPath(expert: ExpertOut): string {
+  return pathFor(expert);
+}
