@@ -17,7 +17,7 @@ prompt - confirmed live that a hardcoded example-word list here ("yes",
 "confirm", "go ahead"...) missed real phrasing ("book it") and still let
 the model re-draft instead of confirming on unambiguous language. Fixed
 by moving that judgment into its own dedicated, structured classifier
-call (drafts/confirm.py) that runs once per turn,
+call (approvals/confirm.py) that runs once per turn,
 BEFORE this prompt is even used, whenever exactly one draft is pending -
 see ainvoke_agent below. Its verdict gets folded into the human message
 itself as a bracketed note; this prompt just has to trust and act on
@@ -57,9 +57,9 @@ from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
-from wi_super_root.agent.tools.drafts import confirm as waiting_answer
-from wi_super_root.agent.tools.drafts import open_items, pending
-from wi_super_root.agent.tools.drafts.awaiting import TOOL_QUESTION_KIND
+from wi_super_root.agent.tools.approvals import confirm as waiting_answer
+from wi_super_root.agent.tools.approvals import open_items, pending
+from wi_super_root.agent.tools.approvals.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
@@ -249,7 +249,7 @@ async def ainvoke_agent(
     # call without a result; the model would refuse the whole thread.
     await _repair(graph, user_id)
 
-    # The one yes/no step (agent/tools/drafts/confirm.py): when anything is
+    # The one yes/no step (agent/tools/approvals/confirm.py): when anything is
     # waiting for the user's answer (a draft, a reminder question), one
     # small call decides what this message does to it, from the waiting
     # items and the last turns. Its verdict goes in front of the message

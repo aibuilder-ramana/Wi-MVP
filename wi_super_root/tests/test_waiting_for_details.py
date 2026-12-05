@@ -1,6 +1,6 @@
 """Each action tool asks for what it can't act without, in its own folder
 (google/clarify.py, food/clarify.py), and the request waits for the answer
-(drafts/awaiting.py) - so "Send an email to my landlord" -> "What should it
+(approvals/awaiting.py) - so "Send an email to my landlord" -> "What should it
 say?" -> something else -> "say I'm moving out" still finishes the email.
 Plus: drafts wait 15 minutes, and answers to questions asked a few turns
 back still count."""
@@ -13,7 +13,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.tools.answers import steps
-from wi_super_root.agent.tools.drafts import awaiting, confirm, pending
+from wi_super_root.agent.tools.approvals import awaiting, confirm, pending
 from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.food import swiggy_tool as sw
 from wi_super_root.agent.tools.google import calendar_tool as cal

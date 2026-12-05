@@ -323,7 +323,7 @@ WHERE id = 'd7f0..';
 
 ---
 
-## Open items: everything Wi is waiting on (`agent/tools/drafts/open_items.py`)
+## Open items: everything Wi is waiting on (`agent/tools/approvals/open_items.py`)
 
 Every question Wi is waiting on is one row in `pending_agent_actions` (no new table):
 drafts (`send_email`, `create_event`, ...), reminder questions, a tool's missing details

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.approvals import tools as drafts_tools
 from wi_super_root.agent.tools.food import swiggy_tool as sw
 
 USER = uuid.uuid4()
@@ -74,7 +74,7 @@ def world(monkeypatch):
 
 
 async def run(tool, **kwargs):
-    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (approvals/awaiting.py)
         kwargs.setdefault("state", {"messages": []})
     result = await tool.coroutine(config=CONFIG, **kwargs)
     return result[0] if isinstance(result, tuple) else result

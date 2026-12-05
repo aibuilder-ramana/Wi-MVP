@@ -51,7 +51,7 @@ class AgentConfig(BaseSettings):
     model: str = Field(default="claude-sonnet-5", alias="AGENT_LLM_MODEL")
     # A second, cheaper/faster model for narrow single-purpose calls that
     # don't need the main tool-calling model's full capability - see
-    # drafts/confirm.py. Same convention as
+    # approvals/confirm.py. Same convention as
     # wi_rag.answer.config.LLMConfig.fast_model. Empty (default) means
     # "use `model`" - falls back automatically rather than requiring a
     # second model to be configured before this works at all.
@@ -59,7 +59,7 @@ class AgentConfig(BaseSettings):
     # The first step on every message must be a tool call (graph.py): the
     # model chooses which tool, but can't answer from its own knowledge.
     require_tool_first: bool = Field(default=True, alias="AGENT_REQUIRE_TOOL_FIRST")
-    # Open items (agent/tools/drafts/open_items.py): every question Wi asks on
+    # Open items (agent/tools/approvals/open_items.py): every question Wi asks on
     # one list, buttons that carry their item's id, parking, and
     # "... still waiting - want to finish it?" [Finish it] [Drop it].
     open_items_enabled: bool = Field(default=True, alias="OPEN_ITEMS_ENABLED")
