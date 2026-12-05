@@ -1,6 +1,7 @@
-"""Clarification inside get_answer (agent/tools/answers/clarify/in_answer.py, agent/tools/answers/clarify/topics.py):
-the model only reads; code decides what is asked, once, and what is
-assumed."""
+"""Clarification inside get_answer (agent/tools/answers/clarify/in_answer.py):
+the model understands THIS question and says, for each missing fact, how
+the answer changes and how costly a wrong guess is; code decides what is
+asked (only costly guesses), once, and what is assumed. No live model calls."""
 import json
 import uuid
 
@@ -10,7 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
 from wi_super_root.agent.tools.answers import plan
-from wi_super_root.agent.tools.answers.clarify import in_answer, topics
+from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.answers.criticality.client import Verdict
 from wi_super_root.config import get_settings
@@ -23,144 +24,143 @@ OFFER_WITH_IDS = {"text": plan.OFFER_TEXT, "buttons": [{"id": "oi:0123abcd:m", "
                                                        {"id": "oi:0123abcd:n", "title": "No thanks"}]}
 
 
-def _raw(topic="trip", complexity="multi_step", urgent=False, known=(), label="", other=(), answers=False):
-    return json.dumps({"topic": topic, "complexity": complexity, "urgent": urgent, "answers_wis_questions": answers,
-                       "known": list(known), "other_label": label, "other_questions": list(other)})
+def _m(fact, cost, ask, assume, changes="changes the plan"):
+    return {"fact": fact, "changes_answer": changes, "cost_if_wrong": cost, "ask": ask, "assume": assume}
 
 
-def _known(key, quote, source="user"):
-    return {"key": key, "quote": quote, "source": source}
+TRIP = [_m("destination", "high", "Where would you like to go?", "2-3 options within easy reach"),
+        _m("days", "high", "When, and for how many days?", "a 3-day weekend"),
+        _m("people", "medium", "How many people - any kids or elders?", "2 adults"),
+        _m("budget", "low", "Rough budget?", "mid-range")]
+PET = [_m("what_since", "high", "What's happening right now, and since when?", "just now"),
+       _m("other_signs", "high", "Any other signs - eating, energy, vomiting?", "none yet"),
+       _m("weight", "medium", "How much does your dog weigh?", "a medium-sized dog")]
 
 
-# --- the topic table ----------------------------------------------------------
-
-def test_every_topic_is_well_formed():
-    assert len(topics.TOPICS) >= 20
-    assert len(topics.BY_KEY) == len(topics.TOPICS)                       # unique topic keys
-    for topic in topics.TOPICS:
-        keys = [q.key for q in topic.questions]
-        assert len(keys) == len(set(keys)), topic.key                    # unique detail keys
-        assert 1 <= len(keys) <= topics.MAX_QUESTIONS["goal"], topic.key
-        assert topic.description and topic.examples, topic.key
-        for q in topic.questions:
-            assert q.ask.endswith("?") and q.assume, (topic.key, q.key)
-            assert not q.ask.lower().startswith("what about"), (topic.key, q.key)
-    assert topics.OTHER in topics.KEYS and topics.OTHER not in topics.BY_KEY
+def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), missing=TRIP, answers=False):
+    return json.dumps({"kind": kind, "complexity": complexity, "urgent": urgent, "answers_wis_questions": answers,
+                       "known": list(known), "missing": list(missing)})
 
 
-def test_the_model_sees_every_topic():
-    catalog = topics.catalog()
-    assert all(f"- {key}:" in catalog for key in topics.KEYS)
+def _known(fact, quote, source="user"):
+    return {"fact": fact, "quote": quote, "source": source}
 
 
 # --- code decides what to ask -------------------------------------------------
 
-def test_asks_the_topics_questions_minus_what_is_known_in_one_message():
-    message = "Plan a holiday for my family"
-    check = in_answer.parse(_raw(known=[_known("from_where", "Pune", "profile")]), message, PROFILE)
-    assert [q.key for q in check.ask] == ["destination", "days", "people", "budget"]
+def test_only_costly_guesses_are_asked_in_one_message_the_rest_assumed():
+    check = in_answer.parse(_raw(known=[_known("from_where", "Pune", "profile")]), "Plan a holiday for my family",
+                            PROFILE)
+    assert [q.key for q in check.ask] == ["destination", "days"]                 # high only
+    assert [q.key for q in check.assumed] == ["people", "budget"]                # medium, low: assumed, said
     assert check.known == (("from_where", "Pune"),)
     assert check.questions_message() == (
         "To get this right for you, a few quick questions:\n1. Where would you like to go?\n"
-        "2. When, and for how many days?\n3. How many people - any kids or elders?\n4. Rough budget?\n\n"
+        "2. When, and for how many days?\n\n"
         "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
     )
 
 
-def test_a_detail_the_model_claims_but_nobody_wrote_is_not_known():
+def test_a_question_answerable_on_a_sensible_assumption_asks_nothing():
+    """Live 2026-12-05: "can losses of stocks sold this year offset my capital gains?" was asked about
+    salary and tax regime - a fixed tax list that had nothing to do with the question. Now the country
+    comes from the profile, and nothing missing is costly to guess: answer now, say what was assumed."""
+    profile = "Time zone: America/New_York"
+    raw = _raw("tax on investments", "simple",
+               known=[_known("country", "America/New_York", "profile"),
+                      _known("has_losses", "losses of stocks sold during this year")],
+               missing=[_m("amounts", "low", "Roughly how much in gains and losses?", "illustrative numbers",
+                           changes="only the estimate"),
+                        _m("holding_period", "medium", "Short-term or long-term?", "both, netted in order",
+                           changes="the netting order")])
+    check = in_answer.parse(raw, "do I get to offset capital gain with losses of stocks sold during this year?",
+                            profile)
+    assert check.ask == () and [q.key for q in check.assumed] == ["amounts", "holding_period"]
+    assert ("country", "America/New_York") in check.known
+
+
+def test_a_fact_the_model_claims_but_nobody_wrote_is_not_known():
     check = in_answer.parse(_raw(known=[_known("destination", "Goa"), _known("budget", "50k", "profile")]),
                             "Plan a holiday", PROFILE)
     assert check.known == () and "destination" in [q.key for q in check.ask]
 
 
-def test_a_known_key_from_another_topic_is_ignored():
-    check = in_answer.parse(_raw(known=[_known("ages", "Plan")]), "Plan a holiday", "")
-    assert check.known == ()
+def test_what_is_known_what_doesnt_change_the_answer_and_what_about_are_never_asked():
+    missing = [_m("destination", "high", "Where to?", "x"),
+               _m("vibe", "high", "Beach or hills?", "x", changes=""),             # doesn't change it
+               _m("health", "high", "What about health concerns?", "x"),           # "What about ...?"
+               _m("days", "high", "How many days?", "x")]
+    check = in_answer.parse(_raw(known=[_known("destination", "Kerala")], missing=missing), "trip to Kerala", "")
+    assert [q.key for q in check.ask] == ["days"] and check.assumed == ()
 
 
-@pytest.mark.parametrize(("complexity", "asked"), [("instant", 0), ("simple", 1), ("multi_step", 4), ("goal", 6)])
+@pytest.mark.parametrize(("complexity", "asked"), [("instant", 0), ("simple", 1), ("multi_step", 2), ("goal", 2)])
 def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
-    check = in_answer.parse(_raw("weight_loss", complexity), "Help me lose weight", "")
-    assert len(check.ask) == asked
-    assert len(check.ask) + len(check.assumed) == len(topics.BY_KEY["weight_loss"].questions)
+    check = in_answer.parse(_raw(complexity=complexity), "Plan a holiday", "")
+    assert len(check.ask) == asked and len(check.ask) + len(check.assumed) == len(TRIP)
 
 
-def test_one_round_only_after_questions_on_the_same_topic_nothing_is_asked():
+def test_never_more_than_three_questions():
+    many = [_m(f"f{i}", "high", f"Question {i}?", "x") for i in range(6)]
+    assert len(in_answer.parse(_raw(complexity="goal", missing=many), "help me", "").ask) == 3
+
+
+def test_one_round_only_after_a_reply_to_wis_questions_nothing_is_asked():
     check = in_answer.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala, 4 days", PROFILE,
-                            asked_topic="trip")
+                            asked_topic="family trip")
     assert check.asked_before and check.ask == ()
-    assert [q.key for q in check.assumed] == ["days", "people", "budget", "from_where"]
+    assert [q.key for q in check.assumed] == ["days", "people", "budget"]
     note = check.details_note()
     assert note.startswith("[details they gave: destination: Kerala | not given - assume and say so in one line: ")
     assert "budget: mid-range" in note
 
 
-def test_a_new_message_on_the_same_topic_that_doesnt_answer_is_asked_again():
+def test_a_new_message_that_doesnt_answer_is_asked_again():
     """Live 2026-12-04: questions went unanswered, 40 minutes later "want to prepare for system design" was taken
     as the answer and got a plan built only on assumptions."""
-    check = in_answer.parse(_raw("interview_prep", "goal", answers=False), "want to prepare for system design", "",
-                            asked_topic="interview_prep")
-    assert not check.asked_before and len(check.ask) == 5
+    check = in_answer.parse(_raw("interview prep", "goal", answers=False), "want to prepare for system design", "",
+                            asked_topic="interview prep")
+    assert not check.asked_before and len(check.ask) == 2
 
 
-def test_the_model_sees_wis_previous_questions(monkeypatch):
+def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypatch):
     seen = {}
 
     class Model:
         def complete(self, system, user, *a, **k):
-            seen["prompt"] = user
-            return _raw("interview_prep", "goal", answers=True)
+            seen["system"], seen["prompt"] = system, user
+            return _raw("interview prep", "goal", answers=True)
 
     monkeypatch.setattr(in_answer, "fast_client", lambda usage: Model())
     asked = ToolMessage("q", tool_call_id="t", name="get_answer",
-                        artifact={"kind": "clarify", "text": "1. When is the interview?", "topic": "interview_prep"})
+                        artifact={"kind": "clarify", "text": "1. When is the interview?", "topic": "interview prep"})
     messages = [HumanMessage("plan for system design"), asked, AIMessage("q"), HumanMessage("in 3 weeks")]
     import asyncio
     check = asyncio.run(in_answer.check("system design plan", "", {"messages": messages}, user_id=USER))
     assert "Questions Wi asked recently: 1. When is the interview?" in seen["prompt"]
     assert check.asked_before
-
-
-def test_questions_on_a_different_topic_before_do_not_stop_new_ones():
-    check = in_answer.parse(_raw("health_insurance"), "which health insurance?", "", asked_topic="trip")
-    assert not check.asked_before and len(check.ask) == 4
+    assert "cost_if_wrong" in seen["system"] and "never ask" in seen["system"] and "Topics" not in seen["system"]
 
 
 def test_a_possible_emergency_is_answered_first_and_asked_after():
-    message = "My dog grabbed a handful of grapes from the counter"
-    raw = _raw("pet_care", "simple", urgent=True, known=[_known("pet", "My dog")])
-    check = in_answer.parse(raw, message, "")
+    raw = _raw("pet swallowed something", "simple", urgent=True, known=[_known("pet", "My dog")], missing=PET)
+    check = in_answer.parse(raw, "My dog grabbed a handful of grapes from the counter", "")
     assert check.urgent and check.ask == ()
     assert [q.key for q in check.follow_ups] == ["what_since", "other_signs"]
     assert check.details_note().startswith("[possible emergency | details they gave: pet: My dog")
     assert check.follow_up_text().startswith("To help further: What's happening")
 
 
-def test_other_uses_the_models_questions_without_what_about_and_logs_a_label():
-    other = [{"key": "country", "ask": "Which country?", "assume": "France"},
-             {"key": "x", "ask": "What about health concern?", "assume": "-"},
-             {"key": "when", "ask": "When do you travel?", "assume": "next month"},
-             {"key": "why", "ask": "Why are you going?", "assume": "tourism"},
-             {"key": "extra", "ask": "A fourth?", "assume": "-"}]
-    check = in_answer.parse(_raw("other", label="visa application", other=other), "Schengen visa?", "")
-    assert [q.ask for q in check.ask] == ["Which country?", "When do you travel?"]   # max 3, "What about" dropped
-    assert check.record()["other_label"] == "visa application"
-
-
-def test_an_unknown_topic_counts_as_other_and_a_label_only_for_other():
-    check = in_answer.parse(_raw("astrology", label="x"), "?", "")
-    assert check.topic == topics.OTHER
-    assert in_answer.parse(_raw("trip", label="trip label"), "?", "").other_label == ""
-
-
-def test_the_log_has_names_and_counts_never_words():
+def test_the_log_has_a_generic_label_and_counts_never_words():
     record = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala trip", "").record()
-    assert record == {"topic": "trip", "complexity": "multi_step", "urgent": False, "asked": 4, "assumed": 0,
-                      "known": ["destination"], "asked_before": False, "other_label": ""}
+    assert record == {"kind": "family trip", "complexity": "multi_step", "urgent": False, "asked": 1, "assumed": 2,
+                      "known": 1, "asked_before": False}
 
 
 def test_a_single_question_is_not_numbered():
-    check = in_answer.parse(_raw("school_choice", "simple"), "which school?", "")
+    check = in_answer.parse(_raw("choosing a school", "simple",
+                                 missing=[_m("age", "high", "Your child's age or grade?", "primary school")]),
+                            "which school?", "")
     assert check.questions_message().splitlines()[1] == "Your child's age or grade?"
 
 
@@ -251,7 +251,7 @@ async def _get_answer(question="Plan a holiday for my family", details="", make_
 async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
     world["check"] = in_answer.parse(_raw(), "Plan a holiday for my family", PROFILE)
     text, artifact = await _get_answer()
-    assert artifact == {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "trip",
+    assert artifact == {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": "family trip",
                         "buttons": [{"id": "oi:0123abcd:s", "title": "Just suggest"}]}   # carries its item id
     assert text.startswith("To get this right for you") and world["research"] == []
     assert world["scored"] == []                          # no score before the questions: clarification comes first
@@ -259,7 +259,7 @@ async def test_missing_details_are_asked_once_and_sent_as_they_are(world):
 
 async def test_after_the_answers_research_gets_what_to_assume(world):
     world["check"] = in_answer.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala", PROFILE,
-                                     "trip")
+                                     "family trip")
     text, artifact = await _get_answer("Plan a family holiday to Kerala")
     assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
                         "question": "Plan a family holiday to Kerala", "follow_up": OFFER_WITH_IDS}
@@ -269,7 +269,7 @@ async def test_after_the_answers_research_gets_what_to_assume(world):
 
 
 async def test_an_emergency_gets_research_then_the_follow_up_questions(world):
-    raw = _raw("pet_care", "simple", urgent=True, known=[_known("pet", "My dog")])
+    raw = _raw("pet swallowed something", "simple", urgent=True, known=[_known("pet", "My dog")], missing=PET)
     world["check"] = in_answer.parse(raw, "My dog grabbed grapes", "")
     text, _ = await _get_answer("My dog grabbed grapes")
     assert world["research"][0][1].startswith("[possible emergency")
@@ -285,13 +285,13 @@ async def test_clarification_runs_whatever_the_score_a_low_score_still_asks(worl
 
 async def test_a_simple_fact_asks_nothing_and_gets_no_plan_offer(world):
     world["score"] = 0.2
-    world["check"] = in_answer.parse(_raw("other", "instant"), "best time to visit Goa?", "")
+    world["check"] = in_answer.parse(_raw("travel timing", "instant"), "best time to visit Goa?", "")
     assert await _get_answer("best time to visit Goa?") == ("Goa", None)
 
 
 async def test_a_low_score_goal_gets_the_quick_answer_and_still_the_plan_offer(world):
     world["score"] = 0.3                                                # no research
-    world["check"] = in_answer.parse(_raw("interview_prep", "goal", answers=True), "x", "", "interview_prep")
+    world["check"] = in_answer.parse(_raw("interview prep", "goal", answers=True), "x", "", "interview prep")
     text, artifact = await _get_answer("prepare for system design interviews")
     assert artifact == {"kind": tool_module.ANSWER_ARTIFACT_KIND, "text": "Goa",
                         "question": "prepare for system design interviews",
@@ -301,7 +301,7 @@ async def test_a_low_score_goal_gets_the_quick_answer_and_still_the_plan_offer(w
 
 async def test_make_it_a_plan_researches_whatever_the_score_and_sets_a_weekly_check_in(world):
     world["score"] = 0.3
-    world["check"] = in_answer.parse(_raw("interview_prep", "goal"), "make it a plan", "")      # would ask...
+    world["check"] = in_answer.parse(_raw("interview prep", "goal"), "make it a plan", "")      # would ask...
     text, artifact = await _get_answer("System design interview plan", make_plan=True)
     assert artifact["kind"] == tool_module.RESEARCH_ARTIFACT_KIND and "follow_up" not in artifact  # ...but doesn't
     assert world["check_ins"] == ["System design interview plan"]
@@ -309,7 +309,7 @@ async def test_make_it_a_plan_researches_whatever_the_score_and_sets_a_weekly_ch
 
 
 async def test_no_plan_offer_for_an_emergency(world):
-    raw = _raw("pet_care", "simple", urgent=True)
+    raw = _raw("pet swallowed something", "simple", urgent=True, missing=PET)
     world["check"] = in_answer.parse(raw, "My dog grabbed grapes", "")
     _, artifact = await _get_answer("My dog grabbed grapes")
     assert "follow_up" not in artifact

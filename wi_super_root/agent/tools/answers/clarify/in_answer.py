@@ -1,34 +1,37 @@
-"""Clarification inside get_answer: before answering an important question,
-ask the user once for what would change the answer, and assume the rest.
+"""Clarification inside get_answer: understand the question first, then ask
+only for what would change the answer AND is costly to guess - once - and
+assume (and say) the rest.
 
 It runs only from get_answer (agent/tools/answers/get_answer_tool.py), so
 preferences, small talk, facts and actions (email, calendar, reminders,
 food - they have their own drafts and confirmations) are never asked
 about here. It runs before any criticality score (get_answer scores the
-complete question afterwards); a simple fact ("instant") asks nothing.
+complete question afterwards).
 
-One fast-model call READS the question and returns:
-    topic       one of agent/tools/answers/clarify/topics.py, or "other"
+One fast-model call UNDERSTANDS this question (no fixed list of questions
+per topic - each question decides its own) and returns:
+    kind        a short generic label ("tax on investments") - for logs
     complexity  instant | simple | multi_step | goal
     urgent      a possible emergency
-    known       the topic's details already stated, each with the exact
-                words it is known from
-    other_*     for "other" only: a short generic label and up to 3
-                questions with what to assume
+    known       facts already given, each with the exact words it is
+                known from (their messages, or what Wi knows about them:
+                where they live and their time zone count - Wi never asks
+                for the country it can see)
+    missing     facts not known, most important first, each with how the
+                answer would change and the cost of guessing wrong (low,
+                medium, high), the question to ask and what to assume
 
 Code then decides, so the rules hold whatever the model says:
-- a detail is known only if its quote really appears in the user's own
+- a fact is known only if its quote really appears in the user's own
   messages or in what Wi knows about them;
-- questions = the topic's questions (people wrote them, topics.py) minus
-  what is known, at most MAX_QUESTIONS[complexity], all in ONE message
-  ending "answer what you can - anything you skip, I'll assume and tell
-  you";
-- never a second round: if Wi's previous turn asked about the same topic
-  and this message answers it (the model judges, seeing Wi's questions),
-  nothing is asked - the answer goes ahead and says what it assumed. A new
-  message on the same topic that doesn't answer them is asked again (live,
-  a restated request 40 minutes later was taken as the answer and got a
-  plan built only on assumptions, 2026-12-04);
+- asked: only missing facts whose wrong guess is costly ("high") and that
+  change the answer, at most MAX_QUESTIONS[complexity], all in ONE message;
+  everything else is assumed and the answer says so in one line. A
+  question that can be answered on a sensible assumption is answered now;
+- never a second round: if Wi asked recently and this message answers
+  (the model judges, seeing Wi's questions), nothing is asked. A new
+  message that doesn't answer them is a new question (live, a restated
+  request 40 minutes later was taken as the answer, 2026-12-04);
 - a possible emergency is never held up: it is answered at once, and the
   first two questions follow the answer.
 
@@ -49,36 +52,56 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.answers.clarify import topics
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.answers.clarify.in_answer")
 
 CLARIFY_ARTIFACT_KIND = "clarify"
 USER_TURNS = 3
-MAX_OUTPUT_TOKENS = 700
+MAX_OUTPUT_TOKENS = 900
 URGENT_FOLLOW_UPS = 2
+MAX_MISSING = 6
+
+# How big the request is -> at most how many questions, in the one message.
+MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 3, "goal": 3}
+COMPLEXITIES = tuple(MAX_QUESTIONS)
+COSTS = ("low", "medium", "high")
 
 QUESTIONS_INTRO = "To get this right for you, a few quick questions:"
 QUESTIONS_OUTRO = "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
 
 _PROMPT = """You help a personal assistant, Wi, decide what to ask before answering a user's question. You only READ: you never write the answer.
 
-Topics (pick exactly one; each lists the details that decide its answer):
-{catalog}
+First understand what they are actually asking - the decision or result they need. Then work out which facts would change THAT answer. Think like a good human expert: ask only what you really need, and never ask what you can see or reasonably infer.
 
 Return JSON:
-- "topic": the topic key that fits best, or "other".
+- "kind": a short generic name for the kind of question ("tax on investments", "family trip", "child's fever") - never names, places, amounts or personal details.
 - "complexity":
   "instant" - a simple fact or quick tip;
   "simple" - one small answer for them;
   "multi_step" - a plan, a comparison or a real decision, done once;
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
-- "known": for the chosen topic, each of its details that the user has ALREADY given, as {{"key": the detail's key, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. A detail counts as given even when only partly stated - quote the part that states it: "my dog" gives the pet, "grabbed a handful of grapes" gives what's happening, "Lives in Pune" gives where they travel from. Never guess, and never count something only Wi said. Leave a detail out only if nothing states it.
-- "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the details asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering.
-- "other_label": for "other" only, a short generic name for the kind of question ("wedding planning", "visa application") - never names, places or personal details. "" otherwise.
-- "other_questions": for "other" only, up to 3 details that would change the answer and aren't known, each {{"key": short_snake_case, "ask": a short plain question asking for one fact (never "What about ...?", never contact details), "assume": what to assume if they skip it}}. [] otherwise."""
+- "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country (and its rules, currency and seasons) - quote them and never ask. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
+- "missing": the facts NOT known that would change the answer, most important first, at most 6, each:
+  {{"fact": short_snake_case,
+    "changes_answer": one short line on how the answer differs depending on it ("" if it doesn't really change it - then leave it out),
+    "cost_if_wrong": what happens if Wi guesses it wrong -
+       "high": the answer would be wrong, unsafe or wasted (the destination of a trip they haven't named, a child's age for a dose, which exam they are preparing for);
+       "medium": noticeably less useful but still right in the main;
+       "low": a sensible assumption gives a mostly right answer they can easily correct (amounts for an estimate, exact dates for general advice),
+    "ask": a short plain question for that one fact, with 2-3 typical options in brackets when natural ("How old is your child (under 2, 2-5, older)?"); never "What about ...?", never contact details,
+    "assume": what to assume if they skip it - from what is known where you can}}
+  Leave out anything already known or inferable, and anything that only adds polish.
+- "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the facts asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering."""
+
+_MISSING_ITEM: dict[str, Any] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["fact", "changes_answer", "cost_if_wrong", "ask", "assume"],
+    "properties": {"fact": {"type": "string"}, "changes_answer": {"type": "string"},
+                   "cost_if_wrong": {"type": "string", "enum": list(COSTS)},
+                   "ask": {"type": "string"}, "assume": {"type": "string"}},
+}
 
 RESPONSE_FORMAT: dict[str, Any] = {
     "type": "json_schema",
@@ -88,23 +111,18 @@ RESPONSE_FORMAT: dict[str, Any] = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["topic", "complexity", "urgent", "answers_wis_questions", "known", "other_label",
-                         "other_questions"],
+            "required": ["kind", "complexity", "urgent", "answers_wis_questions", "known", "missing"],
             "properties": {
-                "topic": {"type": "string", "enum": list(topics.KEYS)},
-                "complexity": {"type": "string", "enum": list(topics.COMPLEXITIES)},
+                "kind": {"type": "string"},
+                "complexity": {"type": "string", "enum": list(COMPLEXITIES)},
                 "urgent": {"type": "boolean"},
                 "answers_wis_questions": {"type": "boolean"},
                 "known": {"type": "array", "items": {
-                    "type": "object", "additionalProperties": False, "required": ["key", "quote", "source"],
-                    "properties": {"key": {"type": "string"}, "quote": {"type": "string"},
+                    "type": "object", "additionalProperties": False, "required": ["fact", "quote", "source"],
+                    "properties": {"fact": {"type": "string"}, "quote": {"type": "string"},
                                    "source": {"type": "string", "enum": ["user", "profile"]}},
                 }},
-                "other_label": {"type": "string"},
-                "other_questions": {"type": "array", "items": {
-                    "type": "object", "additionalProperties": False, "required": ["key", "ask", "assume"],
-                    "properties": {"key": {"type": "string"}, "ask": {"type": "string"}, "assume": {"type": "string"}},
-                }},
+                "missing": {"type": "array", "items": _MISSING_ITEM},
             },
         },
     },
@@ -112,16 +130,23 @@ RESPONSE_FORMAT: dict[str, Any] = {
 
 
 @dataclass(frozen=True)
+class Question:
+    key: str
+    ask: str
+    assume: str
+    cost: str = "high"                 # of guessing it wrong: low | medium | high
+
+
+@dataclass(frozen=True)
 class Check:
-    topic: str
+    topic: str                                       # the kind of question, a generic label
     complexity: str
     urgent: bool = False
-    known: tuple[tuple[str, str], ...] = ()          # (key, verified quote)
-    ask: tuple[topics.Question, ...] = ()            # sent now, in one message
-    assumed: tuple[topics.Question, ...] = ()        # not known and not asked: assumed in the answer
-    follow_ups: tuple[topics.Question, ...] = ()     # urgent: asked after the answer
+    known: tuple[tuple[str, str], ...] = ()          # (fact, verified quote)
+    ask: tuple[Question, ...] = ()                   # sent now, in one message
+    assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
+    follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
     asked_before: bool = False
-    other_label: str = ""
 
     def questions_message(self) -> str:
         lines = [f"{i}. {q.ask}" for i, q in enumerate(self.ask, 1)] if len(self.ask) > 1 else [self.ask[0].ask]
@@ -146,11 +171,11 @@ class Check:
         return "To help further: " + " ".join(q.ask for q in self.follow_ups)
 
     def record(self) -> dict[str, Any]:
-        """Log fields: names and counts only, never the user's words."""
+        """Log fields: a generic label and counts only, never the user's words."""
         return {
-            "topic": self.topic, "complexity": self.complexity, "urgent": self.urgent,
-            "asked": len(self.ask), "assumed": len(self.assumed), "known": [k for k, _ in self.known],
-            "asked_before": self.asked_before, "other_label": self.other_label,
+            "kind": self.topic, "complexity": self.complexity, "urgent": self.urgent,
+            "asked": len(self.ask), "assumed": len(self.assumed), "known": len(self.known),
+            "asked_before": self.asked_before,
         }
 
 
@@ -174,7 +199,7 @@ LOOK_BACK_TURNS = 3
 
 
 def previous_questions(messages: Sequence[BaseMessage]) -> tuple[str, str] | None:
-    """(topic, the questions' text) of the questions Wi asked most recently in
+    """(kind, the questions' text) of the questions Wi asked most recently in
     the last LOOK_BACK_TURNS turns before this one - so answers that come
     after another message in between still count (the model then judges
     whether this message answers them)."""
@@ -204,46 +229,49 @@ def asked_this_turn(messages: Sequence[BaseMessage]) -> bool:
     return False
 
 
-def _other_questions(data: dict[str, Any]) -> tuple[topics.Question, ...]:
-    found = []
-    for item in (data.get("other_questions") or [])[:topics.MAX_OTHER_QUESTIONS]:
+def _missing(data: dict[str, Any], known: dict[str, str]) -> tuple[Question, ...]:
+    found: list[Question] = []
+    for item in (data.get("missing") or [])[:MAX_MISSING]:
         if not isinstance(item, dict):
             continue
-        key, ask = str(item.get("key") or "").strip(), str(item.get("ask") or "").strip()
-        if key and ask and not ask.lower().startswith("what about"):
-            found.append(topics.Question(key, ask, str(item.get("assume") or "something sensible").strip()))
+        key, ask = str(item.get("fact") or "").strip()[:40], str(item.get("ask") or "").strip()
+        if not key or key in known or not ask or ask.lower().startswith("what about"):
+            continue
+        if not str(item.get("changes_answer") or "").strip():
+            continue                                   # doesn't change the answer: never asked, never assumed aloud
+        cost = str(item.get("cost_if_wrong")) if item.get("cost_if_wrong") in COSTS else "low"
+        found.append(Question(key, ask, str(item.get("assume") or "something sensible").strip(), cost))
     return tuple(found)
 
 
 def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None = None) -> Check:
-    """The model's reading, with code deciding what to ask."""
+    """The model's reading, with code deciding what to ask. `asked_topic`:
+    Wi asked questions recently (their label), so a reply ends the asking."""
     data = json.loads(raw)
-    topic = data.get("topic") if data.get("topic") in topics.KEYS else topics.OTHER
-    complexity = data.get("complexity") if data.get("complexity") in topics.MAX_QUESTIONS else "multi_step"
+    kind = re.sub(r"\s+", " ", str(data.get("kind") or "")).strip()[:40] or "question"
+    complexity = data.get("complexity") if data.get("complexity") in MAX_QUESTIONS else "multi_step"
     urgent = data.get("urgent") is True
-    candidates = topics.BY_KEY[topic].questions if topic in topics.BY_KEY else _other_questions(data)
-    keys = {q.key for q in candidates}
 
     known: dict[str, str] = {}
     for item in data.get("known") or []:
-        if not isinstance(item, dict) or item.get("key") not in keys:
+        if not isinstance(item, dict):
             continue
-        quote = str(item.get("quote") or "")
+        fact, quote = str(item.get("fact") or "").strip()[:40], str(item.get("quote") or "")
         corpus = user_text if item.get("source") == "user" else profile_text
-        if quote and quoted_in(quote, corpus):
-            known.setdefault(str(item["key"]), quote.strip())
+        if fact and quote and quoted_in(quote, corpus):
+            known.setdefault(fact, quote.strip())
 
-    missing = tuple(q for q in candidates if q.key not in known)
+    missing = _missing(data, known)
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
-    asked_before = asked_topic is not None and asked_topic == topic and data.get("answers_wis_questions") is True
-    limit = topics.MAX_QUESTIONS[complexity]
-    base = Check(topic, complexity, urgent, tuple(known.items()), asked_before=asked_before,
-                 other_label=str(data.get("other_label") or "").strip()[:40] if topic == topics.OTHER else "")
-    if asked_before or limit == 0:
+    asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
+    base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before)
+    if asked_before or MAX_QUESTIONS[complexity] == 0:
         return _replace(base, assumed=missing)
     if urgent:
         return _replace(base, assumed=missing, follow_ups=missing[:URGENT_FOLLOW_UPS])
-    return _replace(base, ask=missing[:limit], assumed=missing[limit:])
+    # Ask only what is costly to guess; answer the rest on stated assumptions.
+    ask = tuple(q for q in missing if q.cost == "high")[:MAX_QUESTIONS[complexity]]
+    return _replace(base, ask=ask, assumed=tuple(q for q in missing if q not in ask))
 
 
 def answered(check: Check) -> Check:
@@ -272,7 +300,7 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
     )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
-        raw = await acomplete(client, _PROMPT.format(catalog=topics.catalog()), prompt, MAX_OUTPUT_TOKENS,
+        raw = await acomplete(client, _PROMPT.format(), prompt, MAX_OUTPUT_TOKENS,
                               RESPONSE_FORMAT, 0.0)
         result = parse(raw, user_text, profile_text, asked[0] if asked else None)
     except Exception:
