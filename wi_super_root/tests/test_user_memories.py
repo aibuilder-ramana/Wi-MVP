@@ -1,8 +1,10 @@
 """Preferences (preferences.md) and memory (memory.md) - docs/MEMORY_DESIGN.md
 phase P1: agent/memory/preferences.py, memory.py and shape.py, the
-remember / forget tools, the prompt and about_me."""
+remember / forget tools, the prompt and about_me. Short-term memories
+(expires_at) at the end."""
 import json
 import uuid
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -227,7 +229,7 @@ async def test_remember_puts_each_thing_in_its_place(db, monkeypatch):
         "my daughter Anya is 7": shape.Shaped("ok", "memory", "Daughter Anya is 7", "person:anya", 6, ("Anya",)),
     }
 
-    async def shaped(what, words, saved, *, user_id):
+    async def shaped(what, words, saved, *, user_id, today):
         return answers[words]
 
     monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
@@ -337,3 +339,87 @@ async def test_forget_failure_is_an_ordinary_reply(monkeypatch):
     assert reply.startswith("I couldn't look that up")
     result = await memory_tool.remember.ainvoke(_remember_call("x"), config={"configurable": {"user_id": uuid.uuid4()}})
     assert result.content == memory_tool.FAILED
+
+
+# --- short-term memories: they end on their own ------------------------------------------
+
+def test_a_memory_can_have_a_last_day_but_a_preference_cannot():
+    trip = shape.parse_shape(_shaped(place="memory", text="In Delhi until Fri 11 Dec", key="trip", until="2026-12-11"))
+    assert trip.ok and trip.until == date(2026, 12, 11)
+    assert shape.parse_shape(_shaped(place="memory", until="")).until is None
+    assert shape.parse_shape(_shaped(place="memory", until="next week")).until is None     # not a date: lasting
+    assert shape.parse_shape(_shaped(until="2026-12-11")).until is None                    # a preference
+    assert shape.parse_shape(json.dumps({"reason": "ok", "place": "memory", "text": "x"})).until is None
+
+
+async def test_shape_is_told_todays_date(monkeypatch):
+    client = _Client(_shaped(place="memory", text="In Delhi until Fri 11 Dec", key="trip", until="2026-12-11"))
+    monkeypatch.setattr(shape, "fast_client", lambda usage: client)
+    result = await shape.shape("in delhi till friday", "I'm in Delhi till Friday", [], user_id=uuid.uuid4(),
+                               today=date(2026, 12, 5))
+    assert result.until == date(2026, 12, 11)
+    assert "Today is Saturday 2026-12-05." in client.calls[0][1]
+
+
+def test_it_ends_at_midnight_after_its_last_day_in_the_users_zone():
+    assert user_memory.ends_at(date(2026, 12, 11), "Asia/Kolkata") == datetime(2026, 12, 11, 18, 30, tzinfo=UTC)
+    assert user_memory.ends_at(date(2026, 12, 11), "America/Los_Angeles") == datetime(2026, 12, 12, 8, tzinfo=UTC)
+    assert user_memory.ends_at(date(2026, 12, 11), None) == datetime(2026, 12, 12, tzinfo=UTC)
+    assert user_memory.ends_at(date(2026, 12, 11), "Not/AZone") == datetime(2026, 12, 12, tzinfo=UTC)
+
+
+def test_today_is_the_users_own_date():
+    assert memory_tool.users_today({"timezone": "Pacific/Kiritimati"}) >= datetime.now(UTC).date()
+    assert memory_tool.users_today({}) == datetime.now(UTC).date()
+
+
+@needs_db
+async def test_an_ended_memory_is_no_longer_recalled_or_listed(db):
+    user_id = await add_user(db)
+    now = datetime.now(UTC)
+    await _memory(db, user_id, text_="In Delhi until Fri 4 Dec", key="trip", triggers=["Delhi", "dinner"],
+                  expires_at=now - timedelta(minutes=1))
+    await _memory(db, user_id, text_="Has a physics exam on Mon 14 Dec", key="exam", triggers=["exam"],
+                  expires_at=now + timedelta(days=9))
+    assert (await user_memory.recall(user_id, "good dinner place in Delhi?")).texts == ()
+    recall = await user_memory.recall(user_id, "tips for my exam")
+    assert recall.texts == ("Has a physics exam on Mon 14 Dec",) and not recall.has_more
+    async with db.session() as session:
+        assert [m.text for m in await user_memory.active(session, user_id)] == ["Has a physics exam on Mon 14 Dec"]
+
+
+@needs_db
+async def test_a_short_term_memory_never_replaces_a_lasting_one(db):
+    user_id = await add_user(db)
+    later = datetime.now(UTC) + timedelta(days=3)
+    await _memory(db, user_id, text_="Works from Bangalore office", key="work")
+    first = await _memory(db, user_id, text_="Working from Delhi until Fri 11 Dec", key="work", expires_at=later)
+    assert first.replaced == []
+    second = await _memory(db, user_id, text_="Working from Pune until Fri 11 Dec", key="work", expires_at=later)
+    assert second.replaced == ["Working from Delhi until Fri 11 Dec"]              # short-term replaces short-term
+    async with db.session() as session:
+        assert {m.text for m in await user_memory.active(session, user_id)} == {
+            "Works from Bangalore office", "Working from Pune until Fri 11 Dec"}
+
+
+@needs_db
+async def test_remember_saves_a_short_term_fact_with_its_end_and_refuses_one_already_over(db, monkeypatch):
+    user_id = await add_user(db)
+    seen = []
+
+    async def shaped(what, words, saved, *, user_id, today):
+        seen.append(today)
+        until = today + timedelta(days=6) if "Friday" in words else today - timedelta(days=1)
+        return shape.Shaped("ok", "memory", f"In Delhi until {until:%a %d %b}", "trip", 5, ("Delhi",), until)
+
+    monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
+    config = {"configurable": {"user_id": user_id}}
+    call = _remember_call("I'm in Delhi till Friday")
+    call["args"] = {**call["args"], "state": {**call["args"]["state"], "timezone": "Asia/Kolkata"}}
+    assert (await memory_tool.remember.ainvoke(call, config=config)).content.startswith("I'll remember")
+    async with db.session() as session:
+        [trip] = await user_memory.active(session, user_id)
+    assert trip.expires_at == user_memory.ends_at(seen[0] + timedelta(days=6), "Asia/Kolkata")
+
+    result = await memory_tool.remember.ainvoke(_remember_call("I was in Delhi yesterday"), config=config)
+    assert result.content == memory_tool.OVER

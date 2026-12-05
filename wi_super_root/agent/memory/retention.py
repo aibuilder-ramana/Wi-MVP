@@ -11,6 +11,9 @@ A background sweep in wi-super-root, every AGENT_CHAT_RETENTION_SWEEP_SECONDS
   are deleted outright.
 - Drafts waiting for a YES (pending_agent_actions) are deleted a day after
   they expire.
+- Short-term memories (user_memories.expires_at, "In Delhi until Fri 12
+  Dec") are deleted once their day is over, with any older versions of
+  them.
 - query_events keeps its counts and timings, but the message preview and
   error text are blanked once older than the window.
 
@@ -187,7 +190,7 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
     return outcomes
 
 
-async def _sweep_tables(now: datetime) -> tuple[int, int]:
+async def _sweep_tables(now: datetime) -> tuple[int, int, int]:
     cutoff = now - timedelta(days=get_settings().agent.chat_retention_days)
     async with db_manager.session() as session:
         drafts = len((await session.execute(
@@ -198,7 +201,10 @@ async def _sweep_tables(now: datetime) -> tuple[int, int]:
             "UPDATE query_events SET question_preview = '', error_message = NULL "
             "WHERE created_at < :before AND (question_preview <> '' OR error_message IS NOT NULL) RETURNING 1"
         ), {"before": cutoff})).all())
-    return drafts, previews
+        memories = len((await session.execute(
+            text("DELETE FROM user_memories WHERE expires_at < :now RETURNING 1"), {"now": now},
+        )).all())
+    return drafts, previews, memories
 
 
 async def sweep(now: datetime | None = None) -> dict[str, int] | None:
@@ -209,7 +215,7 @@ async def sweep(now: datetime | None = None) -> dict[str, int] | None:
             return None
         try:
             result = await _sweep_threads(now)
-            result["drafts_deleted"], result["previews_cleared"] = await _sweep_tables(now)
+            result["drafts_deleted"], result["previews_cleared"], result["memories_expired"] = await _sweep_tables(now)
         finally:
             await lock_session.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _LOCK_KEY})
     logger.info("chat retention sweep done", extra=result)
