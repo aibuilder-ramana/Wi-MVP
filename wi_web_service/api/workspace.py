@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User
 from wi_common.db.session import db_manager
-from wi_connectors.wi_linkedin import lookup_linkedin_profile
+from wi_connectors.wi_linkedin import LinkedInLookupUnavailable, lookup_linkedin_profile
 
 from ..auth.session import CurrentUser, signed_in_row
 from ..config import get_settings
@@ -218,7 +218,11 @@ async def connect_linkedin(body: ConnectLinkedinRequest, request: Request, user:
     normalized = _normalize_linkedin_url(body.linkedin_url)
     if normalized is None:
         raise HTTPException(status_code=400, detail="That doesn't look like a LinkedIn profile link")
-    profile = await lookup_linkedin_profile(normalized, user_id=user.id)
+    try:
+        profile = await lookup_linkedin_profile(normalized, user_id=user.id)
+    except LinkedInLookupUnavailable:
+        # The providers didn't answer in time (wi_linkedin V3): retryable.
+        raise HTTPException(status_code=503, detail="LinkedIn lookup is unavailable right now, try again in a minute") from None
     if not profile.found:
         raise HTTPException(status_code=422, detail="Couldn't find anything for that link")
     async with db_manager.session() as session:

@@ -26,6 +26,8 @@ the two disagree.
 | `GOOGLE_CLIENT_SECRET` | wi-web-service, wi-super-root, wi-ingestion | Google OAuth code exchange and token refresh |
 | `INTERNAL_SERVICE_TOKEN` | wi-web-service, wi-super-root, wi-ingestion, wi-nudges-worker, llm-gateway, wi-criticality | Service-to-service calls (`X-Service-Token`) |
 | `JEV_API_KEY` | wi-criticality | Calls to TypeSafe AI's Jev model (criticality score) |
+| `LINKEDIN_DATAMAGNET_API_KEY` | wi-web-service, wi-super-root | LinkedIn profile lookup by URL (DataMagnet, the main provider) |
+| `LINKEDIN_REVERSE_CONTACT_API_KEY` | wi-web-service, wi-super-root | LinkedIn profile lookup by URL (Reverse Contact, the backup when DataMagnet is slow or down) |
 | `META_WHATSAPP_ACCESS_TOKEN` | wi-web-service, wi-super-root, wi-nudges-worker | Sending WhatsApp messages (login codes, replies, reminders) |
 | `META_WHATSAPP_APP_SECRET` | wi-super-root | Verifying the signature on Meta's webhook calls |
 | `META_WHATSAPP_WEBHOOK_VERIFY_TOKEN` | wi-super-root | Meta's webhook subscription handshake |
