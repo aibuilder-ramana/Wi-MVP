@@ -3,6 +3,14 @@
 # Volume at /var/lib/grafana (users, sessions). Dashboards, data sources and
 # alert rules come from this folder and are read-only in the UI.
 FROM grafana/grafana:13.0.12
+# The Infinity data source reads OpenAI's billing API (the "OpenAI spend"
+# panels on the LLM usage dashboard). Installed at build time, pinned, outside
+# /var/lib/grafana: the volume mounted there would hide it.
+ENV GF_PATHS_PLUGINS=/opt/grafana-plugins
+USER root
+RUN mkdir -p /opt/grafana-plugins \
+ && grafana cli --pluginsDir /opt/grafana-plugins plugins install yesoreyeram-infinity-datasource 4.1.6 \
+ && chown -R 472:0 /opt/grafana-plugins
 COPY provisioning /etc/grafana/provisioning
 COPY dashboards /etc/grafana/dashboards
 # Cookies are SameSite=lax, not strict: Google sign-in returns from

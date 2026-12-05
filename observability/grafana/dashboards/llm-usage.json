@@ -537,6 +537,272 @@
         "h": 8
       },
       "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "OpenAI billed per day, by project (last 30 days)",
+      "description": "From OpenAI's own billing, so it includes local runs and anything not in llm_usage. Production and local development are separate OpenAI projects. OpenAI's figures can lag by a few hours.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "openai-costs"
+      },
+      "timeFrom": "30d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "openai-costs"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.openai.com/v1/organization/costs",
+          "url_options": {
+            "method": "GET",
+            "params": [
+              {
+                "key": "start_time",
+                "value": "${__from:date:seconds}"
+              },
+              {
+                "key": "end_time",
+                "value": "${__to:date:seconds}"
+              },
+              {
+                "key": "bucket_width",
+                "value": "1d"
+              },
+              {
+                "key": "group_by[]",
+                "value": "project_id"
+              },
+              {
+                "key": "limit",
+                "value": "180"
+              }
+            ]
+          },
+          "root_selector": "data.($t := start_time; results.{\"time\": $t, \"project\": project_id, \"usd\": amount.value})",
+          "columns": [
+            {
+              "selector": "time",
+              "text": "time",
+              "type": "timestamp_epoch_s"
+            },
+            {
+              "selector": "project",
+              "text": "project",
+              "type": "string"
+            },
+            {
+              "selector": "usd",
+              "text": "cost",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "transformations": [
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "project"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": false
+            }
+          }
+        },
+        {
+          "id": "renameByRegex",
+          "options": {
+            "regex": ".*proj_EpOqq030G0wIvq1mEPMOF4s1.*",
+            "renamePattern": "local dev (wi-dev)"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 16,
+        "h": 9
+      },
+      "id": 12
+    },
+    {
+      "type": "table",
+      "title": "OpenAI billed by project (last 30 days)",
+      "description": "Total per OpenAI project. An unnamed project shows its id; add it to OPENAI_PROJECTS in build_dashboards.py.",
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "openai-costs"
+      },
+      "timeFrom": "30d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "openai-costs"
+          },
+          "type": "json",
+          "source": "url",
+          "parser": "backend",
+          "format": "table",
+          "url": "https://api.openai.com/v1/organization/costs",
+          "url_options": {
+            "method": "GET",
+            "params": [
+              {
+                "key": "start_time",
+                "value": "${__from:date:seconds}"
+              },
+              {
+                "key": "end_time",
+                "value": "${__to:date:seconds}"
+              },
+              {
+                "key": "bucket_width",
+                "value": "1d"
+              },
+              {
+                "key": "group_by[]",
+                "value": "project_id"
+              },
+              {
+                "key": "limit",
+                "value": "180"
+              }
+            ]
+          },
+          "root_selector": "data.($t := start_time; results.{\"time\": $t, \"project\": project_id, \"usd\": amount.value})",
+          "columns": [
+            {
+              "selector": "time",
+              "text": "time",
+              "type": "timestamp_epoch_s"
+            },
+            {
+              "selector": "project",
+              "text": "project",
+              "type": "string"
+            },
+            {
+              "selector": "usd",
+              "text": "cost",
+              "type": "number"
+            }
+          ]
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "project": {
+                "aggregations": [],
+                "operation": "groupby"
+              },
+              "cost": {
+                "aggregations": [
+                  "sum"
+                ],
+                "operation": "aggregate"
+              }
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "cost (sum)",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "project"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "proj_EpOqq030G0wIvq1mEPMOF4s1": {
+                        "text": "local dev (wi-dev)"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "cost (sum)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "displayName",
+                "value": "billed (USD)"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 37,
+        "w": 8,
+        "h": 9
+      },
+      "id": 13
     }
   ]
 }
