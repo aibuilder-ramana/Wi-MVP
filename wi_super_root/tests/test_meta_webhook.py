@@ -430,7 +430,7 @@ async def test_a_suggestion_toggle_is_applied_directly(wired, body):
 @pytest.mark.parametrize("body", ["yes", "No thanks", "details", "why", "remind me to call mom", "what's on my calendar"])
 async def test_an_answer_goes_to_the_agent_and_its_one_yes_no_step(wired, body):
     """A yes, no or "details" to a suggestion is read by the agent's one
-    yes/no step, like every other answer (agent/tools/drafts/confirm.py)."""
+    yes/no step, like every other answer (agent/tools/approvals/confirm.py)."""
     calls, _ = wired
     await handle(text(body))
     assert calls.deadline_replies == [] and len(calls.answers) == 1

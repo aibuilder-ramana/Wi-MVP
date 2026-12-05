@@ -10,9 +10,9 @@ answer:
     questions      "the 5th or the 12th?", "turn reminders on?", a
                    suggested reminder from an email deadline
     details        a tool asking for what it can't act without ("What
-                   should the email say?" - drafts/awaiting.py)
+                   should the email say?" - approvals/awaiting.py)
     questions      clarifying questions before an answer, and the plan
-                   offer after one (drafts/open_items.py)
+                   offer after one (approvals/open_items.py)
 All of them are "open items": one list, so a reply is matched against
 everything Wi is waiting on, and a button carries its item's id.
 
@@ -45,7 +45,7 @@ from wi_common.db.session import db_manager
 # isn't a yes/no: manage_reminders takes that answer.
 NUDGE_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
 
-# A tool waiting for details it asked for (drafts/awaiting.py): answered by
+# A tool waiting for details it asked for (approvals/awaiting.py): answered by
 # giving them ("d"), or dropped ("n").
 AWAITING_KIND = "awaiting_details"
 DETAILS_ANSWER = "g"   # its own code: "d" already means "show details" for a suggested reminder

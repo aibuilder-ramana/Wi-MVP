@@ -48,7 +48,7 @@ packages = [
     "wi_super_root.demo",
     "wi_super_root.demo.circle",
     "wi_super_root.demo.circle.steps",
-    "wi_super_root.agent.tools.drafts",
+    "wi_super_root.agent.tools.approvals",
     "wi_super_root.onboarding",
     "wi_super_root.whatsapp",
     "wi_super_root.whatsapp.cards",
