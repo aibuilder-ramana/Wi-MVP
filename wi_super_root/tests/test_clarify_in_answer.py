@@ -24,17 +24,19 @@ OFFER_WITH_IDS = {"text": plan.OFFER_TEXT, "buttons": [{"id": "oi:0123abcd:m", "
                                                        {"id": "oi:0123abcd:n", "title": "No thanks"}]}
 
 
-def _m(fact, cost, ask, assume, changes="changes the plan"):
-    return {"fact": fact, "changes_answer": changes, "cost_if_wrong": cost, "ask": ask, "assume": assume}
+def _m(fact, changes, cost, ask, assume, options=()):
+    return {"fact": fact, "changes_answer": changes, "cost_if_wrong": cost, "ask": ask, "options": list(options),
+            "assume": assume}
 
 
-TRIP = [_m("destination", "high", "Where would you like to go?", "2-3 options within easy reach"),
-        _m("days", "high", "When, and for how many days?", "a 3-day weekend"),
-        _m("people", "medium", "How many people - any kids or elders?", "2 adults"),
-        _m("budget", "low", "Rough budget?", "mid-range")]
-PET = [_m("what_since", "high", "What's happening right now, and since when?", "just now"),
-       _m("other_signs", "high", "Any other signs - eating, energy, vomiting?", "none yet"),
-       _m("weight", "medium", "How much does your dog weigh?", "a medium-sized dog")]
+TRIP = [_m("destination", "flips", "medium", "Where would you like to go?", "2-3 options within easy reach",
+           ("Beach", "Hills", "Abroad")),
+        _m("days", "flips", "medium", "When, and for how many days?", "a 3-day weekend"),
+        _m("people", "detail", "medium", "How many people - any kids or elders?", "2 adults"),
+        _m("budget", "detail", "medium", "Rough budget?", "mid-range")]
+PET = [_m("what_since", "flips", "high", "What's happening right now, and since when?", "just now"),
+       _m("other_signs", "flips", "high", "Any other signs - eating, energy, vomiting?", "none yet"),
+       _m("weight", "detail", "medium", "How much does your dog weigh?", "a medium-sized dog")]
 
 
 def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), missing=TRIP, answers=False):
@@ -51,11 +53,11 @@ def _known(fact, quote, source="user"):
 def test_only_costly_guesses_are_asked_in_one_message_the_rest_assumed():
     check = in_answer.parse(_raw(known=[_known("from_where", "Pune", "profile")]), "Plan a holiday for my family",
                             PROFILE)
-    assert [q.key for q in check.ask] == ["destination", "days"]                 # high only
-    assert [q.key for q in check.assumed] == ["people", "budget"]                # medium, low: assumed, said
+    assert [q.key for q in check.ask] == ["destination", "days"]                 # flips x medium = 6
+    assert [q.key for q in check.assumed] == ["people", "budget"]                # detail x medium = 2: assumed, said
     assert check.known == (("from_where", "Pune"),)
     assert check.questions_message() == (
-        "To get this right for you, a few quick questions:\n1. Where would you like to go?\n"
+        "To get this right for you, a few quick questions:\n1. Where would you like to go? (Beach / Hills / Abroad)\n"
         "2. When, and for how many days?\n\n"
         "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
     )
@@ -69,10 +71,8 @@ def test_a_question_answerable_on_a_sensible_assumption_asks_nothing():
     raw = _raw("tax on investments", "simple",
                known=[_known("country", "America/New_York", "profile"),
                       _known("has_losses", "losses of stocks sold during this year")],
-               missing=[_m("amounts", "low", "Roughly how much in gains and losses?", "illustrative numbers",
-                           changes="only the estimate"),
-                        _m("holding_period", "medium", "Short-term or long-term?", "both, netted in order",
-                           changes="the netting order")])
+               missing=[_m("amounts", "detail", "low", "Roughly how much in gains and losses?", "illustrative numbers"),
+                        _m("holding_period", "detail", "low", "Short-term or long-term?", "both, netted in order")])
     check = in_answer.parse(raw, "do I get to offset capital gain with losses of stocks sold during this year?",
                             profile)
     assert check.ask == () and [q.key for q in check.assumed] == ["amounts", "holding_period"]
@@ -86,10 +86,10 @@ def test_a_fact_the_model_claims_but_nobody_wrote_is_not_known():
 
 
 def test_what_is_known_what_doesnt_change_the_answer_and_what_about_are_never_asked():
-    missing = [_m("destination", "high", "Where to?", "x"),
-               _m("vibe", "high", "Beach or hills?", "x", changes=""),             # doesn't change it
-               _m("health", "high", "What about health concerns?", "x"),           # "What about ...?"
-               _m("days", "high", "How many days?", "x")]
+    missing = [_m("destination", "flips", "high", "Where to?", "x"),
+               _m("vibe", "no", "high", "Beach or hills?", "x"),                    # doesn't change it
+               _m("health", "flips", "high", "What about health concerns?", "x"),   # "What about ...?"
+               _m("days", "flips", "high", "How many days?", "x")]
     check = in_answer.parse(_raw(known=[_known("destination", "Kerala")], missing=missing), "trip to Kerala", "")
     assert [q.key for q in check.ask] == ["days"] and check.assumed == ()
 
@@ -101,7 +101,7 @@ def test_how_many_questions_depends_on_how_big_it_is(complexity, asked):
 
 
 def test_never_more_than_three_questions():
-    many = [_m(f"f{i}", "high", f"Question {i}?", "x") for i in range(6)]
+    many = [_m(f"f{i}", "flips", "high", f"Question {i}?", "x") for i in range(6)]
     assert len(in_answer.parse(_raw(complexity="goal", missing=many), "help me", "").ask) == 3
 
 
@@ -154,14 +154,15 @@ def test_a_possible_emergency_is_answered_first_and_asked_after():
 def test_the_log_has_a_generic_label_and_counts_never_words():
     record = in_answer.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala trip", "").record()
     assert record == {"kind": "family trip", "complexity": "multi_step", "urgent": False, "asked": 1, "assumed": 2,
-                      "known": 1, "asked_before": False}
+                      "known": 1, "asked_before": False, "priorities": [6, 2, 2]}
 
 
 def test_a_single_question_is_not_numbered():
     check = in_answer.parse(_raw("choosing a school", "simple",
-                                 missing=[_m("age", "high", "Your child's age or grade?", "primary school")]),
+                                 missing=[_m("age", "flips", "high", "Your child's age?", "primary school",
+                                             ("Under 5", "5-10", "Older"))]),
                             "which school?", "")
-    assert check.questions_message().splitlines()[1] == "Your child's age or grade?"
+    assert check.questions_message().splitlines()[1] == "Your child's age? (Under 5 / 5-10 / Older)"
 
 
 def test_previous_questions_look_back_a_few_turns():
@@ -389,3 +390,26 @@ def test_button_titles_fit_whatsapp():
 def test_the_settings_never_print_api_keys():
     shown = repr(get_settings().agent)
     assert "openai_api_key" not in shown and "exa_api_key" not in shown and "anthropic_api_key" not in shown
+
+
+@pytest.mark.parametrize(("changes", "cost", "asked"), [
+    ("flips", "high", True), ("flips", "medium", True), ("flips", "low", False),
+    ("detail", "high", False), ("detail", "low", False),
+])
+def test_asked_only_when_the_answer_flips_and_a_wrong_guess_costs_at_least_medium(changes, cost, asked):
+    check = in_answer.parse(_raw(complexity="simple", missing=[_m("x", changes, cost, "Which one?", "the usual")]),
+                            "help", "")
+    assert bool(check.ask) is asked and (bool(check.assumed) is not asked)
+
+
+def test_the_highest_priority_is_asked_first_whatever_the_models_order():
+    missing = [_m("budget", "detail", "high", "Budget?", "mid"), _m("dates", "flips", "medium", "When?", "soon"),
+               _m("where", "flips", "high", "Where?", "near")]
+    check = in_answer.parse(_raw(complexity="simple", missing=missing), "plan a trip", "")
+    assert [q.key for q in check.ask] == ["where"] and [q.key for q in check.assumed] == ["dates", "budget"]
+
+
+def test_options_are_short_and_at_most_three():
+    item = _m("where", "flips", "high", "Where?", "near", ("Beach", "Hills", "Abroad", "Desert", "x" * 40))
+    (q,) = in_answer.parse(_raw(complexity="simple", missing=[item]), "trip", "").ask
+    assert q.options == ("Beach", "Hills", "Abroad")

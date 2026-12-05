@@ -17,17 +17,20 @@ per topic - each question decides its own) and returns:
                 known from (their messages, or what Wi knows about them:
                 where they live and their time zone count - Wi never asks
                 for the country it can see)
-    missing     facts not known, most important first, each with how the
-                answer would change and the cost of guessing wrong (low,
-                medium, high), the question to ask and what to assume
+    missing     facts not known, each labelled: changes_answer (no, detail,
+                flips) and cost_if_wrong (low, medium, high), with the
+                question, 2-3 likely answers and what to assume
 
 Code then decides, so the rules hold whatever the model says:
 - a fact is known only if its quote really appears in the user's own
   messages or in what Wi knows about them;
-- asked: only missing facts whose wrong guess is costly ("high") and that
-  change the answer, at most MAX_QUESTIONS[complexity], all in ONE message;
-  everything else is assumed and the answer says so in one line. A
-  question that can be answered on a sensible assumption is answered now;
+- each missing fact gets a priority, CHANGES x COST (0-9). Asked: only
+  those at ASK_FROM or above - the answer flips on it and a wrong guess
+  costs at least medium - highest first, at most MAX_QUESTIONS[complexity]
+  (1 for a simple question, 3 for a plan or goal), all in ONE message, each
+  with its likely answers. Everything else is assumed and the answer says
+  so in one line: a question answerable on sensible assumptions is
+  answered now;
 - never a second round: if Wi asked recently and this message answers
   (the model judges, seeing Wi's questions), nothing is asked. A new
   message that doesn't answer them is a new question (live, a restated
@@ -65,7 +68,13 @@ MAX_MISSING = 6
 # How big the request is -> at most how many questions, in the one message.
 MAX_QUESTIONS = {"instant": 0, "simple": 1, "multi_step": 3, "goal": 3}
 COMPLEXITIES = tuple(MAX_QUESTIONS)
-COSTS = ("low", "medium", "high")
+# Priority = CHANGES x COST: does the answer change with it, and what does a
+# wrong guess cost. Asked from ASK_FROM: "flips" with a wrong guess costing
+# at least "medium" (3 x 2). A "detail" never is (at most 1 x 3).
+CHANGES = {"no": 0, "detail": 1, "flips": 3}
+COST = {"low": 1, "medium": 2, "high": 3}
+ASK_FROM = 6
+MAX_OPTIONS = 3
 
 QUESTIONS_INTRO = "To get this right for you, a few quick questions:"
 QUESTIONS_OUTRO = "Answer whatever you can, or tap Just suggest - anything you skip, I'll assume and tell you."
@@ -83,24 +92,28 @@ Return JSON:
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
 - "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country (and its rules, currency and seasons) - quote them and never ask. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
-- "missing": the facts NOT known that would change the answer, most important first, at most 6, each:
+- "missing": the facts NOT known that the answer depends on, at most 6, each:
   {{"fact": short_snake_case,
-    "changes_answer": one short line on how the answer differs depending on it ("" if it doesn't really change it - then leave it out),
-    "cost_if_wrong": what happens if Wi guesses it wrong -
-       "high": the answer would be wrong, unsafe or wasted (the destination of a trip they haven't named, a child's age for a dose, which exam they are preparing for);
-       "medium": noticeably less useful but still right in the main;
-       "low": a sensible assumption gives a mostly right answer they can easily correct (amounts for an estimate, exact dates for general advice),
-    "ask": a short plain question for that one fact, with 2-3 typical options in brackets when natural ("How old is your child (under 2, 2-5, older)?"); never "What about ...?", never contact details,
+    "changes_answer": "flips" - a different answer depending on what they say (the destination of a trip they haven't named, which exam they prepare for);
+                      "detail" - the same answer, with different numbers or specifics (amounts for an estimate, exact dates for general advice);
+                      "no" - the same answer whatever they say,
+    "cost_if_wrong": what a wrong guess costs -
+                      "high": bad advice, harm to health, money or legal standing, a wrong booking (a child's age for a dose);
+                      "medium": wasted effort, the plan has to be redone;
+                      "low": easy to correct in the next message,
+    "ask": a short plain question for that one fact, without the options; never "What about ...?", never contact details,
+    "options": 2-3 likely answers, short (under 20 characters), the most likely first,
     "assume": what to assume if they skip it - from what is known where you can}}
-  Leave out anything already known or inferable, and anything that only adds polish.
+  Leave out anything already known or inferable.
 - "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the facts asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering."""
 
 _MISSING_ITEM: dict[str, Any] = {
     "type": "object", "additionalProperties": False,
-    "required": ["fact", "changes_answer", "cost_if_wrong", "ask", "assume"],
-    "properties": {"fact": {"type": "string"}, "changes_answer": {"type": "string"},
-                   "cost_if_wrong": {"type": "string", "enum": list(COSTS)},
-                   "ask": {"type": "string"}, "assume": {"type": "string"}},
+    "required": ["fact", "changes_answer", "cost_if_wrong", "ask", "options", "assume"],
+    "properties": {"fact": {"type": "string"}, "changes_answer": {"type": "string", "enum": list(CHANGES)},
+                   "cost_if_wrong": {"type": "string", "enum": list(COST)},
+                   "ask": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+                   "assume": {"type": "string"}},
 }
 
 RESPONSE_FORMAT: dict[str, Any] = {
@@ -134,7 +147,13 @@ class Question:
     key: str
     ask: str
     assume: str
-    cost: str = "high"                 # of guessing it wrong: low | medium | high
+    priority: int = 9                  # CHANGES x COST, 0-9
+    options: tuple[str, ...] = ()      # likely answers, the most likely first
+
+    @property
+    def text(self) -> str:
+        """The question as sent: its likely answers after it."""
+        return f"{self.ask} ({' / '.join(self.options)})" if self.options else self.ask
 
 
 @dataclass(frozen=True)
@@ -149,7 +168,7 @@ class Check:
     asked_before: bool = False
 
     def questions_message(self) -> str:
-        lines = [f"{i}. {q.ask}" for i, q in enumerate(self.ask, 1)] if len(self.ask) > 1 else [self.ask[0].ask]
+        lines = [f"{i}. {q.text}" for i, q in enumerate(self.ask, 1)] if len(self.ask) > 1 else [self.ask[0].text]
         return "\n".join([QUESTIONS_INTRO, *lines, "", QUESTIONS_OUTRO])
 
     def details_note(self) -> str:
@@ -168,7 +187,7 @@ class Check:
     def follow_up_text(self) -> str:
         if not self.follow_ups:
             return ""
-        return "To help further: " + " ".join(q.ask for q in self.follow_ups)
+        return "To help further: " + " ".join(q.text for q in self.follow_ups)
 
     def record(self) -> dict[str, Any]:
         """Log fields: a generic label and counts only, never the user's words."""
@@ -176,6 +195,7 @@ class Check:
             "kind": self.topic, "complexity": self.complexity, "urgent": self.urgent,
             "asked": len(self.ask), "assumed": len(self.assumed), "known": len(self.known),
             "asked_before": self.asked_before,
+            "priorities": sorted((q.priority for q in (*self.ask, *self.assumed)), reverse=True),
         }
 
 
@@ -237,11 +257,14 @@ def _missing(data: dict[str, Any], known: dict[str, str]) -> tuple[Question, ...
         key, ask = str(item.get("fact") or "").strip()[:40], str(item.get("ask") or "").strip()
         if not key or key in known or not ask or ask.lower().startswith("what about"):
             continue
-        if not str(item.get("changes_answer") or "").strip():
-            continue                                   # doesn't change the answer: never asked, never assumed aloud
-        cost = str(item.get("cost_if_wrong")) if item.get("cost_if_wrong") in COSTS else "low"
-        found.append(Question(key, ask, str(item.get("assume") or "something sensible").strip(), cost))
-    return tuple(found)
+        changes = CHANGES.get(str(item.get("changes_answer")), 0)
+        if changes == 0:
+            continue                                   # the same answer whatever they say: never asked or assumed aloud
+        priority = changes * COST.get(str(item.get("cost_if_wrong")), 1)
+        options = tuple(o for o in (str(x).strip()[:20] for x in item.get("options") or []) if o)[:MAX_OPTIONS]
+        found.append(Question(key, ask, str(item.get("assume") or "something sensible").strip(), priority, options))
+    # Most important first: the highest priority, the model's order among equals.
+    return tuple(sorted(found, key=lambda q: -q.priority))
 
 
 def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None = None) -> Check:
@@ -269,8 +292,8 @@ def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None =
         return _replace(base, assumed=missing)
     if urgent:
         return _replace(base, assumed=missing, follow_ups=missing[:URGENT_FOLLOW_UPS])
-    # Ask only what is costly to guess; answer the rest on stated assumptions.
-    ask = tuple(q for q in missing if q.cost == "high")[:MAX_QUESTIONS[complexity]]
+    # Ask only what flips the answer and is costly to guess; assume the rest, stated.
+    ask = tuple(q for q in missing if q.priority >= ASK_FROM)[:MAX_QUESTIONS[complexity]]
     return _replace(base, ask=ask, assumed=tuple(q for q in missing if q not in ask))
 
 
