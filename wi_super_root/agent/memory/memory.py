@@ -11,6 +11,12 @@ from the day's conversation (P3).
     save(...)                   add one; the same key replaces the old one,
                                 which is kept as history
     forget(session, ...)        delete memories and the history they replaced
+    ends_at(until, tz)          when a short-term memory ends
+
+Short-term memories ("In Delhi until Fri 12 Dec") carry expires_at, the
+end of their last day in the user's time zone. After it, recall, active
+and about_me no longer see them, and the retention sweep deletes them.
+A short-term memory never replaces a lasting one with the same key.
 
 What may be saved is decided first (agent/memory/shape.py): only the
 user's own words, never a secret, never email or calendar content.
@@ -19,14 +25,16 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, delete, func, select, text, update
+from sqlalchemy import Select, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import UserMemory
 from wi_common.db.session import db_manager
+from wi_common.utils.timezones import valid_timezone
 
 logger = logging.getLogger("wi_super_root.agent.memory.memory")
 
@@ -37,7 +45,8 @@ MAX_MEMORIES = 200       # per user; the least useful retire first
 _MATCH = text(
     "SELECT m.id FROM user_memories m, "
     "(SELECT replace(plainto_tsquery('english', :message)::text, '&', '|')::tsquery AS query) AS q "
-    "WHERE m.user_id = :user_id AND m.valid_to IS NULL AND m.search @@ q.query "
+    "WHERE m.user_id = :user_id AND m.valid_to IS NULL AND (m.expires_at IS NULL OR m.expires_at > now()) "
+    "AND m.search @@ q.query "
     "ORDER BY ts_rank(m.search, q.query) * (1 + m.importance / 10.0) DESC, m.created_at DESC LIMIT :limit"
 )
 
@@ -68,8 +77,17 @@ class Saved:
     replaced: list[str] = field(default_factory=list)   # the texts it replaced
 
 
+_NOT_EXPIRED = or_(UserMemory.expires_at.is_(None), UserMemory.expires_at > func.now())
+
+
 def _active(user_id: uuid.UUID) -> Select[Any]:
-    return select(UserMemory).where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None))
+    return select(UserMemory).where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None), _NOT_EXPIRED)
+
+
+def ends_at(until: date, tz_name: str | None) -> datetime:
+    """The end of `until` in the user's time zone (midnight after it)."""
+    zone = ZoneInfo(tz_name) if tz_name and valid_timezone(tz_name) else UTC
+    return datetime.combine(until + timedelta(days=1), time(), tzinfo=zone).astimezone(UTC)
 
 
 async def active(session: AsyncSession, user_id: uuid.UUID) -> list[UserMemory]:
@@ -99,7 +117,7 @@ async def recall(user_id: uuid.UUID, message: str) -> Recall:
                 )
             total = (await session.execute(
                 select(func.count()).select_from(UserMemory)
-                .where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None))
+                .where(UserMemory.user_id == user_id, UserMemory.valid_to.is_(None), _NOT_EXPIRED)
             )).scalar_one()
             await session.commit()
     except Exception:
@@ -112,24 +130,27 @@ async def recall(user_id: uuid.UUID, message: str) -> Recall:
 async def save(  # noqa: PLR0913 - one memory's fields
     session: AsyncSession, user_id: uuid.UUID, *, text_: str, key: str | None,
     importance: int = 5, triggers: Sequence[str] = (), source: str = "explicit",
+    expires_at: datetime | None = None,
 ) -> Saved:
     """Add a memory. An active memory with the same key is replaced: it gets
-    valid_to and superseded_by, and stays as history until forgotten. Over
-    MAX_MEMORIES, the least important, least recalled one retires. The
-    caller commits."""
+    valid_to and superseded_by, and stays as history until forgotten - but a
+    short-term one (expires_at) replaces only short-term ones, so "in Delhi
+    till Friday" never ends a lasting memory. Over MAX_MEMORIES, the least
+    important, least recalled one retires. The caller commits."""
     now = datetime.now(UTC)
     memory = UserMemory(
         id=uuid.uuid4(), user_id=user_id, text=text_[:300], key=key or None,
         importance=max(1, min(10, importance)), triggers=", ".join(t for t in triggers if t)[:300] or None,
-        source=source, valid_from=now,
+        source=source, valid_from=now, expires_at=expires_at,
     )
     session.add(memory)
     await session.flush()            # the old rows point at it (superseded_by)
     replaced: list[str] = []
     if key:
-        old = (await session.execute(
-            _active(user_id).where(UserMemory.key == key, UserMemory.id != memory.id)
-        )).scalars().all()
+        same_key = _active(user_id).where(UserMemory.key == key, UserMemory.id != memory.id)
+        if expires_at is not None:
+            same_key = same_key.where(UserMemory.expires_at.is_not(None))
+        old = (await session.execute(same_key)).scalars().all()
         for row in old:
             row.valid_to, row.superseded_by = now, memory.id
             replaced.append(row.text)

@@ -4,10 +4,11 @@
                       Hindi", "Keep answers short", "Vegetarian". Few, and
                       sent with every message. One row per preference key;
                       a change overwrites it.
-    user_memories     memory.md - long-term facts about their life:
-                      "Daughter Anya is 7", "Anniversary is 3 March". Many,
-                      and sent only when they match the message. A change
-                      keeps the old version as history.
+    user_memories     memory.md - facts about their life: "Daughter Anya
+                      is 7", "Anniversary is 3 March". Many, and sent only
+                      when they match the message. A change keeps the old
+                      version as history. Short-term ones ("In Delhi until
+                      Fri 12 Dec") carry expires_at and end on their own.
 
 Who they are (name, phone, time zone, city, LinkedIn) is identity: the users
 table. Who Wi is, is soul: the system prompt in code.
@@ -70,6 +71,10 @@ class UserMemory(Base, UUIDMixin, TimestampMixin):
     superseded_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("user_memories.id", ondelete="SET NULL"), nullable=True,
     )
+    # A short-term fact ("In Delhi until Fri 12 Dec") ends at the end of that
+    # day in the user's time zone; after it, recall skips it and the
+    # retention sweep deletes it. None: lasting.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_recalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     recall_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # Keyword search over the memory and its triggers.

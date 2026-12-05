@@ -1,6 +1,6 @@
 """Chat retention (agent/memory/retention.py): turns older than 30 days become a
-summary, the checkpoints holding them are deleted, and expired drafts and old
-message previews go too. Runs against a real Postgres checkpointer: deleting
+summary, the checkpoints holding them are deleted, and expired drafts, old
+message previews and ended short-term memories go too. Runs against a real Postgres checkpointer: deleting
 the old checkpoints is the point."""
 import os
 import uuid
@@ -232,16 +232,25 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
     await sql("INSERT INTO query_events (id, phone_number, question_preview, status, error_message, created_at, updated_at) "
               "VALUES (:a, '+1', 'OLD PREVIEW', 'SUCCESS', 'boom', now() - interval '40 days', now()), "
               "(:b, '+1', 'new preview', 'SUCCESS', NULL, now(), now())", a=uuid.uuid4(), b=uuid.uuid4())
+    await sql("INSERT INTO user_memories (id, user_id, text, importance, source, valid_from, expires_at, recall_count, "
+              "created_at, updated_at) VALUES "
+              "(:a, :u, 'In Delhi until Fri 4 Dec', 5, 'explicit', now(), now() - interval '1 hour', 0, now(), now()), "
+              "(:b, :u, 'Exam on Mon 14 Dec', 5, 'explicit', now(), now() + interval '9 days', 0, now(), now()), "
+              "(:c, :u, 'Daughter Anya is 7', 5, 'explicit', now(), NULL, 0, now(), now())",
+              a=uuid.uuid4(), b=uuid.uuid4(), c=uuid.uuid4(), u=owner_id)
 
     later = datetime.now(UTC) + timedelta(minutes=30)                       # busy is still within the hour
     result = await retention.sweep(later)
     assert result is not None and result["active"] == 2                     # both were touched within the hour
+    assert result["memories_expired"] == 1                                  # only the ended one
     result = await retention.sweep(later + timedelta(hours=1))
     assert result["compacted"] == 2 and result["drafts_deleted"] == 0 and result["previews_cleared"] == 0
 
     previews = [r[0] for r in (await sql("SELECT question_preview FROM query_events ORDER BY created_at")).all()]
     drafts = (await sql("SELECT count(*) FROM pending_agent_actions")).scalar()
     assert previews == ["", "new preview"] and drafts == 1
+    memories = sorted(r[0] for r in (await sql("SELECT text FROM user_memories")).all())
+    assert memories == ["Daughter Anya is 7", "Exam on Mon 14 Dec"]
 
 
 @requires_db

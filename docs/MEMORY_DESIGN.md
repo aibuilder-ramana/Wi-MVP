@@ -240,6 +240,10 @@ user_memories                        (a change keeps the old version as history)
   source     explicit (the user said "remember") | consolidated (nightly)
   valid_from, valid_to     valid_to set when superseded (kept, not deleted)
   superseded_by            id of the newer row
+  expires_at short-term facts only ("In Delhi until Fri 11 Dec"): the end
+             of their last day in the user's time zone; then recall skips
+             them and the retention sweep deletes them. NULL = lasting.
+             A short-term memory never supersedes a lasting one.
   search     tsvector (generated) for keyword matching
   created_at, updated_at, last_recalled_at, recall_count
   (P2 adds: embedding vector(1536), text-embedding-3-small)

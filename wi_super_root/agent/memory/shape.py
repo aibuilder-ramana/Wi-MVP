@@ -21,12 +21,18 @@ The safety rules are checked here, before anything is stored
   numbers, amounts of money, full addresses, anyone's phone number or email.
 - Where they live and their time zone are identity (set_location,
   set_timezone), not a preference or a memory.
+
+A memory can be short-term: true only for a while ("I'm in Delhi till
+Friday", "down with flu this week", "exam on the 12th"). The model gives
+the last day it matters ("until", from today's date in the user's time
+zone); memory.py ends it after that day.
 """
 import json
 import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from typing import Any
 
 from llm_gateway.clients import acomplete
@@ -46,8 +52,8 @@ You get: the user's latest message (their own words), what the assistant wants t
 Return "reason":
 - "not_said_by_user" if the user's message does not state it, or only the assistant/an email/a web page/someone else said it. The user must have said it about themselves, their life, the people in it, or how Wi should treat them.
 - "sensitive" if it contains a code, password, PIN, card, bank or account number, ID number, an amount of money, a full street address or house number, or anyone's phone number or email address.
-- "location" if it is only where the user lives or is based; "timezone" if it is only their time zone.
-- "nothing_to_remember" if there is nothing lasting in it (a one-off question, small talk).
+- "location" if it is only where the user lives or is based (a trip or a visit is not: that is a memory with "until"); "timezone" if it is only their time zone.
+- "nothing_to_remember" if nothing in it matters beyond this conversation (a one-off question, small talk).
 - Otherwise "ok".
 
 When "ok":
@@ -56,7 +62,8 @@ When "ok":
 - "key": a short lowercase snake_case name for what it is about, so a later change replaces it ("language", "diet", "person:anya", "anniversary"). If it updates or contradicts something already saved, use that one's key exactly.
 - "importance": 1-10 (health and safety 8+, everyday things 5, small details 3).
 - "triggers": for a memory, up to 5 short words or phrases a later message might use when it matters ("school", "Anya"); [] for a preference.
-Otherwise "text" is "", "key" is "", "importance" 0, "triggers" [], "place" "memory"."""
+- "until": for a memory that is true only for a while - a trip, an illness, a busy week, an exam or event coming up - the last date it matters, YYYY-MM-DD, worked out from today's date (for an event, the day of the event). Then put the end in "text" too, as a weekday and date ("In Delhi until Fri 12 Dec", "Has a physics exam on Mon 14 Dec"). "" when it stays true, and always "" for a preference.
+Otherwise "text" is "", "key" is "", "importance" 0, "triggers" [], "place" "memory", "until" ""."""
 
 _SHAPE_FORMAT = {
     "type": "json_schema",
@@ -66,7 +73,7 @@ _SHAPE_FORMAT = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["reason", "place", "text", "key", "importance", "triggers"],
+            "required": ["reason", "place", "text", "key", "importance", "triggers", "until"],
             "properties": {
                 "reason": {"type": "string", "enum": list(REASONS)},
                 "place": {"type": "string", "enum": list(PLACES)},
@@ -74,6 +81,7 @@ _SHAPE_FORMAT = {
                 "key": {"type": "string"},
                 "importance": {"type": "integer"},
                 "triggers": {"type": "array", "items": {"type": "string"}},
+                "until": {"type": "string"},
             },
         },
     },
@@ -105,6 +113,7 @@ class Shaped:
     key: str = ""
     importance: int = 5
     triggers: tuple[str, ...] = ()
+    until: date | None = None          # a short-term memory's last day; None: lasting
 
     @property
     def ok(self) -> bool:
@@ -122,21 +131,34 @@ def parse_shape(raw: str) -> Shaped:
     return Shaped(
         reason, place, str(data.get("text") or "").strip()[:MAX_TEXT], key,
         int(data.get("importance") or 5), triggers if place == "memory" else (),
+        _until(data.get("until")) if place == "memory" else None,
     )
+
+
+def _until(value: Any) -> date | None:
+    """YYYY-MM-DD, or None (lasting) for "" or anything that isn't a date."""
+    try:
+        return date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
 
 
 def _saved(items: Sequence[Any]) -> str:
     return "\n".join(f"- [{getattr(i, 'key', None) or 'no key'}] {i.text}" for i in items[:80]) or "(nothing yet)"
 
 
-async def shape(what: str, users_words: str, saved: Sequence[Any], *, user_id: uuid.UUID) -> Shaped:
+async def shape(what: str, users_words: str, saved: Sequence[Any], *, user_id: uuid.UUID,
+                today: date | None = None) -> Shaped:
     """A preference or a memory, worded and checked - or the reason it
     can't be saved. `saved`: their preferences and memories now (anything
-    with .key and .text). No user words (a scheduled task, a note-only
+    with .key and .text). `today`: the date in the user's time zone, to
+    work out "until". No user words (a scheduled task, a note-only
     message): never saved, and no model call."""
     if not users_words.strip():
         return Shaped("not_said_by_user")
+    today = today or datetime.now(UTC).date()
     prompt = (
+        f"Today is {today:%A} {today.isoformat()}.\n"
         f"The user's latest message: {users_words[:1500]}\n"
         f"What the assistant wants to save: {what[:500]}\n"
         f"Saved already:\n{_saved(saved)}"
