@@ -2,6 +2,7 @@
 the delivery worker: closing, snoozing, reopening, and keeping a
 recurring series supplied with its next occurrence.
 """
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -25,12 +26,19 @@ def _reset_delivery(occurrence: NudgeOccurrence) -> None:
     occurrence.lease_until = None
 
 
-def close_occurrence(
-    session: AsyncSession, occurrence: NudgeOccurrence, event: Event, actor: str, now: datetime,
-    reason: Optional[str] = None,
-) -> str:
+@dataclass(frozen=True)
+class Closing:
+    """How an occurrence is being closed: the event (Done / Got it / Skip /
+    Cancel), who closed it, and why (shown in the audit and undo)."""
+    event: Event
+    actor: str
+    reason: str | None = None
+
+
+def close_occurrence(session: AsyncSession, occurrence: NudgeOccurrence, closing: Closing, now: datetime) -> str:
     """Moves an occurrence to its closed state (Done / Got it / skipped or
     cancelled) and opens its undo window. Returns the new state."""
+    event, actor, reason = closing.event, closing.actor, closing.reason
     before = occurrence.state
     occurrence.previous_state = before
     occurrence.state = apply(before, event)
@@ -64,7 +72,6 @@ def snooze_occurrence(
 
 def reschedule_occurrence(
     session: AsyncSession, occurrence: NudgeOccurrence, due_local: datetime, due_utc: datetime, actor: str,
-    now: datetime,
 ) -> None:
     """A new due time: back to SCHEDULED with a fresh delivery cycle."""
     before = occurrence.state
@@ -109,7 +116,7 @@ def restore_occurrence(
 
 async def ensure_next_occurrence(
     session: AsyncSession, nudge: Nudge, anchor: NudgeOccurrence, now: datetime,
-) -> Optional[NudgeOccurrence]:
+) -> NudgeOccurrence | None:
     """Keeps exactly one future occurrence queued for a recurring series.
     Called when an occurrence fires or closes; idempotent (a later live
     occurrence already existing, or the unique (nudge_id, due_at), makes
@@ -119,12 +126,13 @@ async def ensure_next_occurrence(
     if not nudge.recurrence:
         return None
     locked = await repo.get_nudge(session, nudge.id, for_update=True)
-    if locked is None or locked.state != NudgeState.ACTIVE.value:
+    if locked is None or locked.state != NudgeState.ACTIVE.value or not locked.recurrence:
         return None
+    rule = locked.recurrence
     if await repo.later_occurrence_exists(session, locked.id, anchor.due_at):
         return None
     tz = ZoneInfo(locked.tz)
-    candidate = next_after(locked.recurrence, anchor.due_local, locked.ends_on)
+    candidate = next_after(rule, anchor.due_local, locked.ends_on)
     for _ in range(_MAX_SKIP_AHEAD):
         if candidate is None:
             if await repo.live_count_for_nudge(session, locked.id) == 0:
@@ -137,5 +145,5 @@ async def ensure_next_occurrence(
             if created is not None:
                 repo.audit(session, locked.user_id, "occurrence_scheduled", "system", locked.id, created.id)
             return created
-        candidate = next_after(locked.recurrence, candidate, locked.ends_on)
+        candidate = next_after(rule, candidate, locked.ends_on)
     return None

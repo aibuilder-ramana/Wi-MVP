@@ -11,15 +11,20 @@ downstream (graph extraction, search, deadline detection) gets less
 capable text as a result - it gets less noise.
 """
 import asyncio
+import logging
 import re
-from typing import Any, Dict
-from datetime import datetime
+import uuid
+from datetime import UTC, datetime
+from typing import Any
 
 from bs4 import BeautifulSoup
-from llm_gateway.clients import build_client
-from wi_common.config import get_settings as get_data_access_settings
 
+from llm_gateway.clients import build_client
+from llm_gateway.usage import Feature, LLMUsage
+from wi_common.config import get_settings as get_data_access_settings
 from wi_connectors.config import get_settings
+
+logger = logging.getLogger("wi_connectors.wi_google.processor")
 
 # Matches the point where a previous, quoted message starts - once any of
 # these appears, everything from there on is prior conversation being
@@ -97,7 +102,7 @@ def _html_to_text(html: str) -> str:
 _CHARS_PER_TOKEN_ESTIMATE = 3
 
 
-async def _clean_content(text: str) -> str:
+async def _clean_content(text: str, *, user_id: uuid.UUID) -> str:
     settings = get_settings().sync
     if len(text) < settings.gmail_content_clean_min_chars:
         return text
@@ -114,7 +119,9 @@ async def _clean_content(text: str) -> str:
         return text
     try:
         cfg = get_data_access_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.GMAIL_CLEAN, user_id),
+        )
         # max_tokens sized to the input, not the old fixed constant - the
         # prompt requires copying text verbatim (never generating new
         # text), so cleaned output is at most slightly smaller than input,
@@ -128,13 +135,16 @@ async def _clean_content(text: str) -> str:
         cleaned = cleaned.strip()
         return cleaned or text
     except Exception:
+        # Keep the uncleaned text rather than lose the email - but say why.
+        logger.warning("email cleaning failed; using the uncleaned text", exc_info=True)
         return text
 
 
 class GmailProcessor:
     """Normalizes a raw Gmail message into content ready for the graph."""
 
-    async def process(self, raw_data: Dict[str, Any]) -> Dict[str, Any]:
+    async def process(self, raw_item: dict[str, Any], *, user_id: uuid.UUID) -> dict[str, Any]:
+        raw_data = raw_item
         subject = raw_data.get('subject', '')
         # Most transactional/marketing email (order confirmations, bank
         # alerts, etc.) is HTML-only with no text/plain MIME part at all -
@@ -171,14 +181,14 @@ class GmailProcessor:
         # what shrinks the content, not a character cutoff (that risks
         # slicing off a fact partway through, same reasoning as the
         # keyword-search relevance filter using scores instead of caps).
-        cleaned_body = await _clean_content(authored_body)
+        cleaned_body = await _clean_content(authored_body, user_id=user_id)
         content = "\n".join([*header_lines, "", cleaned_body])
 
         return {
             'source_id': raw_data.get('id'),
             'content': content,
             'title': f"Email: {subject}" if subject else "Email",
-            'timestamp': datetime.utcnow().isoformat(),
+            'timestamp': datetime.now(UTC).isoformat(),
             'metadata': {
                 'connector_type': 'gmail',
                 'message_id': raw_data.get('id'),

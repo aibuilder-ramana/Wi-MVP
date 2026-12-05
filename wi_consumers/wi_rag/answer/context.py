@@ -30,26 +30,20 @@ class QueryContext:
     # classification gate - it has nothing else to decide intent with.
     skip_intent_classification: bool = False
     intent: str = ""
-    keywords: List[str] = field(default_factory=list)
-    since: Optional[datetime] = None
-    until: Optional[datetime] = None
+    keywords: list[str] = field(default_factory=list)
+    since: datetime | None = None
+    until: datetime | None = None
     # Set only for a genuine two-period comparison ("this month vs last
     # month") - (label, start, end) per period, in the order named in the
     # question. since/until above still hold the UNION of both periods (so
     # existing retrieval needs no separate code path), while this tells
     # SynthesizeAnswer the real boundaries so it can bucket each fact by its
     # own (date:) annotation instead of guessing which period it belongs to.
-    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None
-    entity_types: List[str] = field(default_factory=list)
-    results: Optional[SearchResults] = None
-    facts: List[str] = field(default_factory=list)
-    entities: List[str] = field(default_factory=list)
-    messages: List[str] = field(default_factory=list)
-    communities: List[str] = field(default_factory=list)
-    # Set by CheckDataCompleteness when `since` precedes how far backfill
-    # has actually gotten AND a sync is genuinely still running - tells
-    # SynthesizeAnswer the data it's working from is a partial window, not
-    # the full requested range, so it can say so instead of presenting a
-    # partial answer as complete.
-    completeness_caveat: Optional[str] = None
-    answer: Optional[str] = None
+    comparison_periods: list[tuple[str, datetime, datetime]] | None = None
+    entity_types: list[str] = field(default_factory=list)
+    results: SearchResults | None = None
+    facts: list[str] = field(default_factory=list)
+    entities: list[str] = field(default_factory=list)
+    messages: list[str] = field(default_factory=list)
+    communities: list[str] = field(default_factory=list)
+    answer: str | None = None

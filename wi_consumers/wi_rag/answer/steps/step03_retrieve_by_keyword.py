@@ -1,7 +1,7 @@
 import asyncio
 
-from wi_rag.graph import get_graph_service
 from wi_common.pipeline import Step
+from wi_rag.graph import get_graph_service
 
 from ..context import QueryContext
 from ..helpers import expand_keywords_with_aliases, merge_search_results

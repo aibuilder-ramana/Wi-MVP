@@ -9,7 +9,7 @@ The URL must point at a DISPOSABLE database: tables are truncated per test.
 """
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 import pytest_asyncio
@@ -22,7 +22,7 @@ if TEST_URL:
     from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
-NOW = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)   # Thu 3:00 PM Pacific (PDT)
+NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)   # Thu 3:00 PM Pacific (PDT)
 
 
 def pytest_collection_modifyitems(config, items):
@@ -37,9 +37,25 @@ def pytest_collection_modifyitems(config, items):
 @pytest_asyncio.fixture
 async def db():
     from wi_common.db.models import (
-        Base, ConnectorSyncState, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, IngestionDocument, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt,
-        NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeStatusEvent,
-        PendingAgentAction, SuggestionPreference, User,
+        Base,
+        ConnectorSyncState,
+        DeadlineIntakeStat,
+        DeadlineSuggestion,
+        GoogleConnection,
+        InboundMessage,
+        IngestionDocument,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeDeliveryAttempt,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        NudgeRuntimeFlag,
+        NudgeStatusEvent,
+        PendingAgentAction,
+        SuggestionPreference,
+        User,
     )
     from wi_common.db.session import db_manager
 
@@ -102,11 +118,12 @@ async def make_user(db):
         user_id = uuid.uuid4()
         phone = phone or f"+1415{uuid.uuid4().int % 10_000_000:07d}"
         async with db.session() as session:
-            session.add(User(id=user_id, phone_number=phone, preferences={}, invite_code=uuid.uuid4().hex[:12]))
+            session.add(User(id=user_id, phone_number=phone, preferences={}, invite_code=uuid.uuid4().hex[:12],
+                             timezone=tz, timezone_source="user" if tz else None))
             await session.flush()
             if tz is not None or opted_in or window_open:
                 session.add(NudgePreference(
-                    user_id=user_id, timezone=tz, timezone_source="stored" if tz else None,
+                    user_id=user_id,
                     opted_in_at=NOW if opted_in else None, privacy_mode=privacy,
                     last_inbound_at=NOW if window_open else None,
                 ))

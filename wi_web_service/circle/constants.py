@@ -3,6 +3,7 @@ values the synthetic dataset already writes (see
 wi_consumers/wi_rag/wi_rag_testing/expertise_demo_data/source_data and ExpertisePerson.relationship) map onto
 the 6 circles the UI groups people into, plus the reranking weights.
 """
+from typing import Any
 
 # ExpertisePerson.relationship["type"] -> circle bucket key. Real
 # distribution (checked directly against production, 2026-09-26, for the
@@ -48,10 +49,10 @@ RELATIONSHIP_TYPE_LABEL = {
 }
 
 
-def circle_for_person(relationship: dict, circle_override: str | None) -> str:
+def circle_for_person(relationship: dict[str, Any], circle_override: str | None) -> str:
     if circle_override in CIRCLE_META:
         return circle_override
-    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type"), "unsorted")
+    return CIRCLE_FOR_RELATIONSHIP_TYPE.get(relationship.get("type") or "", "unsorted")
 
 
 # expertise_kind (ExpertisePersonTopicScore.expertise_kind) display labels -

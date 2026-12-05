@@ -16,6 +16,8 @@ from datetime import date, datetime, time, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from wi_common.db.models import NudgePreference
+
 from ..config import NudgesConfig
 from ..time_rules import apply_quiet_hours, localize, to_local
 
@@ -29,7 +31,7 @@ class ReminderPlan:
     style: str                 # "morning" | "evening"
 
 
-def plan_reminder(due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> Optional[ReminderPlan]:
+def plan_reminder(due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> ReminderPlan | None:
     tz = ZoneInfo(tz_name)
     now_local = to_local(now_utc, tz_name)
     today = now_local.date()
@@ -52,7 +54,7 @@ def plan_reminder(due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesCo
 URGENT_KINDS = ("today", "overdue", "failed")
 
 
-def plan_urgent(kind: str, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> Optional[ReminderPlan]:
+def plan_urgent(kind: str, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> ReminderPlan | None:
     """When to remind about something that needs doing NOW. A payment due today only makes
     sense this evening (a 9 AM tomorrow reminder is a day late); an overdue or failed payment
     can wait for the next morning."""
@@ -68,7 +70,7 @@ def plan_urgent(kind: str, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -
     return ReminderPlan(localize(morning, tz), morning, "morning")
 
 
-def plan_for(kind: Optional[str], due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> Optional[ReminderPlan]:
+def plan_for(kind: str | None, due_date: date, now_utc: datetime, tz_name: str, cfg: NudgesConfig) -> ReminderPlan | None:
     """The one entry point: an act-now kind uses plan_urgent, anything else the day-before rule."""
     if kind in URGENT_KINDS:
         return plan_urgent(kind, now_utc, tz_name, cfg)
@@ -78,14 +80,16 @@ def plan_for(kind: Optional[str], due_date: date, now_utc: datetime, tz_name: st
 # Where a stored time zone came from. The user said it ("explicit"), answered the question
 # ("asked") or it was saved by hand ("stored"): all confirmed. "calendar" is a guess from
 # the zones of their calendar events and is not.
-CONFIRMED_ZONE_SOURCES = ("explicit", "asked", "stored")
+# A zone the user chose themselves (users.timezone_source); one guessed from
+# their Calendar or phone does not count as confirmed.
+CONFIRMED_ZONE_SOURCES = ("user",)
 
 
-def zone_is_confirmed(prefs, tz_name: str) -> bool:
+def zone_is_confirmed(prefs: NudgePreference | None, tz_name: str) -> bool:
     return prefs is not None and prefs.timezone == tz_name and prefs.timezone_source in CONFIRMED_ZONE_SOURCES
 
 
-def zone_label(prefs, tz_name: str) -> Optional[str]:
+def zone_label(prefs: NudgePreference | None, tz_name: str) -> str | None:
     """The friendly zone name to show next to a time, or None when the user has confirmed it."""
     from ..time_rules import friendly_tz
     return None if zone_is_confirmed(prefs, tz_name) else friendly_tz(tz_name)

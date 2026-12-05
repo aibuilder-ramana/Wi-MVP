@@ -1,10 +1,10 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
 import logging
-import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, TypeVar
 
 from graphiti_core import Graphiti
 from graphiti_core.driver.neo4j_driver import Neo4jDriver
@@ -14,14 +14,18 @@ from graphiti_core.nodes import EntityNode, EpisodeType, EpisodicNode
 from graphiti_core.search.search_config import SearchResults
 from graphiti_core.search.search_config_recipes import COMBINED_HYBRID_SEARCH_CROSS_ENCODER
 from graphiti_core.search.search_filters import SearchFilters
-from llm_gateway.clients import get_embeddings
 from neo4j import AsyncGraphDatabase
 
+from llm_gateway.clients import get_embeddings
+from llm_gateway.usage import Feature, LLMUsage, usage_scope
 from wi_common.config import get_settings
-from . import dedup_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import edge_invalidation_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import status_history_patches  # noqa: F401 - applies patch at import time, see module docstring
-from . import topic_backfill
+
+from . import (
+    dedup_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    edge_invalidation_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    status_history_patches,  # noqa: F401 - applies patch at import time, see module docstring
+    topic_backfill,
+)
 from .embedder_adapter import GatewaySDKEmbedder
 from .llm_adapter import GatewaySDKLLMClient
 from .ontology import CUSTOM_EXTRACTION_INSTRUCTIONS, EDGE_TYPE_MAP, EDGE_TYPES, ENTITY_TYPES
@@ -30,7 +34,11 @@ from .reranker import GatewayRerankerClient
 logger = logging.getLogger(__name__)
 
 
-async def _empty() -> list:
+_T = TypeVar("_T")
+
+
+async def _empty() -> list[Any]:
+    """Stands in for a get_by_uuids(...) call that has nothing to fetch."""
     return []
 
 
@@ -44,16 +52,15 @@ async def _empty() -> list:
 # already-draining case, not a bucket that's fully spent. attempts=3 (2
 # minutes of retry budget) still lost 5/200 episodes to throttling that
 # stayed saturated longer than that - raised to 6 (5 minutes of budget).
-async def _retry_on_rate_limit(coro_fn, *, attempts: int = 6):
+async def _retry_on_rate_limit(coro_fn: Callable[[], Awaitable[_T]], *, attempts: int = 6) -> _T:
     import openai
 
-    for attempt in range(attempts):
+    for _ in range(attempts - 1):
         try:
             return await coro_fn()
         except openai.RateLimitError:
-            if attempt == attempts - 1:
-                raise
             await asyncio.sleep(60)
+    return await coro_fn()
 
 
 # Conservative char cap for text sent to embedding - the embedding model's
@@ -68,10 +75,12 @@ def _truncate_for_embedding(text: str) -> str:
     return text[:_EMBEDDING_MAX_CHARS]
 
 
-def _cosine_similarity(a: List[float], b: List[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    norm_a = sum(x * x for x in a) ** 0.5
-    norm_b = sum(y * y for y in b) ** 0.5
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
+    # float ** float is typed Any (a negative base gives a complex);
+    # both bases here are sums of squares.
+    norm_a: float = sum(x * x for x in a) ** 0.5
+    norm_b: float = sum(y * y for y in b) ** 0.5
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
@@ -81,23 +90,8 @@ def group_id_for_user(user_id: uuid.UUID | str) -> str:
     return f"user-{user_id}"
 
 
-# Matches wi_super_root/query/structured/events.py's own _START_TIME_RE
-# exactly - every calendar episode's content includes this line verbatim
-# (see wi_connectors/processors/calendar.py: f"Start: {start_time}").
-# Duplicated rather than imported since wi_super_root is a separate
-# service with no shared import path for this.
-_START_TIME_RE = re.compile(r"^Start:\s*(.+)$", re.MULTILINE)
-
-
-def _normalize_start_time(raw: str) -> str:
-    try:
-        return datetime.fromisoformat(raw.strip()).isoformat()
-    except ValueError:
-        return raw.strip()
-
-
 class GraphService:
-    def __init__(self):
+    def __init__(self) -> None:
         settings = get_settings()
 
         driver = Neo4jDriver(
@@ -143,7 +137,7 @@ class GraphService:
             await self._graphiti.build_indices_and_constraints()
             self._initialized = True
 
-    async def add_episode(
+    async def add_episode(  # noqa: PLR0913 - mirrors Graphiti.add_episode; 20+ callers pass these by name
         self,
         user_id: uuid.UUID,
         name: str,
@@ -151,7 +145,24 @@ class GraphService:
         source_description: str,
         reference_time: datetime,
         source: EpisodeType = EpisodeType.text,
-        connector_type: Optional[str] = None,
+        connector_type: str | None = None,
+    ) -> AddEpisodeResults:
+        # Graphiti makes the extraction/dedup/embedding calls itself; the
+        # scope attributes every one of them to this user.
+        with usage_scope(LLMUsage(Feature.GRAPH_INGEST, user_id)):
+            return await self._add_episode(
+                user_id, name, episode_body, source_description, reference_time, source, connector_type,
+            )
+
+    async def _add_episode(  # noqa: PLR0913 - add_episode's arguments, positionally
+        self,
+        user_id: uuid.UUID,
+        name: str,
+        episode_body: str,
+        source_description: str,
+        reference_time: datetime,
+        source: EpisodeType,
+        connector_type: str | None,
     ) -> AddEpisodeResults:
         group_id = group_id_for_user(user_id)
         result = await _retry_on_rate_limit(lambda: self._graphiti.add_episode(
@@ -216,40 +227,31 @@ class GraphService:
                 logger.warning("setting entity source failed", exc_info=True)
         return result
 
-    async def build_communities(self, group_ids: Optional[List[str]] = None) -> Dict[str, int]:
-        """Full community rebuild. Nothing calls this on a schedule any
-        more (wi_connectors has no cron); update_communities=True on add_episode
-        above keeps communities incrementally current between rebuilds via
-        label propagation, but Graphiti's own docs say that drifts from
-        optimal grouping over time and recommend a periodic full rebuild.
-        """
-        nodes, edges = await self._graphiti.build_communities(group_ids=group_ids)
-        return {"communities": len(nodes), "community_edges": len(edges)}
-
     async def search(
         self,
         user_id: uuid.UUID,
         query: str,
         num_results: int = 10,
-        node_labels: Optional[List[str]] = None,
+        node_labels: list[str] | None = None,
     ) -> SearchResults:
         config = COMBINED_HYBRID_SEARCH_CROSS_ENCODER.model_copy(deep=True)
         config.limit = num_results
         search_filter = SearchFilters(node_labels=node_labels) if node_labels else None
-        return await self._graphiti.search_(
-            query=query,
-            config=config,
-            group_ids=[group_id_for_user(user_id)],
-            search_filter=search_filter,
-        )
+        with usage_scope(LLMUsage(Feature.GRAPH_SEARCH, user_id)):  # Graphiti's own embedding/rerank calls
+            return await self._graphiti.search_(
+                query=query,
+                config=config,
+                group_ids=[group_id_for_user(user_id)],
+                search_filter=search_filter,
+            )
 
     async def search_by_keyword(
         self,
         user_id: uuid.UUID,
         keyword: str,
         question: str,
-        since: Optional[datetime] = None,
-        until: Optional[datetime] = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> SearchResults:
         group_id = group_id_for_user(user_id)
         date_clauses = []
@@ -310,14 +312,14 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def search_by_date_range(
         self,
         user_id: uuid.UUID,
         question: str,
-        since: Optional[datetime] = None,
-        until: Optional[datetime] = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> SearchResults:
         """Same shape as search_by_keyword, minus the keyword requirement -
         for a question that names a real date range but no specific
@@ -343,7 +345,7 @@ class GraphService:
 
         group_id = group_id_for_user(user_id)
         date_clauses = []
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "group_id": group_id,
             "limit": get_settings().graphiti.keyword_search_episode_limit,
         }
@@ -397,14 +399,16 @@ class GraphService:
             EntityNode.get_by_uuids(self._graphiti.driver, node_uuids) if node_uuids else _empty(),
         )
 
-        return await self._filter_by_relevance(question, edges, nodes, episodes)
+        return await self._filter_by_relevance(question, edges, nodes, episodes, user_id=user_id)
 
     async def _filter_by_relevance(
         self,
         question: str,
-        edges: List[EntityEdge],
-        nodes: List[EntityNode],
-        episodes: List[EpisodicNode],
+        edges: list[EntityEdge],
+        nodes: list[EntityNode],
+        episodes: list[EpisodicNode],
+        *,
+        user_id: uuid.UUID,
     ) -> SearchResults:
         min_similarity = get_settings().graphiti.keyword_search_min_cosine_similarity
 
@@ -421,6 +425,7 @@ class GraphService:
         all_embeddings, _ = await get_embeddings(
             [question, *edge_passages, *node_passages, *episode_passages],
             llm_cfg.embedding_api_key, llm_cfg.embedding_model,
+            usage=LLMUsage(Feature.GRAPH_SEARCH, user_id),
         )
         question_embedding, rest = all_embeddings[0], all_embeddings[1:]
         edge_embeddings, rest = rest[: len(edge_passages)], rest[len(edge_passages) :]
@@ -428,18 +433,18 @@ class GraphService:
         episode_embeddings = rest[: len(episode_passages)]
 
         filtered_edges = [
-            edge for edge, embedding in zip(edges, edge_embeddings)
+            edge for edge, embedding in zip(edges, edge_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         filtered_nodes = [
-            node for node, embedding in zip(nodes, node_embeddings)
+            node for node, embedding in zip(nodes, node_embeddings, strict=False)
             if _cosine_similarity(question_embedding, embedding) >= min_similarity
         ]
         episode_top_k = get_settings().graphiti.keyword_search_episode_top_k
         scored_episodes = sorted(
             (
                 (_cosine_similarity(question_embedding, embedding), episode)
-                for episode, embedding in zip(episodes, episode_embeddings)
+                for episode, embedding in zip(episodes, episode_embeddings, strict=False)
             ),
             key=lambda item: item[0],
             reverse=True,
@@ -448,13 +453,13 @@ class GraphService:
 
         return SearchResults(edges=filtered_edges, nodes=filtered_nodes, episodes=filtered_episodes)
 
-    async def get_episode_names(self, episode_uuids: List[str]) -> Dict[str, str]:
+    async def get_episode_names(self, episode_uuids: list[str]) -> dict[str, str]:
         if not episode_uuids:
             return {}
         nodes = await EpisodicNode.get_by_uuids(self._graphiti.driver, episode_uuids)
         return {node.uuid: node.name for node in nodes}
 
-    async def get_entity_episode_names(self, entity_uuids: List[str]) -> Dict[str, List[str]]:
+    async def get_entity_episode_names(self, entity_uuids: list[str]) -> dict[str, list[str]]:
         if not entity_uuids:
             return {}
         results = await asyncio.gather(
@@ -465,101 +470,8 @@ class GraphService:
         )
         return {
             entity_uuid: [ep.name for ep in episodes]
-            for entity_uuid, episodes in zip(entity_uuids, results)
+            for entity_uuid, episodes in zip(entity_uuids, results, strict=True)
         }
-
-    async def get_graph_stats(self, group_id: Optional[str] = None) -> Dict[str, Any]:
-        """group_id, when given, scopes every count to one user's own data
-        (see group_id_for_user) instead of the whole graph - the dashboard's
-        per-user detail view uses this so "entities by type" etc. reflect
-        just that user, not everyone.
-        """
-        node_filter = "{group_id: $group_id}" if group_id else ""
-        rel_filter = "{group_id: $group_id}" if group_id else ""
-        params = {"group_id": group_id} if group_id else {}
-        totals, _, _ = await self._graphiti.driver.execute_query(
-            f"""
-            OPTIONAL MATCH (n {node_filter}) WITH count(n) AS nodes
-            OPTIONAL MATCH ()-[r {rel_filter}]->() WITH nodes, count(r) AS edges
-            OPTIONAL MATCH (ep:Episodic {node_filter}) WITH nodes, edges, count(ep) AS episodes
-            OPTIONAL MATCH (c:Community {node_filter}) RETURN nodes, edges, episodes, count(c) AS communities
-            """,
-            **params,
-        )
-        by_type, _, _ = await self._graphiti.driver.execute_query(
-            f"""
-            MATCH (n:Entity {node_filter})
-            UNWIND [l IN labels(n) WHERE l <> 'Entity'] AS entity_type
-            RETURN entity_type, count(*) AS count
-            ORDER BY count DESC
-            """,
-            **params,
-        )
-        node_dims, _, _ = await self._graphiti.driver.execute_query(
-            "MATCH (n) WHERE n.name_embedding IS NOT NULL RETURN DISTINCT size(n.name_embedding) AS dim"
-        )
-        edge_dims, _, _ = await self._graphiti.driver.execute_query(
-            "MATCH ()-[r]->() WHERE r.fact_embedding IS NOT NULL RETURN DISTINCT size(r.fact_embedding) AS dim"
-        )
-        node_dims_list = [r["dim"] for r in node_dims]
-        edge_dims_list = [r["dim"] for r in edge_dims]
-        row = totals[0] if totals else {"nodes": 0, "edges": 0, "episodes": 0, "communities": 0}
-        return {
-            "total_nodes": row["nodes"],
-            "total_edges": row["edges"],
-            "total_episodes": row["episodes"],
-            "total_communities": row["communities"],
-            "entity_type_counts": [dict(r) for r in by_type],
-            "node_embedding_dims": node_dims_list,
-            "edge_embedding_dims": edge_dims_list,
-            "embedding_dims_consistent": len(set(node_dims_list + edge_dims_list)) <= 1,
-        }
-
-    async def get_ontology_gaps(self, limit: int = 20, group_id: Optional[str] = None) -> Dict[str, Any]:
-        """group_id, when given, scopes gaps to one user's own data instead
-        of the whole graph - see get_graph_stats' docstring for why."""
-        node_filter = "AND n.group_id = $group_id" if group_id else ""
-        rel_filter = "WHERE r.group_id = $group_id" if group_id else ""
-        params = {"group_id": group_id} if group_id else {}
-        entity_count, _, _ = await self._graphiti.driver.execute_query(
-            f"MATCH (n:Entity) WHERE size(labels(n)) = 1 {node_filter} RETURN count(n) AS count",
-            **params,
-        )
-        entity_samples, _, _ = await self._graphiti.driver.execute_query(
-            f"""
-            MATCH (n:Entity) WHERE size(labels(n)) = 1 {node_filter}
-            RETURN n.uuid AS uuid, n.name AS name, n.summary AS summary, n.created_at AS created_at
-            ORDER BY n.created_at DESC LIMIT $limit
-            """,
-            limit=limit, **params,
-        )
-        edge_count, _, _ = await self._graphiti.driver.execute_query(
-            f"MATCH ()-[r:RELATES_TO]->() {rel_filter} RETURN count(r) AS count",
-            **params,
-        )
-        edge_samples, _, _ = await self._graphiti.driver.execute_query(
-            f"""
-            MATCH ()-[r:RELATES_TO]->() {rel_filter}
-            RETURN r.fact AS fact, r.created_at AS created_at
-            ORDER BY r.created_at DESC LIMIT $limit
-            """,
-            limit=limit, **params,
-        )
-        return {
-            "untyped_entity_count": entity_count[0]["count"],
-            "untyped_entity_samples": [dict(r) for r in entity_samples],
-            "untyped_edge_count": edge_count[0]["count"],
-            "untyped_edge_samples": [dict(r) for r in edge_samples],
-        }
-
-    async def reclassify_entities(self, entity_uuids: List[str], new_type: str) -> int:
-        if new_type not in ENTITY_TYPES:
-            raise ValueError(f"Unknown entity type: {new_type}")
-        result, _, _ = await self._graphiti.driver.execute_query(
-            f"MATCH (n:Entity) WHERE n.uuid IN $uuids SET n:{new_type} RETURN count(n) AS count",
-            uuids=entity_uuids,
-        )
-        return result[0]["count"]
 
     async def delete_user(self, user_id: uuid.UUID) -> None:
         await self._graphiti.driver.execute_query(
@@ -593,72 +505,7 @@ class GraphService:
             if count < batch_size:
                 return purged
 
-    async def delete_episodes_before(self, user_id: uuid.UUID, cutoff: datetime) -> Dict[str, int]:
-        group_id = group_id_for_user(user_id)
-        episode_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (ep:Episodic {group_id: $group_id})
-            WHERE ep.valid_at < $cutoff
-            WITH ep, ep.uuid AS uuid
-            DETACH DELETE ep
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-            cutoff=cutoff,
-        )
-        orphan_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity {group_id: $group_id})
-            WHERE NOT (:Episodic)-[:MENTIONS]->(n)
-            WITH n, n.uuid AS uuid
-            DETACH DELETE n
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-        )
-        return {
-            "episodes_deleted": episode_result[0]["deleted"],
-            "orphaned_entities_deleted": orphan_result[0]["deleted"],
-        }
-
-    async def delete_episodes_by_source_description(
-        self, user_id: uuid.UUID, source_description: str,
-    ) -> Dict[str, int]:
-        """Same shape as delete_episodes_before, filtered by exact
-        source_description instead of a time cutoff - for undoing a
-        specific batch of episodes (e.g. synthetic test data tagged with
-        its own source_description) without touching anything else in the
-        user's graph, including entities/edges genuinely shared with real
-        episodes (only orphaned ones - no remaining real episode mentions
-        them - are cleaned up).
-        """
-        group_id = group_id_for_user(user_id)
-        episode_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (ep:Episodic {group_id: $group_id, source_description: $source_description})
-            WITH ep, ep.uuid AS uuid
-            DETACH DELETE ep
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-            source_description=source_description,
-        )
-        orphan_result, _, _ = await self._graphiti.driver.execute_query(
-            """
-            MATCH (n:Entity {group_id: $group_id})
-            WHERE NOT (:Episodic)-[:MENTIONS]->(n)
-            WITH n, n.uuid AS uuid
-            DETACH DELETE n
-            RETURN count(uuid) AS deleted
-            """,
-            group_id=group_id,
-        )
-        return {
-            "episodes_deleted": episode_result[0]["deleted"],
-            "orphaned_entities_deleted": orphan_result[0]["deleted"],
-        }
-
-    async def known_topic_categories(self, user_id: uuid.UUID) -> List[str]:
+    async def known_topic_categories(self, user_id: uuid.UUID) -> list[str]:
         """Every distinct Topic.category value this user's graph currently
         has - used by wi_rag.topics to constrain its per-item topic
         extraction to categories that already exist, rather than letting

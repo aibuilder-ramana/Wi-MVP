@@ -10,7 +10,7 @@ from typing import Any, Dict
 
 from cryptography.fernet import Fernet, MultiFernet
 
-from wi_common.config import get_settings
+from wi_common.config import PLACEHOLDER_ENCRYPTION_KEY, get_settings
 
 
 def _to_fernet_key(raw_key: str) -> bytes:
@@ -23,17 +23,23 @@ def _to_fernet_key(raw_key: str) -> bytes:
 class TokenEncryption:
     """Encrypts/decrypts small JSON-serializable payloads (refresh tokens, etc.)."""
 
-    def __init__(self):
-        keys = get_settings().encryption.keys
+    def __init__(self) -> None:
+        settings = get_settings()
+        keys = settings.encryption.keys
+        # The default is a valid key that is committed to git: outside
+        # development, refuse to encrypt anything with it (CASA 1.2.1, 6.7.1).
+        if settings.app.env != "development" and PLACEHOLDER_ENCRYPTION_KEY in keys:
+            raise RuntimeError("ENCRYPTION_KEY must be set to a real key when APP_ENV is not 'development'")
         self._fernet = MultiFernet([Fernet(_to_fernet_key(key)) for key in keys])
 
-    def encrypt(self, payload: Dict[str, Any]) -> str:
+    def encrypt(self, payload: dict[str, Any]) -> str:
         raw = json.dumps(payload).encode("utf-8")
         return self._fernet.encrypt(raw).decode("utf-8")
 
-    def decrypt(self, token: str) -> Dict[str, Any]:
+    def decrypt(self, token: str) -> dict[str, Any]:
         raw = self._fernet.decrypt(token.encode("utf-8"))
-        return json.loads(raw.decode("utf-8"))
+        payload: dict[str, Any] = json.loads(raw.decode("utf-8"))
+        return payload
 
     def rotate(self, token: str) -> str:
         """Re-encrypts a token under the current first key."""

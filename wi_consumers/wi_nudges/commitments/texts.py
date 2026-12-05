@@ -3,7 +3,7 @@ email's header and the quote is the user's own sentence, copied exactly (both
 validated before they get here), so nothing in these messages is model-written.
 Text that looks like money or health is shown generically (spec 5.4).
 """
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime, timezone
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
@@ -27,37 +27,37 @@ def _sent_date(day: date) -> str:
     return f"{day:%a}, {day:%b} {day.day}"
 
 
-def _local(moment: Optional[datetime], tz: Optional[str]) -> Optional[datetime]:
+def _local(moment: datetime | None, tz: str | None) -> datetime | None:
     if moment is None:
         return None
-    moment = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
     return moment.astimezone(ZoneInfo(tz)) if tz else moment
 
 
-def sent_day(received: Optional[datetime], tz: Optional[str]) -> Optional[date]:
+def sent_day(received: datetime | None, tz: str | None) -> date | None:
     local = _local(received, tz)
     return local.date() if local else None
 
 
-def quote_text(evidence: Optional[str], limit: int) -> str:
+def quote_text(evidence: str | None, limit: int) -> str:
     return presentation.truncate(presentation.clean_title(evidence or ""), limit)
 
 
-def _who(counterparty: Optional[str], subject: Optional[str]) -> str:
+def _who(counterparty: str | None, subject: str | None) -> str:
     """"Sarah" or, when the person is unclear, "about “Proposal”"."""
     if counterparty:
         return presentation.truncate(presentation.clean_title(counterparty), 60)
     return f"about “{presentation.truncate(presentation.clean_title(subject or '(no subject)'), 80)}”"
 
 
-def _due_clause(due: date, phrase: Optional[str]) -> str:
+def _due_clause(due: date, phrase: str | None) -> str:
     base = f"That looks due {dl._long_date(due)}"
     return f"{base} (I read “{phrase}” as by that day)." if phrase else f"{base}."
 
 
-def question(
-    *, sent: Optional[date], counterparty: Optional[str], subject: Optional[str], evidence: Optional[str], due: date,
-    phrase: Optional[str], plan: ReminderPlan, zone: Optional[str], sensitive: bool, disclose: bool = False,
+def question(  # noqa: PLR0913 - keyword-only message slots, filled from one shared dict
+    *, sent: date | None, counterparty: str | None, subject: str | None, evidence: str | None, due: date,
+    phrase: str | None, plan: ReminderPlan, zone: str | None, sensitive: bool, disclose: bool = False,
 ) -> str:
     hint = dl.ZONE_FIX_HINT if zone else ""
     ask = f"Want a reminder {dl.when(plan, zone)}{hint}? Reply YES, NO or DETAILS."
@@ -72,9 +72,9 @@ def question(
     return text + (DISCLOSURE if disclose else "")
 
 
-def details(
-    *, received: Optional[datetime], tz: Optional[str], counterparty: Optional[str], subject: Optional[str],
-    evidence: Optional[str], due_expression: Optional[str], due: date, plan: ReminderPlan, zone: Optional[str],
+def details(  # noqa: PLR0913 - keyword-only message slots
+    *, received: datetime | None, tz: str | None, counterparty: str | None, subject: str | None,
+    evidence: str | None, due_expression: str | None, due: date, plan: ReminderPlan, zone: str | None,
 ) -> str:
     local = _local(received, tz)
     when_sent = f", sent {_sent_date(local.date())} at {dl._time(local)}" if local else ""
@@ -85,21 +85,21 @@ def details(
     return f"Email{to}{subj}{when_sent}.{quote}{read} Want a reminder {dl.when(plan, zone)}? Reply YES or NO."
 
 
-def title_base(counterparty: Optional[str], subject: Optional[str]) -> str:
+def title_base(counterparty: str | None, subject: str | None) -> str:
     """"Follow up with Sarah" or, when the person is unclear, Follow up on "Proposal"."""
     if counterparty:
         return f"Follow up with {presentation.truncate(presentation.clean_title(counterparty), 60)}"
     return f"Follow up on \"{presentation.truncate(presentation.clean_title(subject or '(no subject)'), 60)}\""
 
 
-def reminder_title(action: Optional[str], due: date) -> str:
+def reminder_title(action: str | None, due: date) -> str:
     return f"{action or 'Follow up'}, due {dl.short_date(due)}"
 
 
-def template_params(
-    *, sent: Optional[date], counterparty: Optional[str], subject: Optional[str], evidence: Optional[str], due: date,
-    plan: ReminderPlan, zone: Optional[str], sensitive: bool,
-) -> List[str]:
+def template_params(  # noqa: PLR0913 - keyword-only template slots, filled from the same dict as question()
+    *, sent: date | None, counterparty: str | None, subject: str | None, evidence: str | None, due: date,
+    plan: ReminderPlan, zone: str | None, sensitive: bool,
+) -> list[str]:
     if sensitive:
         return [presentation.sanitize_template_param(dl._long_date(due)), presentation.sanitize_template_param(dl.when(plan, zone))]
     return [
@@ -110,7 +110,7 @@ def template_params(
     ]
 
 
-def why(title: str, counterparty: Optional[str], received: Optional[datetime], tz: Optional[str], evidence: Optional[str], said_yes: str) -> str:
+def why(title: str, counterparty: str | None, received: datetime | None, tz: str | None, evidence: str | None, said_yes: str) -> str:  # noqa: PLR0913 - one message's slots; tests call it positionally
     local = _local(received, tz)
     to = f" to {presentation.truncate(counterparty, 60)}" if counterparty else ""
     sent = f" on {local:%b} {local.day}" if local else ""

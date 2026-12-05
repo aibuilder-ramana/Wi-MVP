@@ -94,6 +94,7 @@ def test_pubsub_push_is_refused_when_verification_is_not_configured(production, 
 def test_emails_and_phone_numbers_are_masked_in_log_lines():
     import json
     import logging
+
     from wi_common.utils.logging import JsonFormatter
 
     record = logging.LogRecord("x", logging.INFO, "f", 1, "sync for %s from %s", ("me@gmail.com", "+918307952536"), None)
@@ -105,6 +106,7 @@ def test_emails_and_phone_numbers_are_masked_in_log_lines():
 
 def test_encryption_keys_rotate_without_breaking_old_tokens(monkeypatch):
     from cryptography.fernet import Fernet
+
     from wi_common.security.encryption import TokenEncryption
 
     old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()

@@ -17,12 +17,16 @@ import asyncio
 import json
 import logging
 import re
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Awaitable, Callable, List, Optional
 
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
+from llm_gateway.usage import Feature, LLMUsage
+
+from .. import schemas
 from ..config import NudgesConfig
 from ..time_rules import to_local
 from . import dates, fingerprint
@@ -37,7 +41,7 @@ WINDOW_CHARS = 400
 NEAR_DATE = 120          # how close money / an obligation word must be to a date to count
 JSON_MODE = {"type": "json_object"}
 
-LlmComplete = Callable[[str, str], Awaitable[str]]
+LlmComplete = schemas.LlmComplete
 
 _SYSTEM = """You read one email and decide whether the RECIPIENT now has something to pay or do about money or a deadline. Reply with ONLY a JSON object, nothing else:
 {"deadline": null}
@@ -79,9 +83,9 @@ class _Deadline(BaseModel):
 
     event: str = "upcoming"
     kind: str
-    amount: Optional[str] = None
-    account_ref: Optional[str] = None
-    due_date: Optional[str] = None
+    amount: str | None = None
+    account_ref: str | None = None
+    due_date: str | None = None
     evidence: str
     confidence: str
     already_handled: StrictBool
@@ -90,7 +94,7 @@ class _Deadline(BaseModel):
 class _Answer(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
-    deadline: Optional[_Deadline]
+    deadline: _Deadline | None
 
 
 # Reasons that mean "set aside for review" (never asked) rather than "rejected as wrong".
@@ -106,14 +110,14 @@ KIND_FOR_EVENT = {"due_today": "today", "overdue": "overdue", "payment_failed": 
 class Extraction:
     event: str
     kind: str
-    amount: Optional[str]
-    account_ref: Optional[str]
+    amount: str | None
+    account_ref: str | None
     due_date: date
     evidence: str
     confidence: str
     already_handled: bool
-    date_assumption: Optional[str] = None      # the ambiguous numeric date as written, when the user must choose
-    alt_date: Optional[date] = None            # the later reading; `due_date` is the earlier one
+    date_assumption: str | None = None      # the ambiguous numeric date as written, when the user must choose
+    alt_date: date | None = None            # the later reading; `due_date` is the earlier one
 
 
 def looks_like_deadline(text: str, reference: date) -> bool:
@@ -142,7 +146,7 @@ def looks_like_deadline(text: str, reference: date) -> bool:
     return dates.has_event_cue(text) and (dates.has_money(text) or dates.has_obligation_word(text))
 
 
-def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: Optional[date] = None) -> str:
+def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: date | None = None) -> str:
     """What the model is shown. A short email goes whole. A long one gets its
     header plus windows around the dates (those near a deadline word first),
     so a deadline deep in the body is never cut off while the prefilter, which
@@ -159,7 +163,7 @@ def excerpt(content: str, limit: int = MAX_PROMPT_CHARS, reference: Optional[dat
         return header + "\n\n" + body[:limit - len(header) - 2]
     ranked = sorted(spans, key=lambda s: (not any(abs(c - s[0]) <= 200 for c in cues), s[0]))
     budget = limit - len(header) - 2
-    chosen: List[tuple] = []
+    chosen: list[tuple[int, int]] = []
     for start, end in ranked:
         window = (max(start - WINDOW_CHARS, 0), min(end + WINDOW_CHARS, len(body)))
         merged = [w for w in chosen if w[1] < window[0] or w[0] > window[1]]
@@ -180,18 +184,21 @@ def build_user_prompt(content: str, received: datetime, today: date, tz_name: st
     )
 
 
-async def extract(
+async def extract(  # noqa: PLR0913 - model-call entry point intake and tests call positionally
     content: str, received: datetime, today: date, tz_name: str, llm_complete: LlmComplete, cfg: NudgesConfig,
-) -> Optional[_Deadline]:
+    *, user_id: uuid.UUID,
+) -> _Deadline | None:
     """The model's checked-for-shape answer: a `_Deadline`, or None for an
     explicit {"deadline": null}. Raises ExtractionError for a timeout, a
     failed call, or a reply that is not the JSON we asked for."""
     try:
         raw = await asyncio.wait_for(
-            llm_complete(_SYSTEM, build_user_prompt(content, received, today, tz_name)),
+            llm_complete(
+                _SYSTEM, build_user_prompt(content, received, today, tz_name), LLMUsage(Feature.NUDGES_DEADLINES, user_id),
+            ),
             timeout=cfg.deadline_extractor_timeout_seconds,
         )
-    except asyncio.TimeoutError as error:
+    except TimeoutError as error:
         raise ExtractionError("timeout", f"no answer within {cfg.deadline_extractor_timeout_seconds:g}s") from error
     except ExtractionError:
         raise
@@ -200,7 +207,7 @@ async def extract(
     return parse_answer(raw)
 
 
-def parse_answer(raw: str) -> Optional[_Deadline]:
+def parse_answer(raw: str) -> _Deadline | None:
     text = (raw or "").strip()
     try:
         data = json.loads(text)
@@ -244,7 +251,7 @@ def _dated_in(evidence: str, reference: date) -> bool:
     return bool(dates.find_dates(evidence, reference).dates)
 
 
-def _parse_due(raw_value: Optional[str]) -> "date | None | str":
+def _parse_due(raw_value: str | None) -> "date | None | str":
     if raw_value in (None, ""):
         return None
     try:
@@ -253,95 +260,143 @@ def _parse_due(raw_value: Optional[str]) -> "date | None | str":
         return "bad_date"
 
 
-def validate(
-    raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: Optional[str] = None,
-    sender: str = "", user_convention: Optional[str] = None,
-) -> "Extraction | str":
-    """An Extraction, or the reason it was rejected. `content` is the email as the gates
-    left it (quoted history already removed). "Today" is the day the email arrived in the
-    user's own time zone when `tz_name` is given (an 8 PM Pacific email is already the next day in UTC)."""
-    event = raw.event
-    if event not in EVENTS:
+@dataclass(frozen=True)
+class _Quote:
+    """What one validation reads against: the checked evidence quote, the email
+    it must come from, the user's "today", and how to read numeric dates."""
+    evidence: str
+    content: str
+    reference: date
+    cfg: NudgesConfig
+    sender: str = ""
+    user_convention: str | None = None
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """The event and due date a quote supports, with any assumption made on the way."""
+    event: str
+    due: date
+    assumption: str | None = None
+    alt_date: date | None = None
+
+
+def _evidence_refusal(raw: _Deadline, content: str) -> str | None:
+    if raw.event not in EVENTS:
         return "bad_event"
     evidence = raw.evidence.strip()
     if not evidence or len(evidence) > MAX_EVIDENCE:
         return "bad_evidence"
     if _norm(evidence) not in _norm(content):
         return "evidence_not_found"
-    reference = to_local(received, tz_name).date() if tz_name else received.date()
-    stated = _parse_due(raw.due_date)
-    if stated == "bad_date":
-        return "bad_date"
+    return None
 
-    assumption: Optional[str] = None
-    alt_date: Optional[date] = None
-    if event == "upcoming":
-        found = dates.find_dates(evidence, reference)
-        named = dates.relative_dates(evidence, reference)
-        if len(named) == 1 and not found.dates and not found.ambiguous:
-            due = next(iter(named))         # "next week monday": the code resolves it, whatever the model computed
-            vague = dates.assumed_phrase(evidence, reference)
-            if vague:
-                assumption = "~" + vague    # "~" marks a phrase the date was assumed from (see texts.question)
-        elif stated is None:
-            return "bad_date"
-        else:
-            due = stated
-        if not dates.quote_supports(evidence, due, reference):
-            how = dates.resolves_ambiguity(
-                evidence, content, due, reference, cfg.deadline_max_horizon_days,
-                dates.pick_convention(dates.sender_convention(sender, content), user_convention),
-            )
-            if how is None:
-                return "ambiguous_date" if found.ambiguous else "date_not_in_quote"
-            kind_of_fix, due = how[0], how[1]
-            if kind_of_fix == "choose":
-                # Both readings are upcoming and nothing separates them: the earlier is on record, the
-                # later is kept so the user is asked which it is (never silently guessed).
-                alt_date = how[2]
-            if kind_of_fix in ("choose", "locale"):
-                assumption = dates.numeric_date_text(evidence)
-        if due == reference:
-            event = "due_today"            # the email says a date, and that date is the day it arrived
-        elif due < reference:
-            if not dates.has_overdue_cue(evidence):
-                return "out_of_range"
-            event = "overdue"
-        elif due > reference + timedelta(days=cfg.deadline_max_horizon_days):
+
+def _upcoming_due(quote: _Quote, stated: date | None) -> "tuple[date, str | None, date | None] | str":
+    """The due date for an upcoming event (with any assumption and alternative
+    reading), or why the quote does not support one."""
+    evidence, reference = quote.evidence, quote.reference
+    assumption: str | None = None
+    alt_date: date | None = None
+    found = dates.find_dates(evidence, reference)
+    named = dates.relative_dates(evidence, reference)
+    if len(named) == 1 and not found.dates and not found.ambiguous:
+        due = next(iter(named))         # "next week monday": the code resolves it, whatever the model computed
+        vague = dates.assumed_phrase(evidence, reference)
+        if vague:
+            assumption = "~" + vague    # "~" marks a phrase the date was assumed from (see texts.question)
+    elif stated is None:
+        return "bad_date"
+    else:
+        due = stated
+    if not dates.quote_supports(evidence, due, reference):
+        how = dates.resolves_ambiguity(evidence, quote.content, due, dates.NumericReading(
+            reference, quote.cfg.deadline_max_horizon_days,
+            dates.pick_convention(dates.sender_convention(quote.sender, quote.content), quote.user_convention),
+        ))
+        if how is None:
+            return "ambiguous_date" if found.ambiguous else "date_not_in_quote"
+        kind_of_fix, due = how[0], how[1]
+        if kind_of_fix == "choose":
+            # Both readings are upcoming and nothing separates them: the earlier is on record, the
+            # later is kept so the user is asked which it is (never silently guessed).
+            alt_date = how[2]
+        if kind_of_fix in ("choose", "locale"):
+            assumption = dates.numeric_date_text(evidence)
+    return due, assumption, alt_date
+
+
+def _read_upcoming(quote: _Quote, stated: date | None) -> "_Reading | str":
+    """An upcoming date, re-labelled due_today / overdue when it is today or past."""
+    resolved = _upcoming_due(quote, stated)
+    if isinstance(resolved, str):
+        return resolved
+    due, assumption, alt_date = resolved
+    reference = quote.reference
+    event = "upcoming"
+    if due == reference:
+        event = "due_today"            # the email says a date, and that date is the day it arrived
+    elif due < reference:
+        if not dates.has_overdue_cue(quote.evidence):
             return "out_of_range"
-    elif event == "due_today":
+        event = "overdue"
+    elif due > reference + timedelta(days=quote.cfg.deadline_max_horizon_days):
+        return "out_of_range"
+    return _Reading(event, due, assumption, alt_date)
+
+
+def _read_overdue(quote: _Quote, stated: date | None) -> "_Reading | str":
+    evidence, reference = quote.evidence, quote.reference
+    if not dates.has_overdue_cue(evidence):
+        return "event_not_in_quote"
+    if not isinstance(stated, date):
+        return _Reading("overdue", reference)
+    # The date must be in the quote, or written plainly elsewhere in the email ("Due date: ...").
+    if stated not in dates.find_dates(evidence, reference).dates and stated not in dates.find_dates(quote.content, reference).dates:
+        return _Reading("overdue", reference)     # a date the email does not contain is not trusted
+    if stated > reference:
+        return "overdue_in_future"
+    if (reference - stated).days > quote.cfg.overdue_max_days:
+        return "too_stale"
+    return _Reading("overdue", stated)
+
+
+def _read_event(event: str, quote: _Quote, stated: date | None) -> "_Reading | str":
+    """The event and due date the quote supports for the event the model named."""
+    evidence, reference = quote.evidence, quote.reference
+    if event == "upcoming":
+        return _read_upcoming(quote, stated)
+    if event == "due_today":
         if not (dates.has_today_cue(evidence) or reference in dates.find_dates(evidence, reference).dates):
             return "event_not_in_quote"
-        due = reference
-    elif event == "overdue":
-        if not dates.has_overdue_cue(evidence):
-            return "event_not_in_quote"
-        due = reference
-        if isinstance(stated, date):
-            # The date must be in the quote, or written plainly elsewhere in the email ("Due date: ...").
-            if stated not in dates.find_dates(evidence, reference).dates and stated not in dates.find_dates(content, reference).dates:
-                stated = None              # a date the email does not contain is not trusted
-            elif stated > reference:
-                return "overdue_in_future"
-            elif (reference - stated).days > cfg.overdue_max_days:
-                return "too_stale"
-            else:
-                due = stated
-    else:                                  # payment_failed
-        if not dates.has_failed_cue(evidence):
-            return "event_not_in_quote"
-        due = reference
+        return _Reading("due_today", reference)
+    if event == "overdue":
+        return _read_overdue(quote, stated)
+    # payment_failed
+    if not dates.has_failed_cue(evidence):
+        return "event_not_in_quote"
+    return _Reading(event, reference)
+
+
+def _act_now_refusal(raw: _Deadline, reading: _Reading, quote: _Quote) -> str | None:
+    """Overdue / failed-payment events must be payments, and without a date of their own need
+    evidence that action is wanted now."""
+    event = reading.event
     if event in ("overdue", "payment_failed") and raw.kind != "payment":
         return "not_payment"
-    if event in ("overdue", "payment_failed") and due == reference:
+    if event in ("overdue", "payment_failed") and reading.due == quote.reference:
         # An act-now event with no date of its own needs evidence that action is wanted NOW:
         # a stated amount, and either strong overdue wording in the quote (not just "outstanding") or
         # a request / consequence anywhere in the email. A balance merely shown is not an alarm.
         if not _clip(raw.amount, 64):
             return "no_due_evidence"
-        if event == "overdue" and not (dates.has_strong_overdue_cue(evidence) or dates.has_action_cue(content)):
+        if event == "overdue" and not (dates.has_strong_overdue_cue(quote.evidence) or dates.has_action_cue(quote.content)):
             return "no_due_evidence"
+    return None
 
+
+def _amount_and_account(raw: _Deadline, content: str) -> "tuple[str | None, str | None] | str":
+    """The amount and account reference, each only if the email really contains it."""
     amount = _clip(raw.amount, 64)
     if amount:
         amount_norm = fingerprint.normalize_amount(amount)
@@ -354,15 +409,46 @@ def validate(
         account_norm = fingerprint.normalize_account_ref(account_ref)
         if account_norm is None or not _account_in(content, account_norm):
             return "account_not_in_email"
+    return amount, account_ref
+
+
+def validate(  # noqa: PLR0913 - public entry point; tests and intake call it positionally
+    raw: _Deadline, content: str, received: datetime, cfg: NudgesConfig, tz_name: str | None = None,
+    sender: str = "", user_convention: str | None = None,
+) -> "Extraction | str":
+    """An Extraction, or the reason it was rejected. `content` is the email as the gates
+    left it (quoted history already removed). "Today" is the day the email arrived in the
+    user's own time zone when `tz_name` is given (an 8 PM Pacific email is already the next day in UTC)."""
+    refusal = _evidence_refusal(raw, content)
+    if refusal:
+        return refusal
+    evidence = raw.evidence.strip()
+    reference = to_local(received, tz_name).date() if tz_name else received.date()
+    stated = _parse_due(raw.due_date)
+    if isinstance(stated, str):           # "bad_date"
+        return "bad_date"
+    quote = _Quote(evidence, content, reference, cfg, sender, user_convention)
+
+    reading = _read_event(raw.event, quote, stated)
+    if isinstance(reading, str):
+        return reading
+    refusal = _act_now_refusal(raw, reading, quote)
+    if refusal:
+        return refusal
+    found = _amount_and_account(raw, content)
+    if isinstance(found, str):
+        return found
+    amount, account_ref = found
+
     confidence = raw.confidence.lower()
-    kind = KIND_FOR_EVENT.get(event) or ("payment" if raw.kind == "payment" else "other")
+    kind = KIND_FOR_EVENT.get(reading.event) or ("payment" if raw.kind == "payment" else "other")
     return Extraction(
-        event=event, kind=kind, amount=amount, account_ref=account_ref,
-        due_date=due, evidence=evidence, confidence=confidence if confidence in ("high", "medium", "low") else "low",
-        already_handled=raw.already_handled, date_assumption=assumption, alt_date=alt_date,
+        event=reading.event, kind=kind, amount=amount, account_ref=account_ref,
+        due_date=reading.due, evidence=evidence, confidence=confidence if confidence in ("high", "medium", "low") else "low",
+        already_handled=raw.already_handled, date_assumption=reading.assumption, alt_date=reading.alt_date,
     )
 
 
-def _clip(value, limit: int) -> Optional[str]:
+def _clip(value: object, limit: int) -> str | None:
     text = re.sub(r"\s+", " ", str(value)).strip() if value not in (None, "") else ""
     return text[:limit] or None

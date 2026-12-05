@@ -1,0 +1,16 @@
+"""Live OpenTelemetry instruments for Nudges (metrics.py is the separate
+database report). Labels are bounded, code-defined values - never a user
+id or reminder text."""
+from wi_common.telemetry import get_meter
+
+_meter = get_meter("wi.nudges")
+
+sends = _meter.create_counter(
+    "wi.nudges.sends", unit="{send}", description="Reminder send outcomes: sent, retried, not_delivered, unrecorded",
+)
+lateness = _meter.create_histogram(
+    "wi.nudges.lateness", unit="s", description="How long after its scheduled time a reminder was picked up",
+)
+intake = _meter.create_counter(
+    "wi.nudges.intake", unit="{email}", description="Email intake outcomes, by kind (deadline, commitment)",
+)

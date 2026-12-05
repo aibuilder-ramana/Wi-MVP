@@ -2,14 +2,16 @@
 never commit - the caller owns the transaction, as in repository.py.
 """
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import and_, delete, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.expression import Executable
 
 from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, Nudge, SuggestionDelivery, SuggestionStatus
 
@@ -23,26 +25,26 @@ D = SuggestionDelivery
 _COUNTS = (S.PENDING.value, S.OPEN.value, S.ACCEPTED.value, S.DECLINED.value, S.EXPIRED.value)
 
 
-async def get(session: AsyncSession, suggestion_id: uuid.UUID, for_update: bool = False) -> Optional[DeadlineSuggestion]:
+async def get(session: AsyncSession, suggestion_id: uuid.UUID, for_update: bool = False) -> DeadlineSuggestion | None:
     stmt = select(DeadlineSuggestion).where(DeadlineSuggestion.id == suggestion_id)
     if for_update:
         stmt = stmt.with_for_update()
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-async def get_by_nudge(session: AsyncSession, nudge_id: uuid.UUID) -> Optional[DeadlineSuggestion]:
+async def get_by_nudge(session: AsyncSession, nudge_id: uuid.UUID) -> DeadlineSuggestion | None:
     return (await session.execute(
         select(DeadlineSuggestion).where(DeadlineSuggestion.nudge_id == nudge_id)
     )).scalar_one_or_none()
 
 
-async def get_by_source(session: AsyncSession, user_id: uuid.UUID, source_id: uuid.UUID) -> Optional[DeadlineSuggestion]:
+async def get_by_source(session: AsyncSession, user_id: uuid.UUID, source_id: uuid.UUID) -> DeadlineSuggestion | None:
     return (await session.execute(
         select(DeadlineSuggestion).where(DeadlineSuggestion.user_id == user_id, DeadlineSuggestion.source_id == source_id)
     )).scalar_one_or_none()
 
 
-async def insert(session: AsyncSession, **fields) -> Optional[DeadlineSuggestion]:
+async def insert(session: AsyncSession, **fields: Any) -> DeadlineSuggestion | None:
     """Adds a row; None if (user, source) already has one - a Kafka
     redelivery that raced past the earlier check loses the unique
     constraint here instead of creating a second suggestion."""
@@ -56,13 +58,24 @@ async def insert(session: AsyncSession, **fields) -> Optional[DeadlineSuggestion
     return row
 
 
-async def find_same_deadline(
-    session: AsyncSession, user_id: uuid.UUID, domain: Optional[str], due: date, amount_norm: Optional[str],
-    account_ref: Optional[str], thread_id: Optional[str] = None,
-) -> Optional[DeadlineSuggestion]:
+@dataclass(frozen=True)
+class BillKey:
+    """What identifies one bill across emails: whose it is, the sender's
+    domain, the normalised amount and account, and the Gmail thread."""
+    user_id: uuid.UUID
+    domain: str | None
+    amount_norm: str | None
+    account_ref: str | None
+    thread_id: str | None = None
+
+
+async def find_same_deadline(session: AsyncSession, bill: BillKey, due: date) -> DeadlineSuggestion | None:
     """The existing suggestion for the same deadline (see
     fingerprint.same_deadline). Checked against every suggestion for this
     sender and due day, whatever its state, until the deadline passes."""
+    user_id, domain, amount_norm, account_ref, thread_id = (
+        bill.user_id, bill.domain, bill.amount_norm, bill.account_ref, bill.thread_id,
+    )
     if domain is None:
         return None
     rows = (await session.execute(
@@ -81,13 +94,15 @@ async def find_same_deadline(
 
 
 async def find_same_event(
-    session: AsyncSession, user_id: uuid.UUID, domain: Optional[str], kind: str, amount_norm: Optional[str],
-    account_ref: Optional[str], thread_id: Optional[str], now: datetime, window_days: int,
-) -> Optional[DeadlineSuggestion]:
+    session: AsyncSession, bill: BillKey, kind: str, now: datetime, window_days: int,
+) -> DeadlineSuggestion | None:
     """An act-now event (overdue / failed / due today) the user was already asked about, or
     already has a reminder for. Repeats of the same notice must not become new questions:
     the same sender and kind within `window_days` with a matching amount or account (or the
     same Gmail thread), or ANY still-pending reminder the user accepted for that same bill."""
+    user_id, domain, amount_norm, account_ref, thread_id = (
+        bill.user_id, bill.domain, bill.amount_norm, bill.account_ref, bill.thread_id,
+    )
     if domain is None:
         return None
     rows = (await session.execute(
@@ -137,7 +152,7 @@ async def asked_since(session: AsyncSession, user_id: uuid.UUID, since: datetime
     )).scalar_one()
 
 
-async def sendable_candidates(session: AsyncSession, now: datetime, limit: int = 50) -> List[DeadlineSuggestion]:
+async def sendable_candidates(session: AsyncSession, now: datetime, limit: int = 50) -> list[DeadlineSuggestion]:
     """PENDING rows nobody is working on, soonest due first, whose retry backoff
     (if any) has elapsed. Per-user rules are applied when one is claimed."""
     return list((await session.execute(
@@ -152,7 +167,7 @@ async def sendable_candidates(session: AsyncSession, now: datetime, limit: int =
     )).scalars().all())
 
 
-async def sending_expired(session: AsyncSession, now: datetime) -> List[DeadlineSuggestion]:
+async def sending_expired(session: AsyncSession, now: datetime) -> list[DeadlineSuggestion]:
     """Rows still SENDING after their lease ran out, whatever the user has
     since done with them."""
     return list((await session.execute(
@@ -162,13 +177,13 @@ async def sending_expired(session: AsyncSession, now: datetime) -> List[Deadline
     )).scalars().all())
 
 
-async def by_wamid(session: AsyncSession, wamid: str) -> Optional[DeadlineSuggestion]:
+async def by_wamid(session: AsyncSession, wamid: str) -> DeadlineSuggestion | None:
     return (await session.execute(
         select(DeadlineSuggestion).where(DeadlineSuggestion.wamid == wamid)
     )).scalar_one_or_none()
 
 
-async def due_for_expiry(session: AsyncSession, now: datetime) -> List[DeadlineSuggestion]:
+async def due_for_expiry(session: AsyncSession, now: datetime) -> list[DeadlineSuggestion]:
     """OPEN questions past their lifetime, and PENDING ones whose due date
     is safely behind us in every time zone (anything finer is decided by
     the planner when the sender considers the row)."""
@@ -183,7 +198,7 @@ async def due_for_expiry(session: AsyncSession, now: datetime) -> List[DeadlineS
     )).scalars().all())
 
 
-async def _run(session: AsyncSession, statement) -> CursorResult:
+async def _run(session: AsyncSession, statement: Executable) -> CursorResult[Any]:
     return await session.execute(statement)   # type: ignore[return-value]  # DML always returns a CursorResult
 
 

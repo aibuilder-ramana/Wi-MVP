@@ -1,0 +1,213 @@
+# Tests and lint on every push to main and every PR. The Nudges database
+# tests run against a throwaway Postgres service container.
+name: tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels that PR's previous run (only the latest commit
+# matters). Pushes to main are never cancelled: each one may deploy.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            **/pyproject.toml
+            **/requirements.lock
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
+      - name: Install
+        run: |
+          # Same versions as .pre-commit-config.yaml - bump both together.
+          pip install ruff==0.17.3 mypy==2.4.1 types-psycopg2
+          pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
+            -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
+            -e wi_super_root -e wi_web_service -e wi_criticality
+      - name: ruff (bug-class rules, import order, modern hints - see ruff.toml)
+        run: ruff check .
+      # mypy.ini (repo root) holds the settings; every package is strict.
+      - name: mypy --strict (llm_gateway, wi_common)
+        run: mypy --strict llm_gateway wi_common
+      - name: mypy --strict (wi_connectors, wi_nudges, wi_personfinder)
+        run: mypy --strict wi_connectors wi_consumers/wi_nudges wi_consumers/wi_personfinder
+      # Strict flags come from their mypy.ini section (every package is now
+      # in a strict section).
+      - name: mypy strict (wi_web_service, wi_super_root, wi_rag, wi_meta, wi_criticality)
+        run: >-
+          mypy --warn-redundant-casts --warn-unused-configs
+          wi_web_service wi_super_root wi_consumers/wi_rag wi_meta wi_criticality
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: nudges_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NUDGES_TEST_DATABASE_URL: postgresql+asyncpg://postgres@localhost:5432/nudges_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
+      - name: Install every package (same order as the Dockerfiles)
+        run: |
+          pip install pytest pytest-asyncio pytest-cov
+          pip install -e llm_gateway -e wi_meta -e wi_common -e wi_connectors \
+            -e wi_consumers/wi_personfinder -e wi_consumers/wi_nudges -e wi_consumers/wi_rag \
+            -e wi_super_root -e wi_web_service -e wi_criticality
+      # Coverage of product code (.coveragerc). The floor only ever goes UP:
+      # raise it when coverage rises, never lower it to make a PR pass.
+      # pytest.ini turns warnings raised from our own code into failures.
+      - name: pytest (coverage must stay at or above the floor)
+        run: >-
+          pytest -q
+          --cov --cov-report=term --cov-fail-under=74
+          wi_common/tests wi_connectors/tests llm_gateway/tests
+          wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
+          wi_super_root/tests wi_criticality/tests tests_e2e
+
+  # Continuous deployment: every push to main that passes lint and test is
+  # deployed to Railway production - the same `railway up` as scripts/deploy.sh.
+  # A failing check means no deploy, and production keeps the previous build.
+  deploy:
+    needs: [lint, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45   # build + wait for six services + smoke tests
+    permissions:
+      contents: write   # to move the `production` tag
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      # wi-criticality stays last: if queuing its deploy fails, the others are
+      # already queued.
+      SERVICES: wi-super-root wi-web-service wi-ingestion wi-nudges-worker llm-gateway wi-criticality
+      # Names this run's deployments in Railway.
+      DEPLOY_MESSAGE: main ${{ github.sha }} (CI ${{ github.run_id }}.${{ github.run_attempt }})
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Skips (green) when there's nothing for this run to do:
+      # - no RAILWAY_TOKEN;
+      # - main has moved on: when merges land close together, each run would
+      #   otherwise deploy its own, older commit over the newer one (2026-12-04:
+      #   runs for #200-#204 and #228 were queued behind 0d2397c and cancelled
+      #   by hand). The newer run deploys main, which includes this commit;
+      # - production is already this commit or newer (make deploy got there
+      #   first) - deploying now would only repeat it or roll it back.
+      # A bug here can only skip a deploy, never deploy the wrong commit.
+      - name: Skip if not configured, or if this commit is not the newest
+        id: configured
+        run: |
+          ok=true
+          git fetch --quiet origin main
+          git fetch --quiet --force origin 'refs/tags/production:refs/tags/production' || true
+          latest="$(git rev-parse origin/main)"
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "RAILWAY_TOKEN secret is not set - skipping deploy (use make deploy)."
+            ok=false
+          elif [ "$GITHUB_SHA" != "$latest" ]; then
+            echo "main has moved on to ${latest:0:7} - its run deploys this commit too; skipping ${GITHUB_SHA:0:7}."
+            ok=false
+          elif prod="$(git rev-parse -q --verify 'refs/tags/production^{commit}')" \
+               && git merge-base --is-ancestor "$GITHUB_SHA" "$prod"; then
+            echo "production is already ${prod:0:7}, which includes ${GITHUB_SHA:0:7} - skipping."
+            ok=false
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      # Production migrations are applied by hand before the code that needs
+      # them. The schema guard only stops code OLDER than the database, so
+      # newer code would start against the old schema. The `production` tag
+      # marks the commit last deployed (moved by this job and by
+      # scripts/deploy.sh): refuse if anything since then adds a migration.
+      - name: Refuse if a migration was added since the last deploy
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          git fetch --quiet --force origin 'refs/tags/production:refs/tags/production' || true
+          if ! base="$(git rev-parse -q --verify 'refs/tags/production^{commit}')"; then
+            echo "::error::No 'production' tag - cannot tell what is deployed. Deploy once with: make deploy"
+            exit 1
+          fi
+          added="$(git diff --name-only --diff-filter=A "$base" HEAD -- wi_common/db/migrations/versions)"
+          if [ -n "$added" ]; then
+            echo "::error::Migration(s) added since the last deploy (${base:0:7}): $added"
+            echo "::error::Apply them on production, then deploy by hand with: make deploy"
+            exit 1
+          fi
+      - name: Install Railway CLI
+        if: steps.configured.outputs.ok == 'true'
+        run: npm install -g @railway/cli@5.54.1
+      - name: Deploy all services
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          # Each service's /health reports this (llm_gateway/build_info.py).
+          echo "$GITHUB_SHA" > llm_gateway/BUILD_COMMIT
+          for service in $SERVICES; do
+            echo "Deploying $service from main ${GITHUB_SHA:0:7}"
+            railway up --service "$service" --environment production --detach -m "$DEPLOY_MESSAGE"
+          done
+      # `railway up --detach` only queues the builds. The next two steps turn
+      # the run red unless the new code is actually live and behaving; only
+      # then is the commit marked as deployed.
+      - name: Wait until every service is live
+        if: steps.configured.outputs.ok == 'true'
+        run: scripts/wait_for_deploy.sh "$DEPLOY_MESSAGE" $SERVICES
+      - name: Smoke test the live services
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          SMOKE_EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          pip install --quiet pytest httpx
+          python -m pytest smoke -q -p no:warnings
+      # Last on purpose: the migration check above trusts this tag to name a
+      # commit that really is live.
+      - name: Mark this commit as deployed
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          git tag -f production HEAD
+          git push -f origin refs/tags/production

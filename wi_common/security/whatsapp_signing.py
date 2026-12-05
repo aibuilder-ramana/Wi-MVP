@@ -18,13 +18,14 @@ import hmac
 import secrets
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Optional
 
 from wi_common.config import get_settings
 
 _WINDOW_SECONDS = 10 * 60
 # current + 2 previous windows - ~20-30 min effective validity, same
-# shape as otp.py's WINDOW_LEEWAY (there: 1 window, 5-10 min; here
+# shape as a TOTP window (login codes are random and 5 min instead; here
 # intentionally a bit longer since these are links a person may take a
 # minute to actually tap, not a code typed back immediately).
 _WINDOW_LEEWAY = 2
@@ -36,7 +37,7 @@ def _time_step() -> int:
 
 def _sign(purpose: str, user_id: uuid.UUID, time_step: int) -> str:
     secret = get_settings().app.whatsapp_signing_key.encode("utf-8")
-    message = f"{purpose}:{user_id}:{time_step}".encode("utf-8")
+    message = f"{purpose}:{user_id}:{time_step}".encode()
     return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
@@ -45,7 +46,7 @@ def mint_token(purpose: str, user_id: uuid.UUID) -> str:
     return f"{user_id}.{time_step}.{_sign(purpose, user_id, time_step)}"
 
 
-def verify_token(purpose: str, token: str) -> Optional[uuid.UUID]:
+def verify_token(purpose: str, token: str) -> uuid.UUID | None:
     """Returns the user_id if `token` is a valid, unexpired signature for
     `purpose`, else None - never raises on malformed input.
     """
@@ -63,3 +64,14 @@ def verify_token(purpose: str, token: str) -> Optional[uuid.UUID]:
     if not secrets.compare_digest(expected, signature):
         return None
     return user_id
+
+
+def expires_at(token: str) -> datetime | None:
+    """When `token` stops verifying (end of its last accepted window), or
+    None if it isn't shaped like a token. Callers that make a token
+    single-use keep the "used" record until then."""
+    try:
+        time_step = int(token.split(".", 2)[1])
+    except (ValueError, IndexError, AttributeError):
+        return None
+    return datetime.fromtimestamp((time_step + _WINDOW_LEEWAY + 1) * _WINDOW_SECONDS, tz=UTC)

@@ -5,15 +5,24 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any
+import uuid
+from typing import Any, TypedDict
 
-from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.clients import LLMClient, acomplete, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 
 from .prompts import RANK_PEOPLE_SYSTEM_PROMPT
 from .signals import CandidateSignals, request_keywords
 
 logger = logging.getLogger("wi_personfinder.ranking")
+
+
+class RankedMatch(TypedDict):
+    """One ranked candidate: which one, and up to 3 reasons why."""
+
+    candidate_id: str
+    reasons: list[str]
 
 _RANK_RESPONSE_FORMAT = {
     "type": "json_schema",
@@ -43,9 +52,11 @@ _RANK_RESPONSE_FORMAT = {
 }
 
 
-def _client() -> LLMClient:
+def _client(user_id: uuid.UUID) -> LLMClient:
     cfg = get_settings().llm
-    return build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+    return build_client(
+        cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.PERSONFINDER_RANK, user_id),
+    )
 
 
 def _candidate_payload(candidate: CandidateSignals) -> dict[str, Any]:
@@ -76,9 +87,9 @@ def _candidate_payload(candidate: CandidateSignals) -> dict[str, Any]:
 def _fallback_rank(
     candidates: list[CandidateSignals],
     request: str,
-    conversation_context: dict | None,
+    conversation_context: dict[str, Any] | None,
     max_results: int,
-) -> list[dict]:
+) -> list[RankedMatch]:
     """Conservative fallback for provider failure or malformed output."""
     has_keywords = bool(request_keywords(request, conversation_context))
     eligible = [
@@ -86,7 +97,7 @@ def _fallback_rank(
     ]
     if not has_keywords:
         eligible = candidates
-    matches = []
+    matches: list[RankedMatch] = []
     for candidate in eligible[:max_results]:
         reasons = []
         if candidate.topical_hit_count:
@@ -101,14 +112,15 @@ def _fallback_rank(
     return matches
 
 
-async def rank_candidates(
+async def rank_candidates(  # noqa: PLR0913 - user_id and client are keyword-only, passed by name
     candidates: list[CandidateSignals],
     request: str,
-    conversation_context: dict | None,
+    conversation_context: dict[str, Any] | None,
     max_results: int,
     *,
+    user_id: uuid.UUID,
     client: LLMClient | None = None,
-) -> list[dict]:
+) -> list[RankedMatch]:
     if not candidates:
         return []
 
@@ -122,10 +134,8 @@ async def rank_candidates(
         default=str,
     )
     try:
-        llm = client or _client()
-        raw = await asyncio.to_thread(
-            llm.complete,
-            RANK_PEOPLE_SYSTEM_PROMPT,
+        llm = client or _client(user_id)
+        raw = await acomplete(llm, RANK_PEOPLE_SYSTEM_PROMPT,
             prompt,
             700,
             _RANK_RESPONSE_FORMAT,
@@ -133,8 +143,8 @@ async def rank_candidates(
         )
         parsed = json.loads(raw)
         by_id = {candidate.candidate_id: candidate for candidate in candidates}
-        seen = set()
-        ranked = []
+        seen: set[str] = set()
+        ranked: list[RankedMatch] = []
         for item in parsed.get("matches", []):
             candidate_id = str(item.get("candidate_id") or "")
             if candidate_id not in by_id or candidate_id in seen:

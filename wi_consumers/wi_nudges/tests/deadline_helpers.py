@@ -9,8 +9,13 @@ from typing import List, Optional
 from sqlalchemy import select
 
 from wi_common.db.models import (
-    ConnectorSyncState, DeadlineSuggestion, GoogleConnection, GoogleConnectionStatus, IngestionDocument,
-    PendingActionStatus, PendingAgentAction,
+    ConnectorSyncState,
+    DeadlineSuggestion,
+    GoogleConnection,
+    GoogleConnectionStatus,
+    IngestionDocument,
+    PendingActionStatus,
+    PendingAgentAction,
 )
 
 from .helpers import NOW
@@ -55,13 +60,15 @@ class FakeLlm:
     """Async stand-in for the extractor model. Answers from a queue, then
     `default`; an Exception in the queue is raised."""
 
-    def __init__(self, *answers, default: Optional[str] = None):
+    def __init__(self, *answers, default: str | None = None):
         self.answers = list(answers)
         self.default = default if default is not None else deadline_json()
-        self.calls: List[tuple] = []
+        self.calls: list[tuple] = []
+        self.usages: list = []  # the LLMUsage each call was attributed to
 
-    async def __call__(self, system: str, user: str) -> str:
+    async def __call__(self, system: str, user: str, usage) -> str:
         self.calls.append((system, user))
+        self.usages.append(usage)
         answer = self.answers.pop(0) if self.answers else self.default
         if isinstance(answer, BaseException):
             raise answer
@@ -69,9 +76,9 @@ class FakeLlm:
 
 
 async def add_email(
-    db, user_id, *, content: Optional[str] = None, sender: str = SENDER, labels=("INBOX",), thread_id: str = "thread-1",
-    received=None, source_id: Optional[uuid.UUID] = None, source_type: str = "GMAIL_MESSAGE",
-    doc_user_id: Optional[uuid.UUID] = None, doc_hash: Optional[str] = None,
+    db, user_id, *, content: str | None = None, sender: str = SENDER, labels=("INBOX",), thread_id: str = "thread-1",
+    received=None, source_id: uuid.UUID | None = None, source_type: str = "GMAIL_MESSAGE",
+    doc_user_id: uuid.UUID | None = None, doc_hash: str | None = None,
     discovery_started_at=None, watch_registered: bool = True, connected_at=None,
 ):
     """Stores the IngestionDocument row and returns the event the consumer
@@ -122,7 +129,7 @@ async def add_email(
     )
 
 
-async def rows(db, user_id=None) -> List[DeadlineSuggestion]:
+async def rows(db, user_id=None) -> list[DeadlineSuggestion]:
     from sqlalchemy import select
 
     async with db.session() as session:

@@ -10,8 +10,9 @@ flagged account, which shares the one demo template account's real data
 instead of seeing its own empty network.
 """
 import logging
+from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -35,15 +36,17 @@ router = APIRouter(prefix="/api/circle", tags=["circle"])
 logger = logging.getLogger("wi_web_service")
 
 
-@router.get("/overview")
-async def get_overview(user: User = CurrentUser):
+@router.get("/overview", response_model=None)
+async def get_overview(user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         return await build_overview(session, effective_user_id)
 
 
-@router.get("/topic/{topic_id}/best")
-async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser):
+@router.get("/topic/{topic_id}/best", response_model=None)
+async def get_topic_best(
+    topic_id: str, limit: int = Query(3, ge=1, le=20), user: User = CurrentUser,
+) -> dict[str, Any]:
     """Backs the "Best people to ask about X" strip shown once a topic is
     scoped from search - the same rank_people_for_topic/ask_rows the
     natural-language /ask endpoint uses, just for a topic already resolved
@@ -52,7 +55,11 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
     """
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
-        result = await session.execute(select(ExpertiseTopic).where(ExpertiseTopic.id == topic_id))
+        result = await session.execute(
+            select(ExpertiseTopic).where(
+                ExpertiseTopic.id == topic_id, ExpertiseTopic.user_id == effective_user_id,
+            )
+        )
         topic = result.scalars().first()
         if topic is None:
             raise HTTPException(status_code=404, detail="Topic not found")
@@ -64,16 +71,18 @@ async def get_topic_best(topic_id: str, limit: int = 3, user: User = CurrentUser
 
 
 @router.get("/people")
-async def get_people(
+async def get_people(  # noqa: PLR0913 - FastAPI route: each parameter is a query-string field
     user: User = CurrentUser,
-    circle: str | None = None,
-    topic: str | None = None,
-    filter: str | None = None,
-    q: str | None = None,
-    sort: str = "tie",
-    limit: int = 40,
-    offset: int = 0,
-):
+    # Every query field has a type, a length or range, and where it is a
+    # choice, the allowed values (CASA 5.1.1). Out of range is a 422.
+    circle: str | None = Query(None, max_length=20),
+    topic: str | None = Query(None, max_length=64),
+    filter: str | None = Query(None, pattern="^(dormant|active|onwi)$"),
+    q: str | None = Query(None, max_length=100),
+    sort: str = Query("tie", pattern="^(tie|recent|expertise)$"),
+    limit: int = Query(40, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100_000),
+) -> dict[str, Any]:
     if circle and circle not in CIRCLE_META:
         raise HTTPException(status_code=400, detail=f"circle must be one of {list(CIRCLE_META)}")
     async with db_manager.session() as session:
@@ -84,8 +93,8 @@ async def get_people(
         )
 
 
-@router.get("/search")
-async def search(q: str = "", user: User = CurrentUser):
+@router.get("/search", response_model=None)
+async def search(q: str = Query("", max_length=100), user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         groups = await circle_search.search_suggestions(session, effective_user_id, q)
@@ -96,8 +105,8 @@ class AskRequest(BaseModel):
     question: str
 
 
-@router.post("/ask")
-async def ask(body: AskRequest, user: User = CurrentUser):
+@router.post("/ask", response_model=None)
+async def ask(body: AskRequest, user: User = CurrentUser) -> dict[str, Any]:
     """The natural-language path: LLM topic resolution (step02's technique)
     against this user's own topic catalog, then the same structured
     retrieve+rerank the WhatsApp pipeline uses - never the LLM for scoring
@@ -142,8 +151,8 @@ async def ask(body: AskRequest, user: User = CurrentUser):
         }
 
 
-@router.get("/person/{person_id}")
-async def get_person(person_id: str, user: User = CurrentUser):
+@router.get("/person/{person_id}", response_model=None)
+async def get_person(person_id: str, user: User = CurrentUser) -> dict[str, Any]:
     async with db_manager.session() as session:
         effective_user_id = await resolve_circle_user_id(session, user.id)
         detail = await person_detail(session, effective_user_id, person_id)
@@ -156,8 +165,8 @@ class SetCircleRequest(BaseModel):
     circle: str
 
 
-@router.post("/person/{person_id}/circle")
-async def set_circle(person_id: str, body: SetCircleRequest, user: User = CurrentUser):
+@router.post("/person/{person_id}/circle", response_model=None)
+async def set_circle(person_id: str, body: SetCircleRequest, user: User = CurrentUser) -> dict[str, Any] | None:
     if body.circle not in CIRCLE_META:
         raise HTTPException(status_code=400, detail=f"circle must be one of {list(CIRCLE_META)}")
     async with db_manager.session() as session:
@@ -175,8 +184,10 @@ class DisputeRequest(BaseModel):
     disputed: bool
 
 
-@router.post("/person/{person_id}/topic/{topic_id}/dispute")
-async def dispute_topic(person_id: str, topic_id: str, body: DisputeRequest, user: User = CurrentUser):
+@router.post("/person/{person_id}/topic/{topic_id}/dispute", response_model=None)
+async def dispute_topic(
+    person_id: str, topic_id: str, body: DisputeRequest, user: User = CurrentUser,
+) -> dict[str, Any] | None:
     """Flips ExpertiseClaim.status between "active" and "disputed" for
     every claim backing this person's rolled-up score on this topic - the
     precomputed score row itself is left untouched (see
@@ -201,8 +212,8 @@ async def dispute_topic(person_id: str, topic_id: str, body: DisputeRequest, use
             raise HTTPException(status_code=404, detail="No score for this person/topic")
 
         claim_ids = score.claim_ids or []
-        result = await session.execute(select(ExpertiseClaim).where(ExpertiseClaim.id.in_(claim_ids)))
-        for claim in result.scalars().all():
+        claims = await session.execute(select(ExpertiseClaim).where(ExpertiseClaim.id.in_(claim_ids)))
+        for claim in claims.scalars().all():
             claim.status = "disputed" if body.disputed else "active"
         await session.flush()
         detail = await person_detail(session, effective_user_id, person_id)

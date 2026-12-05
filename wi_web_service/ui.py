@@ -50,6 +50,36 @@ def _page(body: str) -> str:
 </html>"""
 
 
+def render_continue_page(action: str, title: str, message: str, expired: str) -> str:
+    """The page a one-time WhatsApp link opens. The token is in the link's
+    #fragment, which the browser never sends to us (CASA 2.1.1): this
+    script copies it into the form, removes it from the address bar, and
+    the Continue button POSTs it. Opening the page uses nothing, so a link
+    preview or prefetch can't spend the link (CASA 1.3.2)."""
+    return _page(f"""
+<h1>{escape(title)}</h1>
+<p>{escape(message)}</p>
+<form method="post" action="{escape(action)}" id="link-form">
+<input type="hidden" name="token" id="link-token" value="">
+<button class="btn btn-primary" type="submit">Continue</button>
+</form>
+<p class="error" id="link-missing" hidden>{escape(expired)}</p>
+<script>
+(function () {{
+  var token = '';
+  try {{ token = decodeURIComponent(window.location.hash.slice(1)); }} catch (e) {{ token = ''; }}
+  history.replaceState(null, '', window.location.pathname);
+  if (!token) {{
+    document.getElementById('link-form').hidden = true;
+    document.getElementById('link-missing').hidden = false;
+    return;
+  }}
+  document.getElementById('link-token').value = token;
+}})();
+</script>
+""")
+
+
 def render_error_page(message: str) -> str:
     safe_message = escape(message)
     return _page(f"""

@@ -1,111 +1,115 @@
 # wi_connectors
 
-Every data source Wi connects to. A connector's only job is to **fetch a
-user's data, clean it, store it, and announce it on Kafka**. What happens
-next (the knowledge graph, reminders, people matching) is the business of
-`wi_consumers/`, which read those announcements. Nothing in here touches
-Graphiti or RAG.
+Brings each user's Gmail and Google Calendar into Wi. Its only job: **fetch new
+items, clean them, record them (ids only) and announce them on Kafka.** What
+happens next (knowledge graph, reminders, people matching) is done by
+`wi_consumers/`, which read those announcements.
 
-Deployed on Railway as the `wi-ingestion` service (`wi_connectors/Dockerfile`).
+Deployed on Railway as the `wi-ingestion` service. No scheduled jobs: everything
+starts from a push notification sent by Google.
 
-## Layout
+## How one email gets in
 
 ```
-wi_connectors/
-  main.py            FastAPI app; starts the outbox relay + wi_google's push consumer
-  api.py             /health, /sync/cancel, /sync/status   (connector-agnostic)
-  config.py          service + sync tuning settings
-
-  core/              shared by every connector
-    kafka.py           THE way a connector publishes to / reads Kafka
-    connector.py       BaseConnector interface + ConnectorRegistry
-    pipeline.py        run one connector's sync for a user (under lock)
-    runner.py          the sync loop: items -> steps, SyncJob bookkeeping, checkpoint
-    steps.py           per item: clean -> already recorded? -> document (ids) + event (with text)
-    google_connections.py  GoogleConnection -> authenticated connectors; REAUTH handling
-    persistence.py     every Postgres read/write
-    lock.py, retry.py, notifications.py, context.py
-
-  wi_google/         Gmail, via Pub/Sub push
-    watch.py           users.watch() register / renew-if-expiring / stop
-    api.py             POST /webhooks/gmail-pubsub, /push/gmail/*
-    push_consumer.py   Kafka gmail-push-notifications -> one incremental sync
-    connector.py       GmailConnector (history.list, 3-day catch-up)
-    processor.py       raw message -> clean text + metadata
-
-  wi_linkedin/       LinkedIn profile lookup (in-process, used by wi_web_service
-                     and wi_super_root; not yet publishing to Kafka)
-
-  migrations/        Alembic, for the whole database
+Google ──push──> POST /webhooks/gmail-pubsub          wi_google/api.py
+                   check Google's signature, queue on Kafka, ack
+                        │
+                        ▼
+                 push_consumer.py                     wi_google/
+                   sync_user(user_id, ["gmail"])
+                        │
+                        ▼
+  core/sync.py   1. connect   fresh access token -> GmailConnector     (core/connections.py)
+                 2. lock      one sync per (user, source) at a time   (core/lock.py)
+                 3. SyncJob   a record of this run                     (core/persistence.py)
+                 4. for each new email (several at once):
+                       noise? -> logged as SKIPPED
+                       else   -> ingest_item()                         (core/ingest.py)
+                 5. finish    all OK -> save the new checkpoint (historyId)
+                              any error -> keep the old one, retry next time
+                        │
+                        ▼
+  core/ingest.py  clean -> identify -> already recorded? stop
+                  -> ONE transaction: IngestionDocument (ids only) + ingestion event (with text)
+                        │
+                        ▼
+  core/kafka.py   outbox relay: event -> Kafka `ingestion-events`, then clears the text
+                        │
+                        ▼
+                 wi_rag, wi_nudges, wi_personfinder
 ```
 
-## How Gmail gets in
+Calendar works the same way, except Google calls `POST /webhooks/google-calendar`
+directly (no Pub/Sub) and the checkpoint is a syncToken.
 
-1. **Connect.** wi_web_service calls `POST /push/gmail/watch/{user_id}`.
-   `watch.register_watch` asks Gmail to notify our Pub/Sub topic
-   (`GMAIL_PUBSUB_TOPIC`), skipping Promotions/Social. On a first connect
-   (no saved historyId) it also queues one sync, which fetches the last
-   `INGESTION_GMAIL_CATCHUP_DAYS` (default 3) of mail.
-2. **Notification.** Google calls `POST /webhooks/gmail-pubsub`. We look up
-   the user, put the notification on Kafka (`gmail-push-notifications`) and
-   ack. If the Kafka write fails we return 500 so Pub/Sub redelivers.
-3. **Sync.** `push_consumer` reads the queue and runs one incremental sync:
-   `history.list` since the stored historyId. If Gmail says that historyId
-   is too old (404/410), it does the same 3-day catch-up instead.
-   A per-mailbox lock stops two syncs running at once.
-4. **Each email** (`core/steps.py`, several in parallel):
-   noise filter (LLM SKIP/KEEP) -> clean text (LLM, never changes a fact) ->
-   skip if already recorded -> write the `IngestionDocument` (ids only)
-   **and** its ingestion event (carrying the text and sender/subject) in
-   one transaction. No email content is stored: the outbox clears it once
-   it is on Kafka, and the topic keeps it 1 hour (gone within 2 hours).
-5. **Hand-off.** The outbox relay moves events to the `ingestion-events`
-   Kafka topic, where wi_rag, wi_nudges and wi_personfinder pick them up.
-6. **Bookkeeping.** One `SyncJob` per sync, one event row per email. The
-   historyId only moves forward if every email succeeded.
-7. **Watch renewal.** A watch lasts 7 days and there is no cron: after
-   each sync the watch is renewed if it expires within 2 days.
+After each sync the Gmail watch and Calendar channel are renewed if they expire
+within 2 days (`wi_google/watch.py`, `calendar_watch.py`).
 
-## Adding a connector
+## Files
 
-1. Create a package next to `wi_google/` (e.g. `wi_outlook/`).
-2. Implement `core.connector.BaseConnector` (`CONNECTOR_TYPE`,
-   `REQUIRED_SCOPES`, `authenticate`, `fetch_new_items_since_checkpoint`,
-   `get_sync_state`) and a processor that turns raw items into
-   `{content, title, metadata}`.
-3. Register it once at import time:
-   `ConnectorRegistry.register("outlook", OutlookConnector, processor=..., persist_fn=...)`.
-4. Publish only through `core/kafka.py`: ingestion events via
-   `emit_ingestion_event` (the shared steps already do this), and any
-   connector-internal queue via `publish` / `consume`.
+```
+main.py                 FastAPI app; starts the outbox relay and both push consumers
+api.py                  /health, /sync/cancel/{user_id}
+config.py               SYNC_* tuning settings
 
-The sync loop, per-item steps, checkpoints and Kafka plumbing then work for
-it unchanged.
+core/                   shared by every source
+  sync.py               the sync, top to bottom - start reading here
+  ingest.py             one item -> document + event
+  connections.py        Google connection -> authenticated connector
+  sources.py            the list of sources (gmail, calendar) and what each provides
+  connector.py          BaseConnector, the interface a connector implements
+  persistence.py        every Postgres read/write
+  kafka.py              publish / consume, and the outbox relay
+  lock.py, retry.py, notifications.py
+
+wi_google/              Gmail and Calendar
+  api.py                webhooks + /push/gmail/watch, /push/gmail/stop
+  push_consumer.py      Gmail notification -> sync_user
+  calendar_push_consumer.py
+  connector.py          GmailConnector (history.list, 3-day catch-up, noise filter)
+  processor.py          Gmail message -> clean text + metadata
+  calendar_connector.py, calendar_processor.py
+  watch.py, calendar_watch.py   register / renew / stop push notifications
+
+wi_linkedin/            LinkedIn profile lookup, called in-process by the website and agent
+```
+
+## What is stored
+
+| Table | Holds | Why |
+|---|---|---|
+| `ingestion_documents` | one row per email/event, **ids only** | skip duplicates; consumers look items up |
+| `ingestion_events` | the outbox; text cleared once it's on Kafka | no email lost if Kafka is down |
+| `sync_jobs`, `ingestion_item_events` | one row per sync, one per item | cancel on account deletion; admin dashboard |
+| `connector_sync_state` | historyId / syncToken, watch expiry | the next sync fetches only what's new |
+
+No email content is stored. Kafka keeps it for 1 hour.
+
+## Adding a source
+
+1. Write a `BaseConnector` subclass (`core/connector.py`) that yields raw items,
+   and a processor with `async process(raw_item) -> {content, title, metadata}`.
+2. Write `identify(connection_id, raw_item) -> (document_id, item_time)`.
+3. Register it: `sources.register(Source("outlook", OutlookConnector, OutlookProcessor(), outlook_identity))`.
+
+`core/sync.py` and `core/ingest.py` then work for it unchanged.
 
 ## API
 
-| Method | Path | Purpose |
+| Method | Path | Called by |
 |---|---|---|
-| `GET` | `/health` | Health check |
-| `POST` | `/webhooks/gmail-pubsub` | Pub/Sub push target |
-| `POST` | `/push/gmail/watch/{user_id}` | Register/renew a Gmail watch (queues the first catch-up) |
-| `POST` | `/push/gmail/watch-by-phone/{phone}` | Same, by phone (ops/testing) |
-| `POST` | `/push/gmail/stop/{connection_id}` | Stop a watch (on disconnect) |
-| `POST` | `/sync/cancel/{user_id}` | Stop a running sync |
-| `GET` | `/sync/status/{user_id}` | Latest sync job per connector |
+| `GET` | `/health` | Railway |
+| `POST` | `/webhooks/gmail-pubsub` | Google Pub/Sub (signed OIDC token checked) |
+| `POST` | `/webhooks/google-calendar` | Google Calendar (channel token checked) |
+| `POST` | `/push/gmail/watch/{user_id}` | wi_web_service, on Google connect |
+| `POST` | `/push/gmail/stop/{connection_id}` | wi_web_service, on disconnect / deletion |
+| `POST` | `/sync/cancel/{user_id}` | wi_web_service, on disconnect / deletion |
 
-No scheduled jobs.
-
-## Configuration
-
-Shared settings (Postgres, S3, Google OAuth, encryption, Kafka, LLM) come
-from `wi_common.config`. Local to this service: `GMAIL_PUBSUB_TOPIC`,
-`INGESTION_GMAIL_CATCHUP_DAYS`, and the `SYNC_*` tuning knobs in
-`config.py`.
+Everything except `/health` and the two webhooks needs the internal service token.
 
 ## Running and testing
 
 ```bash
 uvicorn wi_connectors.main:app --reload --port 8004
-pytest wi_connectors/tests wi_connectors/wi_linkedin/tests
+python -m pytest wi_connectors/tests
 ```

@@ -9,21 +9,23 @@ finishes the current pass and exits, so a redeploy never abandons a
 half-sent batch.
 """
 import asyncio
+import contextlib
 import logging
 import os
 import signal
 import socket
 import time
 
+from llm_gateway.observability import init_error_tracking
 from wi_common.config import get_settings
-from wi_common.db.session import db_manager
 from wi_common.db.schema_guard import ensure_code_matches_database
+from wi_common.db.session import db_manager
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 
-from . import delivery
-from . import ingestion_consumer
-from .deadlines import llm as deadline_llm, sender as deadline_sender
+from . import delivery, ingestion_consumer
 from .config import get_config
+from .deadlines import llm as deadline_llm
+from .deadlines import sender as deadline_sender
 
 logger = logging.getLogger("wi_nudges.worker")
 _HEARTBEAT_SECONDS = 60
@@ -31,9 +33,9 @@ _PURGE_SECONDS = 6 * 3600
 _CONFIG_ALARM_SECONDS = 600
 
 
-async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
+async def run_forever(sender: delivery.Sender, stop: asyncio.Event, worker_id: str) -> None:
     cfg = get_config()
-    last_heartbeat = 0.0
+    last_heartbeat = float("-inf")      # not 0.0: time.monotonic() can be small on a freshly booted host
     totals = delivery.RunStats()
     while not stop.is_set():
         stats = None
@@ -60,13 +62,11 @@ async def run_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
         # next one instead of sleeping a whole poll interval per 25 sends.
         if stats is not None and not stats.paused and stats.claimed >= cfg.claim_batch_size:
             continue
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except asyncio.TimeoutError:
-            pass
 
 
-async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> None:
+async def run_deadlines_forever(sender: deadline_sender.Sender, stop: asyncio.Event, worker_id: str) -> None:
     """Asks about deadlines found in email, and sweeps. Its own loop so a slow
     or failing suggestion never delays a due reminder. Does nothing visible
     until nudges_deadlines_send_enabled is on (shadow mode)."""
@@ -96,16 +96,17 @@ async def run_deadlines_forever(sender, stop: asyncio.Event, worker_id: str) -> 
                 last_purge = time.monotonic()
         except Exception:
             logger.error("deadline suggestions pass failed", exc_info=True)
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=cfg.poll_interval_seconds)
-        except asyncio.TimeoutError:
-            pass
 
 
 async def main() -> None:
     # Shared JSON logging, with emails and phone numbers masked (wi_common.utils.pii).
     from wi_common.utils.logging import configure_logging
     configure_logging("wi-nudges-worker", level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    init_error_tracking("wi-nudges-worker")  # Sentry - off until SENTRY_DSN is set
+    from wi_common.telemetry import init_telemetry, shutdown_telemetry
+    init_telemetry("wi-nudges-worker")  # OpenTelemetry - export off until OTEL_EXPORTER_OTLP_ENDPOINT is set
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -126,6 +127,7 @@ async def main() -> None:
     finally:
         await db_manager.close()
         logger.info("nudges worker stopped", extra={"worker_id": worker_id})
+        shutdown_telemetry()
 
 
 if __name__ == "__main__":

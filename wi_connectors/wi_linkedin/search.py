@@ -15,8 +15,10 @@ fields back out afterward, never this step.
 """
 import asyncio
 import logging
+import uuid
 
-from llm_gateway.clients import build_client
+from llm_gateway.clients import acomplete, build_client
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 
 from .config import get_linkedin_settings
@@ -38,7 +40,7 @@ def _broad_search_prompt(linkedin_url: str) -> str:
     )
 
 
-async def broad_search(linkedin_url: str) -> str:
+async def broad_search(linkedin_url: str, *, user_id: uuid.UUID) -> str:
     """Returns the raw research text, or "" on any failure - same "safe
     default, never raise" convention as this codebase's other narrow/
     external calls. Not narrow or structured by design; extractor.py
@@ -46,10 +48,11 @@ async def broad_search(linkedin_url: str) -> str:
     """
     settings = get_linkedin_settings()
     cfg = get_data_access_settings().llm
-    client = build_client(cfg.provider, settings.search_model, cfg.api_key, cfg.base_url)
+    client = build_client(
+        cfg.provider, settings.search_model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.LINKEDIN_SEARCH, user_id),
+    )
     try:
-        return (await asyncio.to_thread(
-            client.complete, _SYSTEM_PROMPT, _broad_search_prompt(linkedin_url), 600,
+        return (await acomplete(client, _SYSTEM_PROMPT, _broad_search_prompt(linkedin_url), 600,
         )) or ""
     except Exception:
         logger.error("LinkedIn broad search failed for url=%r", linkedin_url, exc_info=True)

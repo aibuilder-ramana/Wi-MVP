@@ -1,7 +1,7 @@
 # Nudges Phase 1 — deploy and operations runbook
 
 Design: [NUDGES_PHASE1_DESIGN.md](NUDGES_PHASE1_DESIGN.md). Code: `wi_consumers/wi_nudges/` (logic + worker),
-`wi_super_root/agent/tools/nudges_tool.py` (agent tool), `wi_super_root/agent/meta_webhook.py` (taps,
+`wi_super_root/agent/tools/reminders/reminders_tool.py` (agent tool), `wi_super_root/whatsapp/webhook.py` (taps,
 statuses, durable dedupe).
 
 Everything below that touches Railway, Meta or secrets is a step for a person with access — none of it
@@ -82,7 +82,7 @@ the original prompts and tool list to keep that true.
 |---|---|---|
 | `FEATURE_NUDGES_PLUMBING_ENABLED` | **Master switch** for everything shared that Nudges adds: durable inbound-message dedupe, delivery-status handling, 24h-window tracking and failed-delivery disclosure, nudge button taps, and reminder questions in the email/calendar "yes" arbitration. Off = none of it runs and the new tables are never touched. | `wi-super-root` env |
 | `FEATURE_NUDGES_ALLOWLIST` | The **one** list of numbers (comma-separated) that get Nudges: reminders, deadline suggestions, promise suggestions. **Empty means nobody.** Set it on `wi-super-root` and `wi-nudges-worker`. | both services' env |
-| `FEATURE_NUDGES_ENABLED` | Lets listed numbers **create** reminders. Only a listed number is given the `manage_nudges` tool and its prompt; everyone else talks to the unchanged agent. Needs the plumbing on. Does not stop delivery of existing reminders or button taps. | `wi-super-root` env |
+| `FEATURE_NUDGES_ENABLED` | Lets listed numbers **create** reminders. Only a listed number is given the `manage_reminders` tool and its prompt; everyone else talks to the unchanged agent. Needs the plumbing on. Does not stop delivery of existing reminders or button taps. | `wi-super-root` env |
 | `FEATURE_NUDGES_DELIVERY_ENABLED=false` | Worker claims and sends nothing; nothing is dropped. | worker env (needs a redeploy) |
 | `nudge_runtime_flags` row `delivery_paused = true` | Same pause, takes effect on the next poll (seconds) with no redeploy. | SQL below |
 
@@ -133,7 +133,7 @@ NUDGES_TEST_DATABASE_URL=postgresql+asyncpg://user@host:5432/scratch_db \
 
 Counts depend on the command (as of this writing): `wi_nudges wi_meta wi_super_root` is 365 tests; adding
 `wi_personfinder` and `wi_common` makes it 393. Without `NUDGES_TEST_DATABASE_URL` the database tests skip
-(137 of the 365) and the pure-logic tests still run. The routing evals (`python3 -m wi_super_root.agent.evals`, cases `nudge_*` and
+(137 of the 365) and the pure-logic tests still run. The routing evals (`python3 -m wi_super_root.evals`, cases `nudge_*` and
 `calendar_wording_still_drafts_an_event`) need a real model key and the eval account; run them after any prompt or
 tool-docstring change.
 

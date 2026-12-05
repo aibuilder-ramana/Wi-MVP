@@ -8,6 +8,8 @@ expert's own knowledge and writing. Callers only rely on its signature.
 from dataclasses import dataclass, field
 from typing import Optional
 
+_TITLES = {"dr", "mr", "mrs", "ms", "prof", "adv", "ca"}
+
 
 @dataclass(frozen=True)
 class Expert:
@@ -19,17 +21,30 @@ class Expert:
     rating: float
     reviews: int
     sessions: int
-    price_usd: int
+    price_amount: int
     price_unit: str
     bio: str
     credentials: tuple[str, ...]
     specialties: tuple[str, ...]
     gender: str
     answer: str = field(repr=False)
+    currency: str = "$"
+    # Which illustration in static/experts/ to show; the expert's own id
+    # for the pool, one picked by gender for a generated expert.
+    avatar: str = ""
 
     @property
     def first_name(self) -> str:
-        return self.name.split()[0]
+        """The first name, skipping a title ("Dr. Ayesha Reddy" -> "Ayesha")."""
+        words = self.name.split()
+        while len(words) > 1 and words[0].lower().rstrip(".") in _TITLES:
+            words = words[1:]
+        return words[0]
+
+    @property
+    def price(self) -> str:
+        """e.g. "$59" or "₹2,500"."""
+        return f"{self.currency}{self.price_amount:,}"
 
 
 EXPERTS: tuple[Expert, ...] = (
@@ -42,7 +57,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.9,
         reviews=214,
         sessions=640,
-        price_usd=59,
+        price_amount=59,
         price_unit="30-min call",
         bio="Former partner at a seed-stage fund. Has helped more than 80 founders raise pre-seed through Series A.",
         credentials=("Ex-partner, seed-stage VC fund", "Advised 80+ founders on their raise", "Stanford GSB"),
@@ -68,7 +83,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.8,
         reviews=187,
         sessions=910,
-        price_usd=79,
+        price_amount=79,
         price_unit="30-min consult",
         bio="US immigration lawyer focused on work visas and green cards for people in tech and their families.",
         credentials=("Licensed attorney, State Bar of California", "AILA member", "1,500+ visa cases"),
@@ -92,7 +107,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.9,
         reviews=302,
         sessions=1200,
-        price_usd=49,
+        price_amount=49,
         price_unit="30-min call",
         bio="Certified public accountant who helps freelancers, founders and families keep more of what they earn.",
         credentials=("Certified Public Accountant (CA)", "Enrolled to practice before the IRS", "Ex-Big Four tax"),
@@ -116,7 +131,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.8,
         reviews=156,
         sessions=430,
-        price_usd=39,
+        price_amount=39,
         price_unit="30-min call",
         bio="Bay Area broker who has helped hundreds of first-time buyers and renters find the right place.",
         credentials=("Licensed California real estate broker", "400+ homes bought and sold", "Relocation specialist"),
@@ -140,7 +155,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.9,
         reviews=241,
         sessions=780,
-        price_usd=45,
+        price_amount=45,
         price_unit="30-min session",
         bio="Former engineering recruiter at large tech companies, now coaching people through job searches and negotiation.",
         credentials=("Ex-tech recruiter, 2,000+ hires", "ICF certified coach", "Negotiated $4M+ in raises"),
@@ -164,7 +179,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.8,
         reviews=198,
         sessions=2100,
-        price_usd=29,
+        price_amount=29,
         price_unit="30-min session",
         bio="Certified trainer who helps busy people get back into shape with plans they can actually keep.",
         credentials=("NASM certified personal trainer", "Precision Nutrition Level 2", "Former collegiate athlete"),
@@ -188,7 +203,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.7,
         reviews=134,
         sessions=520,
-        price_usd=35,
+        price_amount=35,
         price_unit="30-min call",
         bio="Licensed insurance advisor who explains health, life, home and auto cover in plain language.",
         credentials=("Licensed in CA for life, health and property", "Independent: compares 20+ carriers", "CLU designation"),
@@ -212,7 +227,7 @@ EXPERTS: tuple[Expert, ...] = (
         rating=4.9,
         reviews=267,
         sessions=990,
-        price_usd=55,
+        price_amount=55,
         price_unit="30-min call",
         bio="Fee-only financial planner helping people in their 20s to 40s with saving, investing and big money decisions.",
         credentials=("CERTIFIED FINANCIAL PLANNER", "Fee-only fiduciary", "Ex-portfolio manager"),
@@ -233,7 +248,7 @@ EXPERTS: tuple[Expert, ...] = (
 _BY_ID = {expert.id: expert for expert in EXPERTS}
 
 
-def get_expert(expert_id: str) -> Optional[Expert]:
+def get_expert(expert_id: str) -> Expert | None:
     return _BY_ID.get(expert_id)
 
 
@@ -256,4 +271,4 @@ def avatar_url(expert: Expert, base_url: str = "") -> str:
     website passes no base_url (a same-site path), the WhatsApp side passes
     WEB_SERVICE_URL. Illustrations, never photos: these are fictional people.
     """
-    return base_url.rstrip("/") + AVATAR_PATH.format(id=expert.id)
+    return base_url.rstrip("/") + AVATAR_PATH.format(id=expert.avatar or expert.id)

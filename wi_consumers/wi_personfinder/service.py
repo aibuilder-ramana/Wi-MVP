@@ -31,6 +31,7 @@ async def find_people(
         query.request,
         query.conversation_context,
         query.max_results,
+        user_id=user_id,
     )
     if not ranked:
         return FindPeopleResponse(status="no_match")

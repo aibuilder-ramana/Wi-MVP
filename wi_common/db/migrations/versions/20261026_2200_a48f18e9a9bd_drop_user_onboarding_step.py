@@ -6,7 +6,7 @@ connect right after signup, before the user had tried anything, was
 confirmed live as a bad experience and contradicted this codebase's own
 "ask only when needed" pattern used everywhere else (not_connected_
 message / connect_account). Nothing sets this column anymore - see
-wi_super_root/agent/onboarding.py and presignup_graph.py.
+wi_super_root/onboarding/ and presignup_graph.py.
 
 Revision ID: a48f18e9a9bd
 Revises: 0f49829cba4a

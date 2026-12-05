@@ -3,11 +3,18 @@ passes in and the reply (text + buttons + ids) that comes back out.
 """
 import enum
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
+
+from llm_gateway.usage import LLMUsage
+
+# The model call wi_nudges is given (it never builds a client itself):
+# (system prompt, user prompt, who and what it is for) -> reply text.
+LlmComplete = Callable[[str, str, LLMUsage], Awaitable[str]]
 
 
 class NudgeStatus(str, enum.Enum):
@@ -22,7 +29,7 @@ class NudgeStatus(str, enum.Enum):
 
 Action = Literal[
     "create", "list", "modify", "snooze", "complete", "cancel", "skip", "pause", "resume",
-    "undo", "settings", "confirm", "decline", "unknown",
+    "undo", "settings", "unknown",
 ]
 Scope = Literal["occurrence", "series", "all", "unspecified"]
 
@@ -35,10 +42,10 @@ class ButtonSpec(BaseModel):
 class NudgeReply(BaseModel):
     status: NudgeStatus
     text: str
-    buttons: List[ButtonSpec] = Field(default_factory=list)
-    nudge_id: Optional[str] = None
-    occurrence_ids: List[str] = Field(default_factory=list)
-    pending_action_id: Optional[str] = None
+    buttons: list[ButtonSpec] = Field(default_factory=list)
+    nudge_id: str | None = None
+    occurrence_ids: list[str] = Field(default_factory=list)
+    pending_action_id: str | None = None
 
 
 class NudgeCommand(BaseModel):
@@ -49,10 +56,10 @@ class NudgeCommand(BaseModel):
     """
     action: Action
     request: str
-    title: Optional[str] = None
-    kind: Literal["todo", "event"] = "todo"
-    when_text: Optional[str] = None
-    target_text: Optional[str] = None
+    title: str | None = None
+    kind: Literal["todo", "event", "task"] = "todo"
+    when_text: str | None = None
+    target_text: str | None = None
     scope: Scope = "unspecified"
 
 
@@ -60,5 +67,5 @@ class NudgeCommand(BaseModel):
 class NudgeContext:
     user_id: uuid.UUID
     from_number: str
-    inbound_message_id: Optional[str]
+    inbound_message_id: str | None
     now: datetime  # timezone-aware UTC; injected so every rule is testable

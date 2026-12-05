@@ -1,0 +1,16 @@
+{
+  "version": "criticality/v1.3",
+  "model": "jev-1.14.0",
+  "questions": {
+    "critical": {
+      "instructions": "Does `prompt` raise a real problem, worry, decision, or meaningful life milestone that matters to the sender or to someone they care about? Use `earlier_messages` only to understand what `prompt` refers to. For milestone planning, require language tying a specific real event to the sender or someone close to them. The event type alone does not establish that tie.",
+      "criteria": {
+        "true": "It raises something with real consequences, such as health, safety, money, legal standing, work, education, housing or a relationship, including finding a trusted person or service to handle it. A worry about someone counts even when the message is very short, or names them without saying who they are (they may be a family member, a friend or a pet). Substantive help with a specific real life milestone linked to the sender or someone close also counts. Examples of an established personal link are the sender's own wedding reception, their best friend's bachelor or bachelorette party, or their child's graduation celebration. The sender can leave the importance implicit.",
+        "false": "It is a greeting, thanks, small talk, a figure of speech, trivia or general knowledge, a lookup of the sender's own email, calendar, reminders, bills or contacts, a simple command or reminder, or a minor everyday choice such as what to eat or watch. A request for bachelor party ideas or wedding inspiration in general is generic event advice when it gives no specific real event tied to the sender or someone close. Fictional event planning, ordinary social gatherings, and simple date, time or location lookups for an event are also routine."
+      }
+    }
+  },
+  "scoring": {"type": "single", "question": "critical"},
+  "thresholds": {"suppress_below": 0.65, "critical": 0.85},
+  "notes": "Based on v1.1. Adds meaningful personal milestone planning and preserves the model, input fields, scoring, and thresholds."
+}

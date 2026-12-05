@@ -1,45 +1,39 @@
-"""The interface every connector implements, and the registry that lists
-them. A new source (LinkedIn, Outlook, ...) adds a package next to
-wi_google/ with a BaseConnector subclass, a processor and a persist
-function, and calls ConnectorRegistry.register(...) once at import time.
-Everything shared - the per-item pipeline (core/steps.py), the sync loop
-(core/runner.py), checkpoints (core/persistence.py) and Kafka
-(core/kafka.py) - then works for it unchanged.
+"""The interface every connector implements (BaseConnector), plus its
+config and checkpoint objects. A connector only FETCHES raw items; the
+shared code does the rest - the sync loop (core/sync.py), one item at a
+time (core/ingest.py), checkpoints (core/persistence.py), Kafka
+(core/kafka.py). New sources register in core/sources.py.
 """
-from abc import ABC, abstractmethod
-from typing import Any, AsyncIterator, Dict, List, Optional, Type
-from datetime import datetime
-from enum import Enum
 import uuid
+from abc import ABC, abstractmethod
+from datetime import UTC, datetime
+from types import TracebackType
+from typing import Any, AsyncIterator, Self
 
 from wi_connectors.config import get_settings
-
-
-class ConnectorType(str, Enum):
-    GMAIL = "gmail"
 
 
 class SyncStateTracker:
     """Tracks sync state for a connector including last fetch time and range."""
     
-    def __init__(self):
-        self.last_fetch_at: Optional[datetime] = None
-        self.last_fetch_range_start: Optional[datetime] = None
-        self.last_fetch_range_end: Optional[datetime] = None
-        self.last_sync_token: Optional[str] = None
-        self.last_sync_at: Optional[datetime] = None
+    def __init__(self) -> None:
+        self.last_fetch_at: datetime | None = None
+        self.last_fetch_range_start: datetime | None = None
+        self.last_fetch_range_end: datetime | None = None
+        self.last_sync_token: str | None = None
+        self.last_sync_at: datetime | None = None
         self.sync_status: str = "INITIAL_SYNC"
-        self.last_error: Optional[str] = None
-        self.last_error_at: Optional[datetime] = None
+        self.last_error: str | None = None
+        self.last_error_at: datetime | None = None
         self.total_records_fetched: int = 0
         self.total_records_processed: int = 0
     
-    def update_sync_token(self, token: str):
+    def update_sync_token(self, token: str) -> None:
         """Update the sync token for incremental sync."""
         self.last_sync_token = token
-        self.last_sync_at = datetime.utcnow()
+        self.last_sync_at = datetime.now(UTC)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for persistence."""
         return {
             "last_fetch_at": self.last_fetch_at.isoformat() if self.last_fetch_at else None,
@@ -55,7 +49,7 @@ class SyncStateTracker:
         }
     
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "SyncStateTracker":
+    def from_dict(cls, data: dict[str, Any]) -> "SyncStateTracker":
         tracker = cls()
         tracker.last_fetch_at = datetime.fromisoformat(data["last_fetch_at"]) if data.get("last_fetch_at") else None
         tracker.last_fetch_range_start = datetime.fromisoformat(data["last_fetch_range_start"]) if data.get("last_fetch_range_start") else None
@@ -73,15 +67,15 @@ class SyncStateTracker:
 class ConnectorConfig:
     """Configuration for a connector loaded from config."""
     
-    def __init__(
+    def __init__(  # noqa: PLR0913 - a config value object; every field is passed by name
         self,
         connector_type: str,
         connection_id: uuid.UUID,
         user_id: uuid.UUID,
         access_token: str,
         refresh_token: str,
-        scopes: List[str],
-        config: Optional[Dict[str, Any]] = None
+        scopes: list[str],
+        config: dict[str, Any] | None = None
     ):
         self.connector_type = connector_type
         self.connection_id = connection_id
@@ -92,7 +86,7 @@ class ConnectorConfig:
         self.config = config or {}
 
         # Every fallback below only fires if the caller's config dict
-        # omits the key - sync/connections.py (the real caller) always
+        # omits the key - core/connections.py (the real caller) always
         # supplies all of them, sourced from SyncTuningConfig (env-var
         # backed, see config/__init__.py) - these are just a safety net for
         # any other caller that constructs a ConnectorConfig directly.
@@ -103,10 +97,8 @@ class ConnectorConfig:
         self.batch_size = self.config.get("batch_size", sync_settings.batch_size)
         self.enable_push_notifications = self.config.get("enable_push_notifications", True)
 
-        # Rate limiting - see connectors/retry.py for what actually reads
-        # this. No max_concurrent_requests: fetching is fully sequential
-        # per connector today (see sync/runner.py), so there is no
-        # concurrent-request count to bound.
+        # Rate limiting - read by core/retry.py. Fetching is sequential per
+        # connector, so there is no concurrent-request count to bound.
         self.rate_limit_per_minute = self.config.get(
             "rate_limit_per_minute", sync_settings.rate_limit_per_minute
         )
@@ -128,22 +120,23 @@ class BaseConnector(ABC):
     CONNECTOR_TYPE: str = ""
     
     # Required OAuth scopes for this connector
-    REQUIRED_SCOPES: List[str] = []
+    REQUIRED_SCOPES: list[str] = []
 
     def __init__(
         self,
         config: ConnectorConfig,
-        sync_state: Optional[Dict[str, Any]] = None
+        sync_state: dict[str, Any] | None = None
     ):
         self.config = config
         self.sync_state = SyncStateTracker.from_dict(sync_state) if sync_state else SyncStateTracker()
-        self._service = None
-        self._credentials = None
+        # Built by authenticate(); the Google client objects are dynamic.
+        self._service: Any = None
+        self._credentials: Any = None
         
         # Load connector-specific config
         self._load_connector_config()
     
-    def _load_connector_config(self):
+    def _load_connector_config(self) -> None:  # noqa: B027 - optional hook, subclasses override only if needed
         """Load connector-specific configuration from config."""
         # Override in subclass for connector-specific config
         pass
@@ -158,93 +151,31 @@ class BaseConnector(ABC):
         pass
     
     @abstractmethod
-    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Any]:
+    def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Any]:
         """Fetch incremental data using sync tokens."""
         pass
 
     @abstractmethod
-    async def get_sync_state(self) -> Dict[str, Any]:
+    async def get_sync_state(self) -> dict[str, Any]:
         """Get current sync state for persistence."""
         pass
 
-    def get_sync_state_for_persistence(self) -> Dict[str, Any]:
+    def get_sync_state_for_persistence(self) -> dict[str, Any]:
         """Get sync state for persistence to database."""
         return {
             **self.sync_state.to_dict(),
             "connector_type": self.connector_type,
-            "updated_at": datetime.utcnow().isoformat(),
+            "updated_at": datetime.now(UTC).isoformat(),
         }
     
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         await self.authenticate()
         return self
     
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
+    async def __aexit__(  # noqa: B027 - no-op default, subclasses may close clients
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         pass
-
-
-class ConnectorRegistry:
-    """The single source of truth for what connector types exist.
-
-    Each connector module (today only gmail.py) registers itself
-    exactly once, at import time, with everything needed to use it: the
-    connector class itself (which already carries REQUIRED_SCOPES), its
-    processor, and its persist function. Every other component -
-    sync/connections.py's scope matching, SyncRunner's processor/persist
-    dispatch, pipeline.py's default connector-type lists - reads this
-    registry instead of hardcoding its own list of connector types.
-    Adding a new connector means adding one registration call here and
-    nowhere else in that call chain.
-    """
-
-    _connectors: Dict[str, Type] = {}
-    _processors: Dict[str, Any] = {}
-    _persist_fns: Dict[str, Any] = {}
-
-    @classmethod
-    def register(
-        cls,
-        connector_type: str,
-        connector_class: Type,
-        processor: Optional[Any] = None,
-        persist_fn: Optional[Any] = None,
-    ):
-        key = connector_type.lower()
-        cls._connectors[key] = connector_class
-        if processor is not None:
-            cls._processors[key] = processor
-        if persist_fn is not None:
-            cls._persist_fns[key] = persist_fn
-
-    @classmethod
-    def get(cls, connector_type: str) -> Type:
-        key = connector_type.lower()
-        if key not in cls._connectors:
-            raise ValueError(f"No connector registered for {connector_type}")
-        return cls._connectors[key]
-
-    @classmethod
-    def get_required_scopes(cls, connector_type: str) -> List[str]:
-        return cls.get(connector_type).REQUIRED_SCOPES
-
-    @classmethod
-    def get_processor(cls, connector_type: str) -> Optional[Any]:
-        return cls._processors.get(connector_type.lower())
-
-    @classmethod
-    def get_persist_fn(cls, connector_type: str) -> Optional[Any]:
-        return cls._persist_fns.get(connector_type.lower())
-
-    @classmethod
-    def create(
-        cls,
-        connector_type: str,
-        config: ConnectorConfig,
-        sync_state: Optional[Dict[str, Any]] = None
-    ):
-        connector_class = cls.get(connector_type)
-        return connector_class(config, sync_state)
-
-    @classmethod
-    def list_registered(cls) -> List[str]:
-        return list(cls._connectors.keys())

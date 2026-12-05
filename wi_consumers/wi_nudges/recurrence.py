@@ -13,13 +13,16 @@ A rule is the storable dict held in Nudge.recurrence:
 """
 import calendar
 from datetime import date, datetime, time, timedelta
-from typing import Iterator, List, Optional
+from typing import Any, Iterator, List, Optional
+
+# The storable rule dict described above (JSONB on Nudge.recurrence).
+RecurrenceRule = dict[str, Any]
 
 _DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 _MAX_STEPS = 400  # safety bound - a valid rule always yields within a few cycles
 
 
-def rule_needs_month_end_policy(rule: dict) -> bool:
+def rule_needs_month_end_policy(rule: RecurrenceRule) -> bool:
     """A monthly rule on the 29th-31st must say what to do in shorter months."""
     return (
         rule.get("freq") == "monthly"
@@ -33,53 +36,64 @@ def _days_in_month(year: int, month: int) -> int:
     return calendar.monthrange(year, month)[1]
 
 
-def _add_months(year: int, month: int, count: int) -> tuple:
+def _add_months(year: int, month: int, count: int) -> tuple[int, int]:
     index = year * 12 + (month - 1) + count
     return index // 12, index % 12 + 1
 
 
-def _dates(rule: dict, anchor: date) -> Iterator[date]:
+def _daily_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
+    for step in range(_MAX_STEPS):
+        yield anchor + timedelta(days=interval * step)
+
+
+def _weekly_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
+    byday = sorted(rule.get("byday") or [anchor.weekday()])
+    week_start = anchor - timedelta(days=anchor.weekday())
+    for cycle in range(_MAX_STEPS):
+        base = week_start + timedelta(weeks=interval * cycle)
+        for weekday in byday:
+            candidate = base + timedelta(days=weekday)
+            if candidate >= anchor:
+                yield candidate
+
+
+def _monthly_dates(rule: RecurrenceRule, anchor: date, interval: int) -> Iterator[date]:
+    month_day = rule.get("month_day", anchor.day)
+    policy = rule.get("month_end", "last_day")
+    year, month = anchor.year, anchor.month
+    for cycle in range(_MAX_STEPS):
+        y, m = _add_months(year, month, interval * cycle)
+        last = _days_in_month(y, m)
+        if month_day == "last":
+            day = last
+        elif month_day <= last:
+            day = month_day
+        elif policy == "skip":
+            continue
+        else:
+            day = last
+        candidate = date(y, m, day)
+        if candidate >= anchor:
+            yield candidate
+
+
+_BY_FREQ = {"daily": _daily_dates, "weekly": _weekly_dates, "monthly": _monthly_dates}
+
+
+def _dates(rule: RecurrenceRule, anchor: date) -> Iterator[date]:
     """Candidate dates in ascending order, the cycle anchored at `anchor`
     (the first cycle includes `anchor` itself if it matches)."""
     interval = max(1, int(rule.get("interval", 1)))
     freq = rule["freq"]
-    if freq == "daily":
-        for step in range(_MAX_STEPS):
-            yield anchor + timedelta(days=interval * step)
-    elif freq == "weekly":
-        byday = sorted(rule.get("byday") or [anchor.weekday()])
-        week_start = anchor - timedelta(days=anchor.weekday())
-        for cycle in range(_MAX_STEPS):
-            base = week_start + timedelta(weeks=interval * cycle)
-            for weekday in byday:
-                candidate = base + timedelta(days=weekday)
-                if candidate >= anchor:
-                    yield candidate
-    elif freq == "monthly":
-        month_day = rule.get("month_day", anchor.day)
-        policy = rule.get("month_end", "last_day")
-        year, month = anchor.year, anchor.month
-        for cycle in range(_MAX_STEPS):
-            y, m = _add_months(year, month, interval * cycle)
-            last = _days_in_month(y, m)
-            if month_day == "last":
-                day = last
-            elif month_day <= last:
-                day = month_day
-            elif policy == "skip":
-                continue
-            else:
-                day = last
-            candidate = date(y, m, day)
-            if candidate >= anchor:
-                yield candidate
-    else:
+    by_freq = _BY_FREQ.get(freq)
+    if by_freq is None:
         raise ValueError(f"unknown recurrence freq {freq!r}")
+    yield from by_freq(rule, anchor, interval)
 
 
 def first_on_or_after(
-    rule: dict, start_floor: datetime, clock_time: time, strictly_after: datetime,
-) -> Optional[datetime]:
+    rule: RecurrenceRule, start_floor: datetime, clock_time: time, strictly_after: datetime,
+) -> datetime | None:
     """The first occurrence at `clock_time` on/after start_floor's date and
     strictly later than `strictly_after`."""
     for day in _dates(rule, start_floor.date()):
@@ -89,7 +103,7 @@ def first_on_or_after(
     return None
 
 
-def next_after(rule: dict, previous_due_local: datetime, ends_on: Optional[date] = None) -> Optional[datetime]:
+def next_after(rule: RecurrenceRule, previous_due_local: datetime, ends_on: date | None = None) -> datetime | None:
     """The occurrence after `previous_due_local`, same wall-clock time of
     day, or None once the series has run past ends_on."""
     clock_time = previous_due_local.time()
@@ -103,7 +117,7 @@ def next_after(rule: dict, previous_due_local: datetime, ends_on: Optional[date]
     return None
 
 
-def describe(rule: Optional[dict]) -> str:
+def describe(rule: RecurrenceRule | None) -> str:
     if not rule:
         return ""
     interval = int(rule.get("interval", 1))
@@ -111,7 +125,7 @@ def describe(rule: Optional[dict]) -> str:
     if freq == "daily":
         return "every day" if interval == 1 else f"every {interval} days"
     if freq == "weekly":
-        byday: List[int] = sorted(rule.get("byday") or [])
+        byday: list[int] = sorted(rule.get("byday") or [])
         if byday == [0, 1, 2, 3, 4]:
             return "every weekday"
         if byday == [5, 6]:

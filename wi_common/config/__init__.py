@@ -49,6 +49,10 @@ class KafkaConfig(BaseSettings):
     bootstrap_servers: str = Field(default="localhost:9092")
 
 
+# Committed to git: never a real key. TokenEncryption refuses it outside development.
+PLACEHOLDER_ENCRYPTION_KEY = "your-32-byte-encryption-key-here"
+
+
 class EncryptionConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ENCRYPTION_", env_file=_ENV_FILE, extra="ignore")
 
@@ -57,7 +61,7 @@ class EncryptionConfig(BaseSettings):
     # put the new key first, deploy, run scripts/rotate_encryption_key.py,
     # then drop the old key. Store it in the platform's secret store,
     # never in git.
-    key: str = Field(default="your-32-byte-encryption-key-here")
+    key: str = Field(default=PLACEHOLDER_ENCRYPTION_KEY)
     algorithm: str = Field(default="Fernet")
 
     @field_validator("key")
@@ -69,7 +73,7 @@ class EncryptionConfig(BaseSettings):
         return v
 
     @property
-    def keys(self) -> list:
+    def keys(self) -> list[str]:
         return [part.strip() for part in self.key.split(",") if part.strip()]
 
 
@@ -79,6 +83,20 @@ class GoogleConfig(BaseSettings):
     client_id: str = Field(default="")
     client_secret: str = Field(default="")
     redirect_uri: str = Field(default="http://localhost:8003/auth/callback")
+
+
+class SwiggyConfig(BaseSettings):
+    """Builders Club MCP client identity - client_id comes from the
+    one-time Dynamic Client Registration done by
+    scripts/register_swiggy_client.py, not minted per-request. No
+    client_secret field: the registered client uses
+    token_endpoint_auth_method "none" (a PKCE public client), so none is
+    needed - see wi_common/swiggy/oauth.py.
+    """
+    model_config = SettingsConfigDict(env_prefix="SWIGGY_", env_file=_ENV_FILE, extra="ignore")
+
+    client_id: str = Field(default="")
+    redirect_uri: str = Field(default="http://localhost:8003/auth/swiggy/callback")
 
 
 class GraphitiConfig(BaseSettings):
@@ -259,7 +277,7 @@ class SecurityConfig(BaseSettings):
     gmail_pubsub_service_account: str = Field(default="", alias="GMAIL_PUBSUB_SERVICE_ACCOUNT")
 
     @property
-    def cors_origins(self) -> list:
+    def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
@@ -343,6 +361,24 @@ class FeatureFlags(BaseSettings):
         allowlist = {national_number(p) for p in self.personfinder_phone_allowlist.split(",") if p.strip()}
         return not allowlist or normalized_target in allowlist
 
+    # Swiggy food ordering (Builders Club MCP) is a brand-new capability
+    # that spends real money on the user's real Swiggy account the moment
+    # confirm_place_food_order is called - default-off and allowlistable
+    # independently of the rest of the agent, same reasoning and same
+    # shape as personfinder_enabled above, until it's been exercised for
+    # real on a small, known cohort first.
+    swiggy_connectors_enabled: bool = Field(default=False)
+    swiggy_phone_allowlist: str = Field(default="")
+
+    def swiggy_enabled_for(self, phone_number: str) -> bool:
+        if not self.swiggy_connectors_enabled:
+            return False
+        from ..utils.phone import national_number
+
+        normalized_target = national_number(phone_number)
+        allowlist = {national_number(p) for p in self.swiggy_phone_allowlist.split(",") if p.strip()}
+        return not allowlist or normalized_target in allowlist
+
     # Nudges (typed reminders) has THREE independent switches, all default-off
     # or inert so a build containing it behaves exactly like the old build
     # until they are turned on:
@@ -354,7 +390,7 @@ class FeatureFlags(BaseSettings):
     #       email/calendar "yes" arbitration including reminder questions.
     #       Off = the webhook and pipeline run the pre-Nudges code paths.
     #   nudges_enabled + nudges_allowlist - who may CREATE and manage
-    #       reminders. Only an allowlisted number is given the manage_nudges
+    #       reminders. Only an allowlisted number is given the manage_reminders
     #       tool and its prompt text at all (see graph.get_agent_graph), so
     #       everyone else talks to the unchanged agent. Needs plumbing on.
     #       An empty allowlist means nobody.
@@ -395,7 +431,7 @@ class FeatureFlags(BaseSettings):
         # (Meta/WhatsApp sends bare digits with one included, e.g.
         # "918307952536"), while an allowlist entry typed by hand often
         # won't ("8307952536") - confirmed live (2026-11-02) as the reason
-        # an allowlisted number's manage_nudges tool never actually
+        # an allowlisted number's manage_reminders tool never actually
         # unlocked. Same fix as config.AppConfig.is_demo_phone elsewhere
         # in this codebase for the identical bug.
         from ..utils.phone import national_number
@@ -467,7 +503,7 @@ class FeatureFlags(BaseSettings):
 
     # Gates the WhatsApp-first cold-start onboarding path (a brand-new,
     # unrecognized phone number getting auto-onboarded entirely in-chat -
-    # see wi_super_root/agent/onboarding.py) - same off-by-default +
+    # see wi_super_root/onboarding/) - same off-by-default +
     # allowlist convention as langgraph_agent_enabled above, since this
     # creates real User rows from unauthenticated inbound WhatsApp
     # traffic and this app has had real incidents from under-gated
@@ -488,7 +524,7 @@ class FeatureFlags(BaseSettings):
 
     # Lets a specific WhatsApp number get the demo Circle "people you
     # might ask" carousel tacked onto its real agent answer (see
-    # wi_super_root/agent/pipeline.py's _answer_via_agent) - additive
+    # wi_super_root/whatsapp/turns.py's _answer_via_agent) - additive
     # only, never a branch that routes the number away from the real
     # agent (that would silently break Nudges and every other real tool
     # for it - confirmed live as a real risk before this shipped,
@@ -517,12 +553,29 @@ class FeatureFlags(BaseSettings):
         allowlist = {national_number(p) for p in self.demo_phone_allowlist.split(",") if p.strip()}
         return national_number(phone_number) in allowlist
 
+    # Whether the wi-criticality service helps decide if a demo number's
+    # turn gets the Circle and Expert carousels (wi_super_root/agent/
+    # criticality_gate.py). "off" (default): no user message is sent. "shadow": called
+    # and recorded, nothing changes. "gate": a confident "not critical" skips
+    # the carousels. Anything else reads as off, so a typo can't stop a
+    # service starting. Only messages from DEMO_PHONE_ALLOWLIST numbers are
+    # ever sent. (criticality_canary.py's made-up question is separate.)
+    criticality_mode: str = Field(default="off")
+
+    # Testing aid: replies on checked turns (so demo numbers only, mode not
+    # "off") carry the score. Turn off once testing is over.
+    criticality_show_score: bool = Field(default=False)
+
+    def criticality_mode_for(self, phone_number: str | None) -> str:
+        mode = self.criticality_mode.strip().lower()
+        return mode if mode in ("shadow", "gate") and self.is_demo_phone(phone_number) else "off"
+
     # One switch per ingestion-event consumer (see wi_common.events.log) -
     # each a fully independent on/off, not an allowlist (these gate a
     # background worker loop, not per-user behavior). Off just pauses that
-    # consumer's poll loop; its cursor (ingestion_event_cursors) isn't
-    # touched, so turning it back on resumes from exactly where it left
-    # off - no replay, no reprocessing, no gap-filling logic needed.
+    # consumer; its Kafka consumer-group offset isn't touched, so turning it
+    # back on resumes from where it left off (within the topic's 1-hour
+    # retention) - no replay, no reprocessing.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
     # wi_rag's consumer is the only writer of email into the graph (and the
@@ -547,6 +600,7 @@ class Settings(BaseSettings):
     kafka: KafkaConfig = KafkaConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     google: GoogleConfig = GoogleConfig()
+    swiggy: SwiggyConfig = SwiggyConfig()
     llm: LLMConfig = LLMConfig()
     ingestion: IngestionConfig = IngestionConfig()
     app: AppConfig = AppConfig()

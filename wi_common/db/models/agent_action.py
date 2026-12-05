@@ -12,7 +12,7 @@ routine deploy would mean a "yes" reply does nothing or errors.
 import enum
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -38,12 +38,12 @@ class PendingAgentAction(Base, UUIDMixin, TimestampMixin):
     # each only ever look up their own kind, never accidentally confirming
     # the other tool's pending action.
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    payload: Mapped[dict] = mapped_column(nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(nullable=False)
     status: Mapped[PendingActionStatus] = mapped_column(
         default=PendingActionStatus.PENDING, nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    executed_result: Mapped[Optional[dict]] = mapped_column(nullable=True)
+    executed_result: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
 
     __table_args__ = (
         Index("ix_pending_agent_actions_user_id_status", "user_id", "status"),

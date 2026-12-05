@@ -47,7 +47,6 @@ different needs, from "output one word" to "write the final answer."
 | `...::extract_date_range` | Resolves "last week" etc. into real dates | Tiny-medium (needs correct date arithmetic) | Same big model | Small/fast model - verify date math holds up before downgrading | Simple but easy to get subtly wrong. |
 | `...::answer_from_general_knowledge` | Answers non-personal questions ("capital of France") | Small-medium | Same big model | Small/fast model | General trivia doesn't need the best model. |
 | `wi_connectors/processors/gmail.py::_clean_content` | Strips email boilerplate while preserving every fact exactly | Medium (precision-sensitive - must never reword a fact) | Same big model | Small/fast model, but test it first | Has a strict "never reword" requirement - verify before downgrading. |
-| `wi_connectors/main.py` `/graph/ontology-gaps/suggest` | Occasional, human-triggered clustering of "misc" items into candidate category names | Small, infrequent | Same big model | Doesn't matter - runs rarely, on a button click | Not worth optimizing. |
 
 **Pattern:** one expensive model currently handles everything from "classify
 into 4 buckets" to "write the final answer." Splitting into a **small/fast

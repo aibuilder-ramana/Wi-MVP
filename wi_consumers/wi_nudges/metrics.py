@@ -7,10 +7,11 @@ reminder text.
 import argparse
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any, Optional
 
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import DeadlineIntakeStat, DeadlineSuggestion, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeOccurrence
 from wi_common.db.session import db_manager
@@ -18,13 +19,15 @@ from wi_common.db.session import db_manager
 from .state_machine import FIREABLE
 
 
-async def collect(session, since: datetime, now: Optional[datetime] = None) -> dict:
-    now = now or datetime.now(timezone.utc)
+async def collect(session: AsyncSession, since: datetime, now: datetime | None = None) -> dict[str, Any]:
+    now = now or datetime.now(UTC)
 
-    events = dict((await session.execute(
-        select(NudgeAuditEvent.event, func.count()).where(NudgeAuditEvent.created_at >= since)
-        .group_by(NudgeAuditEvent.event)
-    )).all())
+    events = {
+        event: count for event, count in (await session.execute(
+            select(NudgeAuditEvent.event, func.count()).where(NudgeAuditEvent.created_at >= since)
+            .group_by(NudgeAuditEvent.event)
+        )).all()
+    }
 
     attempts = {
         f"{channel}/{state}": count for channel, state, count in (await session.execute(
@@ -41,9 +44,11 @@ async def collect(session, since: datetime, now: Optional[datetime] = None) -> d
         )).all()
     }
 
-    states = dict((await session.execute(
-        select(NudgeOccurrence.state, func.count()).group_by(NudgeOccurrence.state)
-    )).all())
+    states = {
+        state: count for state, count in (await session.execute(
+            select(NudgeOccurrence.state, func.count()).group_by(NudgeOccurrence.state)
+        )).all()
+    }
 
     overdue = (await session.execute(
         select(func.count()).select_from(NudgeOccurrence).where(
@@ -107,7 +112,7 @@ async def collect(session, since: datetime, now: Optional[datetime] = None) -> d
 
 
 async def _main(hours: float) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     async with db_manager.session() as session:
         print(json.dumps(await collect(session, now - timedelta(hours=hours), now), indent=2, default=str))
     await db_manager.close()

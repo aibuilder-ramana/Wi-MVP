@@ -1,5 +1,5 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 
 NOT_FOUND_SENTINEL = "NOT_FOUND"
@@ -43,7 +43,7 @@ Given the question, reply with a comma-separated list of ONLY the categories mos
 
 
 def build_extract_date_range_prompt() -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     return f"""Today's date is {today}.
 
 If the question specifies or implies a time range (e.g. "last week", "this month", "yesterday", "in August", "last 3 days", "since Monday", "in July 2026", "during July"), reply with exactly two ISO dates separated by a comma: START,END - the earliest and latest date in the range (inclusive), resolved relative to today's date using ordinary calendar reasoning (e.g. "last week" means the 7 days up to and including today).
@@ -67,7 +67,7 @@ If the question has no time range at all - it's asking about something without a
 
 
 def build_extract_comparison_periods_prompt() -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     return f"""Today's date is {today}.
 
 If the question explicitly compares two DIFFERENT time periods against each other (e.g. "this month vs last month", "July compared to August", "this week versus last week") - not just one range, TWO distinct ones being set against each other - reply with exactly this shape, one line, no other text:
@@ -100,9 +100,9 @@ GENERAL_KNOWLEDGE_SYSTEM_PROMPT = (
 
 
 def build_synthesize_prompt(
-    comparison_periods: Optional[List[Tuple[str, datetime, datetime]]] = None,
+    comparison_periods: list[tuple[str, datetime, datetime]] | None = None,
 ) -> str:
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(UTC).date().isoformat()
     comparison_section = ""
     if comparison_periods:
         period_lines = "\n".join(
@@ -141,5 +141,5 @@ Respond with a single JSON object, no markdown code fences, no prose outside it,
 - "headline": the direct answer in one short line - easy to scan on a phone screen. If the question asks for a total, sum, or count and the relevant facts/entities contain the numbers needed, compute it yourself and state the result plainly here (e.g. "You spent ₹1,240 this month, across 3 orders."). Never invent a specific (amount, date, name) that isn't given. If none of the context actually answers the question, set this to exactly: {NOT_FOUND_SENTINEL}
 - "bullets": short supporting detail items (multiple orders, multiple transactions, a breakdown by category) - only include this when there's more than one item to break out. Empty list ([]) when a single fact already says it plainly in the headline and there's nothing further to list, or when "headline" is {NOT_FOUND_SENTINEL}.
 - "caveat": a short note when what you have may be incomplete (see the partial-information guidance above) or a wrong-direction fact had to be left out - null when there's nothing to caveat.
-"""
+"""  # noqa: S608 - an LLM prompt that mentions "select", not SQL
 

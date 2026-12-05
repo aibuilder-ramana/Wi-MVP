@@ -6,7 +6,7 @@ How Gmail gets in, end to end:
     api.py          POST /webhooks/gmail-pubsub - Google calls this; we queue
                     the notification on Kafka (core.kafka.publish) and ack
     push_consumer.py  reads that queue, runs one incremental sync for the user
-                    (core.pipeline), then renews the watch if it's expiring
+                    (core/sync.py), then renews the watch if it's expiring
     connector.py    GmailConnector - history.list since the stored historyId,
                     or the INGESTION_GMAIL_CATCHUP_DAYS catch-up
     processor.py    raw Gmail message -> clean text + metadata
@@ -20,7 +20,7 @@ Calendar has no Pub/Sub, so it is a direct webhook instead:
     calendar_push_consumer.py  one incremental sync by syncToken
     calendar_connector.py / calendar_processor.py  event -> plain text
 
-Each fetched email or event then goes through core/steps.py (ids-only
+Each fetched email or event then goes through core/ingest.py (ids-only
 IngestionDocument + an ingestion event carrying the text; nothing is
 stored), shared with every other connector.
 """
@@ -34,5 +34,5 @@ GMAIL_PUSH_CONSUMER_GROUP = "wi_producer_gmail_push"
 CALENDAR_PUSH_TOPIC = "calendar-push-notifications"
 CALENDAR_PUSH_CONSUMER_GROUP = "wi_connectors_calendar_push"
 
-# Imported for its ConnectorRegistry.register(...) side effect.
-from . import connector, calendar_connector  # noqa: E402,F401
+# Importing these registers the "gmail" and "calendar" sources (core/sources.py).
+from . import calendar_connector, connector  # noqa: F401 - imported to register the sources

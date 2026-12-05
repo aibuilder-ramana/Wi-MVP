@@ -6,19 +6,16 @@ import hmac
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token, verify_pubsub_push
-from wi_common.utils.phone import find_user_by_phone
-
 from wi_connectors.core import persistence
 from wi_connectors.core.kafka import publish
 
-from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC
-from . import calendar_watch, watch
+from . import CALENDAR_PUSH_TOPIC, GMAIL_PUSH_TOPIC, calendar_watch, watch
 
 logger = logging.getLogger("wi_connectors.wi_google.api")
 
@@ -26,7 +23,7 @@ router = APIRouter()
 
 
 @router.post("/webhooks/gmail-pubsub")
-async def gmail_pubsub_webhook(request: Request):
+async def gmail_pubsub_webhook(request: Request) -> dict[str, str]:
     """Pub/Sub push target for Gmail's users.watch() notifications. Decodes
     the notification, maps its emailAddress to a user, and queues it on
     Kafka for push_consumer.py - no Gmail API work happens here.
@@ -48,7 +45,7 @@ async def gmail_pubsub_webhook(request: Request):
     data_b64 = message.get("data", "")
     try:
         decoded = json.loads(base64.b64decode(data_b64).decode("utf-8")) if data_b64 else {}
-    except Exception:
+    except ValueError:      # bad base64, bad UTF-8 or bad JSON - all ValueError subclasses
         logger.warning("gmail pubsub payload not decodable", extra={"message_id": message.get("messageId")})
         return {"status": "ignored"}
 
@@ -70,15 +67,15 @@ async def gmail_pubsub_webhook(request: Request):
             payload={
                 "user_id": str(connection.user_id),
                 "history_id": history_id,
-                "received_at": datetime.now(timezone.utc).isoformat(),
+                "received_at": datetime.now(UTC).isoformat(),
             },
         )
-    except Exception:
+    except Exception as error:
         logger.exception(
             "failed to publish gmail push notification for user=%s - not acking, Pub/Sub will redeliver",
             connection.user_id,
         )
-        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+        raise HTTPException(status_code=500, detail="failed to durably queue notification") from error
 
     logger.info(
         "gmail pubsub notification: email=%s history_id=%s user_id=%s",
@@ -88,7 +85,7 @@ async def gmail_pubsub_webhook(request: Request):
 
 
 @router.post("/webhooks/google-calendar")
-async def google_calendar_webhook(request: Request):
+async def google_calendar_webhook(request: Request) -> dict[str, str]:
     """Calendar's events.watch() notifications. There is no body: the
     headers say which channel changed. A channel we don't know (an old one
     after renewal, or a disconnected connection) is acked and ignored; a
@@ -114,16 +111,16 @@ async def google_calendar_webhook(request: Request):
         await publish(
             CALENDAR_PUSH_TOPIC,
             key=str(user_id),
-            payload={"user_id": str(user_id), "received_at": datetime.now(timezone.utc).isoformat()},
+            payload={"user_id": str(user_id), "received_at": datetime.now(UTC).isoformat()},
         )
-    except Exception:
+    except Exception as error:
         logger.exception("failed to queue calendar notification for user=%s", user_id)
-        raise HTTPException(status_code=500, detail="failed to durably queue notification")
+        raise HTTPException(status_code=500, detail="failed to durably queue notification") from error
     logger.info("calendar notification queued user=%s", user_id)
     return {"status": "accepted"}
 
 
-async def _register_calendar(user_id: uuid.UUID) -> dict:
+async def _register_calendar(user_id: uuid.UUID) -> dict[str, Any]:
     """Calendar's channel next to Gmail's watch. Its failure never fails
     the Gmail registration: the next Gmail sync retries it."""
     try:
@@ -134,7 +131,7 @@ async def _register_calendar(user_id: uuid.UUID) -> dict:
 
 
 @router.post("/push/gmail/watch/{user_id}", dependencies=[Depends(require_service_token)])
-async def register_gmail_watch(user_id: str):
+async def register_gmail_watch(user_id: str) -> dict[str, Any]:
     """Registers (or re-registers) a user's Gmail watch and Calendar
     channel - called by wi_web_service right after Google connects. On a
     first connect each also queues its initial catch-up sync."""
@@ -143,21 +140,8 @@ async def register_gmail_watch(user_id: str):
     return result
 
 
-@router.post("/push/gmail/watch-by-phone/{phone_number}", dependencies=[Depends(require_service_token)])
-async def register_gmail_watch_by_phone(phone_number: str):
-    """Same, keyed by WhatsApp phone number - for manual testing/ops."""
-    async with db_manager.session() as session:
-        user = await find_user_by_phone(session, phone_number)
-        if user is None:
-            return {"status": "no_such_user"}
-        user_id = user.id
-    result = await watch.register_watch(user_id)
-    result["calendar"] = await _register_calendar(user_id)
-    return result
-
-
 @router.post("/push/gmail/stop/{connection_id}", dependencies=[Depends(require_service_token)])
-async def stop_gmail_watch(connection_id: str):
+async def stop_gmail_watch(connection_id: str) -> dict[str, Any]:
     """Called by wi_web_service on disconnect and account deletion
     (best-effort), before the grant is revoked: stops the Calendar channel
     and the Gmail watch instead of leaving them to expire."""

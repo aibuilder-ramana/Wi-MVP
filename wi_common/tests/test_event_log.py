@@ -3,7 +3,8 @@
 needed, AIOKafkaProducer/AIOKafkaConsumer are replaced with fakes.
 
 Three things matter here, per the module's own docstring:
-  - the outbox relay loop advances its cursor only after a confirmed send
+  - the outbox relay keeps going after a failed pass (its row handling is
+    tested against Postgres in test_outbox_relay_db.py)
   - the consumer loop commits only after process_fn succeeds
   - dead-lettering after max_attempts only commits once the DLQ publish
     itself succeeds - a DLQ-publish failure must block the commit and retry
@@ -18,47 +19,16 @@ import pytest
 from wi_common.events import log as event_log
 
 
-class _FakeCursorRow:
-    def __init__(self, last_processed_event_id: int = 0):
-        self.consumer_name = event_log._RELAY_CURSOR_NAME
-        self.last_processed_event_id = last_processed_event_id
+class _EmptySessionCM:
+    """A database session whose outbox is empty."""
 
+    async def __aenter__(self):
+        async def execute(_statement):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+        return SimpleNamespace(execute=execute)
 
-class _FakeSession:
-    """Just enough of AsyncSession for run_outbox_relay_loop: get() for
-    the cursor row, execute() for the IngestionEvent window query, add()/
-    flush() as no-ops (the cursor object itself is mutated in place).
-    """
-    def __init__(self, cursor_row, events):
-        self._cursor_row = cursor_row
-        self._events = events
-        self.statements = []
-
-    async def get(self, _model, _pk):
-        return self._cursor_row
-
-    async def execute(self, stmt):
-        self.statements.append(stmt)
-        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: self._events))
-
-    def add(self, _obj):
-        pass
-
-    async def flush(self):
-        pass
-
-
-def _fake_session_cm(cursor_row, events, sessions=None):
-    class _CM:
-        async def __aenter__(self):
-            session = _FakeSession(cursor_row, events)
-            if sessions is not None:
-                sessions.append(session)
-            return session
-
-        async def __aexit__(self, *_exc):
-            return False
-    return _CM()
+    async def __aexit__(self, *_exc):
+        return False
 
 
 def _fake_event(event_id: int, user_id="11111111-1111-1111-1111-111111111111", content=None, metadata=None):
@@ -71,76 +41,21 @@ def _fake_event(event_id: int, user_id="11111111-1111-1111-1111-111111111111", c
     )
 
 
-async def test_relay_loop_advances_cursor_only_after_a_successful_send(monkeypatch):
-    cursor_row = _FakeCursorRow(last_processed_event_id=0)
-    events = [_fake_event(1), _fake_event(2)]
-    stop = __import__("asyncio").Event()
-    send_count = {"n": 0}
-
-    async def _send_and_wait(*_args, **_kwargs):
-        # Stop is checked at the TOP of the next while-iteration, so
-        # setting it on the LAST send of this pass still lets the whole
-        # pass finish (including that event's cursor advance) - the
-        # next pass simply never starts.
-        send_count["n"] += 1
-        if send_count["n"] == len(events):
-            stop.set()
-
-    producer = AsyncMock()
-    producer.send_and_wait.side_effect = _send_and_wait
-
-    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer))
-    monkeypatch.setattr(event_log.db_manager, "session", lambda: _fake_session_cm(cursor_row, events))
-
-    await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
-
-    assert producer.send_and_wait.await_count == 2
-    assert cursor_row.last_processed_event_id == 2
-
-
-async def test_relay_loop_does_not_advance_past_a_failed_send(monkeypatch):
-    cursor_row = _FakeCursorRow(last_processed_event_id=0)
-    events = [_fake_event(1), _fake_event(2)]
-    producer = AsyncMock()
-    producer.send_and_wait.side_effect = [None, RuntimeError("broker down")]
-    stop = __import__("asyncio").Event()
-
-    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer))
-    monkeypatch.setattr(event_log.db_manager, "session", lambda: _fake_session_cm(cursor_row, events))
-
-    with pytest.raises(RuntimeError):
-        await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
-
-    # event 1 (the successful send) advanced the cursor; event 2 (the
-    # failed send) must not have - it will be re-sent next pass.
-    assert cursor_row.last_processed_event_id == 1
-
-
-async def test_relay_publishes_the_content_inline_then_clears_it_from_postgres(monkeypatch):
-    cursor_row = _FakeCursorRow(last_processed_event_id=0)
-    events = [_fake_event(1, content="Pay by Friday", metadata={"sender": "a@b.c", "title": "Email: Bill"})]
+async def test_the_relay_survives_the_database_going_away(monkeypatch):
     stop = asyncio.Event()
-    sent = []
+    attempts = {"n": 0}
 
-    async def _send_and_wait(_topic, value, key):
-        sent.append(json.loads(value))
+    def _session():
+        attempts["n"] += 1
+        if attempts["n"] <= 2:
+            raise ConnectionError("connection is closed")      # Postgres restarting
         stop.set()
+        return _EmptySessionCM()
 
-    producer = AsyncMock()
-    producer.send_and_wait.side_effect = _send_and_wait
-    sessions = []
-    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=producer))
-    monkeypatch.setattr(event_log.db_manager, "session", lambda: _fake_session_cm(cursor_row, events, sessions))
-
+    monkeypatch.setattr(event_log, "_get_producer", AsyncMock(return_value=AsyncMock()))
+    monkeypatch.setattr(event_log.db_manager, "session", _session)
     await event_log.run_outbox_relay_loop(stop=stop, poll_interval_seconds=0)
-
-    assert sent[0]["content"] == "Pay by Friday"
-    assert sent[0]["metadata"] == {"sender": "a@b.c", "title": "Email: Bill"}
-    clear = sessions[0].statements[-1]
-    from sqlalchemy.dialects import postgresql
-    sql = str(clear.compile(dialect=postgresql.dialect()))
-    assert clear.is_update and "event_metadata=NULL" in sql   # SQL NULL, not the JSON literal null
-    assert clear.compile().params["content"] is None
+    assert attempts["n"] == 3
 
 
 async def test_with_content_hands_over_the_content_from_the_message(monkeypatch):
@@ -206,6 +121,7 @@ def _one_shot_consumer(messages, stop_event):
     consumer.getmany = getmany
     consumer.commit = AsyncMock()
     consumer.seek = MagicMock()          # aiokafka's seek() is synchronous
+    consumer.assignment = MagicMock(return_value=set())  # so is assignment()
     return consumer, tp
 
 
@@ -295,6 +211,9 @@ class _PositionConsumer:
     def seek(self, tp, offset):
         self.seeks.append((tp.partition, offset))
         self.position[tp] = offset
+
+    def assignment(self):
+        return set()   # no lag reported by this fake
 
     async def commit(self, offsets):
         for tp, offset in offsets.items():

@@ -1,0 +1,431 @@
+"""calendar_tool.py's read, create, update and delete flows, each through its
+draft -> confirm / cancel handshake. Google Calendar is a fake that records
+every call; the pending-action store and DB session are faked. (Free slots and
+invite replies are in test_reply_slots_rsvp.py.)"""
+import inspect
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.messages import HumanMessage
+
+from wi_common.db.models import PendingActionStatus
+from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.google import calendar_tool as cal
+
+USER = uuid.uuid4()
+CONFIG = {"configurable": {"user_id": USER}}
+
+
+class _Call:
+    def __init__(self, result):
+        self._result = result
+
+    def execute(self):
+        return self._result
+
+
+class FakeCalendar:
+    """events().list/insert/patch/delete(...).execute(), recording each call."""
+
+    def __init__(self, items=()):
+        self.items = list(items)
+        self.pages: list[list[dict]] | None = None   # set to page events.list results
+        self.time_zone = "Asia/Kolkata"
+        self.calls: list[tuple[str, dict]] = []
+
+    def events(self):
+        return self
+
+    def list(self, **kwargs):
+        self.calls.append(("list", kwargs))
+        if self.pages is None:
+            return _Call({"items": self.items, "timeZone": self.time_zone})
+        index = int(kwargs.get("pageToken") or 0)
+        page = {"items": self.pages[index], "timeZone": self.time_zone}
+        if index + 1 < len(self.pages):
+            page["nextPageToken"] = str(index + 1)
+        return _Call(page)
+
+    def get(self, **kwargs):
+        self.calls.append(("get", kwargs))
+        return _Call(next(e for e in self.items if e["id"] == kwargs["eventId"]))
+
+    def insert(self, **kwargs):
+        self.calls.append(("insert", kwargs))
+        return _Call({"id": "new-event"})
+
+    def patch(self, **kwargs):
+        self.calls.append(("patch", kwargs))
+        return _Call({"id": kwargs["eventId"], "summary": kwargs["body"].get("summary", "Standup")})
+
+    def delete(self, **kwargs):
+        self.calls.append(("delete", kwargs))
+        return _Call(None)
+
+
+EVENT = {"id": "ev1", "summary": "Standup",
+         "start": {"dateTime": "2026-11-20T09:00:00+05:30"}, "end": {"dateTime": "2026-11-20T09:30:00+05:30"}}
+
+
+@pytest.fixture
+def world(monkeypatch):
+    state = SimpleNamespace(calendar=FakeCalendar([EVENT]), connected=True, drafts=[], pending=None, commits=0)
+
+    async def authed_service(_user, _api, _version):
+        return (state.calendar, object()) if state.connected else (None, None)
+
+    async def not_connected(_user, _connection):
+        return "Connect Google first.", None
+
+    async def create_pending_action(user_id, kind, payload, ttl):
+        state.drafts.append((kind, payload))
+
+    async def resolve_pending(_session, _user, *_args, **_kwargs):
+        return state.pending
+
+    class _Session:
+        async def commit(self):
+            state.commits += 1
+
+    @asynccontextmanager
+    async def session():
+        yield _Session()
+
+    monkeypatch.setattr(cal, "authed_service", authed_service)
+    monkeypatch.setattr(cal, "not_connected_message", not_connected)
+    monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
+    monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
+    monkeypatch.setattr(cal.db_manager, "session", session)
+    return state
+
+
+def _pending(kind, payload):
+    return SimpleNamespace(kind=kind, payload=payload, status=PendingActionStatus.PENDING, executed_result=None)
+
+
+async def run(tool, **kwargs):
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+        kwargs.setdefault("state", {"messages": []})
+    return await tool.coroutine(config=CONFIG, **kwargs)
+
+
+# --- reading ------------------------------------------------------------------------
+
+async def test_upcoming_events_are_listed_live(world):
+    world.calendar.items = [EVENT, {"summary": "Holiday", "start": {"date": "2026-11-25"}}, {}]
+    text, _ = await run(cal.get_upcoming_events, max_results=3)
+    assert text.splitlines() == [
+        "- Standup at 2026-11-20T09:00:00+05:30", "- Holiday at 2026-11-25", "- (no title) at ?",
+    ]
+    _, query = world.calendar.calls[0]
+    assert query["maxResults"] == 3 and query["singleEvents"] is True and query["orderBy"] == "startTime"
+
+
+async def test_no_upcoming_events(world):
+    world.calendar.items = []
+    assert (await run(cal.get_upcoming_events))[0] == "No upcoming events found."
+
+
+@pytest.mark.parametrize("tool", [cal.get_upcoming_events, cal.draft_delete_event])
+async def test_every_live_tool_asks_to_connect_google_first(world, tool):
+    world.connected = False
+    kwargs = {"event_query": "standup"} if tool is cal.draft_delete_event else {}
+    assert (await run(tool, **kwargs))[0] == "Connect Google first."
+
+
+# --- create -------------------------------------------------------------------------
+
+async def test_drafting_an_event_creates_nothing_yet(world):
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+                        when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
+                     end_iso="2026-11-20T14:00:00+05:30", attendees=["a@example.test"], location="Cafe")
+    assert "Draft ready - Lunch" in text and "with a@example.test" in text and "Reply 'yes'" in text
+    assert world.drafts == [("create_event", {"summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
+                                              "end_iso": "2026-11-20T14:00:00+05:30", "attendees": ["a@example.test"],
+                                              "location": "Cafe"})]
+    assert world.calendar.calls == []
+
+
+@pytest.mark.parametrize(("start", "end", "error"), [
+    ("tomorrow at 1", "2026-11-20T14:00:00Z", "valid ISO 8601"),
+    ("2026-11-20T13:00:00", "2026-11-20T14:00:00Z", "UTC offset"),   # naive start
+    ("2026-11-20T13:00:00Z", "2026-11-20T14:00:00", "UTC offset"),   # naive end
+])
+async def test_a_draft_with_a_bad_time_is_refused(world, start, end, error):
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso=start, end_iso=end, when_said="at 1",
+                        state={"messages": [HumanMessage("lunch at 1")]})
+    assert error in text and world.drafts == []
+
+
+async def test_confirming_creates_the_event_with_attendees(world):
+    world.pending = _pending("create_event", {"summary": "Lunch", "start_iso": "S", "end_iso": "E",
+                                              "attendees": ["a@example.test"], "location": "Cafe"})
+    text, _ = await run(drafts_tools.confirm_pending)
+
+    assert text == "Created the event: Lunch."
+    name, call = world.calendar.calls[0]
+    assert name == "insert" and call["calendarId"] == "primary"
+    assert call["body"] == {"summary": "Lunch", "start": {"dateTime": "S"}, "end": {"dateTime": "E"},
+                            "location": "Cafe", "attendees": [{"email": "a@example.test"}]}
+    assert world.pending.status == PendingActionStatus.EXECUTED
+    assert world.pending.executed_result == {"event_id": "new-event"} and world.commits == 1
+
+
+async def test_confirming_without_attendees_sends_none(world):
+    world.pending = _pending("create_event", {"summary": "Focus", "start_iso": "S", "end_iso": "E"})
+    await run(drafts_tools.confirm_pending)
+    assert "attendees" not in world.calendar.calls[0][1]["body"]
+
+
+@pytest.mark.parametrize("tool", [drafts_tools.confirm_pending, drafts_tools.confirm_pending, drafts_tools.confirm_pending])
+async def test_confirming_with_nothing_pending_changes_nothing(world, tool):
+    world.pending = "There's no pending draft to confirm."
+    text, _ = await run(tool)
+    assert text == "There's no pending draft to confirm."
+    assert world.calendar.calls == [] and world.commits == 0
+
+
+@pytest.mark.parametrize(("tool", "kind"), [
+    (drafts_tools.confirm_pending, "create_event"),
+    (drafts_tools.confirm_pending, "update_event"),
+    (drafts_tools.confirm_pending, "delete_event"),
+])
+async def test_confirming_after_google_was_disconnected_asks_to_reconnect(world, tool, kind):
+    world.pending = _pending(kind, {"summary": "x", "event_id": "ev1", "changes": {}})
+    world.connected = False
+    assert (await run(tool))[0] == "Connect Google first."
+    assert world.pending.status == PendingActionStatus.PENDING
+
+
+@pytest.mark.parametrize(("tool", "kind", "message"), [
+    (drafts_tools.cancel_pending, "create_event", "Cancelled - the event was not created."),
+    (drafts_tools.cancel_pending, "update_event", "Cancelled - the event was not changed."),
+    (drafts_tools.cancel_pending, "delete_event", "Cancelled - the event was not deleted."),
+])
+async def test_cancelling_a_draft(world, tool, kind, message):
+    world.pending = _pending(kind, {})
+    assert (await run(tool))[0] == message
+    assert world.pending.status == PendingActionStatus.CANCELLED and world.commits == 1
+    assert world.calendar.calls == []
+
+
+@pytest.mark.parametrize("tool", [drafts_tools.cancel_pending, drafts_tools.cancel_pending, drafts_tools.cancel_pending])
+async def test_cancelling_with_nothing_pending(world, tool):
+    world.pending = "Nothing to cancel."
+    assert (await run(tool))[0] == "Nothing to cancel." and world.commits == 0
+
+
+# --- finding one event ----------------------------------------------------------------
+
+@pytest.mark.parametrize(("items", "expected"), [
+    ([], "Couldn't find an upcoming event matching \"standup\""),
+    ([EVENT, EVENT], "More than one upcoming event matches \"standup\""),
+])
+async def test_an_event_must_match_exactly_once(world, items, expected):
+    world.calendar.items = items
+    text, _ = await run(cal.draft_delete_event, event_query="standup")
+    assert text.startswith(expected) and world.drafts == []
+
+
+# --- update -------------------------------------------------------------------------
+
+async def test_moving_only_the_time_keeps_the_date_and_length(world):
+    text, _ = await run(cal.draft_update_event, event_query="standup", new_start_time="10:30")
+
+    kind, payload = world.drafts[0]
+    assert kind == "update_event" and payload["event_id"] == "ev1"
+    assert payload["changes"]["start_iso"] == "2026-11-20T10:30:00+05:30"
+    assert payload["changes"]["end_iso"] == "2026-11-20T11:00:00+05:30"
+    assert "start to 2026-11-20T10:30:00+05:30" in text
+    _, query = world.calendar.calls[0]
+    assert query["q"] == "standup" and query["maxResults"] == 5
+
+
+async def test_renaming_and_moving_location(world):
+    text, _ = await run(cal.draft_update_event, event_query="standup", new_summary="Sync", new_location="Room 2")
+    payload = world.drafts[0][1]
+    assert payload["summary"] == "Sync" and payload["start_iso"] == EVENT["start"]["dateTime"]
+    assert payload["changes"] == {"summary": "Sync", "start_iso": None, "end_iso": None, "location": "Room 2"}
+    assert 'title to "Sync"' in text and 'location to "Room 2"' in text
+
+
+async def test_a_draft_with_no_changes_says_so(world):
+    text, _ = await run(cal.draft_update_event, event_query="standup")
+    assert "no changes given" in text
+
+
+@pytest.mark.parametrize(("kwargs", "error"), [
+    ({"new_start_iso": "soon"}, "new_start_iso must be a valid ISO 8601"),
+    ({"new_end_iso": "2026-11-20T10:00:00"}, "new_end_iso must include a UTC offset"),
+    ({"new_start_time": "half past ten"}, "new_start_time must be HH:MM"),
+])
+async def test_a_bad_update_is_refused(world, kwargs, error):
+    text, _ = await run(cal.draft_update_event, event_query="standup", **kwargs)
+    assert error in text and world.drafts == []
+
+
+async def test_an_all_day_event_cannot_be_moved_by_time(world):
+    world.calendar.items = [{"id": "h", "summary": "Holiday", "start": {"date": "2026-11-25"}, "end": {"date": "2026-11-26"}}]
+    text, _ = await run(cal.draft_update_event, event_query="holiday", new_start_time="10:00")
+    assert "only works for an event with a set time" in text
+
+
+async def test_confirming_an_update_patches_only_what_changed(world):
+    world.pending = _pending("update_event", {"event_id": "ev1", "summary": "Standup", "changes": {
+        "summary": None, "start_iso": "S2", "end_iso": "E2", "location": "Room 2"}})
+    text, _ = await run(drafts_tools.confirm_pending)
+
+    name, call = world.calendar.calls[0]
+    assert name == "patch" and call["eventId"] == "ev1"
+    assert call["body"] == {"start": {"dateTime": "S2"}, "end": {"dateTime": "E2"}, "location": "Room 2"}
+    assert text == "Updated the event: Standup." and world.pending.status == PendingActionStatus.EXECUTED
+
+
+# --- delete -------------------------------------------------------------------------
+
+async def test_drafting_a_delete_deletes_nothing_yet(world):
+    text, _ = await run(cal.draft_delete_event, event_query="standup")
+    assert text.startswith('Found "Standup" at 2026-11-20T09:00:00+05:30') and "Reply 'yes' to delete" in text
+    assert world.drafts[0] == ("delete_event", {"event_id": "ev1", "summary": "Standup",
+                                                "start_iso": EVENT["start"]["dateTime"], "end_iso": EVENT["end"]["dateTime"]})
+    assert [name for name, _ in world.calendar.calls] == ["list"]
+
+
+async def test_confirming_a_delete_deletes_that_event(world):
+    world.pending = _pending("delete_event", {"event_id": "ev1", "summary": "Standup"})
+    text, _ = await run(drafts_tools.confirm_pending)
+    assert world.calendar.calls == [("delete", {"calendarId": "primary", "eventId": "ev1"})]
+    assert text == "Deleted the event: Standup." and world.pending.executed_result == {"event_id": "ev1"}
+
+
+# --- same_day_at ----------------------------------------------------------------------
+
+@pytest.mark.parametrize(("event", "hhmm", "expected"), [
+    (EVENT, "16:00", ("2026-11-20T16:00:00+05:30", "2026-11-20T16:30:00+05:30")),
+    ({"start": {"dateTime": "2026-11-20T09:00:00Z"}, "end": {"dateTime": "2026-11-20T10:15:00Z"}}, " 7:05 ",
+     ("2026-11-20T07:05:00+00:00", "2026-11-20T08:20:00+00:00")),
+    (EVENT, "25:00", None),
+    (EVENT, "10", None),
+    ({"start": {"date": "2026-11-20"}}, "10:00", None),
+    ({}, "10:00", None),
+])
+def test_same_day_at(event, hhmm, expected):
+    assert cal.same_day_at(event, hhmm) == expected
+
+
+# --- free slots (the tool; the slot maths is in test_reply_slots_rsvp.py) -----------
+
+MONDAY = "2030-01-07"   # far enough ahead that "now" never trims the day
+
+
+@pytest.fixture
+def no_stored_zone(monkeypatch):
+    async def stored(_user):
+        return None
+    monkeypatch.setattr(cal, "stored_timezone", stored)
+
+
+async def test_free_slots_reads_every_page_in_the_users_zone(world, monkeypatch):
+    async def stored(_user):
+        return "Europe/London"
+    monkeypatch.setattr(cal, "stored_timezone", stored)
+    world.calendar.pages = [
+        [{"start": {"dateTime": "2030-01-07T09:00:00+00:00"}, "end": {"dateTime": "2030-01-07T12:00:00+00:00"}}],
+        [{"start": {"dateTime": "2030-01-07T13:00:00+00:00"}, "end": {"dateTime": "2030-01-07T17:00:00+00:00"}}],
+    ]
+    text, _ = await run(cal.find_free_slots, start_date=MONDAY, end_date=MONDAY, duration_minutes=60)
+
+    assert text == "Free times (Europe/London):\n- Mon 07 Jan: 12:00-13:00, 17:00-18:00"
+    lists = [c for name, c in world.calendar.calls if name == "list"]
+    assert [c.get("pageToken") for c in lists] == [None, "1"]           # both pages, no zone probe
+    assert lists[0]["timeMin"] == "2030-01-07T00:00:00+00:00" and lists[0]["timeMax"] == "2030-01-08T00:00:00+00:00"
+
+
+async def test_free_slots_falls_back_to_the_calendars_zone(world, no_stored_zone):
+    world.calendar.items = []
+    text, _ = await run(cal.find_free_slots, start_date=MONDAY, end_date=MONDAY)
+    assert text.startswith("Free times (Asia/Kolkata):") and "09:00-18:00" in text
+    assert world.calendar.calls[0][1] == {"calendarId": "primary", "maxResults": 1}   # the zone probe
+
+
+async def test_free_slots_uses_utc_for_an_unknown_zone(world, no_stored_zone):
+    world.calendar.items, world.calendar.time_zone = [], "Mars/Olympus"
+    assert (await run(cal.find_free_slots, start_date=MONDAY, end_date=MONDAY))[0].startswith("Free times (UTC):")
+
+
+async def test_free_slots_accepts_dates_in_either_order_and_caps_at_two_weeks(world, no_stored_zone):
+    world.calendar.items = []
+    text, _ = await run(cal.find_free_slots, start_date="2030-02-28", end_date=MONDAY)
+    assert text.count("\n- ") == 14 and "Mon 07 Jan" in text and "Sun 20 Jan" in text
+
+
+@pytest.mark.parametrize(("kwargs", "error"), [
+    ({"start_date": "next week", "end_date": MONDAY}, "must be YYYY-MM-DD"),
+    ({"start_date": MONDAY, "end_date": MONDAY, "day_start_hour": 18, "day_end_hour": 9}, "don't make sense"),
+    ({"start_date": MONDAY, "end_date": MONDAY, "duration_minutes": 0}, "don't make sense"),
+])
+async def test_free_slots_refuses_nonsense(world, kwargs, error):
+    assert error in (await run(cal.find_free_slots, **kwargs))[0]
+    assert world.calendar.calls == []
+
+
+async def test_free_slots_asks_to_connect_google(world):
+    world.connected = False
+    assert (await run(cal.find_free_slots, start_date=MONDAY, end_date=MONDAY))[0] == "Connect Google first."
+
+
+# --- invite replies -------------------------------------------------------------------
+
+INVITE = {"id": "inv1", "summary": "Design review", "organizer": {"email": "lead@example.test"},
+          "start": {"dateTime": "2026-11-21T15:00:00Z"}, "end": {"dateTime": "2026-11-21T16:00:00Z"},
+          "attendees": [{"email": "lead@example.test", "responseStatus": "accepted"},
+                        {"email": "me@example.test", "self": True, "responseStatus": "needsAction"}]}
+
+
+async def test_drafting_an_invite_reply_answers_nothing_yet(world):
+    world.calendar.items = [INVITE]
+    text, _ = await run(cal.draft_respond_to_invite, event_query="design", response="tentative")
+    assert text == ('Found "Design review" at 2026-11-21T15:00:00Z, from lead@example.test. '
+                    "Reply 'yes' to reply maybe to it, or 'no' to leave it as it is.")
+    assert world.drafts[0] == ("respond_event", {"event_id": "inv1", "summary": "Design review",
+                                                 "start_iso": "2026-11-21T15:00:00Z", "end_iso": "2026-11-21T16:00:00Z",
+                                                 "response": "tentative"})
+
+
+@pytest.mark.parametrize("event", [
+    {**INVITE, "organizer": {"email": "me@example.test", "self": True}},   # the user organised it
+    {**INVITE, "attendees": [{"email": "lead@example.test"}]},              # the user isn't on it
+], ids=["own-event", "not-invited"])
+async def test_only_someone_elses_invite_can_be_answered(world, event):
+    world.calendar.items = [event]
+    text, _ = await run(cal.draft_respond_to_invite, event_query="design", response="accepted")
+    assert "not an invite from someone else" in text and world.drafts == []
+
+
+async def test_confirming_an_invite_reply_tells_the_organizer(world):
+    world.calendar.items = [INVITE]
+    world.pending = _pending("respond_event", {"event_id": "inv1", "summary": "Design review", "response": "declined"})
+    text, _ = await run(drafts_tools.confirm_pending)
+
+    assert text == 'Declined "Design review".'
+    name, patch = world.calendar.calls[-1]
+    assert name == "patch" and patch["sendUpdates"] == "all"
+    assert patch["body"]["attendees"][1] == {"email": "me@example.test", "self": True, "responseStatus": "declined"}
+    assert patch["body"]["attendees"][0]["responseStatus"] == "accepted"   # nobody else's answer changes
+    assert world.pending.executed_result == {"event_id": "inv1", "response": "declined"}
+
+
+async def test_confirming_after_being_removed_from_the_invite(world):
+    world.calendar.items = [{**INVITE, "attendees": [{"email": "lead@example.test"}]}]
+    world.pending = _pending("respond_event", {"event_id": "inv1", "summary": "Design review", "response": "accepted"})
+    text, _ = await run(drafts_tools.confirm_pending)
+    assert "no longer on that invite" in text
+    assert [name for name, _ in world.calendar.calls] == ["get"] and world.pending.status == PendingActionStatus.PENDING
+
+
+async def test_cancelling_an_invite_reply(world):
+    world.pending = _pending("respond_event", {})
+    assert (await run(drafts_tools.cancel_pending))[0] == "Okay - the invite was left unanswered."
+    assert world.pending.status == PendingActionStatus.CANCELLED

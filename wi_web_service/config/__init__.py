@@ -3,8 +3,8 @@
 Google OAuth client config, the database, and encryption all live in
 wi_common - this only covers the service's own host/port/logging.
 """
-import re
 from functools import lru_cache
+
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,7 +14,7 @@ class AppConfig(BaseSettings):
 
     env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    host: str = Field(default="0.0.0.0", alias="HOST")  # nosec B104 - must listen on all interfaces inside its container
+    host: str = Field(default="0.0.0.0", alias="HOST")  # noqa: S104  # nosec B104 - must listen on all interfaces inside its container
     port: int = Field(default=8003, alias="PORT")
     # Total active-account ceiling for signup (see auth/invites.py) - a
     # config value rather than hardcoded like the initial cohort, since
@@ -35,12 +35,59 @@ class AppConfig(BaseSettings):
     # either, demo.getwi.app's special behavior was removed entirely) are
     # always real for everyone - this allowlist is the one remaining place
     # "demo" means anything, and it's additive to the real pipeline, never
-    # a branch away from it (see wi_super_root/agent/pipeline.py's own
+    # a branch away from it (see wi_super_root/whatsapp/turns.py's own
     # copy of this same check for the WhatsApp side). Closed by default
     # (empty = nobody) - unlike the open-by-default phone allowlists in
     # wi_common/config, this is a narrow, deliberate allowlist, not a
     # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
+    # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
+    # default: every route answers 404 and /api/me carries no expert.
+    expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
+    # Markets an expert can sign up from, comma-separated: "IN,US". Closed
+    # by default (empty = nobody), like every new allowlist.
+    expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
+    # The model for the onboarding's AI steps (OpenAI only; other providers
+    # use LLM_MODEL). gpt-6-luna with reasoning "none": the demo's tuned
+    # setup. Empty effort = the model's default reasoning.
+    expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
+    expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
+    # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
+    # (2026-11-29): same accuracy as larger models on English, twice as fast.
+    expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
+
+    # The real-person check (/api/me/expert/identity-check). The method is
+    # still being chosen (contract §7.1), so there is no "live" yet:
+    # "off" (default) answers 503; "mock" decides from the file name and is
+    # refused when APP_ENV=production, so it can never verify a real expert.
+    expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
+
+    # "Sign in with Google" for the expert's name and verified email
+    # (/api/me/expert/google/connect). "off" (default): 503. "live": Google,
+    # identity scopes only, through EXPERT_GOOGLE_REDIRECT_URI (register it
+    # in the Google client). "mock": no Google, a fixed identity; ignored in
+    # production. After the callback the browser goes to
+    # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
+    expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
+    expert_google_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
+    )
+    expert_onboarding_return_url: str = Field(
+        default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
+    )
+
+    def expert_google(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.expert_google_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
+
+    def expert_identity_mock(self) -> bool:
+        return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
+
+    def expert_markets_open(self) -> frozenset[str]:
+        return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 
     def is_demo_phone(self, phone_number: str | None) -> bool:
         if not phone_number:
@@ -87,8 +134,8 @@ class RedisConfig(BaseSettings):
     url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
 
 
-_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"
-_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"
+_DEV_PLACEHOLDER_SECRET_KEY = "dev-only-change-me"  # noqa: S105 - dev placeholder; production refuses to start with it
+_DEV_PLACEHOLDER_OTP_SECRET_KEY = "dev-only-change-me-otp"  # noqa: S105 - dev placeholder; production refuses to start with it
 
 
 class SessionConfig(BaseSettings):
@@ -120,29 +167,49 @@ class SessionConfig(BaseSettings):
     cookie_domain: str = Field(default="")
 
 
-class InternalDashboardConfig(BaseSettings):
-    """The /internal/dashboard ops page - no real admin-role system, since
-    this is read-only-mostly monitoring for the team, not a feature end
-    users ever see. Two ways in: phone_number, matched against the
-    caller's own signed-in Wi session (auth/session.py) - open the page
-    while already logged in, no token to copy/mistype - or token, a
-    shared secret for non-browser callers (this codebase's own automated
-    admin calls) that have no session cookie to present. Service URLs
-    default to Railway's private-networking hostnames
-    (<service>.railway.internal), the same pattern wi_common.config's
-    IngestionConfig.pipeline_url already uses - no public domain
-    dependency, no extra latency/cost from routing through the edge.
-    """
+class ServiceUrlsConfig(BaseSettings):
+    """Private-network URLs of the other services this one calls (account
+    deletion, ops, and the post-Google-connect calls). Env names keep their
+    historical ADMIN_ prefix (e.g. ADMIN_INGESTION_URL)."""
 
     model_config = SettingsConfigDict(env_prefix="ADMIN_", extra="ignore")
 
-    # Empty by default so the dashboard is refused, not silently open, on
-    # any deployment that hasn't set at least one of these.
-    token: str = Field(default="")
-    phone_number: str = Field(default="", alias="ADMIN_PHONE_NUMBER")
     ingestion_url: str = Field(default="http://wi-ingestion.railway.internal:8000")
     super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
-    llm_gateway_url: str = Field(default="http://llm-gateway.railway.internal:8000")
+
+
+class McpConfig(BaseSettings):
+    """The Claude connector (wi_web_service/mcp_connector/): an MCP server plus the
+    OAuth sign-in Claude uses to reach one Wi account. Off until MCP_ENABLED
+    is true and MCP_TOKEN_SECRET is a real secret."""
+
+    model_config = SettingsConfigDict(env_prefix="MCP_", extra="ignore")
+
+    enabled: bool = Field(default=False)
+    # Where the connector lives: Claude is given f"{public_url}/mcp". It
+    # answers only its own paths there (mcp_connector/server.ConnectorPaths), so it
+    # shares beta.getwi.app with the web app - no extra custom domain.
+    public_url: str = Field(default="https://beta.getwi.app")
+    # Signs the connector's access and refresh tokens - its own secret, so
+    # a leak of the session secret doesn't also open the connector.
+    token_secret: str = Field(default="")
+    access_token_minutes: int = Field(default=60, ge=5, le=24 * 60)
+    refresh_token_days: int = Field(default=30, ge=1, le=90)
+    # Where Claude or ChatGPT may send the user back after "Allow" (exact
+    # match), plus loopback addresses for desktop clients (RFC 8252) and
+    # ChatGPT's per-connection callbacks (provider.CHATGPT_CALLBACK).
+    allowed_redirect_uris: str = Field(
+        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,"
+                "https://chatgpt.com/connector_platform_oauth_redirect",
+    )
+    allow_loopback_redirects: bool = Field(default=True)
+
+    @property
+    def host(self) -> str:
+        return self.public_url.split("://", 1)[-1].split("/", 1)[0]
+
+    def redirect_allowlist(self) -> set[str]:
+        return {uri.strip() for uri in self.allowed_redirect_uris.split(",") if uri.strip()}
 
 
 class Settings(BaseSettings):
@@ -157,7 +224,8 @@ class Settings(BaseSettings):
     meta_whatsapp: MetaWhatsAppConfig = MetaWhatsAppConfig()
     redis: RedisConfig = RedisConfig()
     session: SessionConfig = SessionConfig()
-    admin: InternalDashboardConfig = InternalDashboardConfig()
+    admin: ServiceUrlsConfig = ServiceUrlsConfig()
+    mcp: McpConfig = McpConfig()
 
     @model_validator(mode="after")
     def _require_real_secrets_outside_dev(self) -> "Settings":
@@ -175,6 +243,8 @@ class Settings(BaseSettings):
             leaked.append("SESSION_SECRET_KEY")
         if self.session.otp_secret_key == _DEV_PLACEHOLDER_OTP_SECRET_KEY:
             leaked.append("SESSION_OTP_SECRET_KEY")
+        if self.mcp.enabled and len(self.mcp.token_secret) < 32:
+            leaked.append("MCP_TOKEN_SECRET (32+ characters, with MCP_ENABLED)")
         if leaked:
             raise RuntimeError(
                 f"{' and '.join(leaked)} must be set to a real secret when APP_ENV "

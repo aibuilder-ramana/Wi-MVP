@@ -7,46 +7,45 @@ per-source data (gmail, calendar) plus one shared sync checkpoint
 shares one Base/metadata, so cross-file ForeignKey references ("users.id"
 etc.) resolve normally as long as this module is imported first.
 """
-from .base import Base, BaseModel, UUIDMixin, TimestampMixin, SoftDeleteMixin, SoftDeleteModel
+from .agent_action import PendingActionStatus, PendingAgentAction
+from .auth_state import AuthLoginCode, AuthRateLimit, AuthUsedToken
+from .base import Base, BaseModel, SoftDeleteMixin, SoftDeleteModel, TimestampMixin, UUIDMixin
 from .enums import (
-    UserStatus,
-    GoogleConnectionStatus,
-    SyncStatus,
     CalendarEventStatus,
+    GoogleConnectionStatus,
     SourceType,
-    SyncJobStatus,
-    SyncJobType,
+    SwiggyConnectionStatus,
+    SyncStatus,
+    UserStatus,
 )
-from .user import User
-from .google_connection import GoogleConnection
-from .sync_state import ConnectorSyncState
-from .ingestion import IngestionDocument
-from .ingestion_event import IngestionEvent, IngestionEventCursor, IngestionEventFailure
-from .operational import (
-    SyncJob,
-    QueryEvent,
-    IngestionItemEvent,
-    ExpertRecommendation,
-    LLMDailySpend,
+from .expert import (
+    Expert,
+    ExpertConsent,
+    ExpertCredential,
+    ExpertCredentialFile,
+    ExpertExpertise,
+    ExpertIdentityCheck,
+    ExpertOffering,
+    ExpertSource,
+    TaxonomyDomain,
+    TaxonomyExpertise,
 )
-from .waitlist import WaitlistEntry
-from .topic_alias import TopicAlias
-from .topic_link import TopicLink
 from .expertise import (
-    ExpertiseTopic,
-    ExpertisePerson,
-    ExpertiseSourceObject,
     ExpertiseClaim,
     ExpertiseClaimEvidence,
+    ExpertisePerson,
     ExpertisePersonTopicScore,
+    ExpertiseSourceObject,
+    ExpertiseTopic,
 )
-from .agent_action import PendingAgentAction, PendingActionStatus
+from .google_connection import GoogleConnection
 from .inbound_message import InboundMessage
-from .linkedin_profile import UserLinkedInProfile
+from .ingestion import IngestionDocument
+from .ingestion_event import IngestionEvent
+from .memory import MEMORY_SOURCES, UserMemory, UserPreference, UserProfileImport
 from .nudge import (
     DeadlineIntakeStat,
     DeadlineSuggestion,
-    SuggestionPreference,
     Nudge,
     NudgeAuditEvent,
     NudgeDeliveryAttempt,
@@ -60,22 +59,41 @@ from .nudge import (
     NudgeStatusEvent,
     OccurrenceState,
     SuggestionDelivery,
+    SuggestionPreference,
     SuggestionStatus,
 )
+from .operational import (
+    ExpertRecommendation,
+    LLMDailySpend,
+    LLMUsageDaily,
+    QueryEvent,
+)
+from .swiggy_connection import SwiggyConnection
+from .sync_state import ConnectorSyncState
+from .topic_alias import TopicAlias
+from .topic_link import TopicLink
+from .user import User
+from .waitlist import WaitlistEntry
 
 __all__ = [
+    "AuthLoginCode",
+    "AuthRateLimit",
+    "AuthUsedToken",
     "Base", "BaseModel", "UUIDMixin", "TimestampMixin", "SoftDeleteMixin", "SoftDeleteModel",
-    "UserStatus", "GoogleConnectionStatus", "SyncStatus",
-    "CalendarEventStatus", "SourceType", "SyncJobStatus", "SyncJobType",
-    "User", "GoogleConnection", "ConnectorSyncState",
-    "IngestionDocument", "IngestionEvent", "IngestionEventCursor", "IngestionEventFailure",
-    "SyncJob", "QueryEvent", "IngestionItemEvent",
-    "ExpertRecommendation", "LLMDailySpend", "WaitlistEntry",
+    "UserStatus", "GoogleConnectionStatus", "SwiggyConnectionStatus", "SyncStatus",
+    "CalendarEventStatus", "SourceType",
+    "User", "GoogleConnection", "SwiggyConnection", "ConnectorSyncState",
+    "IngestionDocument", "IngestionEvent",
+    "QueryEvent",
+    "ExpertRecommendation", "LLMDailySpend", "LLMUsageDaily", "WaitlistEntry",
     "TopicAlias", "TopicLink",
+    "Expert", "ExpertSource", "ExpertOffering", "ExpertConsent", "ExpertIdentityCheck",
+    "ExpertExpertise", "ExpertCredential", "ExpertCredentialFile", "TaxonomyDomain", "TaxonomyExpertise",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
-    "InboundMessage", "UserLinkedInProfile",
+    "InboundMessage",
+    "UserMemory", "UserPreference", "UserProfileImport", "MEMORY_SOURCES",
     "Nudge", "NudgeAuditEvent", "NudgeDeliveryAttempt", "NudgeKind", "NudgeListSnapshot",
     "NudgeOccurrence", "NudgeOperation", "NudgePreference", "NudgeRuntimeFlag", "NudgeState", "NudgeStatusEvent",
     "OccurrenceState", "DeadlineSuggestion", "SuggestionPreference", "DeadlineIntakeStat", "SuggestionDelivery", "SuggestionStatus",

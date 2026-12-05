@@ -8,21 +8,20 @@ V1's Google-Custom-Search-snippet approach wholesale by changing only
 what's inside those two files - this file only grew new fields (richer
 data the new method can actually surface), it never had to change shape.
 """
-from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
 
 class WorkExperienceEntry(BaseModel):
-    company: Optional[str] = None
-    title: Optional[str] = None
-    dates: Optional[str] = None
+    company: str | None = None
+    title: str | None = None
+    dates: str | None = None
 
 
 class EducationEntry(BaseModel):
-    school: Optional[str] = None
-    degree: Optional[str] = None
-    dates: Optional[str] = None
+    school: str | None = None
+    degree: str | None = None
+    dates: str | None = None
 
 
 class LinkedInProfile(BaseModel):
@@ -32,13 +31,13 @@ class LinkedInProfile(BaseModel):
         "distinct from `found=True` with every field still empty, which means "
         "a result existed but nothing could be confidently read from it."
     )
-    name: Optional[str] = None
-    headline: Optional[str] = None
-    location: Optional[str] = None
-    work_experience: List[WorkExperienceEntry] = Field(default_factory=list)
-    education: List[EducationEntry] = Field(default_factory=list)
-    skills: List[str] = Field(default_factory=list)
-    summary: Optional[str] = None
+    name: str | None = None
+    headline: str | None = None
+    location: str | None = None
+    work_experience: list[WorkExperienceEntry] = Field(default_factory=list)
+    education: list[EducationEntry] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    summary: str | None = None
     # Which extraction method produced this - "llm_search_v2" today (was
     # "google_search_v1"). Lets a caller tell methods apart without a
     # schema change if a later version replaces this one too.
@@ -46,4 +45,4 @@ class LinkedInProfile(BaseModel):
     # The broad search's raw text, capped, kept for transparency/
     # debugging and so a later version can re-extract from already-
     # fetched text without a new search.
-    raw_snippet: Optional[str] = None
+    raw_snippet: str | None = None

@@ -1,13 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import select
 
 from wi_common.db.models import Nudge, NudgeOccurrence
-
 from wi_nudges.schemas import NudgeCommand, NudgeContext
 
-NOW = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)   # Thu 3:00 PM Pacific (PDT)
+NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)   # Thu 3:00 PM Pacific (PDT)
 
 
 def ctx(user_id, phone="+14155550100", msg="wamid.in.1", now=NOW) -> NudgeContext:
@@ -18,7 +17,7 @@ def cmd(action="create", request="", **kw) -> NudgeCommand:
     return NudgeCommand(action=action, request=request or action, **kw)
 
 
-async def occurrences(db, user_id, nudge_title: Optional[str] = None):
+async def occurrences(db, user_id, nudge_title: str | None = None):
     async with db.session() as session:
         stmt = select(NudgeOccurrence, Nudge).join(Nudge, Nudge.id == NudgeOccurrence.nudge_id).where(
             NudgeOccurrence.user_id == user_id).order_by(NudgeOccurrence.due_at)
@@ -66,3 +65,40 @@ async def get_occurrence_row(db, occurrence_id):
 
     async with db.session() as session:
         return await session.get(NudgeOccurrence, occurrence_id)
+
+
+# A test stand-in for the agent's one yes/no step (wi_super_root
+# agent/tools/drafts/confirm.py), which reads a typed answer with a model:
+# here a few fixed phrasings map to the answer code it would pick.
+_CODES = {
+    "y": "y", "yes": "y", "yeah": "y", "yep": "y", "sure": "y", "ok": "y", "okay": "y", "go ahead": "y",
+    "yes please": "y", "do it": "y", "sounds good": "y", "confirm": "y", "please do": "y",
+    "n": "n", "no": "n", "nope": "n", "nah": "n", "no thanks": "n", "not now": "n", "never mind": "n",
+    "nevermind": "n", "skip": "n", "skip it": "n", "cancel": "n", "don't": "n", "no thank you": "n",
+    "details": "d", "detail": "d", "why": "d", "more details": "d", "tell me more": "d", "what is this about": "d",
+    "1": "1", "one": "1", "first": "1", "the first one": "1", "2": "2", "two": "2", "second": "2",
+    "the second one": "2", "don't suggest again": "s", "stop suggesting": "s", "no more suggestions": "s",
+}
+
+
+def answer_code(text: str) -> str | None:
+    return _CODES.get(" ".join((text or "").lower().strip(" .!?").split()))
+
+
+async def typed_answer(user_id, phone, text, wamid="wamid.in.1", now=NOW, llm_complete=None):
+    """A typed answer to the newest waiting question, the way the agent's
+    yes/no step hands it to wi_nudges (service.answer_pending). None when
+    nothing is waiting or the text isn't an answer (the agent would handle
+    it as a new request)."""
+    from wi_common.db.session import db_manager
+    from wi_nudges import repository as repo
+    from wi_nudges import service
+
+    if service.is_suggestion_toggle(text):          # the webhook applies these directly
+        return await service.handle_suggestion_toggle(user_id, phone, text, wamid, now)
+    code = answer_code(text)
+    async with db_manager.session() as session:
+        live = await repo.live_pending(session, user_id, now)
+    if code is None or not live:
+        return None
+    return await service.answer_pending(user_id, phone, wamid, live[0].id, code, now, llm_complete)

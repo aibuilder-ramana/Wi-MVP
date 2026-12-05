@@ -1,24 +1,12 @@
-"""In-process INCR+EXPIRE counters - same check_and_increment(key, limit,
-window_seconds) -> bool interface redis_client.py's get_redis() would back,
-so swapping this for the real Redis-backed version later (multi-instance
-safe, survives a restart) is a one-file change, not a call-site rewrite.
+"""Fixed-window rate limits: check_and_increment(key, limit, window_seconds).
 
-Known limitation, accepted for now: this only limits within one running
-process. A restart clears every counter, and if this service ever runs
-more than one replica, each gets its own independent counters - fine for
-the current single-instance deployment, not fine once that changes.
+Counters live in Postgres (auth.store, table auth_rate_limits), so they
+hold across every replica and survive a redeploy; keys are stored as
+HMACs, never as the phone number or IP itself.
 """
-import time
-from typing import Dict, Tuple
-
-_counters: Dict[str, Tuple[int, float]] = {}  # key -> (count, resets_at)
+from . import store
 
 
 async def check_and_increment(key: str, limit: int, window_seconds: int) -> bool:
-    now = time.monotonic()
-    count, resets_at = _counters.get(key, (0, 0.0))
-    if now >= resets_at:
-        count, resets_at = 0, now + window_seconds
-    count += 1
-    _counters[key] = (count, resets_at)
-    return count <= limit
+    """Counts one attempt for `key`; True while it is within `limit`."""
+    return await store.current().hit(key, limit, window_seconds)

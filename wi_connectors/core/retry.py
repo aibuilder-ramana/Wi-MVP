@@ -15,7 +15,7 @@ import logging
 import os
 import random
 import time
-from typing import Callable, Optional, TypeVar
+from typing import Callable, TypeVar
 
 from googleapiclient.errors import HttpError
 
@@ -57,7 +57,7 @@ class RateLimiter:
 
     def __init__(self, calls_per_minute: int):
         self._min_interval = 60.0 / calls_per_minute if calls_per_minute > 0 else 0.0
-        self._last_call_at: Optional[float] = None
+        self._last_call_at: float | None = None
 
     async def wait(self) -> None:
         if self._min_interval <= 0:
@@ -122,7 +122,7 @@ def _project_rate_limiter_for(service: str) -> RateLimiter:
     return _project_rate_limiters[service]
 
 
-async def call_with_retry(
+async def call_with_retry(  # noqa: PLR0913 - keyword-only retry policy, passed by name by each connector
     fn: Callable[[], T],
     *,
     max_retries: int,
@@ -140,7 +140,7 @@ async def call_with_retry(
     underlying HttpError once retries are exhausted, or immediately for a
     non-retryable error - callers must let that propagate rather than
     swallowing it, since the sync's checkpoint/failure accounting depends
-    on it actually surfacing (see sync/runner.py).
+    on it actually surfacing (see core/sync.py).
 
     `service` selects which project-wide limiter this call counts against
     (e.g. a connector's own CONNECTOR_TYPE, "gmail"/"calendar") - Gmail and
@@ -159,10 +159,11 @@ async def call_with_retry(
             backoff = min(backoff_base ** attempt, max_backoff)
             # Jitter avoids many users' connectors retrying in lockstep
             # after a shared, project-wide quota trip.
-            backoff += random.uniform(0, backoff * 0.1)
+            backoff += random.uniform(0, backoff * 0.1)  # noqa: S311 - backoff jitter, not security
             status = e.resp.status if e.resp else "?"
             logger.warning(
                 "%s: retryable error (%s), retrying in %.1fs (attempt %d/%d)",
                 description, status, backoff, attempt + 1, max_retries,
             )
             await asyncio.sleep(backoff)
+    raise AssertionError("unreachable: the last attempt returns or raises")

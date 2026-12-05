@@ -1,7 +1,7 @@
 """Act-now events (due today, overdue, failed payment), the wider prefilter, numeric-date
 disambiguation, and the deterministic false-positive gates."""
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -11,11 +11,11 @@ from wi_nudges.deadlines.plan import plan_for, plan_urgent
 
 from .deadline_helpers import FakeLlm, add_email, email_text, only_row, rows
 from .helpers import NOW
-from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401  (fixture re-export)
+from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401 - pytest fixtures, used by name
 
 CFG = NudgesConfig()
 REF = date(2026, 10, 29)
-RECEIVED = datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc)
+RECEIVED = datetime(2026, 10, 29, 20, 0, tzinfo=UTC)
 
 
 def answer(event, evidence, **over):
@@ -246,10 +246,10 @@ def test_settled_state(sentence, event, expected):
 
 def test_urgent_plans():
     pacific = "America/Los_Angeles"
-    afternoon = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)                  # 3 PM Pacific
+    afternoon = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)                  # 3 PM Pacific
     plan = plan_urgent("failed", afternoon, pacific, CFG)
     assert (plan.style, plan.remind_local) == ("evening", datetime(2026, 10, 29, 18, 0))
-    late = datetime(2026, 10, 30, 4, 30, tzinfo=timezone.utc)                       # 9:30 PM Pacific
+    late = datetime(2026, 10, 30, 4, 30, tzinfo=UTC)                       # 9:30 PM Pacific
     assert plan_urgent("today", late, pacific, CFG) is None
     tomorrow = plan_urgent("overdue", late, pacific, CFG)
     assert (tomorrow.style, tomorrow.remind_local) == ("morning", datetime(2026, 10, 30, 9, 0))
@@ -259,7 +259,7 @@ def test_urgent_plans():
 # ---------------- texts ----------------
 
 def test_act_now_wording_names_only_the_kind_of_thing():
-    plan = plan_urgent("failed", datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc), "America/Los_Angeles", CFG)
+    plan = plan_urgent("failed", datetime(2026, 10, 29, 22, 0, tzinfo=UTC), "America/Los_Angeles", CFG)
     question = texts.question("failed", REF, plan)
     assert "a payment that did not go through" in question and "this evening at 6:00 PM" in question
     assert "$" not in question
@@ -293,7 +293,7 @@ async def test_a_failed_payment_is_stored_with_an_evening_reminder(db, make_user
     assert outcome == "stored"
     row = await only_row(db, user_id)
     assert (row.kind, row.status, row.due_date) == ("failed", "PENDING", date(2026, 10, 29))
-    assert row.remind_at == datetime(2026, 10, 30, 1, 0, tzinfo=timezone.utc)      # 6:00 PM Pacific
+    assert row.remind_at == datetime(2026, 10, 30, 1, 0, tzinfo=UTC)      # 6:00 PM Pacific
 
 
 async def test_an_overdue_bill_is_stored(db, make_user, deadlines_on):

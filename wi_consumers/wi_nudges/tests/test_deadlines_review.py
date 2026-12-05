@@ -1,22 +1,21 @@
 """Three outcomes (ask / drop / review), undated urgent events, broader phishing checks, and the
 "1 or 2" question for a numeric date that can be read two ways."""
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
 from wi_nudges.config import NudgesConfig
 from wi_nudges.deadlines import answers, dates, detect, gates
+from wi_nudges.deadlines import sender as dl
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, email_text, only_row, rows
 from .helpers import NOW
-from .test_deadlines_answers import live, nudges, occurrences_of, typed  # noqa: F401  (fixture re-export)
+from .test_deadlines_answers import live, nudges, occurrences_of, typed  # noqa: F401 - pytest fixtures, used by name
 from .test_deadlines_events import answer, validated
-from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401
-from wi_nudges.deadlines import sender as dl
+from .test_deadlines_intake import deadlines_on, run, setup  # noqa: F401 - pytest fixtures, used by name
 
-pytestmark = pytest.mark.asyncio
 REF = date(2026, 10, 29)
 CFG = NudgesConfig()
 
@@ -167,14 +166,14 @@ async def test_replying_two_sets_the_reminder_for_the_later_date(db, make_user, 
     assert result.status.value == "completed" and result.text.startswith("Done.")
     assert (await only_row(db)).due_date == date(2026, 12, 11)
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.next_fire_at == datetime(2026, 12, 10, 17, 0, tzinfo=timezone.utc)      # 9 AM Pacific the day before
+    assert occurrence.next_fire_at == datetime(2026, 12, 10, 17, 0, tzinfo=UTC)      # 9 AM Pacific the day before
 
 
 async def test_replying_one_sets_the_reminder_for_the_earlier_date(db, make_user, live):
     user_id, phone, _, _ = await ambiguous_question(db, make_user, live)
     await typed(user_id, phone, "first")
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.next_fire_at == datetime(2026, 11, 11, 17, 0, tzinfo=timezone.utc)
+    assert occurrence.next_fire_at == datetime(2026, 11, 11, 17, 0, tzinfo=UTC)
     assert len(await nudges(db, user_id)) == 1
 
 
@@ -193,14 +192,6 @@ async def test_no_declines_and_details_shows_both_dates(db, make_user, live):
     assert declined.text == "Okay, no reminder." and (await only_row(db)).status == "DECLINED"
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("1", "1"), ("2", "2"), ("first", "1"), ("second", "2"), ("the earlier one", "1"), ("later", "2"), ("Option 2", "2"),
-    ("3", None), ("1 or 2", None), ("2pm", None),
-])
-async def test_choice_replies(text, expected):
-    assert answers.classify_reply(text) == expected
-
-
 async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monkeypatch):
     from wi_nudges.config import get_config
     user_id, phone = await make_user()
@@ -209,8 +200,9 @@ async def test_one_or_two_is_never_sent_as_a_template(db, make_user, live, monke
     event = await add_email(db, user_id, content=email_text(body=SENTENCE + "."))
     await run(event, FakeLlm(default=answer("upcoming", SENTENCE, amount="$50.00", due_date="2026-11-12")))
     # a closed 24-hour window: a normal question would go as a template, this one waits for a session
-    from wi_common.db.models import NudgePreference
     from sqlalchemy import update
+
+    from wi_common.db.models import NudgePreference
     async with db.session() as session:
         await session.execute(update(NudgePreference).where(NudgePreference.user_id == user_id).values(last_inbound_at=NOW - timedelta(days=3)))
     fake = FakeSender()
@@ -239,14 +231,14 @@ def test_the_senders_convention(sender, text, expected):
 
 @pytest.mark.parametrize("tz,source,phone,expected", [
     ("Asia/Kolkata", "asked", "+919876543210", "dmy"),
-    ("Asia/Kolkata", "explicit", None, "dmy"),
+    ("Asia/Kolkata", "user", None, "dmy"),
     ("Asia/Kolkata", "calendar", None, None),                      # a zone guessed from the Calendar does not count
     ("Asia/Kolkata", "calendar", "+919876543210", "dmy"),          # the phone's country code still does
-    ("America/New_York", "stored", None, "mdy"),
-    ("America/Los_Angeles", "stored", "+14155550100", "mdy"),
-    ("America/Toronto", "stored", None, None),                     # Canada writes both ways
-    ("America/Toronto", "stored", "+14165550100", "mdy"),          # ... but a US-style +1 number is weak evidence only: it does count
-    ("Europe/London", "stored", "+14155550100", None),             # zone and phone disagree
+    ("America/New_York", "user", None, "mdy"),
+    ("America/Los_Angeles", "user", "+14155550100", "mdy"),
+    ("America/Toronto", "user", None, None),                     # Canada writes both ways
+    ("America/Toronto", "user", "+14165550100", "mdy"),          # ... but a US-style +1 number is weak evidence only: it does count
+    ("Europe/London", "user", "+14155550100", None),             # zone and phone disagree
     (None, None, None, None),
 ])
 def test_the_users_convention(tz, source, phone, expected):
@@ -267,7 +259,7 @@ def _validate_numeric(sender, user_convention, body="Your payment of {amt} is du
     sentence = body.format(amt=amount)
     return detect.validate(
         detect.parse_answer(answer("upcoming", sentence, amount=amount, due_date=model_pick)),
-        email_text(sender=sender, body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc), CFG,
+        email_text(sender=sender, body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=UTC), CFG,
         "Asia/Kolkata", sender, user_convention,
     )
 
@@ -297,7 +289,7 @@ def test_a_weekday_still_beats_any_convention():
     sentence = "Your payment of ₹500 is due Fri 12/11/2026"                       # Dec 11 is a Friday, Nov 12 a Thursday
     result = detect.validate(
         detect.parse_answer(answer("upcoming", sentence, amount="₹500", due_date="2026-11-12")),
-        email_text(body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc), CFG, "Asia/Kolkata",
+        email_text(body=sentence + "."), datetime(2026, 10, 29, 20, 0, tzinfo=UTC), CFG, "Asia/Kolkata",
         "Cloudline <billing@cloudline.in>", "dmy",
     )
     assert result.due_date == date(2026, 12, 11)

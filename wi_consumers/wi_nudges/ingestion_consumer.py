@@ -16,14 +16,17 @@ What happens to each Gmail message is in wi_consumers/wi_nudges/deadlines/intake
 """
 import asyncio
 import logging
+from collections.abc import Callable
+from datetime import datetime
 from typing import Optional
 
 from wi_common.config import get_settings
-from wi_common.events.log import INGESTION_EVENTS_TOPIC, run_kafka_consumer_loop, with_content
 from wi_common.db.models import SourceType
+from wi_common.events.log import INGESTION_EVENTS_TOPIC, ConsumedEvent, ContentHandler, run_kafka_consumer_loop, with_content
 
 from .commitments import intake as commitment_intake
 from .deadlines import intake, llm
+from .deadlines.detect import LlmComplete
 
 logger = logging.getLogger("wi_nudges.ingestion_consumer")
 
@@ -32,7 +35,9 @@ CONSUMER_NAME = "wi_nudges"
 SOURCE_TYPES = [SourceType.GMAIL_MESSAGE.value]
 
 
-def build_handler(llm_complete, model_name: str = "", clock=None):
+def build_handler(
+    llm_complete: LlmComplete, model_name: str = "", clock: Callable[[], datetime] | None = None,
+) -> ContentHandler:
     """One handler per message: mail the user received goes to the deadline reader (it ignores SENT mail);
     mail they sent goes to the commitment reader (it ignores everything else). Each is idempotent per
     message, so a retry that re-runs the first after the second failed costs nothing - a stored message is a
@@ -40,14 +45,14 @@ def build_handler(llm_complete, model_name: str = "", clock=None):
     deadline_handler = intake.make_handler(llm_complete, model_name, clock)
     commitment_handler = commitment_intake.make_handler(llm_complete, model_name, clock)
 
-    async def handler(event, content: str) -> None:
+    async def handler(event: ConsumedEvent, content: str) -> None:
         await deadline_handler(event, content)
         await commitment_handler(event, content)
 
     return handler
 
 
-async def run(stop: Optional[asyncio.Event] = None, llm_complete=None) -> None:
+async def run(stop: asyncio.Event | None = None, llm_complete: LlmComplete | None = None) -> None:
     flags = get_settings().feature_flags
     if not flags.nudges_ingestion_consumer_enabled:
         return

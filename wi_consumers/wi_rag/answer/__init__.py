@@ -9,15 +9,15 @@ This package has no demo-specific logic anywhere - PIPELINE runs
 identically for every caller. Which account's data to read for a demo
 user (its own vs. a shared template) is decided entirely by the caller
 before answer_query is ever invoked - see wi_demo/pipeline.py's
-compute_answer and wi_super_root/agent/pipeline.py's early
+compute_answer and wi_super_root/whatsapp/turns.py's early
 is_demo_user branch.
 """
 import uuid
 from typing import Optional
 
 from wi_common.db.models import User
-from wi_common.pipeline import run_pipeline
 from wi_common.db.session import db_manager
+from wi_common.pipeline import run_pipeline
 from wi_common.utils.phone import find_user_by_phone
 
 from .config import get_settings
@@ -70,7 +70,7 @@ def google_not_connected_message() -> str:
     return f"You haven't connected a Google account yet - connect one at {web_url} first, then ask again."
 
 
-async def get_user_by_phone(phone_number: str) -> Optional[User]:
+async def get_user_by_phone(phone_number: str) -> User | None:
     async with db_manager.session() as session:
         return await find_user_by_phone(session, phone_number)
 
@@ -89,4 +89,6 @@ async def answer_query(
         skip_intent_classification=skip_intent_classification,
     )
     await run_pipeline(PIPELINE, ctx, is_done=lambda c: c.answer is not None)
+    if ctx.answer is None:
+        raise RuntimeError("answer pipeline ended without an answer")
     return ctx.answer

@@ -1,7 +1,7 @@
 """Calendar push: the event text, the syncToken sync, the webhook, and the
 channel lifecycle. Google, Kafka and the database are all faked."""
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -11,13 +11,15 @@ from googleapiclient.errors import HttpError
 
 from wi_connectors.core import persistence
 from wi_connectors.core.connector import ConnectorConfig
-from wi_connectors.core.steps import STORED_METADATA_KEYS, hash_content, stored_metadata
+from wi_connectors.core.ingest import STORED_METADATA_KEYS, hash_content, stored_metadata
 from wi_connectors.wi_google import api as google_api
 from wi_connectors.wi_google import calendar_watch
 from wi_connectors.wi_google.calendar_connector import CalendarConnector
 from wi_connectors.wi_google.calendar_processor import CalendarProcessor
 
-NOW = datetime.now(timezone.utc)
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
+NOW = datetime.now(UTC)
 
 
 def _iso(dt: datetime) -> str:
@@ -50,7 +52,7 @@ async def test_an_event_becomes_readable_text_with_its_people_and_time():
             {"email": "room@resource.calendar.google.com", "resource": True},
         ],
         description="<p>Agenda:<br>1. <b>budget</b></p>",
-    ))
+    ), user_id=TEST_USER)
     text = out["content"]
     assert text.startswith("Calendar event: Design review")
     assert "When: 2026-11-13T10:00:00-08:00 to 2026-11-13T11:00:00-08:00 (America/Los_Angeles)" in text
@@ -64,23 +66,23 @@ async def test_an_event_becomes_readable_text_with_its_people_and_time():
 
 
 async def test_all_day_and_cancelled_events():
-    all_day = await CalendarProcessor().process(_event(start={"date": "2026-11-20"}, end={"date": "2026-11-21"}))
+    all_day = await CalendarProcessor().process(_event(start={"date": "2026-11-20"}, end={"date": "2026-11-21"}), user_id=TEST_USER)
     assert "When: All day, 2026-11-20 to 2026-11-21 (end exclusive)" in all_day["content"]
     assert all_day["metadata"]["all_day"] is True
 
-    cancelled = await CalendarProcessor().process({"id": "e1", "status": "cancelled"})
+    cancelled = await CalendarProcessor().process({"id": "e1", "status": "cancelled"}, user_id=TEST_USER)
     assert cancelled["content"] == "Calendar event cancelled: (no title)"
     assert cancelled["metadata"]["status"] == "cancelled"
 
 
 async def test_only_googles_bookkeeping_changing_gives_the_same_content():
-    before = await CalendarProcessor().process(_event(etag="1", updated="2026-11-01T00:00:00Z"))
-    after = await CalendarProcessor().process(_event(etag="2", updated="2026-11-02T00:00:00Z"))
+    before = await CalendarProcessor().process(_event(etag="1", updated="2026-11-01T00:00:00Z"), user_id=TEST_USER)
+    after = await CalendarProcessor().process(_event(etag="2", updated="2026-11-02T00:00:00Z"), user_id=TEST_USER)
     assert hash_content(before["content"]) == hash_content(after["content"])
 
 
 async def test_only_ids_are_stored_on_the_document_row():
-    out = await CalendarProcessor().process(_event(attendees=[{"email": "bo@x.com"}]))
+    out = await CalendarProcessor().process(_event(attendees=[{"email": "bo@x.com"}]), user_id=TEST_USER)
     kept = stored_metadata(out["metadata"])
     assert set(kept) <= set(STORED_METADATA_KEYS)
     assert kept == {"connector_type": "calendar", "event_id": "e1"}
@@ -88,10 +90,10 @@ async def test_only_ids_are_stored_on_the_document_row():
 
 async def test_source_id_is_stable_per_connection_and_event():
     conn = uuid.uuid4()
-    a, when = await persistence.resolve_calendar_source(conn, _event(updated="2026-11-02T03:04:05Z"))
-    b, _ = await persistence.resolve_calendar_source(conn, _event())
+    a, when = persistence.calendar_identity(conn, _event(updated="2026-11-02T03:04:05Z"))
+    b, _ = persistence.calendar_identity(conn, _event())
     assert a == b != persistence.calendar_source_id(uuid.uuid4(), "e1")
-    assert when == datetime(2026, 11, 2, 3, 4, 5, tzinfo=timezone.utc)
+    assert when == datetime(2026, 11, 2, 3, 4, 5, tzinfo=UTC)
 
 
 # --- connector -----------------------------------------------------------------

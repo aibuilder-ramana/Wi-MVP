@@ -15,15 +15,13 @@ import asyncio
 import logging
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from wi_common.db.models import GoogleConnection
 from wi_common.google import GoogleOAuthManager
-
 from wi_connectors.config import get_settings
-from wi_connectors.core import persistence
-from wi_connectors.core.google_connections import connector_types_for_connection
+from wi_connectors.core import persistence, sources
 from wi_connectors.core.kafka import publish
 
 from . import CALENDAR_PUSH_TOPIC
@@ -36,12 +34,14 @@ CHANNEL_TTL = timedelta(days=7)
 _RENEW_WHEN_EXPIRING_WITHIN = timedelta(days=2)
 
 
-async def _calendar_connection(user_id: uuid.UUID) -> Optional[GoogleConnection]:
+async def _calendar_connection(user_id: uuid.UUID) -> GoogleConnection | None:
     connections = await persistence.get_active_connections_for_user(user_id)
-    return next((c for c in connections if CONNECTOR_TYPE in connector_types_for_connection(c)), None)
+    return next((c for c in connections if CONNECTOR_TYPE in sources.names_for_scopes(c.granted_scopes)), None)
 
 
-async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: GoogleConnection):
+async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: GoogleConnection) -> Any:
+    """The Calendar API client (an untyped googleapiclient Resource), or
+    None when the grant can no longer be refreshed."""
     token_data = await oauth_manager.refresh_access_token(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,
     )
@@ -50,7 +50,7 @@ async def _calendar_service(oauth_manager: GoogleOAuthManager, connection: Googl
     return oauth_manager.build_service(connection, token_data["access_token"], "calendar", "v3")
 
 
-async def _stop_channel(service, channel_id: str, resource_id: Optional[str]) -> None:
+async def _stop_channel(service: Any, channel_id: str, resource_id: str | None) -> None:
     if not resource_id:
         return
     try:
@@ -63,7 +63,7 @@ async def _stop_channel(service, channel_id: str, resource_id: Optional[str]) ->
         logger.warning("could not stop calendar channel=%s", channel_id, exc_info=True)
 
 
-async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
+async def register_watch(user_id: uuid.UUID) -> dict[str, Any]:
     address = get_settings().app.calendar_webhook_url
     if not address:
         return {"status": "not_configured"}
@@ -92,7 +92,7 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
             },
         ).execute
     )
-    expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=timezone.utc)
+    expiration_at = datetime.fromtimestamp(int(response["expiration"]) / 1000, tz=UTC)
     await persistence.save_watch_channel(
         connection.id, CONNECTOR_TYPE, expiration_at=expiration_at, channel_id=channel_id,
         channel_resource_id=response.get("resourceId"), channel_token=channel_token,
@@ -109,7 +109,7 @@ async def register_watch(user_id: uuid.UUID) -> Dict[str, Any]:
             key=str(user_id),
             payload={
                 "user_id": str(user_id),
-                "received_at": datetime.now(timezone.utc).isoformat(),
+                "received_at": datetime.now(UTC).isoformat(),
                 "reason": "initial_catch_up",
             },
         )
@@ -132,12 +132,12 @@ async def renew_if_expiring(user_id: uuid.UUID) -> None:
         return
     channel = await persistence.get_watch_channel(connection.id, CONNECTOR_TYPE)
     expires_at = channel["expiration_at"] if channel else None
-    if expires_at is not None and expires_at - datetime.now(timezone.utc) > _RENEW_WHEN_EXPIRING_WITHIN:
+    if expires_at is not None and expires_at - datetime.now(UTC) > _RENEW_WHEN_EXPIRING_WITHIN:
         return
     await register_watch(user_id)
 
 
-async def stop_watch(connection_id: uuid.UUID) -> Dict[str, Any]:
+async def stop_watch(connection_id: uuid.UUID) -> dict[str, Any]:
     """On disconnect or account deletion: stop the channel at Google and
     forget it. Called before the Google grant is revoked."""
     channel = await persistence.get_watch_channel(connection_id, CONNECTOR_TYPE)

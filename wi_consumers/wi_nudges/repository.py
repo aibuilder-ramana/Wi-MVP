@@ -9,21 +9,36 @@ or confirmation, not arbitrate a race).
 """
 import uuid
 from collections import Counter
-from datetime import datetime, timedelta
-from typing import List, Optional, Tuple
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any, List, Optional, Tuple
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import (
-    IngestionDocument, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
-    NudgeOperation, NudgePreference, NudgeRuntimeFlag, NudgeState, OccurrenceState, PendingActionStatus,
-    PendingAgentAction, SourceType, User,
+    IngestionDocument,
+    Nudge,
+    NudgeAuditEvent,
+    NudgeDeliveryAttempt,
+    NudgeListSnapshot,
+    NudgeOccurrence,
+    NudgeOperation,
+    NudgePreference,
+    NudgeRuntimeFlag,
+    NudgeState,
+    OccurrenceState,
+    PendingActionStatus,
+    PendingAgentAction,
+    SourceType,
+    User,
 )
+from wi_common.utils.timezones import e164
 
-from .state_machine import FIREABLE, LIVE
 from .config import get_config
+from .recurrence import RecurrenceRule
+from .state_machine import FIREABLE, LIVE
 from .time_rules import phone_timezone, valid_timezone
 
 NUDGE_PENDING_KINDS = ("nudge_cancel", "nudge_modify_series", "nudge_pending_create", "nudge_deadline_suggestion")
@@ -32,11 +47,11 @@ OTHER_PENDING_KINDS = ("send_email", "create_event")
 
 # ------------------------------------------------------------- preferences
 
-async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> Optional[NudgePreference]:
+async def get_preferences(session: AsyncSession, user_id: uuid.UUID) -> NudgePreference | None:
     return await session.get(NudgePreference, user_id)
 
 
-def reminders_on(prefs: Optional[NudgePreference]) -> bool:
+def reminders_on(prefs: NudgePreference | None) -> bool:
     """May Wi message this user proactively? "Stop messaging me" always
     wins. Otherwise on by default (NUDGES_DEFAULT_OPT_IN), or - with the
     default off - only after an explicit opt-in."""
@@ -48,14 +63,18 @@ def reminders_on(prefs: Optional[NudgePreference]) -> bool:
 
 
 async def effective_timezone(
-    session: AsyncSession, user_id: uuid.UUID, prefs: Optional[NudgePreference], phone: Optional[str],
-) -> Optional[str]:
-    """The zone to read and schedule in: the user's own, else their
-    Calendar's, else the one zone their phone's country uses (None for
-    countries spanning several, e.g. +1 - those still have to be asked)."""
+    session: AsyncSession, user_id: uuid.UUID, prefs: NudgePreference | None, phone: str | None,
+) -> str | None:
+    """The zone to read and schedule in: the user's one stored zone
+    (users.timezone), else their Calendar's, else the one zone their phone's
+    country uses (None for countries spanning several, e.g. +1 - those
+    still have to be asked)."""
     if prefs is not None and prefs.timezone and valid_timezone(prefs.timezone):
         return prefs.timezone
-    return await calendar_timezone(session, user_id) or phone_timezone(phone)
+    user = await session.get(User, user_id)  # no reminder settings yet: the user's own zone
+    if user is not None and user.timezone and valid_timezone(user.timezone):
+        return user.timezone
+    return await calendar_timezone(session, user_id) or phone_timezone(e164(phone))
 
 
 async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -> NudgePreference:
@@ -67,7 +86,8 @@ async def get_or_create_preferences(session: AsyncSession, user_id: uuid.UUID) -
             pg_insert(NudgePreference).values(user_id=user_id, privacy_mode="detailed").on_conflict_do_nothing()
         )
         prefs = await session.get(NudgePreference, user_id, populate_existing=True)
-    assert prefs is not None
+    if prefs is None:
+        raise RuntimeError("nudge preferences row missing right after insert")
     return prefs
 
 
@@ -81,7 +101,7 @@ async def touch_inbound(session: AsyncSession, user_id: uuid.UUID, now: datetime
     ))
 
 
-async def calendar_timezone(session: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
+async def calendar_timezone(session: AsyncSession, user_id: uuid.UUID) -> str | None:
     """The most common valid IANA timezone across the user's recently
     synced Calendar events - the suggested zone when none is stored yet.
 
@@ -104,15 +124,15 @@ async def calendar_timezone(session: AsyncSession, user_id: uuid.UUID) -> Option
     return counts.most_common(1)[0][0] if counts else None
 
 
-async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
+async def get_user_phone(session: AsyncSession, user_id: uuid.UUID) -> str | None:
     return (await session.execute(select(User.phone_number).where(User.id == user_id))).scalar_one_or_none()
 
 
 # --------------------------------------------------------------- nudges
 
-async def create_nudge(
+async def create_nudge(  # noqa: PLR0913 - the new row's columns; test helpers call it positionally
     session: AsyncSession, user_id: uuid.UUID, title: str, kind: str, tz: str,
-    recurrence: Optional[dict], ends_on, privacy_mode: Optional[str] = None, source: str = "typed",
+    recurrence: RecurrenceRule | None, ends_on: date | None, privacy_mode: str | None = None, source: str = "typed",
 ) -> Nudge:
     nudge = Nudge(
         user_id=user_id, title=title, kind=kind, tz=tz, recurrence=recurrence, ends_on=ends_on,
@@ -123,17 +143,26 @@ async def create_nudge(
     return nudge
 
 
-async def get_nudge(session: AsyncSession, nudge_id: uuid.UUID, for_update: bool = False) -> Optional[Nudge]:
+async def get_nudge(session: AsyncSession, nudge_id: uuid.UUID, for_update: bool = False) -> Nudge | None:
     stmt = select(Nudge).where(Nudge.id == nudge_id)
     if for_update:
         stmt = stmt.with_for_update()
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def lock_nudge(session: AsyncSession, nudge_id: uuid.UUID) -> Nudge:
+    """Re-reads, with a row lock, a nudge the caller already holds. It can
+    only be missing if the whole account was deleted mid-request."""
+    nudge = await get_nudge(session, nudge_id, for_update=True)
+    if nudge is None:
+        raise LookupError(f"nudge {nudge_id} disappeared")
+    return nudge
+
+
 async def create_occurrence(
     session: AsyncSession, nudge: Nudge, due_local: datetime, due_utc: datetime,
     state: str = OccurrenceState.SCHEDULED.value,
-) -> Optional[NudgeOccurrence]:
+) -> NudgeOccurrence | None:
     """Idempotent on (nudge_id, due_at): returns None if that occurrence
     already exists (a repeated next-occurrence computation)."""
     exists = (await session.execute(
@@ -153,7 +182,7 @@ async def create_occurrence(
 
 async def get_occurrence(
     session: AsyncSession, occurrence_id: uuid.UUID, for_update: bool = False,
-) -> Optional[Tuple[NudgeOccurrence, Nudge]]:
+) -> tuple[NudgeOccurrence, Nudge] | None:
     stmt = select(NudgeOccurrence, Nudge).join(Nudge, Nudge.id == NudgeOccurrence.nudge_id).where(
         NudgeOccurrence.id == occurrence_id
     )
@@ -165,7 +194,7 @@ async def get_occurrence(
 
 async def live_occurrences(
     session: AsyncSession, user_id: uuid.UUID, limit: int = 100,
-) -> List[Tuple[NudgeOccurrence, Nudge]]:
+) -> list[tuple[NudgeOccurrence, Nudge]]:
     """Open reminders first (oldest due first), then upcoming by due time."""
     stmt = (
         select(NudgeOccurrence, Nudge)
@@ -196,7 +225,7 @@ async def live_count_for_nudge(session: AsyncSession, nudge_id: uuid.UUID) -> in
     )).scalar_one()
 
 
-async def mark_earlier_missed(session: AsyncSession, occurrence: NudgeOccurrence, now: datetime) -> List[NudgeOccurrence]:
+async def mark_earlier_missed(session: AsyncSession, occurrence: NudgeOccurrence, now: datetime) -> list[NudgeOccurrence]:
     """When an occurrence fires, any earlier OPEN/SNOOZED occurrence of the
     same series becomes MISSED."""
     rows = (await session.execute(
@@ -219,7 +248,7 @@ async def mark_earlier_missed(session: AsyncSession, occurrence: NudgeOccurrence
 
 async def recently_closed(
     session: AsyncSession, user_id: uuid.UUID, now: datetime,
-) -> Optional[Tuple[NudgeOccurrence, Nudge]]:
+) -> tuple[NudgeOccurrence, Nudge] | None:
     """The most recently closed occurrence still inside its undo window."""
     row = (await session.execute(
         select(NudgeOccurrence, Nudge).join(Nudge, Nudge.id == NudgeOccurrence.nudge_id).where(
@@ -237,7 +266,7 @@ async def recently_closed(
 
 async def series_cancelled_siblings(
     session: AsyncSession, nudge_id: uuid.UUID, closed_at: datetime,
-) -> List[NudgeOccurrence]:
+) -> list[NudgeOccurrence]:
     return list((await session.execute(
         select(NudgeOccurrence).where(
             NudgeOccurrence.nudge_id == nudge_id, NudgeOccurrence.closed_reason == "series_cancel",
@@ -246,7 +275,7 @@ async def series_cancelled_siblings(
     )).scalars().all())
 
 
-async def nudges_without_future_occurrence(session: AsyncSession, limit: int = 100) -> List[Nudge]:
+async def nudges_without_future_occurrence(session: AsyncSession, limit: int = 100) -> list[Nudge]:
     """Active recurring series with no live occurrence - the worker's
     safety net for a missed next-occurrence insert."""
     live = select(NudgeOccurrence.nudge_id).where(NudgeOccurrence.state.in_(LIVE))
@@ -257,7 +286,7 @@ async def nudges_without_future_occurrence(session: AsyncSession, limit: int = 1
     )).scalars().all())
 
 
-async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Optional[NudgeOccurrence]:
+async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> NudgeOccurrence | None:
     return (await session.execute(
         select(NudgeOccurrence).where(NudgeOccurrence.nudge_id == nudge_id)
         .order_by(NudgeOccurrence.due_at.desc()).limit(1)
@@ -266,9 +295,10 @@ async def latest_occurrence_of(session: AsyncSession, nudge_id: uuid.UUID) -> Op
 
 # -------------------------------------------------------- audit / operations
 
-def audit(
-    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str, nudge_id=None, occurrence_id=None,
-    before: Optional[str] = None, after: Optional[str] = None, detail: Optional[dict] = None,
+def audit(  # noqa: PLR0913 - one audit row's columns; 20+ call sites pass them positionally
+    session: AsyncSession, user_id: uuid.UUID, event: str, actor: str,
+    nudge_id: uuid.UUID | None = None, occurrence_id: uuid.UUID | None = None,
+    before: str | None = None, after: str | None = None, detail: dict[str, Any] | None = None,
 ) -> None:
     session.add(NudgeAuditEvent(
         user_id=user_id, nudge_id=nudge_id, occurrence_id=occurrence_id, event=event, actor=actor,
@@ -276,37 +306,43 @@ def audit(
     ))
 
 
-async def get_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str,
-) -> Optional[NudgeOperation]:
+@dataclass(frozen=True)
+class OperationKey:
+    """Identifies one idempotent operation: whose, from which inbound message,
+    what kind, and the command's own key."""
+    user_id: uuid.UUID
+    inbound_message_id: str
+    kind: str
+    command_key: str
+
+
+async def get_operation(session: AsyncSession, key: OperationKey) -> NudgeOperation | None:
     return (await session.execute(
         select(NudgeOperation).where(
-            NudgeOperation.user_id == user_id, NudgeOperation.inbound_message_id == inbound_message_id,
-            NudgeOperation.operation_kind == kind, NudgeOperation.command_key == command_key,
+            NudgeOperation.user_id == key.user_id, NudgeOperation.inbound_message_id == key.inbound_message_id,
+            NudgeOperation.operation_kind == key.kind, NudgeOperation.command_key == key.command_key,
         )
     )).scalar_one_or_none()
 
 
-def add_operation(
-    session: AsyncSession, user_id: uuid.UUID, inbound_message_id: str, kind: str, command_key: str, result: dict,
-) -> None:
+def add_operation(session: AsyncSession, key: OperationKey, result: dict[str, Any]) -> None:
     session.add(NudgeOperation(
-        user_id=user_id, inbound_message_id=inbound_message_id, operation_kind=kind,
-        command_key=command_key, result=result,
+        user_id=key.user_id, inbound_message_id=key.inbound_message_id, operation_kind=key.kind,
+        command_key=key.command_key, result=result,
     ))
 
 
 # ----------------------------------------------------------------- snapshots
 
 def add_snapshot(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, items: list[dict[str, Any]], expires_at: datetime,
 ) -> None:
     session.add(NudgeListSnapshot(user_id=user_id, kind=kind, items=items, expires_at=expires_at))
 
 
 async def latest_snapshot(
     session: AsyncSession, user_id: uuid.UUID, kind: str, now: datetime,
-) -> Optional[NudgeListSnapshot]:
+) -> NudgeListSnapshot | None:
     return (await session.execute(
         select(NudgeListSnapshot).where(
             NudgeListSnapshot.user_id == user_id, NudgeListSnapshot.kind == kind,
@@ -318,7 +354,7 @@ async def latest_snapshot(
 # ----------------------------------------------------------- pending actions
 
 def add_pending(
-    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict, expires_at: datetime,
+    session: AsyncSession, user_id: uuid.UUID, kind: str, payload: dict[str, Any], expires_at: datetime,
 ) -> PendingAgentAction:
     pending = PendingAgentAction(
         id=uuid.uuid4(), user_id=user_id, kind=kind, payload=payload,
@@ -328,7 +364,7 @@ def add_pending(
     return pending
 
 
-async def get_pending(session: AsyncSession, pending_id: uuid.UUID, for_update: bool = False) -> Optional[PendingAgentAction]:
+async def get_pending(session: AsyncSession, pending_id: uuid.UUID, for_update: bool = False) -> PendingAgentAction | None:
     stmt = select(PendingAgentAction).where(PendingAgentAction.id == pending_id)
     if for_update:
         stmt = stmt.with_for_update()
@@ -337,7 +373,7 @@ async def get_pending(session: AsyncSession, pending_id: uuid.UUID, for_update: 
 
 async def live_pending(
     session: AsyncSession, user_id: uuid.UUID, now: datetime,
-) -> List[PendingAgentAction]:
+) -> list[PendingAgentAction]:
     """Every unexpired PENDING action across nudge AND email/calendar
     kinds, newest first - typed "yes"/"cancel it" is arbitrated over all
     of them (expiry filtered here, like _pending_actions._resolve_pending)."""
@@ -364,7 +400,7 @@ async def supersede_pending(session: AsyncSession, user_id: uuid.UUID, kind: str
 
 # ------------------------------------------------------------- worker queries
 
-async def runtime_flag(session: AsyncSession, key: str) -> Optional[bool]:
+async def runtime_flag(session: AsyncSession, key: str) -> bool | None:
     return (await session.execute(
         select(NudgeRuntimeFlag.bool_value).where(NudgeRuntimeFlag.key == key)
     )).scalar_one_or_none()
@@ -379,7 +415,7 @@ async def set_runtime_flag(session: AsyncSession, key: str, value: bool) -> None
 
 async def claim_due(
     session: AsyncSession, now: datetime, worker_id: str, lease_seconds: int, limit: int,
-) -> List[NudgeOccurrence]:
+) -> list[NudgeOccurrence]:
     """Claims due occurrences for this worker: FOR UPDATE SKIP LOCKED so two
     workers never take the same row, a lease so a crashed claim is
     reclaimable, and an attempt row (CLAIMED) written in the same
@@ -397,7 +433,7 @@ async def claim_due(
     return rows
 
 
-async def attempts_for(session: AsyncSession, occurrence_id: uuid.UUID) -> List[NudgeDeliveryAttempt]:
+async def attempts_for(session: AsyncSession, occurrence_id: uuid.UUID) -> list[NudgeDeliveryAttempt]:
     return list((await session.execute(
         select(NudgeDeliveryAttempt).where(NudgeDeliveryAttempt.occurrence_id == occurrence_id)
         .order_by(NudgeDeliveryAttempt.attempt_no)
@@ -406,7 +442,7 @@ async def attempts_for(session: AsyncSession, occurrence_id: uuid.UUID) -> List[
 
 def new_attempt(
     session: AsyncSession, occurrence_id: uuid.UUID, attempt_no: int, channel: str,
-    template_name: Optional[str],
+    template_name: str | None,
 ) -> NudgeDeliveryAttempt:
     attempt = NudgeDeliveryAttempt(
         id=uuid.uuid4(), occurrence_id=occurrence_id, attempt_no=attempt_no, channel=channel,
@@ -416,7 +452,7 @@ def new_attempt(
     return attempt
 
 
-async def expired_claims(session: AsyncSession, now: datetime, limit: int = 100) -> List[NudgeOccurrence]:
+async def expired_claims(session: AsyncSession, now: datetime, limit: int = 100) -> list[NudgeOccurrence]:
     return list((await session.execute(
         select(NudgeOccurrence).where(
             NudgeOccurrence.claimed_by.is_not(None), NudgeOccurrence.lease_until < now,
@@ -424,7 +460,7 @@ async def expired_claims(session: AsyncSession, now: datetime, limit: int = 100)
     )).scalars().all())
 
 
-async def attempt_by_wamid(session: AsyncSession, wamid: str) -> Optional[NudgeDeliveryAttempt]:
+async def attempt_by_wamid(session: AsyncSession, wamid: str) -> NudgeDeliveryAttempt | None:
     return (await session.execute(
         select(NudgeDeliveryAttempt).where(NudgeDeliveryAttempt.wamid == wamid).with_for_update()
     )).scalar_one_or_none()
@@ -432,7 +468,7 @@ async def attempt_by_wamid(session: AsyncSession, wamid: str) -> Optional[NudgeD
 
 async def undisclosed_failures(
     session: AsyncSession, user_id: uuid.UUID,
-) -> List[Tuple[NudgeOccurrence, Nudge]]:
+) -> list[tuple[NudgeOccurrence, Nudge]]:
     rows = (await session.execute(
         select(NudgeOccurrence, Nudge).join(Nudge, Nudge.id == NudgeOccurrence.nudge_id).where(
             NudgeOccurrence.user_id == user_id, NudgeOccurrence.not_delivered.is_(True),
@@ -444,7 +480,7 @@ async def undisclosed_failures(
 
 async def recent_closed_any(
     session: AsyncSession, user_id: uuid.UUID, limit: int = 30,
-) -> List[Tuple[NudgeOccurrence, Nudge]]:
+) -> list[tuple[NudgeOccurrence, Nudge]]:
     """The user's most recently closed occurrences regardless of the undo
     window - the candidates for an explicit "reopen"."""
     rows = (await session.execute(

@@ -11,8 +11,6 @@ from langgraph.prebuilt import create_react_agent
 
 from wi_super_root.agent import graph as graph_module
 
-pytestmark = pytest.mark.asyncio
-
 
 class ScriptedModel(GenericFakeChatModel):
     def bind_tools(self, tools, **kwargs):
@@ -23,7 +21,7 @@ class ScriptedModel(GenericFakeChatModel):
 def thread(monkeypatch):
     agent = create_react_agent(
         ScriptedModel(messages=iter([AIMessage(content="May I message you here?")])), [], checkpointer=MemorySaver())
-    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_nudges=False: agent)
+    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: agent)
     return agent
 
 
@@ -41,7 +39,7 @@ async def test_a_tap_reply_is_appended_to_the_existing_thread(thread):
 
 
 async def test_recording_never_raises_even_when_the_thread_cannot_be_written(monkeypatch):
-    def broken(include_nudges=False):
+    def broken(include_reminders=False):
         raise RuntimeError("checkpointer down")
 
     monkeypatch.setattr(graph_module, "get_agent_graph", broken)
@@ -55,7 +53,7 @@ async def test_the_graph_matching_the_flag_is_the_one_written(monkeypatch):
         async def aupdate_state(self, config, values):
             chosen.append(config["configurable"]["thread_id"])
 
-    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_nudges=False: chosen.append(include_nudges) or Fake())
+    monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: chosen.append(include_reminders) or Fake())
     user_id = uuid.uuid4()
     await graph_module.record_assistant_message(user_id, "14155550100", "Done.")
     assert chosen[1] == str(user_id)

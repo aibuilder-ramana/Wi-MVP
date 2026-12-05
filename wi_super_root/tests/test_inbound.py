@@ -2,7 +2,7 @@
 duplicate guard (the DB part needs NUDGES_TEST_DATABASE_URL, a disposable
 Postgres - see wi_consumers/wi_nudges/tests/conftest.py)."""
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from wi_super_root.agent import inbound
+from wi_super_root.whatsapp import inbound
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
@@ -29,7 +29,7 @@ def test_parse_statuses_reads_each_event():
     ]}
     sent, failed = inbound.parse_statuses(value)
     assert (sent.wamid, sent.status, sent.error_code) == ("wamid.A", "sent", None)
-    assert sent.timestamp == datetime.fromtimestamp(1790000000, tz=timezone.utc)
+    assert sent.timestamp == datetime.fromtimestamp(1790000000, tz=UTC)
     assert (failed.status, failed.error_code, failed.error_message) == ("failed", "131026", "undeliverable")
 
 
@@ -92,7 +92,7 @@ async def inbound_db():
     await engine.dispose()
 
 
-NOW = datetime(2026, 10, 29, 22, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)
 
 
 async def test_the_second_delivery_of_a_message_is_a_duplicate(inbound_db):

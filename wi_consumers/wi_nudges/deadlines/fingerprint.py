@@ -21,7 +21,7 @@ def sender_address(sender_header: str) -> str:
     return parseaddr(sender_header or "")[1].strip().lower()
 
 
-def sender_domain(sender_header: str) -> Optional[str]:
+def sender_domain(sender_header: str) -> str | None:
     """The registrable domain of a From header, so billing.acme.com and
     mail.acme.com are one sender."""
     address = sender_address(sender_header)
@@ -41,7 +41,7 @@ _CURRENCIES = {
 }
 
 
-def normalize_amount(raw: Optional[str]) -> Optional[str]:
+def normalize_amount(raw: str | None) -> str | None:
     """"$1,234.5" -> "USD 1234.50"; "84.2" -> "84.20" (no currency stated).
     The currency is part of the identity: $100 and 100 EUR are different bills."""
     if not raw:
@@ -58,14 +58,14 @@ def normalize_amount(raw: Optional[str]) -> Optional[str]:
     return f"{currency} {number}" if currency else number
 
 
-def _split_amount(norm: Optional[str]):
+def _split_amount(norm: str | None) -> tuple[str | None, str | None]:
     if norm is None:
         return None, None
     parts = norm.split()
     return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
 
 
-def normalize_account_ref(raw: Optional[str]) -> Optional[str]:
+def normalize_account_ref(raw: str | None) -> str | None:
     """"account ending 4417", "xxxx-4417" -> "4417"; a reference with
     fewer than four digits is kept as its alphanumerics."""
     if not raw:
@@ -77,12 +77,12 @@ def normalize_account_ref(raw: Optional[str]) -> Optional[str]:
     return plain or None
 
 
-def deadline_key(domain: Optional[str], due: date, amount_norm: Optional[str], account_ref: Optional[str]) -> str:
+def deadline_key(domain: str | None, due: date, amount_norm: str | None, account_ref: str | None) -> str:
     material = f"{domain or ''}|{due.isoformat()}|{amount_norm or ''}|{account_ref or ''}"
     return hashlib.sha1(material.encode(), usedforsecurity=False).hexdigest()[:40]
 
 
-def _amounts(a: Optional[str], b: Optional[str]) -> str:
+def _amounts(a: str | None, b: str | None) -> str:
     """match | conflict | unknown - the same number in a different currency conflicts."""
     if a is None or b is None:
         return "unknown"
@@ -92,15 +92,15 @@ def _amounts(a: Optional[str], b: Optional[str]) -> str:
     return "match"
 
 
-def _accounts(a: Optional[str], b: Optional[str]) -> str:
+def _accounts(a: str | None, b: str | None) -> str:
     if a is None or b is None:
         return "unknown"
     return "match" if a == b else "conflict"
 
 
-def same_deadline(
-    domain_a: Optional[str], due_a: Optional[date], amount_a: Optional[str], account_a: Optional[str],
-    domain_b: Optional[str], due_b: Optional[date], amount_b: Optional[str], account_b: Optional[str],
+def same_deadline(  # noqa: PLR0913 - compares two bills field by field; tests call it positionally
+    domain_a: str | None, due_a: date | None, amount_a: str | None, account_a: str | None,
+    domain_b: str | None, due_b: date | None, amount_b: str | None, account_b: str | None,
     same_thread: bool = False,
 ) -> bool:
     """The same bill only when sender and due day agree AND nothing

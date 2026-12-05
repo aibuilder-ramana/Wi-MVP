@@ -59,6 +59,9 @@ no text in Postgres. Specifically:
   example "Electricity bill of ₹1,800 due 16 Nov".
 - **Logs:** they never contain email text. Email addresses and phone numbers
   are masked (`wi_common/utils/pii.py`).
+- **Email triage** was removed on 2026-11-19; its `email_triage` table (ids,
+  a decision and an urgent flag only - never text, sender or subject) was
+  dropped on 2026-11-20.
 - **Dead-letter queue:** failed messages are recorded by id and error only,
   never with their content.
 
@@ -85,6 +88,10 @@ extraction and answering. Controls:
 | Message and event ids, used to avoid sending the same thing twice | Until the user disconnects and deletes their account |
 | Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
+| LLM usage per user: day, feature, model, token counts and estimated cost (`llm_usage`, no prompt or reply text) | Until account deletion (rows cascade with the user) |
+| WhatsApp conversation with Wi, including what Wi read from email or calendar to answer (agent checkpoints) | 30 days. Older turns become a short summary (preferences and open tasks only: never email text, numbers or addresses), and their checkpoints are deleted (`wi_super_root/agent/memory/retention.py`, every 6 hours) |
+| Drafts waiting for the user's YES (`pending_agent_actions`) | Until they expire (60 minutes), deleted a day later |
+| Message log for reply times and errors (`query_events`) | Counts and timings until account deletion; the first 200 characters of the message and any error text, 30 days |
 
 ## Disconnect and deletion
 

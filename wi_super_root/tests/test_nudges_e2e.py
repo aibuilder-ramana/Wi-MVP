@@ -1,10 +1,10 @@
 """End to end through the real LangGraph machinery: a scripted model calls
-the real manage_nudges tool, which hits the real wi_nudges service and
+the real manage_reminders tool, which hits the real wi_nudges service and
 Postgres; the reply is read back the way the pipeline reads it. Needs
 NUDGES_TEST_DATABASE_URL (a disposable Postgres)."""
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from wi_common.config import get_settings
 from wi_super_root.agent.graph import reply_from_result
-from wi_super_root.agent.tools.nudges_tool import manage_nudges
+from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
@@ -33,14 +33,25 @@ class ScriptedModel(GenericFakeChatModel):
 
 
 def tool_call(call_id="1", **args):
-    return {"name": "manage_nudges", "args": args, "id": call_id}
+    return {"name": "manage_reminders", "args": args, "id": call_id}
 
 
 @pytest_asyncio.fixture
 async def user():
     from wi_common.db.models import (
-        Base, InboundMessage, Nudge, NudgeAuditEvent, NudgeDeliveryAttempt, NudgeListSnapshot, NudgeOccurrence,
-        NudgeOperation, NudgePreference, NudgeRuntimeFlag, PendingAgentAction, User, GoogleConnection,
+        Base,
+        GoogleConnection,
+        InboundMessage,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeDeliveryAttempt,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        NudgeRuntimeFlag,
+        PendingAgentAction,
+        User,
     )
     from wi_common.db.session import db_manager
 
@@ -60,10 +71,11 @@ async def user():
 
     user_id = uuid.uuid4()
     async with db_manager.session() as session:
-        session.add(User(id=user_id, phone_number="+14155550123", preferences={}, invite_code="e2e"))
+        session.add(User(id=user_id, phone_number="+14155550123", preferences={}, invite_code="e2e",
+                         timezone="America/Los_Angeles", timezone_source="user"))
         await session.flush()
-        session.add(NudgePreference(user_id=user_id, timezone="America/Los_Angeles", timezone_source="stored",
-                                    opted_in_at=datetime.now(timezone.utc), privacy_mode="detailed"))
+        session.add(NudgePreference(user_id=user_id,
+                                    opted_in_at=datetime.now(UTC), privacy_mode="detailed"))
     yield db_manager, user_id
     flags.nudges_plumbing_enabled, flags.nudges_enabled, flags.nudges_allowlist = saved
     db_manager._engine, db_manager._session_factory = previous
@@ -71,7 +83,7 @@ async def user():
 
 
 async def run_agent(user_id, script, message_id, question="remind me"):
-    graph = create_react_agent(ScriptedModel(messages=iter(script)), [manage_nudges])
+    graph = create_react_agent(ScriptedModel(messages=iter(script)), [manage_reminders])
     result = await graph.ainvoke(
         {"messages": [("user", question)]},
         config={"configurable": {"user_id": user_id, "from_number": "14155550123", "inbound_message_id": message_id}},
@@ -96,7 +108,7 @@ async def test_a_reminder_is_created_and_confirmed_with_the_exact_time(user):
     from wi_common.db.models import NudgeOccurrence
     async with db.session() as session:
         occurrence = (await session.execute(select(NudgeOccurrence))).scalar_one()
-    expected = datetime.now(timezone.utc) + timedelta(hours=2)
+    expected = datetime.now(UTC) + timedelta(hours=2)
     assert abs((occurrence.due_at - expected).total_seconds()) < 120 and occurrence.state == "SCHEDULED"
 
 

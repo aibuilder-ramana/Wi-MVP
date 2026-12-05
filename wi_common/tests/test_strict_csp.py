@@ -7,11 +7,11 @@ import pytest
 
 pytest.importorskip("wi_web_service")
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.responses import HTMLResponse, JSONResponse  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.testclient import TestClient
 
-from wi_web_service.csp import StrictCSPMiddleware, harden_html  # noqa: E402
+from wi_web_service.csp import StrictCSPMiddleware, harden_html
 
 PAGE = """<!doctype html><html><head><title>t</title></head><body>
 <button onclick="sendCode()">Send</button>

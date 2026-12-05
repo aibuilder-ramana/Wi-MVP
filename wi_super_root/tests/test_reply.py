@@ -4,13 +4,13 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent.graph import reply_from_result
-from wi_super_root.agent.pipeline import send_agent_reply
-from wi_super_root.agent.reply import AgentReply, OutboundMessage
-from wi_super_root.agent.tools.nudges_tool import NUDGE_ARTIFACT_KIND
+from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
+from wi_super_root.whatsapp.turns import send_agent_reply
 
 
 def _nudge_tool_message(text, buttons=None, call_id="1"):
-    artifact = {"kind": NUDGE_ARTIFACT_KIND, "status": "completed", "text": text, "buttons": buttons or []}
+    artifact = {"kind": REMINDER_ARTIFACT_KIND, "status": "completed", "text": text, "buttons": buttons or []}
     return ToolMessage(content=text, tool_call_id=call_id, artifact=artifact)
 
 
@@ -28,7 +28,7 @@ def test_a_nudge_artifact_is_sent_verbatim_with_its_buttons():
     buttons = [{"id": "nudge:done:1", "title": "Done"}]
     messages = [
         HumanMessage("remind me"),
-        AIMessage("", tool_calls=[{"name": "manage_nudges", "args": {}, "id": "1"}]),
+        AIMessage("", tool_calls=[{"name": "manage_reminders", "args": {}, "id": "1"}]),
         _nudge_tool_message("Set - I'll remind you to call Mom tomorrow.", buttons),
     ]
     reply = reply_from_result({"messages": messages})
@@ -38,7 +38,7 @@ def test_a_nudge_artifact_is_sent_verbatim_with_its_buttons():
 def test_the_model_cannot_reword_a_confirmed_time():
     messages = [
         HumanMessage("remind me"),
-        AIMessage("", tool_calls=[{"name": "manage_nudges", "args": {}, "id": "1"}]),
+        AIMessage("", tool_calls=[{"name": "manage_reminders", "args": {}, "id": "1"}]),
         _nudge_tool_message("Set - tomorrow (Fri Oct 30) at 3:00 PM PDT."),
         AIMessage("Done! I set it for 4pm."),                      # a model rewrite that must be ignored
     ]
@@ -48,7 +48,7 @@ def test_the_model_cannot_reword_a_confirmed_time():
 def test_two_reminders_in_one_message_are_two_replies_in_order():
     messages = [
         HumanMessage("remind me X and Y"),
-        AIMessage("", tool_calls=[{"name": "manage_nudges", "args": {}, "id": "1"}, {"name": "manage_nudges", "args": {}, "id": "2"}]),
+        AIMessage("", tool_calls=[{"name": "manage_reminders", "args": {}, "id": "1"}, {"name": "manage_reminders", "args": {}, "id": "2"}]),
         _nudge_tool_message("first", call_id="1"),
         _nudge_tool_message("second", call_id="2"),
     ]
@@ -58,7 +58,7 @@ def test_two_reminders_in_one_message_are_two_replies_in_order():
 def test_artifacts_from_earlier_turns_in_the_thread_are_ignored():
     messages = [
         HumanMessage("remind me earlier"),
-        AIMessage("", tool_calls=[{"name": "manage_nudges", "args": {}, "id": "1"}]),
+        AIMessage("", tool_calls=[{"name": "manage_reminders", "args": {}, "id": "1"}]),
         _nudge_tool_message("OLD reply"),
         HumanMessage("what's the weather"),
         AIMessage("sunny"),
@@ -89,7 +89,7 @@ class Recorder:
 
 @pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
-    import wi_super_root.agent.pipeline as pipeline
+    import wi_super_root.whatsapp.turns as pipeline
 
     async def instant(_):
         return None
@@ -105,10 +105,19 @@ async def test_a_buttons_message_goes_out_whole_never_chunked():
     assert rec.texts == [] and rec.buttons == [(long_text, [{"id": "a", "title": "Done"}])]
 
 
-async def test_plain_text_is_still_chunked_as_before():
+async def test_plain_text_that_fits_goes_as_one_message():
     rec = Recorder()
     await send_agent_reply(rec.send_text, rec.send_buttons, "1555", AgentReply.from_text("one\n\ntwo\n\nthree"))
-    assert rec.texts == ["one", "two", "three"] and rec.buttons == []
+    assert rec.texts == ["one\n\ntwo\n\nthree"] and rec.buttons == []
+
+
+async def test_a_buttons_message_over_whatsapps_limit_puts_the_buttons_on_the_last_section():
+    rec = Recorder()
+    text = "\n\n".join(["x" * 600, "y" * 600, "Set it?"])
+    await send_agent_reply(rec.send_text, rec.send_buttons, "1555",
+                           AgentReply([OutboundMessage(text, [{"id": "y", "title": "Yes"}])]))
+    assert rec.texts == ["x" * 600]                                  # what doesn't fit goes first, as text
+    assert rec.buttons == [("y" * 600 + "\n\nSet it?", [{"id": "y", "title": "Yes"}])]   # within 1,024
 
 
 async def test_if_the_buttons_send_fails_the_text_is_still_delivered():
@@ -130,3 +139,18 @@ async def test_without_a_buttons_sender_text_still_goes_out():
     rec = Recorder()
     await send_agent_reply(rec.send_text, None, "1555", AgentReply([OutboundMessage("hi", [{"id": "a", "title": "Done"}])]))
     assert rec.texts == ["hi"]
+
+
+def test_a_note_goes_under_the_last_message():
+    reply = AgentReply([OutboundMessage("one"), OutboundMessage("two")]).with_note("note")
+    assert [m.text for m in reply.messages] == ["one", "two\n\nnote"]
+
+
+@pytest.mark.parametrize("last", [OutboundMessage("Set it?", [{"id": "y", "title": "Yes"}]), OutboundMessage("x" * 4095)])
+def test_a_note_goes_on_its_own_after_buttons_or_a_full_message(last):
+    reply = AgentReply([last]).with_note("note")
+    assert reply.messages == [last, OutboundMessage("note")]
+
+
+def test_a_note_never_turns_nothing_into_a_message():
+    assert AgentReply([]).with_note("note").messages == []

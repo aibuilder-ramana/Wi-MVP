@@ -1,22 +1,23 @@
 """Saying yes, no, or "details": one reminder, created atomically, private;
 every other state answers sensibly."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from wi_common.config import get_settings
 from wi_common.db.models import Nudge, NudgeAuditEvent, NudgeOccurrence, PendingAgentAction
-from wi_nudges import delivery, payloads, repository as repo, service
+from wi_nudges import delivery, payloads, service
+from wi_nudges import repository as repo
 from wi_nudges.config import get_config
-from wi_nudges.deadlines import answers, intake, sender as dl
+from wi_nudges.deadlines import answers, intake
+from wi_nudges.deadlines import sender as dl
 from wi_nudges.schemas import NudgeCommand, NudgeContext, NudgeStatus
 
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, update_row
-from .helpers import NOW, get_occurrence_row
+from .helpers import NOW, get_occurrence_row, typed_answer
 
-pytestmark = pytest.mark.asyncio
 ANSWERS = ["yes", "Yes", "YES!", "yeah", "ok", "okay.", "sure", "yes please", "go ahead", "no", "No.", "nope",
            "no thanks", "not now", "details", "Details?", "why", "what is this", "what's this about", "more info"]
 
@@ -49,7 +50,7 @@ async def tap(user_id, phone, pending_id, arg, wamid="wamid.tap.1", now=NOW):
 
 
 async def typed(user_id, phone, text, wamid="wamid.in.1", now=NOW):
-    return await service.handle_deadline_reply(user_id, phone, text, wamid, now)
+    return await typed_answer(user_id, phone, text, wamid, now)
 
 
 async def nudges(db, user_id):
@@ -69,17 +70,6 @@ async def pending_status(db, pending_id):
 
 # ---------------------------------------------------------------- classifying
 
-@pytest.mark.parametrize("text,expected", [
-    ("yes", "y"), ("Yes", "y"), ("YES!", "y"), ("yeah", "y"), ("ok", "y"), ("sure", "y"), ("yes please", "y"),
-    ("no", "n"), ("No.", "n"), ("nope", "n"), ("no thanks", "n"), ("not now", "n"),
-    ("details", "d"), ("Details?", "d"), ("why", "d"), ("what is this", "d"), ("more info", "d"),
-    ("yes and remind me to call Mom", None), ("what's the weather", None), ("", None), ("remind me tomorrow", None),
-    ("no, I meant Tuesday", None), ("yes 3pm", None),
-])
-async def test_only_a_bare_answer_counts(text, expected):
-    assert answers.classify_reply(text) == expected
-    assert service.is_deadline_reply_candidate(text) is (expected is not None)
-
 
 # ------------------------------------------------------------------------ yes
 
@@ -92,7 +82,7 @@ async def test_a_tapped_yes_creates_exactly_one_private_reminder_for_the_day_bef
     assert nudge.title == "Payment to Acme Electric ($84.20), due Sat Nov 14" and nudge.recurrence is None
     assert nudge.tz == "America/Los_Angeles"
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.due_at == datetime(2026, 11, 13, 17, 0, tzinfo=timezone.utc) and occurrence.state == "SCHEDULED"
+    assert occurrence.due_at == datetime(2026, 11, 13, 17, 0, tzinfo=UTC) and occurrence.state == "SCHEDULED"
     assert occurrence.next_fire_at == occurrence.due_at
     row = await only_row(db)
     assert (row.status, row.nudge_id, row.answered_at) == ("ACCEPTED", nudge.id, NOW)
@@ -160,14 +150,14 @@ async def test_a_redelivered_tap_replays_the_stored_reply(db, make_user, live):
 
 async def test_a_redelivered_typed_yes_creates_one_reminder(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
-    first = await typed(user_id, phone, "yes", wamid="wamid.in.9")
-    replay = await typed(user_id, phone, "yes", wamid="wamid.in.9")
+    first = await service.answer_pending(user_id, phone, "wamid.in.9", pending.id, "y", NOW)
+    replay = await service.answer_pending(user_id, phone, "wamid.in.9", pending.id, "y", NOW)
     assert replay == first and len(await nudges(db, user_id)) == 1
 
 
 async def test_the_reminder_time_is_rechecked_when_the_user_says_yes(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
-    nov13_noon = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)                     # the 9 AM slot has passed; due tomorrow
+    nov13_noon = datetime(2026, 11, 13, 20, 0, tzinfo=UTC)                     # the 9 AM slot has passed; due tomorrow
     async with db.session() as session:
         from wi_common.db.models import NudgePreference
         (await session.get(NudgePreference, user_id)).last_inbound_at = nov13_noon
@@ -177,12 +167,12 @@ async def test_the_reminder_time_is_rechecked_when_the_user_says_yes(db, make_us
     reply = await tap(user_id, phone, pending.id, "y", now=nov13_noon)
     assert reply.text == "Done. I'll remind you this evening at 6:00 PM."
     [occurrence] = await occurrences_of(db, user_id)
-    assert occurrence.due_at == datetime(2026, 11, 14, 2, 0, tzinfo=timezone.utc)
+    assert occurrence.due_at == datetime(2026, 11, 14, 2, 0, tzinfo=UTC)
 
 
 async def test_a_yes_when_no_reminder_time_is_left_says_so_and_creates_nothing(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
-    late = datetime(2026, 11, 14, 5, 30, tzinfo=timezone.utc)                           # 9:30 PM Pacific on the 13th
+    late = datetime(2026, 11, 14, 5, 30, tzinfo=UTC)                           # 9:30 PM Pacific on the 13th
     async with db.session() as session:
         (await session.get(PendingAgentAction, pending.id)).expires_at = late + timedelta(hours=1)
     await update_row(db, (await only_row(db)).id, expires_at=late + timedelta(hours=1))
@@ -264,24 +254,6 @@ async def test_a_longer_message_is_never_taken_as_an_answer(db, make_user, live)
     assert await nudges(db, user_id) == [] and (await only_row(db)).status == "OPEN"
 
 
-async def test_when_an_email_draft_is_also_waiting_the_agents_own_arbitration_decides(db, make_user, live):
-    user_id, phone, _, pending = await asked(db, make_user, live)
-    async with db.session() as session:
-        session.add(PendingAgentAction(
-            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
-            expires_at=NOW + timedelta(minutes=30),
-        ))
-    assert await typed(user_id, phone, "yes") is None
-    assert (await only_row(db)).status == "OPEN"
-
-
-async def test_the_model_path_also_resolves_it_when_the_agent_calls_confirm(db, make_user, live):
-    user_id, phone, _, pending = await asked(db, make_user, live)
-    reply = await service.handle_command(
-        NudgeContext(user_id, phone, "wamid.in.5", NOW), NudgeCommand(action="confirm", request="yes"))
-    assert reply.status == NudgeStatus.COMPLETED and len(await nudges(db, user_id)) == 1
-
-
 async def test_a_tap_from_another_user_cannot_answer_my_question(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
     other_id, other_phone = await make_user()
@@ -341,7 +313,7 @@ async def test_the_reminder_fires_as_the_generic_private_message_with_the_usual_
     user_id, phone, _, pending = await asked(db, make_user, live)
     await tap(user_id, phone, pending.id, "y")
     sender = FakeSender()
-    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC)
     async with db.session() as session:
         from wi_common.db.models import NudgePreference
         (await session.get(NudgePreference, user_id)).last_inbound_at = fire_time
@@ -358,7 +330,7 @@ async def test_outside_the_window_the_private_reminder_uses_the_generic_template
     await tap(user_id, phone, pending.id, "y")
     monkeypatch.setattr(get_config(), "templates_approved", True)
     sender = FakeSender()
-    await delivery.run_once(sender, "w1", datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc))
+    await delivery.run_once(sender, "w1", datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC))
     kind, to, name, params, _ = sender.calls[0]
     assert kind == "template" and params == ["something you asked me to remind you about"]
 
@@ -366,7 +338,7 @@ async def test_outside_the_window_the_private_reminder_uses_the_generic_template
 async def test_done_and_snooze_work_on_it_like_any_reminder(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
     await tap(user_id, phone, pending.id, "y")
-    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 13, 17, 0, 30, tzinfo=UTC)
     sender = FakeSender()
     await delivery.run_once(sender, "w1", fire_time)
     [occurrence] = await occurrences_of(db, user_id)
@@ -403,7 +375,6 @@ async def test_an_answer_to_a_question_that_is_not_open_reveals_nothing(db, make
     assert await nudges(db, user_id) == [] and (await only_row(db)).status == status
 
 
-
 # --------------------------------------------- which waiting question a bare yes answers
 
 async def test_an_older_unrelated_question_does_not_swallow_a_yes_to_the_deadline_question(db, make_user, live):
@@ -422,28 +393,6 @@ async def test_an_older_unrelated_question_does_not_swallow_a_yes_to_the_deadlin
     assert reply is not None and reply.text.startswith("Done.") and len(await nudges(db, user_id)) == 1
 
 
-async def test_a_question_asked_after_the_deadline_one_gets_the_yes(db, make_user, live, caplog):
-    import logging
-    user_id, phone, _, pending = await asked(db, make_user, live)
-    async with db.session() as session:
-        session.add(PendingAgentAction(
-            user_id=user_id, kind="send_email", payload={"to": "a@b.c", "subject": "hi"}, status="PENDING",
-            expires_at=NOW + timedelta(hours=2),
-        ))
-    with caplog.at_level(logging.INFO, logger="wi_nudges.service"):
-        assert await typed(user_id, phone, "yes") is None
-    assert any("reason=newer_pending_of_another_kind" in r.getMessage() for r in caplog.records)
-    assert await nudges(db, user_id) == [] and (await only_row(db)).status == "OPEN"
-
-
-async def test_nothing_waiting_is_logged_as_the_reason_a_yes_went_to_the_agent(db, make_user, live, caplog):
-    import logging
-    user_id, phone = await make_user()
-    with caplog.at_level(logging.INFO, logger="wi_nudges.service"):
-        assert await typed(user_id, phone, "yes") is None
-    assert any("reason=no_open_question" in r.getMessage() for r in caplog.records)
-
-
 async def test_a_guessed_zone_is_named_in_details_and_in_the_confirmation(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
     async with db.session() as session:
@@ -451,3 +400,16 @@ async def test_a_guessed_zone_is_named_in_details_and_in_the_confirmation(db, ma
         (await session.get(NudgePreference, user_id)).timezone_source = "calendar"
     assert "9:00 AM Pacific time" in (await typed(user_id, phone, "details")).text
     assert (await typed(user_id, phone, "yes", wamid="wamid.in.2")).text == "Done. I'll remind you on Friday, November 13 at 9:00 AM Pacific time."
+
+
+async def test_text_that_is_not_a_toggle_is_left_for_the_agent():
+    import uuid as _uuid
+
+    assert await service.handle_suggestion_toggle(_uuid.uuid4(), "+1415", "yes", "wamid.x") is None
+
+
+async def test_an_answer_to_someone_elses_question_is_refused(db, make_user, live):
+    user_id, phone, _, pending = await asked(db, make_user, live)
+    other_id, _ = await make_user()
+    reply = await service.answer_pending(other_id, phone, "wamid.in.x", pending.id, "y", NOW)
+    assert reply.status.value == "not_found" and await nudges(db, user_id) == []

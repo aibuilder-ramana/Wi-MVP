@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User, UserStatus
+from wi_common.utils.timezones import e164, phone_timezone
 
 # National-significant-number length used for country-code-agnostic
 # matching. 10 covers India, the US, and most other countries' subscriber
@@ -50,36 +51,49 @@ def normalize_phone_number(raw: str) -> str:
     return phone
 
 
+def phone_digits(phone_number: str) -> str:
+    """Every digit of the number, country code included: "+91 83079-52536",
+    "918307952536" and "whatsapp:+918307952536" all give "918307952536".
+    This is the identity key - two numbers are the same person only if all
+    of their digits are equal.
+    """
+    return re.sub(r"\D", "", phone_number)
+
+
 def national_number(phone_number: str) -> str:
     """Strip everything but digits, then keep only the last
-    NATIONAL_NUMBER_LENGTH - lets two numbers match even when one has a
-    country code and the other doesn't, or either has formatting baked in
-    (both happen in practice: Twilio always sends full E.164, but numbers
-    typed into a form have shown up as e.g. "+91 83079-52536").
+    NATIONAL_NUMBER_LENGTH. Only for the feature allowlists in config, whose
+    entries may have been written without a country code. Never use it to
+    decide who a number belongs to: +1 9876543210 and +91 9876543210 share
+    their last ten digits (see find_user_by_phone).
     """
-    digits = re.sub(r"\D", "", phone_number)
-    return digits[-NATIONAL_NUMBER_LENGTH:]
+    return phone_digits(phone_number)[-NATIONAL_NUMBER_LENGTH:]
 
 
-async def find_user_by_phone(session: AsyncSession, phone_number: str) -> Optional[User]:
-    """Look up a user by phone number, tolerant of country code/formatting
-    differences on either side (see national_number). Caller owns the
+async def find_user_by_phone(session: AsyncSession, phone_number: str) -> User | None:
+    """Look up a user by phone number: every digit must match, country code
+    included, so a number from one country can never resolve to an account
+    in another. Formatting on either side doesn't matter ("+91 83079-52536"
+    stored still matches "918307952536" from Meta). Caller owns the
     session/transaction.
+
+    Until 2026-12 this matched the last ten digits with LIKE, which let
+    +1 9876543210 sign in to +91 9876543210's account. A stored number
+    without its country code no longer matches anything: such rows must be
+    fixed by hand (the PR that made this change lists the query).
     """
-    number = national_number(phone_number)
-    if not number:
+    digits = phone_digits(phone_number)
+    if not digits:
         return None
 
     # Normalize the stored column the same way at query time rather than
     # requiring stored numbers to already be clean E.164.
     normalized_column = func.regexp_replace(User.phone_number, r"\D", "", "g")
-    result = await session.execute(
-        select(User).where(normalized_column.like(f"%{number}"))
-    )
+    result = await session.execute(select(User).where(normalized_column == digits))
     return result.scalars().first()
 
 
-async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> Optional[User]:
+async def find_user_by_invite_code(session: AsyncSession, invite_code: str) -> User | None:
     result = await session.execute(select(User).where(User.invite_code == invite_code))
     return result.scalars().first()
 
@@ -111,7 +125,7 @@ async def generate_unique_invite_code(session: AsyncSession) -> str:
 
 
 async def find_or_create_user_by_phone(
-    session: AsyncSession, raw_phone_number: str, invited_by_id: Optional[uuid.UUID] = None,
+    session: AsyncSession, raw_phone_number: str, invited_by_id: uuid.UUID | None = None,
 ) -> User:
     """Onboarding's entry point: a phone number is the first thing collected,
     before Google is ever connected - so this may well be creating a User
@@ -134,6 +148,9 @@ async def find_or_create_user_by_phone(
         invite_code=await generate_unique_invite_code(session),
         invited_by_id=invited_by_id,
     )
+    # First guess at the time zone, from the country code; Google Calendar
+    # or the user can replace it later (utils/timezones.py).
+    user.set_timezone(phone_timezone(e164(phone)), "phone")
     session.add(user)
     await session.flush()
     return user

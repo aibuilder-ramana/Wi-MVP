@@ -1,16 +1,24 @@
 """Declarative base and reusable mixins for all Wi data-access models."""
 import uuid
 from datetime import datetime
-from typing import Optional
-from sqlalchemy import DateTime, func, UUID as SA_UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, declared_attr
+from typing import Any, Optional
+
+from sqlalchemy import UUID as SA_UUID
+from sqlalchemy import DateTime, func
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 
 class Base(DeclarativeBase):
+    # SQLAlchemy looks these up by exact type - dict[str, Any] does not
+    # fall back to dict - so each parameterised JSON shape used in a
+    # Mapped[...] annotation needs its own entry.
     type_annotation_map = {
         dict: JSONB,
         list: JSONB,
+        dict[str, Any]: JSONB,
+        list[str]: JSONB,
+        list[dict[str, Any]]: JSONB,
     }
 
     @declared_attr.directive
@@ -42,7 +50,7 @@ class TimestampMixin:
 
 class SoftDeleteMixin:
     is_deleted: Mapped[bool] = mapped_column(default=False, nullable=False)
-    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+    deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

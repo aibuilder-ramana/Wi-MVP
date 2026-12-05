@@ -1,0 +1,21 @@
+# Coverage for the CI gate (.github/workflows/tests.yml). Measures product
+# code only: tests, migrations and demo/test-data scripts are left out.
+[run]
+source =
+    llm_gateway
+    wi_common
+    wi_connectors
+    wi_consumers
+    wi_criticality
+    wi_meta
+    wi_super_root
+    wi_web_service
+omit =
+    */tests/*
+    */migrations/*
+    */wi_rag_testing/*
+    */conftest.py
+
+[report]
+skip_empty = true
+show_missing = false

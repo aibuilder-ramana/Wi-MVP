@@ -2,7 +2,7 @@
 no, details, "don't suggest again" and its undo, late answers, "why", and the
 whole path from a Kafka message to a reminder that fires."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -11,16 +11,16 @@ from wi_common.db.models import Nudge, NudgeAuditEvent, NudgeOccurrence, NudgePr
 from wi_common.events import log as event_log
 from wi_nudges import delivery, ingestion_consumer, payloads, service
 from wi_nudges.commitments import intake as cm
-from wi_nudges.deadlines import answers, intake as dl_intake, sender as dl
+from wi_nudges.deadlines import answers
+from wi_nudges.deadlines import intake as dl_intake
+from wi_nudges.deadlines import sender as dl
 from wi_nudges.schemas import NudgeCommand, NudgeContext
 
 from .commitment_helpers import commitment_json, sent_text
 from .conftest import FakeSender
 from .deadline_helpers import FakeLlm, add_email, only_row, rows
-from .helpers import NOW
-from .test_commitments_delivery import live, promise  # noqa: F401  (live is a fixture)
-
-pytestmark = pytest.mark.asyncio
+from .helpers import NOW, typed_answer
+from .test_commitments_delivery import live, promise  # noqa: F401 - pytest fixtures, used by name
 
 
 async def asked(db, make_user, live, body=None, answer=None, **kw):
@@ -35,7 +35,7 @@ async def asked(db, make_user, live, body=None, answer=None, **kw):
 
 
 async def typed(user_id, phone, text, wamid="wamid.in.1", now=NOW):
-    return await service.handle_deadline_reply(user_id, phone, text, wamid, now)
+    return await typed_answer(user_id, phone, text, wamid, now)
 
 
 async def tap(user_id, phone, pending_id, arg, wamid="wamid.tap.1", now=NOW):
@@ -60,7 +60,7 @@ async def test_yes_creates_one_reminder_that_names_the_person(db, make_user, liv
         occurrences = list((await session.execute(select(NudgeOccurrence))).scalars().all())
         audit = list((await session.execute(select(NudgeAuditEvent).where(NudgeAuditEvent.event == "created"))).scalars().all())
         stored_pending = await session.get(PendingAgentAction, pending.id)
-    assert len(occurrences) == 1 and occurrences[0].due_at == datetime(2026, 11, 1, 17, 0, tzinfo=timezone.utc)
+    assert len(occurrences) == 1 and occurrences[0].due_at == datetime(2026, 11, 1, 17, 0, tzinfo=UTC)
     assert audit[0].detail == {"source": "commitment_email", "suggestion_id": str(row.id)}
     assert stored_pending.status.value == "EXECUTED"
     final = await only_row(db)
@@ -173,16 +173,6 @@ async def test_a_late_yes_to_a_question_that_was_replaced_is_told_it_is_out_of_d
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("yes", "y"), ("no", "n"), ("don't", "n"), ("details", "d"),
-    ("don't suggest again", "s"), ("Stop suggesting!", "s"), ("stop asking me", "s"), ("no more suggestions", "s"),
-    ("stop suggesting promises", "s"), ("do not suggest again", "s"),
-    ("don't forget to call mom", None), ("suggest a restaurant", None), ("stop", None),
-])
-async def test_typed_answers_are_classified_without_catching_ordinary_sentences(text, expected):
-    assert answers.classify_reply(text) == expected
-
-
-@pytest.mark.parametrize("text,expected", [
     ("stop suggesting promises", ("off", "commitment")), ("Stop suggesting deadlines.", ("off", "deadline")),
     ("suggest promises again", ("on", "commitment")), ("suggest deadlines again", ("on", "deadline")),
     ("suggest promises", None), ("stop suggesting", None),
@@ -229,7 +219,7 @@ async def test_from_a_kafka_message_to_a_reminder_that_fires(db, make_user, live
     assert sender.calls[0][2].endswith('Say "stop suggesting promises" any time.') and "Sarah Chen" in sender.calls[0][2]
 
     assert (await typed(user_id, phone, "Yes", "wamid.in.1", NOW + timedelta(minutes=5))).text.startswith("Done.")
-    fire_time = datetime(2026, 11, 1, 17, 0, 10, tzinfo=timezone.utc)
+    fire_time = datetime(2026, 11, 1, 17, 0, 10, tzinfo=UTC)
     async with db.session() as session:
         (await session.get(NudgePreference, user_id)).last_inbound_at = fire_time
     reminders = FakeSender()

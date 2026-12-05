@@ -1,20 +1,23 @@
 """service.handle_command / handle_tap: list, done, snooze, skip, cancel,
 modify, undo, settings, and confirmation arbitration."""
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from wi_common.db.models import (
-    Nudge, NudgeOccurrence, NudgePreference, PendingActionStatus, PendingAgentAction,
+    Nudge,
+    NudgeOccurrence,
+    NudgePreference,
+    PendingActionStatus,
+    PendingAgentAction,
 )
 from wi_nudges import payloads, service
 from wi_nudges.schemas import NudgeStatus
 
-from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences, set_occurrence
+from .helpers import NOW, at, cmd, ctx, get_occurrence_row, make_nudge, occurrences, set_occurrence, typed_answer
 
-pytestmark = pytest.mark.asyncio
 S = NudgeStatus
 WEEKLY = {"freq": "weekly", "interval": 1, "byday": [4]}
 
@@ -156,7 +159,7 @@ async def test_a_snooze_preset_is_honoured_even_inside_quiet_hours(db, make_user
     own instruction, so quiet hours never move it."""
     user_id, phone = await make_user()
     _, occ = await make_nudge(db, user_id, due=at(hours=-1), fired=True)
-    late = datetime(2026, 10, 30, 5, 30, tzinfo=timezone.utc)               # Thu 10:30 PM Pacific
+    late = datetime(2026, 10, 30, 5, 30, tzinfo=UTC)               # Thu 10:30 PM Pacific
     reply = await service.handle_tap(user_id, phone, payloads.encode("snzto", str(occ), "1h"), "wamid.q", now=late)
     row = await get_occurrence_row(db, occ)
     assert "quiet hours" not in reply.text
@@ -174,7 +177,7 @@ async def test_an_explicit_typed_late_time_is_not_moved(db, make_user):
     user_id, phone = await make_user()
     _, occ = await make_nudge(db, user_id, due=at(hours=-1), fired=True)
     await run(user_id, phone, "snooze", "snooze until 11pm", target_text="", when_text="today at 11pm")
-    assert (await get_occurrence_row(db, occ)).next_fire_at == datetime(2026, 10, 30, 6, 0, tzinfo=timezone.utc)
+    assert (await get_occurrence_row(db, occ)).next_fire_at == datetime(2026, 10, 30, 6, 0, tzinfo=UTC)
 
 
 async def test_snoozing_is_capped_after_five_refires(db, make_user):
@@ -339,7 +342,7 @@ async def test_modify_moves_a_one_time_reminder(db, make_user):
     reply = await run(user_id, phone, "modify", "move it to 5pm tomorrow", target_text="Mom", when_text="tomorrow at 5pm")
     assert reply.status == S.COMPLETED and "5:00 PM PDT" in reply.text
     row = await get_occurrence_row(db, occ)
-    assert row.due_at == datetime(2026, 10, 31, 0, 0, tzinfo=timezone.utc) and row.next_fire_at == row.due_at
+    assert row.due_at == datetime(2026, 10, 31, 0, 0, tzinfo=UTC) and row.next_fire_at == row.due_at
 
 
 async def test_modify_on_a_recurring_reminder_asks_the_scope(db, make_user):
@@ -446,22 +449,11 @@ async def _pending_email(db, user_id, minutes_until_expiry=30):
             status=PendingActionStatus.PENDING, expires_at=NOW + timedelta(minutes=minutes_until_expiry)))
 
 
-async def test_a_typed_yes_with_an_email_draft_and_a_nudge_question_asks_which(db, make_user):
-    user_id, phone = await make_user()
-    await make_nudge(db, user_id, "call Mom")
-    await run(user_id, phone, "cancel", "x", target_text="Mom")
-    await _pending_email(db, user_id)
-    reply = await run(user_id, phone, "confirm", "yes")
-    assert reply.status == S.NEEDS_CLARIFICATION and "more than one thing" in reply.text
-    async with db.session() as session:
-        assert (await session.execute(select(NudgeOccurrence.state))).scalar_one() == "SCHEDULED"
-
-
 async def test_a_typed_yes_resolves_the_only_pending_nudge_question(db, make_user):
     user_id, phone = await make_user()
     _, occ = await make_nudge(db, user_id, "call Mom")
     await run(user_id, phone, "cancel", "x", target_text="Mom")
-    reply = await run(user_id, phone, "confirm", "yes")
+    reply = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert reply.status == S.COMPLETED and (await get_occurrence_row(db, occ)).state == "CANCELLED"
 
 
@@ -469,7 +461,7 @@ async def test_a_typed_no_declines_it(db, make_user):
     user_id, phone = await make_user()
     _, occ = await make_nudge(db, user_id, "call Mom")
     await run(user_id, phone, "cancel", "x", target_text="Mom")
-    await run(user_id, phone, "decline", "no")
+    await typed_answer(user_id, phone, "no", f"wamid.{uuid.uuid4().hex[:8]}")
     assert (await get_occurrence_row(db, occ)).state == "SCHEDULED"
 
 
@@ -478,20 +470,8 @@ async def test_an_expired_email_draft_does_not_block_a_nudge_confirmation(db, ma
     _, occ = await make_nudge(db, user_id, "call Mom")
     await _pending_email(db, user_id, minutes_until_expiry=-5)
     await run(user_id, phone, "cancel", "x", target_text="Mom")
-    reply = await run(user_id, phone, "confirm", "yes")
+    reply = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert reply.status == S.COMPLETED and (await get_occurrence_row(db, occ)).state == "CANCELLED"
-
-
-async def test_a_typed_yes_when_only_an_email_draft_is_pending_points_to_the_draft(db, make_user):
-    user_id, phone = await make_user()
-    await _pending_email(db, user_id)
-    reply = await run(user_id, phone, "confirm", "yes")
-    assert reply.status == S.NOT_FOUND and "email draft" in reply.text
-
-
-async def test_nothing_pending_says_so(db, make_user):
-    user_id, phone = await make_user()
-    assert (await run(user_id, phone, "confirm", "yes")).status == S.NOT_FOUND
 
 
 async def test_a_button_resolves_its_own_question_even_when_others_are_pending(db, make_user):
@@ -507,7 +487,7 @@ async def test_a_typed_yes_to_a_choice_question_asks_again_with_the_buttons(db, 
     user_id, phone = await make_user()
     await make_nudge(db, user_id, "weekly report", recurrence=WEEKLY)
     await run(user_id, phone, "cancel", "x", target_text="weekly report")
-    reply = await run(user_id, phone, "confirm", "yes")
+    reply = await typed_answer(user_id, phone, "yes", f"wamid.{uuid.uuid4().hex[:8]}")
     assert reply.status == S.NEEDS_CLARIFICATION and [b.title for b in reply.buttons] == ["This one", "All future", "Keep it"]
 
 
@@ -541,6 +521,7 @@ async def test_garbage_payloads_are_refused(db, make_user):
 
 async def test_a_paused_reminder_never_fires_and_resumes_on_request(db, make_user):
     from wi_nudges import delivery
+
     from .conftest import FakeSender
 
     user_id, phone = await make_user()
@@ -567,6 +548,7 @@ async def test_a_paused_reminder_never_fires_and_resumes_on_request(db, make_use
 
 async def test_resuming_a_reminder_that_came_due_while_paused_is_open_and_never_sent_late(db, make_user):
     from wi_nudges import delivery
+
     from .conftest import FakeSender
 
     user_id, phone = await make_user()
@@ -621,39 +603,6 @@ async def test_why_says_the_user_set_it(db, make_user):
 
 
 # ------------------------------- a fresh request mislabelled confirm/decline
-
-async def test_a_list_question_sent_as_confirm_still_lists(db, make_user):
-    """Taps never enter the agent's history, so its last message can still be
-    an answered reminder question - and "what reminders do I have" then
-    arrives as confirm/decline. It must list, not say "nothing waiting"."""
-    user_id, phone = await make_user()
-    await make_nudge(db, user_id, "call Mom")
-    for action in ("confirm", "decline"):
-        reply = await run(user_id, phone, action, "what reminders do I have")
-        assert reply.status == S.LISTED and "call Mom" in reply.text
-
-
-async def test_a_list_question_never_answers_a_live_pending_question(db, make_user):
-    user_id, phone = await make_user()
-    _, occ = await make_nudge(db, user_id, "call Mom")
-    await run(user_id, phone, "cancel", "x", target_text="Mom")        # leaves a pending "really cancel?"
-    reply = await run(user_id, phone, "confirm", "show my reminders")
-    assert "call Mom" in reply.text
-    assert (await get_occurrence_row(db, occ)).state == "SCHEDULED"    # NOT cancelled by a non-yes
-    assert (await run(user_id, phone, "confirm", "yes")).status == S.COMPLETED   # the question is still live
-
-
-async def test_a_non_answer_with_nothing_pending_gets_a_helpful_reply(db, make_user):
-    user_id, phone = await make_user()
-    reply = await run(user_id, phone, "decline", "snooze the dentist one")
-    assert reply.status == S.NEEDS_CLARIFICATION and "what would you like to do" in reply.text
-
-
-@pytest.mark.parametrize("text", ["yes", "No", "yeah!", "nope", "cancel it", "ok", "no thanks"])
-async def test_a_real_yes_or_no_with_nothing_pending_still_says_nothing_waiting(db, make_user, text):
-    user_id, phone = await make_user()
-    reply = await run(user_id, phone, "confirm", text)
-    assert reply.status == S.NOT_FOUND and "not waiting on an answer" in reply.text
 
 
 # ------------------------------------------------------------ reply wording

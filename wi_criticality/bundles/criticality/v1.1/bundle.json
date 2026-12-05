@@ -1,0 +1,16 @@
+{
+  "version": "criticality/v1.1",
+  "model": "jev-1.14.0",
+  "questions": {
+    "critical": {
+      "instructions": "Does `prompt` raise a real problem, worry or decision that matters to the sender or to someone they care about? Use `earlier_messages` only to understand what `prompt` refers to.",
+      "criteria": {
+        "true": "It raises something with real consequences, such as health, safety, money, legal standing, work, education, housing or a relationship, including finding a trusted person or service to handle it. A worry about someone counts even when the message is very short, or names them without saying who they are (they may be a family member, a friend or a pet).",
+        "false": "It is a greeting, thanks, small talk, a figure of speech, trivia or general knowledge, a lookup of the sender's own email, calendar, reminders, bills or contacts, a simple command or reminder, or a minor everyday choice such as what to eat or watch."
+      }
+    }
+  },
+  "scoring": {"type": "single", "question": "critical"},
+  "thresholds": {"suppress_below": 0.65, "critical": 0.85},
+  "notes": "One condition per question, with terse worries about a named someone counted. Chosen on the dev examples over v1.0 (which suppressed a short worry about a pet). Thresholds are the plan's starting values, not fitted."
+}

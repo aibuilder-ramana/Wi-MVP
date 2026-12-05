@@ -1,0 +1,190 @@
+"""How the agent uses the criticality verdict, for demo-allowlisted numbers
+(FeatureFlags.criticality_mode_for):
+
+- "gate": nothing is sent at the start of the turn. The service is called
+  only when the agent calls get_answer (agent/tools/answers/get_answer_tool.py),
+  once, on the complete question and the user's recent messages
+  (agent/memory/context.py). A score at or above
+  RESEARCH_THRESHOLD gets Exa research and, after the reply, the Circle and
+  Wi Expert cards; anything else (lower, failed, never asked) gets the quick
+  web answer and no cards. Greetings, reminders, email, calendar and food
+  never call the service.
+- "shadow": the message is classified at the start of the turn and only
+  recorded; carousels are computed as without it.
+
+The verdict is awaited by the cards only after the answer has been sent.
+"""
+import asyncio
+import contextlib
+import logging
+from collections.abc import Awaitable, Iterator, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+from langchain_core.messages import BaseMessage
+
+from wi_super_root import telemetry
+from wi_super_root.agent.tools.answers.criticality import client as criticality_client
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
+from wi_super_root.agent.tools.answers.criticality.client import Verdict
+from wi_super_root.config import get_settings
+
+logger = logging.getLogger("wi_super_root.agent.criticality")
+
+_SOURCES = ("circle", "expert")
+
+
+@dataclass
+class Classification:
+    """One turn's classification: the read of the thread as it was before this
+    turn, and the call in flight, if any."""
+    mode: str                                          # "shadow" or "gate"
+    history: "asyncio.Future[Sequence[BaseMessage]]"
+    task: "asyncio.Task[Verdict] | None" = None
+    launched: bool = False
+
+    def _launch(self, question: str, *, replayed: bool = False, about_user: str = "") -> None:
+        self.launched = True
+        prompt = criticality_context.prompt_for(question)
+        if prompt is not None:
+            self.task = asyncio.create_task(self._classify(question, prompt, replayed, about_user))
+
+    async def classify_now(self, question: str, about_user: str = "") -> Verdict | None:
+        """The verdict on `question`, the complete question get_answer was
+        given, with the user's recent messages (agent/memory/context.py:
+        the last 2 from the last 30 minutes). Sent once per turn: a later
+        call returns the same verdict."""
+        if not self.launched:
+            self._launch(question, about_user=about_user)
+        return await self.verdict()
+
+    async def _classify(self, question: str, prompt: str, replayed: bool, about_user: str = "") -> Verdict:
+        # Shielded: dropping this call (retarget) must not cancel the read.
+        history = await asyncio.shield(self.history)
+        if replayed:
+            history = criticality_context.history_before(history, question)
+        summary, conversation = criticality_context.conversation(history)
+        return await criticality_client.classify(
+            prompt, criticality_context.earlier_messages(history), conversation=conversation, summary=summary,
+            about_user=about_user[:criticality_context.MAX_ABOUT_USER_CHARS],
+        )
+
+    def _drop_call(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+            self.task = None
+
+    def cancel(self) -> None:
+        self._drop_call()
+        self.history.cancel()
+
+    def retarget(self, question: str) -> None:
+        """An earlier question is being answered instead of this message:
+        drop this message's verdict and classify that question, with the
+        messages that came before it."""
+        self._drop_call()
+        self._launch(question, replayed=True)
+
+    async def verdict(self) -> Verdict | None:
+        """None when nothing was classified (get_answer was not called, or
+        the message is only a link). Never raises: the client turns failures
+        into unknown verdicts."""
+        if self.task is None:
+            return None
+        try:
+            return await self.task
+        except Exception:
+            logger.error("criticality classification failed", exc_info=True)
+            return None
+
+
+def start(
+    mode: str, question: str, history: Awaitable[Sequence[BaseMessage]], *, deferred: bool = False,
+) -> Classification:
+    """deferred=True (gate mode): nothing is sent unless get_answer asks
+    (classify_turn)."""
+    classification = Classification(mode, asyncio.ensure_future(history))
+    if not deferred:
+        classification._launch(question)
+    return classification
+
+
+def goes_deep(verdict: Verdict | None) -> bool:
+    """Research and expert cards: a successful score at or above
+    RESEARCH_THRESHOLD."""
+    return (
+        verdict is not None and verdict.status == "ok" and verdict.score is not None
+        and verdict.score >= get_settings().agent.research_threshold
+    )
+
+
+def score_note(mode: str, verdict: Verdict | None, recommending: bool) -> str:
+    """The test line shown under a reply (FEATURE_CRITICALITY_SHOW_SCORE):
+    the score, and what it means for this turn's Circle and Expert cards."""
+    if verdict is None:
+        scored = "not scored"
+    elif verdict.status != "ok" or verdict.score is None:
+        scored = f"not available ({verdict.status})"
+    else:
+        scored = f"{verdict.score:.2f} ({verdict.band.replace('_', '-')})"
+    if not recommending:
+        cards = "no cards this turn"
+    elif mode == "shadow":
+        cards = "shadow mode, cards not affected"
+    elif not goes_deep(verdict):
+        cards = "cards skipped"
+    else:
+        cards = "cards follow if there are any"
+    return f"_[test] Jev criticality: {scored} · {cards}_"
+
+
+def _band_status(verdict: Verdict | None) -> tuple[str, str]:
+    return (verdict.band, verdict.status) if verdict else ("unknown", "not_classified")
+
+
+def record(mode: str, verdict: Verdict | None, produced: set[str] | None) -> None:
+    """One turn's outcome. `produced` is the sources that built a carousel, or
+    None when the gate skipped them. Carries no message text."""
+    band, status = _band_status(verdict)
+    action = "skipped" if produced is None else "ran"
+    telemetry.criticality_decisions.add(1, {"mode": mode, "band": band, "status": status, "action": action})
+    for source in _SOURCES:
+        outcome = "skipped" if produced is None else "produced" if source in produced else "none"
+        telemetry.recommendation_outcomes.add(1, {"source": source, "outcome": outcome, "mode": mode, "band": band})
+        # What shadow mode is for: carousels the gate would have taken away.
+        if mode == "shadow" and verdict and verdict.suppresses and outcome == "produced":
+            telemetry.shadow_disagreements.add(1, {"source": source})
+    logger.info("criticality decision", extra={
+        "request_id": verdict.request_id if verdict else None,
+        "config_version": verdict.config_version if verdict else None,
+        "score": verdict.score if verdict else None,
+        "mode": mode, "band": band, "status": status, "action": action,
+        "carousels": sorted(produced or []),
+    })
+
+
+# The turn's classification, for get_answer. Set only in "gate" mode.
+_turn: ContextVar["Classification | None"] = ContextVar("wi_criticality_turn", default=None)
+
+
+@contextlib.contextmanager
+def routing(classification: "Classification | None") -> Iterator[None]:
+    """Makes this turn's verdict available to the agent's tools while it runs."""
+    token = _turn.set(classification if classification is not None and classification.mode == "gate" else None)
+    try:
+        yield
+    finally:
+        _turn.reset(token)
+
+
+def active() -> bool:
+    """True while a "gate"-mode turn is running (routing() set it)."""
+    return _turn.get() is not None
+
+
+async def classify_turn(question: str, about_user: str = "") -> Verdict | None:
+    """Score this turn's complete question (get_answer), in "gate" mode;
+    None otherwise. `about_user`: what Wi knows about the user
+    (agent/memory/context.about_user_text). Never raises."""
+    classification = _turn.get()
+    return None if classification is None else await classification.classify_now(question, about_user)

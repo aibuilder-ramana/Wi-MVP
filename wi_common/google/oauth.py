@@ -4,10 +4,10 @@ wi_connectors (uses it to fetch data).
 """
 import logging
 import os
-from dataclasses import dataclass
-from typing import Optional, Dict, List, Tuple
-from datetime import datetime
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, cast
 
 # Google returns every scope a user has EVER granted this app, not just
 # the ones this specific request asked for - so a user who granted
@@ -19,11 +19,11 @@ import uuid
 # must be set before Flow is ever constructed below.
 os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
-from googleapiclient.discovery import build
-from google.oauth2.credentials import Credentials
-from google.oauth2 import id_token as google_id_token
 from google.auth.transport.requests import Request
+from google.oauth2 import id_token as google_id_token
+from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
+from googleapiclient.discovery import build
 
 from wi_common.config import get_settings
 from wi_common.db.models import GoogleConnection
@@ -35,15 +35,16 @@ logger = logging.getLogger("wi_common.google.oauth")
 class GoogleCredentials:
     """Wrapper for Google OAuth credentials."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - mirrors google.oauth2 Credentials' fields, passed by name
         self,
-        access_token: str,
+        # None until the credentials have been refreshed at least once.
+        access_token: str | None,
         refresh_token: str,
         token_uri: str,
         client_id: str,
         client_secret: str,
-        scopes: List[str],
-        expiry: Optional[datetime] = None
+        scopes: list[str],
+        expiry: datetime | None = None
     ):
         self.access_token = access_token
         self.refresh_token = refresh_token
@@ -84,8 +85,43 @@ class GoogleProfile:
     subject_id: str
     email: str
     email_verified: bool
-    name: Optional[str] = None
-    picture: Optional[str] = None
+    name: str | None = None
+    picture: str | None = None
+    given_name: str | None = None
+    family_name: str | None = None
+
+
+class ExchangedGoogleTokens(TypedDict):
+    """What exchange_code_for_tokens returns: the fresh grant plus who
+    granted it."""
+
+    access_token: str | None
+    refresh_token: str | None
+    token_uri: str | None
+    # Flow always sets the scopes it was built with.
+    scopes: list[str]
+    expiry: str | None  # ISO 8601
+    profile: GoogleProfile
+
+
+class RefreshedGoogleToken(TypedDict):
+    """What refresh_access_token returns on success."""
+
+    access_token: str
+    # google-auth keeps the refresh token it was given when Google's
+    # refresh response doesn't include a new one, so this is always set.
+    refresh_token: str
+    expiry: str | None  # ISO 8601
+
+
+class _GoogleClientConfig(TypedDict):
+    """The "web" entry of a Google OAuth client-secrets file."""
+
+    client_id: str
+    client_secret: str
+    auth_uri: str
+    token_uri: str
+    redirect_uris: list[str]
 
 
 class GoogleOAuthManager:
@@ -113,13 +149,27 @@ class GoogleOAuthManager:
     # privilege nicety. An already-connected user's existing gmail.modify
     # grant keeps working untouched (connectors/gmail.py's REQUIRED_SCOPES
     # still recognizes it) - this only changes what NEW connections request.
+    #
+    # calendar: narrowed from the full calendar scope to calendar.events
+    # (2026-11-16) - calendar_tool.py only ever lists/creates/edits/deletes
+    # events on calendarId="primary"; it never manages the calendar list
+    # or calendar-level sharing/ACLs, which the full scope's user-facing
+    # description ("See, edit, share, and permanently delete all the
+    # calendars you can access") implies but calendar.events's
+    # ("View and edit events on all your calendars") does not. Both are
+    # Sensitive, not Restricted, per Google's published restricted-scopes
+    # list - narrowing doesn't trade up to a CASA requirement. An already-
+    # connected user's existing full-calendar grant keeps working
+    # untouched (calendar_connector.py's REQUIRED_SCOPES already
+    # recognizes calendar.events alongside it) - this only changes what
+    # NEW connections request.
     SCOPES = {
         'gmail': [
             'https://www.googleapis.com/auth/gmail.readonly',
             'https://www.googleapis.com/auth/gmail.send',
         ],
         'calendar': [
-            'https://www.googleapis.com/auth/calendar',
+            'https://www.googleapis.com/auth/calendar.events',
         ],
         'contacts': [
             'https://www.googleapis.com/auth/contacts',
@@ -138,11 +188,11 @@ class GoogleOAuthManager:
         ],
     }
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.settings = get_settings()
         self.encryption = TokenEncryption()
 
-    def _client_config(self, redirect_uri: str) -> Dict:
+    def _client_config(self, redirect_uri: str) -> dict[str, _GoogleClientConfig]:
         return {
             "web": {
                 "client_id": self.settings.google.client_id,
@@ -155,10 +205,10 @@ class GoogleOAuthManager:
 
     def get_authorization_url(
         self,
-        scopes: List[str],
+        scopes: list[str],
         redirect_uri: str,
         state: str,
-    ) -> Tuple[str, str]:
+    ) -> tuple[str, str]:
         """Build the Google consent screen URL for the given scopes.
 
         `state` is generated and verified by the caller (e.g. via a
@@ -186,13 +236,34 @@ class GoogleOAuthManager:
         )
         return authorization_url, flow.code_verifier
 
+    def get_identity_authorization_url(self, redirect_uri: str, state: str) -> tuple[str, str]:
+        """Consent URL for WHO the user is and nothing else (openid, email,
+        profile): no data scopes, no offline access. Used by the Wi Experts
+        onboarding, which only needs a verified name and email. Returns
+        (authorization_url, code_verifier) like get_authorization_url."""
+        flow = Flow.from_client_config(self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES))
+        flow.redirect_uri = redirect_uri
+        authorization_url, _ = flow.authorization_url(access_type="online", state=state, prompt="select_account")
+        return authorization_url, flow.code_verifier
+
+    def exchange_identity_code(self, code: str, redirect_uri: str, code_verifier: str) -> GoogleProfile:
+        """The verified identity behind an identity-only grant. The tokens
+        are dropped right here: nothing is stored or refreshed. Blocking
+        (google-auth's Flow is sync): call it from a thread."""
+        flow = Flow.from_client_config(
+            self._client_config(redirect_uri), scopes=list(self.IDENTITY_SCOPES), code_verifier=code_verifier,
+        )
+        flow.redirect_uri = redirect_uri
+        flow.fetch_token(code=code)
+        return self._verify_identity(flow.credentials)
+
     async def exchange_code_for_tokens(
         self,
         code: str,
         redirect_uri: str,
-        scopes: List[str],
-        code_verifier: Optional[str] = None,
-    ) -> Dict:
+        scopes: list[str],
+        code_verifier: str | None = None,
+    ) -> ExchangedGoogleTokens:
         """Exchange an authorization code for tokens plus the caller's identity.
 
         code_verifier must be the same value get_authorization_url()
@@ -232,14 +303,16 @@ class GoogleOAuthManager:
             email_verified=bool(claims.get("email_verified", False)),
             name=claims.get("name"),
             picture=claims.get("picture"),
+            given_name=claims.get("given_name"),
+            family_name=claims.get("family_name"),
         )
 
     async def refresh_access_token(
         self,
         connection_id: uuid.UUID,
         encrypted_refresh_token: str,
-        scopes: List[str],
-    ) -> Optional[Dict]:
+        scopes: list[str],
+    ) -> RefreshedGoogleToken | None:
         """Refresh access token using the connection's own granted scopes."""
         try:
             refresh_token = self.encryption.decrypt(encrypted_refresh_token)['refresh_token']
@@ -247,7 +320,7 @@ class GoogleOAuthManager:
             creds = Credentials(
                 token=None,
                 refresh_token=refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=self.settings.google.client_id,
                 client_secret=self.settings.google.client_secret,
                 scopes=scopes,
@@ -256,7 +329,8 @@ class GoogleOAuthManager:
             creds.refresh(Request())
 
             return {
-                'access_token': creds.token,
+                # A refresh() that returned without raising always sets token.
+                'access_token': cast(str, creds.token),
                 'refresh_token': creds.refresh_token,
                 'expiry': creds.expiry.isoformat() if creds.expiry else None
             }
@@ -273,18 +347,18 @@ class GoogleOAuthManager:
         return Credentials(
             token=access_token,
             refresh_token=self.encryption.decrypt(connection.encrypted_refresh_token)['refresh_token'],
-            token_uri="https://oauth2.googleapis.com/token",
+            token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
             client_id=self.settings.google.client_id,
             client_secret=self.settings.google.client_secret,
             scopes=connection.granted_scopes
         )
 
-    def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str):
-        """Build Google API service."""
+    def build_service(self, connection: 'GoogleConnection', access_token: str, service_name: str, version: str) -> Any:
+        """Build Google API service (a googleapiclient Resource - untyped, so Any)."""
         creds = self.get_credentials(connection, access_token)
         return build(service_name, version, credentials=creds)
 
-    def get_required_scopes(self, services: List[str]) -> List[str]:
+    def get_required_scopes(self, services: list[str]) -> list[str]:
         """Get combined scopes for multiple services."""
         scopes = set()
         for service in services:

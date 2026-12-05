@@ -23,9 +23,9 @@ How these tables get populated from real ingested data (instead of the
 synthetic generator's fictional dataset) is a separate problem, solved
 later - this module only defines where the data lives once it exists.
 """
-from datetime import datetime
-from typing import Optional
 import uuid
+from datetime import datetime
+from typing import Any, Optional
 
 from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -43,11 +43,11 @@ class ExpertiseTopic(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     label: Mapped[str] = mapped_column(String(255), nullable=False)
-    category: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    parent_topic_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    aliases: Mapped[list] = mapped_column(default=list, nullable=False)
-    related_topic_ids: Mapped[list] = mapped_column(default=list, nullable=False)
-    default_expertise_kind: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    parent_topic_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    aliases: Mapped[list[str]] = mapped_column(default=list, nullable=False)
+    related_topic_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
+    default_expertise_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class ExpertisePerson(Base, TimestampMixin):
@@ -86,12 +86,12 @@ class ExpertisePerson(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    email: Mapped[Optional[str]] = mapped_column(String(320), nullable=True)
-    location: Mapped[Optional[dict]] = mapped_column(nullable=True)
-    relationship: Mapped[dict] = mapped_column(default=dict, nullable=False)
-    circle_override: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    known_person_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    location: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    relationship: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
+    circle_override: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    known_person_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
 
 
 class ExpertiseSourceObject(Base, TimestampMixin):
@@ -107,18 +107,18 @@ class ExpertiseSourceObject(Base, TimestampMixin):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     object_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    thread_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    author_person_id: Mapped[Optional[str]] = mapped_column(
+    thread_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    author_person_id: Mapped[str | None] = mapped_column(
         ForeignKey("expertise_persons.id", ondelete="SET NULL"), nullable=True
     )
-    participant_person_ids: Mapped[list] = mapped_column(default=list, nullable=False)
-    subject: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
-    event_title: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    participant_person_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
+    subject: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    event_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    location: Mapped[Optional[dict]] = mapped_column(nullable=True)
-    occurred_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    ingested_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    location: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     synthetic: Mapped[bool] = mapped_column(default=False, nullable=False)
     shared: Mapped[bool] = mapped_column(default=False, nullable=False)
 
@@ -141,17 +141,17 @@ class ExpertiseClaim(Base, TimestampMixin):
     predicate: Mapped[str] = mapped_column(String(64), nullable=False)
     object_type: Mapped[str] = mapped_column(String(32), nullable=False)
     object_id: Mapped[str] = mapped_column(ForeignKey("expertise_topics.id", ondelete="CASCADE"), nullable=False)
-    object_value: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    object_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
     claim_role: Mapped[str] = mapped_column(String(32), nullable=False)
     contribution_weight: Mapped[float] = mapped_column(Float, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
-    observed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    valid_from: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    valid_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
-    extractor_model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    extractor_version: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    prompt_version: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    extractor_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    extractor_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (
         Index("ix_expertise_claims_subject_object", "user_id", "subject_id", "object_id"),
@@ -173,8 +173,8 @@ class ExpertiseClaimEvidence(Base, TimestampMixin):
     )
     evidence_type: Mapped[str] = mapped_column(String(64), nullable=False)
     evidence_strength: Mapped[float] = mapped_column(Float, nullable=False)
-    evidence_strength_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    evidence_span: Mapped[dict] = mapped_column(default=dict, nullable=False)
+    evidence_strength_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    evidence_span: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
 
 
 class ExpertisePersonTopicScore(Base, TimestampMixin):
@@ -191,7 +191,7 @@ class ExpertisePersonTopicScore(Base, TimestampMixin):
     person_id: Mapped[str] = mapped_column(ForeignKey("expertise_persons.id", ondelete="CASCADE"), nullable=False)
     topic_id: Mapped[str] = mapped_column(ForeignKey("expertise_topics.id", ondelete="CASCADE"), nullable=False)
     expertise_kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    claim_ids: Mapped[list] = mapped_column(default=list, nullable=False)
+    claim_ids: Mapped[list[str]] = mapped_column(default=list, nullable=False)
     expertise_score: Mapped[float] = mapped_column(Float, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     direct_evidence_score: Mapped[float] = mapped_column(Float, nullable=False)
@@ -200,8 +200,8 @@ class ExpertisePersonTopicScore(Base, TimestampMixin):
     source_diversity_score: Mapped[float] = mapped_column(Float, nullable=False)
     recency_score: Mapped[float] = mapped_column(Float, nullable=False)
     evidence_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    first_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         Index(

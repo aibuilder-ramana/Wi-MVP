@@ -13,16 +13,35 @@ dependencies = [
     "openai>=1.50.0",
     "structlog>=24.1.0",
     "tenacity>=8.2.0",
+    # Error tracking; only active when SENTRY_DSN is set (observability.py).
+    # Under 3: 3.0 drops send_default_pii and include_local_variables (our
+    # privacy settings; init raises on them), so moving means rewriting them.
+    "sentry-sdk>=2.10.0,<3",
+    # Traces, metrics and logs over OTLP; export only when
+    # OTEL_EXPORTER_OTLP_ENDPOINT is set (telemetry/).
+    # Capped below 1.46 / 0.67b0: 1.46 deprecates opentelemetry.sdk._logs (which
+    # telemetry/ imports) and its warning fails pytest. Production builds from
+    # requirements.lock (1.45.2); lift the cap when telemetry/ moves to
+    # opentelemetry.sdk.logs and the lock is refreshed.
+    "opentelemetry-api>=1.45.0,<1.46",
+    "opentelemetry-sdk>=1.45.0,<1.46",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.0,<1.46",
+    "opentelemetry-instrumentation-fastapi>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-httpx>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-asyncpg>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-aiokafka>=0.66b0,<0.67b0",
+    "opentelemetry-instrumentation-logging>=0.66b0,<0.67b0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0"]
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0", "ruff>=0.4.0", "mypy>=1.9.0", "types-psycopg2"]
 
 [tool.setuptools]
 packages = [
     "llm_gateway",
     "llm_gateway.clients",
     "llm_gateway.config",
+    "llm_gateway.telemetry",
 ]
 
 [tool.setuptools.package-dir]

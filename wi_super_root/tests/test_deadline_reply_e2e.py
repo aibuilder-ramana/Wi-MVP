@@ -1,9 +1,10 @@
-"""The incident transcript, end to end through the real webhook handler, the real
+"""The incident transcript, end to end through the real yes/no tools, the real
 service and a real database: a demo-flagged account is mid-conversation about Diwali,
-Wi has asked about a payment deadline, and the user says "yes"."""
+Wi has asked about a payment deadline, and the user says "yes". The one yes/no step
+(agent/tools/drafts/confirm.py) names the suggestion; confirm_pending answers it."""
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from wi_super_root.agent.channel import meta_webhook as hook
+from wi_super_root.whatsapp import webhook as hook
 
 TEST_URL = os.environ.get("NUDGES_TEST_DATABASE_URL")
 if TEST_URL:
@@ -28,8 +29,19 @@ PHONE = "16509067224"
 async def world(monkeypatch):
     from wi_common.config import get_settings
     from wi_common.db.models import (
-        Base, DeadlineIntakeStat, DeadlineSuggestion, GoogleConnection, InboundMessage, Nudge, NudgeAuditEvent,
-        NudgeListSnapshot, NudgeOccurrence, NudgeOperation, NudgePreference, PendingAgentAction, User,
+        Base,
+        DeadlineIntakeStat,
+        DeadlineSuggestion,
+        GoogleConnection,
+        InboundMessage,
+        Nudge,
+        NudgeAuditEvent,
+        NudgeListSnapshot,
+        NudgeOccurrence,
+        NudgeOperation,
+        NudgePreference,
+        PendingAgentAction,
+        User,
     )
     from wi_common.db.session import db_manager
 
@@ -44,14 +56,15 @@ async def world(monkeypatch):
     db_manager._session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
     monkeypatch.setattr(get_settings().feature_flags, "nudges_plumbing_enabled", True)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     user_id = uuid.uuid4()
     suggestion_id = uuid.uuid4()
     pending_id = uuid.uuid4()
     async with db_manager.session() as session:
-        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e"))
+        session.add(User(id=user_id, phone_number="+" + PHONE, preferences={}, invite_code="e2e",
+                         timezone="America/New_York", timezone_source="user"))
         await session.flush()
-        session.add(NudgePreference(user_id=user_id, timezone="America/New_York", timezone_source="explicit",
+        session.add(NudgePreference(user_id=user_id,
                                     opted_in_at=now, last_inbound_at=now, privacy_mode="detailed"))
         session.add(GoogleConnection(                                    # the demo-cloned identity that used to get the question dropped
             user_id=user_id, google_subject_id="demo", google_email="demo@example.com", encrypted_refresh_token="x",
@@ -99,14 +112,25 @@ async def world(monkeypatch):
     await engine.dispose()
 
 
+def _config(world, wamid):
+    return {"configurable": {"user_id": world.user_id, "from_number": PHONE, "inbound_message_id": wamid}}
+
+
+async def _item(world):
+    from wi_super_root.agent.tools.drafts import pending
+
+    [item] = await pending.waiting(world.user_id)
+    assert item.kind == "nudge_deadline_suggestion"
+    return pending.ref(item)
+
+
 async def test_yes_to_a_deadline_question_creates_the_reminder_and_confirms_for_a_demo_flagged_account(world):
     from wi_common.db.models import DeadlineSuggestion, Nudge, PendingAgentAction
+    from wi_super_root.agent.tools.drafts import tools
 
-    await hook._handle_possible_deadline_reply(PHONE, "yes", None, "wamid.in.1")
+    text, artifact = await tools.confirm_pending.coroutine(config=_config(world, "wamid.in.1"), item=await _item(world))
 
-    assert world.agent_calls == []                                     # it never reached the Diwali conversation
-    assert len(world.sent) == 1 and world.sent[0].startswith("Done. I'll remind you")
-    assert world.recorded == world.sent
+    assert text.startswith("Done. I'll remind you") and artifact["text"] == text      # sent exactly as returned
     async with world.db.session() as session:
         nudges = list((await session.execute(select(Nudge))).scalars().all())
         suggestion = await session.get(DeadlineSuggestion, world.suggestion_id)
@@ -117,18 +141,33 @@ async def test_yes_to_a_deadline_question_creates_the_reminder_and_confirms_for_
 
 async def test_a_replayed_yes_does_not_create_a_second_reminder(world):
     from wi_common.db.models import Nudge
+    from wi_nudges import service
+    from wi_super_root.agent.tools.drafts import pending
 
-    await hook._handle_possible_deadline_reply(PHONE, "yes", None, "wamid.in.1")
-    await hook._handle_possible_deadline_reply(PHONE, "yes", None, "wamid.in.1")
+    [item] = await pending.waiting(world.user_id)
+    first = await service.answer_pending(world.user_id, PHONE, "wamid.in.1", item.id, "y")
+    again = await service.answer_pending(world.user_id, PHONE, "wamid.in.1", item.id, "y")   # Meta re-sent it
     async with world.db.session() as session:
         assert len(list((await session.execute(select(Nudge))).scalars().all())) == 1
-    assert world.sent[0] == world.sent[1]
+    assert first.text == again.text
 
 
-async def test_a_yes_with_no_question_waiting_still_goes_to_the_agent(world):
-    from wi_common.db.models import PendingAgentAction
+async def test_no_skips_it_without_a_reminder(world):
+    from wi_common.db.models import DeadlineSuggestion, Nudge
+    from wi_super_root.agent.tools.drafts import tools
 
+    await _item(world)
+    text, _ = await tools.cancel_pending.coroutine(config=_config(world, "wamid.in.3"))
     async with world.db.session() as session:
-        (await session.execute(select(PendingAgentAction))).scalars().one().status = "CANCELLED"
-    await hook._handle_possible_deadline_reply(PHONE, "yes", None, "wamid.in.2")
-    assert world.agent_calls == ["yes"] and world.sent == []
+        assert list((await session.execute(select(Nudge))).scalars().all()) == []
+        assert (await session.get(DeadlineSuggestion, world.suggestion_id)).status == "DECLINED"
+    assert text
+
+
+def test_a_bare_yes_is_no_longer_caught_by_the_webhook():
+    """Only the suggestion on/off setting skips the agent; every answer goes
+    through the one yes/no step."""
+    from wi_nudges import service
+
+    assert not service.is_suggestion_toggle("yes") and not service.is_suggestion_toggle("details")
+    assert service.is_suggestion_toggle("stop suggesting promises")

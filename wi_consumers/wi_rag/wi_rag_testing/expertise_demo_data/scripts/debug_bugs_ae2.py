@@ -10,7 +10,7 @@ USER_ID = uuid.UUID("1ae4fb5e-2c1c-4044-86ba-8a2ce0909a74")
 
 async def main():
     print("=== extract_date_range('How much did I spend on HDFC Bank last week?') ===")
-    dr = await extract_date_range("How much did I spend on HDFC Bank last week?")
+    dr = await extract_date_range("How much did I spend on HDFC Bank last week?", user_id=None)
     print(dr)
 
     print("\n=== Person nodes named like 'Zoe Patel' ===")

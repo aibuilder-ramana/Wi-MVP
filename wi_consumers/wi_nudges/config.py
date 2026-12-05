@@ -28,7 +28,7 @@ class NudgesConfig(BaseSettings):
     lease_seconds: int = Field(default=90, ge=30)
     # Backoff before each retry of a retryable rejection, from the first
     # failure on; once exhausted the occurrence is flagged not_delivered.
-    retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    retry_backoff_seconds: list[int] = Field(default=[60, 300, 900])
     # A session (free-form) send is only attempted if the 24h window has
     # at least this much time left.
     window_hours: float = Field(default=24.0)
@@ -37,6 +37,11 @@ class NudgesConfig(BaseSettings):
     # approved, an outside-window reminder is flagged not_delivered
     # (reason template_unavailable) instead of being attempted.
     templates_approved: bool = Field(default=False)
+    # Scheduled tasks (kind "task"): at the time, the worker asks
+    # wi-super-root to run the agent with the task's text and send the
+    # answer. Kept under lease_seconds so a slow run is never re-claimed.
+    super_root_url: str = Field(default="http://wi-super-root.railway.internal:8000")
+    agent_task_timeout_seconds: float = Field(default=75.0, gt=0)
     template_todo: str = Field(default="wi_nudge_todo_v1")
     template_event: str = Field(default="wi_nudge_event_v1")
     template_language: str = Field(default="en")
@@ -81,7 +86,7 @@ class NudgesConfig(BaseSettings):
     # dead-letter path applies instead of stalling the partition.
     deadline_extractor_timeout_seconds: float = Field(default=20.0, gt=0)
     deadline_lease_seconds: int = Field(default=90, ge=30)
-    deadline_retry_backoff_seconds: List[int] = Field(default=[60, 300, 900])
+    deadline_retry_backoff_seconds: list[int] = Field(default=[60, 300, 900])
     deadline_retention_days: int = Field(default=90, ge=1)
     deadline_suppressed_retention_days: int = Field(default=30, ge=1)
     # Separate from the Phase 1 reminder templates and their approval switch.

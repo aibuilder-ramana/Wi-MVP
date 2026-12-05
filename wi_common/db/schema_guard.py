@@ -31,7 +31,7 @@ class StaleCodeError(RuntimeError):
     pass
 
 
-def known_revisions(versions_dir: Path = VERSIONS_DIR) -> Set[str]:
+def known_revisions(versions_dir: Path = VERSIONS_DIR) -> set[str]:
     revisions = set()
     for path in versions_dir.glob("*.py"):
         match = _REVISION.search(path.read_text(encoding="utf-8"))

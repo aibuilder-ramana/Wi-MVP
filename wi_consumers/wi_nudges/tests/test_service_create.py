@@ -1,18 +1,17 @@
 """service.handle_command: create, idempotency, timezone and consent flows."""
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
 from sqlalchemy import func, select
 
-from wi_common.db.models import IngestionDocument, Nudge, NudgePreference, SourceType
+from wi_common.db.models import IngestionDocument, Nudge, NudgePreference, SourceType, User
 from wi_nudges import service
 from wi_nudges.schemas import NudgeStatus
 
 from .helpers import NOW, cmd, ctx, occurrences, only_occurrence
 
-pytestmark = pytest.mark.asyncio
 S = NudgeStatus
 
 
@@ -27,7 +26,7 @@ async def test_remind_me_tomorrow_saves_and_states_the_exact_time(db, make_user)
     assert reply.status == S.COMPLETED
     assert reply.text == "Reminder set - I'll remind you about \"call Mom\" tomorrow at 3:00 PM PDT."
     occurrence, nudge = await only_occurrence(db, user_id)
-    assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=timezone.utc)
+    assert occurrence.due_at == datetime(2026, 10, 30, 22, 0, tzinfo=UTC)
     assert occurrence.next_fire_at == occurrence.due_at
     assert occurrence.state == "SCHEDULED" and nudge.tz == "America/Los_Angeles"
 
@@ -82,7 +81,10 @@ async def test_unknown_timezone_asks_once_then_resumes_the_reminder(db, make_use
     assert nudge.tz == "America/Los_Angeles"
     async with db.session() as session:
         prefs = await session.get(NudgePreference, user_id)
-    assert (prefs.timezone, prefs.timezone_source) == ("America/Los_Angeles", "asked")
+    assert (prefs.timezone, prefs.timezone_source) == ("America/Los_Angeles", "user")
+    async with db.session() as session:                     # the one stored zone, on the user row
+        user = await session.get(User, user_id)
+    assert (user.timezone, user.timezone_source) == ("America/Los_Angeles", "user")
 
 
 async def test_a_brand_new_user_answers_only_the_timezone_question_then_the_reminder_is_set(db, make_user):
@@ -216,7 +218,7 @@ async def test_recurring_creation_states_the_cadence_and_end(db, make_user):
 async def test_an_llm_reading_is_confirmed_before_anything_is_created(db, make_user):
     user_id, phone = await make_user()
 
-    async def llm(system, user):
+    async def llm(system, user, usage):
         return '{"local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}'
 
     ask = await service.handle_command(
@@ -233,3 +235,32 @@ async def test_a_missing_title_asks_what_to_remind(db, make_user):
     user_id, phone = await make_user()
     reply = await service.handle_command(ctx(user_id, phone), cmd("create", "remind me", when_text="tomorrow"))
     assert reply.status == S.NEEDS_CLARIFICATION and "What should I remind you about" in reply.text
+
+
+# --- create_reminder_at: a reminder at a time Wi already knows (a booked call) -----
+
+async def test_a_reminder_at_an_exact_time_needs_no_questions(db, make_user):
+    user_id, _ = await make_user(tz="Asia/Kolkata")
+    due = datetime(2026, 10, 30, 10, 15, tzinfo=UTC)
+    assert await service.create_reminder_at(user_id, "Call with Priya Raman", due, "Asia/Kolkata", "expert_booking", NOW)
+    occurrence, nudge = await only_occurrence(db, user_id)
+    assert occurrence.due_at == due and occurrence.due_local == datetime(2026, 10, 30, 15, 45)
+    assert occurrence.state == "SCHEDULED" and occurrence.next_fire_at == due
+    assert nudge.title == "Call with Priya Raman" and nudge.kind == "event" and nudge.source == "expert_booking"
+
+
+async def test_booking_is_the_opt_in(db, make_user):
+    user_id, _ = await make_user(opted_in=False)
+    assert await service.create_reminder_at(user_id, "Call", NOW.replace(hour=23), "UTC", "expert_booking", NOW)
+    async with db.session() as session:
+        assert (await session.get(NudgePreference, user_id)).opted_in_at == NOW
+
+
+async def test_no_reminder_for_someone_who_turned_reminders_off_or_a_past_time(db, make_user):
+    user_id, _ = await make_user()
+    async with db.session() as session:
+        (await session.get(NudgePreference, user_id)).opted_out_at = NOW
+    assert not await service.create_reminder_at(user_id, "Call", NOW.replace(hour=23), "UTC", "expert_booking", NOW)
+    other, _ = await make_user()
+    assert not await service.create_reminder_at(other, "Call", NOW, "UTC", "expert_booking", NOW)
+    assert await occurrences(db, user_id) == [] and await occurrences(db, other) == []

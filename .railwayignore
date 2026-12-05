@@ -14,8 +14,16 @@
 **/__pycache__/
 **/*.pyc
 **/*.egg-info/
+# Local lint/test caches (.mypy_cache alone is ~190 MB and made uploads time out)
+**/.mypy_cache/
+**/.pytest_cache/
+**/.ruff_cache/
+.coverage
 **/node_modules/
 docs/*.pdf
+
+# Cached Jev answers from the offline evaluation
+wi_criticality/data/.cache/
 
 # Real user data used for local RAG testing - never leaves this machine.
 **/real_user_data/

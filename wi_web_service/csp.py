@@ -18,8 +18,9 @@ part of this change).
 """
 import re
 import secrets
+from collections.abc import AsyncIterator
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -30,7 +31,7 @@ _SCRIPT_TAG = re.compile(r"<script(?=[\s>])(?![^>]*\bnonce=)", re.IGNORECASE)
 HANDLER_SHIM = r"""
 (function () {
   // focus/blur and mouseenter/mouseleave do not bubble: they are caught via
-  // focusin/focusout and mouseover/mouseout, and run only where they apply.
+  // focusin/focusout and mouseover/mouseout, scoped to the target element.
   var TYPES = {click: 'click', change: 'change', input: 'input', keydown: 'keydown', mousedown: 'mousedown',
                focusin: 'focus', focusout: 'blur', mouseover: 'mouseenter', mouseout: 'mouseleave'};
   function split(text, sep) {
@@ -57,7 +58,8 @@ HANDLER_SHIM = r"""
     if (a === 'null') return null;
     if (/^-?\d+(\.\d+)?$/.test(a)) return Number(a);
     var q = a[0];
-    if ((q === "'" || q === '"') && a[a.length - 1] === q) return a.slice(1, -1).replace(/\\(.)/g, '$1');
+    if (q === '"' && a[a.length - 1] === q) return JSON.parse(a);   // from jsArg(): a JSON string
+    if (q === "'" && a[a.length - 1] === q) return a.slice(1, -1).replace(/\\(.)/g, '$1');
     throw new Error('unsupported handler argument: ' + a);
   }
   function run(code, el, ev) {
@@ -97,8 +99,8 @@ def build_csp(nonce: str = "") -> str:
     return (
         "default-src 'self'; "
         f"script-src {scripts}; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com; "
+        "style-src 'self' 'unsafe-inline'; "
+        "font-src 'self'; "
         "img-src 'self' data: https://*.googleusercontent.com; "
         "connect-src 'self' https://ipwho.is; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
@@ -119,12 +121,15 @@ def harden_html(html: str, nonce: str) -> str:
 
 
 class StrictCSPMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         if not response.headers.get("content-type", "").startswith("text/html"):
             response.headers["Content-Security-Policy"] = NON_HTML_CSP
             return response
-        body = b"".join([chunk async for chunk in response.body_iterator])
+        # call_next returns starlette's private _StreamingResponse, typed
+        # as a plain Response; it always carries body_iterator.
+        body_iterator: AsyncIterator[bytes] = response.body_iterator  # type: ignore[attr-defined]
+        body = b"".join([chunk async for chunk in body_iterator])
         nonce = secrets.token_urlsafe(18)
         html = harden_html(body.decode("utf-8"), nonce)
         hardened = Response(content=html, status_code=response.status_code, media_type="text/html; charset=utf-8")

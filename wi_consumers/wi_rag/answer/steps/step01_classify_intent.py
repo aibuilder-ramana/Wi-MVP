@@ -9,7 +9,7 @@ class ClassifyIntent(Step[QueryContext]):
     demo-specific logic at all. Which account's data to read (a demo
     user's own vs. a shared template) is decided entirely by the caller
     before answer_query is ever invoked - see wi_demo/pipeline.py's
-    compute_answer and wi_super_root/agent/pipeline.py's early
+    compute_answer and wi_super_root/whatsapp/turns.py's early
     is_demo_user branch, both of which route around this package
     entirely for demo users... except wi_demo still calls answer_query
     itself for the actual answer, just with whichever user_id it already
@@ -24,7 +24,7 @@ class ClassifyIntent(Step[QueryContext]):
             # re-deciding here would be redundant, not safer.
             ctx.intent = "PERSONAL_QUESTION"
             return
-        ctx.intent = await classify_message(ctx.question)
+        ctx.intent = await classify_message(ctx.question, user_id=ctx.user_id)
         if ctx.intent == "WRITE_ACTION":
             ctx.answer = WRITE_ACTION_MESSAGE
         elif ctx.intent == "UNCLEAR":

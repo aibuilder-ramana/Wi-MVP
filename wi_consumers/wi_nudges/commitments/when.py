@@ -8,7 +8,7 @@ different days ("tomorrow or Friday") are ambiguous and dropped.
 """
 import calendar
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import List, Optional, Union
 
@@ -54,11 +54,11 @@ _MONTH_NAME = re.compile(r"\b(" + "|".join(sorted(dates._MONTHS, key=len, revers
 @dataclass(frozen=True)
 class Resolved:
     due: date
-    phrase: Optional[str] = None         # an approximate phrase that was read as a fixed day ("this week")
+    phrase: str | None = None         # an approximate phrase that was read as a fixed day ("this week")
     rule: str = ""                       # which rule matched (funnel / review)
 
     @property
-    def assumption(self) -> Optional[str]:
+    def assumption(self) -> str | None:
         """The sentence shown to the user when a phrase was read as a day."""
         return f"I'll treat “{self.phrase}” as by {_long(self.due)}" if self.phrase else None
 
@@ -75,7 +75,7 @@ def _next_weekday_after(sent: date, weekday: int) -> date:
     return sent + timedelta(days=(weekday - sent.weekday()) % 7 or 7)
 
 
-def _day_of_month(sent: date, dom: int) -> Optional[date]:
+def _day_of_month(sent: date, dom: int) -> date | None:
     """The next date after `sent` whose day-of-month is `dom`; None when that day does not
     exist in the month it would land in."""
     year, month = sent.year, sent.month
@@ -88,108 +88,159 @@ def _day_of_month(sent: date, dom: int) -> Optional[date]:
     return None
 
 
-def resolve(expression: str, sent: date) -> Union[Resolved, str]:
-    """A Resolved date, or the reason none could be given (vague_date,
-    ambiguous_date, unresolvable_date)."""
-    text = re.sub(r"\s+", " ", (expression or "").lower()).strip(" .,;:!?\"'“”")
+@dataclass
+class _Scan:
+    """Working state while one expression is read: the cleaned text, the send
+    date, the weekdays named but not yet placed, and the dates found so far."""
+    text: str
+    sent: date
+    weekdays: list[int]
+    candidates: list[Resolved] = field(default_factory=list)
+    has_absolute: bool = False
+
+    @property
+    def friday_this(self) -> date:
+        return _week_start(self.sent) + timedelta(days=4)
+
+    @property
+    def weekend(self) -> bool:
+        return self.sent.weekday() >= 5
+
+    def add(self, day: date, rule: str, phrase: str | None = None) -> None:
+        self.candidates.append(Resolved(day, phrase, rule))
+
+
+def _clean(expression: str) -> str:
+    return re.sub(r"\s+", " ", (expression or "").lower()).strip(" .,;:!?\"'“”")
+
+
+def _refusal(text: str) -> str | None:
+    """The reason to stop before reading any date: empty, vague, or recurring."""
     if not text:
         return UNRESOLVABLE
     if _VAGUE.search(text):
         return VAGUE
     if _RECURRING.search(text) or _AFTER_NEXT.search(text):
         return UNRESOLVABLE
+    return None
 
-    weekdays = sorted({_WEEKDAYS[w] for w in _WEEKDAY_RE.findall(text)})
-    if len(weekdays) > 1:
+
+def _near_days(scan: _Scan) -> str | None:
+    """today / tonight / tomorrow / the day after tomorrow."""
+    if _AFTER_TOMORROW.search(scan.text):
+        scan.add(scan.sent + timedelta(days=2), "day_after_tomorrow")
+    elif _TOMORROW.search(scan.text):
+        scan.add(scan.sent + timedelta(days=1), "tomorrow")
+    if _TONIGHT.search(scan.text):
+        scan.add(scan.sent, "today")
+    return None
+
+
+def _this_week(scan: _Scan) -> str | None:
+    """"this week", or a weekday "this week" (which consumes the weekday)."""
+    if scan.weekdays:
+        wd = scan.weekdays[0]
+        day = _week_start(scan.sent) + timedelta(days=wd)
+        scan.add(day if day > scan.sent else _next_weekday_after(scan.sent, wd), "weekday")
+        scan.weekdays = []              # consumed
+        return None
+    if scan.weekend:
         return AMBIGUOUS
-    candidates: List[Resolved] = []
+    scan.add(scan.friday_this, "this_week", "this week")
+    return None
 
-    def add(day: date, rule: str, phrase: Optional[str] = None) -> None:
-        candidates.append(Resolved(day, phrase, rule))
 
-    friday_this = _week_start(sent) + timedelta(days=4)
-    weekend = sent.weekday() >= 5
-
-    if _AFTER_TOMORROW.search(text):
-        add(sent + timedelta(days=2), "day_after_tomorrow")
-    elif _TOMORROW.search(text):
-        add(sent + timedelta(days=1), "tomorrow")
-    if _TONIGHT.search(text):
-        add(sent, "today")
-
+def _weeks_and_months(scan: _Scan) -> str | None:
+    """next week / this week / end of week / end of month."""
+    text, sent = scan.text, scan.sent
     if _NEXT_WEEK.search(text):
-        if weekdays:
-            add(_week_start(sent) + timedelta(days=7 + weekdays[0]), "weekday_next_week")
+        if scan.weekdays:
+            scan.add(_week_start(sent) + timedelta(days=7 + scan.weekdays[0]), "weekday_next_week")
         else:
-            day = friday_this + timedelta(days=7)
-            add(day, "next_week", "next week")
+            scan.add(scan.friday_this + timedelta(days=7), "next_week", "next week")
     elif _THIS_WEEK.search(text):
-        if weekdays:
-            wd = weekdays[0]
-            day = _week_start(sent) + timedelta(days=wd)
-            add(day if day > sent else _next_weekday_after(sent, wd), "weekday")
-            weekdays = []               # consumed
-        elif weekend:
-            return AMBIGUOUS
-        else:
-            add(friday_this, "this_week", "this week")
+        reason = _this_week(scan)
+        if reason:
+            return reason
     if _EOW.search(text):
-        if weekend:
+        if scan.weekend:
             return AMBIGUOUS
-        add(friday_this, "end_of_week")
+        scan.add(scan.friday_this, "end_of_week")
     if _EOM.search(text):
-        add(date(sent.year, sent.month, calendar.monthrange(sent.year, sent.month)[1]), "end_of_month")
+        scan.add(date(sent.year, sent.month, calendar.monthrange(sent.year, sent.month)[1]), "end_of_month")
+    return None
 
-    if _FEW_DAYS.search(text):
-        day = sent + timedelta(days=3)
-        add(day, "few_days", "in a few days")
-    elif _IN_FEW_WEEKS.search(text):
+
+def _spans(scan: _Scan) -> str | None:
+    """in a few days / in a few weeks (vague) / in N days or weeks."""
+    if _FEW_DAYS.search(scan.text):
+        scan.add(scan.sent + timedelta(days=3), "few_days", "in a few days")
+        return None
+    if _IN_FEW_WEEKS.search(scan.text):
         return VAGUE
-    else:
-        match = _IN_N.search(text)
-        if match:
-            raw = match.group(1)
-            count = int(raw) if raw.isdigit() else _NUMBER_WORDS[raw]
-            days = count * (7 if match.group(2).startswith("week") else 1)
-            if count == 0:
-                return UNRESOLVABLE
-            add(sent + timedelta(days=days), "in_n")
+    match = _IN_N.search(scan.text)
+    if match:
+        raw = match.group(1)
+        count = int(raw) if raw.isdigit() else _NUMBER_WORDS[raw]
+        days = count * (7 if match.group(2).startswith("week") else 1)
+        if count == 0:
+            return UNRESOLVABLE
+        scan.add(scan.sent + timedelta(days=days), "in_n")
+    return None
 
-    absolute = dates.find_dates(text, sent)
+
+def _absolute(scan: _Scan) -> str | None:
+    """A written calendar date ("Nov 12"); it must agree with any weekday named."""
+    absolute = dates.find_dates(scan.text, scan.sent)
     if absolute.ambiguous and not absolute.dates:
         return AMBIGUOUS
-    if absolute.dates:
-        if len(absolute.dates) > 1 or absolute.ambiguous:
-            return AMBIGUOUS
-        (only,) = absolute.dates
-        if weekdays and only.weekday() != weekdays[0]:
-            return AMBIGUOUS            # "Friday, Nov 12" when Nov 12 is not a Friday: unclear which was meant
-        add(only, "absolute")
-        weekdays = []
-    elif _MONTH_NAME.search(text) and re.search(r"\d", text):
-        pass                            # a month and a number the reader could not pair: fall through to unresolvable
+    if not absolute.dates:
+        # A month and a number the reader could not pair falls through to unresolvable.
+        return None
+    if len(absolute.dates) > 1 or absolute.ambiguous:
+        return AMBIGUOUS
+    (only,) = absolute.dates
+    if scan.weekdays and only.weekday() != scan.weekdays[0]:
+        return AMBIGUOUS                # "Friday, Nov 12" when Nov 12 is not a Friday: unclear which was meant
+    scan.add(only, "absolute")
+    scan.weekdays = []
+    scan.has_absolute = True
+    return None
 
-    dom = _DAY_OF_MONTH.search(text) if not absolute.dates else None
-    if dom:
-        if weekdays:
-            return AMBIGUOUS            # "Friday the 13th"
-        day = _day_of_month(sent, int(dom.group(1)))
-        if day is None:
-            return UNRESOLVABLE
-        add(day, "day_of_month")
 
-    if weekdays and not any(c.rule in ("weekday_next_week", "weekday") for c in candidates):
-        nxt = _NEXT_WEEKDAY.search(text)
-        if nxt:
-            add(_week_start(sent) + timedelta(days=7 + _WEEKDAYS[nxt.group(1)]), "next_weekday")
-        elif sent.weekday() == weekdays[0]:
-            return AMBIGUOUS            # "Friday" said on a Friday: today, or next week?
-        else:
-            add(_next_weekday_after(sent, weekdays[0]), "weekday")
+def _day_of_month_step(scan: _Scan) -> str | None:
+    """"the 13th" (only when no full date was written)."""
+    dom = _DAY_OF_MONTH.search(scan.text) if not scan.has_absolute else None
+    if not dom:
+        return None
+    if scan.weekdays:
+        return AMBIGUOUS                # "Friday the 13th"
+    dom_day = _day_of_month(scan.sent, int(dom.group(1)))
+    if dom_day is None:
+        return UNRESOLVABLE
+    scan.add(dom_day, "day_of_month")
+    return None
 
-    if not candidates and _EOD.search(text):
-        add(sent, "end_of_day")
 
+def _bare_weekday(scan: _Scan) -> str | None:
+    """A weekday no earlier rule placed: "next Friday", or plain "Friday"."""
+    if not scan.weekdays or any(c.rule in ("weekday_next_week", "weekday") for c in scan.candidates):
+        return None
+    nxt = _NEXT_WEEKDAY.search(scan.text)
+    if nxt:
+        scan.add(_week_start(scan.sent) + timedelta(days=7 + _WEEKDAYS[nxt.group(1)]), "next_weekday")
+    elif scan.sent.weekday() == scan.weekdays[0]:
+        return AMBIGUOUS                # "Friday" said on a Friday: today, or next week?
+    else:
+        scan.add(_next_weekday_after(scan.sent, scan.weekdays[0]), "weekday")
+    return None
+
+
+_STEPS = (_near_days, _weeks_and_months, _spans, _absolute, _day_of_month_step, _bare_weekday)
+
+
+def _pick(candidates: list[Resolved]) -> Resolved | str:
+    """One date all candidates agree on, or why not."""
     distinct = {c.due for c in candidates}
     if not candidates:
         return UNRESOLVABLE
@@ -197,3 +248,25 @@ def resolve(expression: str, sent: date) -> Union[Resolved, str]:
         return AMBIGUOUS
     # Several rules agreeing on one date ("end of this week"): keep the one that carries a phrase.
     return next((c for c in candidates if c.phrase), candidates[0])
+
+
+def resolve(expression: str, sent: date) -> Resolved | str:
+    """A Resolved date, or the reason none could be given (vague_date,
+    ambiguous_date, unresolvable_date)."""
+    text = _clean(expression)
+    refusal = _refusal(text)
+    if refusal:
+        return refusal
+
+    weekdays = sorted({_WEEKDAYS[w] for w in _WEEKDAY_RE.findall(text)})
+    if len(weekdays) > 1:
+        return AMBIGUOUS
+    scan = _Scan(text, sent, weekdays)
+    for step in _STEPS:
+        reason = step(scan)
+        if reason:
+            return reason
+
+    if not scan.candidates and _EOD.search(text):
+        scan.add(sent, "end_of_day")
+    return _pick(scan.candidates)

@@ -10,6 +10,8 @@ new customers): a broad web search via a search-grounded LLM
 (extractor.py). See both modules' docstrings for why it's split into
 two calls rather than one.
 """
+import uuid
+
 from .extractor import extract_fields
 from .schemas import EducationEntry, LinkedInProfile, WorkExperienceEntry
 from .search import broad_search
@@ -21,12 +23,13 @@ _SOURCE_V2 = "llm_search_v2"
 _RAW_SNIPPET_MAX_CHARS = 2000
 
 
-async def lookup_linkedin_profile(linkedin_url: str) -> LinkedInProfile:
-    raw_text = await broad_search(linkedin_url)
+async def lookup_linkedin_profile(linkedin_url: str, *, user_id: uuid.UUID) -> LinkedInProfile:
+    """user_id: who asked for the lookup - its LLM calls are attributed to them."""
+    raw_text = await broad_search(linkedin_url, user_id=user_id)
     if not raw_text:
         return LinkedInProfile(linkedin_url=linkedin_url, found=False, source=_SOURCE_V2)
 
-    fields = await extract_fields(raw_text)
+    fields = await extract_fields(raw_text, user_id=user_id)
     return LinkedInProfile(
         linkedin_url=linkedin_url,
         found=True,

@@ -11,7 +11,7 @@ read independently per deployment), this client just doesn't know or
 care which service is holding it.
 """
 import logging
-from typing import List, Optional, TypedDict
+from typing import Any, List, Optional, TypedDict
 
 import httpx
 
@@ -36,7 +36,7 @@ class ReplyButton(TypedDict):
 class CarouselReplyCard(TypedDict):
     image_url: str
     body_text: str
-    buttons: List[ReplyButton]
+    buttons: list[ReplyButton]
 
 
 # WhatsApp's own limits for a reply-buttons message.
@@ -51,7 +51,7 @@ class MetaWhatsAppClient:
     def _graph_url(self, path: str) -> str:
         return f"https://graph.facebook.com/{self._config.api_version}/{self._config.phone_number_id}/{path}"
 
-    def _post(self, payload: dict) -> Optional[dict]:
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any] | None:
         """POSTs to the business phone number's /messages endpoint. Returns
         the parsed JSON body, or None if the send failed or credentials
         aren't configured (callers that chain sends just skip waiting on a
@@ -74,9 +74,11 @@ class MetaWhatsAppClient:
             )
             return None
         response.raise_for_status()
-        return response.json()
+        # The Graph API answers every /messages POST with a JSON object.
+        body: dict[str, Any] = response.json()
+        return body
 
-    def _post_for_wamid(self, payload: dict) -> Optional[str]:
+    def _post_for_wamid(self, payload: dict[str, Any]) -> str | None:
         """Like _post, but extracts the sent message's own wamid from the
         response ({"messages": [{"id": "wamid...."}]}, the standard Graph API
         send-response shape).
@@ -87,7 +89,7 @@ class MetaWhatsAppClient:
         messages = response.get("messages") or []
         return messages[0]["id"] if messages else None
 
-    def _post_checked(self, payload: dict) -> SendResult:
+    def _post_checked(self, payload: dict[str, Any]) -> SendResult:
         """Like _post, but never returns None or raises for a send failure
         - every outcome is Sent, Rejected (definitely not delivered) or
         Unknown (may have been delivered). A connect-phase failure is
@@ -114,7 +116,7 @@ class MetaWhatsAppClient:
                 err = (response.json() or {}).get("error") or {}
                 code = err.get("code")
                 message = err.get("message") or message
-            except ValueError:
+            except (ValueError, AttributeError):  # not JSON, or JSON that isn't {"error": {...}}
                 pass
             retryable = response.status_code >= 500 or response.status_code == 429 or code in TRANSIENT_ERROR_CODES
             logger.error(
@@ -129,7 +131,7 @@ class MetaWhatsAppClient:
             return Unknown("no_message_id_in_response")
         return Sent(wamid)
 
-    def send_reply_buttons(self, to_number: str, body: str, buttons: List[ReplyButton]) -> SendResult:
+    def send_reply_buttons(self, to_number: str, body: str, buttons: list[ReplyButton]) -> SendResult:
         """Free-form interactive reply buttons (1-3, titles <= 20 chars) -
         only deliverable inside an open 24h session. A tap arrives as
         message.interactive.button_reply.{id,title}.
@@ -170,7 +172,7 @@ class MetaWhatsAppClient:
 
     def send_template(
         self, to_number: str, name: str, language: str,
-        body_params: List[str], button_payloads: Optional[List[str]] = None,
+        body_params: list[str], button_payloads: list[str] | None = None,
     ) -> SendResult:
         """An approved message template - the only thing deliverable
         outside the 24h session. body_params fill {{1}}, {{2}}... in order;
@@ -178,7 +180,7 @@ class MetaWhatsAppClient:
         buttons in order. A tap arrives as message.type == "button" with
         button.payload / button.text (NOT interactive.button_reply).
         """
-        components: list = []
+        components: list[dict[str, Any]] = []
         if body_params:
             components.append({
                 "type": "body",
@@ -199,14 +201,14 @@ class MetaWhatsAppClient:
         })
 
     def send_carousel_template(
-        self, to_number: str, name: str, language: str, cards: List[dict], body_params: Optional[List[str]] = None,
+        self, to_number: str, name: str, language: str, cards: list[dict[str, Any]], body_params: list[str] | None = None,
     ) -> SendResult:
         """An approved media-card carousel template (MARKETING). Each card
         is {"image_url", "body_params", "url_param"}: the header image, the
         card body's {{1}}.. values, and the suffix for the card's single URL
         button. Meta requires exactly as many cards as the template was
         created with."""
-        components: list = []
+        components: list[dict[str, Any]] = []
         if body_params:
             components.append({"type": "body", "parameters": [{"type": "text", "text": t} for t in body_params]})
         components.append({
@@ -235,7 +237,7 @@ class MetaWhatsAppClient:
 
     def send_cta_url_card(
         self, to_number: str, image_url: str, body_text: str, button_text: str, url: str,
-    ) -> Optional[str]:
+    ) -> str | None:
         """One card: an image header, body text and a single URL button (an
         interactive cta_url message). For when there is one item to show,
         since a carousel needs at least two. Session only (24h window).
@@ -247,6 +249,24 @@ class MetaWhatsAppClient:
             "interactive": {
                 "type": "cta_url",
                 "header": {"type": "image", "image": {"link": image_url}},
+                "body": {"text": body_text},
+                "action": {"name": "cta_url", "parameters": {"display_text": button_text, "url": url}},
+            },
+        })
+
+    def send_cta_url_button(self, to_number: str, body_text: str, button_text: str, url: str) -> str | None:
+        """Body text and one URL button (an interactive cta_url message, no
+        header). Unlike a template's URL button, which can only append a
+        suffix to an approved base URL, the whole URL is ours - so a
+        one-time link can carry its token in the #fragment, which browsers
+        never send to a server (CASA 2.1.1). Session only (24h window).
+        Returns the wamid, or None if the send failed."""
+        return self._post_for_wamid({
+            "messaging_product": "whatsapp",
+            "to": to_number,
+            "type": "interactive",
+            "interactive": {
+                "type": "cta_url",
                 "body": {"text": body_text},
                 "action": {"name": "cta_url", "parameters": {"display_text": button_text, "url": url}},
             },
@@ -306,7 +326,7 @@ class MetaWhatsAppClient:
             },
         })
 
-    def send_text_message(self, to_number: str, body: str) -> Optional[str]:
+    def send_text_message(self, to_number: str, body: str) -> str | None:
         """Returns the sent message's wamid, or None if the send failed."""
         return self._post_for_wamid({
             "messaging_product": "whatsapp",
@@ -331,8 +351,8 @@ class MetaWhatsAppClient:
         })
 
     def send_carousel_message(
-        self, to_number: str, body_text: str, cards: List[CarouselCard],
-    ) -> Optional[str]:
+        self, to_number: str, body_text: str, cards: list[CarouselCard],
+    ) -> str | None:
         """Free-form interactive media carousel - only deliverable inside an
         open 24h session (i.e. in reply to an inbound message), never as a
         cold opener. Every card uses a URL button (not quick-reply), since
@@ -373,8 +393,8 @@ class MetaWhatsAppClient:
         })
 
     def send_reply_carousel_message(
-        self, to_number: str, body_text: str, cards: List[CarouselReplyCard],
-    ) -> Optional[str]:
+        self, to_number: str, body_text: str, cards: list[CarouselReplyCard],
+    ) -> str | None:
         """Media carousel variant with quick-reply buttons per card (e.g.
         Yes/No) instead of a URL button - see send_carousel_message's
         docstring for the cta_url variant and the API's own "identical button

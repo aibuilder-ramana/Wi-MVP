@@ -7,11 +7,11 @@ so connecting doesn't flood consumers with years of old meetings.
 
 After that, each push runs events.list(syncToken=...), which returns only
 what changed since (new, edited, and cancelled/deleted events). Every one
-of them is passed on; core/steps.py skips any whose text didn't change.
+of them is passed on; core/ingest.py skips any whose text didn't change.
 """
 import logging
-from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator, Dict, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any, AsyncIterator
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -19,10 +19,10 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from wi_common.config import get_settings as get_data_access_settings
-
-from wi_connectors.core import persistence
-from wi_connectors.core.connector import BaseConnector, ConnectorConfig, ConnectorRegistry
+from wi_connectors.core import persistence, sources
+from wi_connectors.core.connector import BaseConnector, ConnectorConfig
 from wi_connectors.core.retry import RateLimiter, call_with_retry
+from wi_connectors.core.sources import Source
 
 from .calendar_processor import CalendarProcessor
 
@@ -35,7 +35,7 @@ _PAGE_SIZE = 250
 _SKIPPED_EVENT_TYPES = {"workingLocation", "birthday"}
 
 
-def _parse_time(value: Optional[str]) -> Optional[datetime]:
+def _parse_time(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
@@ -55,7 +55,7 @@ class CalendarConnector(BaseConnector):
         "https://www.googleapis.com/auth/calendar.events.readonly",
     ]
 
-    def __init__(self, config: ConnectorConfig, sync_state: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: ConnectorConfig, sync_state: dict[str, Any] | None = None):
         super().__init__(config, sync_state)
         self._rate_limiter = RateLimiter(config.rate_limit_per_minute)
         self.catchup_days = self.config.config.get(
@@ -72,7 +72,7 @@ class CalendarConnector(BaseConnector):
             credentials = Credentials(
                 token=self.config.access_token,
                 refresh_token=self.config.refresh_token,
-                token_uri="https://oauth2.googleapis.com/token",
+                token_uri="https://oauth2.googleapis.com/token",  # noqa: S106 - a public endpoint URL, not a secret
                 client_id=google_config.client_id,
                 client_secret=google_config.client_secret,
                 scopes=self.config.scopes,
@@ -85,10 +85,10 @@ class CalendarConnector(BaseConnector):
             logger.exception("Calendar authentication failed")
             return False
 
-    async def _list_page(self, sync_token: Optional[str], page_token: Optional[str]) -> Dict[str, Any]:
+    async def _list_page(self, sync_token: str | None, page_token: str | None) -> dict[str, Any]:
         # Only parameters that are allowed alongside syncToken, and the same
         # on every request, as Google requires.
-        params: Dict[str, Any] = {"calendarId": CALENDAR_ID, "maxResults": _PAGE_SIZE}
+        params: dict[str, Any] = {"calendarId": CALENDAR_ID, "maxResults": _PAGE_SIZE}
         if page_token:
             params["pageToken"] = page_token
         elif sync_token:
@@ -104,8 +104,8 @@ class CalendarConnector(BaseConnector):
         )
 
     async def _changes(
-        self, sync_token: Optional[str], first: Optional[Dict[str, Any]] = None,
-    ) -> AsyncIterator[Dict[str, Any]]:
+        self, sync_token: str | None, first: dict[str, Any] | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
         """Every event the listing returns, all pages; the new syncToken is
         stored only once the last page has been read."""
         page = first if first is not None else await self._list_page(sync_token, None)
@@ -119,7 +119,7 @@ class CalendarConnector(BaseConnector):
                 return
             page = await self._list_page(sync_token, page_token)
 
-    def _wanted(self, event: Dict[str, Any], changed_since: Optional[datetime]) -> bool:
+    def _wanted(self, event: dict[str, Any], changed_since: datetime | None) -> bool:
         if event.get("eventType") in _SKIPPED_EVENT_TYPES:
             return False
         if changed_since is None:
@@ -127,7 +127,7 @@ class CalendarConnector(BaseConnector):
         updated = _parse_time(event.get("updated"))
         return updated is not None and updated >= changed_since and event.get("status") != "cancelled"
 
-    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[Dict[str, Any]]:
+    async def fetch_new_items_since_checkpoint(self) -> AsyncIterator[dict[str, Any]]:
         if not self._service:
             await self.authenticate()
 
@@ -148,22 +148,18 @@ class CalendarConnector(BaseConnector):
                         yield self._tag(event)
                 return
 
-        changed_since = datetime.now(timezone.utc) - timedelta(days=self.catchup_days)
+        changed_since = datetime.now(UTC) - timedelta(days=self.catchup_days)
         async for event in self._changes(None):
             if self._wanted(event, changed_since):
                 yield self._tag(event)
 
     @staticmethod
-    def _tag(event: Dict[str, Any]) -> Dict[str, Any]:
+    def _tag(event: dict[str, Any]) -> dict[str, Any]:
         return {**event, "calendar_id": CALENDAR_ID}
 
-    async def get_sync_state(self) -> Dict[str, Any]:
+    async def get_sync_state(self) -> dict[str, Any]:
         return self.get_sync_state_for_persistence()
 
 
-ConnectorRegistry.register(
-    "calendar",
-    CalendarConnector,
-    processor=CalendarProcessor(),
-    persist_fn=persistence.resolve_calendar_source,
-)
+# Register "calendar" as a source (core/sources.py).
+sources.register(Source("calendar", CalendarConnector, CalendarProcessor(), persistence.calendar_identity))

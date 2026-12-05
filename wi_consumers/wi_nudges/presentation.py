@@ -5,12 +5,12 @@ Pure functions - no I/O.
 """
 import re
 import unicodedata
-from datetime import datetime
-from typing import Iterable, List, Optional
+from datetime import date, datetime
+from typing import Iterable, List, Optional, TypedDict
 from zoneinfo import ZoneInfo
 
 from . import payloads
-from .recurrence import describe
+from .recurrence import RecurrenceRule, describe
 from .schemas import ButtonSpec
 
 MAX_LIST_ITEMS = 5
@@ -64,7 +64,7 @@ def tz_abbreviation(local_dt: datetime) -> str:
     return local_dt.tzname() or ""
 
 
-def format_date(day) -> str:
+def format_date(day: date) -> str:
     return f"{_WEEKDAYS[day.weekday()]} {_MONTHS[day.month - 1]} {day.day}"
 
 
@@ -94,7 +94,7 @@ def format_when(due_utc: datetime, tz_name: str, now_utc: datetime, zone: bool =
 
 # ---------------------------------------------------------------- buttons
 
-def fire_buttons(kind: str, occurrence_id: str) -> List[ButtonSpec]:
+def fire_buttons(kind: str, occurrence_id: str) -> list[ButtonSpec]:
     primary = ("Done", "done") if kind == "todo" else ("Got it", "ack")
     return [
         ButtonSpec(id=payloads.encode(primary[1], occurrence_id), title=primary[0]),
@@ -103,7 +103,7 @@ def fire_buttons(kind: str, occurrence_id: str) -> List[ButtonSpec]:
     ]
 
 
-def snooze_buttons(occurrence_id: str, recurring: bool) -> List[ButtonSpec]:
+def snooze_buttons(occurrence_id: str, recurring: bool) -> list[ButtonSpec]:
     third = (
         ButtonSpec(id=payloads.encode("skip", occurrence_id), title="Skip this one")
         if recurring else
@@ -116,21 +116,21 @@ def snooze_buttons(occurrence_id: str, recurring: bool) -> List[ButtonSpec]:
     ]
 
 
-def confirm_buttons(pending_id: str, yes_title: str = "Yes", no_title: str = "No") -> List[ButtonSpec]:
+def confirm_buttons(pending_id: str, yes_title: str = "Yes", no_title: str = "No") -> list[ButtonSpec]:
     return [
         ButtonSpec(id=payloads.encode("cf", pending_id, "y"), title=yes_title),
         ButtonSpec(id=payloads.encode("cf", pending_id, "n"), title=no_title),
     ]
 
 
-def undo_button(occurrence_id: str) -> List[ButtonSpec]:
+def undo_button(occurrence_id: str) -> list[ButtonSpec]:
     return [ButtonSpec(id=payloads.encode("undo", occurrence_id), title="Undo")]
 
 
 # ----------------------------------------------------------- reminder text
 
 def reminder_body(
-    title: str, kind: str, privacy_mode: str, due_text: Optional[str] = None, refire: bool = False,
+    title: str, kind: str, privacy_mode: str, due_text: str | None = None, refire: bool = False,
 ) -> str:
     """The text of a fired reminder. Private mode never includes the
     reminder text - the user taps Ask Wi to see it."""
@@ -146,7 +146,7 @@ def reminder_body(
     return body
 
 
-def template_params(title: str, privacy_mode: str) -> List[str]:
+def template_params(title: str, privacy_mode: str) -> list[str]:
     if privacy_mode == "private":
         return [PRIVATE_PARAM]
     return [sanitize_template_param(title)]
@@ -154,12 +154,18 @@ def template_params(title: str, privacy_mode: str) -> List[str]:
 
 # ----------------------------------------------------------- reply texts
 
-def created_text(
-    title: str, due_text: str, recurrence: Optional[dict], assumptions: Iterable[str],
-    timezone_note: Optional[str] = None, ends_text: Optional[str] = None,
+def created_text(  # noqa: PLR0913 - one message's slots; tests call it positionally
+    title: str, due_text: str, recurrence: RecurrenceRule | None, assumptions: Iterable[str],
+    timezone_note: str | None = None, ends_text: str | None = None, kind: str = "todo",
 ) -> str:
     title = truncate(clean_title(title), MAX_TITLE_IN_REPLY)
-    if recurrence:
+    if kind == "task":
+        # A scheduled task: Wi does it at that time and sends the result.
+        when = f"{describe(recurrence)}, starting {due_text}" if recurrence else due_text
+        text = f"Scheduled - {when}, I'll do this and send you the result: \"{title}\"."
+        if recurrence and ends_text:
+            text += f" It ends {ends_text}."
+    elif recurrence:
         text = f"Reminder set - I'll remind you about \"{title}\" {describe(recurrence)}, starting {due_text}."
         if ends_text:
             text += f" It ends {ends_text}."
@@ -173,7 +179,14 @@ def created_text(
     return text
 
 
-def list_text(items: List[dict], total: int) -> str:
+class ListItem(TypedDict):
+    """One reminder in a list reply, already rendered."""
+
+    title: str
+    line: str
+
+
+def list_text(items: list[ListItem], total: int) -> str:
     """items: {"title", "line"} already ordered; at most MAX_LIST_ITEMS."""
     if not items:
         return "You have no open reminders. Tell me what to remind you about and when."

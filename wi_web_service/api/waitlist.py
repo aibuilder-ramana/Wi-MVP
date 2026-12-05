@@ -25,8 +25,8 @@ class WaitlistRequest(BaseModel):
     email: str
 
 
-@router.post("")
-async def join_waitlist(body: WaitlistRequest):
+@router.post("", response_model=None)
+async def join_waitlist(body: WaitlistRequest) -> dict[str, str]:
     try:
         phone = normalize_phone_number(body.phone_number)
     except ValueError as error:

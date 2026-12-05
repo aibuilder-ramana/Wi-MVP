@@ -58,6 +58,9 @@ docker-compose.override.yml
 
 # Test coverage
 .coverage
+
+# Cached Jev answers from wi_criticality's offline evaluation
+wi_criticality/data/.cache/
 htmlcov/
 .pytest_cache/
 .tox/
@@ -77,6 +80,9 @@ dmypy.json
 .env
 .env.local
 .env.*.local
+# Backups of .env (e.g. .env.bak.1789273727) hold real secrets: never commit them.
+.env.bak*
+*.env.bak*
 
 # Build artifacts
 build/

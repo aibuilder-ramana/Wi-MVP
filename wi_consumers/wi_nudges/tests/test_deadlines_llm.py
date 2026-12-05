@@ -2,9 +2,12 @@
 error somebody sees, never a quiet "no deadline"."""
 import asyncio
 import logging
+import uuid
+from datetime import UTC
 
 import pytest
 
+from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings
 from wi_nudges import ingestion_consumer, worker
 from wi_nudges.config import NudgesConfig
@@ -13,7 +16,8 @@ from wi_nudges.deadlines import detect, intake, llm
 from .deadline_helpers import add_email, rows
 from .helpers import NOW
 
-pytestmark = pytest.mark.asyncio
+TEST_USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
 CFG = NudgesConfig()
 
 
@@ -53,7 +57,7 @@ def test_a_complete_configuration_has_no_problem(llm_settings, settings):
 async def test_the_offline_template_provider_raises_instead_of_answering_with_prose(llm_settings):
     llm_settings(provider="offline", model="", openai="")
     with pytest.raises(detect.ExtractionError) as failure:
-        await llm.complete("system", "user")
+        await llm.complete("system", "user", LLMUsage(Feature.NUDGES_DEADLINES, TEST_USER))
     assert failure.value.kind == "config"
 
 
@@ -81,10 +85,12 @@ async def test_the_call_asks_for_json_at_temperature_zero_and_returns_the_text(l
             return '{"deadline": null}'
 
     import llm_gateway.clients as clients
-    monkeypatch.setattr(clients, "build_client", lambda provider, model, key, base_url: seen.update(
-        provider=provider, model=model, key=key) or Client())
-    assert await llm.complete("sys", "usr") == '{"deadline": null}'
+    monkeypatch.setattr(clients, "build_client", lambda provider, model, key, base_url, *, usage: seen.update(
+        provider=provider, model=model, key=key, usage=usage) or Client())
+    usage = LLMUsage(Feature.NUDGES_DEADLINES, TEST_USER)
+    assert await llm.complete("sys", "usr", usage) == '{"deadline": null}'
     assert (seen["provider"], seen["model"], seen["key"]) == ("openai", "gpt-4o-mini", "sk-test")
+    assert seen["usage"] == usage  # attributed to the user and feature it was given
     assert (seen["response_format"], seen["temperature"], seen["max_tokens"]) == ({"type": "json_object"}, 0.0, llm.MAX_TOKENS)
 
 
@@ -97,18 +103,18 @@ def test_the_model_name_comes_from_the_shared_settings(llm_settings):
 
 async def test_extract_maps_every_failure_to_a_kind(monkeypatch):
     from datetime import date, datetime, timezone
-    received = datetime(2026, 10, 29, tzinfo=timezone.utc)
+    received = datetime(2026, 10, 29, tzinfo=UTC)
 
     async def run(llm_complete, cfg=CFG):
-        return await detect.extract("Subject: x\n\ny", received, date(2026, 10, 29), "UTC", llm_complete, cfg)
+        return await detect.extract("Subject: x\n\ny", received, date(2026, 10, 29), "UTC", llm_complete, cfg, user_id=uuid.uuid4())
 
-    async def slow(system, user):
+    async def slow(system, user, usage):
         await asyncio.sleep(5)
 
-    async def broken(system, user):
+    async def broken(system, user, usage):
         raise ConnectionError("reset")
 
-    async def config(system, user):
+    async def config(system, user, usage):
         raise detect.ExtractionError("config", "LLM_MODEL is not set")
 
     fast = NudgesConfig(deadline_extractor_timeout_seconds=0.05)

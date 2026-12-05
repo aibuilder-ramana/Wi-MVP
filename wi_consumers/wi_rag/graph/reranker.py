@@ -1,12 +1,16 @@
 """See /docs/ARCHITECTURE.md for design rationale."""
 import asyncio
+import logging
 import re
 from typing import List, Tuple
 
 from graphiti_core.cross_encoder.client import CrossEncoderClient
-from llm_gateway.clients import build_client
 
+from llm_gateway.clients import LLMClient, build_client
+from llm_gateway.usage import Feature, LLMUsage, current_usage
 from wi_common.config import get_settings
+
+logger = logging.getLogger("wi_rag.graph.reranker")
 
 _SCORE_RE = re.compile(r"(\d+(?:\.\d+)?)")
 
@@ -18,27 +22,31 @@ _RERANK_SYSTEM_PROMPT = (
 )
 
 
-def _chunk(items: list, size: int) -> List[list]:
+def _chunk(items: list[str], size: int) -> list[list[str]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
 class GatewayRerankerClient(CrossEncoderClient):
-    async def rank(self, query: str, passages: List[str]) -> List[Tuple[str, float]]:
+    async def rank(self, query: str, passages: list[str]) -> list[tuple[str, float]]:
         if not passages:
             return []
         cfg = get_settings().llm
-        client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url)
+        # Called by Graphiti during search; the user comes from GraphService.search's scope.
+        usage = current_usage()
+        client = build_client(
+            cfg.provider, cfg.model, cfg.api_key, cfg.base_url, usage=LLMUsage(Feature.RAG_RERANK, usage.user_id),
+        )
         batch_size = get_settings().graphiti.rerank_batch_size
         batches = _chunk(passages, batch_size)
         batch_results = await asyncio.gather(
             *[self._score_batch(client, query, batch) for batch in batches]
         )
         scores = [score for batch_scores in batch_results for score in batch_scores]
-        results = list(zip(passages, scores))
+        results = list(zip(passages, scores, strict=True))
         results.sort(key=lambda item: item[1], reverse=True)
         return results
 
-    async def _score_batch(self, client, query: str, passages: List[str]) -> List[float]:
+    async def _score_batch(self, client: LLMClient, query: str, passages: list[str]) -> list[float]:
         try:
             numbered = "\n\n".join(f"{i + 1}. {passage}" for i, passage in enumerate(passages))
             content = await asyncio.to_thread(
@@ -56,4 +64,5 @@ class GatewayRerankerClient(CrossEncoderClient):
                 scores.extend([0.5] * (len(passages) - len(scores)))
             return scores[: len(passages)]
         except Exception:
+            logger.warning("reranking failed; every passage scored 0.5", exc_info=True)
             return [0.5] * len(passages)
