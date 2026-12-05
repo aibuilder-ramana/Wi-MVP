@@ -89,7 +89,7 @@ extraction and answering. Controls:
 | Calendar channel id and its secret token | Until disconnect (replaced every few days) |
 | Encrypted Google refresh token | Until disconnect or account deletion |
 | LLM usage per user: day, feature, model, token counts and estimated cost (`llm_usage`, no prompt or reply text) | Until account deletion (rows cascade with the user) |
-| WhatsApp conversation with Wi, including what Wi read from email or calendar to answer (agent checkpoints) | 30 days. Older turns become a short summary (preferences and open tasks only: never email text, numbers or addresses), and their checkpoints are deleted (`wi_super_root/agent/memory/retention.py`, every 6 hours) |
+| WhatsApp conversation with Wi, including what Wi read from email or calendar to answer (agent checkpoints) | 30 days. Older turns become a short summary (preferences and open tasks only: never email text, numbers or addresses), and their checkpoints are deleted (`wi_super_root/agent/memory/chat/retention.py`, every 6 hours) |
 | Drafts waiting for the user's YES (`pending_agent_actions`) | Until they expire (60 minutes), deleted a day later |
 | Message log for reply times and errors (`query_events`) | Counts and timings until account deletion; the first 200 characters of the message and any error text, 30 days |
 

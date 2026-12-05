@@ -1,5 +1,5 @@
 """What may be sent to the criticality service, decided in one place,
-agent/memory/context.py:
+agent/memory/chat/window.py:
 - the question;
 - the user's last 2 messages from the last 30 minutes (what bundles before
   v1.2 read);
@@ -18,14 +18,14 @@ from datetime import datetime
 
 from langchain_core.messages import BaseMessage, HumanMessage
 
-from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.agent.memory.context import SCHEDULED_TASK_PREFIX, user_text  # noqa: F401 - re-exported
+from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.window import SCHEDULED_TASK_PREFIX, user_text  # noqa: F401 - re-exported
 
 MAX_PROMPT_CHARS = 2000
 # The service's limits on what goes with the question (wi_criticality/contract.py;
 # tests_e2e/test_criticality_contract.py keeps the two in step). The policy
-# itself lives in agent/memory/context.py.
+# itself lives in agent/memory/chat/window.py.
 MAX_CONTEXT_CHARS = memory_context.CRITICALITY_CHARS
 MAX_CONTEXT_MESSAGES = memory_context.CRITICALITY_MESSAGES
 MAX_CONVERSATION_MESSAGES = 2 * memory_context.AGENT_TURNS      # a user and a Wi message per turn

@@ -1,7 +1,7 @@
 """How much of the conversation each part of Wi sees - the one place that
 decides it (docs/MEMORY_DESIGN.md, layer 3 "recent conversation", phase P0).
 
-The thread in Postgres keeps everything (agent/memory/thread.py, 30 days,
+The thread in Postgres keeps everything (agent/memory/chat/checkpoints.py, 30 days,
 then a summary - retention.py). What goes into a prompt is decided here:
 
     the agent          older-turns summary + the last AGENT_TURNS turns;
@@ -32,7 +32,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, ToolMessage
 
-from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.chat import messages as thread_messages
 
 AGENT_TURNS = 10
 TOOL_RESULT_TURNS = 2

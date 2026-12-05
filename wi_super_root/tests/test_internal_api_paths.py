@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, User
 from wi_super_root import internal_api as api
-from wi_super_root.agent.memory import thread as cp
+from wi_super_root.agent.memory.chat import checkpoints as cp
 from wi_super_root.tests._pg import TEST_URL, add_user, bound_database, needs_db
 from wi_super_root.whatsapp.reply import AgentReply
 

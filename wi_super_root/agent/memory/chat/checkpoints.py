@@ -26,7 +26,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from wi_common.config import get_settings as get_data_access_settings
 
-logger = logging.getLogger("wi_super_root.agent.memory.thread")
+logger = logging.getLogger("wi_super_root.agent.memory.chat.checkpoints")
 
 _pool: AsyncConnectionPool | None = None
 _checkpointer: AsyncPostgresSaver | None = None

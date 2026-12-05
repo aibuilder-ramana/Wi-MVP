@@ -33,8 +33,8 @@ from wi_personfinder import ingestion_consumer as personfinder_ingestion_consume
 from wi_rag import ingestion_consumer as rag_ingestion_consumer
 from wi_rag import retention as rag_retention
 from wi_rag.graph import get_graph_service
-from wi_super_root.agent.memory import retention
-from wi_super_root.agent.memory.thread import close_checkpointer, init_checkpointer
+from wi_super_root.agent.memory.chat import retention as retention
+from wi_super_root.agent.memory.chat.checkpoints import close_checkpointer, init_checkpointer
 from wi_super_root.agent.tools.answers.criticality import canary as criticality_canary
 from wi_super_root.agent.tools.answers.criticality import client as criticality_client
 from wi_super_root.config import get_settings

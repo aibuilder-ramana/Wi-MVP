@@ -21,7 +21,7 @@ Meta webhook                    whatsapp/webhook.py
 ```
 
 **A restart mid-turn** (crash or deploy): the next turn first answers any tool
-call left without a result (`memory/thread.py`), so the thread stays valid,
+call left without a result (`memory/chat/checkpoints.py`), so the thread stays valid,
 and `whatsapp/recovery.py` continues the cut-off run from its checkpoint and
 sends the answer - or, if there is nothing to continue, apologises once and
 asks the person to send it again. Messages are tracked in `inbound_messages`
@@ -52,20 +52,22 @@ whatsapp/            WhatsApp in and out
   cards/               carousel cards and templates (demo)
 
 agent/               the one LangGraph agent
-  graph.py             system prompt, graph, ainvoke_agent()
+  graph.py             graph, ainvoke_agent()
+  system_prompt.py     who Wi is: the system prompt (personality, rules, tools)
   state.py
   llm.py               the agent's chat model, and fast_client() for small calls
-  memory/              everything Wi knows, one file each (docs/MEMORY_DESIGN.md)
-    soul.py              who Wi is: the system prompt
-    identity.py          who the user is: users table (time zone, city, work)
-    preferences.py       how to treat them (user_preferences) - every message
-    memory.py            long-term facts (user_memories) - only the ones that match
-    shape.py             the small model calls for remember / forget
-    context.py           how much of the conversation each part sees (agent: summary + last 10 turns;
-                         clarification: the user's last 3 turns; yes/no 2; criticality: user's last 2 from 30 min) - the only reader
-    thread.py            storage (checkpoint after every step) + repair of a turn a restart cut off
-    messages.py          time-stamped message ids, the summary message
-    retention.py         the 30-day sweep: old turns become a summary
+  memory/              what Wi knows about the user, one file per table (docs/MEMORY_DESIGN.md)
+    user_attributes.py      users table: who they are (time zone, city, work)
+    user_preferences.py     user_preferences: how to treat them - in every message
+    user_memories.py        user_memories: facts about their life (some short-term) - only the ones that match
+    user_profile_imports.py user_profile_imports: the "about me" from Claude / ChatGPT
+    save_checks.py          the small model calls before anything is saved (remember / forget)
+    chat/                   the conversation (LangGraph's checkpoint tables)
+      checkpoints.py          storage (checkpoint after every step) + repair of a turn a restart cut off
+      messages.py             time-stamped message ids, the summary message
+      window.py               how much of it each part sees (agent: summary + last 10 turns;
+                              clarification: last 3; yes/no 2) - the only reader
+      retention.py            every 6 h: old turns become a summary, ended memories deleted
   tools/               grouped by folder; the agent sees one flat list
     user/                about_me, remember, forget, set_timezone, set_location,
                          connect_account (Google), connect_linkedin, career_context

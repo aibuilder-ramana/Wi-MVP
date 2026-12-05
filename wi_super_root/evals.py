@@ -32,7 +32,7 @@ from wi_rag.graph import get_graph_service
 from wi_super_root import evals_yes_no
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.graph import get_agent_graph
-from wi_super_root.agent.memory.thread import close_checkpointer, init_checkpointer
+from wi_super_root.agent.memory.chat.checkpoints import close_checkpointer, init_checkpointer
 
 USER_ID = uuid.UUID("d15247a2-f4da-468b-b3f0-a7d377653d6a")
 FROM_NUMBER = "+10000000000"

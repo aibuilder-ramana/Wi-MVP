@@ -10,7 +10,7 @@ approved:
               user_profile_imports (one per user and assistant; a new one
               replaces it). Wi's agent reads it through about_me.
     items     short facts and preferences, saved like "remember ..." -
-              preferences (preferences.py) or memories (memory.py) - with
+              preferences (user_preferences.py) or memories (user_memories.py) - with
               source "claude" / "chatgpt".
 
 The user's approval in the assistant stands in for "the user said it"
@@ -40,11 +40,11 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.db.models import UserProfileImport
 from wi_common.db.session import db_manager
 from wi_super_root.agent.llm import fast_client
-from wi_super_root.agent.memory import memory as user_memory
-from wi_super_root.agent.memory import preferences as user_preferences
-from wi_super_root.agent.memory.shape import PLACES, Shaped, parse_shape
+from wi_super_root.agent.memory import user_memories as user_memory
+from wi_super_root.agent.memory import user_preferences as user_preferences
+from wi_super_root.agent.memory.save_checks import PLACES, Shaped, parse_shape
 
-logger = logging.getLogger("wi_super_root.agent.memory.imported")
+logger = logging.getLogger("wi_super_root.agent.memory.user_profile_imports")
 
 SOURCES = ("claude", "chatgpt", "assistant")
 SUMMARY_MAX = 6000

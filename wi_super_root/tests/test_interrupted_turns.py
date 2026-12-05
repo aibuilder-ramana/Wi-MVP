@@ -1,5 +1,5 @@
 """A restart in the middle of a turn: the repair that keeps the thread valid
-(agent/memory/thread.py), continuing the cut-off run (graph.
+(agent/memory/chat/checkpoints.py), continuing the cut-off run (graph.
 resume_interrupted_run), and the sweep that answers or apologises for it
 (whatsapp/recovery.py).
 
@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from wi_common.db.models import InboundMessage
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import thread
+from wi_super_root.agent.memory.chat import checkpoints as thread
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.tests.test_nudges_e2e import ScriptedModel
 from wi_super_root.tests.test_pipeline import world  # noqa: F401 - a fixture

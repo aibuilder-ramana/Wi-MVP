@@ -1,5 +1,5 @@
 """Preferences (preferences.md) and memory (memory.md) - docs/MEMORY_DESIGN.md
-phase P1: agent/memory/preferences.py, memory.py and shape.py, the
+phase P1: agent/memory/user_preferences.py, user_memories.py and save_checks.py, the
 remember / forget tools, the prompt and about_me. Short-term memories
 (expires_at) at the end."""
 import json
@@ -13,9 +13,9 @@ from sqlalchemy import select
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction, UserMemory, UserPreference
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import memory as user_memory
-from wi_super_root.agent.memory import preferences as user_preferences
-from wi_super_root.agent.memory import shape
+from wi_super_root.agent.memory import save_checks as shape
+from wi_super_root.agent.memory import user_memories as user_memory
+from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.tools import BASE_TOOLS
 from wi_super_root.agent.tools.drafts import pending
 from wi_super_root.agent.tools.drafts import tools as drafts_tools
@@ -266,7 +266,7 @@ async def test_a_refusal_says_why(monkeypatch, reason):
     assert result.content == memory_tool.REFUSED[reason]
 
 
-# --- the two model calls (shape.py) --------------------------------------------------
+# --- the two model calls (save_checks.py) --------------------------------------------------
 
 class _Client:
     def __init__(self, reply):

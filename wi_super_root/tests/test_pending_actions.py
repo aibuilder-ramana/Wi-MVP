@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from wi_common.db.models import PendingAgentAction
-from wi_super_root.agent.memory.context import Exchange
+from wi_super_root.agent.memory.chat.window import Exchange
 from wi_super_root.agent.tools.drafts import confirm
 from wi_super_root.agent.tools.drafts import pending as pa
 

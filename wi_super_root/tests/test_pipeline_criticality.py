@@ -13,7 +13,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.memory.chat import messages as thread_messages
 from wi_super_root.agent.tools.answers.criticality import client as criticality_client
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.answers.criticality.client import Verdict
@@ -153,7 +153,7 @@ async def test_a_classification_that_raises_changes_nothing(check, monkeypatch):
 
 
 async def test_gate_mode_sends_the_users_recent_messages_with_the_question(check):
-    """agent/memory/context.py: the last 2 from the last 30 minutes; an older
+    """agent/memory/chat/window.py: the last 2 from the last 30 minutes; an older
     or unstamped one is about something else."""
     check.world.flags.criticality_mode = "gate"
     old = HumanMessage("my dad is in the ICU", id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(hours=2)))

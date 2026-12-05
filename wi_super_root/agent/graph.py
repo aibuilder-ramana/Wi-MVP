@@ -3,11 +3,11 @@ async function, callable directly from a script with no FastAPI/webhook
 dependency (see wi_consumers/wi_rag/wi_rag_testing/real_user_data/test_agent.py).
 
 Conversation memory: the graph is compiled with the Postgres checkpointer
-(memory/thread.py), keyed by thread_id=str(user_id) - NOT the channel
+(memory/chat/checkpoints.py), keyed by thread_id=str(user_id) - NOT the channel
 address (from_number) - so the same account's history is one continuous
 thread no matter which channel a message arrives on (WhatsApp today;
 iMessage/ChatGPT/the Wi app later all resolve to the same user_id before
-calling here). See memory/thread.py's docstring for why this was added.
+calling here). See memory/chat/checkpoints.py's docstring for why this was added.
 get_agent_graph() can only be called after init_checkpointer() has run
 (app startup).
 
@@ -41,19 +41,19 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.llm import build_chat_model
-from wi_super_root.agent.memory import context as memory_context
-from wi_super_root.agent.memory import identity as user_identity
-from wi_super_root.agent.memory import memory as user_memory
-from wi_super_root.agent.memory import messages as thread_messages
-from wi_super_root.agent.memory import preferences as user_preferences
-from wi_super_root.agent.memory.soul import build_system_prompt, with_current_date
-from wi_super_root.agent.memory.thread import (
+from wi_super_root.agent.memory import user_attributes as user_identity
+from wi_super_root.agent.memory import user_memories as user_memory
+from wi_super_root.agent.memory import user_preferences as user_preferences
+from wi_super_root.agent.memory.chat import messages as thread_messages
+from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.memory.chat.checkpoints import (
     INTERRUPTED_RESULT,
     get_checkpointer,
     repair_interrupted_turn,
     unanswered_tool_calls,
 )
 from wi_super_root.agent.state import AgentState
+from wi_super_root.agent.system_prompt import build_system_prompt, with_current_date
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
@@ -86,7 +86,7 @@ def _prompt_with_date(include_reminders: bool) -> Callable[[AgentState], list[An
         # soul, then identity, preferences and memory, then the conversation.
         text = (with_current_date(base, tz_name=state.get("timezone"))
                 + user_identity.prompt_section(state.get("profile")) + (state.get("memory") or ""))
-        # The last turns, not the whole thread (agent/memory/context.py).
+        # The last turns, not the whole thread (agent/memory/chat/window.py).
         return [SystemMessage(content=text), *memory_context.agent_window(state["messages"])]
 
     return prompt
@@ -301,7 +301,7 @@ async def ainvoke_agent(
 
     # thread_id=str(user_id), not from_number - this is what makes the
     # account's history persist as one thread across separate webhook
-    # calls AND across channels (memory/thread.py). from_number is still
+    # calls AND across channels (memory/chat/checkpoints.py). from_number is still
     # passed through in state/config for logging/tools, but no tool
     # reads it today (confirmed) - it's not used for history lookup.
     # The user's own time zone (what they set > Google Calendar > phone

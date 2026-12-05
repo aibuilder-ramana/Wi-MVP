@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import UserPreference
 from wi_common.db.session import db_manager
 
-logger = logging.getLogger("wi_super_root.agent.memory.preferences")
+logger = logging.getLogger("wi_super_root.agent.memory.user_preferences")
 
 MAX_PREFERENCES = 30
 MAX_CHARS = 1600         # ~400 tokens in every prompt

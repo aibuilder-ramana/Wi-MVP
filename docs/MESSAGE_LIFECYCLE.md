@@ -383,7 +383,7 @@ drafts (`send_email`, `create_event`, ...), reminder questions, a tool's missing
 | When | Job | Rows |
 |---|---|---|
 | Every minute | restart recovery (`whatsapp/recovery.py`) | `inbound_messages` still `RECEIVED` after 4 min (from the last 30 min) → `RECOVERING` → resumed or apologised → `DONE` |
-| 1 day after `expires_at` | chat retention (`agent/memory/retention.py`, every 6 h) | `pending_agent_actions` row deleted |
+| 1 day after `expires_at` | chat retention (`agent/memory/chat/retention.py`, every 6 h) | `pending_agent_actions` row deleted |
 | 30 days later | chat retention | turns older than 30 days → one summary message; their `checkpoints` / `checkpoint_blobs` / `checkpoint_writes` deleted; `query_events.question_preview` blanked |
 | Account deleted | `DELETE /internal/users/{id}` | both threads (all 3 checkpoint tables), the knowledge graph, then the `users` row, which cascades to every table keyed by `user_id` |
 

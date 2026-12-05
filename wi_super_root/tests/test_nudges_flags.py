@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.memory import soul
+from wi_super_root.agent import system_prompt as soul
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
 from wi_super_root.agent.tools.drafts import confirm as classifier
 from wi_super_root.agent.tools.drafts import pending

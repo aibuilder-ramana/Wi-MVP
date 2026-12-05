@@ -18,7 +18,7 @@ end of their last day in the user's time zone. After it, recall, active
 and about_me no longer see them, and the retention sweep deletes them.
 A short-term memory never replaces a lasting one with the same key.
 
-What may be saved is decided first (agent/memory/shape.py): only the
+What may be saved is decided first (agent/memory/save_checks.py): only the
 user's own words, never a secret, never email or calendar content.
 """
 import logging
@@ -36,7 +36,7 @@ from wi_common.db.models import UserMemory
 from wi_common.db.session import db_manager
 from wi_common.utils.timezones import valid_timezone
 
-logger = logging.getLogger("wi_super_root.agent.memory.memory")
+logger = logging.getLogger("wi_super_root.agent.memory.user_memories")
 
 MATCHED = 5
 MAX_MEMORIES = 200       # per user; the least useful retire first

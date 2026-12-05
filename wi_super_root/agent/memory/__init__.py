@@ -1,20 +1,19 @@
-"""Everything Wi knows, one file each (docs/MEMORY_DESIGN.md):
+"""What Wi knows about the user - one file per table (docs/MEMORY_DESIGN.md).
+Who Wi is lives elsewhere: agent/system_prompt.py.
 
-About Wi and the user - what goes into every prompt, in this order:
-    soul.py         who Wi is: the system prompt (personality, rules, tools)
-    identity.py     who the user is: the users table (time zone, area and
-                    city, work); the rest of the account via about_me
-    preferences.py  how Wi should treat them (user_preferences): all of
-                    them, every message
-    memory.py       long-term facts about their life (user_memories): only
-                    the ones that match the message
-    shape.py        the small model calls behind remember / forget: only the
-                    user's own words, never secrets; preference or memory
+    user_attributes.py       users: who they are - time zone, area and city,
+                             work. In every prompt.
+    user_preferences.py      user_preferences: how to treat them ("Reply in
+                             Hindi"). All of them, every message.
+    user_memories.py         user_memories: facts about their life ("Daughter
+                             Anya is 7"), some short-term ("In Delhi until Fri
+                             11 Dec"). Only the ones that match the message.
+    user_profile_imports.py  user_profile_imports: the "about me" a user
+                             approved in Claude or ChatGPT. Read by about_me.
+    save_checks.py           the small model calls before anything is saved:
+                             only the user's own words, never secrets;
+                             preference or memory; until when.
 
-The conversation - one LangGraph thread per account in Postgres:
-    context.py      how much of it each part of Wi sees
-    thread.py       the storage (LangGraph's AsyncPostgresSaver): checkpoint
-                    after every step, repair of a turn a restart cut off
-    messages.py     time-stamped message ids, the summary message
-    retention.py    the 30-day sweep: older turns become one summary
+    chat/                    the conversation: LangGraph's checkpoint tables,
+                             one thread per account (see chat/__init__.py)
 """
