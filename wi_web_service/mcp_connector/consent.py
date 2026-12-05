@@ -15,10 +15,11 @@ import hmac
 import html
 import logging
 import uuid
+from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone
@@ -32,10 +33,11 @@ logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
 CAN = (
     "Find a Wi Expert for your question (using your city) and give you the link to chat with them or book a call",
+    "See what Wi remembers about you, and save the profile of you that you approve there",
 )
 CANNOT = (
     "Read your email, calendar, contacts or reminders",
-    "See your WhatsApp chats with Wi or what Wi remembers about you",
+    "See your WhatsApp chats with Wi",
     "Pay for or book anything - that happens only on Wi's page, by you",
 )
 
@@ -55,6 +57,7 @@ h1{{font-size:20px;margin:0 0 8px}} p{{line-height:1.5;color:#4a5263}} .muted{{c
 ul{{padding-left:18px;margin:6px 0 14px}} li{{margin:6px 0;line-height:1.4}} h2{{font-size:14px;margin:18px 0 4px}}
 input{{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #d6dae2;border-radius:10px;margin:8px 0}}
 button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margin-top:8px;cursor:pointer}}
+.phone-row{{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}} label{{font-size:13px;color:#4a5263}}
 .primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
 </style></head><body><main class="card">{body}</main></body></html>""", status_code=status)
 
@@ -67,7 +70,10 @@ def _sign_in(request_id: str) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
     return _page(f"""<h1>Sign in to Wi</h1>
 <p>Enter the WhatsApp number you use with Wi. We'll send you a code on WhatsApp.</p>
-<div id="step-phone"><input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210">
+<div id="step-phone"><div class="phone-row">
+<div><label for="country">Country code</label><input id="country" type="tel" inputmode="tel" autocomplete="tel-country-code" value="+91" aria-label="Country code"></div>
+<div><label for="phone">WhatsApp number</label><input id="phone" type="tel" autocomplete="tel-national" placeholder="98765 43210"></div>
+</div>
 <button class="primary" id="send">Send code</button></div>
 <div id="step-code" hidden><input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code">
 <button class="primary" id="verify">Sign in</button></div>
@@ -75,6 +81,14 @@ def _sign_in(request_id: str) -> HTMLResponse:
 <script>
 (function () {{
   var msg = document.getElementById('msg');
+  // The country code is its own field (+91 by default, anyone can change it);
+  // a number typed with its own "+..." is used as it is.
+  function fullNumber() {{
+    var number = document.getElementById('phone').value.trim();
+    if (number.charAt(0) === '+') return number;
+    var code = document.getElementById('country').value.replace(/[^0-9]/g, '');
+    return (code ? '+' + code + ' ' : '') + number;
+  }}
   function post(path, body) {{
     return fetch(path, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(body),
                          credentials: 'same-origin'}})
@@ -82,13 +96,13 @@ def _sign_in(request_id: str) -> HTMLResponse:
   }}
   document.getElementById('send').addEventListener('click', function () {{
     msg.textContent = '';
-    post('/consent/code', {{phone_number: document.getElementById('phone').value}})
+    post('/consent/code', {{phone_number: fullNumber()}})
       .then(function () {{ document.getElementById('step-phone').hidden = true; document.getElementById('step-code').hidden = false; }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
   document.getElementById('verify').addEventListener('click', function () {{
     msg.textContent = '';
-    post('/consent/verify', {{phone_number: document.getElementById('phone').value, code: document.getElementById('code').value}})
+    post('/consent/verify', {{phone_number: fullNumber(), code: document.getElementById('code').value}})
       .then(function () {{ window.location.href = '/consent?request=' + encodeURIComponent('{rid}'); }})
       .catch(function (e) {{ msg.textContent = e.message; }});
   }});
@@ -96,23 +110,53 @@ def _sign_in(request_id: str) -> HTMLResponse:
 </script>""")
 
 
+def _assistant(client_name: str) -> tuple[str, str]:
+    """(app, company) for the page's wording: ChatGPT/OpenAI or Claude/Anthropic."""
+    lowered = client_name.lower()
+    if "chatgpt" in lowered or "openai" in lowered:
+        return "ChatGPT", "OpenAI"
+    return "Claude", "Anthropic"
+
+
+def _returning(target: str) -> HTMLResponse:
+    """Back to Claude after Allow / Not now - by a link and a script, not a
+    redirect: the site's CSP has form-action 'self', and Chrome applies it to
+    a form's redirect, so a 303 to claude.ai was silently blocked (live
+    2026-12-05: Allow did nothing, and a second click found the request used)."""
+    href = html.escape(target, quote=True)
+    app = "ChatGPT" if target.startswith("https://chatgpt.com/") else "Claude"
+    return _page(f"""<h1>Returning to {app}…</h1>
+<p>If nothing happens, <a id="back" href="{href}">continue to {app}</a>.</p>
+<script>window.location.replace(document.getElementById('back').href);</script>""")
+
+
 def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
     name = html.escape(client_name or "Claude")
+    app, company = _assistant(client_name or "")
     can = "".join(f"<li>{html.escape(item)}</li>" for item in CAN)
     cannot = "".join(f"<li>{html.escape(item)}</li>" for item in CANNOT)
     return _page(f"""<h1>Allow {name} to use Wi?</h1>
 <p class="muted">Signed in as {html.escape(who)}</p>
 <h2>{name} will be able to</h2><ul>{can}</ul>
 <h2>It won't be able to</h2><ul>{cannot}</ul>
-<p class="muted">Anything you share there goes to Anthropic, which runs Claude. You can disconnect any time
-in Claude's settings, or by signing out of Wi everywhere.</p>
-<form method="post" action="/consent">
+<p class="muted">Anything you share there goes to {company}, which runs {app}. You can disconnect any time
+in {app}'s settings, or by signing out of Wi everywhere.</p>
+<form method="post" action="/consent" id="decide">
 <input type="hidden" name="request" value="{rid}">
 <input type="hidden" name="token" value="{form_token(request_id, user_id)}">
 <button class="primary" name="decision" value="allow">Allow</button>
 <button class="secondary" name="decision" value="deny">Not now</button>
-</form>""")
+</form>
+<script>
+// One answer per request: a second click would find it already used.
+document.getElementById('decide').addEventListener('submit', function (e) {{
+  var chosen = e.submitter;
+  if (chosen) {{ var keep = document.createElement('input'); keep.type = 'hidden'; keep.name = chosen.name;
+                 keep.value = chosen.value; this.appendChild(keep); }}
+  this.querySelectorAll('button').forEach(function (b) {{ b.disabled = true; }});
+}});
+</script>""")
 
 
 def _who(name: str | None, phone: str | None) -> str:
@@ -122,11 +166,26 @@ def _who(name: str | None, phone: str | None) -> str:
     return f"••••{digits[-4:]}" if len(digits) >= 4 else "your Wi account"
 
 
-async def account_for(phone_number: str) -> uuid.UUID | None:
-    """The existing Wi account for this number (None: no account - never creates one)."""
+@dataclass(frozen=True)
+class Account:
+    id: uuid.UUID
+    phone_number: str        # as stored on the account: E.164, country code included
+
+
+async def account_for(phone_number: str) -> Account | None:
+    """The existing Wi account for this number (None: no account - never creates one).
+
+    The code is sent to, and checked against, the number stored on the account,
+    never the typed one: the lookup ignores formatting ("+", spaces), so the
+    typed text isn't a number to send to. Live (2026-12-05), when the lookup
+    still matched without a country code, "8307952536" found the account but
+    the code went to "+8307952536", a number that doesn't exist. Since
+    find_user_by_phone matches every digit, the country code is required."""
     async with db_manager.session() as session:
         user = await find_user_by_phone(session, phone_number)
-        return user.id if user is not None else None
+        if user is None or not user.phone_number:
+            return None
+        return Account(user.id, user.phone_number)
 
 
 class _Phone(BaseModel):
@@ -161,15 +220,16 @@ class ConsentRoutes:
         target = await (self.provider.approve(request_id, user.id) if decision == "allow" else self.provider.deny(request_id))
         if target is None:
             return _expired()
-        return RedirectResponse(target, status_code=303)
+        return _returning(target)
 
     async def send_code(self, request: Request) -> Response:
         try:
             body = _Phone.model_validate(await request.json())
-            if await account_for(body.phone_number) is None:
+            account = await account_for(body.phone_number)
+            if account is None:
                 return JSONResponse({"detail": "There's no Wi account for this number yet. Start Wi on WhatsApp first."},
                                     status_code=404)
-            await otp.generate_and_send_otp(body.phone_number)
+            await otp.generate_and_send_otp(account.phone_number)
         except (ValidationError, ValueError):
             return JSONResponse({"detail": "Please enter a valid phone number."}, status_code=400)
         except otp.OTPRateLimited as error:
@@ -181,16 +241,16 @@ class ConsentRoutes:
     async def verify(self, request: Request) -> Response:
         try:
             body = _Verify.model_validate(await request.json())
-            await otp.verify_otp(body.phone_number, body.code)
+            account = await account_for(body.phone_number)
+            if account is None:
+                return JSONResponse({"detail": "There's no Wi account for this number yet."}, status_code=404)
+            await otp.verify_otp(account.phone_number, body.code)
         except (ValidationError, ValueError):
             return JSONResponse({"detail": "Please enter a valid phone number and code."}, status_code=400)
         except otp.OTPRateLimited as error:
             return JSONResponse({"detail": str(error)}, status_code=429)
         except otp.OTPInvalid as error:
             return JSONResponse({"detail": str(error)}, status_code=401)
-        user_id = await account_for(body.phone_number)
-        if user_id is None:
-            return JSONResponse({"detail": "There's no Wi account for this number yet."}, status_code=404)
         response = JSONResponse({"status": "signed_in"})
-        issue_session_cookie(response, user_id)
+        issue_session_cookie(response, account.id)
         return response

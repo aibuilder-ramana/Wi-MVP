@@ -25,6 +25,7 @@ concurrency:
 jobs:
   dependencies:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

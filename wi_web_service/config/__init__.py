@@ -41,6 +41,53 @@ class AppConfig(BaseSettings):
     # wi_common/config, this is a narrow, deliberate allowlist, not a
     # master on/off switch for existing behavior.
     demo_phone_allowlist: str = Field(default="", alias="DEMO_PHONE_ALLOWLIST")
+    # Wi Experts onboarding (/api/me/expert, expert_onboarding/). Off by
+    # default: every route answers 404 and /api/me carries no expert.
+    expert_onboarding_enabled: bool = Field(default=False, alias="EXPERT_ONBOARDING_ENABLED")
+    # Markets an expert can sign up from, comma-separated: "IN,US". Closed
+    # by default (empty = nobody), like every new allowlist.
+    expert_markets: str = Field(default="", alias="EXPERT_MARKETS")
+    # The model for the onboarding's AI steps (OpenAI only; other providers
+    # use LLM_MODEL). gpt-6-luna with reasoning "none": the demo's tuned
+    # setup. Empty effort = the model's default reasoning.
+    expert_llm_model: str = Field(default="gpt-6-luna", alias="EXPERT_LLM_MODEL")
+    expert_llm_reasoning_effort: str = Field(default="none", alias="EXPERT_LLM_REASONING_EFFORT")
+    # Voice notes in "Tell us about you" (OpenAI only). Compared in the demo
+    # (2026-11-29): same accuracy as larger models on English, twice as fast.
+    expert_transcribe_model: str = Field(default="gpt-4o-mini-transcribe", alias="EXPERT_TRANSCRIBE_MODEL")
+
+    # The real-person check (/api/me/expert/identity-check). The method is
+    # still being chosen (contract §7.1), so there is no "live" yet:
+    # "off" (default) answers 503; "mock" decides from the file name and is
+    # refused when APP_ENV=production, so it can never verify a real expert.
+    expert_identity_mode: str = Field(default="off", alias="EXPERT_IDENTITY_MODE")
+
+    # "Sign in with Google" for the expert's name and verified email
+    # (/api/me/expert/google/connect). "off" (default): 503. "live": Google,
+    # identity scopes only, through EXPERT_GOOGLE_REDIRECT_URI (register it
+    # in the Google client). "mock": no Google, a fixed identity; ignored in
+    # production. After the callback the browser goes to
+    # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
+    expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
+    expert_google_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
+    )
+    expert_onboarding_return_url: str = Field(
+        default="http://localhost:3000/onboarding", alias="EXPERT_ONBOARDING_RETURN_URL",
+    )
+
+    def expert_google(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.expert_google_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
+
+    def expert_identity_mock(self) -> bool:
+        return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"
+
+    def expert_markets_open(self) -> frozenset[str]:
+        return frozenset(m.strip().upper() for m in self.expert_markets.split(",") if m.strip())
 
     def is_demo_phone(self, phone_number: str | None) -> bool:
         if not phone_number:
@@ -148,10 +195,12 @@ class McpConfig(BaseSettings):
     token_secret: str = Field(default="")
     access_token_minutes: int = Field(default=60, ge=5, le=24 * 60)
     refresh_token_days: int = Field(default=30, ge=1, le=90)
-    # Where Claude may send the user back after "Allow" (exact match), plus
-    # loopback addresses for desktop clients (RFC 8252).
+    # Where Claude or ChatGPT may send the user back after "Allow" (exact
+    # match), plus loopback addresses for desktop clients (RFC 8252) and
+    # ChatGPT's per-connection callbacks (provider.CHATGPT_CALLBACK).
     allowed_redirect_uris: str = Field(
-        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback",
+        default="https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,"
+                "https://chatgpt.com/connector_platform_oauth_redirect",
     )
     allow_loopback_redirects: bool = Field(default=True)
 

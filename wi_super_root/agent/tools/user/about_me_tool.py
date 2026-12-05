@@ -1,7 +1,8 @@
 """Everything Wi has on file about the user, handed to the agent to answer
 from: their identity (their users row and active Google connection), their
-preferences (user_preferences) and what Wi remembers about their life
-(user_memories). No
+preferences (user_preferences), what Wi remembers about their life
+(user_memories) and the "about me" summaries they approved in Claude or
+ChatGPT (user_profile_imports). No
 extra LLM call: the agent is the model that reads it. Secrets (password
 hash, tokens) and the raw LinkedIn snippet are never included."""
 import logging
@@ -12,7 +13,14 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from sqlalchemy import select
 
-from wi_common.db.models import GoogleConnection, GoogleConnectionStatus, User, UserMemory, UserPreference
+from wi_common.db.models import (
+    GoogleConnection,
+    GoogleConnectionStatus,
+    User,
+    UserMemory,
+    UserPreference,
+    UserProfileImport,
+)
 from wi_common.db.session import db_manager
 from wi_super_root.agent.memory import memory as user_memory
 from wi_super_root.agent.memory import preferences as user_preferences
@@ -52,9 +60,24 @@ def describe_saved(preferences: list[UserPreference], memories: list[UserMemory]
     return lines
 
 
-def describe_user(
+_ASSISTANT_NAMES = {"claude": "Claude", "chatgpt": "ChatGPT"}
+
+
+def describe_imports(imports: list[UserProfileImport]) -> list[str]:
+    """The summaries an assistant sent through Wi's connector, with the
+    user's approval - fuller than the short memories."""
+    lines = []
+    for row in imports:
+        name = _ASSISTANT_NAMES.get(row.source, "another AI assistant")
+        lines.append(f"About them, from {name} (they approved sending it, {row.updated_at:%d %B %Y}):")
+        lines.extend("  " + line for line in row.summary.splitlines() if line.strip())
+    return lines
+
+
+def describe_user(  # noqa: PLR0913 - everything on file, each from its own table
     user: User, connections: list[GoogleConnection], tz_name: str | None, tz_source: str,
     saved: tuple[list[UserPreference], list[UserMemory]] = ([], []),
+    imports: list[UserProfileImport] | None = None,
 ) -> str:
     lines = ["What Wi has on file about this user:"]
     if user.name:
@@ -90,6 +113,7 @@ def describe_user(
     if user.invite_code:
         lines.append(f"Their invite code: {user.invite_code}")
     lines.extend(describe_saved(*saved))
+    lines.extend(describe_imports(imports or []))
     return "\n".join(lines)
 
 
@@ -104,13 +128,28 @@ async def _saved(user_id: uuid.UUID) -> tuple[list[UserPreference], list[UserMem
         return [], []
 
 
+async def _imports(user_id: uuid.UUID) -> list[UserProfileImport]:
+    """Never raises: a failed read (e.g. before the migration has run)
+    only leaves them out."""
+    try:
+        async with db_manager.session() as session:
+            return list((await session.execute(
+                select(UserProfileImport).where(UserProfileImport.user_id == user_id)
+                .order_by(UserProfileImport.updated_at.desc())
+            )).scalars().all())
+    except Exception:
+        logger.warning("could not read the user's assistant summaries", exc_info=True)
+        return []
+
+
 @tool
 async def about_me(config: RunnableConfig) -> str:
     """What Wi knows about the user themselves, straight from their account:
     name, WhatsApp number, email, when they joined, time zone, connected
     Google account, LinkedIn profile (role, company, education, skills),
-    data setting, invite code, their preferences, and everything Wi
-    remembers about them.
+    data setting, invite code, their preferences, everything Wi
+    remembers about them, and the fuller "about me" summary they approved
+    in Claude or ChatGPT (work, projects, background, goals).
     Use for "what do you know about me", "what do you remember about me",
     "what's my email on file", "which Gmail did I connect", "what does my
     LinkedIn say", "what's my invite code". Answer only what was asked,
@@ -130,4 +169,4 @@ async def about_me(config: RunnableConfig) -> str:
     if user is None:
         return "No account found for this user."
     tz_name, tz_source = await resolve_timezone(uid, user.phone_number)
-    return describe_user(user, connections, tz_name, tz_source, saved)
+    return describe_user(user, connections, tz_name, tz_source, saved, await _imports(uid))

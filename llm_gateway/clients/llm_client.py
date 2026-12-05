@@ -236,13 +236,30 @@ class OpenAIChatLLMClient(LLMClient):
     Supports response_format so callers wanting structured/JSON output (e.g.
     Graphiti's OpenAIGenericClient) get it enforced API-side rather than
     just prompted for.
+
+    `reasoning_effort` is for OpenAI's reasoning models (e.g. gpt-6-luna,
+    whose default effort is "medium"; "none" answers with no reasoning
+    tokens). When it is set, the request sends it and uses
+    max_completion_tokens, which those models require instead of
+    max_tokens. Unset (the default), the request is exactly as before - so
+    OpenAI-compatible self-hosted servers that don't know these parameters
+    keep working.
     """
 
-    def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage):
+    def __init__(self, model: str, api_key: str, base_url: str | None = None, *, usage: LLMUsage,
+                 reasoning_effort: str | None = None):
         self._client = _sdk("openai", api_key, base_url or None, sync=True)
         self._api_key, self._base_url = api_key, base_url or None
         self._model = model
         self._usage = usage
+        self._reasoning_effort = reasoning_effort
+
+    def _limits(self, max_tokens: int) -> dict[str, Any]:
+        # getattr: some tests build the client without __init__.
+        effort = getattr(self, "_reasoning_effort", None)
+        if effort is None:
+            return {"max_tokens": max_tokens}
+        return {"max_completion_tokens": max_tokens, "reasoning_effort": effort}
 
     def complete(
         self,
@@ -274,7 +291,7 @@ class OpenAIChatLLMClient(LLMClient):
         with llm_span("chat", "openai", self._model, self._usage):
             response = self._client.chat.completions.create(
                 model=self._model,
-                max_tokens=max_tokens,
+                **self._limits(max_tokens),
                 **OPENAI_ZDR_KWARGS,
                 messages=[
                     {"role": "system", "content": system},
@@ -308,7 +325,7 @@ class OpenAIChatLLMClient(LLMClient):
             with llm_span("chat", "openai", self._model, self._usage), _timed("openai", self._model, self._usage):
                 response = await _sdk("openai", self._api_key, self._base_url, sync=False).chat.completions.create(
                     model=self._model,
-                    max_tokens=max_tokens,
+                    **self._limits(max_tokens),
                     **OPENAI_ZDR_KWARGS,
                     messages=[
                         {"role": "system", "content": system},
@@ -415,6 +432,36 @@ async def acomplete(  # noqa: PLR0913 - complete()'s own arguments, plus the cli
     return str(await asyncio.to_thread(client.complete, system, user_prompt, max_tokens, response_format, temperature))
 
 
+
+class TranscriptionUnavailable(RuntimeError):
+    """The configured provider has no speech-to-text (only OpenAI does here)."""
+
+
+async def atranscribe(  # noqa: PLR0913 - the audio, its name and type, and the provider settings
+    audio: bytes, filename: str, content_type: str, *,
+    provider: str, model: str, api_key: str, base_url: str = "", usage: LLMUsage,
+) -> str:
+    """Speech to text (OpenAI /audio/transcriptions), with the same guards as
+    every other model call: the ZDR endpoint allowlist, the daily budget
+    check, the async concurrency cap, a span and duration metric, and the
+    tokens the provider reports (audio in, text out) recorded against the
+    caller's usage. The audio is sent and forgotten: nothing is stored."""
+    if provider != "openai":
+        raise TranscriptionUnavailable(f"no speech-to-text for provider {provider!r}")
+    check_base_url(base_url)
+    await asyncio.to_thread(budget.ensure_within_budget)
+    async with _async_openai_slot():
+        with llm_span("transcribe", "openai", model, usage), _timed("openai", model, usage):
+            response = await _sdk("openai", api_key, base_url or None, sync=False).audio.transcriptions.create(
+                model=model, file=(filename, audio, content_type),
+            )
+            tokens = getattr(response, "usage", None)
+            if tokens is not None and getattr(tokens, "input_tokens", None) is not None:
+                await asyncio.to_thread(
+                    budget.record_usage, model, tokens.input_tokens, tokens.output_tokens or 0, usage=usage,
+                )
+    return str(getattr(response, "text", "") or "").strip()
+
 # --- Zero data retention (ZDR) policy -------------------------------------
 # Every LLM call in Wi goes through build_client (the gateway's HTTP API and
 # every in-process caller), so this is the one place the policy is enforced:
@@ -443,19 +490,22 @@ def check_base_url(base_url: str) -> None:
         )
 
 
-def build_client(
+def build_client(  # noqa: PLR0913 - provider settings, plus usage and the optional reasoning effort
     provider: str, model: str = "", api_key: str = "", base_url: str = "", *, usage: LLMUsage,
+    reasoning_effort: str | None = None,
 ) -> LLMClient:
     """Pure factory - the caller resolves provider/model/api_key from its
     own config and passes them explicitly, along with who and what the
     calls are for (usage: see llm_gateway.usage). Enforces the ZDR
-    endpoint allowlist above (check_base_url).
+    endpoint allowlist above (check_base_url). `reasoning_effort` only
+    applies to OpenAI (see OpenAIChatLLMClient).
     """
     check_base_url(base_url)
     if provider == "anthropic":
         return AnthropicLLMClient(model=model, api_key=api_key, usage=usage)
     if provider == "openai":
-        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None, usage=usage)
+        return OpenAIChatLLMClient(model=model, api_key=api_key, base_url=base_url or None, usage=usage,
+                                   reasoning_effort=reasoning_effort)
     return OfflineTemplateLLMClient()
 
 

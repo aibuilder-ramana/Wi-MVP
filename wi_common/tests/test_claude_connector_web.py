@@ -39,7 +39,7 @@ def world(monkeypatch):
     async def signed_in(request):
         return SimpleNamespace(id=USER, name="Asha", phone_number="+919800000000") if state["signed_in"] else None
 
-    async def call(path, payload, tool):
+    async def call(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
         state["calls"].append((path, payload, tool, server._user_id()))
         if path == "find-expert":
             return {"found": True, "name": "Dr Meera Rao", "link": "https://beta.getwi.app/expert/t"}
@@ -78,6 +78,11 @@ def test_a_tampered_expired_or_foreign_token_is_refused(world, monkeypatch):
     ("http://localhost:6274/oauth/callback", True), ("http://127.0.0.1:9000/cb", True),
     ("https://evil.example/callback", False), ("https://claude.ai.evil.example/api/mcp/auth_callback", False),
     ("https://localhost/cb", False),                                 # loopback only over http (RFC 8252)
+    ("https://chatgpt.com/connector_platform_oauth_redirect", True),
+    ("https://chatgpt.com/connector/oauth/abc_123-XY", True),        # ChatGPT's per-connection callback
+    ("https://chatgpt.com/connector/oauth/abc/../evil", False), ("https://chatgpt.com/connector/oauth/", False),
+    ("https://chatgpt.com/connector/oauth/abc?x=https://evil.example", False),
+    ("https://chatgpt.com.evil.example/connector/oauth/abc", False),
 ])
 def test_only_allowed_redirect_uris_can_register(world, uri, allowed):
     assert provider.redirect_allowed(uri) is allowed
@@ -123,6 +128,15 @@ def _consent_url(response):
     return location, parse_qs(urlparse(location).query)["request"][0]
 
 
+def _back_to_claude(response):
+    """Where the page sends the browser after Allow / Not now (a link, not a redirect)."""
+    import html as _html
+    import re as _re
+    match = _re.search(r'id="back" href="([^"]+)"', response.text)
+    assert match, response.text[:300]
+    return _html.unescape(match.group(1))
+
+
 def _allow(app, request_id, decision="allow"):
     return app.post("/consent", data={"request": request_id, "token": consent.form_token(request_id, USER),
                                       "decision": decision}, follow_redirects=False)
@@ -165,8 +179,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     assert "Find a Wi Expert" in page.text
 
     back = _allow(app, request_id)
-    assert back.status_code == 303
-    target = urlparse(back.headers["location"])
+    assert back.status_code == 200 and "Returning to Claude" in back.text
+    assert "location" not in back.headers          # CSP form-action 'self' blocks a redirect to claude.ai
+    target = urlparse(_back_to_claude(back))
     query = parse_qs(target.query)
     assert f"{target.scheme}://{target.netloc}{target.path}" == CLAUDE_CALLBACK and query["state"] == ["st-1"]
 
@@ -181,8 +196,10 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"find_wi_expert"}                                  # experts only
+    assert set(tools) == {"find_wi_expert", "get_wi_profile", "save_wi_profile"}
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
+    assert tools["get_wi_profile"]["annotations"]["readOnlyHint"] is True
+    assert tools["save_wi_profile"]["annotations"]["readOnlyHint"] is False
 
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
@@ -190,6 +207,14 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     path, payload, tool, who = world["calls"][-1]
     assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
     assert payload == {"question": "my dog ate grapes, what should I do?"}
+
+    _mcp(app, access, "tools/call", {"name": "get_wi_profile", "arguments": {}}, id_=5)
+    assert world["calls"][-1][:3] == ("profile", {"source": "claude"}, "get_wi_profile")   # from client_name
+    _mcp(app, access, "tools/call", {"name": "save_wi_profile",
+                                     "arguments": {"summary": "Asha builds things.", "items": ["Vegetarian"]}}, id_=6)
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, tool, who) == ("save-profile", "save_wi_profile", USER)
+    assert payload == {"source": "claude", "summary": "Asha builds things.", "items": ["Vegetarian"]}
 
     refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
     assert app.post("/token", data=refresh).status_code == 200
@@ -202,7 +227,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
 def test_not_now_sends_claude_back_with_access_denied(app):
     client_id = _register(app).json()["client_id"]
     _, request_id = _consent_url(_authorize(app, client_id, _pkce()[1]))
-    query = parse_qs(urlparse(_allow(app, request_id, "deny").headers["location"]).query)
+    query = parse_qs(urlparse(_back_to_claude(_allow(app, request_id, "deny"))).query)
     assert query["error"] == ["access_denied"] and "code" not in query
 
 
@@ -212,7 +237,7 @@ def test_a_forged_allow_is_refused(app):
     forged = app.post("/consent", data={"request": request_id, "token": "0" * 64, "decision": "allow"},
                       follow_redirects=False)
     assert forged.status_code == 403
-    assert _allow(app, request_id).status_code == 303                       # the real one still works, once
+    assert _allow(app, request_id).status_code == 200                       # the real one still works, once
     assert _allow(app, request_id).status_code == 400                       # and only once
 
 
@@ -256,6 +281,94 @@ async def test_sign_in_only_for_existing_accounts(world, monkeypatch):
 
     response = await routes.send_code(Req())
     assert response.status_code == 404 and sent == []                        # never creates an account
+
+
+class _Json:
+    def __init__(self, body):
+        self.body = body
+
+    async def json(self):
+        return self.body
+
+
+@pytest.mark.parametrize("typed", ["8307952536", "+91 83079 52536", "918307952536"])
+async def test_the_code_goes_to_the_accounts_own_number_however_it_was_typed(world, monkeypatch, typed):
+    """Live 2026-12-05: "8307952536" found the account, but the code went to
+    "+8307952536" (no country code) and never arrived."""
+    stored = "+918307952536"
+    account = consent.Account(uuid.uuid4(), stored)
+    sent, checked = [], []
+
+    async def found(phone):
+        return account
+
+    async def send(phone):
+        sent.append(phone)
+
+    async def check(phone, code):
+        checked.append((phone, code))
+
+    monkeypatch.setattr(consent, "account_for", found)
+    monkeypatch.setattr(consent.otp, "generate_and_send_otp", send)
+    monkeypatch.setattr(consent.otp, "verify_otp", check)
+    routes = consent.ConsentRoutes(provider.WiOAuthProvider())
+    assert (await routes.send_code(_Json({"phone_number": typed}))).status_code == 200
+    response = await routes.verify(_Json({"phone_number": typed, "code": "123456"}))
+    assert response.status_code == 200
+    assert sent == [stored] and checked == [(stored, "123456")]
+
+
+async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
+    checked = []
+
+    async def nobody(phone):
+        return None
+
+    async def check(phone, code):
+        checked.append(phone)
+
+    monkeypatch.setattr(consent, "account_for", nobody)
+    monkeypatch.setattr(consent.otp, "verify_otp", check)
+    routes = consent.ConsentRoutes(provider.WiOAuthProvider())
+    response = await routes.verify(_Json({"phone_number": "+919800000000", "code": "123456"}))
+    assert response.status_code == 404 and checked == []
+
+
+def test_chatgpt_sees_its_own_name_and_company():
+    page = consent._allow("req-1", "ChatGPT", "Asha", USER).body.decode()
+    assert "Allow ChatGPT to use Wi?" in page and "goes to OpenAI, which runs ChatGPT" in page
+    back = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x").body.decode()
+    assert "Returning to ChatGPT" in back
+
+
+def test_the_sign_in_form_has_its_own_country_code_field():
+    page = consent._sign_in("req-1").body.decode()
+    assert 'id="country"' in page and 'value="+91"' in page          # +91 by default, editable
+    assert "fullNumber()" in page                                    # both requests send code + number
+
+
+def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
+    """Live 2026-12-05: "travel planning to Thailand" got no expert - travel wasn't
+    listed and the wording waited to be asked."""
+    text = server.INSTRUCTIONS.lower()
+    assert "without being asked" in text and "trips and travel" in text
+    assert "small talk" in text and "once per topic" in text          # and when not to
+    # Live 2026-12-05: "my parents have diabetes" -> Claude asked questions first and never called Wi.
+    assert "first reply" in text and "don't wait to ask follow-up questions" in text
+
+
+def test_claude_is_told_to_save_a_profile_only_after_approval():
+    text = server.INSTRUCTIONS.lower()
+    assert "get_wi_profile" in text and "save_wi_profile" in text
+    assert "only after they approve" in text and "private" in text
+
+
+@pytest.mark.parametrize(("name", "source"), [
+    ("Claude", "claude"), ("claude.ai", "claude"), ("ChatGPT", "chatgpt"), ("OpenAI connector", "chatgpt"),
+    ("", "assistant"), ("Cursor", "assistant"),
+])
+def test_which_assistant_is_calling_comes_from_its_registered_name(name, source):
+    assert server.source_of(name) == source
 
 
 def test_the_connector_is_off_by_default():

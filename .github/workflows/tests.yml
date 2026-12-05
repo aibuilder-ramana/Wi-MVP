@@ -21,13 +21,25 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: "**/pyproject.toml"
+          cache-dependency-path: |
+            **/pyproject.toml
+            **/requirements.lock
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
       - name: Install
         run: |
           # Same versions as .pre-commit-config.yaml - bump both together.
@@ -51,6 +63,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -69,6 +82,15 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      # Production's exact versions (every <service>/requirements.lock) as
+      # constraints, so CI tests what the images run and a new upstream
+      # release can't turn main red overnight (2026-12-04: opentelemetry 1.46).
+      # The lockfiles agree on every shared package; tools they don't list
+      # (ruff, mypy, pytest) keep their own pins.
+      - name: Pin to production's versions
+        run: |
+          cat */requirements.lock | grep -vE '^\s*(#|$)' | sort -uf > "$RUNNER_TEMP/constraints.txt"
+          echo "PIP_CONSTRAINT=$RUNNER_TEMP/constraints.txt" >> "$GITHUB_ENV"
       - name: Install every package (same order as the Dockerfiles)
         run: |
           pip install pytest pytest-asyncio pytest-cov
@@ -93,6 +115,7 @@ jobs:
     needs: [lint, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 45   # build + wait for six services + smoke tests
     permissions:
       contents: write   # to move the `production` tag
     concurrency:
@@ -109,15 +132,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Skip if not configured
+      # Skips (green) when there's nothing for this run to do:
+      # - no RAILWAY_TOKEN;
+      # - main has moved on: when merges land close together, each run would
+      #   otherwise deploy its own, older commit over the newer one (2026-12-04:
+      #   runs for #200-#204 and #228 were queued behind 0d2397c and cancelled
+      #   by hand). The newer run deploys main, which includes this commit;
+      # - production is already this commit or newer (make deploy got there
+      #   first) - deploying now would only repeat it or roll it back.
+      # A bug here can only skip a deploy, never deploy the wrong commit.
+      - name: Skip if not configured, or if this commit is not the newest
         id: configured
         run: |
+          ok=true
+          git fetch --quiet origin main
+          git fetch --quiet --force origin 'refs/tags/production:refs/tags/production' || true
+          latest="$(git rev-parse origin/main)"
           if [ -z "$RAILWAY_TOKEN" ]; then
             echo "RAILWAY_TOKEN secret is not set - skipping deploy (use make deploy)."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
+            ok=false
+          elif [ "$GITHUB_SHA" != "$latest" ]; then
+            echo "main has moved on to ${latest:0:7} - its run deploys this commit too; skipping ${GITHUB_SHA:0:7}."
+            ok=false
+          elif prod="$(git rev-parse -q --verify 'refs/tags/production^{commit}')" \
+               && git merge-base --is-ancestor "$GITHUB_SHA" "$prod"; then
+            echo "production is already ${prod:0:7}, which includes ${GITHUB_SHA:0:7} - skipping."
+            ok=false
           fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
       # Production migrations are applied by hand before the code that needs
       # them. The schema guard only stops code OLDER than the database, so
       # newer code would start against the old schema. The `production` tag
