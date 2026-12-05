@@ -39,6 +39,7 @@ from langgraph.prebuilt import create_react_agent
 from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import user_attributes as user_identity
 from wi_super_root.agent.memory import user_memories as user_memory
@@ -148,6 +149,25 @@ def _text_of(content: object) -> str:
     return str(content)
 
 
+# What create_react_agent puts in place of a tool call once its steps run
+# out (recursion_limit, from max_tool_rounds) - English, and not Wi's voice.
+_LANGGRAPH_OUT_OF_STEPS = "Sorry, need more steps to process this request."
+OUT_OF_STEPS_MESSAGE = (
+    "That needed more steps than I can take in one go, so I stopped. "
+    "Could you ask me one part at a time?"
+)
+
+
+def recursion_limit(max_tool_rounds: int) -> int:
+    """LangGraph counts steps, not rounds: each round is the model's step
+    plus the tools' step, then the model's answer and the step that ends
+    the run. Measured on LangGraph 1.2: 2N+2 allows exactly N rounds and,
+    past them, ends with _LANGGRAPH_OUT_OF_STEPS; an odd limit raises
+    GraphRecursionError instead - the default of 25 did, so a runaway turn
+    got "something went wrong"."""
+    return 2 * max_tool_rounds + 2
+
+
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
     REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
@@ -169,6 +189,11 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
     turn, it's the model's final message, as before.
     """
     messages: list[BaseMessage] = result["messages"]
+    if messages and isinstance(messages[-1], AIMessage) and _text_of(messages[-1].content) == _LANGGRAPH_OUT_OF_STEPS:
+        agent_telemetry.out_of_steps.add(1)
+        logger.warning("agent turn ran out of tool rounds",
+                       extra={"max_tool_rounds": get_agent_settings().agent.max_tool_rounds})
+        return AgentReply.from_text(OUT_OF_STEPS_MESSAGE)
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
     outbound: list[OutboundMessage] = []
     found_verbatim_artifact = False
@@ -342,6 +367,8 @@ def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | 
         # (llm_gateway.budget.BudgetCallback reads it).
         "metadata": usage_metadata(LLMUsage(Feature.AGENT_REPLY, user_id)),
         "callbacks": [ToolMetricsCallback()],
+        # How many rounds of tools one turn may take (AGENT_MAX_TOOL_ROUNDS).
+        "recursion_limit": recursion_limit(get_agent_settings().agent.max_tool_rounds),
     }
 
 
