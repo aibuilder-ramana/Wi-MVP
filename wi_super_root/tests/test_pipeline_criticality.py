@@ -397,7 +397,7 @@ async def test_a_message_that_is_only_a_link_is_not_classified(check):
 async def test_recommendations_are_computed_after_the_answer_is_sent(check, monkeypatch):
     seen = []
 
-    async def recommend(user_id, query, users_words=None):
+    async def recommend(user_id, query, users_words=None, **_):
         seen.append(list(check.world.sent))
         return []
 
@@ -407,7 +407,7 @@ async def test_recommendations_are_computed_after_the_answer_is_sent(check, monk
 
 
 async def test_a_recommendation_failure_leaves_the_answer_and_status_alone(check, monkeypatch):
-    async def boom(user_id, query, users_words=None):
+    async def boom(user_id, query, users_words=None, **_):
         raise RuntimeError("recommendations down")
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", boom)
@@ -498,7 +498,7 @@ async def test_a_failed_turn_has_no_score(check):
 
 async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(check, monkeypatch, caplog):
     """The person's next message waits for this turn, so it must end."""
-    async def hang(user_id, query, users_words=None):
+    async def hang(user_id, query, users_words=None, **_):
         await asyncio.Event().wait()
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", hang)
@@ -507,3 +507,89 @@ async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(chec
     await asyncio.wait_for(check.ask(), 5)
     assert check.world.sent == ["the answer"] and check.world.events[0].status == "SUCCESS"
     assert "recommendations timed out" in caplog.messages and pipeline._turn_locks == {}
+
+
+# --- one score per turn: the cards follow get_answer's decision ---------------------------
+
+def _researched(question):
+    """A turn where get_answer researched `question` - the agent's own,
+    complete wording, not what the user typed."""
+    from wi_super_root.agent.tools.answers.steps.context import RESEARCH_ARTIFACT_KIND
+    return [_said("do I get to offset capital gains with losses of stocks sold this year?"),
+            ToolMessage("answer", name="get_answer", tool_call_id="1",
+                        artifact={"kind": RESEARCH_ARTIFACT_KIND, "question": "Can my stock losses offset capital gains?"}),
+            AIMessage("answer")]
+
+
+async def test_a_researched_question_is_scored_once_and_the_cards_follow_that_score(check, monkeypatch):
+    """Live 2026-12-05: research ran on 0.84, then the cards re-scored the
+    rewritten question without the conversation, got 0.53 and were skipped."""
+    check.world.flags.criticality_mode = "gate"
+    check.world.checkpoint = _researched("x")
+    scores = iter([Verdict("r", "ok", "uncertain", 0.84, "v"), Verdict("r", "ok", "non_critical", 0.53, "v")])
+
+    async def classify(prompt, context, **_kw):
+        check.calls.append((prompt, context))
+        return next(scores)
+
+    monkeypatch.setattr(criticality_client, "classify", classify)
+    monkeypatch.setattr(pipeline.get_agent_settings().agent, "research_threshold", 0.60)
+    await check.ask(body="yes, sold them this year")
+    assert len(check.calls) == 1                                          # never a second score
+    assert _sources(check) == BOTH
+
+
+async def test_the_cards_follow_get_answers_decision_even_on_a_low_score(check, monkeypatch):
+    """A plan or a possible emergency is researched whatever the score - and
+    gets the cards too: one decision for both."""
+    check.world.flags.criticality_mode = "gate"
+    check.verdict = NON_CRITICAL
+    real_agent = pipeline.ainvoke_agent
+
+    async def agent(user_id, from_number, body, inbound_message_id=None):
+        await criticality_gate.classify_turn(body)
+        criticality_gate.decided(True)                                    # step03: make_plan / urgent
+        return await real_agent(user_id, from_number, body, inbound_message_id)
+
+    monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
+    await check.ask()
+    assert _sources(check) == BOTH
+
+
+async def test_no_research_no_cards_even_when_the_score_alone_would_pass(check, monkeypatch):
+    check.world.flags.criticality_mode = "gate"
+    real_agent = pipeline.ainvoke_agent
+
+    async def agent(user_id, from_number, body, inbound_message_id=None):
+        await criticality_gate.classify_turn(body)
+        criticality_gate.decided(False)
+        return await real_agent(user_id, from_number, body, inbound_message_id)
+
+    monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
+    await check.ask()
+    assert check.cards == []
+
+
+async def test_already_decided_cards_skip_their_own_relevance_checks(check, monkeypatch):
+    check.world.flags.criticality_mode = "gate"
+    seen = []
+
+    async def recommend(user_id, query, users_words=None, **kw):
+        seen.append(kw.get("decided"))
+        return []
+
+    monkeypatch.setattr(pipeline, "compute_demo_recommendation", recommend)
+    await check.ask()
+    assert seen == [True]
+
+
+@pytest.mark.parametrize("mode,question,replayed,expected", [
+    ("gate", "the same", False, False),
+    ("gate", "rewritten by get_answer", False, False),     # its verdict stands
+    ("gate", "an earlier question", True, True),           # the LinkedIn replay
+    ("shadow", "rewritten", False, True),
+])
+async def test_only_a_replay_is_scored_again(mode, question, replayed, expected):
+    classification = criticality_gate.Classification(mode, asyncio.get_running_loop().create_future())
+    assert criticality_gate.needs_retarget(classification, question, "the same", replayed=replayed) is expected
+    classification.history.cancel()

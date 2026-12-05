@@ -65,6 +65,8 @@ class ClassifyRelevance(Step[ExpertiseContext]):
         template_user_id = get_settings().demo.expertise_template_user_id
         if template_user_id:
             ctx.user_id = uuid.UUID(template_user_id)
+        if ctx.is_relevant:
+            return              # the turn already decided (criticality gate): no second model call
         try:
             result = await complete(
                 CLASSIFY_RECOMMENDATION_SYSTEM_PROMPT, ctx.question, 150,

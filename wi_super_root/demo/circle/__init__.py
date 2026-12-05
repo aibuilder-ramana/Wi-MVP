@@ -35,8 +35,10 @@ __all__ = ["ExpertiseContext", "RECOMMENDATION_PIPELINE", "get_recommendation_re
 _ADDENDUM_KIND_MAP = {"people": "circle_people", "external_fallback": "circle_external"}
 
 
-async def get_recommendation_result(user_id: uuid.UUID, question: str) -> RecommendationResult:
-    ctx = ExpertiseContext(user_id=user_id, question=question)
+async def get_recommendation_result(user_id: uuid.UUID, question: str, *, decided: bool = False) -> RecommendationResult:
+    """`decided`: the turn already decided the question deserves cards, so
+    ClassifyRelevance doesn't ask the model again."""
+    ctx = ExpertiseContext(user_id=user_id, question=question, is_relevant=True if decided else None)
     await run_pipeline(RECOMMENDATION_PIPELINE, ctx, is_done=lambda c: c.addendum is not None)
     if not ctx.addendum:
         return RecommendationResult()

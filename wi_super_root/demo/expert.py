@@ -77,15 +77,23 @@ RESPONSE_FORMAT = {
 }
 
 
-def system_prompt(where: str) -> str:
-    return f"""You create the expert a user could pay to talk to about their message, for a product demo.
-
-First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal \
+_DECIDE = """First decide whether the message is a real need an expert could help with: a problem, decision, plan or goal \
 (health, children, money, legal, visas, career, home, travel, relationships, study and so on). Greetings, small \
 talk, thanks, vague messages and questions about the user's own emails, calendar, reminders or contacts need no \
-expert: {{"needs_expert": false, "expert": null}}.
+expert: {"needs_expert": false, "expert": null}.
 
-Otherwise invent ONE fictional expert who is the ideal fit for exactly this need:
+Otherwise invent ONE"""
+# The turn already decided this question deserves an expert (criticality
+# gate): no second judgement here, so the score and the card always agree.
+_DECIDED = """This message has already been judged a real need an expert can help with: set "needs_expert" to true.
+
+Invent ONE"""
+
+
+def system_prompt(where: str, *, decided: bool = False) -> str:
+    return f"""You create the expert a user could pay to talk to about their message, for a product demo.
+
+{_DECIDED if decided else _DECIDE} fictional expert who is the ideal fit for exactly this need:
 - The user is based in: {where}. Place the expert there (city, or the nearest big city) with credentials, \
 certificates and institutions that make sense in that country. price_unit is "30-min call"; price it in the \
 local currency at a realistic rate for a top expert there. "currency" is the symbol (₹, $, £, €), "price" a whole number.
@@ -125,17 +133,18 @@ async def _where(user_id: uuid.UUID) -> str:
     return ", ".join(parts) if parts else "unknown - pick the country their message suggests, else the United States"
 
 
-async def generate_expert(question: str, *, user_id: uuid.UUID) -> generated.GeneratedExpert | None:
+async def generate_expert(question: str, *, user_id: uuid.UUID, decided: bool = False) -> generated.GeneratedExpert | None:
     """The expert for this question, or None when it needs none or the
-    call fails."""
+    call fails. `decided`: the turn already decided it deserves one."""
     try:
         client = _client(LLMUsage(Feature.EXPERT_MATCH, user_id))
-        raw = await acomplete(client, system_prompt(await _where(user_id)), question, MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.4)
+        raw = await acomplete(client, system_prompt(await _where(user_id), decided=decided), question,
+                              MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.4)
         data = json.loads(raw)
     except Exception:
         logger.error("expert generation failed", exc_info=True)
         return None
-    if not data.get("needs_expert") or not isinstance(data.get("expert"), dict):
+    if not (decided or data.get("needs_expert")) or not isinstance(data.get("expert"), dict):
         return None
     expert = generated.parse(data["expert"])
     if expert is None:
@@ -157,8 +166,8 @@ async def save_recommendation(user_id: uuid.UUID, question: str, expert: generat
     return card
 
 
-async def get_expert_result(user_id: uuid.UUID, question: str) -> RecommendationResult:
-    expert = await generate_expert(question, user_id=user_id)
+async def get_expert_result(user_id: uuid.UUID, question: str, *, decided: bool = False) -> RecommendationResult:
+    expert = await generate_expert(question, user_id=user_id, decided=decided)
     if expert is None:
         return RecommendationResult()
     card = await save_recommendation(user_id, question, expert)
