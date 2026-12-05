@@ -1,6 +1,6 @@
 """wi_connectors/core/persistence.py against a disposable Postgres
 (NUDGES_TEST_DATABASE_URL, the same throwaway database CI's nudges tests use;
-skipped without it): ingestion documents, sync jobs and cancellation,
+skipped without it): ingestion documents,
 checkpoints, push channels and connection lookups."""
 import os
 import uuid
@@ -20,13 +20,13 @@ pytestmark = pytest.mark.skipif(not TEST_URL, reason="set NUDGES_TEST_DATABASE_U
 
 @pytest_asyncio.fixture
 async def db():
-    from wi_common.db.models import Base, ConnectorSyncState, GoogleConnection, IngestionDocument, SyncJob, User
+    from wi_common.db.models import Base, ConnectorSyncState, GoogleConnection, IngestionDocument, User
     from wi_common.db.session import db_manager
     from wi_common.utils.testing import assert_disposable_database
 
     assert_disposable_database(TEST_URL)   # these tests TRUNCATE - never a real database
     engine = create_async_engine(TEST_URL, poolclass=NullPool)
-    tables = [User, GoogleConnection, ConnectorSyncState, IngestionDocument, SyncJob]
+    tables = [User, GoogleConnection, ConnectorSyncState, IngestionDocument]
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[t.__table__ for t in tables]))
         await conn.execute(text("TRUNCATE users RESTART IDENTITY CASCADE"))
@@ -100,34 +100,6 @@ async def test_recorded_gmail_ids_are_found_per_connection(db):
         assert await p.get_recorded_gmail_message_ids(session, conn.id, ["m1", "m2"]) == {"m1"}
         assert await p.get_recorded_gmail_message_ids(session, uuid.uuid4(), ["m1"]) == set()
         assert await p.get_recorded_gmail_message_ids(session, conn.id, []) == set()
-
-
-# --- sync jobs ----------------------------------------------------------------------
-
-async def test_a_sync_job_runs_finishes_and_can_be_cancelled(db):
-    user, conn = await _user_and_connection(db)
-    async with db.session() as session:
-        gmail_job = await p.create_sync_job(session, user.id, conn.id, "gmail", "INCREMENTAL")
-        calendar_job = await p.create_sync_job(session, user.id, conn.id, "calendar", "INCREMENTAL")
-        assert gmail_job.status == "RUNNING" and gmail_job.resource_type == "GMAIL"
-
-    matched = await p.request_sync_cancellation(user.id, ["gmail"])
-    assert matched == [(gmail_job.id, "GMAIL")]
-    async with db.session() as session:
-        assert await p.is_cancel_requested(session, gmail_job.id) is True
-        assert await p.is_cancel_requested(session, calendar_job.id) is False
-        assert await p.is_cancel_requested(session, uuid.uuid4()) is False
-        await p.finish_sync_job(session, gmail_job.id, "CANCELLED", 3, 1, 0, error_message=None)
-        await p.finish_sync_job(session, uuid.uuid4(), "COMPLETED", 0, 0, 0)   # unknown job: no-op
-
-    async with db.session() as session:
-        from wi_common.db.models import SyncJob
-        done = await session.get(SyncJob, gmail_job.id)
-        assert (done.status, done.records_processed, done.records_created) == ("CANCELLED", 3, 1) and done.completed_at
-
-    # finished jobs are no longer cancellable; every connector type by default
-    assert await p.request_sync_cancellation(user.id) == [(calendar_job.id, "CALENDAR")]
-    assert await p.request_sync_cancellation(uuid.uuid4()) == []
 
 
 # --- checkpoints and push channels ----------------------------------------------------
@@ -216,16 +188,3 @@ async def test_reauth_is_flagged_only_on_the_transition(db):
     assert await p.mark_connection_reauth_required(conn.id) is True
     assert await p.mark_connection_reauth_required(conn.id) is False   # already flagged: don't notify again
     assert await p.mark_connection_reauth_required(uuid.uuid4()) is False
-
-
-async def test_the_earliest_gmail_time_only_moves_back(db):
-    from wi_common.db.models import GoogleConnection
-    _, conn = await _user_and_connection(db)
-    t1, t0 = datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 1, 1, tzinfo=UTC)
-    async with db.session() as session:
-        for when in (t1, t0, datetime(2026, 9, 1, tzinfo=UTC), None):
-            await p.update_earliest_reference_time(session, conn.id, "gmail", when)
-        await p.update_earliest_reference_time(session, conn.id, "calendar", datetime(2020, 1, 1, tzinfo=UTC))   # gmail only
-        await p.update_earliest_reference_time(session, uuid.uuid4(), "gmail", t0)                                # unknown: no-op
-    async with db.session() as session:
-        assert (await session.get(GoogleConnection, conn.id)).earliest_gmail_at == t0

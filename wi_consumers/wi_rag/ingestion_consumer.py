@@ -11,7 +11,7 @@ embeddings), and records the resulting episode on the IngestionDocument
 (graphiti_episode_uuid).
 
 Runs as a background task inside wi_super_root's process (see
-wi_super_root/agent/server.py's lifespan), which already initializes the
+wi_super_root/server.py's lifespan), which already initializes the
 GraphService. On by default; FEATURE_RAG_INGESTION_CONSUMER_ENABLED=false
 pauses it (nothing else writes email to the graph).
 

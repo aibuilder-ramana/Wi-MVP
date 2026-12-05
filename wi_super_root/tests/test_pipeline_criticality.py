@@ -1,5 +1,8 @@
-"""agent/pipeline.py with the criticality check: when it is called, what "gate"
-and "shadow" do, and that it never delays or breaks the answer. Also that
+"""whatsapp/turns.py with the criticality check: when it is called, what "gate"
+and "shadow" do, and that it never delays or breaks the answer. In "gate"
+mode the service is called only when the agent calls get_answer (faked here
+by the agent calling classify_turn, check.asks), and the cards follow only a
+score at or above RESEARCH_THRESHOLD. Also that
 recommendations are computed after the answer is sent. Fakes as in
 test_pipeline.py."""
 import asyncio
@@ -10,11 +13,19 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from llm_gateway.telemetry import testing
-from wi_super_root.agent import chat_memory, criticality_client, criticality_gate, pipeline
-from wi_super_root.agent.criticality_client import Verdict
-from wi_super_root.agent.recommendations.result import RecommendationResult
+from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.tools.answers.criticality import client as criticality_client
+from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.tools.answers.criticality.client import Verdict
+from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.tests.test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
+from wi_super_root.whatsapp import turns as pipeline
 
-from .test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
+
+def _said(text, minutes_ago=1):
+    """A message the user sent a minute before this turn."""
+    return HumanMessage(text, id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(minutes=minutes_ago)))
+
 
 NON_CRITICAL = Verdict("r", "ok", "non_critical", 0.1, "criticality/v1.1")
 UNCERTAIN = Verdict("r", "ok", "uncertain", 0.7, "criticality/v1.1")
@@ -28,9 +39,17 @@ def check(world, monkeypatch):  # noqa: F811 - the imported fixture
     world.flags.demo = True
     world.recs = [RecommendationResult(addendum="x", kind="circle_people", finalists=_people(2)),
                   RecommendationResult(addendum="y", kind="expert", candidates=[{"token": "t"}])]
-    state = SimpleNamespace(world=world, verdict=CRITICAL, calls=[], cards=[], recorded=[])
+    state = SimpleNamespace(world=world, verdict=CRITICAL, calls=[], cards=[], recorded=[], asks=True)
+    real_agent = pipeline.ainvoke_agent
 
-    async def classify(prompt, context):
+    async def agent(user_id, from_number, body, inbound_message_id=None):
+        if state.asks:                                   # the agent calling get_answer
+            await criticality_gate.classify_turn(body)
+        return await real_agent(user_id, from_number, body, inbound_message_id)
+
+    monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
+
+    async def classify(prompt, context, **_kw):
         state.calls.append((prompt, context))
         return state.verdict
 
@@ -105,36 +124,54 @@ async def test_gate_skips_both_pipelines_for_a_non_critical_request(check):
     assert testing.metric_value("wi.agent.criticality.decisions", **labels) == before + 1
 
 
-@pytest.mark.parametrize("verdict", [
-    UNCERTAIN, CRITICAL, FAILED, Verdict("r", "unconfigured"), Verdict("r", "unavailable"), Verdict("r", "breaker_open"),
-])
-async def test_gate_runs_the_pipelines_for_anything_else(check, verdict):
+async def test_gate_runs_the_pipelines_for_a_researched_question(check):
     check.world.flags.criticality_mode = "gate"
-    check.verdict = verdict
+    check.verdict = CRITICAL
     await check.ask()
     assert check.world.rec_queries == ["who can fix my roof?"] and _sources(check) == BOTH
 
 
+@pytest.mark.parametrize("verdict", [
+    UNCERTAIN, FAILED, Verdict("r", "unconfigured"), Verdict("r", "unavailable"), Verdict("r", "breaker_open"),
+])
+async def test_gate_skips_the_pipelines_below_the_threshold_or_without_a_score(check, verdict):
+    check.world.flags.criticality_mode = "gate"
+    check.verdict = verdict
+    await check.ask()
+    assert check.world.sent == ["the answer"] and check.world.rec_queries == [] and check.cards == []
+    assert check.recorded == [("gate", verdict, None)]
+
+
 async def test_a_classification_that_raises_changes_nothing(check, monkeypatch):
-    async def broken(prompt, context):
+    async def broken(prompt, context, **_kw):
         raise RuntimeError("bug")
 
     monkeypatch.setattr(criticality_client, "classify", broken)
     check.world.flags.criticality_mode = "gate"
     await check.ask()
-    assert check.world.events[0].status == "SUCCESS" and _sources(check) == BOTH
+    assert check.world.events[0].status == "SUCCESS" and check.cards == []
 
 
-async def test_the_context_is_the_earlier_messages(check):
+async def test_gate_mode_sends_the_users_recent_messages_with_the_question(check):
+    """agent/memory/context.py: the last 2 from the last 30 minutes; an older
+    or unstamped one is about something else."""
     check.world.flags.criticality_mode = "gate"
-    check.world.checkpoint = [HumanMessage("my roof is old"), AIMessage("noted")]
+    old = HumanMessage("my dad is in the ICU", id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(hours=2)))
+    check.world.checkpoint = [old, HumanMessage("unstamped"), _said("my roof is old"), AIMessage("noted")]
+    await check.ask()
+    assert check.calls == [("who can fix my roof?", ["my roof is old"])]
+
+
+async def test_the_shadow_context_is_the_earlier_messages(check):
+    check.world.flags.criticality_mode = "shadow"
+    check.world.checkpoint = [_said("my roof is old"), AIMessage("noted")]
     await check.ask()
     assert check.calls == [("who can fix my roof?", ["my roof is old"])]
 
 
 async def test_this_turns_own_message_is_not_its_context_even_if_the_agent_wrote_it_first(check, monkeypatch):
-    check.world.flags.criticality_mode = "gate"
-    earlier = chat_memory.stamped_id(datetime.now(UTC) - timedelta(minutes=5))
+    check.world.flags.criticality_mode = "shadow"
+    earlier = thread_messages.stamped_id(datetime.now(UTC) - timedelta(minutes=5))
     check.world.checkpoint = [HumanMessage("my roof is old", id=earlier)]
     read = asyncio.Event()
     real_history, real_agent = pipeline._history_before_turn, pipeline.ainvoke_agent
@@ -145,7 +182,7 @@ async def test_this_turns_own_message_is_not_its_context_even_if_the_agent_wrote
         return found
 
     async def agent(user_id, from_number, body, inbound_message_id=None):
-        check.world.checkpoint = [*check.world.checkpoint, chat_memory.user_message(body)]
+        check.world.checkpoint = [*check.world.checkpoint, thread_messages.user_message(body)]   # added now, during the turn
         await asyncio.wait_for(read.wait(), 1)             # the read sees the new message
         return await real_agent(user_id, from_number, body, inbound_message_id)
 
@@ -168,10 +205,10 @@ def _slow_history(monkeypatch):
     return release
 
 
-@pytest.mark.parametrize("mode", ["shadow", "gate"])
+@pytest.mark.parametrize("mode", ["shadow"])
 async def test_a_slow_thread_read_delays_neither_the_agent_nor_the_answer(check, monkeypatch, mode):
     check.world.flags.criticality_mode = mode
-    check.world.checkpoint = [HumanMessage("my roof is old")]
+    check.world.checkpoint = [_said("my roof is old")]
     release = _slow_history(monkeypatch)
     turn = asyncio.create_task(check.ask())
     await asyncio.wait({turn}, timeout=0.2)
@@ -194,13 +231,51 @@ async def test_an_unreadable_thread_only_costs_the_context(check, monkeypatch, f
     assert await asyncio.wait_for(pipeline._history_before_turn(check.world.user.id, datetime.now(UTC)), 1) == []
 
 
-@pytest.mark.parametrize("mode", ["shadow", "gate"])
+async def test_gate_mode_scores_only_when_get_answer_asks_and_waits_for_the_score(check, monkeypatch):
+    """Owner's design (2026-11-29): the service is called only by get_answer,
+    once, on the complete question. Nothing is sent when the message arrives."""
+    check.world.flags.criticality_mode = "gate"
+    calls, release = [], asyncio.Event()
+    real_agent = pipeline.ainvoke_agent
+
+    async def pending(prompt, context, **_kw):
+        calls.append(prompt)
+        await release.wait()
+        return CRITICAL
+
+    async def agent(user_id, from_number, body, inbound_message_id=None):
+        assert calls == []                                      # not called on arrival
+        verdict = await criticality_gate.classify_turn(body)   # what get_answer does
+        assert verdict == CRITICAL and calls == [body]
+        return await real_agent(user_id, from_number, body, inbound_message_id)
+
+    monkeypatch.setattr(criticality_client, "classify", pending)
+    monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
+    turn = asyncio.create_task(check.ask())
+    done, _ = await asyncio.wait({turn}, timeout=0.2)
+    assert not done and check.world.sent == []                 # the agent is waiting for the score
+    release.set()
+    await asyncio.wait_for(turn, 1)
+    assert check.world.sent[0] == "the answer" and len(calls) == 1      # one call per turn
+    assert _sources(check) == BOTH
+
+
+async def test_without_get_answer_nothing_is_scored_and_no_cards_follow(check):
+    """A reminder, an email, a greeting: the agent never calls get_answer, so
+    the service is never called - not even for the demo cards."""
+    check.world.flags.criticality_mode = "gate"
+    check.asks = False
+    await check.ask(body="remind me at 5 to call mom")
+    assert check.calls == [] and check.cards == [] and check.recorded == [("gate", None, None)]
+
+
+@pytest.mark.parametrize("mode", ["shadow"])
 async def test_the_call_runs_alongside_the_agent_and_the_answer_does_not_wait_for_it(check, monkeypatch, mode):
     check.world.flags.criticality_mode = mode
     started, release = asyncio.Event(), asyncio.Event()
     real_agent = pipeline.ainvoke_agent
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         started.set()
         await release.wait()
         return CRITICAL
@@ -225,7 +300,7 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
     check.world.flags.criticality_mode = "gate"
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         started.set()
         try:
             await asyncio.Event().wait()
@@ -233,7 +308,8 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
             cancelled.set()
             raise
 
-    async def failing(*args, **kwargs):
+    async def failing(user_id, from_number, body, inbound_message_id=None):
+        asyncio.ensure_future(criticality_gate.classify_turn(body))      # get_answer's call, in flight
         await asyncio.wait_for(started.wait(), 1)
         raise RuntimeError("model exploded")
     monkeypatch.setattr(criticality_client, "classify", pending)
@@ -245,9 +321,9 @@ async def test_a_failed_agent_run_cancels_the_call(check, monkeypatch):
 
 def _linkedin_turn():
     return [
-        HumanMessage("I was laid off last week"), AIMessage("sorry"),
-        HumanMessage("what roles suit me?"), AIMessage("send me your LinkedIn"),
-        HumanMessage("linkedin.com/in/asha"),
+        _said("I was laid off last week"), AIMessage("sorry"),
+        _said("what roles suit me?"), AIMessage("send me your LinkedIn"),
+        _said("linkedin.com/in/asha"),
         ToolMessage("Saved", name="connect_linkedin", tool_call_id="1"), AIMessage("Saved"),
     ]
 
@@ -269,7 +345,8 @@ async def test_a_replay_before_the_thread_is_read_still_gets_its_context(check, 
     await asyncio.wait({turn}, timeout=0.2)                # replayed while the read is pending
     release.set()
     await asyncio.wait_for(turn, 1)
-    assert check.calls == [("what roles suit me?", ["I was laid off last week"])] and _sources(check) == BOTH
+    # get_answer scored the message itself first; the replay replaces that.
+    assert check.calls[-1] == ("what roles suit me?", ["I was laid off last week"]) and _sources(check) == BOTH
 
 
 async def test_a_failed_agent_run_also_drops_the_thread_read(check, monkeypatch):
@@ -299,7 +376,7 @@ async def test_a_replay_drops_the_verdict_on_the_original_message(check, monkeyp
     check.world.flags.criticality_mode = "gate"
     check.world.checkpoint = _linkedin_turn()
 
-    async def classify(prompt, context):
+    async def classify(prompt, context, **_kw):
         check.calls.append(prompt)
         return NON_CRITICAL if prompt.startswith("here is") else CRITICAL
 
@@ -311,8 +388,8 @@ async def test_a_replay_drops_the_verdict_on_the_original_message(check, monkeyp
 async def test_a_message_that_is_only_a_link_is_not_classified(check):
     check.world.flags.criticality_mode = "gate"
     await check.ask(body="https://linkedin.com/in/asha")
-    assert check.calls == [] and _sources(check) == BOTH
-    assert check.recorded == [("gate", None, {"circle", "expert"})]
+    assert check.calls == [] and check.cards == []
+    assert check.recorded == [("gate", None, None)]
 
 
 # --- recommendations come after the answer ---------------------------------------------
@@ -320,7 +397,7 @@ async def test_a_message_that_is_only_a_link_is_not_classified(check):
 async def test_recommendations_are_computed_after_the_answer_is_sent(check, monkeypatch):
     seen = []
 
-    async def recommend(user_id, query):
+    async def recommend(user_id, query, users_words=None):
         seen.append(list(check.world.sent))
         return []
 
@@ -330,7 +407,7 @@ async def test_recommendations_are_computed_after_the_answer_is_sent(check, monk
 
 
 async def test_a_recommendation_failure_leaves_the_answer_and_status_alone(check, monkeypatch):
-    async def boom(user_id, query):
+    async def boom(user_id, query, users_words=None):
         raise RuntimeError("recommendations down")
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", boom)
@@ -352,9 +429,9 @@ def _note(text):
 
 @pytest.mark.parametrize(("mode", "verdict", "expected", "cards"), [
     ("gate", CRITICAL, "0.95 (critical) · cards follow if there are any", BOTH),
-    ("gate", UNCERTAIN, "0.70 (uncertain) · cards follow if there are any", BOTH),
+    ("gate", UNCERTAIN, "0.70 (uncertain) · cards skipped", []),
     ("gate", NON_CRITICAL, "0.10 (non-critical) · cards skipped", []),
-    ("gate", FAILED, "not available (timeout) · cards follow if there are any", BOTH),
+    ("gate", FAILED, "not available (timeout) · cards skipped", []),
     ("shadow", NON_CRITICAL, "0.10 (non-critical) · shadow mode, cards not affected", BOTH),
 ])
 async def test_the_score_is_shown_under_the_answer(check, mode, verdict, expected, cards):
@@ -370,8 +447,7 @@ async def test_a_link_only_message_says_it_was_not_scored(check):
     check.world.flags.criticality_mode = "gate"
     check.world.flags.criticality_show_score = True
     await check.ask(body="https://example.com/menu")
-    assert check.world.sent == [_note(
-        "not scored (nothing to judge, such as a link on its own) · cards follow if there are any")]
+    assert check.world.sent == [_note("not scored · cards skipped")]
 
 
 @pytest.mark.parametrize(("demo", "mode"), [(False, "gate"), (False, "shadow"), (True, "off")])
@@ -387,7 +463,7 @@ async def test_the_shown_score_waits_for_the_verdict(check, monkeypatch):
     check.world.flags.criticality_show_score = True
     release = asyncio.Event()
 
-    async def pending(prompt, context):
+    async def pending(prompt, context, **_kw):
         await release.wait()
         return CRITICAL
 
@@ -422,7 +498,7 @@ async def test_a_failed_turn_has_no_score(check):
 
 async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(check, monkeypatch, caplog):
     """The person's next message waits for this turn, so it must end."""
-    async def hang(user_id, query):
+    async def hang(user_id, query, users_words=None):
         await asyncio.Event().wait()
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", hang)

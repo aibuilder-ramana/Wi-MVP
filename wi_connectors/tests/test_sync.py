@@ -35,14 +35,6 @@ class _FakeSession:
         pass
 
 
-class _FakeSessionCM:
-    async def __aenter__(self):
-        return _FakeSession()
-
-    async def __aexit__(self, *_exc_info) -> bool:
-        return False
-
-
 def _fake_connector() -> SimpleNamespace:
     return SimpleNamespace(
         config=SimpleNamespace(connection_id=uuid.uuid4()),
@@ -53,20 +45,13 @@ def _fake_connector() -> SimpleNamespace:
 @pytest.fixture(autouse=True)
 def _patch_infra(monkeypatch):
     """Everything sync_connector does besides calling ingest_item -
-    SyncJob bookkeeping, per-item event logging, checkpoint persistence -
-    cancellation polling - replaced with no-ops so these tests exercise only the concurrency and
-    error-accounting logic actually under test.
+    checkpoint persistence - replaced with no-ops so these tests exercise
+    only the concurrency, cancellation and error-accounting logic.
     """
     from wi_connectors.core import persistence
 
-    monkeypatch.setattr(
-        persistence, "create_sync_job", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))
-    )
-    monkeypatch.setattr(persistence, "finish_sync_job", AsyncMock())
     monkeypatch.setattr(persistence, "save_sync_state", AsyncMock())
     monkeypatch.setattr(persistence, "mark_sync_attempt_failed", AsyncMock())
-    monkeypatch.setattr(persistence, "is_cancel_requested", AsyncMock(return_value=False))
-    monkeypatch.setattr(sync_module.db_manager, "session", lambda: _FakeSessionCM())
     yield persistence
 
 
@@ -169,31 +154,43 @@ async def test_a_skipped_item_is_recorded_and_never_processed(monkeypatch):
         processed.append(raw_item)
         return {"is_new": True, "status": "ingested", "title": "x"}
 
-    async def record(job_id, user_id, connector_type, title, status, start, detail):
-        events.append((status, detail))
+    def record(name, status, started):
+        events.append(status)
 
     monkeypatch.setattr(sync_module, "ingest_item", fake_ingest)
-    monkeypatch.setattr(sync_module, "_log_item", record)
+    monkeypatch.setattr(sync_module, "_count_item", record)
     result = await sync_module.sync_connector(
         uuid.uuid4(), _fake_connector(), "gmail",
         _AsyncItemIterator([{"id": "1", "skip_reason": "newsletter"}, {"id": "2"}]),
     )
     assert processed == [{"id": "2"}]
-    assert ("SKIPPED", "skipped: newsletter") in events and ("SUCCESS", None) in events
+    assert sorted(events) == ["SKIPPED", "SUCCESS"]
     assert (result["processed"], result["created"], result["errors"]) == (2, 1, 0)
 
 
-async def test_a_cancelled_sync_stops_and_keeps_the_checkpoint_where_it_was(monkeypatch, _patch_infra):
+async def test_a_cancelled_sync_stops_and_keeps_the_checkpoint_where_it_was(monkeypatch, _patch_infra, caplog):
+    """POST /sync/cancel (account deletion, disconnect) reaches the running
+    sync through core/running.py; it stops pulling items."""
+    from wi_connectors.core import running
+
     _concurrency(monkeypatch)
-    _patch_infra.is_cancel_requested.return_value = True
-    monkeypatch.setattr(sync_module, "ingest_item", AsyncMock())
-    result = await sync_module.sync_connector(
-        uuid.uuid4(), _fake_connector(), "gmail", _AsyncItemIterator(["a", "b"]),
-    )
-    assert result["cancelled"] is True and result["processed"] == 0
+    user_id = uuid.uuid4()
+    seen = []
+
+    async def ingest_then_cancel(_u, _c, _t, raw_item):
+        seen.append(raw_item)
+        assert running.request_cancel(user_id) == ["gmail"]       # the sync is registered while it runs
+        return {"is_new": True, "status": "ingested"}
+
+    monkeypatch.setattr(sync_module, "ingest_item", ingest_then_cancel)
+    _concurrency(monkeypatch, n=1)
+    with caplog.at_level("INFO", logger="wi_connectors.core.sync"):
+        result = await sync_module.sync_connector(user_id, _fake_connector(), "gmail", _AsyncItemIterator(["a", "b", "c"]))
+    assert result["cancelled"] is True and seen == ["a"]
     _patch_infra.save_sync_state.assert_not_called()
     _patch_infra.mark_sync_attempt_failed.assert_not_called()
-    assert _patch_infra.finish_sync_job.call_args.args[2] == "CANCELLED"
+    assert [r.status for r in caplog.records if r.getMessage() == "sync finished"] == ["CANCELLED"]
+    assert running.request_cancel(user_id) == []                    # finished syncs are forgotten
 
 
 async def test_a_failure_fetching_items_ends_the_sync_as_failed(monkeypatch, _patch_infra):
@@ -212,8 +209,7 @@ async def test_a_failure_fetching_items_ends_the_sync_as_failed(monkeypatch, _pa
     assert (result["processed"], result["created"], result["errors"]) == (1, 1, 1)
     _patch_infra.save_sync_state.assert_not_called()
     _patch_infra.mark_sync_attempt_failed.assert_called_once()
-    assert _patch_infra.finish_sync_job.call_args.args[2] == "FAILED"
-    assert _patch_infra.finish_sync_job.call_args.kwargs["error_message"] == "token revoked"
+    assert _patch_infra.mark_sync_attempt_failed.call_args.args[2] == "token revoked"
 
 
 # --- sync_user: connect, lock, outcome per source ----------------------------------

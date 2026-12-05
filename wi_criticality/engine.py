@@ -67,7 +67,11 @@ class Engine:
     async def _ask(self, request: ClassifyRequest) -> _Result:
         if not self._breaker.allow():
             return _Result("breaker_open")
-        state, questions = self.bundle.build_request(request.prompt, [message.text for message in request.context])
+        state, questions = self.bundle.build_request(
+            request.prompt, [message.text for message in request.context],
+            conversation=[(message.role, message.text) for message in request.conversation],
+            summary=request.summary, about_user=request.about_user,
+        )
         started = time.monotonic()
         result = await self._call(state, questions)
         telemetry.provider_duration.record(

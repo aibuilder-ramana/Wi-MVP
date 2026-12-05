@@ -26,8 +26,6 @@ from wi_common.db.models import (
     DeadlineSuggestion,
     IngestionDocument,
     IngestionEvent,
-    IngestionItemEvent,
-    SyncJob,
 )
 from wi_common.events import log as event_log
 from wi_connectors.config import get_settings as get_connector_settings
@@ -259,19 +257,22 @@ async def test_a_gmail_message_is_recorded_ids_only_relayed_once_and_its_text_cl
     assert direct["status"] == "unchanged"
     assert await count(db, IngestionDocument) == 1 and await count(db, IngestionEvent) == 1
 
-    # The relay publishes it to ingestion-events, keyed by user, then clears
-    # the text: no email content is left anywhere in Postgres.
+    # The relay publishes it to ingestion-events, keyed by user, then deletes
+    # the outbox row: no email content is left anywhere in Postgres.
     await relay_once()
     (topic, value, key) = producer.sent[0]
     assert topic == "ingestion-events" and key == str(gmail_user.id).encode()
     message = json.loads(value)
     assert message["id"] == event.id and BODY in message["content"] and message["metadata"]["sender"] == SENDER
-    (event,) = await all_rows(db, IngestionEvent)
-    assert event.content is None and event.event_metadata is None
+    assert await count(db, IngestionEvent) == 0
 
-    # A second relay pass publishes nothing more (its cursor moved on).
+    # A second relay pass publishes nothing more (the row is gone), and the
+    # same email arriving again is still recognised: deduplication lives in
+    # ingestion_documents, not in the outbox.
     await relay_once()
     assert len(producer.sent) == 1
+    again = await ingest.ingest_item(gmail_user.id, gmail_user.connection_id, "gmail", parsed)
+    assert again["status"] == "unchanged" and await count(db, IngestionEvent) == 0
 
 
 # --------------------------------------------------------------- 2. into wi_nudges
@@ -314,8 +315,6 @@ async def test_an_item_that_fails_mid_sync_keeps_the_checkpoint_and_is_retried_n
     first = await sync.sync_user(gmail_user.id, ["gmail"])
     assert first["gmail"]["errors"] == 1
     assert await checkpoint(db, gmail_user.connection_id) == "100"      # not moved past the failure
-    (job,) = await all_rows(db, SyncJob)
-    assert job.status == "FAILED"
     assert await count(db, IngestionDocument) == 1                       # what finished is kept
 
     # Gmail recovers. The next push syncs from the same checkpoint: the
@@ -329,4 +328,3 @@ async def test_an_item_that_fails_mid_sync_keeps_the_checkpoint_and_is_retried_n
     documents = await all_rows(db, IngestionDocument)
     assert sorted(d.doc_metadata["message_id"] for d in documents) == ["m-bad", "m-ok"]
     assert await count(db, IngestionEvent) == 2
-    assert await count(db, IngestionItemEvent, IngestionItemEvent.status == "SUCCESS") == 2

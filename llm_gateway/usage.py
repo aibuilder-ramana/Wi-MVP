@@ -33,7 +33,13 @@ class Feature(StrEnum):
     AGENT_CONFIRMATION = "agent.confirmation"
     AGENT_GENERAL_KNOWLEDGE = "agent.general_knowledge"
     AGENT_MEMORY = "agent.memory"
+    # Exa web search and the answer written from its results.
+    AGENT_RESEARCH = "agent.research"
     EXPERT_MATCH = "expert.match"
+    # The expert's digital twin answering the user in the Wi Expert chat.
+    EXPERT_TWIN = "expert.twin"
+    # The Wi Experts onboarding's AI steps (ideas, profile, expertises).
+    EXPERT_ONBOARDING = "expert.onboarding"
     CIRCLE_SEARCH = "circle.search"
     RAG_ANSWER = "rag.answer"
     RAG_TOPICS = "rag.topics"

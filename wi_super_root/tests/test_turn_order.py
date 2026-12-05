@@ -6,9 +6,9 @@ import asyncio
 
 import pytest
 
-from wi_super_root.agent import pipeline
-from wi_super_root.agent.config import get_settings
-from wi_super_root.agent.reply import AgentReply
+from wi_super_root.config import get_settings
+from wi_super_root.whatsapp import turns as pipeline
+from wi_super_root.whatsapp.reply import AgentReply
 
 
 @pytest.fixture

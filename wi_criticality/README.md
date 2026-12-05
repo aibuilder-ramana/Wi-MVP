@@ -28,6 +28,11 @@ refused if that is unset, even in development).
 - `status`: `ok`, `timeout`, `provider_error`, `invalid_output` or
   `breaker_open`. Anything but `ok` has band `unknown` and no score, and is
   still HTTP 200.
+- Optional, for bundles with `"inputs": "conversation"` (v1.2): `conversation`
+  (the agent's last 10 turns as `{"role": "user" | "wi", "text"}`, at most 20
+  messages of 600 characters, never tool results), `summary` (older chats,
+  1,500) and `about_user` (identity, preferences and matched memories,
+  2,000). Older callers omit them; v1.0 and v1.1 ignore them.
 - Limits: prompt 2,000 characters; at most 2 earlier messages of 500 each.
 - `GET /health` is liveness: it reports the commit and the active bundle.
 - `GET /ready` is 503 until the API key and service token are set **and** a
@@ -37,8 +42,12 @@ refused if that is unset, even in development).
 
 ## What is sent to Jev
 
-The prompt and the earlier messages, with email addresses, links and runs of
-seven or more digits masked (`redact.py`). Names, and health or money details
+The prompt and the earlier messages (v1.0, v1.1), or the prompt, the
+conversation, the summary and `about_user` (v1.2), with email addresses,
+links and runs of seven or more digits masked (`redact.py`). `about_user`
+holds what the user told Wi about themselves - preferences such as an
+allergy, memories such as a family member's health - so v1.2 sends more
+personal context than v1.1 (agreed by the owner 2026-11-30). Names, and health or money details
 written in words, are **not** removed. No user id or phone number. Logs hold
 scores and ids, never text. Only `https://api.typesafe.ai` is accepted.
 
@@ -51,6 +60,8 @@ combine, and the thresholds. The request it produces:
 ```json
 {"model": "jev-1.14.0",
  "state": {"prompt": "...", "earlier_messages": ["..."]},
+ // v1.2: "state": {"prompt": "...", "conversation": [{"from": "user", "text": "..."}],
+ //                 "summary": "...", "about_user": "..."}
  "questions": {"critical": {"type": "noul", "instructions": "...",
                             "criteria": {"true": "...", "false": "..."}}}}
 ```
@@ -66,6 +77,12 @@ Jev reads literally, so put boundary cases in the criteria; name the part of
 |---|---|
 | `criticality/v1.0` | First draft. Suppressed "Bruno is inactive, worried" (0.45). |
 | `criticality/v1.1` (default) | One condition; counts a short worry about a named someone. [dev](bundles/criticality/v1.1/report-dev.md) and [holdout](bundles/criticality/v1.1/report-holdout.md) reports. |
+| `criticality/v1.3` | Extends v1.1 to count substantive planning for a real personal milestone, such as a close friend's bachelor party. Generic ideas, fictional events, routine gatherings and event lookups stay outside the milestone criterion. |
+
+Select the milestone bundle with `CRITICALITY_BUNDLE=criticality/v1.3`. It uses
+the same model, earlier-message context and thresholds as v1.1. The local
+benchmark can include the milestone cases with
+`python -m scripts.benchmark_wi_criticality --milestones --output docs/wi-criticality-v1.3-benchmark.html`.
 
 ## How much to trust the scores
 

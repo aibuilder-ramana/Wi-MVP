@@ -23,5 +23,15 @@ class AgentState(TypedDict):
     user_id: uuid.UUID
     from_number: str
     # The user's IANA time zone, or None when unknown - resolved once per
-    # message in ainvoke_agent (helpers/_timezone.py), read by the prompt.
+    # message in ainvoke_agent (user/timezone.py), read by the prompt.
     timezone: NotRequired[str | None]
+    # identity: who the user is (where they live, time zone, work), as
+    # prompt text - agent/memory/identity.py, resolved once per message.
+    profile: NotRequired[str | None]
+    # Their preferences (all) and the memories that match this message, as
+    # prompt text - agent/memory/preferences.py and memory.py. Kept apart
+    # from `profile`, which also reaches the web-search model.
+    memory: NotRequired[str | None]
+    # identity + preferences + matched memories as plain lines
+    # (memory/context.about_user_text), for helpers such as criticality.
+    about_user: NotRequired[str | None]

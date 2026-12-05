@@ -11,7 +11,7 @@ per-folder notes. Organized by package.
 > first design: Twilio for WhatsApp and a fixed query pipeline. Today
 > wi_super_root is a LangGraph agent with tools, on Meta's WhatsApp Cloud
 > API (`wi_super_root/agent/`, see `docs/LANGGRAPH_AGENT_PLAN.md`), with
-> conversation memory kept 30 days (`agent/chat_retention.py`). Twilio is no
+> conversation memory kept 30 days (`agent/retention.py`). Twilio is no
 > longer used anywhere. Kept for the design reasoning only.
 
 The WhatsApp query endpoint. Deliberately not the LangGraph agent yet, per
@@ -630,7 +630,7 @@ burning CPU).
 
 ## `persistence/` — Postgres row-level CRUD
 
-Read/write helpers for `ingestion_documents`, `sync_jobs`, and related
+Read/write helpers for `ingestion_documents`, `connector_sync_state` and related
 tables. Used by both `sync/ingest/steps/` (per-item) and
 `sync/runner.py`'s `sync_connector` (per-job).
 

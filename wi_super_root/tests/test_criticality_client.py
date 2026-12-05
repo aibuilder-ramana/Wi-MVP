@@ -1,4 +1,4 @@
-"""agent/criticality_client.py: only a well-formed "ok" answer says anything;
+"""criticality/client.py: only a well-formed "ok" answer says anything;
 everything else is an unknown verdict, never an exception."""
 import asyncio
 import json
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from wi_super_root.agent import criticality_client as client
+from wi_super_root.agent.tools.answers.criticality import client
 
 OK = {"status": "ok", "band": "non_critical", "score": 0.1, "config_version": "criticality/v1.1"}
 
@@ -43,8 +43,16 @@ async def test_an_ok_answer(service):
     body = json.loads(request.content)
     assert body == {
         "request_id": verdict.request_id, "classifier": "criticality", "prompt": "hi",
-        "context": [{"role": "user", "text": "earlier"}],
+        "context": [{"role": "user", "text": "earlier"}], "conversation": [], "summary": "", "about_user": "",
     }
+
+
+async def test_the_agents_window_and_about_the_user_are_sent(service):
+    await client.classify("is 39 high?", [], conversation=[("user", "my son is warm"), ("wi", "Did you take his temperature?")],
+                          summary="- planning a trip", about_user="Son is 18 months old.")
+    body = json.loads(service.requests[0].content)
+    assert body["conversation"] == [{"role": "user", "text": "my son is warm"}, {"role": "wi", "text": "Did you take his temperature?"}]
+    assert (body["summary"], body["about_user"]) == ("- planning a trip", "Son is 18 months old.")
 
 
 @pytest.mark.parametrize("band", ["uncertain", "critical"])

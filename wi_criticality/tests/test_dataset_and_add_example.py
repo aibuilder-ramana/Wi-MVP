@@ -99,3 +99,13 @@ def test_add_example_refuses_wording_a_bundle_already_quotes(tmp_path, monkeypat
     quoted = " ".join(load_bundle("criticality/v1.1").texts()[0].split()[:5])
     assert _add(tmp_path, quoted) == 1
     assert "holdout prompt appears in" in capsys.readouterr().err
+
+
+def test_the_with_context_examples_load_and_are_fit_to_use():
+    from wi_criticality.dataset import load_examples, problems
+
+    examples = load_examples()
+    with_context = [e for e in examples if e.category == "with_context"]
+    assert len(with_context) >= 10 and all(e.about_user or e.conversation or e.summary for e in with_context)
+    assert {e.label for e in with_context} == {"critical", "non_critical"}
+    assert problems(examples) == []

@@ -14,6 +14,11 @@
 **/__pycache__/
 **/*.pyc
 **/*.egg-info/
+# Local lint/test caches (.mypy_cache alone is ~190 MB and made uploads time out)
+**/.mypy_cache/
+**/.pytest_cache/
+**/.ruff_cache/
+.coverage
 **/node_modules/
 docs/*.pdf
 

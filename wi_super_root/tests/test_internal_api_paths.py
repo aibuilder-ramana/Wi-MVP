@@ -1,4 +1,4 @@
-"""The rest of channel/internal_api.py: every exit of POST /internal/google-connected
+"""The rest of internal_api.py: every exit of POST /internal/google-connected
 (time-zone sync failing, no WhatsApp number, nothing to replay, the replay
 itself failing) and account deletion end to end against a real Postgres -
 both LangGraph threads (phone-keyed presignup and user-keyed agent) through
@@ -17,11 +17,10 @@ from langgraph.checkpoint.base import empty_checkpoint
 from sqlalchemy import select
 
 from wi_common.db.models import GoogleConnection, User
-from wi_super_root.agent import checkpointer as cp
-from wi_super_root.agent.channel import internal_api as api
-from wi_super_root.agent.reply import AgentReply
-
-from ._pg import TEST_URL, add_user, bound_database, needs_db
+from wi_super_root import internal_api as api
+from wi_super_root.agent.memory import thread as cp
+from wi_super_root.tests._pg import TEST_URL, add_user, bound_database, needs_db
+from wi_super_root.whatsapp.reply import AgentReply
 
 
 @pytest.fixture
@@ -204,7 +203,7 @@ async def test_deleting_by_phone_clears_a_presignup_thread_even_without_an_accou
 @needs_db
 async def test_deleting_by_phone_finds_the_account_despite_formatting(world):
     user_id = await add_user(world.db, phone_number="+14155550123")
-    result = await api.delete_account_by_phone("(415) 555-0123")
+    result = await api.delete_account_by_phone("+1 (415) 555-0123")
     assert result == {"status": "ok", "had_account": True}
     assert world.deleted_graphs == [user_id]
 
@@ -239,3 +238,20 @@ def test_the_checkpointer_dsn_drops_the_asyncpg_driver(monkeypatch):
     monkeypatch.setattr(cp, "get_data_access_settings", lambda: SimpleNamespace(
         database=SimpleNamespace(url="postgresql+asyncpg://u@h:5432/db")))
     assert cp._psycopg_dsn() == "postgresql://u@h:5432/db"
+
+
+def test_every_internal_route_in_the_app_needs_the_service_token():
+    """All /internal endpoints live in internal_api.py; a new one anywhere
+    must still carry the service-token check."""
+    from wi_common.security.service_auth import require_service_token
+    from wi_super_root import server
+
+    assert {r.path for r in api.router.routes} == {
+        "/internal/agent/run", "/internal/google-connected", "/internal/expert-booked",
+        "/internal/users/{user_id}", "/internal/users/by-phone/{phone_number}",
+        "/internal/claude/find-expert", "/internal/claude/profile", "/internal/claude/save-profile",
+    }
+    routers = [getattr(r, "original_router", None) for r in server.app.routes]
+    internal = [r for r in routers if r is not None and r.prefix == "/internal"]
+    assert internal == [api.router]                     # one file, one router
+    assert any(d.dependency is require_service_token for d in api.router.dependencies)

@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta
 from email import message_from_bytes
 from zoneinfo import ZoneInfo
 
-from wi_super_root.agent.helpers import _pending_actions as pending
-from wi_super_root.agent.tools.calendar_tool import busy_intervals, format_windows, free_windows, with_own_response
-from wi_super_root.agent.tools.email_tool import build_message, build_reply
+from wi_super_root.agent.tools.drafts import pending
+from wi_super_root.agent.tools.google.calendar_tool import busy_intervals, format_windows, free_windows, with_own_response
+from wi_super_root.agent.tools.google.email_tool import build_message, build_reply
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -144,14 +144,14 @@ def test_only_the_users_own_answer_changes():
 
 def test_an_invite_answer_takes_part_in_the_yes_no_arbitration():
     assert "respond_event" in pending.WRITE_KINDS
-    assert "respond_event" in pending.other_write_kinds("send_email")
+    assert "respond_event" in pending.kinds_in_play()
     assert pending.label_for("respond_event") == "invite reply"
 
 
 # --- moving only the time ----------------------------------------------------------------
 
 def test_moving_only_the_time_keeps_the_events_own_date_and_length():
-    from wi_super_root.agent.tools.calendar_tool import same_day_at
+    from wi_super_root.agent.tools.google.calendar_tool import same_day_at
 
     event = {"start": {"dateTime": "2026-11-20T15:00:00+05:30"}, "end": {"dateTime": "2026-11-20T15:45:00+05:30"}}
     assert same_day_at(event, "16:00") == ("2026-11-20T16:00:00+05:30", "2026-11-20T16:45:00+05:30")

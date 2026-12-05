@@ -46,10 +46,4 @@ class QueryContext:
     entities: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
     communities: list[str] = field(default_factory=list)
-    # Set by CheckDataCompleteness when `since` precedes how far backfill
-    # has actually gotten AND a sync is genuinely still running - tells
-    # SynthesizeAnswer the data it's working from is a partial window, not
-    # the full requested range, so it can say so instead of presenting a
-    # partial answer as complete.
-    completeness_caveat: str | None = None
     answer: str | None = None

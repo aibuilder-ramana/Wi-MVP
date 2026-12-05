@@ -2,6 +2,7 @@
 the draft -> confirm / cancel order handshake (with its ₹1000 cap), tracking,
 the feature flag, and _safe() turning any crash into an ordinary reply.
 (The resolve_pending / connect-link regressions are in test_swiggy_tool.py.)"""
+import inspect
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -9,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools import swiggy_tool as sw
+from wi_super_root.agent.tools.drafts import tools as drafts_tools
+from wi_super_root.agent.tools.food import swiggy_tool as sw
 
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER, "from_number": "+918000000001"}}
@@ -66,12 +68,14 @@ def world(monkeypatch):
     monkeypatch.setattr(sw, "authed_swiggy", authed)
     monkeypatch.setattr(sw, "not_connected_message", not_connected)
     monkeypatch.setattr(sw, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(sw, "resolve_pending", resolve_pending)
+    monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
     monkeypatch.setattr(sw.db_manager, "session", session)
     return state
 
 
 async def run(tool, **kwargs):
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (drafts/awaiting.py)
+        kwargs.setdefault("state", {"messages": []})
     result = await tool.coroutine(config=CONFIG, **kwargs)
     return result[0] if isinstance(result, tuple) else result
 
@@ -81,8 +85,6 @@ _EVERY_TOOL = [
     (sw.get_food_menu, {"restaurant_id": "r1"}),
     (sw.add_to_food_cart, {"restaurant_id": "r1", "restaurant_name": "Meghana", "items": [{"menu_item_id": "i1"}]}),
     (sw.draft_place_food_order, {}),
-    (sw.confirm_place_food_order, {}),
-    (sw.cancel_place_food_order, {}),
     (sw.track_my_food_order, {}),
 ]
 _IDS = [tool.name for tool, _ in _EVERY_TOOL]
@@ -97,11 +99,18 @@ async def test_every_tool_is_off_unless_enabled_for_this_number(world, tool, kwa
     assert world.swiggy.calls == []
 
 
-@pytest.mark.parametrize(("tool", "kwargs"), [t for t in _EVERY_TOOL if t[0] is not sw.cancel_place_food_order],
-                         ids=[i for i in _IDS if i != "cancel_place_food_order"])
+async def test_a_food_order_is_not_confirmed_unless_enabled_for_this_number(world):
+    world.enabled = False
+    world.pending = SimpleNamespace(kind="place_food_order", payload={"addressId": "a2"}, status=PendingActionStatus.PENDING)
+    assert await run(drafts_tools.confirm_pending) == "Food ordering isn't turned on for this number yet."
+    assert world.swiggy.calls == [] and world.pending.status == PendingActionStatus.PENDING
+
+
+@pytest.mark.parametrize(("tool", "kwargs"), [*_EVERY_TOOL, (drafts_tools.confirm_pending, {})],
+                         ids=[*_IDS, "confirm_pending"])
 async def test_every_live_tool_asks_to_connect_swiggy(world, tool, kwargs):
     world.connected = False
-    world.pending = SimpleNamespace(payload={"addressId": "a2"}, status=PendingActionStatus.PENDING)
+    world.pending = SimpleNamespace(kind="place_food_order", payload={"addressId": "a2"}, status=PendingActionStatus.PENDING)
     assert await run(tool, **kwargs) == "Connect Swiggy first: https://link"
     assert world.swiggy.calls == []
 
@@ -121,7 +130,6 @@ async def test_any_crash_becomes_an_ordinary_reply(world, tool, kwargs, monkeypa
         raise RuntimeError("swiggy down")
 
     monkeypatch.setattr(sw, "authed_swiggy", boom)
-    monkeypatch.setattr(sw, "resolve_pending", boom)
     result = await tool.coroutine(config=CONFIG, **kwargs)
     expected = (sw._SAFE_MESSAGE, None) if tool.response_format == "content_and_artifact" else sw._SAFE_MESSAGE
     assert result == expected
@@ -216,10 +224,10 @@ async def test_an_empty_cart_is_not_drafted(world):
 
 
 async def test_confirming_places_the_order_exactly_once(world):
-    world.pending = SimpleNamespace(payload={"addressId": "a2", "restaurant_name": "Meghana", "to_pay": 690, "payment_method": "Cash"},
+    world.pending = SimpleNamespace(kind="place_food_order", payload={"addressId": "a2", "restaurant_name": "Meghana", "to_pay": 690, "payment_method": "Cash"},
                                     status=PendingActionStatus.PENDING, executed_result=None)
     world.swiggy.answers["place_food_order"] = {"orderId": "o-77", "status": "placed"}
-    text = await run(sw.confirm_place_food_order)
+    text = await run(drafts_tools.confirm_pending)
 
     assert world.swiggy.calls == [("place_food_order", {"addressId": "a2", "paymentMethod": "Cash"}, False)]   # never retried
     assert text == "Order placed at Meghana - total ₹690. Ask me to track it any time."
@@ -228,20 +236,20 @@ async def test_confirming_places_the_order_exactly_once(world):
 
 
 async def test_a_pending_payment_is_explained(world):
-    world.pending = SimpleNamespace(payload={"addressId": "a2", "restaurant_name": "Meghana"}, status=None, executed_result=None)
+    world.pending = SimpleNamespace(kind="place_food_order", payload={"addressId": "a2", "restaurant_name": "Meghana"}, status=None, executed_result=None)
     world.swiggy.answers["place_food_order"] = {"data": {"normalizedStatus": "pending"}}
-    assert "Payment is pending" in await run(sw.confirm_place_food_order)
+    assert "Payment is pending" in await run(drafts_tools.confirm_pending)
 
 
 async def test_confirming_with_nothing_pending_places_nothing(world):
     world.pending = "There's no pending draft food order to confirm."
-    assert await run(sw.confirm_place_food_order) == "There's no pending draft food order to confirm."
+    assert await run(drafts_tools.confirm_pending) == "There's no pending draft food order to confirm."
     assert world.swiggy.calls == []
 
 
 async def test_cancelling_a_drafted_order(world):
-    world.pending = SimpleNamespace(payload={}, status=PendingActionStatus.PENDING)
-    assert await run(sw.cancel_place_food_order) == "Cancelled - the order was not placed."
+    world.pending = SimpleNamespace(kind="place_food_order", payload={}, status=PendingActionStatus.PENDING)
+    assert await run(drafts_tools.cancel_pending) == "Cancelled - the order was not placed."
     assert world.pending.status == PendingActionStatus.CANCELLED and world.swiggy.calls == []
 
 

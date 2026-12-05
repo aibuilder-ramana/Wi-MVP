@@ -9,14 +9,13 @@ wi_personfinder has no standalone process of its own today (service.py's
 retrieve_candidate_signals is called on-demand, synchronously, from
 wi_super_root - see wi_consumers/wi_personfinder/signals.py) - so this consumer loop
 is started as a background task inside wi_super_root's own process (see
-wi_super_root/agent/server.py's lifespan), the same "piggyback on an
+wi_super_root/server.py's lifespan), the same "piggyback on an
 already-running process, no new service" approach wi_consumers/wi_nudges/worker.py
 uses for its own ingestion consumer.
 
 Gated by FeatureFlags.personfinder_ingestion_consumer_enabled - off by
-default. Turning it on later resumes from wherever its cursor
-(ingestion_event_cursors, consumer_name="wi_personfinder") last stopped;
-nothing is replayed.
+default. Turning it on later resumes from its Kafka consumer-group offset
+(within the topic's 1-hour retention); nothing is replayed.
 """
 import asyncio
 import logging

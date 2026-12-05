@@ -1,57 +1,22 @@
-"""Operational/audit records: sync job runs and WhatsApp query attempts.
+"""Operational/audit records: WhatsApp query attempts, Wi Expert cards and
+LLM spend.
 
 None of these are source data or graph data - they're what makes the
-system's own behavior durable and auditable: SyncJob is the queryable
-record of one sync attempt (see wi_connectors's SyncRunner), QueryEvent is
+system's own behavior durable and auditable: QueryEvent is
 the record of one WhatsApp question-and-answer attempt (see
-wi_super_root.agent.pipeline's _answer_via_agent) - which step it got to,
+wi_super_root.whatsapp.turns's _answer_via_agent) - which step it got to,
 how long it took, and why it failed, for the internal monitoring
 dashboard in wi_web_service.
 """
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, TimestampMixin, UUIDMixin
-
-
-class SyncJob(Base, UUIDMixin, TimestampMixin):
-    __tablename__ = "sync_jobs"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    connection_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("google_connections.id", ondelete="CASCADE"), nullable=False
-    )
-    provider: Mapped[str] = mapped_column(default="GOOGLE", nullable=False)
-    resource_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    sync_type: Mapped[str] = mapped_column(default="INCREMENTAL", nullable=False)
-    status: Mapped[str] = mapped_column(default="QUEUED", nullable=False)
-    # Set by wi_connectors's POST /sync/cancel/{user_id} on a RUNNING row;
-    # SyncRunner.sync_connector polls this between items and, once seen,
-    # stops pulling new ones (already-dispatched items still finish) and
-    # finalizes status as CANCELLED instead of COMPLETED/FAILED - see
-    # sync/runner.py. Never set on a non-RUNNING row.
-    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    records_processed: Mapped[int] = mapped_column(default=0, nullable=False)
-    records_created: Mapped[int] = mapped_column(default=0, nullable=False)
-    records_updated: Mapped[int] = mapped_column(default=0, nullable=False)
-    records_deleted: Mapped[int] = mapped_column(default=0, nullable=False)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        Index("ix_sync_jobs_user_id", "user_id"),
-        Index("ix_sync_jobs_connection_id", "connection_id"),
-        Index("ix_sync_jobs_status", "status"),
-        Index("ix_sync_jobs_created_at", "created_at"),
-    )
 
 
 class QueryEvent(Base, UUIDMixin, TimestampMixin):
@@ -65,7 +30,7 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
     )
     phone_number: Mapped[str] = mapped_column(String(20), nullable=False)
     question_preview: Mapped[str] = mapped_column(String(200), nullable=False)
-    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.agent.pipeline._answer_via_agent.
+    # "SUCCESS" / "NOT_LINKED" / "FAILED" - see wi_super_root.whatsapp.turns._answer_via_agent.
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     duration_ms: Mapped[int | None] = mapped_column(nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -74,41 +39,6 @@ class QueryEvent(Base, UUIDMixin, TimestampMixin):
         Index("ix_query_events_user_id", "user_id"),
         Index("ix_query_events_status", "status"),
         Index("ix_query_events_created_at", "created_at"),
-    )
-
-
-class IngestionItemEvent(Base, UUIDMixin, TimestampMixin):
-    """One row per individual item (one email, one calendar event, ...)
-    processed within a SyncJob - SyncJob itself only has an aggregate
-    records_processed count, not which items or what happened to each one.
-    Written by wi_connectors's SyncRunner.sync_connector, one row right
-    after each process_and_ingest call succeeds or raises, so the
-    dashboard's connector drill-down can show real item-level history
-    ("this specific email failed, here's why") instead of only a per-run
-    aggregate.
-    """
-    __tablename__ = "ingestion_item_events"
-
-    sync_job_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("sync_jobs.id", ondelete="CASCADE"), nullable=False
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    connector_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    # A human-readable label for the item ("Email: ...", "Calendar Event:
-    # ..." - see processors/gmail.py and processors/calendar.py's generic
-    # `title` field), not the item's own database id - this is a read-only
-    # audit trail, not something joined back to gmail_messages/calendar_events.
-    item_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)
-    duration_ms: Mapped[int | None] = mapped_column(nullable=True)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        Index("ix_ingestion_item_events_sync_job_id", "sync_job_id"),
-        Index("ix_ingestion_item_events_user_id", "user_id"),
-        Index("ix_ingestion_item_events_created_at", "created_at"),
     )
 
 
@@ -133,6 +63,9 @@ class ExpertRecommendation(Base, TimestampMixin):
     expert_id: Mapped[str] = mapped_column(String(64), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # The expert Wi generated for this question (wi_common.experts.generated),
+    # as JSON. None for the older rows that point at the fixed pool.
+    expert_profile: Mapped[dict[str, Any] | None] = mapped_column(nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

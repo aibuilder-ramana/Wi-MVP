@@ -56,7 +56,7 @@ async def ingest_item(
     title = processed.get("title")
 
     # 2. identify
-    source_id, reference_time = source.identify(connection_id, raw_item)
+    source_id, _ = source.identify(connection_id, raw_item)
 
     # 3. skip if this exact content is already recorded - its event went out
     #    in the same transaction, so every consumer already has it
@@ -82,5 +82,4 @@ async def ingest_item(
             content=event_content(content),
             metadata=metadata,
         )
-        await persistence.update_earliest_reference_time(session, connection_id, source_name, reference_time)
     return {"status": "ingested", "is_new": existing is None, "title": title, "document_id": str(document.id)}

@@ -390,7 +390,7 @@ class FeatureFlags(BaseSettings):
     #       email/calendar "yes" arbitration including reminder questions.
     #       Off = the webhook and pipeline run the pre-Nudges code paths.
     #   nudges_enabled + nudges_allowlist - who may CREATE and manage
-    #       reminders. Only an allowlisted number is given the manage_nudges
+    #       reminders. Only an allowlisted number is given the manage_reminders
     #       tool and its prompt text at all (see graph.get_agent_graph), so
     #       everyone else talks to the unchanged agent. Needs plumbing on.
     #       An empty allowlist means nobody.
@@ -431,7 +431,7 @@ class FeatureFlags(BaseSettings):
         # (Meta/WhatsApp sends bare digits with one included, e.g.
         # "918307952536"), while an allowlist entry typed by hand often
         # won't ("8307952536") - confirmed live (2026-11-02) as the reason
-        # an allowlisted number's manage_nudges tool never actually
+        # an allowlisted number's manage_reminders tool never actually
         # unlocked. Same fix as config.AppConfig.is_demo_phone elsewhere
         # in this codebase for the identical bug.
         from ..utils.phone import national_number
@@ -503,7 +503,7 @@ class FeatureFlags(BaseSettings):
 
     # Gates the WhatsApp-first cold-start onboarding path (a brand-new,
     # unrecognized phone number getting auto-onboarded entirely in-chat -
-    # see wi_super_root/agent/onboarding.py) - same off-by-default +
+    # see wi_super_root/onboarding/) - same off-by-default +
     # allowlist convention as langgraph_agent_enabled above, since this
     # creates real User rows from unauthenticated inbound WhatsApp
     # traffic and this app has had real incidents from under-gated
@@ -524,7 +524,7 @@ class FeatureFlags(BaseSettings):
 
     # Lets a specific WhatsApp number get the demo Circle "people you
     # might ask" carousel tacked onto its real agent answer (see
-    # wi_super_root/agent/pipeline.py's _answer_via_agent) - additive
+    # wi_super_root/whatsapp/turns.py's _answer_via_agent) - additive
     # only, never a branch that routes the number away from the real
     # agent (that would silently break Nudges and every other real tool
     # for it - confirmed live as a real risk before this shipped,
@@ -573,9 +573,9 @@ class FeatureFlags(BaseSettings):
     # One switch per ingestion-event consumer (see wi_common.events.log) -
     # each a fully independent on/off, not an allowlist (these gate a
     # background worker loop, not per-user behavior). Off just pauses that
-    # consumer's poll loop; its cursor (ingestion_event_cursors) isn't
-    # touched, so turning it back on resumes from exactly where it left
-    # off - no replay, no reprocessing, no gap-filling logic needed.
+    # consumer; its Kafka consumer-group offset isn't touched, so turning it
+    # back on resumes from where it left off (within the topic's 1-hour
+    # retention) - no replay, no reprocessing.
     nudges_ingestion_consumer_enabled: bool = Field(default=False)
     personfinder_ingestion_consumer_enabled: bool = Field(default=False)
     # wi_rag's consumer is the only writer of email into the graph (and the

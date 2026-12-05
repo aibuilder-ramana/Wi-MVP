@@ -13,7 +13,15 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .bundle import Bundle
-from .contract import MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES, MAX_PROMPT_CHARS
+from .contract import (
+    MAX_ABOUT_USER_CHARS,
+    MAX_CONTEXT_CHARS,
+    MAX_CONTEXT_MESSAGES,
+    MAX_CONVERSATION_MESSAGES,
+    MAX_PROMPT_CHARS,
+    MAX_SUMMARY_CHARS,
+    ConversationMessage,
+)
 from .redact import redact
 
 EXAMPLES_DIR = Path(__file__).resolve().parent / "data" / "examples"
@@ -36,6 +44,12 @@ class Example(BaseModel):
     context: list[Annotated[str, Field(min_length=1, max_length=MAX_CONTEXT_CHARS)]] = Field(
         default_factory=list, max_length=MAX_CONTEXT_MESSAGES,
     )
+    # What a bundle with "inputs": "conversation" also sees (criticality/v1.2):
+    # the latest messages between the sender and Wi, the older-turns summary,
+    # and what the sender told Wi about themselves. Empty for older examples.
+    conversation: list[ConversationMessage] = Field(default_factory=list, max_length=MAX_CONVERSATION_MESSAGES)
+    summary: str = Field(default="", max_length=MAX_SUMMARY_CHARS)
+    about_user: str = Field(default="", max_length=MAX_ABOUT_USER_CHARS)
     label: Label
     category: _Slug
     split: Split
@@ -65,7 +79,13 @@ def load_examples(directory: Path = EXAMPLES_DIR) -> list[Example]:
 def personal_data(example: Example) -> bool:
     """True if redaction would change any of the example's text. Names are
     not detected: reviewers must watch for them."""
-    return any(redact(text) != text for text in [example.prompt, *example.context, example.note])
+    return any(redact(text) != text for text in example_texts(example))
+
+
+def example_texts(example: Example) -> list[str]:
+    """Every piece of text in an example."""
+    return [example.prompt, *example.context, *(m.text for m in example.conversation), example.summary,
+            example.about_user, example.note]
 
 
 def problems(examples: Iterable[Example]) -> list[str]:
@@ -79,7 +99,9 @@ def problems(examples: Iterable[Example]) -> list[str]:
         if example.id in ids:
             found.append(f"{example.id}: id used twice")
         ids.add(example.id)
-        key = tuple(_normalised(text) for text in [*example.context, example.prompt])
+        key = tuple(_normalised(text) for text in [
+            example.about_user, example.summary, *(m.text for m in example.conversation), *example.context, example.prompt,
+        ])
         if key in texts:
             found.append(f"{example.id}: same text as {texts[key]}")
         texts.setdefault(key, example.id)

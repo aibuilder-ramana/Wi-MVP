@@ -1,22 +1,28 @@
-"""agent/criticality_context.py: what may leave for classification."""
+"""criticality/context.py: what may leave for classification."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from wi_common.config import FeatureFlags
-from wi_super_root.agent import chat_memory, criticality_context
-from wi_super_root.agent.channel.internal_api import SCHEDULED_TASK_NOTE
-from wi_super_root.agent.criticality_context import added_before, earlier_messages, history_before, prompt_for
+from wi_super_root.agent.memory import messages as thread_messages
+from wi_super_root.agent.tools.answers.criticality import context as criticality_context
+from wi_super_root.agent.tools.answers.criticality.context import added_before, earlier_messages, history_before, prompt_for
+from wi_super_root.internal_api import SCHEDULED_TASK_NOTE
+
+
+def now(text):
+    """A message the user just sent (stamped with the time it arrived)."""
+    return thread_messages.user_message(text)
 
 
 def test_only_the_users_last_two_messages_are_taken_oldest_first():
     history = [
-        chat_memory.summary_message("prefers mornings", 30),
-        HumanMessage("first"), AIMessage("reply one"),
-        HumanMessage("second"), ToolMessage("email body: secret", name="get_recent_emails", tool_call_id="1"),
+        thread_messages.summary_message("prefers mornings", 30),
+        now("first"), AIMessage("reply one"),
+        now("second"), ToolMessage("email body: secret", name="get_recent_emails", tool_call_id="1"),
         AIMessage("here is your email"), SystemMessage("internal"),
-        HumanMessage("third"), AIMessage("sure"),
+        now("third"), AIMessage("sure"),
     ]
     assert earlier_messages(history) == ["second", "third"]
     assert earlier_messages([]) == []
@@ -24,11 +30,11 @@ def test_only_the_users_last_two_messages_are_taken_oldest_first():
 
 def test_text_wi_added_is_removed_or_skipped():
     history = [
-        HumanMessage("real one"),
-        HumanMessage("[Pending-action classifier: CONFIRM] yes send it"),
-        HumanMessage(f"{SCHEDULED_TASK_NOTE} summarise my inbox"),
-        HumanMessage([{"type": "text", "text": "blocks"}]),
-        HumanMessage("https://www.linkedin.com/in/asha"),
+        now("real one"),
+        now("[Pending-action classifier: CONFIRM] yes send it"),
+        now(f"{SCHEDULED_TASK_NOTE} summarise my inbox"),
+        HumanMessage([{"type": "text", "text": "blocks"}], id=thread_messages.stamped_id()),
+        now("https://www.linkedin.com/in/asha"),
     ]
     assert earlier_messages(history) == ["real one", "yes send it"]
 
@@ -48,7 +54,15 @@ def test_nothing_to_judge(text):
 def test_a_message_with_words_and_a_link_is_judged_and_long_ones_are_cut():
     assert prompt_for("is this job right for me? https://example.org/job") is not None
     assert len(prompt_for("a" * 5000)) == 2000
-    assert len(earlier_messages([HumanMessage("b" * 5000)])[0]) == 500
+    assert len(earlier_messages([now("b" * 5000)])[0]) == 500
+
+
+def test_only_messages_from_the_last_30_minutes_go_with_the_question():
+    """A message from an hour ago is about something else (the ICU yesterday,
+    the pizza question today): it would only skew the score."""
+    hour_ago = HumanMessage("my dad is in the ICU", id=thread_messages.stamped_id(datetime.now(UTC) - timedelta(hours=1)))
+    unstamped = HumanMessage("from before stamping", id="abc")
+    assert earlier_messages([unstamped, hour_ago, now("good pizza nearby?")]) == ["good pizza nearby?"]
 
 
 def test_the_history_before_a_replayed_question():
@@ -61,7 +75,7 @@ def test_only_messages_added_before_the_turn_started_are_its_history():
     started = datetime(2026, 11, 25, 12, 0, 0, 500_900, tzinfo=UTC)
 
     def at(delta):
-        return HumanMessage("x", id=chat_memory.stamped_id(started + delta))
+        return HumanMessage("x", id=thread_messages.stamped_id(started + delta))
 
     unstamped = HumanMessage("old", id="abc")
     before = at(timedelta(milliseconds=-1))
@@ -85,3 +99,16 @@ def test_the_check_is_off_by_default(monkeypatch):
     assert FeatureFlags(_env_file=None).criticality_mode == "off"
     monkeypatch.setenv("FEATURE_CRITICALITY_MODE", "shadow")
     assert FeatureFlags(_env_file=None).criticality_mode == "shadow"
+
+
+def test_the_agents_window_goes_too_cut_to_the_services_limits():
+    long = "w" * 900
+    history = [thread_messages.summary_message("x" * 3000, 30)]
+    for n in range(12):
+        history += [now(f"question {n}"), AIMessage(long if n == 11 else f"answer {n}"),
+                    ToolMessage("email body: secret", name="search_emails", tool_call_id=str(n))]
+    summary, pairs = criticality_context.conversation(history)
+    assert len(summary) == criticality_context.MAX_SUMMARY_CHARS
+    assert len(pairs) == criticality_context.MAX_CONVERSATION_MESSAGES and pairs[0] == ("user", "question 2")
+    assert pairs[-1] == ("wi", "w" * criticality_context.MAX_CONVERSATION_CHARS)
+    assert all("secret" not in text for _, text in pairs)

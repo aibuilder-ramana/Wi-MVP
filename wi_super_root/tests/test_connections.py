@@ -20,11 +20,8 @@ from wi_common.db.models import (
 )
 from wi_common.security.whatsapp_signing import verify_token
 from wi_meta import Rejected, Sent
-from wi_super_root.agent.helpers import _google_connection as google
-from wi_super_root.agent.helpers import _linkedin as linkedin
-from wi_super_root.agent.helpers import _swiggy_connection as swiggy
-
-from ._pg import add_user, bound_database, needs_db
+from wi_super_root.agent.tools.user.connections import google, linkedin, swiggy
+from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
 
