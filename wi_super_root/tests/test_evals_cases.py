@@ -32,7 +32,7 @@ def test_router_cases_are_many_unique_and_cover_every_group():
     assert sum(len(c.items) >= 2 for c in rr.CASES) >= 20                 # several items waiting
     assert any(not c.items for c in rr.CASES)                            # nothing waiting
     codes = {d.answer for c in rr.CASES for d in (c.expected, *c.expected.more)}
-    assert {"y", "n", "1", "2", "d", "s", DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER} <= codes
+    assert {"y", "n", "1", "2", "d", "s", "u", DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER} <= codes
 
 
 @pytest.mark.parametrize("case", rr.CASES, ids=lambda c: c.name)

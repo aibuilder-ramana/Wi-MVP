@@ -458,3 +458,18 @@ async def test_changing_a_draft_closes_the_old_one_after_the_agent_drafts_again(
     monkeypatch.setattr(agent.graph, "ainvoke", ainvoke)
     await graph_module.ainvoke_agent(USER, "910000000000", "make it 4pm")
     assert order == ["agent", "supersede"] and superseded == ["aaaa1111"]       # the agent re-drafts first
+
+
+async def test_an_undo_tap_goes_straight_to_its_email_without_the_router_or_the_agent(agent, store, monkeypatch):
+    email = store.add("send_email", {"to": "a@b.test", "subject": "Hi", "send_at": "2026-12-07T10:00:20+00:00"})
+    undone = []
+
+    async def undo(user_id, ref):
+        undone.append(ref)
+        return "Okay - I didn't send it."
+
+    monkeypatch.setattr(reply_handle.undo_send, "undo", undo)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", f"oi:{pending.ref(email)}:u")
+    assert reply.text == "Okay - I didn't send it." and undone == [pending.ref(email)]
+    assert agent.routed == [] and agent.graph.seen == []
+    assert [m.content for m in agent.graph.recorded[0]] == ["Undo", "Okay - I didn't send it."]

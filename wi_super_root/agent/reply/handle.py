@@ -26,7 +26,7 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
 from wi_super_root.agent.reply.router import Decision, which_one
-from wi_super_root.agent.waiting import drafts, open_items
+from wi_super_root.agent.waiting import drafts, open_items, undo_send
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.agent.waiting.store import Item
 from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
@@ -38,7 +38,7 @@ ACK = "Anytime!"
 JUST_SUGGEST_DETAILS = "The user said just suggest: assume anything that's missing and say what you assumed."
 # The words a tap stands for, written to the chat as the user's message.
 TAP_WORDS = {
-    "y": "Yes", "n": "No", pending.JUST_SUGGEST_ANSWER: "Just suggest - go ahead and assume the rest.",
+    "y": "Yes", "n": "No", undo_send.UNDO_ANSWER: "Undo", pending.JUST_SUGGEST_ANSWER: "Just suggest - go ahead and assume the rest.",
     pending.MAKE_PLAN_ANSWER: "Yes, make it a plan Wi tracks with me.",
     open_items.RESUME: "Finish it", open_items.DROP: "Drop it",
 }
@@ -118,6 +118,8 @@ async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
             return Plan(note=Decision("answer", ref, code, pending.describe(item)).note() or "")
         await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
         return Plan(reply=_text(open_items.DROPPED), tool="drop")
+    if code == undo_send.UNDO_ANSWER:
+        return Plan(reply=_text(await undo_send.undo(user_id, ref)), tool="undo_send")
     # A draft or a reminder question.
     if code == "n":
         return Plan(reply=_from_tool(await drafts.cancel(config, ref)), tool="cancel_pending")

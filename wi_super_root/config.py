@@ -71,6 +71,9 @@ class AgentConfig(BaseSettings):
     # waits for the user's answer. Short, so a "yes" meant for something
     # else much later can't land on an old draft.
     pending_action_ttl_minutes: int = Field(default=15, ge=1)
+    # Undo for email (agent/waiting/undo_send.py): a yes sends after this many
+    # seconds, with [Undo] until then. 0 sends at once.
+    undo_send_seconds: int = Field(default=20, ge=0, le=120)
     # How long the agent keeps a conversation (retention.py): older
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)
