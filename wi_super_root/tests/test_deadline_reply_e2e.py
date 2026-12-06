@@ -164,10 +164,11 @@ async def test_no_skips_it_without_a_reminder(world):
     assert text
 
 
-def test_a_bare_yes_is_no_longer_caught_by_the_webhook():
-    """Only the suggestion on/off setting skips the agent; every answer goes
-    through the one yes/no step."""
+def test_suggestions_are_turned_off_and_on_by_a_typed_setting_not_words():
+    """"stop suggesting promises" is the agent's call: manage_reminders with
+    setting promises_off - nothing in wi_nudges matches the words."""
     from wi_nudges import service
+    from wi_nudges.schemas import NudgeCommand
 
-    assert not service.is_suggestion_toggle("yes") and not service.is_suggestion_toggle("details")
-    assert service.is_suggestion_toggle("stop suggesting promises")
+    assert not hasattr(service, "is_suggestion_toggle")
+    assert NudgeCommand(action="settings", request="stop suggesting promises", setting="promises_off").setting == "promises_off"

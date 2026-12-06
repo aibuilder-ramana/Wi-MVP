@@ -11,7 +11,6 @@ original command in a PendingAgentAction (kind nudge_pending_create /
 nudge_cancel / nudge_modify_series) and resume it when the user answers -
 by tapping a button (the payload carries the pending id) or by typing.
 """
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -55,19 +54,6 @@ from .time_rules import Resolved, localize
 LlmComplete = schemas.LlmComplete | None
 S = NudgeStatus
 
-_OPT_OUT = re.compile(
-    r"\b(?:stop|quit|pause|disable|unsubscribe)\b.*\b(?:messag\w*|texting|reminders?|nudges?|notifications?)\b"
-    r"|\bturn\b.*\b(?:reminders?|nudges?|notifications?)\b.*\boff\b"
-    r"|\bturn off\b.*\b(?:reminders?|nudges?|notifications?)\b"
-    r"|\bno more\b.*\b(?:reminders?|messages?)\b|\bopt out\b", re.I)
-_OPT_IN = re.compile(
-    r"\bturn\b.*\b(?:reminders?|nudges?|notifications?)\b.*\bon\b|\bturn (?:them|it) back on\b"
-    r"|\b(?:start|resume|enable)\b.*\b(?:reminders?|nudges?)\b|\bopt in\b", re.I)
-_PRIVATE = re.compile(r"\b(private|hide|don'?t show|not show|lock ?screen)\b", re.I)
-_DETAILED = re.compile(r"\b(detailed|show (the )?(text|details|reminder)|show it)\b", re.I)
-_TZ_CHANGE = re.compile(r"\b(time ?zone|timezone)\b", re.I)
-
-
 
 @dataclass
 class Overrides:
@@ -76,11 +62,6 @@ class Overrides:
 
 
 # ------------------------------------------------------------------ helpers
-
-def _derive_title(request: str) -> str:
-    text = re.sub(r"^(?:please\s+)?(?:remind me|set (?:a )?reminder|nudge me|don'?t let me forget)\s*(?:to|about|that|for)?\s*", "", request or "", flags=re.I)
-    return presentation.clean_title(text)
-
 
 def _resolved_to_dict(resolved: Resolved) -> dict[str, Any]:
     return {
@@ -278,7 +259,7 @@ async def create(
     overrides: Overrides | None = None,
 ) -> NudgeReply:
     overrides = overrides or Overrides()
-    title = presentation.clean_title(command.title or _derive_title(command.request))
+    title = presentation.clean_title(command.title or "")
     if not title:
         return reply(S.NEEDS_CLARIFICATION, "What should I remind you about?")
     when_text = command.when_text or ""
@@ -340,11 +321,8 @@ def time_rules_candidate_text(local: datetime, tz_name: str, ctx: NudgeContext) 
 
 # --------------------------------------------------------------------- list
 
-_WHY = re.compile(r"\bwhy\b", re.I)
-
-
 async def list_nudges(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) -> NudgeReply:
-    if _WHY.search(command.request or ""):
+    if command.why:
         # "Why did you remind me?" - Phase 1 reminders only ever come from
         # the user typing them (no Gmail/Calendar source), so say when.
         target = await resolve_target(session, ctx, command.target_text)
@@ -792,47 +770,64 @@ async def restore_found(
 
 # ----------------------------------------------------------------- settings
 
+_SETTING_OFF_ON = {"promises_off": ("off", "commitment"), "promises_on": ("on", "commitment"),
+                   "deadlines_off": ("off", "deadline"), "deadlines_on": ("on", "deadline")}
+_WHICH_SETTING = ("What would you like to change - your time zone, whether reminders show their text, "
+                  "or turn reminders off/on?")
+
+
+async def _time_zone(
+    session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, prefs: NudgePreference, llm_complete: LlmComplete,
+) -> NudgeReply:
+    """A new time zone (read like a time phrase: "Pacific", "London") - and
+    the reminder parked waiting for it, set now."""
+    phrase = await reading.read(command.when_text or command.target_text or command.request, ctx.now,
+                                prefs.timezone or "UTC", llm_complete, user_id=ctx.user_id)
+    zone = phrase.timezone if phrase else None
+    if zone is None:
+        return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
+    prefs.timezone, prefs.timezone_source = zone, "user"
+    pending = await _latest_pending_create(session, ctx, "timezone")
+    if pending is not None:
+        pending.status = PendingActionStatus.EXECUTED
+        resumed = await create(session, ctx, NudgeCommand(**pending.payload["command"]), llm_complete)
+        return resumed.model_copy(update={"text": f"Got it - using {time_rules.friendly_tz(zone)} time.\n{resumed.text}"})
+    return reply(S.COMPLETED, f"Done - I'll use {time_rules.friendly_tz(zone)} time for your reminders.")
+
+
 async def settings(
     session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete,
 ) -> NudgeReply:
+    """The setting the tool call names (command.setting). No setting: a
+    waiting time zone question makes the message its answer; otherwise one
+    narrow call reads it from their words (reading.read_setting); still
+    unclear, they are asked."""
     prefs = await repo.get_or_create_preferences(session, ctx.user_id)
-    text = " ".join(filter(None, [command.request, command.when_text, command.target_text]))
-
-    # Answer to "what time zone are you in?", or a change of zone - and
-    # resume the parked reminder. The zone is read like a time phrase.
-    zone_asked = await _latest_pending_create(session, ctx, "timezone") is not None
-    zone: str | None = None
-    if command.when_text or command.target_text or zone_asked or _TZ_CHANGE.search(text):
-        phrase = await reading.read(command.when_text or command.target_text or command.request, ctx.now,
-                                    prefs.timezone or "UTC", llm_complete, user_id=ctx.user_id)
-        zone = phrase.timezone if phrase else None
-    if zone is None and _TZ_CHANGE.search(text):
-        return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
-    if zone is not None:
-        prefs.timezone, prefs.timezone_source = zone, "user"
-        pending = await _latest_pending_create(session, ctx, "timezone")
-        if pending is not None:
-            pending.status = PendingActionStatus.EXECUTED
-            resumed = await create(session, ctx, NudgeCommand(**pending.payload["command"]), llm_complete)
-            return resumed.model_copy(update={"text": f"Got it - using {time_rules.friendly_tz(zone)} time.\n{resumed.text}"})
-        return reply(S.COMPLETED, f"Done - I'll use {time_rules.friendly_tz(zone)} time for your reminders.")
-
-    if _OPT_OUT.search(text):
+    setting = command.setting
+    if setting is None and await _latest_pending_create(session, ctx, "timezone") is not None:
+        setting = "time_zone"
+    if setting is None:
+        # The agent's call didn't name one: read it from their words.
+        setting = await reading.read_setting(command.request, llm_complete, user_id=ctx.user_id)
+    if setting == "time_zone":
+        return await _time_zone(session, ctx, command, prefs, llm_complete)
+    if setting == "reminders_off":
         prefs.opted_out_at = ctx.now
         repo.audit(session, ctx.user_id, "opted_out", "user")
         return reply(S.COMPLETED, "Okay - I won't message you reminders. They stay saved; say \"turn reminders back on\" any time.")
-    if _OPT_IN.search(text):
+    if setting == "reminders_on":
         prefs.opted_out_at, prefs.opted_in_at = None, prefs.opted_in_at or ctx.now
         repo.audit(session, ctx.user_id, "opted_in", "user")
         return reply(S.COMPLETED, "Reminders are back on - I'll message you here when they're due.")
-    if _DETAILED.search(text):
+    if setting == "show_text":
         prefs.privacy_mode = "detailed"
         return reply(S.COMPLETED, "Okay - reminders will show their text.")
-    if _PRIVATE.search(text):
+    if setting == "hide_text":
         prefs.privacy_mode = "private"
         return reply(S.COMPLETED, "Okay - reminder notifications won't show their text; tap Ask Wi to see it.")
-    return reply(S.NEEDS_CLARIFICATION,
-                 "What would you like to change - your time zone, whether reminders show their text, or turn reminders off/on?")
+    if setting in _SETTING_OFF_ON:
+        return await deadline_answers.toggle_category(session, ctx, *_SETTING_OFF_ON[setting])
+    return reply(S.NEEDS_CLARIFICATION, _WHICH_SETTING)
 
 
 async def _latest_pending_create(session: AsyncSession, ctx: NudgeContext, awaiting: str) -> PendingAgentAction | None:

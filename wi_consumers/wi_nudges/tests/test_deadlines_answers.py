@@ -360,7 +360,7 @@ async def test_why_did_you_remind_me_names_the_email(db, make_user, live):
     user_id, phone, _, pending = await asked(db, make_user, live)
     await tap(user_id, phone, pending.id, "y")
     reply = await service.handle_command(
-        NudgeContext(user_id, phone, "wamid.in.8", NOW), NudgeCommand(action="list", request="why did you remind me about that", target_text="Acme"))
+        NudgeContext(user_id, phone, "wamid.in.8", NOW), NudgeCommand(action="list", request="why did you remind me about that", why=True, target_text="Acme"))
     assert "after an email from Acme Electric (received Oct 29) mentioned the deadline" in reply.text
 
 
@@ -400,12 +400,6 @@ async def test_a_guessed_zone_is_named_in_details_and_in_the_confirmation(db, ma
         (await session.get(NudgePreference, user_id)).timezone_source = "calendar"
     assert "9:00 AM Pacific time" in (await typed(user_id, phone, "details")).text
     assert (await typed(user_id, phone, "yes", wamid="wamid.in.2")).text == "Done. I'll remind you on Friday, November 13 at 9:00 AM Pacific time."
-
-
-async def test_text_that_is_not_a_toggle_is_left_for_the_agent():
-    import uuid as _uuid
-
-    assert await service.handle_suggestion_toggle(_uuid.uuid4(), "+1415", "yes", "wamid.x") is None
 
 
 async def test_an_answer_to_someone_elses_question_is_refused(db, make_user, live):

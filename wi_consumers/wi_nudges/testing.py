@@ -96,3 +96,19 @@ async def read_without_a_model(  # noqa: PLR0913 - reading.read signature
 ) -> Reading | None:
     """reading.read, without the model."""
     return read(when_text, now_utc, tz_name)
+
+
+# The settings the agent's words map to, for tests (reading.read_setting).
+_SETTING_WORDS = {
+    "stop messaging me": "reminders_off", "turn off reminders": "reminders_off", "turn reminders off": "reminders_off",
+    "no more reminders": "reminders_off", "turn reminders back on": "reminders_on",
+    "hide my reminder text on the lock screen": "hide_text", "show the reminder text": "show_text",
+    "change my time zone to london": "time_zone", "stop suggesting promises": "promises_off",
+    "suggest promises again": "promises_on", "stop suggesting deadlines": "deadlines_off",
+    "suggest deadlines again": "deadlines_on",
+}
+
+
+async def read_setting_without_a_model(request: str, llm_complete: object, *, user_id: object) -> str | None:
+    """reading.read_setting, without the model."""
+    return _SETTING_WORDS.get(" ".join((request or "").lower().strip(" .!?").split()))

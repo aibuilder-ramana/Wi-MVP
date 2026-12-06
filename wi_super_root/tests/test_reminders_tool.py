@@ -54,7 +54,7 @@ async def test_the_reply_text_and_buttons_come_back_as_content_and_artifact(enab
 
 async def test_the_model_cannot_pass_a_timestamp_field(enabled):
     assert "start_iso" not in manage_reminders.args and "due_at" not in manage_reminders.args
-    assert set(manage_reminders.args) == {"action", "request", "title", "kind", "when_text", "target_text", "scope"}
+    assert set(manage_reminders.args) == {"action", "request", "title", "kind", "when_text", "target_text", "scope", "setting", "why"}
 
 
 async def test_a_number_not_enabled_gets_an_unavailable_reply_and_nothing_runs(monkeypatch):

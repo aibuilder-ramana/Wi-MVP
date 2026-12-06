@@ -687,7 +687,7 @@ async def test_why_did_you_remind_me_still_works_after_the_quote_is_scrubbed(db,
     await dl.purge(datetime(2027, 3, 1, 12, 0, tzinfo=UTC))
     reply = await service.handle_command(
         NudgeContext(user_id, phone, "wamid.in.9", NOW),
-        NudgeCommand(action="list", request="why did you remind me about that", target_text="Acme"),
+        NudgeCommand(action="list", request="why did you remind me about that", why=True, target_text="Acme"),
     )
     assert "after an email from Acme Electric (received Oct 29) mentioned the deadline" in reply.text
 

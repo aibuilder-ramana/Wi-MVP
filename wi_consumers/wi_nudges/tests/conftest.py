@@ -191,3 +191,4 @@ def _time_phrases_read_without_a_model(monkeypatch):
     from wi_nudges import reading, testing
 
     monkeypatch.setattr(reading, "read", testing.read_without_a_model)
+    monkeypatch.setattr(reading, "read_setting", testing.read_setting_without_a_model)

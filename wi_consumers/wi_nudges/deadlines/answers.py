@@ -4,7 +4,6 @@ worked out - service.answer_pending), so
 accepting commits the suggestion, the private reminder, its audit event and
 the pending action together - nothing is patched up afterwards.
 """
-import re
 import uuid
 from datetime import date, datetime
 from typing import Optional
@@ -33,20 +32,6 @@ from .plan import ReminderPlan, plan_for, zone_label
 
 S = NudgeStatus
 SS = SuggestionStatus
-
-# Said at any time, not only while a question is open.
-_TOGGLE_OFF = re.compile(r"^\W*stop (?:suggesting|asking(?: me)? about) (promises|deadlines)\W*$", re.I)
-_TOGGLE_ON = re.compile(r"^\W*suggest (promises|deadlines) again\W*$", re.I)
-
-
-def classify_toggle(text: str) -> tuple[str, str] | None:
-    """("off"|"on", "commitment"|"deadline") for "stop suggesting promises" / "suggest deadlines again"."""
-    for pattern, state in ((_TOGGLE_OFF, "off"), (_TOGGLE_ON, "on")):
-        match = pattern.match(text or "")
-        if match:
-            return state, ("commitment" if match.group(1).lower() == "promises" else "deadline")
-    return None
-
 
 def _plan_from_row(row: DeadlineSuggestion, now: datetime) -> ReminderPlan | None:
     if row.due_date is None or not row.tz:
@@ -229,7 +214,8 @@ async def _stop_suggesting(
 
 
 async def toggle_category(session: AsyncSession, ctx: NudgeContext, state: str, category: str) -> NudgeReply:
-    """"stop suggesting promises" / "suggest promises again", at any time."""
+    """Promise / deadline suggestions off or on, at any time (manage_reminders
+    with setting promises_off / deadlines_on ...)."""
     off = state == "off"
     await commit_store.set_suppressed(session, ctx.user_id, category, off, ctx.now)
     repo.audit(session, ctx.user_id, "suggestions_stopped" if off else "suggestions_resumed", "user", detail={"category": category})

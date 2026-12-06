@@ -81,6 +81,11 @@ _CODES = {
 }
 
 
+# The settings the agent sets for these words (manage_reminders setting=...).
+_SETTINGS = {"stop suggesting promises": "promises_off", "suggest promises again": "promises_on",
+             "stop suggesting deadlines": "deadlines_off", "suggest deadlines again": "deadlines_on"}
+
+
 def answer_code(text: str) -> str | None:
     return _CODES.get(" ".join((text or "").lower().strip(" .!?").split()))
 
@@ -94,8 +99,9 @@ async def typed_answer(user_id, phone, text, wamid="wamid.in.1", now=NOW, llm_co
     from wi_nudges import repository as repo
     from wi_nudges import service
 
-    if service.is_suggestion_toggle(text):          # the webhook applies these directly
-        return await service.handle_suggestion_toggle(user_id, phone, text, wamid, now)
+    if (setting := _SETTINGS.get(text.lower().strip(" .!"))) is not None:      # the agent's manage_reminders call
+        return await service.handle_command(ctx(user_id, phone, wamid or "wamid.in.1", now),
+                                            cmd("settings", text, setting=setting))
     code = answer_code(text)
     async with db_manager.session() as session:
         live = await repo.live_pending(session, user_id, now)

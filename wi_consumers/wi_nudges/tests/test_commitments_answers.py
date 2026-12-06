@@ -172,15 +172,6 @@ async def test_a_late_yes_to_a_question_that_was_replaced_is_told_it_is_out_of_d
     assert (old.status, old.suppressed_reason) == ("SUPPRESSED", "replaced") and new.status == "PENDING"
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("stop suggesting promises", ("off", "commitment")), ("Stop suggesting deadlines.", ("off", "deadline")),
-    ("suggest promises again", ("on", "commitment")), ("suggest deadlines again", ("on", "deadline")),
-    ("suggest promises", None), ("stop suggesting", None),
-])
-async def test_toggles_are_classified(text, expected):
-    assert answers.classify_toggle(text) == expected
-
-
 # ---------------------------------------------------------------------- why
 
 async def test_why_did_you_remind_me_names_the_email_and_the_quote(db, make_user, live):
@@ -188,7 +179,7 @@ async def test_why_did_you_remind_me_names_the_email_and_the_quote(db, make_user
     await typed(user_id, phone, "yes")
     reply = await service.handle_command(
         NudgeContext(user_id, phone, "wamid.in.8", NOW),
-        NudgeCommand(action="list", request="why did you remind me about that", target_text="Sarah"))
+        NudgeCommand(action="list", request="why did you remind me about that", why=True, target_text="Sarah"))
     assert "Follow up with Sarah Chen, due Mon Nov 2" in reply.text and "email you sent to Sarah Chen on Oct 29" in reply.text
     assert "I'll send the proposal by Monday." in reply.text and "you said yes" in reply.text
 

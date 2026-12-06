@@ -18,7 +18,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import Any
+from typing import Any, cast, get_args
 from zoneinfo import ZoneInfo
 
 from llm_gateway.usage import Feature, LLMUsage
@@ -138,3 +138,31 @@ async def read(
         logger.warning("reading the time phrase failed", exc_info=True)
         return None
 
+
+
+SETTINGS: tuple[str, ...] = get_args(schemas.Setting)
+
+_SETTING_SYSTEM = """A user of a WhatsApp reminders assistant asked to change a reminder setting. Which one? Reply with ONLY {"setting": one of the names below, or null if it is none of them or unclear}:
+- "time_zone": change the time zone they're in ("I'm in London now", "use New York time")
+- "reminders_off": stop all reminder messages ("stop messaging me", "turn reminders off", "no more reminders")
+- "reminders_on": start them again ("turn reminders back on")
+- "hide_text": reminder notifications without their text ("hide the text", "private on my lock screen")
+- "show_text": show the text again
+- "promises_off" / "promises_on": stop / restart suggestions about things they promised in email
+- "deadlines_off" / "deadlines_on": stop / restart suggestions about deadlines in their email"""
+
+
+async def read_setting(request: str, llm_complete: LlmComplete, *, user_id: uuid.UUID) -> schemas.Setting | None:
+    """The setting a settings request asks for, when the agent's call didn't
+    name one - one narrow call, the answer checked against the known
+    settings. None: unclear, no model or a failed call (the user is asked)."""
+    if llm_complete is None or not (request or "").strip():
+        return None
+    try:
+        data = json.loads(await llm_complete(_SETTING_SYSTEM, f"Their message: {request[:300]!r}",
+                                             LLMUsage(Feature.NUDGES_SETTINGS, user_id)))
+    except Exception:
+        logger.warning("reading the setting failed", exc_info=True)
+        return None
+    setting = data.get("setting") if isinstance(data, dict) else None
+    return cast("schemas.Setting", setting) if setting in SETTINGS else None
