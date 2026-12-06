@@ -1,0 +1,154 @@
+"""The hand-run evals (evals_reply_router.py, evals_missing_details.py,
+evals_reminders.py) must be well-formed - an expected item that is
+waiting, an answer it takes, a time that parses - and their pass checks
+must judge correctly, or a pass would mean nothing. No model is called
+here: the runners are tested with the model stubbed."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from wi_nudges import time_rules
+from wi_nudges.reading import SETTINGS
+from wi_super_root import evals_missing_details as md
+from wi_super_root import evals_reminders as rem
+from wi_super_root import evals_reply_router as rr
+from wi_super_root.agent.clarify.missing_details import Settled
+from wi_super_root.agent.reply.router import DECISIONS, Decision
+from wi_super_root.agent.waiting.store import DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER
+
+# --- the reply router -------------------------------------------------------------------------
+
+
+def test_router_cases_are_many_unique_and_cover_every_group():
+    names = [c.name for c in rr.CASES]
+    assert len(rr.CASES) >= 90 and len(set(names)) == len(names)
+    decisions = {c.expected.decision for c in rr.CASES}
+    assert decisions == set(DECISIONS)                                    # every decision is evaluated
+    assert sum(bool(c.expected.more) for c in rr.CASES) >= 8              # several items in one message
+    assert sum(len(c.items) >= 2 for c in rr.CASES) >= 20                 # several items waiting
+    assert any(not c.items for c in rr.CASES)                            # nothing waiting
+    codes = {d.answer for c in rr.CASES for d in (c.expected, *c.expected.more)}
+    assert {"y", "n", "1", "2", "d", "s", DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER} <= codes
+
+
+@pytest.mark.parametrize("case", rr.CASES, ids=lambda c: c.name)
+def test_every_router_case_expects_something_that_can_be_answered(case):
+    assert case.expected.decision in DECISIONS
+    if case.expected.decision in ("answer", "modify"):
+        answers = [case.expected, *case.expected.more]
+        assert len({d.item for d in answers}) == len(answers)            # never the same item twice
+        for d in answers:
+            item = next((i for i in case.items if i.ref == d.item), None)
+            assert item is not None
+            if case.expected.decision == "answer":
+                assert d.answer in {code for code, _ in item.answers}
+    if case.expected.decision == "which":
+        assert case.items                                                # "which one" needs something waiting
+    assert not case.request_has or case.expected.decision == "answer"
+    assert not case.rest_has or case.expected.decision == "answer"
+
+
+def test_router_pass_check():
+    case = next(c for c in rr.CASES if c.name == "two answers and a new request")
+    got = Decision("answer", case.expected.more[0].item, "y", rest="and what's the WEATHER?",
+                   more=(Decision("answer", case.expected.item, "y"),))
+    assert rr.passed(case, got)                                          # order-free, rest has "weather"
+    assert not rr.passed(case, Decision("answer", case.expected.item, "y", rest="what's the weather?"))   # one missing
+    lld = next(c for c in rr.CASES if c.name == "answers all questions")
+    assert rr.passed(lld, Decision("answer", lld.expected.item, DETAILS_ANSWER, request="Prepare for LLD, backend, in 2 weeks"))
+    assert not rr.passed(lld, Decision("answer", lld.expected.item, DETAILS_ANSWER, request="Prepare for LLD"))
+    ordered = next(c for c in rr.CASES if c.name == "send one, cancel the other")
+    swapped = Decision("answer", ordered.expected.more[0].item, "n", more=(Decision("answer", ordered.expected.item, "y"),))
+    assert not rr.passed(ordered, swapped)                               # in order unless order-free
+    assert rr.passed(next(c for c in rr.CASES if c.name == "thanks after a draft is not a yes"), Decision("ack", reply="Anytime!"))
+
+
+async def test_router_run_asks_once_per_case_and_reports(monkeypatch, capsys):
+    calls = []
+
+    async def decide(message, recent, items, *, user_id):
+        calls.append(message)
+        return Decision("new")
+
+    monkeypatch.setattr(rr, "decide", decide)
+    results = await rr.run()
+    assert calls == [c.message for c in rr.CASES]
+    count = rr.print_report(results)
+    expected_new = sum(c.expected == Decision("new") for c in rr.CASES)
+    assert count == expected_new and f"{expected_new}/{len(rr.CASES)} reply router cases passed" in capsys.readouterr().out
+
+
+# --- missing details ----------------------------------------------------------------------------
+
+
+def test_missing_details_cases_are_well_formed():
+    names = [c.name for c in md.CASES]
+    assert len(md.CASES) >= 20 and len(set(names)) == len(names)
+    for case in md.CASES:
+        assert case.kind in ("email", "calendar") and case.outcome in ("draft", "ask", "agent"), case.name
+        assert (case.outcome == "ask") == bool(case.needs), case.name
+        if case.kind == "calendar" and case.outcome == "draft":
+            assert case.at and (case.days_ahead is not None or case.weekday is not None), case.name
+        if case.at:
+            datetime.strptime(case.at, "%H:%M")
+    assert {c.outcome for c in md.CASES} == {"draft", "ask", "agent"}
+
+
+def test_missing_details_pass_check():
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=ZoneInfo(md.ZONE))
+    case = next(c for c in md.CASES if c.name == "tomorrow at 3pm")
+    good = Settled("draft", {"summary": "Call with Ravi", "start": datetime(2026, 12, 8, 15, 0, tzinfo=ZoneInfo(md.ZONE))})
+    assert md.passed(case, good, now)
+    assert not md.passed(case, Settled("draft", {**good.fields, "start": datetime(2026, 12, 9, 15, 0, tzinfo=ZoneInfo(md.ZONE))}), now)
+    assert not md.passed(case, Settled("ask", good.fields), now) and not md.passed(case, None, now)
+    email = next(c for c in md.CASES if c.name == "content given")
+    assert md.passed(email, Settled("draft", {"to": "landlord@example.com", "body": "The rent will be 3 days late."}), now)
+    assert not md.passed(email, Settled("draft", {"to": "landlord@example.com", "body": "Hello"}), now)
+
+
+async def test_missing_details_run_uses_the_real_settle_with_the_fill_stubbed(monkeypatch, capsys):
+    async def fill(user_id, system, prompt, fields):
+        return {f: "" for f in fields}                                # the model gave nothing
+
+    monkeypatch.setattr(md.missing_details, "fill", fill)
+    results = await md.run()
+    by_name = {case.name: got for case, got, _ in results}
+    assert by_name["content given"].outcome == "ask"                  # nothing filled -> still missing
+    assert by_name["email: second miss goes to the agent"].outcome == "agent"
+    md.print_report(results)
+    assert "missing-details cases passed" in capsys.readouterr().out
+
+
+# --- reminders -----------------------------------------------------------------------------------
+
+
+def test_reminder_cases_are_well_formed():
+    names = [c.name for c in rem.TIME_CASES] + [c.name for c in rem.SETTING_CASES]
+    assert len(rem.TIME_CASES) >= 30 and len(set(names)) == len(names)
+    for case in rem.TIME_CASES:
+        assert sum(bool(x) for x in (case.due, case.needs, case.zone)) == 1, case.name
+        if case.due:
+            assert datetime.strptime(case.due, "%Y-%m-%d %H:%M") > datetime(2026, 10, 29, 15, 0), case.name
+        assert case.needs in ("", "which_day", "month_end", "past", "unparsed"), case.name
+    assert {c.setting for c in rem.SETTING_CASES} - {None} == set(SETTINGS)    # every setting is evaluated
+
+
+def test_reminder_pass_check():
+    case = next(c for c in rem.TIME_CASES if c.name == "every friday until a date")
+    got = time_rules.Resolved(due_local=datetime(2026, 10, 30, 17, 0), recurrence={"freq": "weekly", "interval": 1, "byday": [4]},
+                              ends_on=case.ends_on)
+    assert rem.time_passed(case, got, None)
+    assert not rem.time_passed(case, time_rules.Resolved(due_local=datetime(2026, 10, 30, 17, 0)), None)   # no repeat
+    duration = next(c for c in rem.TIME_CASES if c.name == "in 2 hours")
+    assert not rem.time_passed(duration, time_rules.Resolved(due_local=datetime(2026, 10, 29, 17, 0), confirm=True), None)
+    assert rem.time_passed(next(c for c in rem.TIME_CASES if c.zone), time_rules.Resolved(), "Europe/London")
+
+
+async def test_reminder_runs_go_through_the_stand_in_here(capsys):
+    """conftest swaps reading.read / read_setting for wi_nudges/testing.py's
+    stand-ins, so this never reaches a model."""
+    times, settings = await rem.run_times(), await rem.run_settings()
+    assert len(times) == len(rem.TIME_CASES) and len(settings) == len(rem.SETTING_CASES)
+    rem.print_report(times, settings)
+    assert "reminder cases passed" in capsys.readouterr().out
