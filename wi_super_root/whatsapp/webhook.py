@@ -409,40 +409,6 @@ async def _try_consume_whatsapp_link_token(from_number: str, token: str, display
     return True
 
 
-async def _handle_possible_suggestion_toggle(
-    from_number: str, body: str, display_name: str | None, message_id: str | None,
-) -> None:
-    """"stop suggesting promises" / "suggest deadlines again": a setting,
-    applied directly; anything else goes to the agent as usual. (An answer
-    to a suggestion - yes, no, details - is the agent's one yes/no step,
-    like every other answer: agent/reply/router.py.)"""
-    async def resolve() -> tuple[User | None, NudgeReply | None]:
-        user = await get_user_by_phone(from_number)
-        if user is None:
-            return None, None
-        return user, await nudges_service.handle_suggestion_toggle(user.id, from_number, body, message_id)
-
-    user, reply = await _with_retries(resolve)
-    if reply is None:
-        await _answer_via_agent(
-            from_number, body, send_text_message,
-            send_carousel_fn=_send_recommendation_carousel,
-            send_expert_carousel_fn=_send_expert_carousel,
-            profile_name=display_name,
-            message_id=message_id, send_buttons_fn=send_reply_buttons_message,
-        )
-        return
-    if user is None:  # resolve() only returns a reply for a found user
-        raise RuntimeError("resolve() returned a reply without a user")
-    await touch_nudge_window(user.id)
-    await send_pending_nudge_disclosures(user.id, from_number, send_text_message)
-    await send_agent_reply(
-        send_text_message, send_reply_buttons_message, from_number,
-        AgentReply([OutboundMessage(reply.text, [{"id": b.id, "title": b.title} for b in reply.buttons])]),
-    )
-    await record_assistant_message(user.id, from_number, reply.text)   # the agent's thread never saw this exchange
-
-
 async def _handle_possible_link_code(
     from_number: str, body: str, token: str, display_name: str | None, message_id: str | None = None,
 ) -> None:
@@ -559,12 +525,6 @@ async def _handle_text(delivery: _Delivery, body: str) -> None:
         "meta whatsapp message received",
         extra={"from_number": from_number, "body_preview": body[:80]},
     )
-    if plumbing and nudges_service.is_suggestion_toggle(body):
-        _schedule(
-            delivery.background_tasks, plumbing, message_id, _handle_possible_suggestion_toggle, from_number, body,
-            _profile_name_for(from_number, delivery.contacts), message_id,
-        )
-        return
     delivery.schedule_agent_answer(body)
 
 

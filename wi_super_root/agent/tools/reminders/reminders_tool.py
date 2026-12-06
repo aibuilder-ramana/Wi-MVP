@@ -18,6 +18,7 @@ from llm_gateway.clients import acomplete
 from llm_gateway.usage import LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_nudges import NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
+from wi_nudges.schemas import Setting
 from wi_nudges.service import handle_command
 from wi_super_root.agent.llm import fast_client
 
@@ -53,6 +54,8 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
     when_text: str | None = None,
     target_text: str | None = None,
     scope: Literal["occurrence", "series", "all", "unspecified"] = "unspecified",
+    setting: Setting | None = None,
+    why: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Create and manage the user's reminders ("nudges") that Wi sends them
     on WhatsApp. Use for "remind me to...", "nudge me...", "don't let me
@@ -70,6 +73,8 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
     - when_text: the time phrase exactly as said ("tomorrow at 3", "every Friday at 5pm", "in 2 hours", "Pacific" when answering a time-zone question). Include a stated zone/city ("9am in London").
     - target_text: which existing reminder - the number from a list ("3"), words from its title, or "all". Leave empty for "it"/"that one".
     - scope: "series" for "all future", "occurrence" for "just this one", "all" for everything, else "unspecified".
+    - setting: for settings, what to change: time_zone (a new zone, or the answer to "what time zone are you in?" - put the place in when_text), reminders_off ("stop messaging me") / reminders_on, hide_text (reminders without their text) / show_text, promises_off / promises_on ("stop suggesting promises"), deadlines_off / deadlines_on.
+    - why: for list, true when they ask why Wi reminded them.
 
     The reply is sent to the user exactly as returned - call this tool
     alone (not in the same step as another tool), once per reminder, and
@@ -88,7 +93,7 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
             NudgeContext(user_id, from_number, inbound_message_id, datetime.now(UTC)),
             NudgeCommand(
                 action=action, request=request, title=title, kind=kind, when_text=when_text,
-                target_text=target_text, scope=scope,
+                target_text=target_text, scope=scope, setting=setting, why=why,
             ),
             llm_complete=_llm_complete,
         )

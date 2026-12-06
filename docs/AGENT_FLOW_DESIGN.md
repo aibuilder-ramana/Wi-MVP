@@ -207,9 +207,12 @@ agent/
    - 4a: times read by one narrow call (`wi_nudges/reading.py`), the
      grammar and its model fallback deleted; the rules stay in
      `time_rules.py`.
-   - 4b: the tool turns the message into typed fields (action, title,
-     kind, schedule, target, scope, settings) - the settings / title /
-     "why" regexes go; `wi_nudges` takes typed calls.
+   - 4b: typed fields from the agent's tool call (already structured
+     output, so no extra model call): `setting` (time zone, reminders
+     on/off, hide/show text, promise / deadline suggestions on/off) and
+     `why`; a title is required. The settings / title / "why" regexes and
+     the webhook's "stop suggesting promises" path are deleted - that
+     message goes to the agent like any other.
    - 4c: the questions (time zone, which day, month end, confirm, scope)
      move to `clarify/reminder.py` on the shared waiting items; one time
      zone (the users table) instead of two.

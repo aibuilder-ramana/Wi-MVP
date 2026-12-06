@@ -102,27 +102,6 @@ async def handle_tap(  # noqa: PLR0913 - entry point the webhook and tests call;
     )
 
 
-def is_suggestion_toggle(text: str) -> bool:
-    """"stop suggesting promises" / "suggest deadlines again" - a setting,
-    valid with or without an open question. Cheap: no database round trip."""
-    return deadline_answers.classify_toggle(text) is not None
-
-
-async def handle_suggestion_toggle(
-    user_id: uuid.UUID, from_number: str, text: str, wamid: str | None, now: datetime | None = None,
-) -> NudgeReply | None:
-    """Turns promise / deadline suggestions off or on. None when `text`
-    isn't such a toggle (the caller sends it to the agent as usual)."""
-    toggle = deadline_answers.classify_toggle(text)
-    if toggle is None:
-        return None
-    ctx = NudgeContext(user_id, from_number, wamid, now or datetime.now(UTC))
-    return await _idempotent(
-        ctx, "suggestion_toggle", hashlib.sha1(f"toggle:{toggle}".encode(), usedforsecurity=False).hexdigest()[:24],
-        lambda session: deadline_answers.toggle_category(session, ctx, *toggle),
-    )
-
-
 async def answer_pending(  # noqa: PLR0913 - entry point the agent and tests call; now/llm_complete are test seams
     user_id: uuid.UUID, from_number: str, wamid: str | None, pending_id: uuid.UUID, answer: str,
     now: datetime | None = None, llm_complete: LlmComplete = None,

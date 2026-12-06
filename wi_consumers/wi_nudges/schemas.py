@@ -32,6 +32,12 @@ Action = Literal[
     "undo", "settings", "unknown",
 ]
 Scope = Literal["occurrence", "series", "all", "unspecified"]
+# What a settings command changes - typed by the agent's tool call, never
+# matched from the words.
+Setting = Literal[
+    "time_zone", "reminders_off", "reminders_on", "hide_text", "show_text",
+    "promises_off", "promises_on", "deadlines_off", "deadlines_on",
+]
 
 
 class ButtonSpec(BaseModel):
@@ -61,6 +67,8 @@ class NudgeCommand(BaseModel):
     when_text: str | None = None
     target_text: str | None = None
     scope: Scope = "unspecified"
+    setting: Setting | None = None      # settings: what to change
+    why: bool = False                   # list: "why did you remind me?"
 
 
 @dataclass(frozen=True)

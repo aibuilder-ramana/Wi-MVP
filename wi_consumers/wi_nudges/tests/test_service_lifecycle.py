@@ -408,33 +408,33 @@ async def test_undo_after_24h_is_a_reopen(db, make_user):
 async def test_stop_messaging_me_opts_out_without_deleting_anything(db, make_user):
     user_id, phone = await make_user()
     _, occ = await make_nudge(db, user_id)
-    reply = await run(user_id, phone, "settings", "stop messaging me")
+    reply = await run(user_id, phone, "settings", "stop messaging me", setting="reminders_off")
     assert "won't message you" in reply.text
     async with db.session() as session:
         assert (await session.get(NudgePreference, user_id)).opted_out_at is not None
     assert (await get_occurrence_row(db, occ)).state == "SCHEDULED"
 
 
-@pytest.mark.parametrize("phrase", ["turn off reminders", "turn reminders off", "stop reminders", "no more reminders"])
-async def test_opt_out_phrasings(db, make_user, phrase):
+async def test_a_settings_call_without_a_setting_asks_what_to_change(db, make_user):
     user_id, phone = await make_user()
-    await run(user_id, phone, "settings", phrase)
+    reply = await run(user_id, phone, "settings", "turn off reminders")      # the agent names the setting, not the words
+    assert reply.text.startswith("What would you like to change")
     async with db.session() as session:
-        assert (await session.get(NudgePreference, user_id)).opted_out_at is not None
+        assert (await session.get(NudgePreference, user_id)).opted_out_at is None
 
 
 async def test_turning_reminders_back_on(db, make_user):
     user_id, phone = await make_user()
-    await run(user_id, phone, "settings", "stop messaging me")
-    await run(user_id, phone, "settings", "turn reminders back on")
+    await run(user_id, phone, "settings", "stop messaging me", setting="reminders_off")
+    await run(user_id, phone, "settings", "turn reminders back on", setting="reminders_on")
     async with db.session() as session:
         assert (await session.get(NudgePreference, user_id)).opted_out_at is None
 
 
 async def test_privacy_mode_and_timezone_changes(db, make_user):
     user_id, phone = await make_user()
-    await run(user_id, phone, "settings", "hide my reminder text on the lock screen")
-    await run(user_id, phone, "settings", "change my time zone to London")
+    await run(user_id, phone, "settings", "hide my reminder text on the lock screen", setting="hide_text")
+    await run(user_id, phone, "settings", "change my time zone to London", setting="time_zone")
     async with db.session() as session:
         prefs = await session.get(NudgePreference, user_id)
     assert prefs.privacy_mode == "private" and prefs.timezone == "Europe/London"
@@ -598,7 +598,7 @@ async def test_pause_all_and_resume_all(db, make_user):
 async def test_why_says_the_user_set_it(db, make_user):
     user_id, phone = await make_user()
     await make_nudge(db, user_id, "call Mom", due=at(hours=-1), fired=True)
-    reply = await run(user_id, phone, "list", "why did you remind me about that?")
+    reply = await run(user_id, phone, "list", "why did you remind me about that?", why=True)
     assert reply.status == S.COMPLETED and 'You asked me to remind you about "call Mom"' in reply.text
 
 
