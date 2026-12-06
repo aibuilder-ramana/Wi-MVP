@@ -59,7 +59,7 @@ from wi_super_root.agent.tools.answers.criticality import gate as criticality_ga
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
-from wi_super_root.onboarding import handle_presignup
+from wi_super_root.onboarding import sign_up
 from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp.formatting import (
     BUTTON_BODY_MAX_CHARS,
@@ -67,7 +67,7 @@ from wi_super_root.whatsapp.formatting import (
     split_for_whatsapp,
     to_whatsapp,
 )
-from wi_super_root.whatsapp.reply import AgentReply
+from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
 
 logger = logging.getLogger("wi_super_root")
 
@@ -376,7 +376,7 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
 
 
 async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
-    """Fills `outcome`: the agent is off, the number is not linked, a pre-signup chat, or the real agent."""
+    """Fills `outcome`: the agent is off, the number is not linked, a new number signing up, or the real agent."""
     from_number = turn.from_number
     if not get_data_access_settings().feature_flags.agent_enabled_for(from_number):
         outcome.status = "AGENT_DISABLED"
@@ -390,8 +390,24 @@ async def _produce_answer(turn: _Turn, outcome: _Outcome) -> None:
         outcome.status = "NOT_LINKED"
         outcome.answer = not_linked_message()
     else:
+        await _sign_up_and_answer(turn, flags, outcome)
+
+
+async def _sign_up_and_answer(turn: _Turn, flags: FeatureFlags, outcome: _Outcome) -> None:
+    """A new number: its account is created and the welcome sent (onboarding/
+    signup.py), then its first message is answered like any other - never
+    lost behind the welcome. Wi full: that is the whole reply."""
+    signup = await sign_up(turn.from_number, turn.profile_name)
+    user = await get_user_by_phone(turn.from_number) if signup.created else None
+    if user is None:
         outcome.status = "PRESIGNUP"
-        outcome.answer = await handle_presignup(from_number, turn.body, turn.profile_name)
+        outcome.answer = signup.welcome
+        return
+    await _answer_signed_in(turn, user, flags, outcome)
+    if signup.welcome and outcome.agent_reply is not None:
+        # The template didn't go out: its plain-text stand-in comes first.
+        outcome.agent_reply = AgentReply([OutboundMessage(signup.welcome), *outcome.agent_reply.messages])
+        outcome.answer = outcome.agent_reply.text
 
 
 async def _compute_carousels(turn: _Turn, user_id: uuid.UUID, query: str, *, decided: bool = False) -> list[_Carousel]:

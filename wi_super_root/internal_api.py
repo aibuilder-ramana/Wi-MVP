@@ -243,18 +243,11 @@ async def claude_save_profile(body: ClaudeSaveProfileRequest) -> dict[str, objec
 
 
 async def _delete_presignup_thread(session: AsyncSession, phone_number: str) -> None:
-    """Deletes the LangGraph thread presignup_graph keys by raw phone
-    digits (thread_id=from_number, see onboarding/__init__.py's
-    handle_presignup) - a different key space from the main agent's own
-    thread_id=str(user_id), so it needs its own direct delete rather than
-    get_checkpointer().adelete_thread(), which only takes one thread_id at
-    a time and can't be pointed at this one without already knowing the
-    exact digit string Meta sent. Confirmed live (2026-11-05): leaving
-    this standing across repeated test wipe/re-signup cycles accumulates
-    history, and the react_agent then sometimes answers "you're in" from
-    that memory without actually re-calling confirm_signup - no account
-    gets created and no real wi_welcome_v1 template gets sent, with
-    nothing to show for it in Postgres.
+    """Deletes the old sign-up chat thread, keyed by raw phone digits
+    (thread_id=from_number) by the sign-up agent removed 2026-12-06
+    (onboarding/signup.py is plain code now and writes none). Kept so a
+    number that signed up before then leaves nothing behind - a different
+    key space from the agent's own thread_id=str(user_id).
     """
     # Every digit, country code included: the last ten alone would also
     # delete another country's number that ends the same way.

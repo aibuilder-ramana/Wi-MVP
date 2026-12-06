@@ -15,6 +15,7 @@ from sqlalchemy import select
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.demo.result import RecommendationResult
+from wi_super_root.onboarding import Signup
 from wi_super_root.tests._pg import bound_database, needs_db
 from wi_super_root.whatsapp import turns as pipeline
 from wi_super_root.whatsapp.reply import AgentReply, OutboundMessage
@@ -53,6 +54,7 @@ def world(monkeypatch):
         reply=AgentReply.from_text("the answer"), agent_calls=[], events=[], sent=[], buttons=[],
         button_result="wamid.b", presignup=[], touched=[], disclosed=[], recs=[], rec_queries=[],
         checkpoint=[], carousels=[], users_words=[],
+        signup=Signup(created=True), new_user=SimpleNamespace(id=uuid.uuid4(), phone_number="+" + PHONE),
     )
 
     async def get_user(phone):
@@ -67,9 +69,11 @@ def world(monkeypatch):
     async def record(from_number, body, status, duration_ms, error_message, user_id=None):
         state.events.append(SimpleNamespace(status=status, error=error_message, user_id=user_id, body=body))
 
-    async def presignup(from_number, body, profile_name):
-        state.presignup.append((from_number, body, profile_name))
-        return "welcome!"
+    async def presignup(from_number, profile_name):
+        state.presignup.append((from_number, profile_name))
+        if state.signup.created:
+            state.user = state.new_user
+        return state.signup
 
     async def touch(user_id):
         state.touched.append(user_id)
@@ -94,7 +98,7 @@ def world(monkeypatch):
     monkeypatch.setattr(pipeline, "get_user_by_phone", get_user)
     monkeypatch.setattr(pipeline, "ainvoke_agent", agent)
     monkeypatch.setattr(pipeline, "_record_agent_event", record)
-    monkeypatch.setattr(pipeline, "handle_presignup", presignup)
+    monkeypatch.setattr(pipeline, "sign_up", presignup)
     monkeypatch.setattr(pipeline, "touch_nudge_window", touch)
     monkeypatch.setattr(pipeline, "send_pending_nudge_disclosures", disclose)
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", recommend)
@@ -134,24 +138,31 @@ async def test_an_unknown_number_without_onboarding_gets_the_not_linked_message(
     assert len(world.sent) == 1 and world.presignup == [] and world.agent_calls == []
 
 
-async def test_an_unknown_number_with_onboarding_goes_through_presignup(world):
+async def test_a_new_number_signs_up_and_its_first_message_is_answered(world):
     world.user = None
     world.flags.onboarding = True
-    await answer(world, body="hello", profile_name="Asha")
-    assert world.presignup == [(PHONE, "hello", "Asha")]
-    assert world.sent == ["welcome!"] and world.events[0].status == "PRESIGNUP"
+    await answer(world, body="remind me to call mom at 6", profile_name="Asha")
+    assert world.presignup == [(PHONE, "Asha")]
+    assert world.agent_calls == [("remind me to call mom at 6", None)]       # not lost behind the welcome
+    assert world.sent == ["the answer"] and world.events[0].status == "SUCCESS"
+    assert world.events[0].user_id == world.new_user.id
 
 
-async def test_presignup_that_already_sent_the_welcome_template_sends_nothing_more(world, monkeypatch):
+async def test_when_the_template_failed_its_plain_welcome_comes_before_the_answer(world):
     world.user = None
     world.flags.onboarding = True
+    world.signup = Signup(created=True, welcome="You're all set!")
+    await answer(world, body="hi")
+    assert world.sent == ["You're all set!", "the answer"]
 
-    async def silent(*_):
-        return ""
 
-    monkeypatch.setattr(pipeline, "handle_presignup", silent)
+async def test_when_wi_is_full_that_is_the_whole_reply(world):
+    world.user = None
+    world.flags.onboarding = True
+    world.signup = Signup(created=False, welcome="Wi is full right now - check back soon.")
     await answer(world)
-    assert world.sent == []
+    assert world.sent == ["Wi is full right now - check back soon."] and world.agent_calls == []
+    assert world.events[0].status == "PRESIGNUP"
 
 
 async def test_a_signed_in_user_gets_the_agents_answer_and_success_is_recorded(world):
