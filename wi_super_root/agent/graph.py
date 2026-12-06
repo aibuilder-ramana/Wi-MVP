@@ -40,6 +40,9 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent.answers import plan as answer_buttons
+from wi_super_root.agent.answers import run as answers
+from wi_super_root.agent.answers.run import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.clarify.missing_details import TOOL_QUESTION_KIND
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
@@ -62,9 +65,6 @@ from wi_super_root.agent.reply import router
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.system_prompt import build_system_prompt, with_current_date
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
-from wi_super_root.agent.tools.answers import get_answer_tool
-from wi_super_root.agent.tools.answers import plan as answer_buttons
-from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
@@ -347,7 +347,7 @@ async def _answer_in_code(graph: Any, config: RunnableConfig, said: str, plan: r
     question = plan.answer or said
     thread = await memory_context.load_thread(graph, str(config["configurable"]["user_id"]))
     state = {**await _turn_inputs(config, question), "messages": [*thread, thread_messages.user_message(said)]}
-    text, artifact = await get_answer_tool.answer(question, plan.details, config, state, make_plan=plan.make_plan,
+    text, artifact = await answers.answer(question, plan.details, config, state, make_plan=plan.make_plan,
                                                   answered=True)
     call = {"id": f"code_{uuid.uuid4().hex[:16]}", "name": "get_answer", "args": {"question": question}}
     called = [AIMessage("", tool_calls=[call]), ToolMessage(text, tool_call_id=call["id"], name="get_answer", artifact=artifact)]

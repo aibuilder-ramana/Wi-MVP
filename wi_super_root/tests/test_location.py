@@ -10,11 +10,11 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.answers.write import exa as _exa
+from wi_super_root.agent.answers.write import research as _research
 from wi_super_root.agent.memory import user_attributes as _location
 from wi_super_root.agent.memory import user_attributes as user_identity
 from wi_super_root.agent.memory.user_attributes import Identity, Location
-from wi_super_root.agent.tools.answers import exa as _exa
-from wi_super_root.agent.tools.answers import research as _research
 from wi_super_root.agent.tools.user import profile_tool
 
 USER = uuid.uuid4()

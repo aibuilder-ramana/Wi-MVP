@@ -146,7 +146,7 @@ async def test_a_tap_on_an_old_wi_social_card_is_ignored(wired, message):
     ("plan:no", "No thanks", "No thanks, I don't need a plan."),
 ])
 async def test_an_answer_button_tap_reaches_the_agent_as_words(wired, payload, title, words):
-    """The "Just suggest" and plan-offer buttons (agent/tools/answers/plan.py) work like typing those words."""
+    """The "Just suggest" and plan-offer buttons (agent/answers/plan.py) work like typing those words."""
     calls, _ = wired
     await handle({"id": "wamid.b", "from": "14155550100", "type": "interactive",
                   "interactive": {"type": "button_reply", "button_reply": {"id": payload, "title": title}}})

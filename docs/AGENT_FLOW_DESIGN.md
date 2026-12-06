@@ -191,7 +191,8 @@ agent/
   memory/       user_attributes.py  user_preferences.py  user_memories.py
                 user_profile_imports.py  save_checks.py  chat/
   connections/  google.py  linkedin.py  swiggy.py  google_tool.py  linkedin_tool.py
-  tools/        user/tools.py  answers/  google/  food/  reminders/
+  answers/      run.py  steps/  criticality/  write/  plan.py   (behind get_answer)
+  tools/        user/  answers/ (get_answer only)  google/  food/  reminders/
 ```
 
 ## Order (one PR each; tests only, no evals; each moves only what it touches)

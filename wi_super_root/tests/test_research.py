@@ -1,4 +1,4 @@
-"""Exa research (answers/research.py), the Exa client
+"""Exa research (answers/write/research.py), the Exa client
 (research/exa.py) and the WhatsApp formatting every reply goes through
 (whatsapp/formatting.py)."""
 import asyncio
@@ -13,11 +13,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import general_knowledge_system_prompt
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.answers.criticality.client import Verdict
+from wi_super_root.agent.answers.write import exa as _exa
+from wi_super_root.agent.answers.write import research as _research
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.tools.answers import exa as _exa
-from wi_super_root.agent.tools.answers import research as _research
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.answers.criticality.client import Verdict
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp.formatting import (
     TARGET_CHARS,
@@ -363,10 +363,10 @@ def test_a_whole_research_sized_answer_is_one_message():
 # ------------------------------------------------- get_answer's research reply
 
 async def test_a_research_reply_is_sent_verbatim(monkeypatch):
-    from wi_super_root.agent.tools.answers import get_answer_tool
+    from wi_super_root.agent.answers import run as answers_run
 
     text = "*Steps*\n1. Reply to your landlord [1].\n\n*Sources*\n[1] Rent law\nhttps://example.com/rent"
-    artifact = {"kind": get_answer_tool.RESEARCH_ARTIFACT_KIND, "text": text}
+    artifact = {"kind": answers_run.RESEARCH_ARTIFACT_KIND, "text": text}
     call = {"name": "get_answer", "id": "c1", "type": "tool_call", "args": {"question": "q", "details": ""}}
     result = {"messages": [HumanMessage("q"), AIMessage("", tool_calls=[call]),
                            ToolMessage(text, tool_call_id="c1", artifact=artifact), AIMessage("### my own rewrite")]}
@@ -386,7 +386,7 @@ async def test_the_turn_is_scored_once_only_when_get_answer_asks():
     async def history():
         return []
 
-    from wi_super_root.agent.tools.answers.criticality import client as criticality_client
+    from wi_super_root.agent.answers.criticality import client as criticality_client
     original = criticality_client.classify
 
     async def classify(prompt, context, **_kw):

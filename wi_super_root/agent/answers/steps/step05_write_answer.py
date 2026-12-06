@@ -1,15 +1,15 @@
-"""The answer itself: Exa research (answers/research.py, sent to the user
+"""The answer itself: Exa research (answers/write/research.py, sent to the user
 exactly as written) when step03 said so, otherwise the quick web answer
-(answers/web_search.py, back to the agent to reply with)."""
+(answers/write/web_search.py, back to the agent to reply with)."""
 from wi_common.pipeline import Step
-from wi_super_root.agent.tools.answers import research as _research
-from wi_super_root.agent.tools.answers import web_search
-from wi_super_root.agent.tools.answers.steps.context import (
+from wi_super_root.agent.answers.steps.context import (
     RESEARCH_ARTIFACT_KIND,
     AnswerContext,
     about_user,
     with_profile,
 )
+from wi_super_root.agent.answers.write import research as _research
+from wi_super_root.agent.answers.write import web_search
 
 
 class WriteAnswer(Step[AnswerContext]):

@@ -17,7 +17,7 @@ from typing import Any
 
 from wi_common.config import get_settings as get_data_access_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.answers.plan")
+logger = logging.getLogger("wi_super_root.agent.answers.plan")
 
 JUST_SUGGEST = {"id": "clarify:just_suggest", "title": "Just suggest"}
 MAKE_PLAN = {"id": "plan:make", "title": "Make it a plan"}

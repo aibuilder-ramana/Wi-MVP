@@ -1,4 +1,2 @@
-"""get_answer and what is behind it: the criticality score
-(criticality/), Exa research (research.py, exa.py) and the quick web
-answer (web_search.py) - plain functions, not agent tools.
-"""
+"""get_answer, the agent's answer tool - a thin entry point; the logic is
+in agent/answers/."""

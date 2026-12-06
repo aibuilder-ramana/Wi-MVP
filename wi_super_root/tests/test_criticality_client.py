@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from wi_super_root.agent.tools.answers.criticality import client
+from wi_super_root.agent.answers.criticality import client
 
 OK = {"status": "ok", "band": "non_critical", "score": 0.1, "config_version": "criticality/v1.1"}
 

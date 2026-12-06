@@ -51,12 +51,12 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent.answers.criticality import context as criticality_context
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.answers.criticality import context as criticality_context
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import sign_up

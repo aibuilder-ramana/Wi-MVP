@@ -4,8 +4,8 @@ questions went out twice, 2026-12-04)."""
 import logging
 
 from wi_common.pipeline import Step
+from wi_super_root.agent.answers.steps.context import ALREADY_ASKED, AnswerContext
 from wi_super_root.agent.clarify import question as clarify_question
-from wi_super_root.agent.tools.answers.steps.context import ALREADY_ASKED, AnswerContext
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 

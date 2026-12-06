@@ -10,13 +10,13 @@ stepNN_name.py (or stepNNb_ to slot between two), then one line here.
     step06_plan_offer      [Make it a plan] [No thanks] after goals; done
 """
 from wi_common.pipeline import Step
-from wi_super_root.agent.tools.answers.steps.context import AnswerContext
-from wi_super_root.agent.tools.answers.steps.step01_already_asked import AlreadyAsked
-from wi_super_root.agent.tools.answers.steps.step02_clarify import Clarify
-from wi_super_root.agent.tools.answers.steps.step03_score import Score
-from wi_super_root.agent.tools.answers.steps.step04_follow_up import FollowUp
-from wi_super_root.agent.tools.answers.steps.step05_write_answer import WriteAnswer
-from wi_super_root.agent.tools.answers.steps.step06_plan_offer import PlanOffer
+from wi_super_root.agent.answers.steps.context import AnswerContext
+from wi_super_root.agent.answers.steps.step01_already_asked import AlreadyAsked
+from wi_super_root.agent.answers.steps.step02_clarify import Clarify
+from wi_super_root.agent.answers.steps.step03_score import Score
+from wi_super_root.agent.answers.steps.step04_follow_up import FollowUp
+from wi_super_root.agent.answers.steps.step05_write_answer import WriteAnswer
+from wi_super_root.agent.answers.steps.step06_plan_offer import PlanOffer
 
 ANSWER_PIPELINE: list[Step[AnswerContext]] = [
     AlreadyAsked(),
