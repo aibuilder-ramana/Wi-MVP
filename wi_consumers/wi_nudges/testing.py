@@ -76,7 +76,7 @@ def read(phrase: str, now_utc: datetime, tz_name: str) -> Reading | None:  # noq
                        no_am_pm=no_am_pm, ends_on=ends_on, sure=True)
     if re.search(r"\b(every day|daily)\b", text):
         return Reading(repeat={"freq": "daily", "interval": 1}, clock=clock, no_am_pm=no_am_pm, sure=True)
-    day = None
+    day, named = None, None
     if "tomorrow" in text:
         day = today + timedelta(days=1)
     elif "today" in text:
@@ -84,11 +84,12 @@ def read(phrase: str, now_utc: datetime, tz_name: str) -> Reading | None:  # noq
     else:
         m = re.search(r"\b(" + "|".join(_WEEKDAYS) + r")\b", text)
         if m:
-            day = _next_weekday(today, _WEEKDAYS[m.group(1)], clock, now)
+            named = _WEEKDAYS[m.group(1)]
+            day = _next_weekday(today, named, clock, now)
     part = next((p for p in ("morning", "afternoon", "evening") if p in text), "night" if "tonight" in text else None)
     if day is None and clock is None and part is None:
         return Reading(timezone=zone, sure=zone is not None)
-    return Reading(day=day, clock=clock, no_am_pm=no_am_pm, part_of_day=part, timezone=zone, sure=True)
+    return Reading(day=day, clock=clock, no_am_pm=no_am_pm, part_of_day=part, timezone=zone, sure=True, weekday=named)
 
 
 async def read_without_a_model(  # noqa: PLR0913 - reading.read signature

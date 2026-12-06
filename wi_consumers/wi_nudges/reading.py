@@ -35,7 +35,7 @@ MAX_YEARS_AHEAD = 5
 FREQS = ("daily", "weekly", "monthly")
 
 _SYSTEM = """You read a reminder's time phrase into fields. You get the user's current local date and time, and the phrase in their words. Reply with ONLY this JSON object:
-{"in_minutes": integer or null, "date": "YYYY-MM-DD" or null, "time": "HH:MM" or null, "no_am_pm": true/false, "part_of_day": "morning"|"afternoon"|"evening"|"night" or null, "repeat": null or {"freq": "daily"|"weekly"|"monthly", "interval": integer, "byday": [0-6, Monday=0] or [], "month_day": 1-31 or "last" or null}, "month_end": "last_day"|"skip" or null, "ends_on": "YYYY-MM-DD" or null, "timezone": "IANA name" or null, "sure": true/false}
+{"in_minutes": integer or null, "date": "YYYY-MM-DD" or null, "time": "HH:MM" or null, "no_am_pm": true/false, "part_of_day": "morning"|"afternoon"|"evening"|"night" or null, "repeat": null or {"freq": "daily"|"weekly"|"monthly", "interval": integer, "byday": [0-6, Monday=0] or [], "month_day": 1-31 or "last" or null}, "month_end": "last_day"|"skip" or null, "ends_on": "YYYY-MM-DD" or null, "timezone": "IANA name" or null, "weekday": 0-6 or null, "next_weekday": true/false, "sure": true/false}
 - "in_minutes": ONLY for a length of time from now in minutes or hours ("in 5 mins", "another 5 minutes", "after an hour", "2 hours", "half an hour" -> 30). Never also a date or time. A span of days or weeks ("in 3 days") is a "date" instead.
 - "date": the day, ONLY if the phrase names one ("tomorrow", "friday", "next Tuesday", "Dec 3", "in 3 days", "the thursday after next"). A weekday means the next one still ahead (today only if the time is still ahead today). null when no day is named ("at 3pm", "tonight").
 - "time": a clock time the phrase gives, 24-hour ("3pm" -> "15:00", "noon" -> "12:00", "at 5" -> "05:00"). "no_am_pm": true when the hour was said without am/pm and isn't a 24-hour time ("at 5", "at 9:30"). null when no clock time is given.
@@ -44,7 +44,10 @@ _SYSTEM = """You read a reminder's time phrase into fields. You get the user's c
 - "month_end": only if they said what to do in months without that day ("use the last day" / "skip them").
 - "ends_on": the last day of a repeat ("until Dec 31", "for 3 weeks" -> that date). null otherwise.
 - "timezone": only if the phrase names a zone or place for the time ("9am London time", "3pm Pacific", "in IST"), as an IANA name. null otherwise.
+- "weekday": the day of the week the phrase names ("friday", "on Monday", "somvar"), Monday=0 ... Sunday=6; null if it names none. For a repeat, null (the repeat's byday has it).
+- "next_weekday": true when the phrase says "next" + a weekday ("next Friday", "agle shukravar") - people mean different Fridays by it.
 - "sure": false if the phrase is unusual or you had to guess what it means; true for ordinary phrases.
+- Hindi / Hinglish: "kal" = tomorrow when said of the future, "parso" = the day after tomorrow, "aaj" = today, "subah" = morning, "dopahar" = afternoon, "shaam" = evening, "raat" = night, "baje" = o'clock ("5 baje" is "at 5", no am/pm), "agle hafte" = next week, "har" = every ("har somvar" = every Monday). Weekdays: somvar, mangalvar, budhvar, guruvar, shukravar, shanivar, ravivar.
 If the phrase gives no time at all, reply with every field null and "sure": false."""
 
 
@@ -62,6 +65,8 @@ class Reading:
     timezone: str | None = None
     sure: bool = False
     bad_date: bool = False             # the model gave a day that doesn't exist ("February 30")
+    weekday: int | None = None         # the weekday the phrase names (Monday 0), to check the date against
+    next_weekday: bool = False         # "next Friday": which Friday people mean varies
 
     @property
     def gives_a_time(self) -> bool:
@@ -82,6 +87,10 @@ def _clock(value: Any) -> time | None:
         return time.fromisoformat(str(value)) if value else None
     except ValueError:
         return None
+
+
+def _weekday(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 6 else None
 
 
 def _repeat(value: Any) -> RecurrenceRule | None:
@@ -119,7 +128,8 @@ def parse(raw: str) -> Reading:
         in_minutes=in_minutes, day=None if in_minutes else day, clock=None if in_minutes else _clock(data.get("time")),
         no_am_pm=data.get("no_am_pm") is True, part_of_day=part, repeat=_repeat(data.get("repeat")),
         month_end=month_end, ends_on=ends_on, timezone=zone if zone and valid_timezone(zone) else None,
-        sure=data.get("sure") is True, bad_date=bad_date,
+        sure=data.get("sure") is True, bad_date=bad_date, weekday=_weekday(data.get("weekday")),
+        next_weekday=data.get("next_weekday") is True,
     )
 
 

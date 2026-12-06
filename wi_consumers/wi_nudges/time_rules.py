@@ -7,11 +7,13 @@ zone.
     duration            added to now by code
     a day, no time      9:00 AM
     a part of the day   morning 9 AM, afternoon 3 PM, evening 6 PM, night 8 PM
-    "at 5" (no am/pm)   1-6 PM, 7-11 AM, 12 noon - stated in the reply
+    "at 5" (no am/pm)   the part of the day said decides ("raat 9 baje" 9 PM); else
+                        1-6 PM, 7-11 AM, 12 noon - stated in the reply
     no day              today if still ahead, else the next time it comes round
     midnight-4 AM       with no day: which day? (tonight or tomorrow night)
     monthly 29th-31st   use the last day of shorter months, or skip them?
     the past            asked again, never saved
+    weekday != date     confirmed first (and "next Friday": which one?)
 
 Everything here is pure (no I/O, no clock) so each rule is directly
 testable. Anything that can't be placed comes back with `needs` set - the
@@ -133,11 +135,25 @@ class _Moment:
     date_value: date | None
 
 
+def _hour_in_part(hour: int, part: str) -> int:
+    """A 1-12 hour said with a part of the day: morning as said (12 is
+    noon), afternoon and evening PM, night PM - except 12 (midnight) and
+    1-4 (late night, "raat 2 baje")."""
+    if part == "morning":
+        return hour
+    if part == "night":
+        return 0 if hour == 12 else hour if hour < LATE_NIGHT_END_HOUR + 1 else hour + 12
+    return hour if hour == 12 else hour + 12
+
+
 def _clock_time(reading: "Reading", result: Resolved) -> time:
     """Time of day: a clock time beats a part of the day beats the 9 AM default."""
     if reading.clock is not None:
         hour, minute = reading.clock.hour, reading.clock.minute
-        if reading.no_am_pm:
+        if reading.no_am_pm and reading.part_of_day is not None and 1 <= hour <= 12:
+            # "raat 9 baje", "5 in the evening": the part of the day says which.
+            hour = _hour_in_part(hour, reading.part_of_day)
+        elif reading.no_am_pm:
             hour, note = _bare_hour(hour)
             if note:
                 result.assumptions.append(f"assuming {note}")
@@ -241,4 +257,19 @@ def resolve(reading: "Reading | None", now_utc: datetime, tz_name: str, month_en
         return result
     result.due_local = first_due
     result.due_utc = localize(first_due, tz)
+    if _needs_a_second_look(reading, first_due):
+        result.confirm = True
     return result
+
+
+def _needs_a_second_look(reading: "Reading", due_local: datetime) -> bool:
+    """Checks in code, not the model's own "sure" (self-reported confidence
+    is overconfident): the weekday it named isn't the date's weekday - an
+    off-by-one-day date is the most common date error (Test of Time,
+    arXiv 2406.09170); or "next Friday", which people read differently.
+    Then the reminder is confirmed ("I read that as ... Is that right?")."""
+    if reading.repeat is not None:
+        return False
+    if reading.weekday is not None and due_local.weekday() != reading.weekday:
+        return True
+    return reading.next_weekday
