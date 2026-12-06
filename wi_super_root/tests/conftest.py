@@ -47,3 +47,13 @@ def _no_open_items_in_the_database(monkeypatch):
     monkeypatch.setattr(open_items, "open_item", open_item)
     monkeypatch.setattr(open_items, "park_older", park_older)
     monkeypatch.setattr(open_items, "resume_offer", resume_offer)
+
+
+@pytest.fixture(autouse=True)
+def _reminder_times_read_without_a_model(monkeypatch):
+    """Reminder times are read by a model (wi_nudges/reading.py); the
+    reminder tests here run wi_nudges for real, so a stand-in reads their
+    phrases (wi_nudges/testing.py) - no test ever reaches a real model."""
+    from wi_nudges import reading, testing
+
+    monkeypatch.setattr(reading, "read", testing.read_without_a_model)

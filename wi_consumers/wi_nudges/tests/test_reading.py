@@ -15,7 +15,7 @@ from wi_nudges.reading import Reading
 NOW = datetime(2026, 10, 29, 22, 0, tzinfo=UTC)      # Thu 3:00 PM PDT
 TZ = "America/Los_Angeles"
 USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
-# The real reading - conftest swaps reading.read for a stand-in in every other test.
+# The real reading - conftest swaps reading.read for a stand-in (wi_nudges/testing.py) in every other test.
 READ = reading.read
 
 

@@ -219,7 +219,7 @@ async def test_a_reading_the_model_was_unsure_of_is_confirmed_before_anything_is
     user_id, phone = await make_user()
     ask = await service.handle_command(
         ctx(user_id, phone, "wamid.llm"), cmd("create", "x", title="dentist", when_text="the thursday after next"))
-    assert ask.status == S.NEEDS_CONFIRMATION and "Thu Nov 5 at 9:00 AM PST" in ask.text   # fake_reading: not sure
+    assert ask.status == S.NEEDS_CONFIRMATION and "Thu Nov 5 at 9:00 AM PST" in ask.text   # wi_nudges/testing.py: not sure
     assert await occurrences(db, user_id) == []
     done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.llm.tap", now=NOW)
     assert done.status == S.COMPLETED

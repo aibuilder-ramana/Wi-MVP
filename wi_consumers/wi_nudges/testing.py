@@ -1,5 +1,7 @@
-"""A stand-in for the model that reads time phrases (wi_nudges/reading.py),
-for tests that create, snooze and move reminders with ordinary phrases:
+"""For tests only (wi_nudges and wi_super_root conftest): a stand-in for the
+model that reads time phrases (wi_nudges/reading.py), so no test reaches a
+real model. It serves tests that create, snooze and move reminders with
+ordinary phrases:
 it knows just the phrases the tests use, read against the local now as the
 real call is. Unknown phrases read as "no time" (the user is asked).
 Tests of the reading itself (test_reading.py) stub the model instead."""
@@ -7,7 +9,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from wi_nudges.reading import Reading
+from .reading import Reading
 
 _WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
 _ZONES = {"pacific": "America/Los_Angeles", "new york": "America/New_York", "london": "Europe/London",
@@ -44,7 +46,7 @@ def _next_weekday(today: date, weekday: int, clock: time | None, now: datetime) 
     return day
 
 
-def read(phrase: str, now_utc: datetime, tz_name: str) -> Reading | None:  # noqa: PLR0911, PLR0912 - one branch per kind of phrase
+def read(phrase: str, now_utc: datetime, tz_name: str) -> Reading | None:  # noqa: C901, PLR0911, PLR0912 - one branch per kind of phrase
     text = " ".join((phrase or "").lower().split())
     if not text:
         return None
@@ -87,3 +89,10 @@ def read(phrase: str, now_utc: datetime, tz_name: str) -> Reading | None:  # noq
     if day is None and clock is None and part is None:
         return Reading(timezone=zone, sure=zone is not None)
     return Reading(day=day, clock=clock, no_am_pm=no_am_pm, part_of_day=part, timezone=zone, sure=True)
+
+
+async def read_without_a_model(  # noqa: PLR0913 - reading.read signature
+    when_text: str, now_utc: datetime, tz_name: str, llm_complete: object, *, user_id: object,
+) -> Reading | None:
+    """reading.read, without the model."""
+    return read(when_text, now_utc, tz_name)
