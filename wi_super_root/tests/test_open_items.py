@@ -259,7 +259,7 @@ def agent(monkeypatch, store):
     monkeypatch.setattr(graph_module, "_route", route)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     monkeypatch.setattr(graph_module.memory_context, "load_thread", no_thread)
-    monkeypatch.setattr(graph_module.get_answer_tool, "answer", get_answer)
+    monkeypatch.setattr(graph_module.answers, "answer", get_answer)
     monkeypatch.setattr(get_settings().agent, "open_items_enabled", True)
     return SimpleNamespace(graph=graph, routed=routed, answered=calls)
 

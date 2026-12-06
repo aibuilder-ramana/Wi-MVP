@@ -13,10 +13,10 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from llm_gateway.telemetry import testing
+from wi_super_root.agent.answers.criticality import client as criticality_client
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.answers.criticality.client import Verdict
 from wi_super_root.agent.memory.chat import messages as thread_messages
-from wi_super_root.agent.tools.answers.criticality import client as criticality_client
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.answers.criticality.client import Verdict
 from wi_super_root.demo.result import RecommendationResult
 from wi_super_root.tests.test_pipeline import _people, answer, world  # noqa: F401 - world is a fixture
 from wi_super_root.whatsapp import turns as pipeline
@@ -514,7 +514,7 @@ async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(chec
 def _researched(question):
     """A turn where get_answer researched `question` - the agent's own,
     complete wording, not what the user typed."""
-    from wi_super_root.agent.tools.answers.steps.context import RESEARCH_ARTIFACT_KIND
+    from wi_super_root.agent.answers.steps.context import RESEARCH_ARTIFACT_KIND
     return [_said("do I get to offset capital gains with losses of stocks sold this year?"),
             ToolMessage("answer", name="get_answer", tool_call_id="1",
                         artifact={"kind": RESEARCH_ARTIFACT_KIND, "question": "Can my stock losses offset capital gains?"}),

@@ -9,11 +9,15 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.answers import plan
+from wi_super_root.agent.answers import plan as answer_plan
+from wi_super_root.agent.answers import run as answers_run
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.answers.criticality.client import Verdict
+from wi_super_root.agent.answers.write import research as answer_research
+from wi_super_root.agent.answers.write import web_search as answer_web_search
 from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
-from wi_super_root.agent.tools.answers import plan
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.answers.criticality.client import Verdict
 from wi_super_root.config import get_settings
 
 USER = uuid.uuid4()
@@ -235,12 +239,12 @@ def world(monkeypatch):
         return seen["check"]
 
     monkeypatch.setattr(criticality_gate, "classify_turn", classify_turn)
-    monkeypatch.setattr(tool_module._research, "research", research)
-    monkeypatch.setattr(tool_module.web_search, "quick_answer", quick)
+    monkeypatch.setattr(answer_research, "research", research)
+    monkeypatch.setattr(answer_web_search, "quick_answer", quick)
     monkeypatch.setattr(clarify_question, "check", check)
     monkeypatch.setattr(clarify_question, "enabled_for", lambda number: True)
     monkeypatch.setattr(get_settings().agent, "research_threshold", 0.85)
-    monkeypatch.setattr(tool_module.plan, "weekly_check_in", check_in)
+    monkeypatch.setattr(answer_plan, "weekly_check_in", check_in)
     return seen
 
 
@@ -262,7 +266,7 @@ async def test_after_the_answers_research_gets_what_to_assume(world):
     world["check"] = clarify_question.parse(_raw(known=[_known("destination", "Kerala")], answers=True), "Kerala", PROFILE,
                                      "family trip")
     text, artifact = await _get_answer("Plan a family holiday to Kerala")
-    assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
+    assert artifact == {"kind": answers_run.RESEARCH_ARTIFACT_KIND, "text": text,
                         "question": "Plan a family holiday to Kerala", "follow_up": OFFER_WITH_IDS}
     assert world["scored"] == ["Plan a family holiday to Kerala"]   # scored once, on the complete question
     details = world["research"][0][1]
@@ -294,7 +298,7 @@ async def test_a_low_score_goal_gets_the_quick_answer_and_still_the_plan_offer(w
     world["score"] = 0.3                                                # no research
     world["check"] = clarify_question.parse(_raw("interview prep", "goal", answers=True), "x", "", "interview prep")
     text, artifact = await _get_answer("prepare for system design interviews")
-    assert artifact == {"kind": tool_module.ANSWER_ARTIFACT_KIND, "text": "Goa",
+    assert artifact == {"kind": answers_run.ANSWER_ARTIFACT_KIND, "text": "Goa",
                         "question": "prepare for system design interviews",
                         "follow_up": OFFER_WITH_IDS}
     assert "not given - assume and say so" in world["quick"][0]
@@ -304,7 +308,7 @@ async def test_make_it_a_plan_researches_whatever_the_score_and_sets_a_weekly_ch
     world["score"] = 0.3
     world["check"] = clarify_question.parse(_raw("interview prep", "goal"), "make it a plan", "")      # would ask...
     text, artifact = await _get_answer("System design interview plan", make_plan=True)
-    assert artifact["kind"] == tool_module.RESEARCH_ARTIFACT_KIND and "follow_up" not in artifact  # ...but doesn't
+    assert artifact["kind"] == answers_run.RESEARCH_ARTIFACT_KIND and "follow_up" not in artifact  # ...but doesn't
     assert world["check_ins"] == ["System design interview plan"]
     assert text.endswith("every Monday at 9:00 I'll check in on your plan.")
 
@@ -318,7 +322,7 @@ async def test_no_plan_offer_for_an_emergency(world):
 
 async def test_no_check_result_answers_as_before(world):
     text, artifact = await _get_answer()
-    assert artifact["kind"] == tool_module.RESEARCH_ARTIFACT_KIND
+    assert artifact["kind"] == answers_run.RESEARCH_ARTIFACT_KIND
     assert world["research"][0][1] == f"about the user: {PROFILE}"          # no note added
 
 
@@ -346,7 +350,7 @@ async def test_a_second_call_in_the_same_turn_asks_nothing_and_researches_nothin
     state = {"profile": PROFILE, "messages": [HumanMessage("can you create a plan for it"), _questions()]}
     text, artifact = await tool_module.get_answer.coroutine(question="system design plan", details="", config=CONFIG,
                                                             state=state)
-    assert (text, artifact) == (tool_module.ALREADY_ASKED, None)
+    assert (text, artifact) == (answers_run.ALREADY_ASKED, None)
     assert world["checked"] == [] and world["research"] == [] and world["quick"] == []
 
 
@@ -374,7 +378,7 @@ def test_different_ready_made_replies_in_a_turn_still_all_go_out():
 
 def test_the_plan_offer_is_its_own_message_with_buttons():
     answer = ToolMessage("a", tool_call_id="t", name="get_answer", artifact={
-        "kind": tool_module.ANSWER_ARTIFACT_KIND, "text": "Here's how to prepare...",
+        "kind": answers_run.ANSWER_ARTIFACT_KIND, "text": "Here's how to prepare...",
         "follow_up": plan.offer("goal", False, False)})
     reply = graph_module.reply_from_result({"messages": [HumanMessage("prepare for system design"), answer]})
     assert [m.text for m in reply.messages] == ["Here's how to prepare...", plan.OFFER_TEXT]

@@ -40,8 +40,8 @@ from wi_nudges import NudgeReply
 from wi_nudges import payloads as nudge_payloads
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone
+from wi_super_root.agent.answers import plan as answer_buttons
 from wi_super_root.agent.graph import record_assistant_message
-from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.reminders import reminders_tool
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings
@@ -487,7 +487,7 @@ async def _handle_tap(delivery: _Delivery) -> None:
         delivery.schedule_agent_answer(tap.payload)
     elif tap is not None and tap.payload in answer_buttons.TAP_MESSAGES:
         # "Just suggest" on clarifying questions, "Make it a plan" / "No
-        # thanks" after an answer (agent/tools/answers/plan.py): the same as
+        # thanks" after an answer (agent/answers/plan.py): the same as
         # typing those words.
         delivery.schedule_agent_answer(answer_buttons.TAP_MESSAGES[tap.payload])
     elif tap is not None and tap.payload.startswith("welcome_action:"):

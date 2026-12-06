@@ -6,8 +6,8 @@ decision (gate.decided) - no second score."""
 import logging
 
 from wi_common.pipeline import Step
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.answers.steps.context import AnswerContext
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.answers.steps.context import AnswerContext
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 

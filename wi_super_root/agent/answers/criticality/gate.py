@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from langchain_core.messages import BaseMessage
 
 from wi_super_root import telemetry
-from wi_super_root.agent.tools.answers.criticality import client as criticality_client
-from wi_super_root.agent.tools.answers.criticality import context as criticality_context
-from wi_super_root.agent.tools.answers.criticality.client import Verdict
+from wi_super_root.agent.answers.criticality import client as criticality_client
+from wi_super_root.agent.answers.criticality import context as criticality_context
+from wi_super_root.agent.answers.criticality.client import Verdict
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.criticality")

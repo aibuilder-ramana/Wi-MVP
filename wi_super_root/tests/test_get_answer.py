@@ -6,9 +6,13 @@ import uuid
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from wi_super_root.agent.answers import plan as answer_plan
+from wi_super_root.agent.answers import run as answers_run
+from wi_super_root.agent.answers.criticality import gate as criticality_gate
+from wi_super_root.agent.answers.criticality.client import Verdict
+from wi_super_root.agent.answers.write import research as answer_research
+from wi_super_root.agent.answers.write import web_search as answer_web_search
 from wi_super_root.agent.tools.answers import get_answer_tool as tool_module
-from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.answers.criticality.client import Verdict
 
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER}}
@@ -30,8 +34,8 @@ def calls(monkeypatch):
         seen["quick"].append((question, tz_name, about_user))
         return "Goa"
 
-    monkeypatch.setattr(tool_module._research, "research", research)
-    monkeypatch.setattr(tool_module.web_search, "quick_answer", quick)
+    monkeypatch.setattr(answer_research, "research", research)
+    monkeypatch.setattr(answer_web_search, "quick_answer", quick)
     return seen
 
 
@@ -50,7 +54,7 @@ async def ask(question="landlord wants me out in 3 days, what can I do?", detail
 async def test_a_score_at_the_threshold_gets_research_sent_verbatim(monkeypatch, calls):
     score(monkeypatch, calls, Verdict("r", "ok", "critical", 0.85))
     text, artifact = await ask()
-    assert artifact == {"kind": tool_module.RESEARCH_ARTIFACT_KIND, "text": text,
+    assert artifact == {"kind": answers_run.RESEARCH_ARTIFACT_KIND, "text": text,
                         "question": "landlord wants me out in 3 days, what can I do?"}
     assert calls["quick"] == []
     question, details, user_id = calls["research"][0]
@@ -77,12 +81,12 @@ async def test_anything_else_gets_the_quick_answer_back_to_the_agent(monkeypatch
 
 
 def test_the_quick_answer_with_nothing_known_sends_nothing_extra():
-    assert tool_module.about_user({"messages": []}) == ""
+    assert answers_run.about_user({"messages": []}) == ""
 
 
 def test_the_profile_is_optional():
-    assert tool_module.with_profile("budget 1L", None) == "budget 1L"
-    assert tool_module.with_profile("", "Lives in: Pune") == "about the user: Lives in: Pune"
+    assert answers_run.with_profile("budget 1L", None) == "budget 1L"
+    assert answers_run.with_profile("", "Lives in: Pune") == "about the user: Lives in: Pune"
 
 
 def test_research_and_web_search_are_not_agent_tools():

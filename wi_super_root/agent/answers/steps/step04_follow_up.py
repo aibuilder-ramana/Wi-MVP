@@ -4,8 +4,8 @@ check-in on it (answers/plan.py, through wi_nudges)."""
 import uuid
 
 from wi_common.pipeline import Step
-from wi_super_root.agent.tools.answers import plan
-from wi_super_root.agent.tools.answers.steps.context import AnswerContext
+from wi_super_root.agent.answers import plan
+from wi_super_root.agent.answers.steps.context import AnswerContext
 
 
 class FollowUp(Step[AnswerContext]):

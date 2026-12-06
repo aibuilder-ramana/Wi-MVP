@@ -14,7 +14,7 @@ calendar content).
 import uuid
 
 from wi_rag.answer.helpers import answer_from_general_knowledge
-from wi_super_root.agent.tools.answers.research import today
+from wi_super_root.agent.answers.write.research import today
 
 
 async def quick_answer(question: str, *, user_id: uuid.UUID, tz_name: str | None, about_user: str) -> str:

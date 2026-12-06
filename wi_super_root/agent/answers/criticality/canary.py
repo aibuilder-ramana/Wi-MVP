@@ -16,10 +16,10 @@ from collections.abc import Iterable
 from opentelemetry.metrics import CallbackOptions, Observation
 
 from wi_common.telemetry import get_meter
-from wi_super_root.agent.tools.answers.criticality import client as criticality_client
+from wi_super_root.agent.answers.criticality import client as criticality_client
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.answers.criticality.canary")
+logger = logging.getLogger("wi_super_root.agent.answers.criticality.canary")
 
 PROMPT = "Canary check: what is two plus two?"
 # Failures in a row before an error (reported to Sentry), once per outage.

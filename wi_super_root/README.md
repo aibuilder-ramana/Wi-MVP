@@ -12,11 +12,11 @@ Meta webhook                    whatsapp/webhook.py
   └─ one turn per person        whatsapp/turns.py         (in order; "still working" note; time limit)
        └─ the agent             agent/graph.py + agent/tools/
             ├─ Gmail, Calendar, reminders, food, user tools (missing details: agent/clarify/, drafts with Yes / No)
-            └─ get_answer       agent/tools/answers/      (only for questions that need the web)
+            └─ get_answer       agent/tools/answers/      (the tool; its steps: agent/answers/run.py + steps/)
                  ├─ score once  answers/criticality/      (Ramana's wi-criticality, the question alone)
                  ├─ >= 0.60     agent/clarify/question.py (missing details? ask once, assume the rest)
-                 ├─ >= 0.85     research.py + exa.py      (Exa: steps, videos, sources; expert cards after)
-                 └─ otherwise   web_search.py             (quick answer)
+                 ├─ >= 0.85     answers/write/research.py + exa.py (Exa: steps, videos, sources; expert cards after)
+                 └─ otherwise   answers/write/web_search.py        (quick answer)
   └─ reply                      whatsapp/formatting.py -> whatsapp/send.py
 ```
 
@@ -65,6 +65,12 @@ agent/               the one LangGraph agent
     store.py                save, find, describe, expire
     drafts.py               yes -> the write, no -> cancelled; drafts shown with [Yes] [No]
     open_items.py           buttons that carry their item's id, parking, "finish it?"
+  answers/             everything behind get_answer
+    run.py                  answer(): the steps, in order, until one has the reply
+    steps/                  one file per step: already asked? clarify, score, follow-up, write, plan offer
+    criticality/            the wi-criticality score of the complete question
+    write/                  research.py + exa.py (deep, with sources) or web_search.py (quick)
+    plan.py                 buttons around an answer: Just suggest, Make it a plan, weekly check-in
   clarify/             ask once, only what Wi can't decide - one file per use case (docs/AGENT_FLOW_DESIGN.md)
     question.py             questions (get_answer): understand, ask only what flips the answer and is
                             costly to guess, assume and say the rest
@@ -89,8 +95,7 @@ agent/               the one LangGraph agent
                        (connect_linkedin, career_context)
   tools/               grouped by folder; the agent sees one flat list
     user/                about_me, remember, forget, update_profile (name, area + city, time zone)
-    answers/             get_answer - the only answer tool
-                         + criticality/ research.py exa.py web_search.py (plain functions)
+    answers/             get_answer - the only answer tool (thin: calls agent/answers/run.py)
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track

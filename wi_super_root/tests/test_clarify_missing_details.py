@@ -12,12 +12,12 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.answers import steps
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import food as food_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.reply import router as confirm
-from wi_super_root.agent.tools.answers import steps
 from wi_super_root.agent.tools.food import swiggy_tool as sw
 from wi_super_root.agent.tools.google import calendar_tool as cal
 from wi_super_root.agent.tools.google import email_tool as mail
@@ -199,7 +199,7 @@ def test_the_answer_steps_run_in_their_numbered_order():
 
 # --- live 2026-12-04: "Just suggest" on interview questions became an email's content ---
 
-@pytest.mark.parametrize("tap", list(__import__("wi_super_root.agent.tools.answers.plan", fromlist=["x"]).TAP_MESSAGES.values()))
+@pytest.mark.parametrize("tap", list(__import__("wi_super_root.agent.answers.plan", fromlist=["x"]).TAP_MESSAGES.values()))
 async def test_a_button_tap_never_answers_an_older_waiting_item(tap, monkeypatch):
     called = []
 

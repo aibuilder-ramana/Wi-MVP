@@ -90,7 +90,7 @@ class AgentConfig(BaseSettings):
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY", repr=False)
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY", repr=False)
 
-    # Critical web questions (answers/research.py): Exa finds real
+    # Critical web questions (answers/write/research.py): Exa finds real
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
     exa_api_key: str = Field(default="", alias="EXA_API_KEY", repr=False)

@@ -5,9 +5,9 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from wi_common.config import FeatureFlags
+from wi_super_root.agent.answers.criticality import context as criticality_context
+from wi_super_root.agent.answers.criticality.context import added_before, earlier_messages, history_before, prompt_for
 from wi_super_root.agent.memory.chat import messages as thread_messages
-from wi_super_root.agent.tools.answers.criticality import context as criticality_context
-from wi_super_root.agent.tools.answers.criticality.context import added_before, earlier_messages, history_before, prompt_for
 from wi_super_root.internal_api import SCHEDULED_TASK_NOTE
 
 
