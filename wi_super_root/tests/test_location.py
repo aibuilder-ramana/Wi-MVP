@@ -10,13 +10,12 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.memory import user_attributes as _location
 from wi_super_root.agent.memory import user_attributes as user_identity
-from wi_super_root.agent.memory.user_attributes import Identity
+from wi_super_root.agent.memory.user_attributes import Identity, Location
 from wi_super_root.agent.tools.answers import exa as _exa
 from wi_super_root.agent.tools.answers import research as _research
-from wi_super_root.agent.tools.user import location as _location
-from wi_super_root.agent.tools.user import location_tool
-from wi_super_root.agent.tools.user.location import Location
+from wi_super_root.agent.tools.user import profile_tool
 
 USER = uuid.uuid4()
 
@@ -42,18 +41,43 @@ def test_a_location_needs_a_city_and_drops_a_repeated_area():
     assert _location.build("HSR Layout", "Bangalore", "India").label == "HSR Layout, Bangalore, India"
 
 
-async def test_set_location_saves_area_city_country(monkeypatch):
+async def test_update_profile_saves_area_city_country(monkeypatch):
     saved = []
 
     async def save(user_id, location):
         saved.append((user_id, location))
         return True
 
-    monkeypatch.setattr(location_tool, "save_location", save)
+    monkeypatch.setattr(profile_tool.user_attributes, "save_location", save)
     config = {"configurable": {"user_id": USER}}
-    reply = await location_tool.set_location.coroutine(city="Bangalore", config=config, area="#12, HSR Layout", country="India")
+    reply = await profile_tool.update_profile.coroutine(city="Bangalore", config=config, area="#12, HSR Layout", country="India")
     assert saved == [(USER, Location("HSR Layout", "Bangalore", "India"))] and "HSR Layout, Bangalore, India" in reply
-    assert "ask the user" in await location_tool.set_location.coroutine(city=" ", config=config)
+    assert "ask the user" in await profile_tool.update_profile.coroutine(area="HSR Layout", config=config)
+    assert await profile_tool.update_profile.coroutine(city=" ", config=config) == profile_tool.NOTHING
+
+
+async def test_update_profile_saves_only_what_was_given_in_one_call(monkeypatch):
+    calls = []
+
+    async def save_name(user_id, name):
+        calls.append(("name", name))
+        return name
+
+    async def save_location(user_id, location):
+        calls.append(("location", location.label))
+        return True
+
+    async def save_timezone(user_id, zone, source="user"):
+        calls.append(("timezone", zone, source))
+        return True
+
+    for name, fn in (("save_name", save_name), ("save_location", save_location), ("save_timezone", save_timezone)):
+        monkeypatch.setattr(profile_tool.user_attributes, name, fn)
+    config = {"configurable": {"user_id": USER}}
+    reply = await profile_tool.update_profile.coroutine(config=config, name="Rajesh Kumar", city="Pune", country="India",
+                                                       timezone="Asia/Kolkata")
+    assert calls == [("name", "Rajesh Kumar"), ("location", "Pune, India"), ("timezone", "Asia/Kolkata", "user")]
+    assert reply.startswith("Saved: name Rajesh Kumar; lives in Pune, India; time zone Asia/Kolkata")
 
 
 # ------------------------------------------------------- the user in every prompt
@@ -66,9 +90,9 @@ def test_the_profile_lists_what_wi_knows():
 
 def test_the_agent_prompt_has_the_user_and_leaves_asking_to_clarification():
     known = user_identity.prompt_section("Lives in: HSR Layout, Bangalore, India")
-    assert "Lives in: HSR Layout, Bangalore, India" in known and "set_location" not in known
+    assert "Lives in: HSR Layout, Bangalore, India" in known and "update_profile" not in known
     unknown = user_identity.prompt_section("")
-    assert "don't guess it" in unknown and "set_location" in unknown
+    assert "don't guess it" in unknown and "update_profile" in unknown
     assert "ask" not in unknown                     # asking happens in clarification (in_answer.py)
 
 

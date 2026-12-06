@@ -34,8 +34,8 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.utils.whatsapp_style import WHATSAPP_STYLE
 from wi_rag.answer.helpers import answer_from_general_knowledge
 from wi_super_root.agent.llm import fast_client
+from wi_super_root.agent.memory.user_attributes import stored_timezone
 from wi_super_root.agent.tools.answers import exa as _exa
-from wi_super_root.agent.tools.user.timezone import stored_timezone
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp.formatting import without_emoji
 

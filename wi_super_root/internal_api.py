@@ -44,8 +44,8 @@ from wi_super_root import claude_connector
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
+from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.timezone import sync_calendar_timezone
 from wi_super_root.demo import expert_booking
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
 from wi_super_root.whatsapp.turns import send_agent_reply

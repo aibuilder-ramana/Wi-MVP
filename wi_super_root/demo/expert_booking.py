@@ -18,7 +18,7 @@ from wi_common.experts.generated import for_record
 from wi_common.utils.timezones import valid_timezone
 from wi_nudges import presentation
 from wi_nudges import service as nudges_service
-from wi_super_root.agent.tools.user.timezone import resolve_timezone
+from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.whatsapp.send import send_text_message
 
 logger = logging.getLogger("wi_super_root.demo.expert_booking")

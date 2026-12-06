@@ -9,8 +9,8 @@ import pytest
 import pytest_asyncio
 
 from wi_common.db.models import GoogleConnection, User
+from wi_super_root.agent.memory import user_attributes as tz
 from wi_super_root.agent.tools.user import about_me_tool
-from wi_super_root.agent.tools.user import timezone as tz
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 pytestmark = needs_db
