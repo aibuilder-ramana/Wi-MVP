@@ -41,11 +41,11 @@ from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
 from wi_super_root import claude_connector
+from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.checkpoints import get_checkpointer
 from wi_super_root.agent.memory.user_attributes import sync_calendar_timezone
-from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.demo import expert_booking
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
 from wi_super_root.whatsapp.turns import send_agent_reply

@@ -1,6 +1,6 @@
 """Internal helper shared by swiggy_tool.py's tools - not a tool itself,
 just the OAuth/token-cache/MCP-call boilerplate. Mirrors
-user/connections/google.py's authed_service/not_connected_message shape, with
+agent/connections/google.py's authed_service/not_connected_message shape, with
 one real difference: Swiggy's access token is cached WITH an expiry
 (refreshed ahead of time, not live on every call) because its refresh
 token rotates on every use - see SwiggyConnection's own docstring.
@@ -20,7 +20,7 @@ from wi_common.swiggy import SwiggyOAuthManager
 from wi_common.swiggy.client import call_tool as _mcp_call_tool
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.user.connections.swiggy")
+logger = logging.getLogger("wi_super_root.agent.connections.swiggy")
 
 _CONNECT_LINK_PURPOSE = "connect_swiggy"
 # Refresh slightly before the stored expiry, not exactly at it, so a

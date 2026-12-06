@@ -1,7 +1,7 @@
 """Email tool - live read, plus write actions (send) gated behind an
 explicit draft/confirm handshake. Fully independent from calendar_tool.py
 - each tool owns its own read/draft/confirm/cancel lifecycle, sharing only
-user/connections/google.py's OAuth/service-building helper.
+agent/connections/google.py's OAuth/service-building helper.
 
 Write actions never call the real Gmail API directly from draft_send_email
 - see agent/waiting/drafts.py (Postgres-backed confirmation, not an
@@ -22,7 +22,7 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import missing_details
-from wi_super_root.agent.tools.user.connections.google import (
+from wi_super_root.agent.connections.google import (
     GMAIL_MODIFY_SCOPE,
     GMAIL_SEND_SCOPE,
     authed_service,

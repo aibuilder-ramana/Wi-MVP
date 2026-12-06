@@ -84,10 +84,11 @@ agent/               the one LangGraph agent
       window.py               how much of it each part sees (agent: summary + last 10 turns;
                               clarification: last 3; reply router 2) - the only reader
       retention.py            every 6 h: old turns become a summary, ended memories deleted
+  connections/         the user's linked accounts, one file each: google.py swiggy.py linkedin.py,
+                       and their tools: google_tool.py (connect_account), linkedin_tool.py
+                       (connect_linkedin, career_context)
   tools/               grouped by folder; the agent sees one flat list
-    user/                about_me, remember, forget, update_profile (name, area + city, time zone),
-                         connect_account (Google), connect_linkedin, career_context
-                         + connections/ (google, swiggy, linkedin)
+    user/                about_me, remember, forget, update_profile (name, area + city, time zone)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)
     google/              email_tool.py calendar_tool.py

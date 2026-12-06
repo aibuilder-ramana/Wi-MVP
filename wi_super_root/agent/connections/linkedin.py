@@ -1,6 +1,6 @@
 """Shared LinkedIn connect-prompt/lookup helpers - not tools themselves,
 the boilerplate tools/linkedin_tool.py's two tools need. Mirrors
-user/connections/google.py's shape (template send with a plain-text
+agent/connections/google.py's shape (template send with a plain-text
 fallback), but the connect link here is a single fixed URL
 (linkedin.com/in/me/ - every user goes to the same place, unlike
 Google's per-user signed link), so there's no token to mint.
@@ -15,7 +15,7 @@ from wi_common.db.session import db_manager
 from wi_connectors.wi_linkedin import LinkedInProfile, lookup_linkedin_profile
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig, Sent
 
-logger = logging.getLogger("wi_super_root.agent.tools.user.connections.linkedin")
+logger = logging.getLogger("wi_super_root.agent.connections.linkedin")
 
 _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 FIXED_CONNECT_URL = "https://www.linkedin.com/in/me/"
@@ -62,7 +62,7 @@ async def send_linkedin_connect_prompt(user_id: uuid.UUID) -> str | None:
     already sent something, don't add text" pattern as confirm_signup/
     wi_welcome_v1), or None if the send failed (not yet approved, or a
     real send error) - caller falls back to plain text in that case,
-    same pattern as user/connections/google.py's send_connect_prompt.
+    same pattern as agent/connections/google.py's send_connect_prompt.
     """
     async with db_manager.session() as session:
         user = await session.get(User, user_id)

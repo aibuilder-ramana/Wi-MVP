@@ -114,9 +114,9 @@ _CALENDAR_CACHE_SECONDS = 6 * 3600
 
 
 async def authed_service(user_id: uuid.UUID, api: str, version: str) -> Any:
-    """The Google client (user/connections/google.py), imported here: the
+    """The Google client (agent/connections/google.py), imported here: the
     tools package imports this module, so a top-level import is a cycle."""
-    from wi_super_root.agent.tools.user.connections import google  # noqa: PLC0415
+    from wi_super_root.agent.connections import google  # noqa: PLC0415
     return await google.authed_service(user_id, api, version)
 _calendar_cache: dict[uuid.UUID, tuple[str | None, float]] = {}
 
