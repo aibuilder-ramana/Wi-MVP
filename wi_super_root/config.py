@@ -74,6 +74,10 @@ class AgentConfig(BaseSettings):
     # Undo for email (agent/waiting/undo_send.py): a yes sends after this many
     # seconds, with [Undo] until then. 0 sends at once.
     undo_send_seconds: int = Field(default=20, ge=0, le=120)
+    # An event with no one invited (a hold on the user's own calendar) is
+    # added at once with [Undo] instead of a draft and a yes (calendar_tool).
+    # Events with attendees always need the yes: invites go to other people.
+    calendar_holds_at_once: bool = True
     # How long the agent keeps a conversation (retention.py): older
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)

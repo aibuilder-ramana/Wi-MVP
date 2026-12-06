@@ -81,3 +81,11 @@ def _email_sends_at_once(monkeypatch):
     AGENT_UNDO_SEND_SECONDS in production; in tests a yes sends at once
     unless a test turns the window on (test_undo_send.py)."""
     monkeypatch.setattr(get_settings().agent, "undo_send_seconds", 0)
+
+
+@pytest.fixture(autouse=True)
+def _calendar_events_are_drafted(monkeypatch):
+    """Holds with no attendees are added at once with [Undo] in production
+    (calendar_tool._add_at_once); tests draft every event unless a test turns
+    that on (test_calendar_tool.py)."""
+    monkeypatch.setattr(get_settings().agent, "calendar_holds_at_once", False)

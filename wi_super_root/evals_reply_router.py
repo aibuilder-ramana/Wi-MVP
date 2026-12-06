@@ -53,6 +53,7 @@ RSVP = _item(0xA6, "respond_event", summary="Priya's farewell", start_iso="2026-
 FOOD = _item(0xA7, "place_food_order", restaurant_name="Meghana Foods", to_pay="₹642")
 FORGET = _item(0xA8, "forget_memory", summary="that you're vegetarian")
 REPLY = _item(0xA9, "send_email", to="hr@acme.example", thread_id="t1", replying_to="HR <hr@acme.example>")
+ADDED = _item(0xAB, "undo_event", event_id="ev1", summary="Focus time", start_iso="2026-12-09T15:00")
 QUEUED = _item(0xAA, "send_email", to="ravi@example.com", subject="Rent for December", send_at="2026-12-07T10:00:20+00:00")
 # --- reminder questions -----------------------------------------------------------------
 SCOPE = _item(0xB1, "nudge_cancel", awaiting_scope=True,
@@ -100,6 +101,7 @@ SHOWED_ASHA = (user("mail asha the goa plan"), wi("Draft ready - To: asha@exampl
 SHOWED_EVENT = (user("put dentist on wednesday 3pm"), wi("Draft ready - Dentist from 2026-12-09T15:00 to 15:30.\nCreate it?"))
 SHOWED_FOOD = (user("order my usual from meghana"), wi("Your order from Meghana Foods: 1 Chicken Biryani, ₹642. Place it?"))
 SHOWED_FORGET = (user("forget that I'm vegetarian"), wi("I'll forget: that you're vegetarian. Forget it?"))
+ADDED_IT = (user("block wednesday 3pm for focus"), wi("Added to your calendar: Focus time, 2026-12-09T15:00 to 15:30."))
 SENDING = (user("yes"), wi("Sending to ravi@example.com in 20 seconds."))
 ASKED_SCOPE = (user("cancel gym"), wi('"gym" repeats every Monday. Cancel just this one, or all future ones?'))
 ASKED_DAY = (user("remind me to take meds at 1am"), wi("Which do you mean: tonight (Tue) at 1:00 AM, or Wed at 1:00 AM?"))
@@ -272,6 +274,12 @@ CASES = [
     Case("Hinglish repeat", "kya bola? phir se bhejo", (SCOPE,), ASKED_SCOPE, Decision("repeat", SCOPE.ref)),
     Case("repeat the email one of two", "show me the email to asha again", (ASHA, RAVI), (), Decision("repeat", ASHA.ref)),
     Case("repeat is not a yes", "say that again", (RAVI,), SHOWED_RAVI, Decision("repeat", RAVI.ref)),
+    # --- 18. undo an event added at once (a hold, no one invited) -------------------------------------------
+    Case("undo the hold", "undo", (ADDED,), ADDED_IT, answer(ADDED, "u")),
+    Case("remove it", "remove it, wrong day", (ADDED,), ADDED_IT, answer(ADDED, "u")),
+    Case("Hinglish remove", "galat hai, hata do", (ADDED,), ADDED_IT, answer(ADDED, "u")),
+    Case("thanks after the hold is not undo", "perfect thanks", (ADDED,), ADDED_IT, ACK),
+    Case("move it is a new request, not undo", "move it to 4pm instead", (ADDED,), ADDED_IT, NEW),
     # --- 16. undo while an email is on its way (agent/waiting/undo_send.py) -------------------------------
     Case("undo", "undo", (QUEUED,), SENDING, answer(QUEUED, "u")),
     Case("wait don't send it", "wait, don't send it!", (QUEUED,), SENDING, answer(QUEUED, "u")),

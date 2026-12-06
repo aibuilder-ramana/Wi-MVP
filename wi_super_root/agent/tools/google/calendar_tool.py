@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root import telemetry
 from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import authed_service, not_connected_message
 from wi_super_root.agent.memory.user_attributes import stored_timezone
-from wi_super_root.agent.waiting import drafts
-from wi_super_root.agent.waiting.store import create_pending_action
+from wi_super_root.agent.waiting import drafts, open_items
+from wi_super_root.agent.waiting.store import UNDO_EVENT_KIND, claim, create_pending_action, ref
 from wi_super_root.config import get_settings
 
 _KIND = "create_event"
@@ -70,7 +71,9 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     8601 datetimes INCLUDING a UTC offset (e.g. "2026-10-20T15:00:00-07:00"
     or "...Z") - a naive datetime with no offset is rejected (see below),
     since Google Calendar's API itself rejects it later with a much less
-    actionable error. It is shown with Yes / No; the user's answer is carried out without you.
+    actionable error. With no one invited it is added at once with [Undo];
+    with attendees it is shown with Yes / No. Either way the user's answer
+    is carried out without you.
     Fill in only what the user said: leave `summary` or `start_iso` empty if
     they haven't said what it is or when - never invent them; the tool asks
     them itself and keeps the request waiting. No end time given: 30 minutes.
@@ -121,11 +124,45 @@ async def make_draft(  # noqa: PLR0913 - the event's fields
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
         "attendees": attendees, "location": location,
     }, ttl)
+    if not attendees and get_settings().agent.calendar_holds_at_once:
+        return await _add_at_once(user_id, item, ttl)
     attendee_note = f", with {', '.join(attendees)}" if attendees else ""
     return drafts.shown(
         f"Draft ready - {summary} from {start_iso} to {end_iso}{attendee_note}.\n"
         + (f"{untrusted.check_note(unchecked)}\n" if unchecked else "")
         + f"Create it? Or tell me what to change.", item)
+
+
+async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -> tuple[str, dict[str, Any] | None]:
+    """A hold on the user's own calendar (no one invited): added now, with
+    [Undo] for ttl minutes - confirmation weighed by risk (an invite goes to
+    other people and still needs the yes). Not connected: the message."""
+    async with db_manager.session() as session:
+        claimed = await claim(session, item)
+        if claimed is None:
+            return "That event is already being added.", None
+        text, artifact = await create_event(claimed, session, user_id)
+        event_id = (claimed.executed_result or {}).get("event_id") if claimed.status == PendingActionStatus.EXECUTED else None
+    if not event_id:
+        return text, artifact
+    p = item.payload
+    undo = await create_pending_action(user_id, UNDO_EVENT_KIND, {
+        "event_id": event_id, "summary": p["summary"], "start_iso": p["start_iso"], "end_iso": p["end_iso"]}, ttl)
+    telemetry.draft_outcome.add(1, {"kind": _KIND, "outcome": "at_once"})
+    added = f"Added to your calendar: {p['summary']}, {p['start_iso']} to {p['end_iso']}."
+    return added, {"kind": "draft", "text": added, "buttons": [open_items.button(ref(undo), "u", "Undo")]}
+
+
+async def remove_added_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
+    """[Undo] on an event added at once: it is deleted from the calendar."""
+    service, connection = await authed_service(user_id, "calendar", "v3")
+    if service is None:
+        return await not_connected_message(user_id, connection)
+    service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
+    action.status = PendingActionStatus.EXECUTED
+    action.executed_result = {"removed": True}
+    await session.commit()
+    return f"Removed \"{action.payload['summary']}\" from your calendar.", None
 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:

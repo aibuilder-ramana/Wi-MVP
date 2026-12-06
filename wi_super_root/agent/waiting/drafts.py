@@ -66,6 +66,24 @@ def _executors() -> dict[str, _Execute]:
 # expired (a double tap, a redelivered message): nothing happens twice.
 ALREADY_SETTLED = "That one is already done or isn't waiting any more - nothing more to do."
 
+async def undo_added(config: RunnableConfig, item: str) -> _Reply:
+    """[Undo] on an event added at once (calendar_tool._add_at_once)."""
+    user_id = _user(config)
+    try:
+        async with db_manager.session() as session:
+            action = await pending.choose(session, user_id, item, "undo")
+            if isinstance(action, str):
+                return action, None
+            claimed = await pending.claim(session, action)
+            if claimed is None:
+                return ALREADY_SETTLED, None
+            from wi_super_root.agent.tools.google.calendar_tool import remove_added_event  # noqa: PLC0415 - see _executors
+            return await remove_added_event(claimed, session, user_id)
+    except Exception:
+        logger.exception("undoing an added event failed", extra={"user_id": str(user_id)})
+        return FAILED, None
+
+
 def _settled(action: PendingAgentAction, outcome: str) -> None:
     """How the draft ended, and how long the user took (wi.agent.draft.*)."""
     telemetry.draft_outcome.add(1, {"kind": action.kind, "outcome": outcome})
