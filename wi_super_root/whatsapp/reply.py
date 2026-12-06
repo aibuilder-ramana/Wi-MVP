@@ -24,10 +24,10 @@ class AgentReply:
 
     @classmethod
     def from_text(cls, text: str) -> "AgentReply":
-        # Empty/falsy text means "send nothing" (see
-        # onboarding/__init__.py's handle_presignup, the only producer of
-        # one) - an empty-but-present OutboundMessage would still reach
-        # send_agent_reply and get sent as a blank message.
+        # Empty/falsy text means "send nothing" (a tool that already sent its
+        # own message, e.g. a template) - an empty-but-present
+        # OutboundMessage would still reach send_agent_reply and get sent
+        # as a blank message.
         return cls([OutboundMessage(text)] if text else [])
 
     def with_note(self, note: str) -> "AgentReply":

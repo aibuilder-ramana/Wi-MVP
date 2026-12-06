@@ -84,7 +84,7 @@ agent/               the one LangGraph agent
                          awaiting.py); the one yes/no step
                          that reads the answer (confirm.py)
 
-onboarding/          the chat before sign-up
+onboarding/          signup.py: a new number's first message creates the account (plain code)
 demo/                Circle and Wi Expert carousels (demo numbers only)
 ```
 

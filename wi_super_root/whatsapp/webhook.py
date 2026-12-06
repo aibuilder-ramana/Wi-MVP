@@ -44,7 +44,7 @@ from wi_super_root.agent.graph import record_assistant_message
 from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.approvals import open_items
 from wi_super_root.config import get_settings
-from wi_super_root.onboarding.presignup_graph import WELCOME_BUTTON_QUERIES
+from wi_super_root.onboarding import WELCOME_BUTTON_QUERIES
 from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp.cards import expert_template
 from wi_super_root.whatsapp.cards.carousel_cards import build_circle_cards, build_expert_cards, expert_page_url

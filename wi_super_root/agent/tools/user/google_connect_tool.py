@@ -1,6 +1,6 @@
 """The one tool handling an EXPLICIT "connect my X" request, at any
-point in a normal conversation. Onboarding (presignup_graph.py) never
-asks to connect anything itself anymore (2026-10-26, see its own
+point in a normal conversation. Onboarding (onboarding/signup.py) never
+asks to connect anything itself anymore (2026-10-26, see its
 docstring) - connecting is entirely on-demand: either IMPLICIT (a
 Google-needing tool's own not_connected_message in
 user/connections/google.py, triggered only when that tool is actually called
