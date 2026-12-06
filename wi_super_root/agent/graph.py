@@ -40,6 +40,8 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent.clarify.missing_details import TOOL_QUESTION_KIND
+from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import user_attributes as user_identity
 from wi_super_root.agent.memory import user_memories as user_memory
@@ -60,14 +62,12 @@ from wi_super_root.agent.system_prompt import build_system_prompt, with_current_
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
 from wi_super_root.agent.tools.answers import get_answer_tool
 from wi_super_root.agent.tools.answers import plan as answer_buttons
-from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
-from wi_super_root.agent.waiting.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.waiting.drafts import DRAFT_ARTIFACT_KIND
 from wi_super_root.agent.waiting.store import Item
 from wi_super_root.config import get_settings as get_agent_settings
@@ -287,7 +287,7 @@ async def ainvoke_agent(
         plan = await reply_handle.for_tap(user_id, *tap, config)
     else:
         decision, items = await _route(graph, user_id, question)
-        plan = await reply_handle.for_decision(decision, items, user_id, config)
+        plan = await reply_handle.for_decision(decision, items, user_id, config, question)
     said = plan.words or question
     if plan.reply is not None:
         await _record(graph, config, said, plan.reply.text)

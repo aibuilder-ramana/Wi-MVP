@@ -20,14 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.google import clarify as google_clarify
+from wi_super_root.agent.clarify import email as email_clarify
+from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.tools.user.connections.google import (
     GMAIL_MODIFY_SCOPE,
     GMAIL_SEND_SCOPE,
     authed_service,
     not_connected_message,
 )
-from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting import drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
@@ -122,18 +123,24 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
     """
     user_id = config["configurable"]["user_id"]
     # What they already gave while this email waited for details.
-    remembered = await awaiting.recall(user_id, "draft_send_email")
+    remembered = await missing_details.recall(user_id, email_clarify.TOOL)
     to, subject = to or remembered.get("to", ""), subject or remembered.get("subject", "")
     # The content must come from the user: words they actually wrote.
-    content = body if awaiting.said_by_user(user_said, state) else ""
-    needed = awaiting.missing(google_clarify.EMAIL, {"to": to, "body": content})
+    content = body if missing_details.said_by_user(user_said, state) else ""
+    needed = missing_details.missing(email_clarify.REQUIRED, {"to": to, "body": content})
     if needed:
-        return await awaiting.ask(user_id, "draft_send_email", f"the email{' to ' + to if to else ''}", needed, state,
-                                  known={"to": to, "subject": subject})
+        return await missing_details.ask(user_id, email_clarify.TOOL, email_clarify.action(to), needed, state,
+                                         known={"to": to, "subject": subject})
+    return await make_draft(user_id, to, subject, body)
+
+
+async def make_draft(user_id: uuid.UUID, to: str, subject: str, body: str) -> tuple[str, dict[str, Any] | None]:
+    """The email draft, shown with Yes / No - from the tool, or from code
+    when the user's answer completed it (agent/clarify/email.py)."""
     subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
-    await awaiting.done(user_id, "draft_send_email")
+    await missing_details.done(user_id, email_clarify.TOOL)
     return drafts.shown(
         f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
         f"Send it? Or tell me what to change.", item)

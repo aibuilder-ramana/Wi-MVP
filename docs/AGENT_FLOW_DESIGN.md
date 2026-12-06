@@ -64,7 +64,8 @@ then the agent runs on the rest.
 |---|---|---|
 | email / calendar / food draft | `waiting/drafts.py` | yes -> the write; no -> cancelled |
 | reminder question | `wi_nudges` | its answer, its reply as returned |
-| missing details (email, calendar, food, reminder) | `clarify/<kind>.py` | fill the fields (narrow LLM call), draft if complete, else ask once for what is still required |
+| missing details (email, calendar) | `clarify/<kind>.py` | fill the fields (narrow LLM call), draft if complete, else ask once for what is still required; what code can't finish (a recipient to look up, a time it can't read) goes to the agent with a note |
+| missing details (food) | the agent, with a note | the search's results need the agent to pick from the menu |
 | clarifying questions | `clarify/question.py` | `get_answer` on the complete request; never asks again, assumes and says the rest |
 | plan offer | `answers/plan.py` | make the plan / "No problem." |
 
@@ -125,6 +126,14 @@ clarify(kind, request, known) -> Ask(questions) | Go(assumptions)
 
 Shared rules: ask once, only what Wi can't decide, all at once; everything
 not asked is assumed and said; same question format and buttons.
+
+Built (step 3): `clarify.answer(user_id, payload, reply, config)` runs the
+use case's `finish()`: one fill call (`Feature.AGENT_CLARIFY`), a detail
+counts only if its quote is in the user's own words, an event time is read
+in their time zone and must not be past, a second miss goes to the agent.
+The tools' drafting is `make_draft()` in `email_tool.py` / `calendar_tool.py`,
+shared by the tool and the code path. `question.py` keeps its own entry
+(get_answer's step 2): its strategy is the question check, not fields.
 
 ## 4. User data: fewer tools
 
@@ -192,8 +201,8 @@ agent/
    drafts; code replies written to the thread; decision log. Removes
    `reply_to_user`, `confirm_pending`, `cancel_pending`.
 2. **`update_profile`** replaces `set_timezone` and `set_location`.
-3. **One `clarify()`** with the question, email, calendar and food
-   strategies; missing details answered in code.
+3. **One `clarify/`** with the question, email, calendar and food
+   strategies; missing details answered in code (email, calendar).
 4. **Reminders** - the conversation moves into the tool and
    `clarify/reminder.py`; `wi_nudges` becomes the engine.
 5. **`connections/`**.

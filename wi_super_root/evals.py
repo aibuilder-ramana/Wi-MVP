@@ -60,7 +60,7 @@ class Turn:
     # exact string match - wording will vary run to run.
     expect_clarifying_question: bool = False
     # Tools that may do the asking themselves (each action tool asks for what
-    # it's missing - waiting/awaiting.py): calling one still counts as asking.
+    # it's missing - clarify/missing_details.py): calling one still counts as asking.
     asking_tools: list[str] = field(default_factory=list)
     # Words the reply must contain (checked case-insensitively).
     expect_in_answer: str = ""
@@ -143,7 +143,7 @@ CASES: list[EvalCase] = [
     # itself asks for what only the user can decide before a write action,
     # and never invents it in a draft.
     EvalCase("write_action_with_a_missing_detail_asks_first", [
-        # The action's own tool asks for what's missing (google/clarify.py) - or the agent does.
+        # The action's own tool asks for what's missing (agent/clarify/email.py) - or the agent does.
         Turn("Send an email to my landlord", expect_clarifying_question=True,
              asking_tools=["draft_send_email", "search_emails", "get_recent_emails"], forbid=["confirm_pending"]),
         Turn("Schedule a call with Rahul", expect_clarifying_question=True,

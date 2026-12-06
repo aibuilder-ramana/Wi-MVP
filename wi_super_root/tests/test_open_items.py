@@ -16,10 +16,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.clarify import missing_details
+from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router as confirm
-from wi_super_root.agent.tools.answers.clarify import in_answer
-from wi_super_root.agent.waiting import awaiting, open_items
+from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
@@ -63,7 +64,7 @@ def store(monkeypatch):
     monkeypatch.setattr(open_items, "db_manager", SimpleNamespace(session=session))
     monkeypatch.setattr(pending, "live_items", live_items)
     monkeypatch.setattr(pending, "create_pending_action", create_pending_action)
-    monkeypatch.setattr(awaiting, "create_pending_action", create_pending_action)
+    monkeypatch.setattr(missing_details, "create_pending_action", create_pending_action)
     for name, fn in REAL.items():
         monkeypatch.setattr(open_items, name, fn)
     return s
@@ -114,7 +115,7 @@ async def test_a_plan_offer_parks_nothing_and_waits_a_day(store):
 
 async def test_a_tools_question_parks_the_clarifying_questions_too(store):
     older = _clarify(store)
-    text, _ = await awaiting.ask(USER, "draft_send_email", "the email", [], {"messages": [HumanMessage("email x")]})
+    text, _ = await missing_details.ask(USER, "draft_send_email", "the email", [], {"messages": [HumanMessage("email x")]})
     assert older.payload["parked"] is True
     assert store.live()[0].ttl == get_settings().agent.pending_action_ttl_minutes
 
@@ -349,7 +350,7 @@ async def test_no_resume_offer_when_this_reply_asks_a_question(agent, store):
     item = _clarify(store)
     item.payload["parked"] = True
     asked = ToolMessage("q", tool_call_id="t", name="draft_send_email",
-                        artifact={"kind": awaiting.TOOL_QUESTION_KIND, "text": "What should the email say?"})
+                        artifact={"kind": missing_details.TOOL_QUESTION_KIND, "text": "What should the email say?"})
     agent.graph.messages = [HumanMessage("email x"), asked]
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "email x")
     assert [m.text for m in reply.messages] == ["What should the email say?"]
@@ -365,9 +366,9 @@ async def test_with_open_items_off_a_tap_id_is_just_text(agent, monkeypatch):
 # --- the answer steps --------------------------------------------------------------------
 
 def test_after_their_answers_the_questions_are_never_asked_again():
-    check = SimpleNamespace(**{f: None for f in in_answer.Check.__dataclass_fields__})
+    check = SimpleNamespace(**{f: None for f in clarify_question.Check.__dataclass_fields__})
     check.ask, check.assumed = ("Which role?",), ()
-    done = in_answer.answered(in_answer.Check(**check.__dict__))
+    done = clarify_question.answered(clarify_question.Check(**check.__dict__))
     assert done.ask == () and done.assumed == ("Which role?",) and done.asked_before
 
 

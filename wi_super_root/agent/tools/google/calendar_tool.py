@@ -15,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent.clarify import calendar as calendar_clarify
+from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.memory.user_attributes import stored_timezone
-from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import authed_service, not_connected_message
-from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting import drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
@@ -77,21 +78,29 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     """
     user_id = config["configurable"]["user_id"]
     # What they already gave while this event waited for details.
-    remembered = await awaiting.recall(user_id, "draft_create_event")
+    remembered = await missing_details.recall(user_id, calendar_clarify.TOOL)
     summary, location = summary or remembered.get("summary", ""), location or remembered.get("location", "")
     if not attendees and remembered.get("attendees"):
         attendees = [a.strip() for a in remembered["attendees"].split(",") if a.strip()]
     # The time must come from the user: words they actually wrote.
-    start = start_iso if awaiting.said_by_user(when_said, state) else ""
-    needed = awaiting.missing(google_clarify.EVENT, {"summary": summary, "start_iso": start})
+    start = start_iso if missing_details.said_by_user(when_said, state) else ""
+    needed = missing_details.missing(calendar_clarify.REQUIRED, {"summary": summary, "start_iso": start})
     if needed:
-        return await awaiting.ask(user_id, "draft_create_event",
-                                  f"the calendar event{' ' + repr(summary) if summary else ''}", needed, state,
-                                  known={"summary": summary, "when": when_said,
-                                         "attendees": ", ".join(attendees or []), "location": location})
+        return await missing_details.ask(user_id, calendar_clarify.TOOL, calendar_clarify.action(summary), needed, state,
+                                         known={"summary": summary, "when": when_said,
+                                                "attendees": ", ".join(attendees or []), "location": location})
+    return await make_draft(user_id, summary, start_iso, end_iso, attendees or [], location)
+
+
+async def make_draft(  # noqa: PLR0913 - the event's fields
+    user_id: uuid.UUID, summary: str, start_iso: str, end_iso: str, attendees: list[str], location: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """The event draft, shown with Yes / No - from the tool, or from code
+    when the user's answer completed it (agent/clarify/calendar.py). No end:
+    30 minutes."""
     if not end_iso.strip():
         try:
-            end_iso = (datetime.fromisoformat(start_iso) + timedelta(minutes=30)).isoformat()
+            end_iso = (datetime.fromisoformat(start_iso) + timedelta(minutes=calendar_clarify.DEFAULT_MINUTES)).isoformat()
         except ValueError:
             return "start_iso must be a valid ISO 8601 datetime.", None
     try:
@@ -103,10 +112,10 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
 
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await awaiting.done(user_id, "draft_create_event")
+    await missing_details.done(user_id, calendar_clarify.TOOL)
     item = await create_pending_action(user_id, _KIND, {
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
-        "attendees": attendees or [], "location": location,
+        "attendees": attendees, "location": location,
     }, ttl)
     attendee_note = f", with {', '.join(attendees)}" if attendees else ""
     return drafts.shown(

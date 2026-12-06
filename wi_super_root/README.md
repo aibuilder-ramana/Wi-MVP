@@ -11,10 +11,10 @@ sends the reply back on WhatsApp.
 Meta webhook                    whatsapp/webhook.py
   └─ one turn per person        whatsapp/turns.py         (in order; "still working" note; time limit)
        └─ the agent             agent/graph.py + agent/tools/
-            ├─ Gmail, Calendar, reminders, food, user tools (missing details: asked by the agent, shown in drafts)
+            ├─ Gmail, Calendar, reminders, food, user tools (missing details: agent/clarify/, drafts with Yes / No)
             └─ get_answer       agent/tools/answers/      (only for questions that need the web)
                  ├─ score once  answers/criticality/      (Ramana's wi-criticality, the question alone)
-                 ├─ >= 0.60     answers/clarify/          (missing details? ask once, assume the rest)
+                 ├─ >= 0.60     agent/clarify/question.py (missing details? ask once, assume the rest)
                  ├─ >= 0.85     research.py + exa.py      (Exa: steps, videos, sources; expert cards after)
                  └─ otherwise   web_search.py             (quick answer)
   └─ reply                      whatsapp/formatting.py -> whatsapp/send.py
@@ -64,8 +64,14 @@ agent/               the one LangGraph agent
   waiting/             what Wi is waiting on the user for (pending_agent_actions)
     store.py                save, find, describe, expire
     drafts.py               yes -> the write, no -> cancelled; drafts shown with [Yes] [No]
-    awaiting.py             a tool still waiting for a detail it asked for
     open_items.py           buttons that carry their item's id, parking, "finish it?"
+  clarify/             ask once, only what Wi can't decide - one file per use case (docs/AGENT_FLOW_DESIGN.md)
+    question.py             questions (get_answer): understand, ask only what flips the answer and is
+                            costly to guess, assume and say the rest
+    email.py calendar.py    an email (who, what it says), an event (what, when): the answer is filled
+                            in code and drafted with Yes / No, or asked once more
+    food.py                 a food order (what to order): the agent carries the answer on
+    missing_details.py      shared: ask, keep the request waiting, fill from the answer, recall
   memory/              what Wi knows about the user, one file per table (docs/MEMORY_DESIGN.md)
     user_attributes.py      users table: who they are (name, area + city, time zone, work) - and the time zone rules
     user_preferences.py     user_preferences: how to treat them - in every message
@@ -84,8 +90,6 @@ agent/               the one LangGraph agent
                          + connections/ (google, swiggy, linkedin)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)
-                         + clarify/ in_answer.py (understand, ask once only what flips the answer
-                           and is costly to guess, assume and say the rest)
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track

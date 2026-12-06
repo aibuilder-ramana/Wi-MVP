@@ -1,4 +1,4 @@
-"""Clarification first, before any score (clarify/in_answer.py): whether to
+"""Clarification first, before any score (clarify/clarify_question.py): whether to
 ask doesn't depend on how important the bare question looks. Missing
 details -> the questions, once, with a [Just suggest] button; otherwise what
 to assume (and whether it may be an emergency) goes into the details. A
@@ -8,8 +8,8 @@ import logging
 from langchain_core.messages import HumanMessage
 
 from wi_common.pipeline import Step
+from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.tools.answers import plan
-from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.steps.context import AnswerContext
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting.store import CLARIFY_KIND, JUST_SUGGEST_ANSWER
@@ -20,14 +20,14 @@ logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
 class Clarify(Step[AnswerContext]):
     async def run(self, ctx: AnswerContext) -> None:
-        if not in_answer.enabled_for(ctx.from_number):
+        if not clarify_question.enabled_for(ctx.from_number):
             return
-        ctx.check = check = await in_answer.check(ctx.question, ctx.details, ctx.state, user_id=ctx.user_id)
+        ctx.check = check = await clarify_question.check(ctx.question, ctx.details, ctx.state, user_id=ctx.user_id)
         if check is None:
             return
         if check.ask and ctx.answered:
             # They answered (or tapped Just suggest on) these questions: never ask again, assume the rest.
-            ctx.check = check = in_answer.answered(check)
+            ctx.check = check = clarify_question.answered(check)
         if check.ask and not ctx.make_plan:
             text = check.questions_message()
             logger.info("get_answer", extra={"route": "clarify", "topic": check.topic})
@@ -37,7 +37,7 @@ class Clarify(Step[AnswerContext]):
                     "topic": check.topic, "question": text, "request": _latest_words(ctx)[:300]})
                 tap = open_items.button(ref, JUST_SUGGEST_ANSWER, "Just suggest")
                 button = {"id": tap["id"], "title": tap["title"]}
-            ctx.reply = (text, {"kind": in_answer.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic,
+            ctx.reply = (text, {"kind": clarify_question.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic,
                                 "buttons": [button]})
             return
         ctx.urgent = check.urgent

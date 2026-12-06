@@ -5,8 +5,8 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
+from wi_super_root.agent.clarify import question as clarify_question
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.answers.clarify import in_answer
 
 RESEARCH_ARTIFACT_KIND = "research"
 ANSWER_ARTIFACT_KIND = "answer"   # a quick answer sent as it is (with a plan offer after it)
@@ -24,7 +24,7 @@ class AnswerContext:
     state: dict[str, Any]
     make_plan: bool = False
     answered: bool = False                     # the user just answered Wi's clarifying questions (agent/reply/)
-    check: in_answer.Check | None = None      # step02: clarification
+    check: clarify_question.Check | None = None      # step02: clarification
     verdict: Any = None                        # step03: criticality
     deep: bool = False                         # step03: research or the quick answer
     urgent: bool = False

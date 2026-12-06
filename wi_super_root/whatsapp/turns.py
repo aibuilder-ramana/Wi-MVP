@@ -51,9 +51,9 @@ from wi_meta import ReplyButton
 from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
@@ -313,7 +313,7 @@ async def _recommendation_query(turn: _Turn, user: User, outcome: _Outcome) -> s
     # connected yet, don't recommend," so gating on kind
     # alone is correct; requiring truthy text too made
     # this only ever fire on the rare fallback case.
-    # get_answer asked the user questions first (agent/tools/answers/clarify/in_answer.py): the
+    # get_answer asked the user questions first (agent/clarify/question.py): the
     # expert card waits for the answer that follows their reply.
     if last_tool_name == "get_answer" and isinstance(last_tool_artifact, dict) \
             and last_tool_artifact.get("kind") == CLARIFY_ARTIFACT_KIND:

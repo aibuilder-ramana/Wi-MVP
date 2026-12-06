@@ -1,5 +1,5 @@
 """The line after the answer: for an emergency, the questions to ask after
-it (clarify/in_answer.py); for "Make it a plan", the weekly WhatsApp
+it (clarify/question.py); for "Make it a plan", the weekly WhatsApp
 check-in on it (answers/plan.py, through wi_nudges)."""
 import uuid
 
