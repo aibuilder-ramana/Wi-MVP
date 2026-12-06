@@ -52,21 +52,24 @@ from wi_super_root.agent.memory.chat.checkpoints import (
     repair_interrupted_turn,
     unanswered_tool_calls,
 )
+from wi_super_root.agent.reply import handle as reply_handle
+from wi_super_root.agent.reply import router
 from wi_super_root.agent.state import AgentState
 from wi_super_root.agent.system_prompt import build_system_prompt, with_current_date
 from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS
+from wi_super_root.agent.tools.answers import get_answer_tool
 from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.clarify.in_answer import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
-from wi_super_root.agent.reply import router as waiting_answer
-from wi_super_root.agent.waiting import open_items
-from wi_super_root.agent.waiting import store as pending
-from wi_super_root.agent.waiting.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.reply_tool import REPLY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import store as pending
+from wi_super_root.agent.waiting.awaiting import TOOL_QUESTION_KIND
+from wi_super_root.agent.waiting.drafts import DRAFT_ARTIFACT_KIND
+from wi_super_root.agent.waiting.store import Item
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
 from wi_super_root.whatsapp.formatting import without_emoji
@@ -171,7 +174,7 @@ def recursion_limit(max_tool_rounds: int) -> int:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
-    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
+    ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND, DRAFT_ARTIFACT_KIND,
 }
 
 
@@ -208,9 +211,7 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
             # per turn (live, a second get_answer call sent them again).
             text = str(artifact.get("text") or "")
             is_questions = artifact.get("kind") in (CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND)
-            # A tool already asked: the agent asking again in its own words is the same question twice.
-            asks_again = asked and artifact.get("kind") == REPLY_ARTIFACT_KIND
-            if text in sent_texts or (is_questions and asked) or asks_again:
+            if text in sent_texts or (is_questions and asked):
                 continue
             sent_texts.add(text)
             asked = asked or is_questions
@@ -241,26 +242,25 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
         logger.warning("could not check the thread for an interrupted turn", exc_info=True)
 
 
-async def _decide_waiting(graph: Any, user_id: uuid.UUID, question: str) -> waiting_answer.Decision:
-    """What the message does to what is waiting; unrelated when nothing is
-    waiting (no model call) or on any failure."""
-    # A button tap ("Just suggest", "Make it a plan", "No thanks") answers the
-    # message it was on, never an older waiting item (live 2026-12-04: "Just
-    # suggest" on interview questions was taken as an email's content).
+async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.Decision, list[Item]]:
+    """What the message is (agent/reply/router.py), with what is waiting.
+    New - the agent handles it as usual - on any failure."""
+    # A legacy button's words ("Just suggest - ...") answer the message they
+    # were on, never an older waiting item (live 2026-12-04: "Just suggest"
+    # on interview questions was taken as an email's content).
     if question.strip() in answer_buttons.TAP_MESSAGES.values():
-        return waiting_answer.UNRELATED
+        return router.NEW, []
     try:
         items = pending.as_items(await pending.waiting(user_id))
-        if not items:
-            return waiting_answer.UNRELATED
         thread = await memory_context.load_thread(graph, str(user_id))
         recent = memory_context.recent_exchanges(thread, memory_context.CONFIRM_TURNS)
     except Exception:
         logger.warning("could not read what is waiting", exc_info=True)
-        return waiting_answer.UNRELATED
-    decision = await waiting_answer.decide(question, recent, items, user_id=user_id)
-    logger.info("waiting answer", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items)})
-    return decision
+        return router.NEW, []
+    decision = await router.decide(question, recent, items, user_id=user_id)
+    logger.info("reply routed", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items),
+                                       "rest": bool(decision.rest)})
+    return decision, items
 
 
 async def ainvoke_agent(
@@ -274,37 +274,38 @@ async def ainvoke_agent(
     # A run the last process didn't finish (a restart mid-tool) left a tool
     # call without a result; the model would refuse the whole thread.
     await _repair(graph, user_id)
+    config = _run_config(user_id, from_number, inbound_message_id)
 
-    # The one yes/no step (agent/reply/router.py): when anything is
-    # waiting for the user's answer (a draft, a reminder question), one
-    # small call decides what this message does to it, from the waiting
-    # items and the last turns. Its verdict goes in front of the message
-    # as a note the system prompt says to trust; modify and unrelated
-    # leave the message as it is. Nothing waiting: no call at all.
-    content = question
+    # Every message first: a tapped button goes straight to its item; a
+    # typed one is read by the reply router (agent/reply/). Answers to what
+    # is waiting, thanks and rubbish are handled in code (agent/reply/
+    # handle.py); only a new request - or a change to a draft - reaches the
+    # agent.
     open_items_on = get_agent_settings().agent.open_items_enabled
     tap = open_items.parse_tap(question) if open_items_on else None
     if tap is not None:
-        # A button that carries its item's id (open_items.py): straight to
-        # that item - no matching, no guessing.
-        handled = await open_items.handle_tap(user_id, *tap)
-        if handled.reply is not None:
-            return AgentReply([OutboundMessage(text=handled.reply, buttons=handled.buttons)])
-        question = handled.words
-        content = f"{handled.note} {question}"
+        plan = await reply_handle.for_tap(user_id, *tap, config)
     else:
-        answer = await _decide_waiting(graph, user_id, question)
-        note = await _open_item_note(user_id, answer, question) if open_items_on else None
-        if note is None:
-            note = answer.note()
-        if note is not None:
-            content = f"{note} {question}"
+        decision, items = await _route(graph, user_id, question)
+        plan = await reply_handle.for_decision(decision, items, user_id, config)
+    said = plan.words or question
+    if plan.reply is not None:
+        await _record(graph, config, said, plan.reply.text)
+        reply = plan.reply
+    elif plan.answer is not None:
+        reply = await _answer_in_code(graph, config, said, plan)
+    else:
+        return await _run_agent(graph, config, f"{plan.note} {question}" if plan.note else question, open_items_on)
+    if plan.rest:
+        more = await _run_agent(graph, config, plan.rest, open_items_on)
+        reply = AgentReply([*reply.messages, *more.messages])
+    return reply
 
-    # thread_id=str(user_id), not from_number - this is what makes the
-    # account's history persist as one thread across separate webhook
-    # calls AND across channels (memory/chat/checkpoints.py). from_number is still
-    # passed through in state/config for logging/tools, but no tool
-    # reads it today (confirmed) - it's not used for history lookup.
+
+async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
+    """Who the user is, for this turn: the graph's input without the
+    messages (and get_answer's state when it runs in code)."""
+    user_id, from_number = config["configurable"]["user_id"], config["configurable"]["from_number"]
     # The user's own time zone (what they set > Google Calendar > phone
     # country), so "4pm" and "tomorrow" mean their local time.
     tz_name, _ = await resolve_timezone(user_id, from_number)
@@ -316,42 +317,66 @@ async def ainvoke_agent(
     recall = await user_memory.recall(user_id, memory_context.user_text(question))
     # The same, as plain lines, for the helpers (clarification, criticality).
     known = memory_context.about_user_text(identity.text(), preferences, recall.texts)
+    return {"user_id": user_id, "from_number": from_number, "timezone": tz_name, "profile": identity.text(),
+            "about_user": known, "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)}
 
+
+async def _run_agent(graph: Any, config: RunnableConfig, content: str, open_items_on: bool) -> AgentReply:
+    # thread_id=str(user_id), not from_number - this is what makes the
+    # account's history persist as one thread across separate webhook
+    # calls AND across channels (memory/chat/checkpoints.py).
+    inputs = await _turn_inputs(config, content)
     result = await graph.ainvoke(
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
-        {"messages": [thread_messages.user_message(content)], "user_id": user_id, "from_number": from_number, "timezone": tz_name,
-         "profile": identity.text(), "about_user": known,
-         "memory": user_preferences.prompt_section(preferences) + user_memory.prompt_section(recall)},
-        config=_run_config(user_id, from_number, inbound_message_id),
+        {"messages": [thread_messages.user_message(content)], **inputs}, config=config,
     )
     reply = reply_from_result(result)
     if open_items_on and not _asked_this_turn(result):
         # Nothing new was asked: an interrupted question gets one plain offer.
-        offer = await open_items.resume_offer(user_id)
+        offer = await open_items.resume_offer(config["configurable"]["user_id"])
         if offer is not None:
             reply.messages.append(OutboundMessage(text=offer[0], buttons=offer[1]))
     return reply
 
 
-async def _open_item_note(user_id: uuid.UUID, answer: waiting_answer.Decision, question: str) -> str | None:
-    """A typed answer to clarifying questions or the plan offer: that item is
-    done, and the agent is told exactly what it answered. None for anything
-    else (drafts, reminders and a tool's details keep their own notes)."""
-    if answer.decision != "answer" or not answer.item:
-        return None
-    item = await open_items.find(user_id, answer.item)
-    if item is None or item.kind not in (pending.CLARIFY_KIND, pending.PLAN_OFFER_KIND):
-        return None
-    await open_items.close(user_id, answer.item)
-    return open_items.answered(item, answer.answer, question)[0]
+async def _answer_in_code(graph: Any, config: RunnableConfig, said: str, plan: reply_handle.Plan) -> AgentReply:
+    """Answers to clarifying questions, or the plan offer's yes: get_answer
+    on the complete request, without the agent. Written to the chat as the
+    agent would have (a get_answer call and its result), so the next turn -
+    and the cards after it (whatsapp/turns.py) - see it."""
+    question = plan.answer or said
+    thread = await memory_context.load_thread(graph, str(config["configurable"]["user_id"]))
+    state = {**await _turn_inputs(config, question), "messages": [*thread, thread_messages.user_message(said)]}
+    text, artifact = await get_answer_tool.answer(question, plan.details, config, state, make_plan=plan.make_plan,
+                                                  answered=True)
+    call = {"id": f"code_{uuid.uuid4().hex[:16]}", "name": "get_answer", "args": {"question": question}}
+    called = [AIMessage("", tool_calls=[call]), ToolMessage(text, tool_call_id=call["id"], name="get_answer", artifact=artifact)]
+    reply = reply_from_result({"messages": [HumanMessage(said), *called]})
+    await _record(graph, config, said, reply.text, called)
+    return reply
+
+
+async def _record(graph: Any, config: RunnableConfig, said: str, text: str, called: Sequence[BaseMessage] = ()) -> None:
+    """Writes a turn handled in code to the account's thread, as if the agent
+    had run: the user's message, any call made for it, and Wi's reply. The
+    next message has it as context (without it a stale question stays the
+    last thing Wi said). Best effort: never fails the reply."""
+    messages: list[BaseMessage] = [thread_messages.user_message(said), *called]
+    if text:
+        messages.append(thread_messages.assistant_message(text))
+    try:
+        await asyncio.wait_for(graph.aupdate_state(config, {"messages": messages}, as_node="agent"),
+                               _HISTORY_WRITE_TIMEOUT_SECONDS)
+    except Exception:
+        logger.warning("could not record a reply made in code in the agent thread", exc_info=True)
 
 
 def _asked_this_turn(result: dict[str, Any]) -> bool:
-    """This turn's reply asks the user something (questions, a tool's
-    question, or Wi's own reply_to_user)."""
+    """This turn's reply asks the user something (questions, or a tool's
+    question)."""
     messages: list[BaseMessage] = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
-    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND, REPLY_ARTIFACT_KIND}
+    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND}
     return any(isinstance(getattr(m, "artifact", None), dict) and m.artifact.get("kind") in asking
                for m in messages[start:] if isinstance(m, ToolMessage))
 
@@ -376,6 +401,8 @@ def _run_config(user_id: uuid.UUID, from_number: str, inbound_message_id: str | 
 # Never run twice on a resume: a restart may have cut it off after the real
 # write (the email sent, the order placed) but before the result was saved.
 # It gets the interrupted result instead, which tells the model to check.
+# confirm_pending is no longer a tool (yes is carried out in code, agent/reply/),
+# but threads from before may still end on a call to it.
 _NOT_REPEATED_ON_RESUME = frozenset({"confirm_pending"})
 
 

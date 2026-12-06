@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from wi_super_root.agent.waiting import drafts as drafts_tools
 from wi_super_root.agent.tools.food import swiggy_tool
 from wi_super_root.agent.tools.user.connections import swiggy as _swiggy_connection
+from wi_super_root.agent.waiting import drafts as drafts_tools
 
 _USER = uuid.uuid4()
 _CONFIG = {"configurable": {"user_id": _USER, "from_number": "+10000000000"}}
@@ -45,13 +45,13 @@ def no_pending(monkeypatch):
 
 
 async def test_confirm_returns_message_when_nothing_pending(no_pending):
-    content, artifact = await drafts_tools.confirm_pending.coroutine(config=_CONFIG)
+    content, artifact = await drafts_tools.carry_out(config=_CONFIG)
     assert content == _MESSAGE and artifact is None
     assert not no_pending.committed
 
 
 async def test_cancel_returns_message_when_nothing_pending(no_pending):
-    assert (await drafts_tools.cancel_pending.coroutine(config=_CONFIG))[0] == _MESSAGE
+    assert (await drafts_tools.cancel(config=_CONFIG))[0] == _MESSAGE
     assert not no_pending.committed
 
 

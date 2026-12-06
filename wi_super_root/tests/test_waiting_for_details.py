@@ -12,15 +12,15 @@ import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.tools.answers import steps
-from wi_super_root.agent.waiting import awaiting
 from wi_super_root.agent.reply import router as confirm
-from wi_super_root.agent.waiting import store as pending
+from wi_super_root.agent.tools.answers import steps
 from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.food import swiggy_tool as sw
 from wi_super_root.agent.tools.google import calendar_tool as cal
 from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.google import email_tool as mail
+from wi_super_root.agent.waiting import awaiting
+from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
 USER = uuid.uuid4()
@@ -34,6 +34,7 @@ def saved(monkeypatch):
 
     async def create_pending_action(user_id, kind, payload, ttl):
         rows.append((kind, payload, ttl))
+        return SimpleNamespace(id=uuid.uuid4())                  # a saved item, for its [Yes] [No] ids
 
     monkeypatch.setattr(awaiting, "create_pending_action", create_pending_action)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
@@ -64,7 +65,7 @@ async def test_a_complete_email_drafts_and_writes_its_own_subject(saved):
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=state, to="a@example.test",
                                                            body="I'm moving out at the end of the month",
                                                            user_said="I'm moving out at the end of the month")
-    assert artifact is None and text.startswith("Draft ready")
+    assert artifact["kind"] == "draft" and text.startswith("Draft ready")
     [(kind, payload, _)] = saved
     assert kind == "send_email" and payload["subject"] == "I'm moving out at the end of the"    # first 8 words
 
@@ -165,7 +166,7 @@ async def test_the_tool_recalls_what_was_already_given_and_finishes_the_request(
     state = {"messages": [HumanMessage("Say that the meeting moves to 4pm on Friday")]}
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=state, body="The meeting moves to 4pm",
                                                            user_said="the meeting moves to 4pm on Friday")
-    assert artifact is None and "To: test@example.com" in text
+    assert artifact["kind"] == "draft" and "To: test@example.com" in text
     assert finished == ["draft_send_email"]
 
 
@@ -207,8 +208,8 @@ async def test_a_button_tap_never_answers_an_older_waiting_item(tap, monkeypatch
         return []
 
     monkeypatch.setattr(graph_module.pending, "waiting", waiting)
-    decision = await graph_module._decide_waiting(object(), USER, tap)
-    assert decision == confirm.UNRELATED and called == []          # the waiting items aren't even consulted
+    decision, items = await graph_module._route(object(), USER, tap)
+    assert decision == confirm.NEW and items == [] and called == []          # the waiting items aren't even consulted
 
 
 def test_a_tapped_message_is_never_content():

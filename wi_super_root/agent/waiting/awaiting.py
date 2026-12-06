@@ -73,7 +73,7 @@ def said_by_user(quote: str, state: dict[str, Any]) -> bool:
     recent = memory_context.recent_exchanges(state.get("messages") or [], USER_TURNS, users_only=True)
     # A button tap ("Just suggest") is never content: live, the agent quoted it
     # as an email's body.
-    from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES   # noqa: PLC0415 - agent.tools imports this module
+    from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES  # noqa: PLC0415 - agent.tools imports this module
     taps = frozenset(TAP_MESSAGES.values())
     words = [e.text for e in recent if e.text.strip() not in taps]
     return q in _normalize(" ".join(words))

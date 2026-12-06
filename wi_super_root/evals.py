@@ -216,10 +216,10 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     # intent is isolated single-message turns, not threaded conversation
     # (see module docstring) - a real from_number would instead carry
     # history forward across turns, same as production.
-    # The one yes/no step runs first, as in production (graph.ainvoke_agent):
-    # with a draft waiting, its verdict goes in front of the message.
+    # The reply router runs first, as in production (graph.ainvoke_agent):
+    # a tool's missing details are the one answer the agent still gets, as a note.
     message = turn.message
-    if (note := (await graph_module._decide_waiting(graph, USER_ID, message)).note()) is not None:
+    if (note := (await graph_module._route(graph, USER_ID, message))[0].note()) is not None:
         message = f"{note} {message}"
     result = await graph.ainvoke(
         # A known time zone, like every real user (their setting, Google

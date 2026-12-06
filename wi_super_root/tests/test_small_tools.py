@@ -150,13 +150,13 @@ def fast_llm(monkeypatch):
 
 
 async def test_the_yes_no_step_uses_the_fast_model(fast_llm):
-    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y"}'
+    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y", "request": "", "rest": "", "reply": ""}'
     item = classifier.Item("aaaa1111", "an email", (("y", "yes"), ("n", "no")))
     decision = await classifier.decide("yes", [], [item], user_id=TEST_USER)
     assert decision == classifier.Decision("answer", "aaaa1111", "y")
     assert fast_llm.built == [("anthropic", "small", "ak")]
     (_system, user, max_tokens, temperature), = fast_llm.calls
-    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (80, 0.0)
+    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (classifier.MAX_OUTPUT_TOKENS, 0.0)
 
 
 # --- carousel cards ------------------------------------------------------------------------------------

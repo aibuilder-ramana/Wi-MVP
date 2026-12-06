@@ -91,7 +91,7 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
 
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: Graph())
     async def nothing_waiting(*a):
-        return graph_module.waiting_answer.UNRELATED
+        return graph_module.router.NEW, []
 
     async def no_preferences(*a):
         return ()
@@ -99,7 +99,7 @@ async def test_the_profile_reaches_the_agent_state(monkeypatch):
     async def no_memories(*a):
         return graph_module.user_memory.Recall()
 
-    monkeypatch.setattr(graph_module, "_decide_waiting", nothing_waiting)
+    monkeypatch.setattr(graph_module, "_route", nothing_waiting)
     monkeypatch.setattr(graph_module.user_preferences, "load", no_preferences)
     monkeypatch.setattr(graph_module.user_memory, "recall", no_memories)
     monkeypatch.setattr(graph_module, "resolve_timezone", tz)

@@ -16,8 +16,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from wi_common.config import FeatureFlags, get_settings
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent import system_prompt as soul
-from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
 from wi_super_root.agent.reply import router as classifier
+from wi_super_root.agent.tools import ALL_TOOLS, BASE_TOOLS, REMINDER_TOOLS
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp import turns as pipeline
@@ -58,21 +58,23 @@ from wi_super_root.whatsapp.reply import AgentReply
 # starts with a tool call, reply_to_user for questions and thanks; and "make it
 # a plan" goes to get_answer with make_plan; and action tools get only what the
 # user said - each asks for what it is missing itself; and 2026-12-05, remember
-# also takes a short-term fact - "in Delhi till Friday" - which ends on its own).
-ORIGINAL_AGENT_PROMPT_SHA256 = "1aef7e105e33b9d975bcee217a77b69a1e53eebbf9a660614c2a8c2544d480d4"
+# also takes a short-term fact - "in Delhi till Friday" - which ends on its own;
+# and 2026-12-06, the reply router: reply_to_user, confirm_pending and
+# cancel_pending removed - thanks, rubbish and yes/no are handled in code
+# (agent/reply/), drafts come with Yes / No buttons).
+ORIGINAL_AGENT_PROMPT_SHA256 = "79e1de29ae2d19252f64c852cbe464b9b15fba8b07fd3982af90e618b72c4380"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
-    "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
+    "search_emails", "draft_send_email", "get_upcoming_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "set_timezone", "set_location", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
-    "reply_to_user",
 ]
 
 
 async def _nothing_waiting(*_args):
-    return graph_module.waiting_answer.UNRELATED
+    return graph_module.router.NEW, []
 
 
 
@@ -161,7 +163,7 @@ def chosen(monkeypatch):
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
-    monkeypatch.setattr(graph_module, "_decide_waiting", _nothing_waiting)
+    monkeypatch.setattr(graph_module, "_route", _nothing_waiting)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
     return picks
 

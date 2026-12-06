@@ -1,5 +1,4 @@
 from wi_super_root.agent.tools.answers.get_answer_tool import get_answer
-from wi_super_root.agent.waiting.drafts import cancel_pending, confirm_pending
 from wi_super_root.agent.tools.food.swiggy_tool import (
     add_to_food_cart,
     draft_place_food_order,
@@ -27,7 +26,6 @@ from wi_super_root.agent.tools.user.google_connect_tool import connect_account
 from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.user.location_tool import set_location
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
-from wi_super_root.agent.tools.user.reply_tool import reply_to_user
 from wi_super_root.agent.tools.user.timezone_tool import set_timezone
 
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
@@ -61,8 +59,6 @@ BASE_TOOLS = [
     get_recent_emails,
     search_emails,
     draft_send_email,
-    confirm_pending,
-    cancel_pending,
     get_upcoming_events,
     draft_create_event,
     draft_update_event,
@@ -80,7 +76,6 @@ BASE_TOOLS = [
     add_to_food_cart,
     draft_place_food_order,
     track_my_food_order,
-    reply_to_user,
 ]
 
 # Added only for numbers allowed to use reminders (graph.get_agent_graph).

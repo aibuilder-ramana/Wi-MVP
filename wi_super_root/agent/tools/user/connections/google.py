@@ -32,7 +32,7 @@ _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 # 2026-10-29 - see google_oauth.py's SCOPES docstring for why). An
 # account connected before that change may still only have
 # GMAIL_MODIFY_SCOPE on file - its grant includes send capability even
-# though the scope string differs, so confirm_pending's gate checks
+# though the scope string differs, so the send gate checks
 # for either, not just the new one.
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"

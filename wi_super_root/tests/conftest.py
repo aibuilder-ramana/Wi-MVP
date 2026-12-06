@@ -1,8 +1,7 @@
 """Shared test setup for wi_super_root."""
 import pytest
 
-from wi_super_root.agent.waiting import awaiting
-from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import awaiting, open_items
 from wi_super_root.config import get_settings
 
 

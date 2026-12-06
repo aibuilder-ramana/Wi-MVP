@@ -56,6 +56,16 @@ agent/               the one LangGraph agent
   system_prompt.py     who Wi is: the system prompt (personality, rules, tools)
   state.py
   llm.py               the agent's chat model, and fast_client() for small calls
+  reply/               every message first (docs/AGENT_FLOW_DESIGN.md)
+    router.py               what it is: an answer to something waiting, a change, which one?, thanks,
+                            rubbish or a new request - one small model call
+    handle.py               what happens next, in code: yes/no carried out, answers to questions
+                            run get_answer, thanks and rubbish replied to; only new requests reach the agent
+  waiting/             what Wi is waiting on the user for (pending_agent_actions)
+    store.py                save, find, describe, expire
+    drafts.py               yes -> the write, no -> cancelled; drafts shown with [Yes] [No]
+    awaiting.py             a tool still waiting for a detail it asked for
+    open_items.py           buttons that carry their item's id, parking, "finish it?"
   memory/              what Wi knows about the user, one file per table (docs/MEMORY_DESIGN.md)
     user_attributes.py      users table: who they are (time zone, city, work)
     user_preferences.py     user_preferences: how to treat them - in every message
@@ -66,7 +76,7 @@ agent/               the one LangGraph agent
       checkpoints.py          storage (checkpoint after every step) + repair of a turn a restart cut off
       messages.py             time-stamped message ids, the summary message
       window.py               how much of it each part sees (agent: summary + last 10 turns;
-                              clarification: last 3; yes/no 2) - the only reader
+                              clarification: last 3; reply router 2) - the only reader
       retention.py            every 6 h: old turns become a summary, ended memories deleted
   tools/               grouped by folder; the agent sees one flat list
     user/                about_me, remember, forget, set_timezone, set_location,
@@ -79,10 +89,6 @@ agent/               the one LangGraph agent
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track
-    approvals/           confirm_pending / cancel_pending (tools.py) for whatever is waiting -
-                         drafts and reminder questions (pending.py), open items (open_items.py,
-                         awaiting.py); the one yes/no step
-                         that reads the answer (confirm.py)
 
 onboarding/          signup.py: a new number's first message creates the account (plain code)
 demo/                Circle and Wi Expert carousels (demo numbers only)

@@ -23,6 +23,7 @@ class AnswerContext:
     config: RunnableConfig
     state: dict[str, Any]
     make_plan: bool = False
+    answered: bool = False                     # the user just answered Wi's clarifying questions (agent/reply/)
     check: in_answer.Check | None = None      # step02: clarification
     verdict: Any = None                        # step03: criticality
     deep: bool = False                         # step03: research or the quick answer

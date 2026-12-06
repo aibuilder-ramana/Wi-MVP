@@ -43,21 +43,10 @@ TAP_PREFIX = "oi:"
 RESUME, DROP = "resume", "drop"
 PARKABLE = (CLARIFY_KIND, AWAITING_KIND)
 TTL_MINUTES = {CLARIFY_KIND: 30, PLAN_OFFER_KIND: 24 * 60}     # others: AGENT_PENDING_ACTION_TTL_MINUTES
-ANSWERED_PREFIX = "[Open item answered:"
 NOT_OPEN = "That question isn't open any more - just ask me again."
 DROPPED = "Okay, I've dropped it."
 NO_PLAN = "No problem."
 _TAP = re.compile(r"^oi:([0-9a-f]{8}):([a-z_]{1,12})$")
-
-
-@dataclass(frozen=True)
-class TapResult:
-    """A tap: either Wi replies directly (reply), or the agent runs with a
-    note in front of the words the tap stands for."""
-    reply: str | None = None
-    buttons: list[ReplyButton] = field(default_factory=list)
-    note: str = ""
-    words: str = ""
 
 
 def button(ref: str, code: str, title: str) -> ReplyButton:
@@ -118,52 +107,13 @@ async def close(user_id: uuid.UUID, ref: str, status: PendingActionStatus = Pend
     await _update(user_id, ref, status=status)
 
 
-def answered(item: PendingAgentAction, code: str, typed: str = "") -> tuple[str, str]:
-    """(the note for the agent, the words the answer stands for) for an
-    answered clarifying question or plan offer."""
-    p, ref = item.payload or {}, pending.ref(item)
-    if item.kind == PLAN_OFFER_KIND:
-        if code == MAKE_PLAN_ANSWER:
-            return (f"{ANSWERED_PREFIX} {ref} plan offer for \"{p.get('question', '')}\" - they want the plan: call "
-                    "get_answer with make_plan=true and that goal.]", typed or "Yes, make it a plan Wi tracks with me.")
-        return (f"{ANSWERED_PREFIX} {ref} plan offer - they said no thanks: reply briefly with reply_to_user.]",
-                typed or "No thanks, I don't need a plan.")
-    about = f"clarifying questions about \"{p.get('request', '')}\" (topic {p.get('topic', '')})"
-    if code == JUST_SUGGEST_ANSWER:
-        return (f"{ANSWERED_PREFIX} {ref} {about} - they said just suggest: call get_answer with that question; "
-                "nothing more will be asked, assume what's missing and say so.]",
-                typed or "Just suggest - go ahead and assume the rest.")
-    if code == DETAILS_ANSWER:
-        return (f"{ANSWERED_PREFIX} {ref} {about} - they are answering them: call get_answer with the complete "
-                "question including their answers.]", typed)
-    return f"{ANSWERED_PREFIX} {ref} {about} - they don't want to go on: reply briefly with reply_to_user.]", typed
-
-
-def _question_again(item: PendingAgentAction) -> TapResult:
-    p, ref = item.payload or {}, pending.ref(item)
-    question = str(p.get("question") or "")
+async def ask_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str, list[ReplyButton]]:
+    """[Finish it] on a parked question: it is unparked and asked again,
+    with its button."""
+    ref = pending.ref(item)
+    await _update(user_id, ref, parked=False)
     buttons = [button(ref, JUST_SUGGEST_ANSWER, "Just suggest")] if item.kind == CLARIFY_KIND else []
-    return TapResult(reply=question, buttons=buttons)
-
-
-async def handle_tap(user_id: uuid.UUID, ref: str, code: str) -> TapResult:
-    item = pending.find(await _live(user_id), ref)
-    if item is None:
-        return TapResult(reply=NOT_OPEN)
-    if code == RESUME and item.kind in PARKABLE:
-        await _update(user_id, ref, parked=False)
-        return _question_again(item)
-    if code == DROP:
-        await close(user_id, ref, PendingActionStatus.CANCELLED)
-        return TapResult(reply=DROPPED)
-    if item.kind == PLAN_OFFER_KIND and code == "n":
-        await close(user_id, ref)
-        return TapResult(reply=NO_PLAN)
-    if item.kind in (CLARIFY_KIND, PLAN_OFFER_KIND) and code in (JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER):
-        await close(user_id, ref)
-        note, words = answered(item, code)
-        return TapResult(note=note, words=words)
-    return TapResult(reply=NOT_OPEN)
+    return str((item.payload or {}).get("question") or ""), buttons
 
 
 def _waiting_line(item: PendingAgentAction) -> str:

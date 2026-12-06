@@ -128,7 +128,7 @@ async def test_yes_to_a_deadline_question_creates_the_reminder_and_confirms_for_
     from wi_common.db.models import DeadlineSuggestion, Nudge, PendingAgentAction
     from wi_super_root.agent.waiting import drafts as tools
 
-    text, artifact = await tools.confirm_pending.coroutine(config=_config(world, "wamid.in.1"), item=await _item(world))
+    text, artifact = await tools.carry_out(config=_config(world, "wamid.in.1"), item=await _item(world))
 
     assert text.startswith("Done. I'll remind you") and artifact["text"] == text      # sent exactly as returned
     async with world.db.session() as session:
@@ -157,7 +157,7 @@ async def test_no_skips_it_without_a_reminder(world):
     from wi_super_root.agent.waiting import drafts as tools
 
     await _item(world)
-    text, _ = await tools.cancel_pending.coroutine(config=_config(world, "wamid.in.3"))
+    text, _ = await tools.cancel(config=_config(world, "wamid.in.3"))
     async with world.db.session() as session:
         assert list((await session.execute(select(Nudge))).scalars().all()) == []
         assert (await session.get(DeadlineSuggestion, world.suggestion_id)).status == "DECLINED"
