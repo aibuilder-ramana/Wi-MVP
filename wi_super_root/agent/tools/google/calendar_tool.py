@@ -15,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.approvals import awaiting
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
 from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import authed_service, not_connected_message
 from wi_super_root.agent.tools.user.timezone import stored_timezone
+from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
 _KIND = "create_event"
@@ -67,8 +67,7 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     8601 datetimes INCLUDING a UTC offset (e.g. "2026-10-20T15:00:00-07:00"
     or "...Z") - a naive datetime with no offset is rejected (see below),
     since Google Calendar's API itself rejects it later with a much less
-    actionable error. Only call confirm_pending after the user has
-    explicitly confirmed in their very next message.
+    actionable error. It is shown with Yes / No; the user's answer is carried out without you.
     Fill in only what the user said: leave `summary` or `start_iso` empty if
     they haven't said what it is or when - never invent them; the tool asks
     them itself and keeps the request waiting. No end time given: 30 minutes.
@@ -105,19 +104,18 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     await awaiting.done(user_id, "draft_create_event")
-    await create_pending_action(user_id, _KIND, {
+    item = await create_pending_action(user_id, _KIND, {
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
         "attendees": attendees or [], "location": location,
     }, ttl)
     attendee_note = f", with {', '.join(attendees)}" if attendees else ""
-    return (
+    return drafts.shown(
         f"Draft ready - {summary} from {start_iso} to {end_iso}{attendee_note}.\n"
-        f"Reply 'yes' to create it, or tell me what to change."
-    ), None
+        f"Create it? Or tell me what to change.", item)
 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed event draft (confirm_pending): creates the real event."""
+    """The confirmed event draft (waiting/drafts.py): creates the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
@@ -238,8 +236,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     10:30"), pass new_start_time as "HH:MM" (24h) instead and leave
     new_start_iso/new_end_iso empty: the event keeps its own date and
     length - never guess the date yourself.
-    Only call confirm_pending after the user has explicitly
-    confirmed in their very next message.
+    It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
     offset_error = _offset_error(new_start_iso, new_end_iso)
@@ -261,7 +258,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         new_end_iso = new_end_iso or moved_end
 
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _UPDATE_KIND, {
+    item = await create_pending_action(user_id, _UPDATE_KIND, {
         "event_id": event["id"],
         "summary": new_summary or event.get("summary", "(no title)"),
         "start_iso": new_start_iso or _event_start(event),
@@ -272,14 +269,13 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         },
     }, ttl)
     changes_text = _changes_text(new_summary, new_start_iso, new_end_iso, new_location)
-    return (
+    return drafts.shown(
         f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. "
-        f"Change {changes_text}.\nReply 'yes' to update it, or tell me what to change."
-    ), None
+        f"Change {changes_text}.\nUpdate it? Or tell me what to change.", item)
 
 
 async def update_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed change (confirm_pending): applies it to the real event."""
+    """The confirmed change (waiting/drafts.py): applies it to the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
@@ -311,8 +307,7 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
     and asks the user to confirm. event_query is free text identifying
     the event - title words, attendee, location, whatever the user said
     - NOT an event ID; it's looked up live among upcoming events only.
-    Only call confirm_pending after the user has explicitly
-    confirmed in their very next message.
+    It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "calendar", "v3")
@@ -323,20 +318,18 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
         return event, None
 
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _DELETE_KIND, {
+    item = await create_pending_action(user_id, _DELETE_KIND, {
         "event_id": event["id"],
         "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event),
         "end_iso": _event_end(event),
     }, ttl)
-    return (
-        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. "
-        f"Reply 'yes' to delete it, or 'no' to keep it."
-    ), None
+    return drafts.shown(
+        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. Delete it?", item)
 
 
 async def delete_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed deletion (confirm_pending): deletes the real event."""
+    """The confirmed deletion (waiting/drafts.py): deletes the real event."""
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)
@@ -519,8 +512,7 @@ async def draft_respond_to_invite(
     accept, decline, or maybe (tentative). This does NOT answer yet - it
     looks the invite up and asks the user to confirm. event_query is free
     text identifying the event (title words, organizer, location), looked
-    up live among upcoming events. Only call confirm_pending
-    after the user has explicitly confirmed in their very next message.
+    up live among upcoming events. It is shown with Yes / No; the user's answer is carried out without you.
     For the user's OWN events use draft_update_event / draft_delete_event.
     """
     user_id = config["configurable"]["user_id"]
@@ -534,19 +526,18 @@ async def draft_respond_to_invite(
         return "That's the user's own event, not an invite from someone else - nothing to accept or decline.", None
 
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _RSVP_KIND, {
+    item = await create_pending_action(user_id, _RSVP_KIND, {
         "event_id": event["id"], "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event), "end_iso": _event_end(event), "response": response,
     }, ttl)
     organizer = (event.get("organizer") or {}).get("email", "the organizer")
-    return (
+    return drafts.shown(
         f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}, from {organizer}. "
-        f"Reply 'yes' to {_RESPONSE_WORDS[response]} it, or 'no' to leave it as it is."
-    ), None
+        f"{_RESPONSE_WORDS[response].capitalize()} it?", item)
 
 
 async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed invite answer (confirm_pending): sends it to the organizer."""
+    """The confirmed invite answer (waiting/drafts.py): sends it to the organizer."""
     service, connection = await authed_service(user_id, "calendar", "v3")
     if service is None:
         return await not_connected_message(user_id, connection)

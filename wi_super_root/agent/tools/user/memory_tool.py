@@ -29,7 +29,8 @@ from wi_super_root.agent.memory import save_checks as memory_shape
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
+from wi_super_root.agent.waiting import drafts
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.memory")
@@ -117,13 +118,12 @@ async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str,
     return f"I'll remember: \"{shaped.text}\"."
 
 
-@tool
-async def forget(what: str, config: RunnableConfig) -> str:
+@tool(response_format="content_and_artifact")
+async def forget(what: str, config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Forget one of the user's preferences or something Wi remembers about
     them, or everything ("forget that I'm vegetarian", "forget what I told
     you about Anya", "forget everything you know about me"). Shows what
-    matches and waits for their yes - confirm_pending then deletes it,
-    cancel_pending keeps it. Not for reminders (manage_reminders), their
+    matches with [Yes] [No] - nothing is deleted before their yes. Not for reminders (manage_reminders), their
     account details, or deleting the account.
 
     what: what they want forgotten, in their words ("everything" for all).
@@ -133,25 +133,25 @@ async def forget(what: str, config: RunnableConfig) -> str:
         async with db_manager.session() as session:
             saved = [*await user_preferences.active(session, user_id), *await user_memory.active(session, user_id)]
         if not saved:
-            return "I don't remember anything about you yet - there's nothing to forget."
+            return "I don't remember anything about you yet - there's nothing to forget.", None
         matched = await memory_shape.matching(what, saved, user_id=user_id)
     except Exception:
         logger.exception("forget failed", extra={"user_id": str(user_id)})
-        return "I couldn't look that up because of a problem on my side - please try again in a moment."
+        return "I couldn't look that up because of a problem on my side - please try again in a moment.", None
     if not matched:
-        return "Nothing I remember matches that. (about_me lists everything I remember.)"
+        return "Nothing I remember matches that. (about_me lists everything I remember.)", None
     payload = {
         "preference_ids": [str(m.id) for m in matched if isinstance(m, UserPreference)],
         "memory_ids": [str(m.id) for m in matched if not isinstance(m, UserPreference)],
         "summary": "; ".join(m.text for m in matched)[:1000],
     }
-    await create_pending_action(user_id, FORGET_KIND, payload, get_settings().agent.pending_action_ttl_minutes)
+    item = await create_pending_action(user_id, FORGET_KIND, payload, get_settings().agent.pending_action_ttl_minutes)
     lines = "\n".join(f"- {m.text}" for m in matched)
-    return f"I'll forget {'this' if len(matched) == 1 else f'these {len(matched)} things'}:\n{lines}\nReply yes to forget, or no to keep."
+    return drafts.shown(f"I'll forget {'this' if len(matched) == 1 else f'these {len(matched)} things'}:\n{lines}\nForget it?", item)
 
 
 async def forget_memories(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, None]:
-    """The confirmed forget (confirm_pending, approvals/tools.py): deletes the
+    """The confirmed forget (confirm_pending, waiting/drafts.py): deletes the
     preferences, and the memories with the older versions they replaced."""
     count = await user_preferences.forget(
         session, user_id, [uuid.UUID(i) for i in action.payload.get("preference_ids") or []])

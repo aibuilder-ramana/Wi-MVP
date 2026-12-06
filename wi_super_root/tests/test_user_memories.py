@@ -17,9 +17,9 @@ from wi_super_root.agent.memory import save_checks as shape
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.tools import BASE_TOOLS
-from wi_super_root.agent.tools.approvals import pending
-from wi_super_root.agent.tools.approvals import tools as drafts_tools
 from wi_super_root.agent.tools.user import about_me_tool, memory_tool
+from wi_super_root.agent.waiting import drafts as drafts_tools
+from wi_super_root.agent.waiting import store as pending
 from wi_super_root.tests._pg import add_user, bound_database, needs_db
 
 
@@ -95,7 +95,7 @@ def test_preferences_always_and_memories_only_when_they_match():
 def test_remember_and_forget_are_tools_and_forget_waits_for_a_yes():
     assert {"remember", "forget"} <= {t.name for t in BASE_TOOLS}
     assert memory_tool.FORGET_KIND in pending.WRITE_KINDS
-    assert memory_tool.FORGET_KIND in drafts_tools.EXECUTE and memory_tool.FORGET_KIND in drafts_tools.CANCELLED
+    assert memory_tool.FORGET_KIND in drafts_tools._executors() and memory_tool.FORGET_KIND in drafts_tools.CANCELLED
 
 
 def test_about_me_lists_preferences_and_memories():
@@ -207,7 +207,7 @@ async def test_forget_covers_both_and_waits_for_a_yes(db, monkeypatch):
     assert "- Vegetarian\n- Anya is 7" in reply and "Reply yes" in reply
     assert await user_preferences.load(user_id) == ("Vegetarian",)       # nothing gone before the yes
 
-    reply, _ = await drafts_tools.confirm_pending.coroutine(config=config)
+    reply, _ = await drafts_tools.carry_out(config=config)
     assert reply == "Done - I've forgotten those 2 things."
     assert await user_preferences.load(user_id) == ()
     async with db.session() as session:

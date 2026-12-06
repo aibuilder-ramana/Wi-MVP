@@ -536,6 +536,55 @@
         "h": 8
       },
       "id": 10
+    },
+    {
+      "type": "timeseries",
+      "title": "Reply router decisions per hour",
+      "description": "What the reply router decided for each message (agent/reply/router.py): answer (by item kind), which, ack, rubbish, new, modify. A rise in \"which\" or \"gone\" means it is unsure or items expired.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (decision, kind) (increase(wi_agent_reply_decisions_total[1h]))",
+          "legendFormat": "{{decision}} {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "id": 11
     }
   ]
 }

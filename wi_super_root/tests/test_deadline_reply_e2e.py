@@ -1,7 +1,7 @@
 """The incident transcript, end to end through the real yes/no tools, the real
 service and a real database: a demo-flagged account is mid-conversation about Diwali,
 Wi has asked about a payment deadline, and the user says "yes". The one yes/no step
-(agent/tools/approvals/confirm.py) names the suggestion; confirm_pending answers it."""
+(agent/reply/router.py) names the suggestion; confirm_pending answers it."""
 import os
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
@@ -117,7 +117,7 @@ def _config(world, wamid):
 
 
 async def _item(world):
-    from wi_super_root.agent.tools.approvals import pending
+    from wi_super_root.agent.waiting import store as pending
 
     [item] = await pending.waiting(world.user_id)
     assert item.kind == "nudge_deadline_suggestion"
@@ -126,9 +126,9 @@ async def _item(world):
 
 async def test_yes_to_a_deadline_question_creates_the_reminder_and_confirms_for_a_demo_flagged_account(world):
     from wi_common.db.models import DeadlineSuggestion, Nudge, PendingAgentAction
-    from wi_super_root.agent.tools.approvals import tools
+    from wi_super_root.agent.waiting import drafts as tools
 
-    text, artifact = await tools.confirm_pending.coroutine(config=_config(world, "wamid.in.1"), item=await _item(world))
+    text, artifact = await tools.carry_out(config=_config(world, "wamid.in.1"), item=await _item(world))
 
     assert text.startswith("Done. I'll remind you") and artifact["text"] == text      # sent exactly as returned
     async with world.db.session() as session:
@@ -142,7 +142,7 @@ async def test_yes_to_a_deadline_question_creates_the_reminder_and_confirms_for_
 async def test_a_replayed_yes_does_not_create_a_second_reminder(world):
     from wi_common.db.models import Nudge
     from wi_nudges import service
-    from wi_super_root.agent.tools.approvals import pending
+    from wi_super_root.agent.waiting import store as pending
 
     [item] = await pending.waiting(world.user_id)
     first = await service.answer_pending(world.user_id, PHONE, "wamid.in.1", item.id, "y")
@@ -154,10 +154,10 @@ async def test_a_replayed_yes_does_not_create_a_second_reminder(world):
 
 async def test_no_skips_it_without_a_reminder(world):
     from wi_common.db.models import DeadlineSuggestion, Nudge
-    from wi_super_root.agent.tools.approvals import tools
+    from wi_super_root.agent.waiting import drafts as tools
 
     await _item(world)
-    text, _ = await tools.cancel_pending.coroutine(config=_config(world, "wamid.in.3"))
+    text, _ = await tools.cancel(config=_config(world, "wamid.in.3"))
     async with world.db.session() as session:
         assert list((await session.execute(select(Nudge))).scalars().all()) == []
         assert (await session.get(DeadlineSuggestion, world.suggestion_id)).status == "DECLINED"

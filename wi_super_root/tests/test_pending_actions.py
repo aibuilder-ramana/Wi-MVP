@@ -1,6 +1,7 @@
-"""The one yes/no step (agent/tools/approvals/confirm.py) and what it sees of
-each waiting item (pending.py) - pure, no database. The store against a
-real Postgres is in test_pending_actions_db.py."""
+"""The reply router (agent/reply/router.py) and what it sees of each
+waiting item (waiting/store.py) - pure, no database. The store against a
+real Postgres is in test_pending_actions_db.py; what happens after each
+decision is test_reply_handle.py."""
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -9,8 +10,8 @@ import pytest
 
 from wi_common.db.models import PendingAgentAction
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.tools.approvals import confirm
-from wi_super_root.agent.tools.approvals import pending as pa
+from wi_super_root.agent.reply import router
+from wi_super_root.agent.waiting import store as pa
 
 
 def _action(kind, payload=None):
@@ -22,54 +23,75 @@ EMAIL = pa.Item("aaaa1111", "an email to ravi@x.test with subject 'Rent'", pa.YE
 EVENT = pa.Item("bbbb2222", "a calendar event 'Standup' from 9 to 10", pa.YES_NO)
 SCOPE = pa.Item("cccc3333", "reminder question: Cancel just this one or all future?",
                 (("1", "just this one"), ("2", "all future ones"), ("n", "never mind, keep it")))
+QUESTIONS = pa.Item("dddd4444", "clarifying questions about \"prepare for lld\"",
+                    ((pa.DETAILS_ANSWER, "answers"), (pa.JUST_SUGGEST_ANSWER, "just suggest"), ("n", "never mind")))
 
 
-def _raw(decision, item="", answer=""):
-    return json.dumps({"decision": decision, "item": item, "answer": answer})
+def _raw(decision, item="", answer="", request="", rest="", reply=""):
+    return json.dumps({"decision": decision, "item": item, "answer": answer, "request": request, "rest": rest,
+                       "reply": reply})
 
 
 # --- the verdict, checked against what is actually waiting ----------------------
 
-def test_a_yes_to_an_item_is_a_confirm_note_naming_it():
-    decision = confirm.parse(_raw("answer", "aaaa1111", "y"), [EMAIL, EVENT])
-    assert decision == confirm.Decision("answer", "aaaa1111", "y")
-    assert decision.note() == "[Pending-action classifier: CONFIRM item=aaaa1111]"
-    assert confirm.parse(_raw("answer", "BBBB2222", "n"), [EMAIL, EVENT]).note() == \
-        "[Pending-action classifier: CANCEL item=bbbb2222]"
+def test_a_yes_names_its_item_and_answer():
+    assert router.parse(_raw("answer", "aaaa1111", "y"), [EMAIL, EVENT]) == router.Decision("answer", "aaaa1111", "y")
+    assert router.parse(_raw("answer", "BBBB2222", "n"), [EMAIL, EVENT]) == router.Decision("answer", "bbbb2222", "n")
+    assert router.parse(_raw("answer", "cccc3333", "2"), [SCOPE]).answer == "2"
 
 
-def test_a_choice_is_an_answer_note_with_its_code():
-    decision = confirm.parse(_raw("answer", "cccc3333", "2"), [SCOPE])
-    assert decision.note() == "[Pending-action classifier: ANSWER 2 item=cccc3333]"
+def test_answers_to_questions_carry_the_complete_request_and_any_new_request():
+    decision = router.parse(_raw("answer", "dddd4444", "g", request="Prepare for an LLD interview, backend, 2 weeks",
+                                 rest="what's on tomorrow?"), [QUESTIONS])
+    assert decision.request == "Prepare for an LLD interview, backend, 2 weeks" and decision.rest == "what's on tomorrow?"
 
 
 def test_an_item_or_answer_that_isnt_waiting_is_never_acted_on():
-    assert confirm.parse(_raw("answer", "zzzz9999", "y"), [EMAIL]).decision == "ask"
-    assert confirm.parse(_raw("answer", "cccc3333", "y"), [SCOPE]).decision == "ask"   # "y" isn't one of its answers
-    assert confirm.parse(_raw("modify", "zzzz9999"), [EMAIL]) == confirm.UNRELATED
-    assert confirm.parse(_raw("made up"), [EMAIL]) == confirm.UNRELATED
+    assert router.parse(_raw("answer", "zzzz9999", "y"), [EMAIL]).decision == "which"
+    assert router.parse(_raw("answer", "cccc3333", "y"), [SCOPE]).decision == "which"   # "y" isn't one of its answers
+    assert router.parse(_raw("modify", "zzzz9999"), [EMAIL]) == router.NEW
+    assert router.parse(_raw("made up"), [EMAIL]) == router.NEW
+    assert router.parse(_raw("which"), []) == router.NEW                                 # nothing to choose from
 
 
-def test_ask_and_modify_and_unrelated():
-    assert confirm.parse(_raw("ask"), [EMAIL, EVENT]).note() == "[Pending-action classifier: ASK which waiting item they mean]"
-    assert confirm.parse(_raw("modify", "aaaa1111"), [EMAIL]).note() is None      # the agent re-drafts it
-    assert confirm.parse(_raw("unrelated"), [EMAIL]).note() is None
+def test_thanks_rubbish_and_new():
+    assert router.parse(_raw("ack", reply="You're welcome!"), [EMAIL]) == router.Decision("ack", reply="You're welcome!")
+    assert len(router.parse(_raw("ack", reply="x" * 500), []).reply) == router.ACK_MAX_CHARS
+    assert router.parse(_raw("rubbish"), []).decision == "rubbish"
+    assert router.parse(_raw("new"), [EMAIL]) == router.NEW
+    assert router.parse(_raw("modify", "aaaa1111"), [EMAIL]) == router.Decision("modify", "aaaa1111")
 
 
-async def test_nothing_waiting_means_no_model_call(monkeypatch):
-    def no_model(*_a, **_k):
-        raise AssertionError("no call when nothing is waiting")
+def test_only_a_tools_missing_details_still_go_to_the_agent_with_a_note():
+    details = router.Decision("answer", "eeee5555", pa.DETAILS_ANSWER, "the email to your landlord")
+    assert details.note().startswith("[Pending-action classifier: DETAILS item=eeee5555")
+    assert router.Decision("answer", "aaaa1111", "y").note() is None                    # carried out in code
 
-    monkeypatch.setattr(confirm, "fast_client", no_model)
-    assert await confirm.decide("yes", [], [], user_id=uuid.uuid4()) == confirm.UNRELATED
+
+def test_which_one_names_every_waiting_item():
+    assert router.which_one([EMAIL, EVENT]) == f"Which one do you mean?\n- {EMAIL.text}\n- {EVENT.text}"
+
+
+async def test_every_message_is_read_even_with_nothing_waiting(monkeypatch):
+    seen = {}
+
+    class Client:
+        def complete(self, system, prompt, *_a):
+            seen["prompt"] = prompt
+            return _raw("ack", reply="Hi! What can I help with?")
+
+    monkeypatch.setattr(router, "fast_client", lambda usage: Client())
+    decision = await router.decide("hi", [], [], user_id=uuid.uuid4())
+    assert decision == router.Decision("ack", reply="Hi! What can I help with?")
+    assert "(nothing is waiting)" in seen["prompt"]
 
 
 async def test_a_failure_is_never_a_yes(monkeypatch):
     def broken(*_a, **_k):
         raise RuntimeError("down")
 
-    monkeypatch.setattr(confirm, "fast_client", broken)
-    assert await confirm.decide("yes", [], [EMAIL], user_id=uuid.uuid4()) == confirm.UNRELATED
+    monkeypatch.setattr(router, "fast_client", broken)
+    assert await router.decide("yes", [], [EMAIL], user_id=uuid.uuid4()) == router.NEW
 
 
 async def test_the_model_sees_every_item_its_answers_and_the_last_turns(monkeypatch):
@@ -78,14 +100,20 @@ async def test_the_model_sees_every_item_its_answers_and_the_last_turns(monkeypa
     class Client:
         def complete(self, system, prompt, *_a):
             seen["prompt"] = prompt
-            return _raw("unrelated")
+            return _raw("new")
 
-    monkeypatch.setattr(confirm, "fast_client", lambda usage: Client())
+    monkeypatch.setattr(router, "fast_client", lambda usage: Client())
     recent = [Exchange("wi", "Here's the draft to Ravi. Send it?"), Exchange("user", "hmm")]
-    await confirm.decide("yes", recent, [EMAIL, SCOPE], user_id=uuid.uuid4())
+    await router.decide("yes", recent, [EMAIL, SCOPE], user_id=uuid.uuid4())
     prompt = seen["prompt"]
     assert "item aaaa1111: an email to ravi@x.test" in prompt and '"2" = all future ones' in prompt
     assert "Wi: Here's the draft to Ravi. Send it?" in prompt and prompt.endswith("new message: yes")
+
+
+def test_the_rules_that_keep_it_safe_are_in_the_prompt():
+    for rule in ("prefer the newest item that is not parked", "is \"ack\", not an answer",
+                 "Never pick an answer code that isn't listed", "A short word in another language"):
+        assert rule in router._PROMPT
 
 
 # --- what each item is, and what its answers mean ---------------------------------
@@ -122,22 +150,7 @@ def test_an_item_is_found_by_its_short_id_only_among_what_is_waiting():
     assert f"(item {pa.ref(first)})" in listed and f"(item {pa.ref(second)})" in listed
 
 
-# --- the step before the agent (graph._decide_waiting) ---------------------------
-
-async def test_nothing_waiting_means_no_thread_read_and_no_model_call(monkeypatch):
-    from wi_super_root.agent import graph as graph_module
-
-    async def nothing(_user_id):
-        return []
-
-    async def must_not(*_a, **_k):
-        raise AssertionError("not needed when nothing is waiting")
-
-    monkeypatch.setattr(graph_module.pending, "waiting", nothing)
-    monkeypatch.setattr(graph_module.memory_context, "load_thread", must_not)
-    monkeypatch.setattr(graph_module.waiting_answer, "decide", must_not)
-    assert await graph_module._decide_waiting(object(), uuid.uuid4(), "yes") == confirm.UNRELATED
-
+# --- the step before the agent (graph._route) ---------------------------------
 
 async def test_the_step_sees_the_waiting_items_and_the_last_two_turns(monkeypatch):
     from langchain_core.messages import AIMessage, HumanMessage
@@ -156,13 +169,13 @@ async def test_the_step_sees_the_waiting_items_and_the_last_two_turns(monkeypatc
 
     async def decide(message, recent, items, *, user_id):
         seen.update(message=message, recent=[e.text for e in recent], items=[i.ref for i in items])
-        return confirm.Decision("answer", items[0].ref, "y")
+        return router.Decision("answer", items[0].ref, "y")
 
     monkeypatch.setattr(graph_module.pending, "waiting", waiting)
     monkeypatch.setattr(graph_module.memory_context, "load_thread", thread)
-    monkeypatch.setattr(graph_module.waiting_answer, "decide", decide)
-    decision = await graph_module._decide_waiting(object(), uuid.uuid4(), "yes")
-    assert decision.note() == f"[Pending-action classifier: CONFIRM item={pa.ref(action)}]"
+    monkeypatch.setattr(graph_module.router, "decide", decide)
+    decision, items = await graph_module._route(object(), uuid.uuid4(), "yes")
+    assert decision == router.Decision("answer", pa.ref(action), "y") and [i.ref for i in items] == [pa.ref(action)]
     assert seen == {"message": "yes", "items": [pa.ref(action)],
                     "recent": ["email ravi", "Draft ready. Send it?", "hmm", "Take your time."]}
 
@@ -174,4 +187,4 @@ async def test_a_failed_read_is_never_a_yes(monkeypatch):
         raise RuntimeError("db down")
 
     monkeypatch.setattr(graph_module.pending, "waiting", broken)
-    assert await graph_module._decide_waiting(object(), uuid.uuid4(), "yes") == confirm.UNRELATED
+    assert await graph_module._route(object(), uuid.uuid4(), "yes") == (router.NEW, [])

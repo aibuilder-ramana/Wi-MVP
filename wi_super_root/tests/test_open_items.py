@@ -1,4 +1,4 @@
-"""Open items (agent/tools/approvals/open_items.py): every question Wi is
+"""Open items (agent/waiting/open_items.py): every question Wi is
 waiting on is one item; buttons carry the item's id so a tap goes exactly
 to its question; a newer question parks the older one, and Wi offers once
 to finish it with [Finish it] [Drop it] buttons.
@@ -16,9 +16,11 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.reply import handle as reply_handle
+from wi_super_root.agent.reply import router as confirm
 from wi_super_root.agent.tools.answers.clarify import in_answer
-from wi_super_root.agent.tools.answers.steps import step02_clarify
-from wi_super_root.agent.tools.approvals import awaiting, confirm, open_items, pending
+from wi_super_root.agent.waiting import awaiting, open_items
+from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
 # The real functions - conftest stubs them for every other test.
@@ -121,16 +123,19 @@ def test_a_parked_item_says_so_to_the_matcher():
     row = SimpleNamespace(id=uuid.uuid4(), kind=pending.CLARIFY_KIND,
                           payload={"question": "Which role?", "request": "prepare for lld", "parked": True})
     assert "(parked" in pending.describe(row)
-    assert "Prefer the newest item that is not parked" in confirm._PROMPT
+    assert "prefer the newest item that is not parked" in confirm._PROMPT
 
 
-# --- a tap goes exactly to its item ------------------------------------------------
+# --- a tap goes exactly to its item (agent/reply/handle.py) ----------------------------
 
-async def test_just_suggest_closes_its_own_question_and_tells_the_agent(store):
+CONFIG = {"configurable": {"user_id": USER, "from_number": "910000000000"}}
+
+
+async def test_just_suggest_closes_its_own_question_and_answers_it_in_code(store):
     item = _clarify(store)
-    result = await open_items.handle_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER)
-    assert result.reply is None and result.note.startswith(open_items.ANSWERED_PREFIX)
-    assert "just suggest" in result.note and "prepare for lld" in result.note
+    plan = await reply_handle.for_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER, CONFIG)
+    assert plan.answer == "i want to prepare for lld" and plan.details == reply_handle.JUST_SUGGEST_DETAILS
+    assert plan.words == "Just suggest - go ahead and assume the rest."
     assert item.status == PendingActionStatus.EXECUTED
 
 
@@ -138,41 +143,63 @@ async def test_just_suggest_never_touches_a_waiting_email(store):
     """The live bug: the tap went to the email waiting for its content."""
     email = store.add(pending.AWAITING_KIND, {"action": "the email", "question": "What should the email say?"})
     item = _clarify(store)
-    await open_items.handle_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER)
+    await reply_handle.for_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER, CONFIG)
     assert email.status == PendingActionStatus.PENDING and item.status == PendingActionStatus.EXECUTED
 
 
 async def test_make_it_a_plan_and_no_thanks(store):
     offer = store.add(pending.PLAN_OFFER_KIND, {"question": "plan a trip to Kerala"})
-    result = await open_items.handle_tap(USER, pending.ref(offer), pending.MAKE_PLAN_ANSWER)
-    assert "make_plan=true" in result.note and "Kerala" in result.note
+    plan = await reply_handle.for_tap(USER, pending.ref(offer), pending.MAKE_PLAN_ANSWER, CONFIG)
+    assert plan.answer == "plan a trip to Kerala" and plan.make_plan
     other = store.add(pending.PLAN_OFFER_KIND, {"question": "learn guitar"})
-    result = await open_items.handle_tap(USER, pending.ref(other), "n")
-    assert result.reply == open_items.NO_PLAN and other.status == PendingActionStatus.EXECUTED
+    plan = await reply_handle.for_tap(USER, pending.ref(other), "n", CONFIG)
+    assert plan.reply.text == open_items.NO_PLAN and other.status == PendingActionStatus.EXECUTED
 
 
 async def test_finish_it_asks_the_parked_question_again_with_its_button(store):
     item = _clarify(store)
     item.payload["parked"] = True
-    result = await open_items.handle_tap(USER, pending.ref(item), open_items.RESUME)
-    assert result.reply == "1. Which role?\n2. When?"
-    assert result.buttons == [open_items.button(pending.ref(item), pending.JUST_SUGGEST_ANSWER, "Just suggest")]
+    plan = await reply_handle.for_tap(USER, pending.ref(item), open_items.RESUME, CONFIG)
+    [message] = plan.reply.messages
+    assert message.text == "1. Which role?\n2. When?"
+    assert message.buttons == [open_items.button(pending.ref(item), pending.JUST_SUGGEST_ANSWER, "Just suggest")]
     assert item.payload["parked"] is False and item.status == PendingActionStatus.PENDING
 
 
 async def test_drop_it_cancels_only_that_item(store):
     keep = _clarify(store, "learn guitar")
     item = _clarify(store)
-    result = await open_items.handle_tap(USER, pending.ref(item), open_items.DROP)
-    assert result.reply == open_items.DROPPED
+    plan = await reply_handle.for_tap(USER, pending.ref(item), open_items.DROP, CONFIG)
+    assert plan.reply.text == open_items.DROPPED
     assert item.status == PendingActionStatus.CANCELLED and keep.status == PendingActionStatus.PENDING
 
 
 async def test_a_tap_on_an_expired_or_closed_item_says_so(store):
     item = _clarify(store)
     item.status = PendingActionStatus.EXECUTED
-    assert (await open_items.handle_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER)).reply == open_items.NOT_OPEN
-    assert (await open_items.handle_tap(USER, "deadbeef", open_items.DROP)).reply == open_items.NOT_OPEN
+    plan = await reply_handle.for_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER, CONFIG)
+    assert plan.reply.text == open_items.NOT_OPEN
+    assert (await reply_handle.for_tap(USER, "deadbeef", open_items.DROP, CONFIG)).reply.text == open_items.NOT_OPEN
+
+
+async def test_yes_and_no_on_a_draft_are_carried_out_in_code(store, monkeypatch):
+    draft = store.add("send_email", {"to": "a@x.test", "subject": "Hi"})
+    done = []
+
+    async def carry_out(config, item="", answer="y"):
+        done.append(("yes", item, answer))
+        return "Sent the email to a@x.test.", None
+
+    async def cancel(config, item=""):
+        done.append(("no", item))
+        return "Cancelled - the email was not sent.", None
+
+    monkeypatch.setattr(reply_handle.drafts, "carry_out", carry_out)
+    monkeypatch.setattr(reply_handle.drafts, "cancel", cancel)
+    ref = pending.ref(draft)
+    assert (await reply_handle.for_tap(USER, ref, "y", CONFIG)).reply.text == "Sent the email to a@x.test."
+    assert (await reply_handle.for_tap(USER, ref, "n", CONFIG)).reply.text == "Cancelled - the email was not sent."
+    assert done == [("yes", ref, "y"), ("no", ref)]
 
 
 # --- the resume offer: buttons, once ---------------------------------------------------
@@ -197,59 +224,117 @@ async def test_nothing_parked_nothing_offered(store):
 class _Graph:
     def __init__(self, messages=None):
         self.seen = []
+        self.recorded = []
         self.messages = messages
 
     async def ainvoke(self, state, config):
         self.seen.append(state["messages"][0].content)
         return {"messages": self.messages or [HumanMessage("q"), AIMessage("answer")]}
 
+    async def aupdate_state(self, config, values, as_node=None):
+        self.recorded.append(values["messages"])
+
 
 @pytest.fixture
 def agent(monkeypatch, store):
     graph = _Graph()
-    decided = []
+    routed, calls = [], []
 
-    async def decide(graph_, user_id, question):
-        decided.append(question)
-        return confirm.UNRELATED
+    async def route(graph_, user_id, question):
+        routed.append(question)
+        return confirm.NEW, []
 
     async def no_timezone(user_id, phone):
         return None, "unknown"
 
+    async def no_thread(graph_, thread_id):
+        return []
+
+    async def get_answer(question, details, config, state, *, make_plan=False, answered=False):
+        calls.append((question, details, make_plan, answered))
+        return f"answer to {question}", None
+
     monkeypatch.setattr(graph_module, "get_agent_graph", lambda include_reminders=False: graph)
-    monkeypatch.setattr(graph_module, "_decide_waiting", decide)
+    monkeypatch.setattr(graph_module, "_route", route)
     monkeypatch.setattr(graph_module, "resolve_timezone", no_timezone)
+    monkeypatch.setattr(graph_module.memory_context, "load_thread", no_thread)
+    monkeypatch.setattr(graph_module.get_answer_tool, "answer", get_answer)
     monkeypatch.setattr(get_settings().agent, "open_items_enabled", True)
-    return SimpleNamespace(graph=graph, decided=decided)
+    return SimpleNamespace(graph=graph, routed=routed, answered=calls)
 
 
-async def test_a_drop_tap_is_answered_directly_without_the_matcher_or_the_agent(agent, store):
+async def test_a_drop_tap_is_answered_directly_without_the_router_or_the_agent(agent, store):
     item = _clarify(store)
     reply = await graph_module.ainvoke_agent(USER, "910000000000", f"oi:{pending.ref(item)}:drop")
     assert reply.text == open_items.DROPPED
-    assert agent.decided == [] and agent.graph.seen == []
+    assert agent.routed == [] and agent.graph.seen == []
+    assert [m.content for m in agent.graph.recorded[0]] == ["Drop it", open_items.DROPPED]   # in the chat
 
 
-async def test_a_just_suggest_tap_runs_the_agent_with_its_note(agent, store):
+async def test_a_just_suggest_tap_answers_in_code_and_is_recorded_as_a_get_answer_call(agent, store):
     store.add(pending.AWAITING_KIND, {"action": "the email", "question": "What should the email say?"})
     item = _clarify(store)
-    await graph_module.ainvoke_agent(USER, "910000000000", f"oi:{pending.ref(item)}:s")
-    [content] = agent.graph.seen
-    assert content.startswith(f"{open_items.ANSWERED_PREFIX} {pending.ref(item)} clarifying questions")
-    assert agent.decided == []                                       # the matcher never sees a tap
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", f"oi:{pending.ref(item)}:s")
+    assert reply.text == "answer to i want to prepare for lld"
+    assert agent.answered == [("i want to prepare for lld", reply_handle.JUST_SUGGEST_DETAILS, False, True)]
+    assert agent.routed == [] and agent.graph.seen == []             # neither the router nor the agent
+    recorded = agent.graph.recorded[0]
+    assert [type(m).__name__ for m in recorded] == ["HumanMessage", "AIMessage", "ToolMessage", "AIMessage"]
+    assert recorded[2].name == "get_answer"
 
 
-async def test_typed_answers_to_the_questions_close_them(agent, store, monkeypatch):
+async def test_typed_answers_to_the_questions_close_them_and_use_the_complete_request(agent, store, monkeypatch):
     item = _clarify(store)
 
-    async def decide(graph_, user_id, question):
-        return confirm.Decision("answer", item=pending.ref(item), answer=pending.DETAILS_ANSWER)
+    async def route(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(item), answer=pending.DETAILS_ANSWER,
+                                request="Prepare for an LLD interview for a backend role in two weeks"), []
 
-    monkeypatch.setattr(graph_module, "_decide_waiting", decide)
+    monkeypatch.setattr(graph_module, "_route", route)
     await graph_module.ainvoke_agent(USER, "910000000000", "backend role, in two weeks")
-    [content] = agent.graph.seen
-    assert content.startswith(open_items.ANSWERED_PREFIX) and content.endswith("backend role, in two weeks")
-    assert item.status == PendingActionStatus.EXECUTED
+    assert agent.answered == [("Prepare for an LLD interview for a backend role in two weeks", "", False, True)]
+    assert agent.graph.seen == [] and item.status == PendingActionStatus.EXECUTED
+
+
+async def test_an_answer_with_a_new_request_runs_the_agent_on_the_rest(agent, store, monkeypatch):
+    item = _clarify(store)
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(item), answer=pending.JUST_SUGGEST_ANSWER,
+                                rest="what's on tomorrow?"), []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "you decide. and what's on tomorrow?")
+    assert [m.text for m in reply.messages] == ["answer to i want to prepare for lld", "answer"]
+    assert agent.graph.seen == ["what's on tomorrow?"]
+
+
+@pytest.mark.parametrize(("decision", "text"), [
+    (confirm.Decision("ack", reply="You're welcome!"), "You're welcome!"),
+    (confirm.Decision("ack"), reply_handle.ACK),
+    (confirm.Decision("rubbish"), reply_handle.RUBBISH),
+])
+async def test_thanks_and_rubbish_never_reach_the_agent(agent, store, monkeypatch, decision, text):
+    waiting = _clarify(store)
+
+    async def route(graph_, user_id, question):
+        return decision, []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "thanks")
+    assert reply.text == text and agent.graph.seen == []
+    assert waiting.status == PendingActionStatus.PENDING                  # what was waiting stays waiting
+
+
+async def test_not_clear_which_item_code_asks_naming_them(agent, store, monkeypatch):
+    items = [pending.Item("aaaa1111", "an email to Ravi", pending.YES_NO), pending.Item("bbbb2222", "the dentist", pending.YES_NO)]
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("which"), items
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "yes")
+    assert reply.text == "Which one do you mean?\n- an email to Ravi\n- the dentist" and agent.graph.seen == []
 
 
 async def test_the_resume_offer_follows_a_reply_that_asked_nothing(agent, store):
@@ -274,17 +359,12 @@ async def test_no_resume_offer_when_this_reply_asks_a_question(agent, store):
 async def test_with_open_items_off_a_tap_id_is_just_text(agent, monkeypatch):
     monkeypatch.setattr(get_settings().agent, "open_items_enabled", False)
     await graph_module.ainvoke_agent(USER, "910000000000", "oi:0123abcd:s")
-    assert agent.decided == ["oi:0123abcd:s"]
+    assert agent.routed == ["oi:0123abcd:s"]
 
 
 # --- the answer steps --------------------------------------------------------------------
 
 def test_after_their_answers_the_questions_are_never_asked_again():
-    ctx = SimpleNamespace(state={"messages": [HumanMessage(
-        f"{open_items.ANSWERED_PREFIX} 0123abcd clarifying questions about \"lld\" (topic career) - they said just "
-        "suggest] Just suggest - go ahead and assume the rest.")]})
-    assert step02_clarify._just_answered(ctx)
-    assert not step02_clarify._just_answered(SimpleNamespace(state={"messages": [HumanMessage("prepare for lld")]}))
     check = SimpleNamespace(**{f: None for f in in_answer.Check.__dataclass_fields__})
     check.ask, check.assumed = ("Which role?",), ()
     done = in_answer.answered(in_answer.Check(**check.__dict__))

@@ -13,7 +13,7 @@ from wi_common.experts import EXPERTS
 from wi_meta import Rejected, Sent
 from wi_super_root import server
 from wi_super_root.agent import llm as agent_llm
-from wi_super_root.agent.tools.approvals import confirm as classifier
+from wi_super_root.agent.reply import router as classifier
 from wi_super_root.agent.tools.user import google_connect_tool as connector_tool
 from wi_super_root.agent.tools.user import linkedin_tool
 from wi_super_root.whatsapp import send as meta_tool
@@ -150,13 +150,13 @@ def fast_llm(monkeypatch):
 
 
 async def test_the_yes_no_step_uses_the_fast_model(fast_llm):
-    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y"}'
+    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y", "request": "", "rest": "", "reply": ""}'
     item = classifier.Item("aaaa1111", "an email", (("y", "yes"), ("n", "no")))
     decision = await classifier.decide("yes", [], [item], user_id=TEST_USER)
     assert decision == classifier.Decision("answer", "aaaa1111", "y")
     assert fast_llm.built == [("anthropic", "small", "ak")]
     (_system, user, max_tokens, temperature), = fast_llm.calls
-    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (80, 0.0)
+    assert "item aaaa1111: an email" in user and (max_tokens, temperature) == (classifier.MAX_OUTPUT_TOKENS, 0.0)
 
 
 # --- carousel cards ------------------------------------------------------------------------------------

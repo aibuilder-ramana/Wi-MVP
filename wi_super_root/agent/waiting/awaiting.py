@@ -30,9 +30,9 @@ from langchain_core.messages import HumanMessage
 from wi_common.db.models import PendingActionStatus
 from wi_common.db.session import db_manager
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES
-from wi_super_root.agent.tools.approvals import open_items, pending
-from wi_super_root.agent.tools.approvals.pending import AWAITING_KIND, create_pending_action
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import store as pending
+from wi_super_root.agent.waiting.store import AWAITING_KIND, create_pending_action
 from wi_super_root.config import get_settings
 
 TOOL_QUESTION_KIND = "tool_question"   # the verbatim artifact a tool's question goes out as
@@ -57,7 +57,6 @@ def question(action: str, needed: Sequence[Detail]) -> str:
 
 
 USER_TURNS = 3
-TAPS = frozenset(TAP_MESSAGES.values())
 
 
 def _normalize(text: str) -> str:
@@ -74,7 +73,9 @@ def said_by_user(quote: str, state: dict[str, Any]) -> bool:
     recent = memory_context.recent_exchanges(state.get("messages") or [], USER_TURNS, users_only=True)
     # A button tap ("Just suggest") is never content: live, the agent quoted it
     # as an email's body.
-    words = [e.text for e in recent if e.text.strip() not in TAPS]
+    from wi_super_root.agent.tools.answers.plan import TAP_MESSAGES  # noqa: PLC0415 - agent.tools imports this module
+    taps = frozenset(TAP_MESSAGES.values())
+    words = [e.text for e in recent if e.text.strip() not in taps]
     return q in _normalize(" ".join(words))
 
 

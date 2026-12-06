@@ -11,8 +11,8 @@ from wi_common.pipeline import Step
 from wi_super_root.agent.tools.answers import plan
 from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.steps.context import AnswerContext
-from wi_super_root.agent.tools.approvals import open_items
-from wi_super_root.agent.tools.approvals.pending import CLARIFY_KIND, JUST_SUGGEST_ANSWER
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting.store import CLARIFY_KIND, JUST_SUGGEST_ANSWER
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
@@ -25,7 +25,7 @@ class Clarify(Step[AnswerContext]):
         ctx.check = check = await in_answer.check(ctx.question, ctx.details, ctx.state, user_id=ctx.user_id)
         if check is None:
             return
-        if check.ask and _just_answered(ctx):
+        if check.ask and ctx.answered:
             # They answered (or tapped Just suggest on) these questions: never ask again, assume the rest.
             ctx.check = check = in_answer.answered(check)
         if check.ask and not ctx.make_plan:
@@ -50,13 +50,6 @@ def _latest_human(ctx: AnswerContext) -> str:
         if isinstance(message, HumanMessage):
             return str(message.content)
     return ""
-
-
-def _just_answered(ctx: AnswerContext) -> bool:
-    """The message answers an open clarifying-questions item (graph.py put
-    that note in front of it)."""
-    latest = _latest_human(ctx)
-    return latest.startswith(open_items.ANSWERED_PREFIX) and "clarifying questions" in latest.split("]", 1)[0]
 
 
 def _latest_words(ctx: AnswerContext) -> str:

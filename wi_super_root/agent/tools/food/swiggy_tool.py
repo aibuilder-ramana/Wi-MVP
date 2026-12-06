@@ -41,10 +41,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.approvals import awaiting
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
 from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.user.connections.swiggy import SwiggyCaller, authed_swiggy, not_connected_message
+from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.food.swiggy_tool")
@@ -215,7 +215,7 @@ async def add_to_food_cart(
     restaurant_id: str, restaurant_name: str, items: list[dict[str, Any]], config: RunnableConfig,
 ) -> _ArtifactReply:
     """Add items to the real Swiggy cart for this restaurant - no money is
-    spent by this call, only draft_place_food_order/confirm_pending
+    spent by this call, only draft_place_food_order and the user's yes
     do that. `items` is a list of {"menu_item_id": str, "quantity": int}
     from get_food_menu's output. Switching restaurants flushes any
     existing cart (Swiggy only allows one restaurant's items at a time).
@@ -244,58 +244,56 @@ async def add_to_food_cart(
     return "\n".join(lines), None
 
 
-@tool
-@_safe()
-async def draft_place_food_order(config: RunnableConfig) -> str:
+@tool(response_format="content_and_artifact")
+@_safe(as_artifact=True)
+async def draft_place_food_order(config: RunnableConfig) -> _ArtifactReply:
     """Draft placing the current Swiggy cart as a real order. This does
     NOT place it - it only reads the cart, checks it against a safety
-    cap, and asks the user to confirm. Only call confirm_pending
-    after the user has explicitly confirmed (e.g. replied "yes") in their
-    very next message.
+    cap, and shows it with [Yes] [No] - nothing is ordered before their
+    yes.
     """
     if _not_enabled(config):
-        return "Food ordering isn't turned on for this number yet."
+        return "Food ordering isn't turned on for this number yet.", None
     user_id = config["configurable"]["user_id"]
     call_tool, connection = await authed_swiggy(user_id)
     if call_tool is None:
-        return await not_connected_message(user_id, connection)
+        return await not_connected_message(user_id, connection), None
 
     address_id, _ = await _default_address(call_tool)
     if address_id is None:
-        return "Couldn't find a delivery address to check out with."
+        return "Couldn't find a delivery address to check out with.", None
 
     cart = await call_tool("food", "get_food_cart", {"addressId": address_id})
     fields = _cart_fields(cart)
     items = fields.get("items") or []
     pricing = fields.get("pricing")
     if not items or not pricing:
-        return "Your Swiggy cart is empty - add something with add_to_food_cart first."
+        return "Your Swiggy cart is empty - add something with add_to_food_cart first.", None
 
     to_pay = pricing.get("to_pay")
     if to_pay is not None and to_pay > _ORDER_CAP_RUPEES:
         return (
             f"This order totals ₹{to_pay}, which is over the ₹{_ORDER_CAP_RUPEES} limit "
             f"I can place for you - check out in the Swiggy app directly for an order this size."
-        )
+        ), None
 
     restaurant_name = (fields.get("restaurant") or {}).get("name", "the restaurant")
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _KIND, {
+    item = await create_pending_action(user_id, _KIND, {
         "addressId": address_id, "restaurant_name": restaurant_name,
         "to_pay": to_pay, "payment_method": "Cash",
     }, ttl)
 
     items_desc = ", ".join(f"{it.get('name')} x{it.get('quantity')}" for it in items)
-    return (
+    return drafts.shown(
         f"Ready to order from {restaurant_name}: {items_desc}. "
         f"Total: ₹{to_pay} (Cash on delivery).\n"
-        f"Reply 'yes' to place it, or tell me what to change."
-    )
+        f"Place it? Or tell me what to change.", item)
 
 
 @_safe(as_artifact=True)
 async def place_food_order(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> _ArtifactReply:
-    """The confirmed food order (confirm_pending): places the real order -
+    """The confirmed food order (waiting/drafts.py): places the real order -
     not retried automatically on failure, since Swiggy does not
     de-duplicate this call."""
     call_tool, connection = await authed_swiggy(user_id)

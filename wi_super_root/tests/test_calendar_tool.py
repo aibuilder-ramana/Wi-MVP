@@ -11,8 +11,8 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools.approvals import tools as drafts_tools
 from wi_super_root.agent.tools.google import calendar_tool as cal
+from wi_super_root.agent.waiting import drafts as drafts_tools
 
 USER = uuid.uuid4()
 CONFIG = {"configurable": {"user_id": USER}}
@@ -81,6 +81,7 @@ def world(monkeypatch):
 
     async def create_pending_action(user_id, kind, payload, ttl):
         state.drafts.append((kind, payload))
+        return SimpleNamespace(id=uuid.uuid4())                  # a saved item, for its [Yes] [No] ids
 
     async def resolve_pending(_session, _user, *_args, **_kwargs):
         return state.pending
@@ -106,9 +107,10 @@ def _pending(kind, payload):
 
 
 async def run(tool, **kwargs):
-    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (approvals/awaiting.py)
+    fn = getattr(tool, "coroutine", tool)                       # a tool, or drafts.carry_out / cancel
+    if "state" in inspect.signature(fn).parameters:   # tools that may ask for details (waiting/awaiting.py)
         kwargs.setdefault("state", {"messages": []})
-    return await tool.coroutine(config=CONFIG, **kwargs)
+    return await fn(config=CONFIG, **kwargs)
 
 
 # --- reading ------------------------------------------------------------------------
@@ -141,7 +143,7 @@ async def test_drafting_an_event_creates_nothing_yet(world):
     text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
                         when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
                      end_iso="2026-11-20T14:00:00+05:30", attendees=["a@example.test"], location="Cafe")
-    assert "Draft ready - Lunch" in text and "with a@example.test" in text and "Reply 'yes'" in text
+    assert "Draft ready - Lunch" in text and "with a@example.test" in text and "Create it?" in text
     assert world.drafts == [("create_event", {"summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
                                               "end_iso": "2026-11-20T14:00:00+05:30", "attendees": ["a@example.test"],
                                               "location": "Cafe"})]
@@ -162,7 +164,7 @@ async def test_a_draft_with_a_bad_time_is_refused(world, start, end, error):
 async def test_confirming_creates_the_event_with_attendees(world):
     world.pending = _pending("create_event", {"summary": "Lunch", "start_iso": "S", "end_iso": "E",
                                               "attendees": ["a@example.test"], "location": "Cafe"})
-    text, _ = await run(drafts_tools.confirm_pending)
+    text, _ = await run(drafts_tools.carry_out)
 
     assert text == "Created the event: Lunch."
     name, call = world.calendar.calls[0]
@@ -175,11 +177,11 @@ async def test_confirming_creates_the_event_with_attendees(world):
 
 async def test_confirming_without_attendees_sends_none(world):
     world.pending = _pending("create_event", {"summary": "Focus", "start_iso": "S", "end_iso": "E"})
-    await run(drafts_tools.confirm_pending)
+    await run(drafts_tools.carry_out)
     assert "attendees" not in world.calendar.calls[0][1]["body"]
 
 
-@pytest.mark.parametrize("tool", [drafts_tools.confirm_pending, drafts_tools.confirm_pending, drafts_tools.confirm_pending])
+@pytest.mark.parametrize("tool", [drafts_tools.carry_out, drafts_tools.carry_out, drafts_tools.carry_out])
 async def test_confirming_with_nothing_pending_changes_nothing(world, tool):
     world.pending = "There's no pending draft to confirm."
     text, _ = await run(tool)
@@ -188,9 +190,9 @@ async def test_confirming_with_nothing_pending_changes_nothing(world, tool):
 
 
 @pytest.mark.parametrize(("tool", "kind"), [
-    (drafts_tools.confirm_pending, "create_event"),
-    (drafts_tools.confirm_pending, "update_event"),
-    (drafts_tools.confirm_pending, "delete_event"),
+    (drafts_tools.carry_out, "create_event"),
+    (drafts_tools.carry_out, "update_event"),
+    (drafts_tools.carry_out, "delete_event"),
 ])
 async def test_confirming_after_google_was_disconnected_asks_to_reconnect(world, tool, kind):
     world.pending = _pending(kind, {"summary": "x", "event_id": "ev1", "changes": {}})
@@ -200,9 +202,9 @@ async def test_confirming_after_google_was_disconnected_asks_to_reconnect(world,
 
 
 @pytest.mark.parametrize(("tool", "kind", "message"), [
-    (drafts_tools.cancel_pending, "create_event", "Cancelled - the event was not created."),
-    (drafts_tools.cancel_pending, "update_event", "Cancelled - the event was not changed."),
-    (drafts_tools.cancel_pending, "delete_event", "Cancelled - the event was not deleted."),
+    (drafts_tools.cancel, "create_event", "Cancelled - the event was not created."),
+    (drafts_tools.cancel, "update_event", "Cancelled - the event was not changed."),
+    (drafts_tools.cancel, "delete_event", "Cancelled - the event was not deleted."),
 ])
 async def test_cancelling_a_draft(world, tool, kind, message):
     world.pending = _pending(kind, {})
@@ -211,7 +213,7 @@ async def test_cancelling_a_draft(world, tool, kind, message):
     assert world.calendar.calls == []
 
 
-@pytest.mark.parametrize("tool", [drafts_tools.cancel_pending, drafts_tools.cancel_pending, drafts_tools.cancel_pending])
+@pytest.mark.parametrize("tool", [drafts_tools.cancel, drafts_tools.cancel, drafts_tools.cancel])
 async def test_cancelling_with_nothing_pending(world, tool):
     world.pending = "Nothing to cancel."
     assert (await run(tool))[0] == "Nothing to cancel." and world.commits == 0
@@ -275,7 +277,7 @@ async def test_an_all_day_event_cannot_be_moved_by_time(world):
 async def test_confirming_an_update_patches_only_what_changed(world):
     world.pending = _pending("update_event", {"event_id": "ev1", "summary": "Standup", "changes": {
         "summary": None, "start_iso": "S2", "end_iso": "E2", "location": "Room 2"}})
-    text, _ = await run(drafts_tools.confirm_pending)
+    text, _ = await run(drafts_tools.carry_out)
 
     name, call = world.calendar.calls[0]
     assert name == "patch" and call["eventId"] == "ev1"
@@ -287,7 +289,7 @@ async def test_confirming_an_update_patches_only_what_changed(world):
 
 async def test_drafting_a_delete_deletes_nothing_yet(world):
     text, _ = await run(cal.draft_delete_event, event_query="standup")
-    assert text.startswith('Found "Standup" at 2026-11-20T09:00:00+05:30') and "Reply 'yes' to delete" in text
+    assert text.startswith('Found "Standup" at 2026-11-20T09:00:00+05:30') and text.endswith("Delete it?")
     assert world.drafts[0] == ("delete_event", {"event_id": "ev1", "summary": "Standup",
                                                 "start_iso": EVENT["start"]["dateTime"], "end_iso": EVENT["end"]["dateTime"]})
     assert [name for name, _ in world.calendar.calls] == ["list"]
@@ -295,7 +297,7 @@ async def test_drafting_a_delete_deletes_nothing_yet(world):
 
 async def test_confirming_a_delete_deletes_that_event(world):
     world.pending = _pending("delete_event", {"event_id": "ev1", "summary": "Standup"})
-    text, _ = await run(drafts_tools.confirm_pending)
+    text, _ = await run(drafts_tools.carry_out)
     assert world.calendar.calls == [("delete", {"calendarId": "primary", "eventId": "ev1"})]
     assert text == "Deleted the event: Standup." and world.pending.executed_result == {"event_id": "ev1"}
 
@@ -388,7 +390,7 @@ async def test_drafting_an_invite_reply_answers_nothing_yet(world):
     world.calendar.items = [INVITE]
     text, _ = await run(cal.draft_respond_to_invite, event_query="design", response="tentative")
     assert text == ('Found "Design review" at 2026-11-21T15:00:00Z, from lead@example.test. '
-                    "Reply 'yes' to reply maybe to it, or 'no' to leave it as it is.")
+                    "Reply maybe to it?")
     assert world.drafts[0] == ("respond_event", {"event_id": "inv1", "summary": "Design review",
                                                  "start_iso": "2026-11-21T15:00:00Z", "end_iso": "2026-11-21T16:00:00Z",
                                                  "response": "tentative"})
@@ -407,7 +409,7 @@ async def test_only_someone_elses_invite_can_be_answered(world, event):
 async def test_confirming_an_invite_reply_tells_the_organizer(world):
     world.calendar.items = [INVITE]
     world.pending = _pending("respond_event", {"event_id": "inv1", "summary": "Design review", "response": "declined"})
-    text, _ = await run(drafts_tools.confirm_pending)
+    text, _ = await run(drafts_tools.carry_out)
 
     assert text == 'Declined "Design review".'
     name, patch = world.calendar.calls[-1]
@@ -420,12 +422,12 @@ async def test_confirming_an_invite_reply_tells_the_organizer(world):
 async def test_confirming_after_being_removed_from_the_invite(world):
     world.calendar.items = [{**INVITE, "attendees": [{"email": "lead@example.test"}]}]
     world.pending = _pending("respond_event", {"event_id": "inv1", "summary": "Design review", "response": "accepted"})
-    text, _ = await run(drafts_tools.confirm_pending)
+    text, _ = await run(drafts_tools.carry_out)
     assert "no longer on that invite" in text
     assert [name for name, _ in world.calendar.calls] == ["get"] and world.pending.status == PendingActionStatus.PENDING
 
 
 async def test_cancelling_an_invite_reply(world):
     world.pending = _pending("respond_event", {})
-    assert (await run(drafts_tools.cancel_pending))[0] == "Okay - the invite was left unanswered."
+    assert (await run(drafts_tools.cancel))[0] == "Okay - the invite was left unanswered."
     assert world.pending.status == PendingActionStatus.CANCELLED

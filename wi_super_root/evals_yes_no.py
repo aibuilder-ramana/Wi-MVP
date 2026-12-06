@@ -1,4 +1,4 @@
-"""Evals for the one yes/no step (agent/tools/approvals/confirm.py) against the
+"""Evals for the one yes/no step (agent/reply/router.py) against the
 real fast model: what a typed answer does to what is waiting.
 
 The answer used to be read with word lists (wi_nudges' regexes); now a
@@ -16,8 +16,8 @@ import uuid
 from dataclasses import dataclass
 
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.tools.approvals.confirm import Decision, decide
-from wi_super_root.agent.tools.approvals.pending import YES_NO, Item
+from wi_super_root.agent.reply.router import Decision, decide
+from wi_super_root.agent.waiting.store import YES_NO, Item
 
 USER_ID = uuid.UUID("d15247a2-f4da-468b-b3f0-a7d377653d6a")
 
@@ -84,15 +84,15 @@ CASES = [
     Case("don't suggest again", "don't suggest this again", (DEADLINE,), (), answer(DEADLINE, "s")),
     Case("not now", "not now", (DEADLINE,), (), answer(DEADLINE, "n")),
     # --- not an answer -----------------------------------------------------------------
-    Case("don't forget to call mom is not a no", "don't forget to call mom tomorrow", (DEADLINE,), (), Decision("unrelated")),
-    Case("a new question", "suggest a good restaurant nearby", (RAVI,), tuple(SHOWED_RAVI), Decision("unrelated")),
-    Case("a list request", "what reminders do I have", (SCOPE,), tuple(ASKED_SCOPE), Decision("unrelated")),
+    Case("don't forget to call mom is not a no", "don't forget to call mom tomorrow", (DEADLINE,), (), Decision("new")),
+    Case("a new question", "suggest a good restaurant nearby", (RAVI,), tuple(SHOWED_RAVI), Decision("new")),
+    Case("a list request", "what reminders do I have", (SCOPE,), tuple(ASKED_SCOPE), Decision("new")),
     Case("a yes to something else Wi asked", "yes", (RAVI,),
-         (user("any good italian places in HSR?"), wi("Here are 3 options... Want me to find more?")), Decision("unrelated")),
+         (user("any good italian places in HSR?"), wi("Here are 3 options... Want me to find more?")), Decision("new")),
     # --- changing a draft --------------------------------------------------------------
     Case("make it 4pm", "make it 4pm instead", (EVENT,), tuple(SHOWED_EVENT), Decision("modify", EVENT.ref)),
     # --- two drafts waiting --------------------------------------------------------------
-    Case("two drafts, bare yes, nothing shown: ask", "yes", (ASHA, RAVI), (), Decision("ask")),
+    Case("two drafts, bare yes, nothing shown: ask", "yes", (ASHA, RAVI), (), Decision("which")),
     Case("two drafts, yes right after one was shown", "yes", (ASHA, RAVI), tuple(SHOWED_RAVI), answer(RAVI, "y")),
     Case("two drafts, the user names one", "send the one to Ravi", (ASHA, RAVI), (), answer(RAVI, "y")),
 ]

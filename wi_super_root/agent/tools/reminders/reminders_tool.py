@@ -60,7 +60,7 @@ async def manage_reminders(  # noqa: PLR0913 - LangChain @tool: the parameters a
 
     Fill the envelope from the user's own words - NEVER compute a date or
     timestamp yourself:
-    - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | unknown. (A yes, no or choice in answer to a reminder question is confirm_pending / cancel_pending, not this tool.)
+    - action: create | list (also "why did you remind me") | modify (move/retitle) | snooze | complete (done/got it) | cancel | skip (skip this occurrence of a repeating reminder) | pause / resume (stop or restart ONE reminder or series; "stop messaging me" for everything is settings) | undo (undo or reopen) | settings | unknown. (A yes, no or choice in answer to a reminder question is handled without you, not with this tool.)
     - request: the user's message, verbatim.
     - title: for create/modify - short wording of what to remind about, without the time ("call Mom", "pay rent").
     - kind: "event" for appointments/meetings/flights the user just wants a heads-up about (ends with "Got it"), "todo" for things to do (ends with "Done"), "task" when the user wants Wi to DO something at that time and send the result ("every weekday at 8am, tell me what needs my attention", "tomorrow at 9, summarize my unread emails", "every Friday at 5, list my meetings next week") - title is then the request itself WITHOUT the time ("tell me what needs my attention today", "summarize my unread emails"), and the time goes in when_text as usual.

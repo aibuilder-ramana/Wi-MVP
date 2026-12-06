@@ -6,9 +6,9 @@ from datetime import date, datetime, timedelta
 from email import message_from_bytes
 from zoneinfo import ZoneInfo
 
-from wi_super_root.agent.tools.approvals import pending
 from wi_super_root.agent.tools.google.calendar_tool import busy_intervals, format_windows, free_windows, with_own_response
 from wi_super_root.agent.tools.google.email_tool import build_message, build_reply
+from wi_super_root.agent.waiting import store as pending
 
 IST = ZoneInfo("Asia/Kolkata")
 

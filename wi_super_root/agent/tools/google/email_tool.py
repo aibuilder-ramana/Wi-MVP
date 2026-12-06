@@ -4,8 +4,8 @@ explicit draft/confirm handshake. Fully independent from calendar_tool.py
 user/connections/google.py's OAuth/service-building helper.
 
 Write actions never call the real Gmail API directly from draft_send_email
-- see the module docstring on confirm_pending for why (Postgres-backed
-confirmation, not an in-memory handoff or a LangGraph interrupt).
+- see agent/waiting/drafts.py (Postgres-backed confirmation, not an
+in-memory handoff or a LangGraph interrupt).
 """
 import base64
 import uuid
@@ -20,8 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.approvals import awaiting
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
 from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import (
     GMAIL_MODIFY_SCOPE,
@@ -29,6 +27,8 @@ from wi_super_root.agent.tools.user.connections.google import (
     authed_service,
     not_connected_message,
 )
+from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
 _KIND = "send_email"
@@ -109,9 +109,8 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
     body: str = "", user_said: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """Draft an email to send. This does NOT send it - it only prepares a
-    draft and asks the user to confirm. Only call confirm_pending after
-    the user has explicitly confirmed (e.g. replied "yes" or "send it") in
-    their very next message.
+    draft and shows it with Yes / No; the user's answer is carried out
+    without you.
     Fill in only what the user said: leave `to` or `body` empty if they
     haven't said who it's for or what it should say - never invent them;
     the tool asks them itself and keeps the request waiting. Write the
@@ -133,12 +132,11 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
                                   known={"to": to, "subject": subject})
     subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
+    item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
     await awaiting.done(user_id, "draft_send_email")
-    return (
+    return drafts.shown(
         f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
-        f"Reply 'yes' to send it, or tell me what to change."
-    ), None
+        f"Send it? Or tell me what to change.", item)
 
 
 _REPLY_HEADERS = ["From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "References"]
@@ -201,8 +199,7 @@ async def draft_reply_email(
     (e.g. 'from:ravi subject:invoice'); the newest matching email is the
     one replied to, and the draft names it so the user can check. body is
     the reply text only (no quoted history). reply_all=True also copies
-    everyone else on the original. Only call confirm_pending after the
-    user has explicitly confirmed in their very next message.
+    everyone else on the original. It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
     service, connection = await authed_service(user_id, "gmail", "v1")
@@ -220,17 +217,16 @@ async def draft_reply_email(
     payload = build_reply(headers, msg.get("threadId", ""), own_email, body, reply_all)
 
     ttl = get_settings().agent.pending_action_ttl_minutes
-    await create_pending_action(user_id, _KIND, payload, ttl)
+    item = await create_pending_action(user_id, _KIND, payload, ttl)
     cc_line = f"\nCc: {payload['cc']}" if payload["cc"] else ""
-    return (
+    return drafts.shown(
         f"Reply draft to {payload['replying_to']}\n"
         f"To: {payload['to']}{cc_line}\nSubject: {payload['subject']}\n\n{body}\n\n"
-        f"Reply 'yes' to send it, or tell me what to change."
-    ), None
+        f"Send it? Or tell me what to change.", item)
 
 
 async def send_email(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed email draft (confirm_pending, approvals/tools.py): sends
+    """The confirmed email draft (waiting/drafts.py): sends
     the real email or reply."""
     service, connection = await authed_service(user_id, "gmail", "v1")
     if service is None:

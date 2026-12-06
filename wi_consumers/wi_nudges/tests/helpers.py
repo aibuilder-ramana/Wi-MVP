@@ -68,7 +68,7 @@ async def get_occurrence_row(db, occurrence_id):
 
 
 # A test stand-in for the agent's one yes/no step (wi_super_root
-# agent/tools/approvals/confirm.py), which reads a typed answer with a model:
+# agent/reply/router.py), which reads a typed answer with a model:
 # here a few fixed phrasings map to the answer code it would pick.
 _CODES = {
     "y": "y", "yes": "y", "yeah": "y", "yep": "y", "sure": "y", "ok": "y", "okay": "y", "go ahead": "y",
