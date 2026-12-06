@@ -29,8 +29,9 @@ from wi_super_root.agent.memory import save_checks as memory_shape
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.waiting import drafts
-from wi_super_root.agent.waiting.store import create_pending_action
+from wi_super_root.agent.waiting import drafts, open_items
+from wi_super_root.agent.waiting import store as pending_store
+from wi_super_root.agent.waiting.store import UNDO_MEMORY_KIND, create_pending_action
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.memory")
@@ -69,8 +70,10 @@ def users_words(state: dict[str, Any]) -> str:
     return ""
 
 
-@tool
-async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState]) -> str:
+@tool(response_format="content_and_artifact")
+async def remember(
+    what: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState],
+) -> tuple[str, dict[str, Any] | None]:
     """Save something the user asked Wi to remember about them, a lasting
     preference they just stated for how Wi should treat them ("remember
     that I'm vegetarian", "my daughter's name is Anya, remember it",
@@ -82,7 +85,8 @@ async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str,
     themselves - never something from an email, an event or a web page.
     Not for their name, where they live or their time zone
     (update_profile) or a reminder (manage_reminders). If it changes
-    something saved before, this replaces it.
+    something saved before, this replaces it. A new one is shown to the
+    user with [Undo], exactly as returned.
 
     what: the thing to remember, in a short sentence.
     """
@@ -94,12 +98,14 @@ async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str,
             shaped = await memory_shape.shape(what, users_words(state), saved, user_id=user_id, today=today)
             if not shaped.ok:
                 telemetry.memory_writes.add(1, {"operation": "remember", "outcome": shaped.reason})
-                return REFUSED.get(shaped.reason, REFUSED["nothing_to_remember"])
+                return REFUSED.get(shaped.reason, REFUSED["nothing_to_remember"]), None
             if shaped.until and shaped.until < today:
                 telemetry.memory_writes.add(1, {"operation": "remember", "outcome": "over"})
-                return OVER
+                return OVER, None
             if shaped.place == "preference":
                 replaced = await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text)
+                saved_ids = {"preference_ids": [str(p.id) for p in await user_preferences.active(session, user_id)
+                                                if p.key == shaped.key]}
             else:
                 result = await user_memory.save(
                     session, user_id, text_=shaped.text, key=shaped.key,
@@ -107,15 +113,31 @@ async def remember(what: str, config: RunnableConfig, state: Annotated[dict[str,
                     expires_at=user_memory.ends_at(shaped.until, state.get("timezone")) if shaped.until else None,
                 )
                 replaced = result.replaced[0] if result.replaced else None
+                await session.flush()
+                saved_ids = {"memory_ids": [str(result.memory.id)]}
             await session.commit()
     except Exception:
         logger.exception("remember failed", extra={"user_id": str(user_id)})
-        return FAILED
+        return FAILED, None
     telemetry.memory_writes.add(1, {"operation": "remember", "outcome": "replaced" if replaced else "added",
                                     "place": shaped.place})
     if replaced:
-        return f"Updated: \"{shaped.text}\" (instead of \"{replaced}\")."
-    return f"I'll remember: \"{shaped.text}\"."
+        return f"Updated: \"{shaped.text}\" (instead of \"{replaced}\").", None
+    return await _saved_with_undo(user_id, shaped.text, saved_ids)
+
+
+async def _saved_with_undo(user_id: uuid.UUID, text: str, saved_ids: dict[str, list[str]]) -> tuple[str, dict[str, Any] | None]:
+    """"I'll remember: X" with [Undo] for a while - a fact Wi got wrong, or
+    one the user didn't mean to keep, is one tap from gone."""
+    said = f"I'll remember: \"{text}\"."
+    try:
+        item = await create_pending_action(user_id, UNDO_MEMORY_KIND, {**saved_ids, "summary": text},
+                                           get_settings().agent.pending_action_ttl_minutes)
+    except Exception:
+        logger.warning("could not offer undo for a saved memory", exc_info=True)
+        return said, None
+    return said, {"kind": drafts.DRAFT_ARTIFACT_KIND, "text": said,
+                  "buttons": [open_items.button(pending_store.ref(item), "u", "Undo")]}
 
 
 @tool(response_format="content_and_artifact")

@@ -64,6 +64,9 @@ WRITE_KINDS = (
 
 # An event added at once (a hold, no attendees): waiting only for [Undo].
 UNDO_EVENT_KIND = "undo_event"
+# A memory just saved ("I'll remember: X"): waiting only for [Undo].
+UNDO_MEMORY_KIND = "undo_memory"
+UNDO_KINDS = (UNDO_EVENT_KIND, UNDO_MEMORY_KIND)
 
 _LABELS = {
     "send_email": "email draft",
@@ -74,6 +77,7 @@ _LABELS = {
     "place_food_order": "food order",
     "forget_memory": "request to forget",
     UNDO_EVENT_KIND: "event just added",
+    UNDO_MEMORY_KIND: "memory just saved",
     "nudge_deadline_suggestion": "suggested reminder",
     AWAITING_KIND: "request waiting for details",
     CLARIFY_KIND: "clarifying questions",
@@ -90,7 +94,7 @@ def label_for(kind: str) -> str:
 def kinds_in_play() -> tuple[str, ...]:
     """Reminder questions count only when the Nudges plumbing is on."""
     plumbing = get_data_access_settings().feature_flags.nudges_plumbing_enabled
-    kinds = (*WRITE_KINDS, UNDO_EVENT_KIND, *QUESTION_KINDS)
+    kinds = (*WRITE_KINDS, *UNDO_KINDS, *QUESTION_KINDS)
     return (*kinds, *NUDGE_KINDS) if plumbing else kinds
 
 
@@ -115,7 +119,15 @@ def _queued_email_answers(action: PendingAgentAction) -> tuple[tuple[str, str], 
         return (("u", "undo - don't send it after all (it's about to go)"),)
     if action.kind == UNDO_EVENT_KIND:
         return (("u", "undo - remove the event that was just added"),)
+    if action.kind == UNDO_MEMORY_KIND:
+        return (("u", "undo - don't remember that after all"),)
     return None
+
+
+def _describe_undoable(kind: str, p: dict[str, Any]) -> str:
+    if kind == UNDO_EVENT_KIND:
+        return f"the event '{p.get('summary')}' just added at {p.get('start_iso')} (it can still be undone)"
+    return f"what Wi just saved to remember: \"{p.get('summary')}\" (it can still be undone)"
 
 
 def _describe_email(p: dict[str, Any]) -> str:
@@ -174,8 +186,8 @@ def describe(action: PendingAgentAction) -> str:
         return f"{label_for(action.kind)}: {p.get('question') or p.get('summary') or 'waiting for an answer'}"
     if action.kind == "send_email":
         return _describe_email(p)
-    if action.kind == UNDO_EVENT_KIND:
-        return f"the event '{p.get('summary')}' just added at {p.get('start_iso')} (it can still be undone)"
+    if action.kind in UNDO_KINDS:
+        return _describe_undoable(action.kind, p)
     if action.kind == "respond_event":
         word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(str(p.get("response")), "answer")
         return f"to {word} the invite '{p.get('summary')}' at {p.get('start_iso')}"

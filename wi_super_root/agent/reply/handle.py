@@ -144,8 +144,8 @@ async def _show_again(user_id: uuid.UUID, ref: str) -> Plan:
 async def _undo(user_id: uuid.UUID, item: PendingAgentAction, config: RunnableConfig) -> Plan:
     """[Undo]: an event added at once is removed; an email on its way isn't sent."""
     ref = pending.ref(item)
-    if item.kind == pending.UNDO_EVENT_KIND:
-        return Plan(reply=_from_tool(await drafts.undo_added(config, ref)), tool="undo_event")
+    if item.kind in pending.UNDO_KINDS:
+        return Plan(reply=_from_tool(await drafts.undo_added(config, ref)), tool=item.kind)
     return Plan(reply=_text(await undo_send.undo(user_id, ref)), tool="undo_send")
 
 
