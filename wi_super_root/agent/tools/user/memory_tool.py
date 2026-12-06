@@ -29,7 +29,7 @@ from wi_super_root.agent.memory import save_checks as memory_shape
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
 from wi_super_root.agent.memory.chat import window as memory_context
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.memory")
@@ -151,7 +151,7 @@ async def forget(what: str, config: RunnableConfig) -> str:
 
 
 async def forget_memories(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, None]:
-    """The confirmed forget (confirm_pending, approvals/tools.py): deletes the
+    """The confirmed forget (confirm_pending, waiting/drafts.py): deletes the
     preferences, and the memories with the older versions they replaced."""
     count = await user_preferences.forget(
         session, user_id, [uuid.UUID(i) for i in action.payload.get("preference_ids") or []])

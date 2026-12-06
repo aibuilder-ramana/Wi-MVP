@@ -20,8 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.approvals import awaiting
-from wi_super_root.agent.tools.approvals.pending import create_pending_action
+from wi_super_root.agent.waiting import awaiting
+from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import (
     GMAIL_MODIFY_SCOPE,
@@ -230,7 +230,7 @@ async def draft_reply_email(
 
 
 async def send_email(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
-    """The confirmed email draft (confirm_pending, approvals/tools.py): sends
+    """The confirmed email draft (confirm_pending, waiting/drafts.py): sends
     the real email or reply."""
     service, connection = await authed_service(user_id, "gmail", "v1")
     if service is None:

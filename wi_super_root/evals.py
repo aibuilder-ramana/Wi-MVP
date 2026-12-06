@@ -60,7 +60,7 @@ class Turn:
     # exact string match - wording will vary run to run.
     expect_clarifying_question: bool = False
     # Tools that may do the asking themselves (each action tool asks for what
-    # it's missing - approvals/awaiting.py): calling one still counts as asking.
+    # it's missing - waiting/awaiting.py): calling one still counts as asking.
     asking_tools: list[str] = field(default_factory=list)
     # Words the reply must contain (checked case-insensitively).
     expect_in_answer: str = ""

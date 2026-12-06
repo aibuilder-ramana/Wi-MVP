@@ -1,4 +1,4 @@
-"""Open items (agent/tools/approvals/open_items.py): every question Wi is
+"""Open items (agent/waiting/open_items.py): every question Wi is
 waiting on is one item; buttons carry the item's id so a tap goes exactly
 to its question; a newer question parks the older one, and Wi offers once
 to finish it with [Finish it] [Drop it] buttons.
@@ -18,7 +18,10 @@ from wi_common.db.models import PendingActionStatus
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.steps import step02_clarify
-from wi_super_root.agent.tools.approvals import awaiting, confirm, open_items, pending
+from wi_super_root.agent.waiting import awaiting
+from wi_super_root.agent.reply import router as confirm
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
 # The real functions - conftest stubs them for every other test.

@@ -31,10 +31,10 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.tools.approvals import pending
-from wi_super_root.agent.tools.approvals.pending import Item
+from wi_super_root.agent.waiting import store as pending
+from wi_super_root.agent.waiting.store import Item
 
-logger = logging.getLogger("wi_super_root.agent.tools.approvals.confirm")
+logger = logging.getLogger("wi_super_root.agent.reply.router")
 
 DECISIONS = ("answer", "modify", "ask", "unrelated")
 

@@ -11,7 +11,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
-from wi_super_root.agent.tools.approvals import tools as drafts_tools
+from wi_super_root.agent.waiting import drafts as drafts_tools
 from wi_super_root.agent.tools.google import calendar_tool as cal
 
 USER = uuid.uuid4()
@@ -106,7 +106,7 @@ def _pending(kind, payload):
 
 
 async def run(tool, **kwargs):
-    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (approvals/awaiting.py)
+    if "state" in inspect.signature(tool.coroutine).parameters:   # tools that may ask for details (waiting/awaiting.py)
         kwargs.setdefault("state", {"messages": []})
     return await tool.coroutine(config=CONFIG, **kwargs)
 

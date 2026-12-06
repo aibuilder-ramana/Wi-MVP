@@ -1,4 +1,4 @@
-"""The one yes/no step (agent/tools/approvals/confirm.py) and what it sees of
+"""The one yes/no step (agent/reply/router.py) and what it sees of
 each waiting item (pending.py) - pure, no database. The store against a
 real Postgres is in test_pending_actions_db.py."""
 import json
@@ -9,8 +9,8 @@ import pytest
 
 from wi_common.db.models import PendingAgentAction
 from wi_super_root.agent.memory.chat.window import Exchange
-from wi_super_root.agent.tools.approvals import confirm
-from wi_super_root.agent.tools.approvals import pending as pa
+from wi_super_root.agent.reply import router as confirm
+from wi_super_root.agent.waiting import store as pa
 
 
 def _action(kind, payload=None):

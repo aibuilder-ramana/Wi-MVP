@@ -11,8 +11,8 @@ from wi_common.pipeline import Step
 from wi_super_root.agent.tools.answers import plan
 from wi_super_root.agent.tools.answers.clarify import in_answer
 from wi_super_root.agent.tools.answers.steps.context import AnswerContext
-from wi_super_root.agent.tools.approvals import open_items
-from wi_super_root.agent.tools.approvals.pending import CLARIFY_KIND, JUST_SUGGEST_ANSWER
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting.store import CLARIFY_KIND, JUST_SUGGEST_ANSWER
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")

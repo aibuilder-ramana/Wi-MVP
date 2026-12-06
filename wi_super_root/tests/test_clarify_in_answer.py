@@ -19,7 +19,7 @@ from wi_super_root.config import get_settings
 USER = uuid.uuid4()
 PROFILE = "Lives in Pune, India."
 
-# The plan offer's buttons carry its open item's id (approvals/open_items.py; tests get ref 0123abcd).
+# The plan offer's buttons carry its open item's id (waiting/open_items.py; tests get ref 0123abcd).
 OFFER_WITH_IDS = {"text": plan.OFFER_TEXT, "buttons": [{"id": "oi:0123abcd:m", "title": "Make it a plan"},
                                                        {"id": "oi:0123abcd:n", "title": "No thanks"}]}
 

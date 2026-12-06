@@ -10,7 +10,7 @@ import pytest
 
 from wi_common.db.models import PendingActionStatus
 from wi_nudges import NudgeReply, NudgeStatus
-from wi_super_root.agent.tools.approvals import tools
+from wi_super_root.agent.waiting import drafts as tools
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 
 USER = uuid.uuid4()
@@ -73,7 +73,7 @@ async def test_cancel_drops_each_kind_with_its_own_words(world, kind):
 
 
 def test_every_write_kind_can_be_confirmed_and_cancelled():
-    from wi_super_root.agent.tools.approvals.pending import WRITE_KINDS
+    from wi_super_root.agent.waiting.store import WRITE_KINDS
     assert set(tools.EXECUTE) == set(tools.CANCELLED) == set(WRITE_KINDS)
 
 

@@ -26,8 +26,8 @@ from typing import Any
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_meta import ReplyButton
-from wi_super_root.agent.tools.approvals import pending
-from wi_super_root.agent.tools.approvals.pending import (
+from wi_super_root.agent.waiting import store as pending
+from wi_super_root.agent.waiting.store import (
     AWAITING_KIND,
     CLARIFY_KIND,
     DETAILS_ANSWER,
@@ -37,7 +37,7 @@ from wi_super_root.agent.tools.approvals.pending import (
 )
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.approvals.open_items")
+logger = logging.getLogger("wi_super_root.agent.waiting.open_items")
 
 TAP_PREFIX = "oi:"
 RESUME, DROP = "resume", "drop"

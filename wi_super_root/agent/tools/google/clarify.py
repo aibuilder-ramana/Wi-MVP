@@ -1,5 +1,5 @@
 """What the Gmail and Calendar draft tools can't act without, and how they
-ask for it (their own rules; the shared waiting part is approvals/awaiting.py).
+ask for it (their own rules; the shared waiting part is waiting/awaiting.py).
 
     email (draft_send_email)     who it goes to, what it should say
     event (draft_create_event)   what it is, when it is
@@ -7,7 +7,7 @@ ask for it (their own rules; the shared waiting part is approvals/awaiting.py).
 Everything else is Wi's to choose and shows in the draft the user confirms:
 the subject line, the wording, a 30-minute length.
 """
-from wi_super_root.agent.tools.approvals.awaiting import Detail
+from wi_super_root.agent.waiting.awaiting import Detail
 
 EMAIL = (
     Detail("to", "Who should the email go to?"),

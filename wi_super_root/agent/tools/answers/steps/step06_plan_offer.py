@@ -4,8 +4,8 @@ as its own message (answers/plan.py). Then the reply is done."""
 from wi_common.pipeline import Step
 from wi_super_root.agent.tools.answers import plan
 from wi_super_root.agent.tools.answers.steps.context import ANSWER_ARTIFACT_KIND, AnswerContext
-from wi_super_root.agent.tools.approvals import open_items
-from wi_super_root.agent.tools.approvals.pending import MAKE_PLAN_ANSWER, PLAN_OFFER_KIND
+from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting.store import MAKE_PLAN_ANSWER, PLAN_OFFER_KIND
 from wi_super_root.config import get_settings
 
 
