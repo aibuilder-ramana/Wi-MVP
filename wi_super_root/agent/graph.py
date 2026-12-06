@@ -242,6 +242,11 @@ async def _repair(graph: Any, user_id: uuid.UUID) -> None:
         logger.warning("could not check the thread for an interrupted turn", exc_info=True)
 
 
+# The newest waiting items the reply router sees (newest first). Expiry
+# (15 min - 24 h) keeps the list to a handful; this bounds an odd case.
+MAX_WAITING_IN_PROMPT = 10
+
+
 async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.Decision, list[Item]]:
     """What the message is (agent/reply/router.py), with what is waiting.
     New - the agent handles it as usual - on any failure."""
@@ -252,6 +257,10 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
         return router.NEW, []
     try:
         items = pending.as_items(await pending.waiting(user_id))
+        if len(items) > MAX_WAITING_IN_PROMPT:
+            # Expiry keeps this to a handful; more means something keeps opening items.
+            logger.warning("more waiting items than the router sees", extra={"waiting": len(items)})
+            items = items[:MAX_WAITING_IN_PROMPT]
         thread = await memory_context.load_thread(graph, str(user_id))
         recent = memory_context.recent_exchanges(thread, memory_context.CONFIRM_TURNS)
     except Exception:
@@ -259,6 +268,7 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
         return router.NEW, []
     decision = await router.decide(question, recent, items, user_id=user_id)
     logger.info("reply routed", extra={"decision": decision.decision, "answer": decision.answer, "waiting": len(items),
+                                       "answers": 1 + len(decision.more) if decision.decision == "answer" else 0,
                                        "rest": bool(decision.rest)})
     return decision, items
 
@@ -288,18 +298,38 @@ async def ainvoke_agent(
     else:
         decision, items = await _route(graph, user_id, question)
         plan = await reply_handle.for_decision(decision, items, user_id, config, question)
-    said = plan.words or question
-    if plan.reply is not None:
-        await _record(graph, config, said, plan.reply.text)
-        reply = plan.reply
-    elif plan.answer is not None:
-        reply = await _answer_in_code(graph, config, said, plan)
-    else:
-        return await _run_agent(graph, config, f"{plan.note} {question}" if plan.note else question, open_items_on)
-    if plan.rest:
-        more = await _run_agent(graph, config, plan.rest, open_items_on)
-        reply = AgentReply([*reply.messages, *more.messages])
-    return reply
+    return await _carry_out(graph, config, [plan, *plan.more], plan.words or question, plan.rest, open_items_on)
+
+
+async def _carry_out(  # noqa: PLR0913 - the turn's parts
+    graph: Any, config: RunnableConfig, plans: list[reply_handle.Plan], said: str, rest: str, open_items_on: bool,
+) -> AgentReply:
+    """Every answer in the message, in order ("yes send it, and tomorrow for
+    the reminder" is two). A part only the agent can finish (a tool's
+    details it has to look up) runs the agent once, first, on the whole
+    message - which then also covers any new request in it. The user's
+    message goes into the thread once."""
+    notes = " ".join(p.note for p in plans if p.agent_runs and p.note)
+    if all(p.agent_runs for p in plans):
+        return await _run_agent(graph, config, f"{notes} {said}" if notes else said, open_items_on)
+    messages: list[OutboundMessage] = []
+    recorded = False
+    if any(p.agent_runs for p in plans):
+        messages += (await _run_agent(graph, config, f"{notes} {said}".strip(), open_items_on)).messages
+        recorded, rest = True, ""
+    for plan in plans:
+        if plan.agent_runs:
+            continue
+        words = "" if recorded else said
+        if plan.reply is not None:
+            await _record(graph, config, words, plan.reply.text)
+            messages += plan.reply.messages
+        else:
+            messages += (await _answer_in_code(graph, config, words, plan)).messages
+        recorded = True
+    if rest:
+        messages += (await _run_agent(graph, config, rest, open_items_on)).messages
+    return AgentReply(messages)
 
 
 async def _turn_inputs(config: RunnableConfig, question: str) -> dict[str, Any]:
@@ -346,7 +376,8 @@ async def _answer_in_code(graph: Any, config: RunnableConfig, said: str, plan: r
     and the cards after it (whatsapp/turns.py) - see it."""
     question = plan.answer or said
     thread = await memory_context.load_thread(graph, str(config["configurable"]["user_id"]))
-    state = {**await _turn_inputs(config, question), "messages": [*thread, thread_messages.user_message(said)]}
+    said_now = [thread_messages.user_message(said)] if said else []
+    state = {**await _turn_inputs(config, question), "messages": [*thread, *said_now]}
     text, artifact = await answers.answer(question, plan.details, config, state, make_plan=plan.make_plan,
                                                   answered=True)
     call = {"id": f"code_{uuid.uuid4().hex[:16]}", "name": "get_answer", "args": {"question": question}}
@@ -361,7 +392,8 @@ async def _record(graph: Any, config: RunnableConfig, said: str, text: str, call
     had run: the user's message, any call made for it, and Wi's reply. The
     next message has it as context (without it a stale question stays the
     last thing Wi said). Best effort: never fails the reply."""
-    messages: list[BaseMessage] = [thread_messages.user_message(said), *called]
+    # said "": the user's message is already in the thread (a second answer in it).
+    messages: list[BaseMessage] = [*([thread_messages.user_message(said)] if said else []), *called]
     if text:
         messages.append(thread_messages.assistant_message(text))
     try:

@@ -95,6 +95,8 @@ CASES = [
     Case("two drafts, bare yes, nothing shown: ask", "yes", (ASHA, RAVI), (), Decision("which")),
     Case("two drafts, yes right after one was shown", "yes", (ASHA, RAVI), tuple(SHOWED_RAVI), answer(RAVI, "y")),
     Case("two drafts, the user names one", "send the one to Ravi", (ASHA, RAVI), (), answer(RAVI, "y")),
+    Case("one message answers two items", "yes send the email to Ravi, and just this one for the gym", (RAVI, SCOPE),
+         (), Decision("answer", RAVI.ref, "y", more=(Decision("answer", SCOPE.ref, "1"),))),
 ]
 
 
