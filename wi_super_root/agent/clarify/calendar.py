@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from langchain_core.runnables import RunnableConfig
 
 from wi_super_root.agent.clarify import missing_details
-from wi_super_root.agent.clarify.missing_details import Detail, Waiting
+from wi_super_root.agent.clarify.missing_details import Detail, Settled, Waiting
 from wi_super_root.agent.memory.user_attributes import resolve_timezone
 
 TOOL = "draft_create_event"
@@ -53,6 +53,33 @@ def start_time(local: str, zone: ZoneInfo, now: datetime) -> datetime | None:
     return start if start >= now - PAST_GRACE else None
 
 
+def time_note(tz_name: str, now: datetime) -> str:
+    return f"Current time in the user's time zone ({tz_name}): {now:%A %d %B %Y, %H:%M}\n"
+
+
+def settle(waiting: Waiting, filled: dict[str, str], zone: ZoneInfo, now: datetime) -> Settled:
+    """The answer's fields, checked: the time must be the user's own words,
+    a real time and not past (else the agent asks about it); a second miss
+    goes to the agent."""
+    summary = filled["summary"] or waiting.known.get("summary", "")
+    # The time must come from the user: words they actually wrote.
+    said = missing_details.quoted_in(filled["when_said"], waiting.users_words)
+    start = start_time(filled["start_local"], zone, now) if said and filled["start_local"] else None
+    attendees = [a.strip() for a in (filled["attendees"] or waiting.known.get("attendees", "")).split(",") if a.strip()]
+    location = filled["location"] or waiting.known.get("location", "")
+    fields: dict[str, Any] = {"summary": summary, "start": start, "attendees": attendees, "location": location}
+    if said and filled["start_local"] and start is None:
+        return Settled("agent", fields)          # a time code can't read, or in the past: the agent asks about it
+    needed = missing_details.missing(REQUIRED, {"summary": summary, "start_iso": start.isoformat() if start else ""})
+    if needed:
+        if waiting.again:
+            return Settled("agent", fields)
+        known = {"summary": summary, "when": filled["when_said"] if said else waiting.known.get("when", ""),
+                 "attendees": ", ".join(attendees), "location": location}
+        return Settled("ask", fields, tuple(needed), known)
+    return Settled("draft", fields)
+
+
 async def finish(user_id: uuid.UUID, waiting: Waiting, config: RunnableConfig) -> tuple[str, dict[str, Any] | None] | None:
     """The draft, or the question for what is still missing; None: the
     agent carries the request on."""
@@ -62,29 +89,16 @@ async def finish(user_id: uuid.UUID, waiting: Waiting, config: RunnableConfig) -
     except (ZoneInfoNotFoundError, ValueError):
         return None
     now = datetime.now(zone)
-    filled = await missing_details.fill(
-        user_id, _SYSTEM, waiting.prompt(f"Current time in the user's time zone ({tz_name}): {now:%A %d %B %Y, %H:%M}\n"),
-        FIELDS)
+    filled = await missing_details.fill(user_id, _SYSTEM, waiting.prompt(time_note(str(tz_name), now)), FIELDS)
     if filled is None:
         return None
-    summary = filled["summary"] or waiting.known.get("summary", "")
-    # The time must come from the user: words they actually wrote.
-    said = missing_details.quoted_in(filled["when_said"], waiting.users_words)
-    start = start_time(filled["start_local"], zone, now) if said and filled["start_local"] else None
-    if said and filled["start_local"] and start is None:
-        return None                      # a time code can't read, or in the past: the agent asks about it
-    attendees = [a.strip() for a in (filled["attendees"] or waiting.known.get("attendees", "")).split(",") if a.strip()]
-    location = filled["location"] or waiting.known.get("location", "")
-    needed = missing_details.missing(REQUIRED, {"summary": summary, "start_iso": start.isoformat() if start else ""})
-    if needed:
-        if waiting.again:
-            return None
+    settled = settle(waiting, filled, zone, now)
+    f = settled.fields
+    if settled.outcome == "ask":
         await missing_details.done(user_id, TOOL)
-        known = {"summary": summary, "when": filled["when_said"] if said else waiting.known.get("when", ""),
-                 "attendees": ", ".join(attendees), "location": location}
-        return await missing_details.ask(user_id, TOOL, action(summary), needed, {}, known,
+        return await missing_details.ask(user_id, TOOL, action(f["summary"]), settled.needed, {}, settled.known,
                                          request=waiting.request, again=True)
-    if start is None:
+    if settled.outcome != "draft" or f["start"] is None:
         return None
     from wi_super_root.agent.tools.google.calendar_tool import make_draft  # noqa: PLC0415 - the tool imports this module
-    return await make_draft(user_id, summary, start.isoformat(), "", attendees, location)
+    return await make_draft(user_id, f["summary"], f["start"].isoformat(), "", f["attendees"], f["location"])

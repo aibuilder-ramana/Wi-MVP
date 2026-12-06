@@ -14,7 +14,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 
 from wi_super_root.agent.clarify import missing_details
-from wi_super_root.agent.clarify.missing_details import Detail, Waiting
+from wi_super_root.agent.clarify.missing_details import Detail, Settled, Waiting
 
 TOOL = "draft_send_email"
 REQUIRED = (
@@ -41,24 +41,36 @@ def is_address(to: str) -> bool:
     return bool(addresses) and all("@" in a and "." in a.rsplit("@", 1)[-1] for a in addresses)
 
 
+def settle(waiting: Waiting, filled: dict[str, str]) -> Settled:
+    """The answer's fields, checked: the content must be the user's own
+    words, the recipient an email address (a name goes to the agent, which
+    looks it up), a second miss goes to the agent."""
+    to = filled["to"] or waiting.known.get("to", "")
+    subject = filled["subject"] or waiting.known.get("subject", "")
+    # The content must come from the user: words they actually wrote.
+    body = filled["body"] if missing_details.quoted_in(filled["user_said"], waiting.users_words) else ""
+    fields = {"to": to, "subject": subject, "body": body}
+    needed = missing_details.missing(REQUIRED, {"to": to, "body": body})
+    if needed:
+        if waiting.again:
+            return Settled("agent", fields)
+        return Settled("ask", fields, tuple(needed), {"to": to, "subject": subject})
+    return Settled("draft" if is_address(to) else "agent", fields)
+
+
 async def finish(user_id: uuid.UUID, waiting: Waiting, config: RunnableConfig) -> tuple[str, dict[str, Any] | None] | None:
     """The draft, or the question for what is still missing; None: the
     agent carries the request on."""
     filled = await missing_details.fill(user_id, _SYSTEM, waiting.prompt(), FIELDS)
     if filled is None:
         return None
-    to = filled["to"] or waiting.known.get("to", "")
-    subject = filled["subject"] or waiting.known.get("subject", "")
-    # The content must come from the user: words they actually wrote.
-    body = filled["body"] if missing_details.quoted_in(filled["user_said"], waiting.users_words) else ""
-    needed = missing_details.missing(REQUIRED, {"to": to, "body": body})
-    if needed:
-        if waiting.again:
-            return None
+    settled = settle(waiting, filled)
+    if settled.outcome == "ask":
         await missing_details.done(user_id, TOOL)
-        return await missing_details.ask(user_id, TOOL, action(to), needed, {}, {"to": to, "subject": subject},
-                                         request=waiting.request, again=True)
-    if not is_address(to):
+        return await missing_details.ask(user_id, TOOL, action(settled.fields["to"]), settled.needed, {},
+                                         settled.known, request=waiting.request, again=True)
+    if settled.outcome != "draft":
         return None
     from wi_super_root.agent.tools.google.email_tool import make_draft  # noqa: PLC0415 - the tool imports this module
-    return await make_draft(user_id, to, subject, body)
+    f = settled.fields
+    return await make_draft(user_id, f["to"], f["subject"], f["body"])

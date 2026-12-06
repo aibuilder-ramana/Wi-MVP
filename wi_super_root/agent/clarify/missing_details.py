@@ -169,6 +169,19 @@ class Waiting:
                 f"Their answer: {self.reply[:1000]}")
 
 
+@dataclass(frozen=True)
+class Settled:
+    """What the user's answer leads to, decided in code from the filled
+    fields (each use case's settle()) - the same for production and evals:
+        draft   everything is there and checks out: show the draft
+        ask     something is still missing: ask once more (needed, known)
+        agent   code can't finish it: the agent carries it on"""
+    outcome: str
+    fields: dict[str, Any]
+    needed: tuple[Detail, ...] = ()
+    known: dict[str, str] | None = None
+
+
 async def fill(user_id: uuid.UUID, system: str, prompt: str, fields: Sequence[str]) -> dict[str, str] | None:
     """One narrow call (fast model, structured output, metered as
     agent.clarify under the daily budget): the use case's fields from the
