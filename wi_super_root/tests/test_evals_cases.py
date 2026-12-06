@@ -38,6 +38,8 @@ def test_router_cases_are_many_unique_and_cover_every_group():
 @pytest.mark.parametrize("case", rr.CASES, ids=lambda c: c.name)
 def test_every_router_case_expects_something_that_can_be_answered(case):
     assert case.expected.decision in DECISIONS
+    if case.expected.decision == "repeat" and case.expected.item:
+        assert any(i.ref == case.expected.item for i in case.items)
     if case.expected.decision in ("answer", "modify"):
         answers = [case.expected, *case.expected.more]
         assert len({d.item for d in answers}) == len(answers)            # never the same item twice

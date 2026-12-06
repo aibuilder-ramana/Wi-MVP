@@ -473,3 +473,24 @@ async def test_an_undo_tap_goes_straight_to_its_email_without_the_router_or_the_
     assert reply.text == "Okay - I didn't send it." and undone == [pending.ref(email)]
     assert agent.routed == [] and agent.graph.seen == []
     assert [m.content for m in agent.graph.recorded[0]] == ["Undo", "Okay - I didn't send it."]
+
+
+async def test_show_it_again_brings_back_the_item_with_its_buttons(store):
+    draft = store.add("send_email", {"to": "a@b.test", "subject": "Hi"})
+    text, buttons = await open_items.show_again(USER, draft)
+    assert text == "Still waiting: an email to a@b.test with subject 'Hi'." and [b["title"] for b in buttons] == ["Yes", "No"]
+    queued = store.add("send_email", {"to": "a@b.test", "subject": "Hi", "send_at": "2026-12-07T10:00:20+00:00"})
+    assert [b["title"] for b in (await open_items.show_again(USER, queued))[1]] == ["Undo"]
+
+
+async def test_a_repeat_with_nothing_waiting_says_so(agent, store, monkeypatch):
+    async def route(graph_, user_id, question):
+        return confirm.Decision("repeat"), []
+
+    async def nothing(session, user_id):
+        return []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    monkeypatch.setattr(reply_handle.pending, "live_items", nothing)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "what did you ask?")
+    assert reply.text == open_items.NOTHING_TO_REPEAT and agent.graph.seen == []

@@ -266,6 +266,12 @@ CASES = [
     Case("a request with nothing waiting", "remind me to pay rent on the 1st", (), (), NEW),
     Case("a bare yes with nothing waiting and no question", "yes", (), (), NEW),
     Case("a question with nothing waiting", "best biryani in HSR?", (), (), NEW),
+    # --- 17. show it again ---------------------------------------------------------------------------------
+    Case("show the draft again", "show me the draft again", (RAVI,), SHOWED_RAVI, Decision("repeat", RAVI.ref)),
+    Case("what was the question", "what was the question?", (LLD,), ASKED_LLD, Decision("repeat", LLD.ref)),
+    Case("Hinglish repeat", "kya bola? phir se bhejo", (SCOPE,), ASKED_SCOPE, Decision("repeat", SCOPE.ref)),
+    Case("repeat the email one of two", "show me the email to asha again", (ASHA, RAVI), (), Decision("repeat", ASHA.ref)),
+    Case("repeat is not a yes", "say that again", (RAVI,), SHOWED_RAVI, Decision("repeat", RAVI.ref)),
     # --- 16. undo while an email is on its way (agent/waiting/undo_send.py) -------------------------------
     Case("undo", "undo", (QUEUED,), SENDING, answer(QUEUED, "u")),
     Case("wait don't send it", "wait, don't send it!", (QUEUED,), SENDING, answer(QUEUED, "u")),

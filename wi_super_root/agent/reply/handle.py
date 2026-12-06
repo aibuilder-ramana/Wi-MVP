@@ -10,6 +10,7 @@ carries out the Plan.
                                                       what code can't finish, the agent with a note
     never mind                                        "Okay, I've dropped it."
     which item?                                       "Which one do you mean?" listing them
+    show it again                                     the item once more, with its buttons
     thanks, ok, hi                                    a short reply
     rubbish                                           "Sorry, I didn't get that..."
     a change to a draft, a new request                the agent, with the message as it is
@@ -23,6 +24,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
+from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
 from wi_super_root.agent.reply.router import Decision, which_one
@@ -126,6 +128,19 @@ async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
     return Plan(reply=_from_tool(await drafts.carry_out(config, ref, code)), tool="confirm_pending")
 
 
+async def _show_again(user_id: uuid.UUID, ref: str) -> Plan:
+    """"Show me the draft again": the named item, else the newest one."""
+    item = await open_items.find(user_id, ref) if ref else None
+    if item is None:
+        async with db_manager.session() as session:
+            live = await pending.live_items(session, user_id)
+        item = live[0] if live else None
+    if item is None:
+        return Plan(reply=_text(open_items.NOTHING_TO_REPEAT), tool="repeat")
+    text, buttons = await open_items.show_again(user_id, item)
+    return Plan(reply=_text(text, buttons), tool="repeat")
+
+
 async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfig) -> Plan:
     """A button carrying its item's id: straight to that item - no matching,
     no guessing."""
@@ -150,6 +165,9 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
     if decision.decision == "which":
         _count("which")
         return Plan(reply=_text(which_one(items)), tool="which")
+    if decision.decision == "repeat":
+        _count("repeat")
+        return await _show_again(user_id, decision.item)
     if decision.decision == "ack":
         _count("ack")
         return Plan(reply=_text(decision.reply or ACK), tool="ack")

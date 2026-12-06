@@ -226,3 +226,36 @@ def test_details_for_a_second_item_carry_what_was_waiting():
     decision = router._with_context(router.parse(_many(("aaaa1111", "y", ""), ("eeee5555", "g", "")), [EMAIL, details]),
                                     [EMAIL, details])
     assert decision.more[0].context == "the email to your landlord" and decision.more[0].note()
+
+
+# --- "show it again", and one more try when the model names something not waiting -------------
+
+def test_repeat_names_the_item_or_leaves_it_to_the_newest():
+    assert router.parse(_many(("aaaa1111", "", ""), decision="repeat"), [EMAIL, EVENT]) == router.Decision("repeat", "aaaa1111")
+    assert router.parse(_many(decision="repeat"), [EMAIL]) == router.Decision("repeat")
+    assert router.parse(_many(("zzzz9999", "", ""), decision="repeat"), [EMAIL]) == router.Decision("repeat")
+
+
+def test_checked_says_what_was_wrong():
+    assert router.checked(_many(("zzzz9999", "y", "")), [EMAIL])[1] == 'item "zzzz9999" is not waiting'
+    assert "does not take the answer '2'" in router.checked(_many(("aaaa1111", "2", "")), [EMAIL])[1]
+    assert router.checked(_many(("aaaa1111", "y", "")), [EMAIL])[1] == ""
+
+
+@pytest.mark.parametrize(("second", "expected"), [
+    (("aaaa1111", "y", ""), router.Decision("answer", "aaaa1111", "y")),       # fixed on the second try
+    (("aaaa1111", "2", ""), router.Decision("which")),                         # still wrong: ask, never guess
+])
+async def test_a_reply_naming_something_not_waiting_gets_one_more_try(monkeypatch, second, expected):
+    replies = [_many(("zzzz9999", "y", "")), _many(second)]
+    prompts = []
+
+    async def acomplete(client, system, prompt, max_tokens, response_format, temperature):
+        prompts.append(prompt)
+        return replies.pop(0)
+
+    monkeypatch.setattr(router, "acomplete", acomplete)
+    monkeypatch.setattr(router, "fast_client", lambda usage: object())
+    decision = await router.decide("yes", [], [EMAIL], user_id=uuid.uuid4())
+    assert decision == expected and len(prompts) == 2                          # exactly one retry
+    assert 'item "zzzz9999" is not waiting' in prompts[1] and "not valid" not in prompts[0]
