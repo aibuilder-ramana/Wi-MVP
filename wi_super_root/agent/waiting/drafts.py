@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_nudges import service as nudges_service
-from wi_super_root.agent.waiting import open_items
+from wi_super_root.agent.waiting import open_items, undo_send
 from wi_super_root.agent.waiting import store as pending
 
 logger = logging.getLogger("wi_super_root.agent.waiting.drafts")
@@ -106,6 +106,11 @@ async def carry_out(config: RunnableConfig, item: str = "", answer: str = "y") -
                 if claimed is None:
                     return ALREADY_SETTLED, None
                 action = claimed
+                if undo_send.queued(action):
+                    return undo_send.ON_ITS_WAY, None
+                if action.kind == undo_send.KIND and undo_send.window_seconds() > 0:
+                    # Undo for email: sent when the window ends, not now.
+                    return await undo_send.queue(action, str(config["configurable"].get("from_number") or ""))
                 if action.kind == "place_food_order":
                     from wi_super_root.agent.tools.food import swiggy_tool  # noqa: PLC0415 - see _executors
                     if swiggy_tool._not_enabled(config):

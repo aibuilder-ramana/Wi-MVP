@@ -31,6 +31,10 @@ reply_decisions = _meter.create_counter(
     "wi.agent.reply.decisions", unit="{message}",
     description="What the reply router decided for each message (answer by item kind, which, ack, rubbish, new, modify) - never the text",
 )
+email_undo = _meter.create_counter(
+    "wi.agent.email.undo", unit="{email}",
+    description="Undo for email (agent/waiting/undo_send.py): queued, sent, undone, too_late",
+)
 turn_lock = _meter.create_counter(
     "wi.agent.turn.lock", unit="{turn}",
     description="The cross-process per-person turn lock (whatsapp/turn_lock.py): held, timed_out, no_database",

@@ -33,6 +33,7 @@ from wi_common.db.session import db_manager
 from wi_common.utils.phone import find_user_by_phone
 from wi_super_root import telemetry
 from wi_super_root.agent.graph import resume_interrupted_run
+from wi_super_root.agent.waiting import undo_send
 from wi_super_root.config import get_settings
 from wi_super_root.whatsapp import inbound
 from wi_super_root.whatsapp.send import send_reply_buttons_message, send_text_message
@@ -125,4 +126,8 @@ async def run(stop: asyncio.Event, first_delay_seconds: float = 30.0) -> None:
             await sweep()
         except Exception:
             logger.error("turn recovery sweep failed", exc_info=True)
+        try:
+            await undo_send.sweep()      # emails whose Undo window ended during a restart
+        except Exception:
+            logger.error("queued email sweep failed", exc_info=True)
         delay = RECOVERY_SWEEP_SECONDS

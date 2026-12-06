@@ -53,6 +53,7 @@ RSVP = _item(0xA6, "respond_event", summary="Priya's farewell", start_iso="2026-
 FOOD = _item(0xA7, "place_food_order", restaurant_name="Meghana Foods", to_pay="₹642")
 FORGET = _item(0xA8, "forget_memory", summary="that you're vegetarian")
 REPLY = _item(0xA9, "send_email", to="hr@acme.example", thread_id="t1", replying_to="HR <hr@acme.example>")
+QUEUED = _item(0xAA, "send_email", to="ravi@example.com", subject="Rent for December", send_at="2026-12-07T10:00:20+00:00")
 # --- reminder questions -----------------------------------------------------------------
 SCOPE = _item(0xB1, "nudge_cancel", awaiting_scope=True,
               question='"gym" repeats every Monday. Cancel just this one, or all future ones?')
@@ -99,6 +100,7 @@ SHOWED_ASHA = (user("mail asha the goa plan"), wi("Draft ready - To: asha@exampl
 SHOWED_EVENT = (user("put dentist on wednesday 3pm"), wi("Draft ready - Dentist from 2026-12-09T15:00 to 15:30.\nCreate it?"))
 SHOWED_FOOD = (user("order my usual from meghana"), wi("Your order from Meghana Foods: 1 Chicken Biryani, ₹642. Place it?"))
 SHOWED_FORGET = (user("forget that I'm vegetarian"), wi("I'll forget: that you're vegetarian. Forget it?"))
+SENDING = (user("yes"), wi("Sending to ravi@example.com in 20 seconds."))
 ASKED_SCOPE = (user("cancel gym"), wi('"gym" repeats every Monday. Cancel just this one, or all future ones?'))
 ASKED_DAY = (user("remind me to take meds at 1am"), wi("Which do you mean: tonight (Tue) at 1:00 AM, or Wed at 1:00 AM?"))
 ASKED_LLD = (user("I want to prepare for LLD"),
@@ -264,6 +266,15 @@ CASES = [
     Case("a request with nothing waiting", "remind me to pay rent on the 1st", (), (), NEW),
     Case("a bare yes with nothing waiting and no question", "yes", (), (), NEW),
     Case("a question with nothing waiting", "best biryani in HSR?", (), (), NEW),
+    # --- 16. undo while an email is on its way (agent/waiting/undo_send.py) -------------------------------
+    Case("undo", "undo", (QUEUED,), SENDING, answer(QUEUED, "u")),
+    Case("wait don't send it", "wait, don't send it!", (QUEUED,), SENDING, answer(QUEUED, "u")),
+    Case("stop", "stop stop", (QUEUED,), SENDING, answer(QUEUED, "u")),
+    Case("Hinglish undo", "ruko, mat bhejo", (QUEUED,), SENDING, answer(QUEUED, "u")),
+    Case("cancel that email", "actually cancel that email", (QUEUED,), SENDING, answer(QUEUED, "u")),
+    Case("thanks while it sends is not undo", "thanks!", (QUEUED,), SENDING, ACK),
+    Case("a new email request while one sends", "also send one to asha about the trip", (QUEUED,), SENDING, NEW),
+    Case("undo with a draft also waiting", "no wait, don't send the rent one", (ASHA, QUEUED), SENDING, answer(QUEUED, "u")),
     # --- 15. traps: looks like an answer, isn't ------------------------------------------------------------------
     Case("don't forget to call mom is not a no", "don't forget to call mom tomorrow", (DEADLINE,), (), NEW),
     Case("a new question with a draft waiting", "suggest a good restaurant nearby", (RAVI,), SHOWED_RAVI, NEW),

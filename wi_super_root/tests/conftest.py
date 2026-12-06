@@ -73,3 +73,11 @@ def _turns_locked_in_process_only(monkeypatch):
         yield True
 
     monkeypatch.setattr(turn_lock, "across_processes", no_lock)
+
+
+@pytest.fixture(autouse=True)
+def _email_sends_at_once(monkeypatch):
+    """Undo for email (agent/waiting/undo_send.py) delays a confirmed send by
+    AGENT_UNDO_SEND_SECONDS in production; in tests a yes sends at once
+    unless a test turns the window on (test_undo_send.py)."""
+    monkeypatch.setattr(get_settings().agent, "undo_send_seconds", 0)

@@ -93,17 +93,39 @@ def ref(action: PendingAgentAction) -> str:
     return str(action.id).replace("-", "")[:8]
 
 
+# What a reply to each of Wi's own questions can be.
+_QUESTION_ANSWERS: dict[str, tuple[tuple[str, str], ...]] = {
+    AWAITING_KIND: ((DETAILS_ANSWER, "gives any of the details Wi asked for (free text)"),
+                    ("n", "never mind, drop the request")),
+    CLARIFY_KIND: ((DETAILS_ANSWER, "answers any of the questions (free text)"),
+                   (JUST_SUGGEST_ANSWER, "just suggest / you decide / go ahead without answering"), ("n", "never mind")),
+    PLAN_OFFER_KIND: ((MAKE_PLAN_ANSWER, "yes, make it a plan Wi tracks"), ("n", "no thanks")),
+}
+
+
+def _queued_email_answers(action: PendingAgentAction) -> tuple[tuple[str, str], ...] | None:
+    """A sent-but-undoable email (waiting/undo_send.py) takes only Undo."""
+    if action.kind == "send_email" and (action.payload or {}).get("send_at"):
+        return (("u", "undo - don't send it after all (it's about to go)"),)
+    return None
+
+
+def _describe_email(p: dict[str, Any]) -> str:
+    if p.get("send_at"):
+        return f"the email to {p.get('to')} with subject '{p.get('subject')}', sending in a moment (it can still be undone)"
+    if p.get("thread_id"):
+        return f"a reply to {p.get('replying_to', p.get('to'))}, sent to {p.get('to')}"
+    return f"an email to {p.get('to')} with subject '{p.get('subject')}'"
+
+
 def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     """What each possible answer means for this item. () when it isn't
     waiting for a choice (a reminder question that needs a time zone)."""
     payload = action.payload or {}
-    if action.kind == AWAITING_KIND:
-        return ((DETAILS_ANSWER, "gives any of the details Wi asked for (free text)"), ("n", "never mind, drop the request"))
-    if action.kind == CLARIFY_KIND:
-        return ((DETAILS_ANSWER, "answers any of the questions (free text)"),
-                (JUST_SUGGEST_ANSWER, "just suggest / you decide / go ahead without answering"), ("n", "never mind"))
-    if action.kind == PLAN_OFFER_KIND:
-        return ((MAKE_PLAN_ANSWER, "yes, make it a plan Wi tracks"), ("n", "no thanks"))
+    if action.kind in _QUESTION_ANSWERS:
+        return _QUESTION_ANSWERS[action.kind]
+    if (queued := _queued_email_answers(action)) is not None:
+        return queued
     if action.kind == "nudge_deadline_suggestion":
         return (("y", "yes, set the reminder"), ("n", "no, skip it"), ("d", "show the details first - why Wi suggested it, which email it came from"),
                 ("s", "don't suggest this again"), ("1", "the first date offered"), ("2", "the second date offered"))
@@ -143,9 +165,7 @@ def describe(action: PendingAgentAction) -> str:
     if action.kind in NUDGE_KINDS:
         return f"{label_for(action.kind)}: {p.get('question') or p.get('summary') or 'waiting for an answer'}"
     if action.kind == "send_email":
-        if p.get("thread_id"):
-            return f"a reply to {p.get('replying_to', p.get('to'))}, sent to {p.get('to')}"
-        return f"an email to {p.get('to')} with subject '{p.get('subject')}'"
+        return _describe_email(p)
     if action.kind == "respond_event":
         word = {"accepted": "accept", "declined": "decline", "tentative": "reply maybe to"}.get(str(p.get("response")), "answer")
         return f"to {word} the invite '{p.get('summary')}' at {p.get('start_iso')}"
