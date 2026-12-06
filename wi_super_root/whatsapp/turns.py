@@ -60,7 +60,7 @@ from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import sign_up
-from wi_super_root.whatsapp import inbound
+from wi_super_root.whatsapp import inbound, turn_lock
 from wi_super_root.whatsapp.formatting import (
     BUTTON_BODY_MAX_CHARS,
     WHATSAPP_MAX_CHARS,
@@ -510,8 +510,9 @@ async def _with_criticality_note(reply: AgentReply, outcome: _Outcome) -> AgentR
 # quick messages ran side by side on the same conversation: the second could
 # be answered first, or both replies arrive together. asyncio.Lock hands the
 # lock over in arrival order, so replies go out in the order the messages
-# came in. In-process is enough: wi-super-root runs a single replica (the
-# Meta webhook is served there); with more replicas this needs a shared lock.
+# came in. One replica serves the webhook, but a deploy overlaps the old and
+# new process for a while: turn_lock.py adds a Postgres advisory lock so a
+# second process waits too.
 _turn_locks: dict[str, asyncio.Lock] = {}
 _turn_waiters: dict[str, int] = {}
 
@@ -524,7 +525,7 @@ async def _one_turn_at_a_time(from_number: str) -> AsyncIterator[None]:
         agent_telemetry.turns_queued.add(1)
     asked = time.monotonic()
     try:
-        async with lock:
+        async with lock, turn_lock.across_processes(from_number, get_agent_settings().agent.turn_timeout_seconds):
             agent_telemetry.turn_wait.record(time.monotonic() - asked)
             agent_telemetry.turns_in_progress.add(1)
             try:

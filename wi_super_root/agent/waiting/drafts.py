@@ -61,6 +61,9 @@ def _executors() -> dict[str, _Execute]:
         memory_tool.FORGET_KIND: memory_tool.forget_memories,
     }
 
+# A yes or no that arrives after its draft was already sent, cancelled or
+# expired (a double tap, a redelivered message): nothing happens twice.
+ALREADY_SETTLED = "That one is already done or isn't waiting any more - nothing more to do."
 
 def shown(text: str, item: PendingAgentAction) -> _Reply:
     """A draft tool's reply: the draft, sent exactly as written, with [Yes]
@@ -99,6 +102,10 @@ async def carry_out(config: RunnableConfig, item: str = "", answer: str = "y") -
             if action.kind not in pending.NUDGE_KINDS:
                 if answer != "y":
                     return f"That {pending.label_for(action.kind)} only takes yes or no.", None
+                claimed = await pending.claim(session, action)
+                if claimed is None:
+                    return ALREADY_SETTLED, None
+                action = claimed
                 if action.kind == "place_food_order":
                     from wi_super_root.agent.tools.food import swiggy_tool  # noqa: PLC0415 - see _executors
                     if swiggy_tool._not_enabled(config):
@@ -120,6 +127,10 @@ async def cancel(config: RunnableConfig, item: str = "") -> _Reply:
             if isinstance(action, str):
                 return action, None
             if action.kind not in pending.NUDGE_KINDS:
+                claimed = await pending.claim(session, action)
+                if claimed is None:
+                    return ALREADY_SETTLED, None
+                action = claimed
                 action.status = PendingActionStatus.CANCELLED
                 action.updated_at = datetime.now(UTC)
                 await session.commit()
