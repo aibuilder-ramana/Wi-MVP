@@ -17,6 +17,8 @@ to the email draft from an hour ago. Why every item: with two drafts
 waiting, "send the one to Ravi" names one of them. When unsure it says
 which or new - Wi never guesses which item to send, book or delete.
 
+One message can answer several items ("yes send it, and tomorrow for the
+reminder"): one answer each, in order (Decision.more), all carried out.
 For an answer to questions (clarifying questions, the plan offer, a tool's
 missing details) it also writes the complete request, the original with
 the answers in ("Prepare for an LLD interview for a backend role in 2
@@ -29,7 +31,8 @@ import json
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
@@ -42,14 +45,14 @@ from wi_super_root.agent.waiting.store import Item
 logger = logging.getLogger("wi_super_root.agent.reply.router")
 
 DECISIONS = ("answer", "modify", "which", "ack", "rubbish", "new")
-MAX_OUTPUT_TOKENS = 300
+MAX_OUTPUT_TOKENS = 500
 ACK_MAX_CHARS = 200
 
 _PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's answer to some things: drafts it showed them (an email, a calendar event, a food order...), questions it asked (about a reminder, details it needs, clarifying questions before answering) or an offer. You get the waiting items (newest first, maybe none), what each possible answer to each item means, the last few messages, and the user's new message. Decide what the new message is.
 
 "decision":
-- "answer" - it answers one waiting item: "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", a thumbs-up, the details Wi asked for, "just suggest", in any language or wording. "item" is that item's id and "answer" the code of the answer it gives.
-- "modify" - it changes a detail of one waiting draft ("make it 3pm", "add Priya", "say thanks instead"). "item" is its id.
+- "answer" - it answers one or more waiting items: "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", a thumbs-up, the details Wi asked for, "just suggest", in any language or wording. "answers" has one entry per item it answers.
+- "modify" - it changes a detail of one waiting draft ("make it 3pm", "add Priya", "say thanks instead"). "answers" has one entry: that item, with answer "".
 - "which" - it answers something but you can't tell which waiting item: a bare "yes" with two items waiting and the last messages don't show which one Wi just asked about.
 - "ack" - it only thanks, acknowledges, greets or makes small talk ("thanks", "ok", "great", "hi", "good morning", "how are you"), with nothing to do. "reply" is Wi's short, warm reply in the user's language (under 150 characters, no emoji, no question unless it's a greeting: "Hi! What can I help with?").
 - "rubbish" - random characters or text that means nothing in any language ("asdfgh", "jjjj kk"). A short word in another language, a name, a number or a typo of a real request is NOT rubbish.
@@ -62,11 +65,11 @@ Rules:
 - Which item: the one Wi's latest message showed or asked about, or the one the message names ("the email to Ravi"). If the last messages don't mention any waiting item, a bare "yes"/"no" with exactly one item waiting still answers that item, unless it clearly replies to something else Wi said.
 - A thanks or "ok" right after Wi asked questions or showed a draft is "ack", not an answer: the item stays waiting.
 - Never pick an answer code that isn't listed for that item.
+- One message can answer several items ("yes send the email, and tomorrow for the reminder" -> the email "y" and the reminder "2"): one entry for each, in the order the message gives them, never the same item twice. Only include an item the message clearly answers; if one part can't be placed, the decision is "which".
 
-"request": only for "answer" to an item whose answers include "g", "s" or "m" (details, clarifying questions, the plan offer) - the complete request in the user's words, the original with their answers in, as one sentence ("Prepare for an LLD interview for a backend role in 2 weeks"). Otherwise "".
-"rest": for "answer", a new request in the same message that is not part of the answer ("yes send it, and what's on tomorrow?" -> "what's on tomorrow?"). Otherwise "".
-"reply": only for "ack". Otherwise "".
-"item" and "answer": "" when not used."""
+"answers": for "answer" and "modify", a list of {"item": its id, "answer": the code, "request": ...}; [] otherwise. "request" is only for an item whose answers include "g", "s" or "m" (details, clarifying questions, the plan offer) - the complete request in the user's words, the original with their answers in, as one sentence ("Prepare for an LLD interview for a backend role in 2 weeks"); otherwise "".
+"rest": for "answer", a new request in the same message that answers nothing waiting ("yes send it, and what's on tomorrow?" -> "what's on tomorrow?"). Otherwise "".
+"reply": only for "ack". Otherwise ""."""
 
 _FORMAT = {
     "type": "json_schema",
@@ -76,12 +79,13 @@ _FORMAT = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["decision", "item", "answer", "request", "rest", "reply"],
+            "required": ["decision", "answers", "rest", "reply"],
             "properties": {
                 "decision": {"type": "string", "enum": list(DECISIONS)},
-                "item": {"type": "string"},
-                "answer": {"type": "string"},
-                "request": {"type": "string"},
+                "answers": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False, "required": ["item", "answer", "request"],
+                    "properties": {"item": {"type": "string"}, "answer": {"type": "string"}, "request": {"type": "string"}},
+                }},
                 "rest": {"type": "string"},
                 "reply": {"type": "string"},
             },
@@ -99,6 +103,7 @@ class Decision:
     request: str = ""             # the complete request, for answers to questions
     rest: str = ""                # a new request in the same message
     reply: str = ""               # for ack: Wi's short reply
+    more: tuple["Decision", ...] = ()   # the same message's answers to other items, in order
 
     def note(self) -> str | None:
         """The note put in front of the message for the agent - only for a
@@ -123,9 +128,18 @@ def _items_text(items: Sequence[Item]) -> str:
     return "\n".join(blocks)
 
 
+def _matches(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The model's answers: the list, or (older replies) one flat item."""
+    answers = data.get("answers")
+    if isinstance(answers, list):
+        return [a for a in answers if isinstance(a, dict)]
+    return [data] if data.get("item") else []
+
+
 def parse(raw: str, items: Sequence[Item]) -> Decision:
     """The model's JSON, checked against what is actually waiting: an item
-    that doesn't exist or an answer it doesn't take is never acted on."""
+    that doesn't exist or an answer it doesn't take is never acted on - and
+    if any one answer can't be placed, none is (which)."""
     data = json.loads(raw)
     decision = data.get("decision") if data.get("decision") in DECISIONS else "new"
     if decision == "which":
@@ -134,16 +148,24 @@ def parse(raw: str, items: Sequence[Item]) -> Decision:
         return Decision(decision)
     if decision == "ack":
         return Decision("ack", reply=str(data.get("reply") or "").strip()[:ACK_MAX_CHARS])
-    item = next((i for i in items if i.ref == str(data.get("item") or "").strip().lower()), None)
-    if item is None:
+    by_ref = {i.ref: i for i in items}
+    found: list[Decision] = []
+    for match in _matches(data):
+        item = by_ref.get(str(match.get("item") or "").strip().lower())
+        if item is None:
+            return Decision("which") if decision == "answer" and items else NEW
+        if decision == "modify":
+            return Decision("modify", item.ref)
+        answer = str(match.get("answer") or "").strip().lower()
+        if answer not in {code for code, _ in item.answers}:
+            return Decision("which")
+        if all(d.item != item.ref for d in found):
+            found.append(Decision("answer", item.ref, answer, request=str(match.get("request") or "").strip()))
+    if not found:
         return Decision("which") if decision == "answer" and items else NEW
-    if decision == "modify":
-        return Decision("modify", item.ref)
-    answer = str(data.get("answer") or "").strip().lower()
-    if answer not in {code for code, _ in item.answers}:
-        return Decision("which")
-    return Decision("answer", item.ref, answer, request=str(data.get("request") or "").strip(),
-                    rest=str(data.get("rest") or "").strip())
+    first, *more = found
+    return Decision("answer", first.item, first.answer, request=first.request,
+                    rest=str(data.get("rest") or "").strip(), more=tuple(more))
 
 
 async def decide(
@@ -164,10 +186,16 @@ async def decide(
     except Exception:
         logger.exception("reply router failed, treating the message as new")
         return NEW
-    if decision.answer == pending.DETAILS_ANSWER:
-        text = next((i.text for i in items if i.ref == decision.item), "")
-        return Decision(decision.decision, decision.item, decision.answer, text, decision.request, decision.rest)
-    return decision
+    return _with_context(decision, items)
+
+
+def _with_context(decision: Decision, items: Sequence[Item]) -> Decision:
+    """A details answer carries what was waiting (for the agent's note)."""
+    def one(d: Decision) -> Decision:
+        if d.answer != pending.DETAILS_ANSWER:
+            return d
+        return replace(d, context=next((i.text for i in items if i.ref == d.item), ""))
+    return replace(one(decision), more=tuple(one(d) for d in decision.more))
 
 
 WHICH_ONE = "Which one do you mean?"

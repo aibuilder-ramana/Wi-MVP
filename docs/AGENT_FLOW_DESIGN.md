@@ -56,7 +56,12 @@ For an `answer` to questions it also returns the **complete request**:
 a backend role in 2 weeks".
 
 An answer plus a new request in one message: the answer goes to its item,
-then the agent runs on the rest.
+then the agent runs on the rest. One message answering several items
+("yes send it, and tomorrow for the reminder"): the router returns one
+answer per item (`Decision.more`), all carried out in order; if any part
+can't be placed, it asks which instead of doing half. A part only the agent
+can finish runs the agent once, first, on the whole message. The router
+sees at most the 10 newest waiting items.
 
 **Who handles an answer (in code, the agent does not run):**
 

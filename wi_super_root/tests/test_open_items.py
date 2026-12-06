@@ -374,3 +374,63 @@ def test_after_their_answers_the_questions_are_never_asked_again():
 
 def test_open_items_are_on_by_default():
     assert get_settings().agent.__class__().open_items_enabled is True
+
+
+# --- one message answering several waiting items -----------------------------------
+
+async def test_two_answers_in_one_message_are_both_carried_out_and_the_message_recorded_once(agent, store, monkeypatch):
+    questions = _clarify(store)
+    plan_offer = store.add(pending.PLAN_OFFER_KIND, {"question": "Get fit in 3 months"})
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(questions), answer=pending.JUST_SUGGEST_ANSWER,
+                                more=(confirm.Decision("answer", pending.ref(plan_offer), pending.MAKE_PLAN_ANSWER),)), []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "you decide, and yes make the fitness one a plan")
+    assert [m.text for m in reply.messages] == ["answer to i want to prepare for lld", "answer to Get fit in 3 months"]
+    assert [(q, plan) for q, _, plan, _ in agent.answered] == [("i want to prepare for lld", False), ("Get fit in 3 months", True)]
+    assert agent.graph.seen == []                                                   # no agent
+    humans = [m for record in agent.graph.recorded for m in record if isinstance(m, HumanMessage)]
+    assert [m.content for m in humans] == ["you decide, and yes make the fitness one a plan"]   # once
+    assert questions.status == plan_offer.status == PendingActionStatus.EXECUTED
+
+
+async def test_a_part_only_the_agent_can_finish_runs_it_once_first_then_the_rest_in_code(agent, store, monkeypatch):
+    food = store.add(pending.AWAITING_KIND, {"tool": "search_food", "action": "your food order", "question": "What would you like?"})
+    questions = _clarify(store)
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(food), answer=pending.DETAILS_ANSWER, context="your food order",
+                                rest="what's on tomorrow?",
+                                more=(confirm.Decision("answer", pending.ref(questions), pending.JUST_SUGGEST_ANSWER),)), []
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "biryani. you decide the rest. what's on tomorrow?")
+    [seen] = agent.graph.seen                                                         # the agent once, on the whole message
+    assert seen.startswith("[Pending-action classifier: DETAILS") and seen.endswith("what's on tomorrow?")
+    assert [m.text for m in reply.messages] == ["answer", "answer to i want to prepare for lld"]
+    humans = [m for record in agent.graph.recorded for m in record if isinstance(m, HumanMessage)]
+    assert humans == []                                                               # the agent run recorded it
+
+
+async def test_the_router_sees_at_most_the_newest_waiting_items(monkeypatch):
+    many = [pending.Item(f"{i:08x}", f"item {i}", pending.YES_NO) for i in range(15)]
+    seen = {}
+
+    async def waiting(user_id):
+        return many
+
+    async def no_thread(graph_, thread_id):
+        return []
+
+    async def decide(message, recent, items, *, user_id):
+        seen["items"] = items
+        return confirm.NEW
+
+    monkeypatch.setattr(graph_module.pending, "waiting", waiting)
+    monkeypatch.setattr(graph_module.pending, "as_items", lambda rows: rows)
+    monkeypatch.setattr(graph_module.memory_context, "load_thread", no_thread)
+    monkeypatch.setattr(graph_module.router, "decide", decide)
+    _, items = await graph_module._route(None, USER, "yes")
+    assert len(items) == graph_module.MAX_WAITING_IN_PROMPT and items[0].ref == many[0].ref

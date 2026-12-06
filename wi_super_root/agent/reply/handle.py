@@ -17,7 +17,7 @@ carries out the Plan.
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -55,7 +55,9 @@ class Plan:
     details     ... with this added (Just suggest)
     note        run the agent with this note in front of the message
     rest        a new request in the same message: the agent runs on it after
-    words       the user's message as recorded (a tap's words)"""
+    words       the user's message as recorded (a tap's words)
+    more        the same message's answers to other waiting items, carried
+                out after this one, in order"""
     reply: AgentReply | None = None
     tool: str = ""
     answer: str | None = None
@@ -64,6 +66,7 @@ class Plan:
     note: str = ""
     rest: str = ""
     words: str = ""
+    more: list["Plan"] = field(default_factory=list)
 
     @property
     def agent_runs(self) -> bool:
@@ -157,4 +160,11 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
         return Plan()
     plan = await _answer_item(user_id, item, decision.answer, decision.request, config, message)
     plan.rest = decision.rest
+    # "Yes send it, and tomorrow for the reminder": each other item it answers, in order.
+    for also in decision.more:
+        other = await open_items.find(user_id, also.item)
+        if other is None:
+            _count("gone")
+            continue
+        plan.more.append(await _answer_item(user_id, other, also.answer, also.request, config, message))
     return plan

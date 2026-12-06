@@ -188,3 +188,41 @@ async def test_a_failed_read_is_never_a_yes(monkeypatch):
 
     monkeypatch.setattr(graph_module.pending, "waiting", broken)
     assert await graph_module._route(object(), uuid.uuid4(), "yes") == (router.NEW, [])
+
+
+# --- one message answering several items ------------------------------------------
+
+def _many(*answers, decision="answer", rest=""):
+    return json.dumps({"decision": decision, "rest": rest, "reply": "",
+                       "answers": [{"item": i, "answer": a, "request": r} for i, a, r in answers]})
+
+
+def test_one_message_can_answer_several_items_in_order():
+    decision = router.parse(_many(("aaaa1111", "y", ""), ("cccc3333", "2", ""), rest="what's on tomorrow?"),
+                            [EMAIL, EVENT, SCOPE])
+    assert (decision.item, decision.answer, decision.rest) == ("aaaa1111", "y", "what's on tomorrow?")
+    assert [(d.item, d.answer) for d in decision.more] == [("cccc3333", "2")]
+
+
+def test_the_same_item_twice_counts_once():
+    decision = router.parse(_many(("aaaa1111", "y", ""), ("aaaa1111", "n", "")), [EMAIL, EVENT])
+    assert (decision.item, decision.answer, decision.more) == ("aaaa1111", "y", ())
+
+
+@pytest.mark.parametrize("second", [("cccc3333", "y", ""), ("zzzz9999", "y", "")])
+def test_if_any_part_cant_be_placed_nothing_is_carried_out(second):
+    """An answer code the item doesn't take, or an item that isn't waiting:
+    "which one?" rather than doing half of it."""
+    assert router.parse(_many(("aaaa1111", "y", ""), second), [EMAIL, SCOPE]) == router.Decision("which")
+
+
+def test_an_answer_with_no_items_is_which():
+    assert router.parse(_many(), [EMAIL]) == router.Decision("which")
+    assert router.parse(_many(), []) == router.NEW
+
+
+def test_details_for_a_second_item_carry_what_was_waiting():
+    details = pa.Item("eeee5555", "the email to your landlord", ((pa.DETAILS_ANSWER, "details"), ("n", "drop")))
+    decision = router._with_context(router.parse(_many(("aaaa1111", "y", ""), ("eeee5555", "g", "")), [EMAIL, details]),
+                                    [EMAIL, details])
+    assert decision.more[0].context == "the email to your landlord" and decision.more[0].note()
