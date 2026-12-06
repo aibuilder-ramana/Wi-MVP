@@ -42,6 +42,7 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone
 from wi_super_root.agent.graph import record_assistant_message
 from wi_super_root.agent.tools.answers import plan as answer_buttons
+from wi_super_root.agent.tools.reminders import reminders_tool
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings
 from wi_super_root.onboarding import WELCOME_BUTTON_QUERIES
@@ -225,7 +226,9 @@ async def _handle_nudge_tap(from_number: str, payload: str, message_id: str) -> 
         user = await get_user_by_phone(from_number)
         if user is None:
             return None, None
-        return user, await nudges_service.handle_tap(user.id, from_number, payload, message_id)
+        # A tap may resume a reminder whose time is read again (wi_nudges/reading.py).
+        return user, await nudges_service.handle_tap(user.id, from_number, payload, message_id,
+                                                     llm_complete=reminders_tool._llm_complete)
 
     try:
         user, reply = await _with_retries(resolve)

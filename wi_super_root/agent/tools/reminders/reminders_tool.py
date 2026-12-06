@@ -26,11 +26,14 @@ logger = logging.getLogger("wi_super_root.agent.tools.reminders")
 REMINDER_ARTIFACT_KIND = "reminder_reply"
 
 
+JSON_MODE = {"type": "json_object"}
+
+
 async def _llm_complete(system: str, user: str, usage: LLMUsage) -> str:
-    """The narrow structured-parse call wi_nudges may use as a fallback for
-    a time phrase its own grammar can't place (always confirmed with the
-    user before anything is created)."""
-    return await acomplete(fast_client(usage), system, user, 300, None, 0.0)
+    """The narrow call wi_nudges reads a time phrase with (wi_nudges/
+    reading.py): the fast model, JSON out, under the daily budget. It never
+    returns a timestamp - code places the fields and checks them."""
+    return await acomplete(fast_client(usage), system, user, 300, JSON_MODE, 0.0)
 
 
 def artifact(reply: NudgeReply) -> dict[str, Any]:

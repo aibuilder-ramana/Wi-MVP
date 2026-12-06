@@ -233,7 +233,7 @@ def tap_env(monkeypatch):
     async def disclosures(user_id, from_number, send_fn):
         env.disclosures.append(from_number)
 
-    async def handle_tap(user_id, from_number, payload, message_id):
+    async def handle_tap(user_id, from_number, payload, message_id, llm_complete=None):
         env.handled.append((user_id, payload, message_id))
         return SimpleNamespace(text="Done - call Mom.", buttons=[SimpleNamespace(id="nudge:undo:x", title="Undo")])
 
@@ -329,7 +329,7 @@ async def test_a_tap_is_retried_through_a_transient_failure_and_then_succeeds(ta
     attempts = []
     original = hook.nudges_service.handle_tap
 
-    async def flaky(user_id, from_number, payload, message_id):
+    async def flaky(user_id, from_number, payload, message_id, llm_complete=None):
         attempts.append(1)
         if len(attempts) < 3:
             raise ConnectionError("db blip")
@@ -346,7 +346,7 @@ async def test_a_tap_is_retried_through_a_transient_failure_and_then_succeeds(ta
 async def test_a_tap_that_keeps_failing_tells_the_user_and_marks_the_message_failed(tap_env, monkeypatch, instant_retries):
     told, finished, failed = [], [], []
 
-    async def always_fails(user_id, from_number, payload, message_id):
+    async def always_fails(user_id, from_number, payload, message_id, llm_complete=None):
         raise ConnectionError("db down")
 
     async def finish(wamid, now=None):

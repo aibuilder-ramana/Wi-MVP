@@ -30,7 +30,7 @@ from wi_common.db.models import (
     PendingAgentAction,
 )
 
-from . import parser_fallback, payloads, presentation, schemas, time_rules
+from . import payloads, presentation, reading, schemas, time_rules
 from . import repository as repo
 from .commitments import texts as commitment_texts
 from .common import Target, list_reply, rank_matches, reply, resolve_target, set_focus
@@ -215,10 +215,11 @@ async def _pick_timezone(
 
 
 async def _settle_time(
-    session: AsyncSession, ctx: NudgeContext, draft: _Draft, resolved: Resolved, llm_complete: LlmComplete,
+    session: AsyncSession, ctx: NudgeContext, draft: _Draft, resolved: Resolved,
 ) -> Resolved | NudgeReply:
     """A resolved time ready to store, or the question to ask about it
-    ("which day?", month-end policy, or confirming the model's reading)."""
+    ("which day?", month-end policy, or confirming a reading the model
+    wasn't sure of)."""
     tz_name = draft.tz_name
     if resolved.needs == "which_day":
         a, b = (time_rules_candidate_text(c, tz_name, ctx) for c in resolved.candidates)
@@ -234,17 +235,14 @@ async def _settle_time(
             "month_end", resolved.question or "Use the last day of shorter months, or skip them?", S.NEEDS_CLARIFICATION,
             lambda pid: presentation.confirm_buttons(pid, "Last day", "Skip them"),
         ))
-    if resolved.needs == "unparsed" and llm_complete is not None and draft.when_text.strip():
-        fallback = await parser_fallback.parse(draft.when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
-        if fallback is not None and not fallback.confirm:
-            resolved = fallback          # a plain duration: code-computed, stated in full in the reply
-        elif fallback is not None and fallback.due_utc is not None:
-            when = presentation.format_when(fallback.due_utc, tz_name, ctx.now)
-            cadence = f", {describe(fallback.recurrence)}" if fallback.recurrence else ""
-            return await _ask(session, ctx, draft.question(
-                "confirm_time", f"I read that as {when}{cadence}. Is that right?", S.NEEDS_CONFIRMATION,
-                lambda pid: presentation.confirm_buttons(pid, "Yes", "No"), extra=_resolved_to_dict(fallback),
-            ))
+    if resolved.confirm and not resolved.needs and resolved.due_utc is not None:
+        # The model wasn't sure what the phrase means: say how it was read first.
+        when = presentation.format_when(resolved.due_utc, tz_name, ctx.now)
+        cadence = f", {describe(resolved.recurrence)}" if resolved.recurrence else ""
+        return await _ask(session, ctx, draft.question(
+            "confirm_time", f"I read that as {when}{cadence}. Is that right?", S.NEEDS_CONFIRMATION,
+            lambda pid: presentation.confirm_buttons(pid, "Yes", "No"), extra=_resolved_to_dict(resolved),
+        ))
     if resolved.needs:
         return reply(S.NEEDS_CLARIFICATION, resolved.question or "When should I remind you?")
     return resolved
@@ -287,9 +285,11 @@ async def create(
     prefs = await repo.get_or_create_preferences(session, ctx.user_id)
     draft = _Draft(command, title, when_text)
 
-    # 1. Timezone (see _pick_timezone).
-    explicit_tz = time_rules.find_timezone_hint(when_text)
-    tz_name, tz_note = await _pick_timezone(session, ctx, prefs, explicit_tz)
+    # 1. Read the time phrase (reading.py) - it may name its own time zone -
+    #    then the time zone (see _pick_timezone).
+    read_in = prefs.timezone or "UTC"
+    phrase = None if overrides.forced else await reading.read(when_text, ctx.now, read_in, llm_complete, user_id=ctx.user_id)
+    tz_name, tz_note = await _pick_timezone(session, ctx, prefs, phrase.timezone if phrase else None)
     if tz_name is None:
         return await _ask(session, ctx, draft.question(
             "timezone", "What time zone are you in? (For example \"Pacific\", \"New York\", \"London\" or \"India\".)",
@@ -314,12 +314,14 @@ async def create(
         repo.audit(session, ctx.user_id, "opted_in", "user")
         consent_note = "I'll message you here when it's due - say \"stop messaging me\" any time to turn reminders off."
 
-    # 3. Resolve the time.
-    parse_text = time_rules.strip_timezone_hint(when_text) if explicit_tz else when_text
-    if overrides.month_end:
-        parse_text += " use the last day" if overrides.month_end == "last_day" else " skip"
+    # 3. Place the time (time_rules.py). Read in another zone than the
+    #    reminder's ("tomorrow" near midnight): read again in the right one.
+    if not when_text.strip() and overrides.forced is None:
+        return reply(S.NEEDS_CLARIFICATION, "When should I remind you?")
+    if phrase is not None and tz_name != read_in and not phrase.timezone:
+        phrase = await reading.read(when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
     settled = await _settle_time(
-        session, ctx, draft, overrides.forced or time_rules.resolve(parse_text, ctx.now, tz_name), llm_complete,
+        session, ctx, draft, overrides.forced or time_rules.resolve(phrase, ctx.now, tz_name, overrides.month_end),
     )
     if isinstance(settled, NudgeReply):
         return settled
@@ -436,28 +438,14 @@ async def skip(session: AsyncSession, ctx: NudgeContext, command: NudgeCommand) 
 
 # ------------------------------------------------------------------- snooze
 
-async def _read_by_model_if_unparsed(
-    when_text: str, resolved: Resolved, ctx: NudgeContext, tz_name: str, llm_complete: LlmComplete,
-) -> Resolved:
-    """The grammar can't list every way to say a time ("another 5 mins",
-    "after 5 mins"). Snooze and move give the phrase to the model instead of
-    asking the user to rephrase; code still does the clock math and the
-    reply states the exact time."""
-    if resolved.needs == "unparsed" and llm_complete is not None and (when_text or "").strip():
-        fallback = await parser_fallback.parse(when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
-        if fallback is not None and fallback.recurrence is None:
-            return fallback
+async def read_time(when_text: str, ctx: NudgeContext, tz_name: str, llm_complete: LlmComplete) -> Resolved:
+    """A new time for an existing reminder (snooze, move): read and placed.
+    Not confirmed first - the reply states the exact time, and it can be
+    moved again."""
+    phrase = await reading.read(when_text, ctx.now, tz_name, llm_complete, user_id=ctx.user_id)
+    resolved = time_rules.resolve(phrase, ctx.now, tz_name)
+    resolved.confirm = False
     return resolved
-
-
-_BARE_DURATION = re.compile(r"^(?:(?:\d+(?:\.\d+)?|an?|half an?)\s*(?:min(?:ute)?s?|hours?|hrs?|days?|weeks?))$", re.I)
-
-
-def snooze_resolution(when_text: str, ctx: NudgeContext, tz_name: str) -> Resolved:
-    text = (when_text or "").strip()
-    if _BARE_DURATION.match(text):
-        text = "in " + text
-    return time_rules.resolve(text, ctx.now, tz_name)
 
 
 def apply_snooze(
@@ -497,8 +485,7 @@ async def snooze(
         return reply(S.NEEDS_CLARIFICATION, "Snooze for how long? (For example \"an hour\" or \"tomorrow 9am\".)",
                      presentation.snooze_buttons(str(target.occurrence.id), bool(target.nudge.recurrence)),
                      target.nudge.id, [target.occurrence.id])
-    resolved = snooze_resolution(command.when_text, ctx, target.nudge.tz)
-    resolved = await _read_by_model_if_unparsed(command.when_text, resolved, ctx, target.nudge.tz, llm_complete)
+    resolved = await read_time(command.when_text, ctx, target.nudge.tz, llm_complete)
     if resolved.needs or resolved.due_utc is None:
         return reply(S.NEEDS_CLARIFICATION, resolved.question or "Snooze for how long?")
     return apply_snooze(session, ctx, target, resolved.due_utc)
@@ -729,8 +716,7 @@ async def apply_modify(
     when_text, new_title, scope = change.when_text, change.new_title, change.scope
     resolved: Resolved | None = None
     if when_text:
-        resolved = time_rules.resolve(when_text, ctx.now, nudge.tz)
-        resolved = await _read_by_model_if_unparsed(when_text, resolved, ctx, nudge.tz, llm_complete)
+        resolved = await read_time(when_text, ctx, nudge.tz, llm_complete)
         if resolved.needs == "which_day":
             return reply(S.NEEDS_CLARIFICATION,
                          "Do you mean tonight or tomorrow night? Say it with a day, like \"tomorrow at 1am\".")
@@ -812,12 +798,16 @@ async def settings(
     prefs = await repo.get_or_create_preferences(session, ctx.user_id)
     text = " ".join(filter(None, [command.request, command.when_text, command.target_text]))
 
-    # Answer to "what time zone are you in?" - and resume the parked reminder.
-    zone = time_rules.parse_timezone_answer(command.when_text or command.target_text or command.request)
+    # Answer to "what time zone are you in?", or a change of zone - and
+    # resume the parked reminder. The zone is read like a time phrase.
+    zone_asked = await _latest_pending_create(session, ctx, "timezone") is not None
+    zone: str | None = None
+    if command.when_text or command.target_text or zone_asked or _TZ_CHANGE.search(text):
+        phrase = await reading.read(command.when_text or command.target_text or command.request, ctx.now,
+                                    prefs.timezone or "UTC", llm_complete, user_id=ctx.user_id)
+        zone = phrase.timezone if phrase else None
     if zone is None and _TZ_CHANGE.search(text):
-        zone = time_rules.find_timezone_hint(text)
-        if zone is None:
-            return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
+        return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
     if zone is not None:
         prefs.timezone, prefs.timezone_source = zone, "user"
         pending = await _latest_pending_create(session, ctx, "timezone")

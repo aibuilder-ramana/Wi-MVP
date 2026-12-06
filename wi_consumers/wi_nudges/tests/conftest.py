@@ -181,3 +181,18 @@ class FakeSender:
 
     def send_template(self, to_number, name, language, body_params, button_payloads=None):
         return self._finish(*self._record(("template", to_number, name, body_params, button_payloads)))
+
+
+@pytest.fixture(autouse=True)
+def _time_phrases_read_without_a_model(monkeypatch):
+    """Reminder times are read by a model (wi_nudges/reading.py); here a
+    stand-in reads the phrases the tests use (fake_reading.py), so no test
+    reaches a real model. test_reading.py tests the real reading."""
+    from wi_nudges import reading
+
+    from .fake_reading import read as fake_read
+
+    async def read(when_text, now_utc, tz_name, llm_complete, *, user_id):
+        return fake_read(when_text, now_utc, tz_name)
+
+    monkeypatch.setattr(reading, "read", read)

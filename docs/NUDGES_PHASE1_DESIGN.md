@@ -14,7 +14,7 @@ Phase 1 is typed reminders only: create, list, modify, snooze, complete, cancel,
 | Shape | Standalone `wi_nudges` package plus one thin `manage_reminders` adapter in `wi_super_root/agent/tools/`, the same pattern as `personfinder_tool.py` | Matches existing structure; keeps nudge logic testable without the agent |
 | Agent output | `ainvoke_agent` returns a structured `AgentReply`, built from **tool artifacts**. `manage_reminders` also uses `return_direct` so the model cannot reword confirmed times | `ainvoke_agent` returns only `result["messages"][-1].content` today ([graph.py](../wi_super_root/agent/graph.py)), and `_send_chunked` sends text only. `return_direct` alone doesn't carry buttons. Spike in M1 (§4.1) |
 | Tool contract | **Hybrid envelope**: typed `action` / `scope`, plus the user's own words in `request`, `when_text`, `target_text`. The model never produces timestamps | Avoids a second model hop and an LLM-invented date; the system prompt carries no date or timezone today |
-| Parsing | `time_rules.py` resolves `when_text` deterministically with an injected `now` and verified timezone. A schema-constrained LLM parser runs **only** when the deterministic parser cannot resolve it, and its output is re-validated by the same rules | Predictable, testable, cheap |
+| Parsing | `reading.py`: one narrow model call turns `when_text` into typed fields (duration, day, clock, part of day, repeat, end, zone, sure) - never a timestamp. `time_rules.py` places them with an injected `now` and verified timezone, applying every rule; a reading the model wasn't sure of is confirmed first. (Replaced the hand-written grammar + fallback, 2026-12-06.) | Every wording understood; the rules stay in code, testable |
 | Timezone | Resolution order: (1) stored preference, (2) Calendar timezone, disclosed in the reply, (3) explicit timezone or place in the request, (4) ask once with buttons. Store the timezone **and its source**. Never infer from the phone number | `users` has no timezone column; non-Google users reach the agent |
 | Confirmations | Extend `pending_agent_actions` with a kind registry (no table rename). Buttons carry an immutable `pending_action_id` and resolve directly; typed "yes" / "cancel it" go through the existing arbitration | One pending-action system, not two. Rename later if a third domain appears |
 | Expiry | No change needed. `_resolve_pending` already filters expired rows ([_pending_actions.py:64](../wi_super_root/agent/tools/approvals/pending.py#L64)) | Corrects my earlier review, which misread the docstring |
@@ -65,8 +65,8 @@ Demo users branch off before the agent in [pipeline.py](../wi_super_root/whatsap
 | `schemas.py` | `NudgeCommand`, `NudgeReply` (status, text, buttons, ids), enums |
 | `service.py` | Public API: `handle_command`, `handle_tap`, `pending_disclosures`, `apply_status` |
 | `commands.py` | Maps the tool envelope to service operations; owns scope and target resolution |
-| `time_rules.py` | Deterministic `when_text` resolution, defaults, quiet hours, tz handling |
-| `parser_fallback.py` | Schema-constrained LLM parser, used only on deterministic failure |
+| `reading.py` | One narrow model call: the time phrase as checked, typed fields |
+| `time_rules.py` | The rules that place a reading: defaults, which day, month end, past, quiet hours |
 | `recurrence.py` | Purpose-built expander (not `dateutil.rrule`, which has no month-end policy) plus `zoneinfo`; next-occurrence computation; DST and short-month rules |
 | `state_machine.py` | Pure transition table; no I/O |
 | `repository.py` | All SQL; compare-and-set updates; claim and reap queries |
@@ -211,7 +211,7 @@ Rules: reads `user_id`, `from_number`, `inbound_message_id` from `config["config
 
 ## 8. Time (spec §3.5)
 
-`time_rules.resolve(when_text, now_utc, tz, kind) → Resolved(due_utc | None, local, assumptions[], needs: None|which_day|ask_tz|ambiguous)`.
+`time_rules.resolve(reading, now_utc, tz, month_end) → Resolved(due_utc | None, local, assumptions[], needs: None|which_day|ask_tz|ambiguous)`.
 
 - Defaults: date-only → 9 AM; this morning / afternoon / evening → 9 AM / 3 PM / 6 PM; tonight → 8 PM; next week → Monday 9 AM; midnight–4 AM asks which day.
 - Quiet hours 10 PM–8 AM: an explicit time always wins, and **snoozes are exempt** (a snooze is the user's own instruction: tapping "In 1 hour" at 11:59 PM means 12:59 AM - changed after the first production test). A time Wi derives by itself that lands inside them moves to 8 AM and the reply says so (confirm against §3.5). In Phase 1 every derived default (9 AM, 3 PM, 6 PM) is already outside the window, so the rule is held in `time_rules.apply_quiet_hours` for later derived sources such as Phase 2's Gmail/Calendar nudges.

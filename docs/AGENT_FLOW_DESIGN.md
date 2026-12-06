@@ -151,8 +151,8 @@ location logic moves into `user_attributes.py`.
 
 Today `wi_nudges` is both the reminder engine and a second small agent:
 `commands.py` understands create / list / move / cancel, asks its own
-questions and writes the reply text; `time_rules.py` is a hand-written
-grammar for "tomorrow at 3" / "every Friday".
+questions and writes the reply text; `time_rules.py` was a hand-written
+grammar for "tomorrow at 3" / "every Friday" (replaced in 4a, below).
 
 After:
 
@@ -203,8 +203,16 @@ agent/
 2. **`update_profile`** replaces `set_timezone` and `set_location`.
 3. **One `clarify/`** with the question, email, calendar and food
    strategies; missing details answered in code (email, calendar).
-4. **Reminders** - the conversation moves into the tool and
-   `clarify/reminder.py`; `wi_nudges` becomes the engine.
+4. **Reminders**, in three PRs:
+   - 4a: times read by one narrow call (`wi_nudges/reading.py`), the
+     grammar and its model fallback deleted; the rules stay in
+     `time_rules.py`.
+   - 4b: the tool turns the message into typed fields (action, title,
+     kind, schedule, target, scope, settings) - the settings / title /
+     "why" regexes go; `wi_nudges` takes typed calls.
+   - 4c: the questions (time zone, which day, month end, confirm, scope)
+     move to `clarify/reminder.py` on the shared waiting items; one time
+     zone (the users table) instead of two.
 5. **`connections/`**.
 
 ## Risks
