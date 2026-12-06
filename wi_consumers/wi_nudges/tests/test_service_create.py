@@ -215,20 +215,16 @@ async def test_recurring_creation_states_the_cadence_and_end(db, make_user):
     assert "ends Thu Dec 31" in reply.text
 
 
-async def test_an_llm_reading_is_confirmed_before_anything_is_created(db, make_user):
+async def test_a_reading_the_model_was_unsure_of_is_confirmed_before_anything_is_created(db, make_user):
     user_id, phone = await make_user()
-
-    async def llm(system, user, usage):
-        return '{"local": "2026-11-05T10:30", "recurrence": null, "ends_on": null}'
-
     ask = await service.handle_command(
-        ctx(user_id, phone, "wamid.llm"), cmd("create", "x", title="dentist", when_text="the thursday after next"), llm)
-    assert ask.status == S.NEEDS_CONFIRMATION and "Thu Nov 5 at 10:30 AM PST" in ask.text
+        ctx(user_id, phone, "wamid.llm"), cmd("create", "x", title="dentist", when_text="the thursday after next"))
+    assert ask.status == S.NEEDS_CONFIRMATION and "Thu Nov 5 at 9:00 AM PST" in ask.text   # wi_nudges/testing.py: not sure
     assert await occurrences(db, user_id) == []
     done = await service.handle_tap(user_id, phone, ask.buttons[0].id, "wamid.llm.tap", now=NOW)
     assert done.status == S.COMPLETED
     occurrence, _ = await only_occurrence(db, user_id)
-    assert occurrence.due_local == datetime(2026, 11, 5, 10, 30)
+    assert occurrence.due_local == datetime(2026, 11, 5, 9, 0)
 
 
 async def test_a_missing_title_asks_what_to_remind(db, make_user):

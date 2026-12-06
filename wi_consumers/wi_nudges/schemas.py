@@ -51,7 +51,7 @@ class NudgeReply(BaseModel):
 class NudgeCommand(BaseModel):
     """The typed envelope around the user's own words. `when_text` is the
     user's phrase verbatim ("tomorrow at 3", "every Friday") - the model
-    never produces a timestamp; time_rules resolves it with the verified
+    never produces a timestamp; reading.py reads it and time_rules places it with the verified
     timezone and an injected "now".
     """
     action: Action
