@@ -28,7 +28,7 @@ from wi_super_root.agent.tools.answers.steps import context as steps_context
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
 
-# Kept here for the callers (graph.py, turns.py, reply_tool.py, tests).
+# Kept here for the callers (graph.py, turns.py, tests).
 RESEARCH_ARTIFACT_KIND = steps_context.RESEARCH_ARTIFACT_KIND
 ANSWER_ARTIFACT_KIND = steps_context.ANSWER_ARTIFACT_KIND
 ALREADY_ASKED = steps_context.ALREADY_ASKED
@@ -72,8 +72,7 @@ async def get_answer(
 async def answer(
     question: str, details: str, config: RunnableConfig, state: dict[str, Any], *, make_plan: bool = False,
 ) -> tuple[str, dict[str, Any] | None]:
-    """get_answer itself, callable from code (reply_to_user sends a too-long
-    reply here instead): the steps in answers/steps/, in order, until one
+    """get_answer itself, callable from code: the steps in answers/steps/, in order, until one
     has the reply."""
     ctx = steps_context.AnswerContext(question, details, config, state, make_plan=make_plan)
     await run_pipeline(ANSWER_PIPELINE, ctx, steps_context.is_done)

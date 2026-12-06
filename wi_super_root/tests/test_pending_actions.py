@@ -51,7 +51,8 @@ def test_an_item_or_answer_that_isnt_waiting_is_never_acted_on():
 
 
 def test_ask_and_modify_and_unrelated():
-    assert confirm.parse(_raw("ask"), [EMAIL, EVENT]).note() == "[Pending-action classifier: ASK which waiting item they mean]"
+    assert confirm.parse(_raw("ask"), [EMAIL, EVENT]).note() is None              # code asks which one
+    assert confirm.which_one([EMAIL, EVENT]) == f"Which one do you mean?\n- {EMAIL.text}\n- {EVENT.text}"
     assert confirm.parse(_raw("modify", "aaaa1111"), [EMAIL]).note() is None      # the agent re-drafts it
     assert confirm.parse(_raw("unrelated"), [EMAIL]).note() is None
 

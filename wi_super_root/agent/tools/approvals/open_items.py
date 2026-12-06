@@ -118,16 +118,25 @@ async def close(user_id: uuid.UUID, ref: str, status: PendingActionStatus = Pend
     await _update(user_id, ref, status=status)
 
 
+def declined(item: PendingAgentAction, code: str) -> str | None:
+    """Wi's whole reply when a typed answer turns down a clarifying question
+    or the plan offer - code replies, the agent doesn't run. None when the
+    answer goes on (see answered)."""
+    if item.kind == PLAN_OFFER_KIND:
+        return None if code == MAKE_PLAN_ANSWER else NO_PLAN
+    return None if code in (JUST_SUGGEST_ANSWER, DETAILS_ANSWER) else DROPPED
+
+
 def answered(item: PendingAgentAction, code: str, typed: str = "") -> tuple[str, str]:
     """(the note for the agent, the words the answer stands for) for an
-    answered clarifying question or plan offer."""
+    answered clarifying question or plan offer that goes on (declined() is
+    None)."""
     p, ref = item.payload or {}, pending.ref(item)
     if item.kind == PLAN_OFFER_KIND:
         if code == MAKE_PLAN_ANSWER:
             return (f"{ANSWERED_PREFIX} {ref} plan offer for \"{p.get('question', '')}\" - they want the plan: call "
                     "get_answer with make_plan=true and that goal.]", typed or "Yes, make it a plan Wi tracks with me.")
-        return (f"{ANSWERED_PREFIX} {ref} plan offer - they said no thanks: reply briefly with reply_to_user.]",
-                typed or "No thanks, I don't need a plan.")
+        return (f"{ANSWERED_PREFIX} {ref} plan offer - they said no thanks.]", typed or "No thanks, I don't need a plan.")
     about = f"clarifying questions about \"{p.get('request', '')}\" (topic {p.get('topic', '')})"
     if code == JUST_SUGGEST_ANSWER:
         return (f"{ANSWERED_PREFIX} {ref} {about} - they said just suggest: call get_answer with that question; "
@@ -136,7 +145,7 @@ def answered(item: PendingAgentAction, code: str, typed: str = "") -> tuple[str,
     if code == DETAILS_ANSWER:
         return (f"{ANSWERED_PREFIX} {ref} {about} - they are answering them: call get_answer with the complete "
                 "question including their answers.]", typed)
-    return f"{ANSWERED_PREFIX} {ref} {about} - they don't want to go on: reply briefly with reply_to_user.]", typed
+    return f"{ANSWERED_PREFIX} {ref} {about} - they don't want to go on.]", typed
 
 
 def _question_again(item: PendingAgentAction) -> TapResult:

@@ -252,6 +252,31 @@ async def test_typed_answers_to_the_questions_close_them(agent, store, monkeypat
     assert item.status == PendingActionStatus.EXECUTED
 
 
+async def test_a_typed_no_to_the_questions_is_answered_by_code_not_the_agent(agent, store, monkeypatch):
+    item = _clarify(store)
+
+    async def decide(graph_, user_id, question):
+        return confirm.Decision("answer", item=pending.ref(item), answer="n")
+
+    monkeypatch.setattr(graph_module, "_decide_waiting", decide)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "never mind")
+    assert reply.text == open_items.DROPPED and agent.graph.seen == []
+    assert item.status == PendingActionStatus.EXECUTED
+
+
+async def test_not_clear_which_item_code_asks_naming_them_and_the_agent_never_runs(agent, store, monkeypatch):
+    store.add(pending.AWAITING_KIND, {"action": "the email", "question": "What should the email say?"})
+    _clarify(store)
+
+    async def decide(graph_, user_id, question):
+        return confirm.Decision("ask")
+
+    monkeypatch.setattr(graph_module, "_decide_waiting", decide)
+    reply = await graph_module.ainvoke_agent(USER, "910000000000", "yes")
+    assert reply.text.startswith(confirm.WHICH_ONE) and reply.text.count("\n- ") == 2
+    assert agent.graph.seen == []
+
+
 async def test_the_resume_offer_follows_a_reply_that_asked_nothing(agent, store):
     item = _clarify(store)
     item.payload["parked"] = True

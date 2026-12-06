@@ -9,7 +9,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.tools.answers import steps
@@ -170,8 +170,7 @@ async def test_the_tool_recalls_what_was_already_given_and_finishes_the_request(
 def test_one_question_per_message_a_tool_asked_so_the_agent_doesnt_ask_again():
     tool_asked = ToolMessage("q", tool_call_id="t1", name="draft_send_email",
                              artifact={"kind": awaiting.TOOL_QUESTION_KIND, "text": "What should the email say?"})
-    agent_asked = ToolMessage("q", tool_call_id="t2", name="reply_to_user",
-                              artifact={"kind": "reply_to_user", "text": "Could you tell me what to say in the email?"})
+    agent_asked = AIMessage("Could you tell me what to say in the email?")
     reply = graph_module.reply_from_result({"messages": [HumanMessage("email my landlord"), tool_asked, agent_asked]})
     assert [m.text for m in reply.messages] == ["What should the email say?"]
 

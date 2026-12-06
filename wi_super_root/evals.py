@@ -239,9 +239,7 @@ async def _run_turn(turn: Turn) -> dict[str, Any]:
     answer = result["messages"][-1].content
 
     forbidden_hit = [t for t in turn.forbid if t in tools_called]
-    # Every message starts with a tool call now (graph.model_for_step): talking
-    # without acting - a question, a thanks - is reply_to_user.
-    acting = [t for t in tools_called if t != "reply_to_user" and t not in turn.asking_tools]
+    acting = [t for t in tools_called if t not in turn.asking_tools]
     if turn.expect_any_of:
         expected_hit = any(t in tools_called for t in turn.expect_any_of)
     else:

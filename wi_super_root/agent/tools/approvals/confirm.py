@@ -80,9 +80,8 @@ class Decision:
 
     def note(self) -> str | None:
         """The bracketed note put in front of the message for the agent, or
-        None (modify and unrelated: the agent handles the message itself)."""
-        if self.decision == "ask":
-            return "[Pending-action classifier: ASK which waiting item they mean]"
+        None (modify and unrelated: the agent handles the message itself;
+        ask: code asks which item, see which_one)."""
         if self.decision != "answer":
             return None
         if self.answer == "y":
@@ -96,6 +95,15 @@ class Decision:
 
 
 UNRELATED = Decision("unrelated")
+
+WHICH_ONE = "Which one do you mean?"
+
+
+def which_one(items: Sequence[Item]) -> str:
+    """Wi's whole reply when a message answers something but it can't tell
+    which waiting item: the question, naming each one. Code sends it - Wi
+    never guesses which item to send, book or delete."""
+    return "\n".join([WHICH_ONE, *(f"- {item.text}" for item in items)])
 
 
 def _items_text(items: Sequence[Item]) -> str:

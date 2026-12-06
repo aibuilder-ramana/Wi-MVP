@@ -58,8 +58,10 @@ from wi_super_root.whatsapp.reply import AgentReply
 # starts with a tool call, reply_to_user for questions and thanks; and "make it
 # a plan" goes to get_answer with make_plan; and action tools get only what the
 # user said - each asks for what it is missing itself; and 2026-12-05, remember
-# also takes a short-term fact - "in Delhi till Friday" - which ends on its own).
-ORIGINAL_AGENT_PROMPT_SHA256 = "1aef7e105e33b9d975bcee217a77b69a1e53eebbf9a660614c2a8c2544d480d4"
+# also takes a short-term fact - "in Delhi till Friday" - which ends on its own;
+# and 2026-12-06, reply_to_user removed: greetings and thanks go to get_answer,
+# and "which waiting item?" is asked by code).
+ORIGINAL_AGENT_PROMPT_SHA256 = "6de7eed1855c00103117ff25882792e37e2a51836db57c9a740a64d9543c43ec"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "confirm_pending", "cancel_pending", "get_upcoming_events",
@@ -67,7 +69,6 @@ ORIGINAL_TOOL_NAMES = [
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "set_timezone", "set_location", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
-    "reply_to_user",
 ]
 
 

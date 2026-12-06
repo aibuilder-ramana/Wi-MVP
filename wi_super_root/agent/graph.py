@@ -64,7 +64,6 @@ from wi_super_root.agent.tools.approvals.awaiting import TOOL_QUESTION_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.reply_tool import REPLY_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.timezone import resolve_timezone
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.telemetry import ToolMetricsCallback
@@ -170,7 +169,7 @@ def recursion_limit(max_tool_rounds: int) -> int:
 
 _VERBATIM_ARTIFACT_KINDS = {
     REMINDER_ARTIFACT_KIND, LINKEDIN_ARTIFACT_KIND, CONNECT_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND, CLARIFY_ARTIFACT_KIND,
-    REPLY_ARTIFACT_KIND, ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
+    ANSWER_ARTIFACT_KIND, TOOL_QUESTION_KIND,
 }
 
 
@@ -207,9 +206,7 @@ def reply_from_result(result: dict[str, Any]) -> AgentReply:
             # per turn (live, a second get_answer call sent them again).
             text = str(artifact.get("text") or "")
             is_questions = artifact.get("kind") in (CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND)
-            # A tool already asked: the agent asking again in its own words is the same question twice.
-            asks_again = asked and artifact.get("kind") == REPLY_ARTIFACT_KIND
-            if text in sent_texts or (is_questions and asked) or asks_again:
+            if text in sent_texts or (is_questions and asked):
                 continue
             sent_texts.add(text)
             asked = asked or is_questions
@@ -293,6 +290,11 @@ async def ainvoke_agent(
         content = f"{handled.note} {question}"
     else:
         answer = await _decide_waiting(graph, user_id, question)
+        if answer.decision == "ask":
+            # It answers something, but which waiting item? Code asks, naming them.
+            return AgentReply.from_text(waiting_answer.which_one(pending.as_items(await pending.waiting(user_id))))
+        if open_items_on and (declined := await _open_item_declined(user_id, answer)) is not None:
+            return AgentReply.from_text(declined)
         note = await _open_item_note(user_id, answer, question) if open_items_on else None
         if note is None:
             note = answer.note()
@@ -332,6 +334,20 @@ async def ainvoke_agent(
     return reply
 
 
+async def _open_item_declined(user_id: uuid.UUID, answer: waiting_answer.Decision) -> str | None:
+    """A typed "no" to clarifying questions or the plan offer: that item is
+    closed and this is Wi's whole reply. None for anything else."""
+    if answer.decision != "answer" or not answer.item:
+        return None
+    item = await open_items.find(user_id, answer.item)
+    if item is None or item.kind not in (pending.CLARIFY_KIND, pending.PLAN_OFFER_KIND):
+        return None
+    reply = open_items.declined(item, answer.answer)
+    if reply is not None:
+        await open_items.close(user_id, answer.item)
+    return reply
+
+
 async def _open_item_note(user_id: uuid.UUID, answer: waiting_answer.Decision, question: str) -> str | None:
     """A typed answer to clarifying questions or the plan offer: that item is
     done, and the agent is told exactly what it answered. None for anything
@@ -347,10 +363,10 @@ async def _open_item_note(user_id: uuid.UUID, answer: waiting_answer.Decision, q
 
 def _asked_this_turn(result: dict[str, Any]) -> bool:
     """This turn's reply asks the user something (questions, a tool's
-    question, or Wi's own reply_to_user)."""
+    question)."""
     messages: list[BaseMessage] = result["messages"]
     start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1) + 1
-    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND, REPLY_ARTIFACT_KIND}
+    asking = {CLARIFY_ARTIFACT_KIND, TOOL_QUESTION_KIND}
     return any(isinstance(getattr(m, "artifact", None), dict) and m.artifact.get("kind") in asking
                for m in messages[start:] if isinstance(m, ToolMessage))
 
