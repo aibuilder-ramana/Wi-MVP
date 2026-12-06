@@ -31,6 +31,15 @@ reply_decisions = _meter.create_counter(
     "wi.agent.reply.decisions", unit="{message}",
     description="What the reply router decided for each message (answer by item kind, which, ack, rubbish, new, modify) - never the text",
 )
+draft_outcome = _meter.create_counter(
+    "wi.agent.draft.outcome", unit="{draft}",
+    description="How each draft ended, by kind: confirmed, cancelled, late (answered after it was settled or expired), "
+                "superseded (replaced by an edit) - never the content",
+)
+draft_time_to_answer = _meter.create_histogram(
+    "wi.agent.draft.time_to_answer", unit="s",
+    description="Draft shown to the user's yes / no, by kind and answer: very fast yeses everywhere = rubber-stamping",
+)
 email_undo = _meter.create_counter(
     "wi.agent.email.undo", unit="{email}",
     description="Undo for email (agent/waiting/undo_send.py): queued, sent, undone, too_late",

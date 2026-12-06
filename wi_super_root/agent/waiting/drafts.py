@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_nudges import service as nudges_service
+from wi_super_root import telemetry
 from wi_super_root.agent.waiting import open_items, undo_send
 from wi_super_root.agent.waiting import store as pending
 
@@ -65,6 +66,15 @@ def _executors() -> dict[str, _Execute]:
 # expired (a double tap, a redelivered message): nothing happens twice.
 ALREADY_SETTLED = "That one is already done or isn't waiting any more - nothing more to do."
 
+def _settled(action: PendingAgentAction, outcome: str) -> None:
+    """How the draft ended, and how long the user took (wi.agent.draft.*)."""
+    telemetry.draft_outcome.add(1, {"kind": action.kind, "outcome": outcome})
+    created = getattr(action, "created_at", None)
+    if created is not None:
+        seconds = (datetime.now(UTC) - (created if created.tzinfo else created.replace(tzinfo=UTC))).total_seconds()
+        telemetry.draft_time_to_answer.record(max(seconds, 0.0), {"kind": action.kind, "answer": outcome})
+
+
 def shown(text: str, item: PendingAgentAction) -> _Reply:
     """A draft tool's reply: the draft, sent exactly as written, with [Yes]
     [No] - a tap goes straight to this draft (open_items.button ids)."""
@@ -104,10 +114,12 @@ async def carry_out(config: RunnableConfig, item: str = "", answer: str = "y") -
                     return f"That {pending.label_for(action.kind)} only takes yes or no.", None
                 claimed = await pending.claim(session, action)
                 if claimed is None:
+                    telemetry.draft_outcome.add(1, {"kind": action.kind, "outcome": "late"})
                     return ALREADY_SETTLED, None
                 action = claimed
                 if undo_send.queued(action):
                     return undo_send.ON_ITS_WAY, None
+                _settled(action, "confirmed")
                 if action.kind == undo_send.KIND and undo_send.window_seconds() > 0:
                     # Undo for email: sent when the window ends, not now.
                     return await undo_send.queue(action, str(config["configurable"].get("from_number") or ""))
@@ -134,8 +146,10 @@ async def cancel(config: RunnableConfig, item: str = "") -> _Reply:
             if action.kind not in pending.NUDGE_KINDS:
                 claimed = await pending.claim(session, action)
                 if claimed is None:
+                    telemetry.draft_outcome.add(1, {"kind": action.kind, "outcome": "late"})
                     return ALREADY_SETTLED, None
                 action = claimed
+                _settled(action, "cancelled")
                 action.status = PendingActionStatus.CANCELLED
                 action.updated_at = datetime.now(UTC)
                 await session.commit()
