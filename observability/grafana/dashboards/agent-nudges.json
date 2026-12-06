@@ -585,6 +585,113 @@
         "h": 8
       },
       "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Draft outcomes per hour",
+      "description": "How each draft ended (agent/waiting/drafts.py): confirmed, cancelled, late (a yes / no after it was settled or expired), superseded (replaced by an edit). Many 'late' = items expire too soon or a double tap.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (kind, outcome) (increase(wi_agent_draft_outcome_total[1h]))",
+          "legendFormat": "{{outcome}} {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "id": 12
+    },
+    {
+      "type": "timeseries",
+      "title": "Time to yes (p50 / p10)",
+      "description": "How long people take to answer a draft, by kind. A p10 of a couple of seconds on every kind means yes is being rubber-stamped - see docs/WI_AGENT_WEAKNESSES_AND_IMPROVEMENTS.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (kind, le) (rate(wi_agent_draft_time_to_answer_seconds_bucket{answer=\"confirmed\"}[6h])))",
+          "legendFormat": "p50 {{kind}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.1, sum by (kind, le) (rate(wi_agent_draft_time_to_answer_seconds_bucket{answer=\"confirmed\"}[6h])))",
+          "legendFormat": "p10 {{kind}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "id": 13
     }
   ]
 }

@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root import telemetry
 
 # Reminder (wi_nudges) questions. A question waiting for a typed time zone
 # isn't a yes/no: manage_reminders takes that answer.
@@ -229,6 +230,7 @@ async def supersede(user_id: uuid.UUID, item_ref: str) -> bool:
             return False
         claimed.status = PendingActionStatus.CANCELLED
         claimed.payload = {**(claimed.payload or {}), "superseded": True}
+        telemetry.draft_outcome.add(1, {"kind": claimed.kind, "outcome": "superseded"})
         await session.commit()
         return True
 

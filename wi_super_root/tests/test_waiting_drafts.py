@@ -126,3 +126,34 @@ def test_a_draft_is_shown_with_yes_and_no_buttons_for_that_item():
     text, artifact = tools.shown("Draft ready - send it?", item)
     assert text == artifact["text"] == "Draft ready - send it?" and artifact["kind"] == tools.DRAFT_ARTIFACT_KIND
     assert [(b["id"], b["title"]) for b in artifact["buttons"]] == [("oi:abcd1234:y", "Yes"), ("oi:abcd1234:n", "No")]
+
+
+# --- how each draft ends, counted (wi.agent.draft.*) -----------------------------------------
+
+@pytest.fixture
+def counted(monkeypatch):
+    outcomes, times = [], []
+    monkeypatch.setattr(tools.telemetry.draft_outcome, "add", lambda n, attrs: outcomes.append((attrs["kind"], attrs["outcome"])))
+    monkeypatch.setattr(tools.telemetry.draft_time_to_answer, "record", lambda s, attrs: times.append((attrs["answer"], s)))
+    return SimpleNamespace(outcomes=outcomes, times=times)
+
+
+async def test_a_yes_and_a_no_are_counted_with_how_long_the_user_took(world, counted):
+    from datetime import UTC, datetime, timedelta
+    world.found = SimpleNamespace(**vars(_action("create_event")), created_at=datetime.now(UTC) - timedelta(seconds=40))
+    await tools.carry_out(CONFIG)
+    world.found = SimpleNamespace(**vars(_action("send_email")), created_at=datetime.now(UTC) - timedelta(seconds=5))
+    await tools.cancel(CONFIG)
+    assert counted.outcomes == [("create_event", "confirmed"), ("send_email", "cancelled")]
+    assert [a for a, _ in counted.times] == ["confirmed", "cancelled"] and 39 <= counted.times[0][1] <= 45
+
+
+async def test_a_yes_to_something_already_settled_is_counted_late(world, counted, monkeypatch):
+    world.found = _action("create_event")
+
+    async def nothing(_session, action):
+        return None
+
+    monkeypatch.setattr(tools.pending, "claim", nothing)
+    text, _ = await tools.carry_out(CONFIG)
+    assert text == tools.ALREADY_SETTLED and counted.outcomes == [("create_event", "late")] and counted.times == []
