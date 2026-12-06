@@ -121,7 +121,7 @@ async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
         await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
         return Plan(reply=_text(open_items.DROPPED), tool="drop")
     if code == undo_send.UNDO_ANSWER:
-        return Plan(reply=_text(await undo_send.undo(user_id, ref)), tool="undo_send")
+        return await _undo(user_id, item, config)
     # A draft or a reminder question.
     if code == "n":
         return Plan(reply=_from_tool(await drafts.cancel(config, ref)), tool="cancel_pending")
@@ -139,6 +139,14 @@ async def _show_again(user_id: uuid.UUID, ref: str) -> Plan:
         return Plan(reply=_text(open_items.NOTHING_TO_REPEAT), tool="repeat")
     text, buttons = await open_items.show_again(user_id, item)
     return Plan(reply=_text(text, buttons), tool="repeat")
+
+
+async def _undo(user_id: uuid.UUID, item: PendingAgentAction, config: RunnableConfig) -> Plan:
+    """[Undo]: an event added at once is removed; an email on its way isn't sent."""
+    ref = pending.ref(item)
+    if item.kind == pending.UNDO_EVENT_KIND:
+        return Plan(reply=_from_tool(await drafts.undo_added(config, ref)), tool="undo_event")
+    return Plan(reply=_text(await undo_send.undo(user_id, ref)), tool="undo_send")
 
 
 async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfig) -> Plan:

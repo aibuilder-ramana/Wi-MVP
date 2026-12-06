@@ -445,3 +445,61 @@ async def test_an_invitee_wi_found_is_flagged_in_the_event_draft(world):
                             when_said="20 Nov at 1pm", attendees=["a@example.test", "stranger@x.test"],
                             state={"messages": [HumanMessage("lunch with a@example.test on 20 Nov at 1pm")]})
     assert "Check the address: stranger@x.test" in text and "a@example.test -" not in text
+
+
+# --- a hold with no one invited is added at once, with [Undo] (P3) -----------------------------
+
+@pytest.fixture
+def at_once(world, monkeypatch):
+    from wi_super_root.config import get_settings
+    monkeypatch.setattr(get_settings().agent, "calendar_holds_at_once", True)
+    saved = []
+
+    async def create_pending_action(user_id, kind, payload, ttl):
+        item = SimpleNamespace(id=uuid.uuid4(), kind=kind, payload=payload, status=PendingActionStatus.PENDING,
+                               executed_result=None)
+        saved.append(item)
+        world.drafts.append((kind, payload))
+        return item
+
+    async def claim(_session, action):
+        return action
+
+    monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
+    monkeypatch.setattr(cal, "claim", claim)
+    world.saved = saved
+    return world
+
+
+async def test_a_hold_with_no_one_invited_is_added_at_once_with_undo(at_once):
+    text, artifact = await run(cal.draft_create_event, summary="Focus time", start_iso="2026-11-20T15:00:00+05:30",
+                               when_said="20 Nov at 3pm", state={"messages": [HumanMessage("block 20 Nov at 3pm for focus")]})
+    assert text.startswith("Added to your calendar: Focus time, 2026-11-20T15:00:00+05:30")
+    assert [b["title"] for b in artifact["buttons"]] == ["Undo"] and artifact["buttons"][0]["id"].endswith(":u")
+    assert [name for name, _ in at_once.calendar.calls] == ["insert"]
+    created, undo = at_once.saved
+    assert created.status == PendingActionStatus.EXECUTED and undo.kind == "undo_event"
+    assert undo.payload["event_id"] == created.executed_result["event_id"]
+
+
+async def test_an_event_with_people_invited_still_needs_the_yes(at_once):
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+                        when_said="20 Nov at 1pm", attendees=["a@example.test"],
+                        state={"messages": [HumanMessage("lunch with a@example.test on 20 Nov at 1pm")]})
+    assert "Create it?" in text and at_once.calendar.calls == []
+
+
+async def test_not_connected_adds_nothing_and_says_so(at_once):
+    at_once.connected = False
+    text, _ = await run(cal.draft_create_event, summary="Focus", start_iso="2026-11-20T15:00:00+05:30",
+                        when_said="20 Nov at 3pm", state={"messages": [HumanMessage("focus 20 Nov at 3pm")]})
+    assert text == "Connect Google first." and [k for k, _ in at_once.drafts] == ["create_event"]
+
+
+async def test_undo_removes_the_event_just_added(world):
+    action = SimpleNamespace(kind="undo_event", payload={"event_id": "ev9", "summary": "Focus time"},
+                             status=PendingActionStatus.PENDING, executed_result=None)
+    world.pending = action
+    text, _ = await drafts_tools.undo_added({"configurable": {"user_id": uuid.uuid4()}}, "")
+    assert text == 'Removed "Focus time" from your calendar.' and ("delete", {"calendarId": "primary", "eventId": "ev9"}) in world.calendar.calls
+    assert action.status == PendingActionStatus.EXECUTED
