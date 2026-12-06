@@ -57,7 +57,9 @@ class Plan:
     rest        a new request in the same message: the agent runs on it after
     words       the user's message as recorded (a tap's words)
     more        the same message's answers to other waiting items, carried
-                out after this one, in order"""
+                out after this one, in order
+    replaces    a draft the user is changing: once the agent has made the
+                new one, the old one is closed (its [Yes] can't send stale content)"""
     reply: AgentReply | None = None
     tool: str = ""
     answer: str | None = None
@@ -67,6 +69,7 @@ class Plan:
     rest: str = ""
     words: str = ""
     more: list["Plan"] = field(default_factory=list)
+    replaces: str = ""
 
     @property
     def agent_runs(self) -> bool:
@@ -151,6 +154,9 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
     if decision.decision == "rubbish":
         _count("rubbish")
         return Plan(reply=_text(RUBBISH), tool="rubbish")
+    if decision.decision == "modify":
+        _count("modify")
+        return Plan(replaces=decision.item)
     if decision.decision != "answer":
         _count(decision.decision)
         return Plan()

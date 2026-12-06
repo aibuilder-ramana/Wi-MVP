@@ -122,9 +122,10 @@ async def run(tool, **kwargs):
 async def test_upcoming_events_are_listed_live(world):
     world.calendar.items = [EVENT, {"summary": "Holiday", "start": {"date": "2026-11-25"}}, {}]
     text, _ = await run(cal.get_upcoming_events, max_results=3)
-    assert text.splitlines() == [
+    assert text.splitlines()[1:-1] == [
         "- Standup at 2026-11-20T09:00:00+05:30", "- Holiday at 2026-11-25", "- (no title) at ?",
     ]
+    assert text.startswith("<<untrusted calendar events") and text.endswith("<<end of untrusted calendar events>>")
     _, query = world.calendar.calls[0]
     assert query["maxResults"] == 3 and query["singleEvents"] is True and query["orderBy"] == "startTime"
 
@@ -435,3 +436,12 @@ async def test_cancelling_an_invite_reply(world):
     world.pending = _pending("respond_event", {})
     assert (await run(drafts_tools.cancel))[0] == "Okay - the invite was left unanswered."
     assert world.pending.status == PendingActionStatus.CANCELLED
+
+
+# --- an invitee the user didn't type is flagged (agent/untrusted.py) ------------------------
+
+async def test_an_invitee_wi_found_is_flagged_in_the_event_draft(world):
+    text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
+                            when_said="20 Nov at 1pm", attendees=["a@example.test", "stranger@x.test"],
+                            state={"messages": [HumanMessage("lunch with a@example.test on 20 Nov at 1pm")]})
+    assert "Check the address: stranger@x.test" in text and "a@example.test -" not in text

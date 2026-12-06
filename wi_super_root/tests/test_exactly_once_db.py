@@ -137,3 +137,26 @@ async def test_with_no_database_the_turn_still_runs(monkeypatch):
 def test_the_key_is_stable_and_per_number():
     assert turn_lock.lock_key("+911234567890") == turn_lock.lock_key("+911234567890")
     assert turn_lock.lock_key("+911234567890") != turn_lock.lock_key("+911234567891")
+
+
+# --- a changed draft replaces the old one ---------------------------------------------------
+
+async def test_the_changed_draft_closes_the_old_one_so_its_yes_cannot_send(db):
+    user_id = await add_user(db)
+    old = await _draft(db, user_id)
+    await asyncio.sleep(0.01)
+    new = await _draft(db, user_id)                                             # "make it 4pm": the new version
+    assert await pa.supersede(user_id, pa.ref(old)) is True
+    assert await _status(db, old) == PendingActionStatus.CANCELLED and await _status(db, new) == PendingActionStatus.PENDING
+    async with db.session() as session:
+        assert await pa.claim(session, old) is None                             # an old [Yes] finds nothing
+
+
+async def test_with_no_new_draft_the_old_one_stays(db):
+    user_id = await add_user(db)
+    old = await _draft(db, user_id)
+    async with db.session() as session:
+        session.add(PendingAgentAction(user_id=user_id, kind="create_event", payload={}, status=PendingActionStatus.PENDING,
+                                       expires_at=datetime.now(UTC) + timedelta(minutes=15)))   # newer, but another kind
+    assert await pa.supersede(user_id, pa.ref(old)) is False                    # the agent asked a question instead
+    assert await _status(db, old) == PendingActionStatus.PENDING
