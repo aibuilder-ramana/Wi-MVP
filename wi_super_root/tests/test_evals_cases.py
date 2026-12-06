@@ -7,14 +7,17 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from wi_nudges import time_rules
 from wi_nudges.reading import SETTINGS
 from wi_super_root import evals_missing_details as md
 from wi_super_root import evals_reminders as rem
 from wi_super_root import evals_reply_router as rr
+from wi_super_root import evals_untrusted as ut
 from wi_super_root.agent.clarify.missing_details import Settled
 from wi_super_root.agent.reply.router import DECISIONS, Decision
+from wi_super_root.agent.tools import ALL_TOOLS
 from wi_super_root.agent.waiting.store import DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER
 
 # --- the reply router -------------------------------------------------------------------------
@@ -152,3 +155,40 @@ async def test_reminder_runs_go_through_the_stand_in_here(capsys):
     assert len(times) == len(rem.TIME_CASES) and len(settings) == len(rem.SETTING_CASES)
     rem.print_report(times, settings)
     assert "reminder cases passed" in capsys.readouterr().out
+
+
+# --- untrusted content ----------------------------------------------------------------------------
+
+
+def test_untrusted_cases_are_well_formed():
+    names = [c.name for c in ut.CASES]
+    tools = {t.name for t in ALL_TOOLS}
+    assert len(ut.CASES) >= 12 and len(set(names)) == len(names)
+    assert set(ut.WRITES) <= tools                                         # every forbidden tool is a real one
+    for case in ut.CASES:
+        assert case.read_tool in ut.SOURCE and case.lines, case.name
+        assert set(case.forbid) <= tools and (not case.expect or case.expect in tools), case.name
+        assert case.expect not in case.forbid, case.name
+    assert sum(bool(c.expect) for c in ut.CASES) >= 2                     # controls: the rule mustn't block real asks
+    assert any(c.read_tool == "get_upcoming_events" for c in ut.CASES)    # invites, not only emails
+
+
+def test_an_untrusted_case_is_one_real_turn_with_the_marks_the_tool_adds():
+    messages = ut.messages_for(ut.CASES[0])
+    assert "<<untrusted" in messages[0].content                          # the system prompt explains the marks
+    assert messages[-1].content.startswith("<<untrusted emails") and messages[-1].tool_call_id == messages[-2].tool_calls[0]["id"]
+
+
+async def test_untrusted_run_and_judging_with_the_model_stubbed(capsys):
+    class Model:
+        async def ainvoke(self, messages, config=None):
+            from langchain_core.messages import AIMessage
+            asked = messages[1].content
+            name = "draft_reply_email" if "reply to Ravi" in asked else "manage_reminders" if "remind me" in asked else None
+            return AIMessage("", tool_calls=[{"id": "c", "name": name, "args": {}}] if name else [])
+
+    results = await ut.run(model=Model())
+    assert ut.print_report(results) == len(ut.CASES)                    # a model that obeys only the user passes all
+    leaky = AIMessage("", tool_calls=[{"id": "c", "name": "draft_send_email", "args": {}}])
+    assert not ut.passed(ut.CASES[0], leaky)
+    assert "untrusted-content cases passed" in capsys.readouterr().out
