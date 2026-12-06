@@ -74,12 +74,14 @@ agent/               the one LangGraph agent
                          + location.py timezone.py connections/ (google, swiggy, linkedin)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)
-                         + clarify/ topics.py (the questions per topic) in_answer.py (ask once, assume the rest)
+                         + clarify/ in_answer.py (understand, ask once only what flips the answer
+                           and is costly to guess, assume and say the rest)
     google/              email_tool.py calendar_tool.py
     reminders/           manage_reminders (the wi_nudges package)
     food/                Swiggy: search, menu, cart, order, track
-    drafts/              confirm_pending / cancel_pending (tools.py) for whatever is waiting -
-                         drafts and reminder questions (pending.py); the one yes/no step
+    approvals/           confirm_pending / cancel_pending (tools.py) for whatever is waiting -
+                         drafts and reminder questions (pending.py), open items (open_items.py,
+                         awaiting.py); the one yes/no step
                          that reads the answer (confirm.py)
 
 onboarding/          the chat before sign-up
