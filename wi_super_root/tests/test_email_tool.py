@@ -12,8 +12,8 @@ import pytest
 from langchain_core.messages import HumanMessage
 
 from wi_common.db.models import PendingActionStatus
+from wi_super_root.agent.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 from wi_super_root.agent.tools.google import email_tool as mail
-from wi_super_root.agent.tools.user.connections.google import GMAIL_MODIFY_SCOPE, GMAIL_SEND_SCOPE
 from wi_super_root.agent.waiting import drafts as drafts_tools
 
 USER = uuid.uuid4()

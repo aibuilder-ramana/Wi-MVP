@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from wi_super_root.agent.connections import swiggy as _swiggy_connection
 from wi_super_root.agent.tools.food import swiggy_tool
-from wi_super_root.agent.tools.user.connections import swiggy as _swiggy_connection
 from wi_super_root.agent.waiting import drafts as drafts_tools
 
 _USER = uuid.uuid4()

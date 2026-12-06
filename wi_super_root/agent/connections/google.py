@@ -24,7 +24,7 @@ from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.user.connections.google")
+logger = logging.getLogger("wi_super_root.agent.connections.google")
 
 _whatsapp_client = MetaWhatsAppClient(MetaWhatsAppConfig())
 

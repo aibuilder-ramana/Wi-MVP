@@ -3,7 +3,7 @@ point in a normal conversation. Onboarding (onboarding/signup.py) never
 asks to connect anything itself anymore (2026-10-26, see its
 docstring) - connecting is entirely on-demand: either IMPLICIT (a
 Google-needing tool's own not_connected_message in
-user/connections/google.py, triggered only when that tool is actually called
+agent/connections/google.py, triggered only when that tool is actually called
 and finds nothing to work with) or EXPLICIT (this tool - the user just
 says "connect my google" / "link gmail" / "connect outlook" out of the
 blue, with no pending draft or failed tool call to react to). This is
@@ -23,7 +23,7 @@ from typing import Any, Optional, Tuple
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND, build_connect_link, send_connect_prompt
+from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND, build_connect_link, send_connect_prompt
 
 # Free-text aliases a user might actually type, mapped to the one real
 # provider they resolve to. Extend this (and the branch in connect_account

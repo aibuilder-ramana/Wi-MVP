@@ -173,8 +173,9 @@ After:
 ## 6. Connections
 
 Google, LinkedIn, Swiggy linking in one place: `agent/connections/`
-(`google.py`, `linkedin.py`, `swiggy.py`, `tools.py` with `connect_account`,
-`connect_linkedin`, `career_context`). Still asked only when a tool needs it
+(`google.py`, `linkedin.py`, `swiggy.py`, and the tools: `google_tool.py`
+with `connect_account`, `linkedin_tool.py` with `connect_linkedin`,
+`career_context`) - built in step 5, a move with no behaviour change. Still asked only when a tool needs it
 or the user asks. Progressive onboarding (offering LinkedIn after a career
 question, etc.) is a separate design, not in this work.
 
@@ -189,7 +190,7 @@ agent/
                 calendar.py  food.py  reminder.py
   memory/       user_attributes.py  user_preferences.py  user_memories.py
                 user_profile_imports.py  save_checks.py  chat/
-  connections/  google.py  linkedin.py  swiggy.py  tools.py
+  connections/  google.py  linkedin.py  swiggy.py  google_tool.py  linkedin_tool.py
   tools/        user/tools.py  answers/  google/  food/  reminders/
 ```
 

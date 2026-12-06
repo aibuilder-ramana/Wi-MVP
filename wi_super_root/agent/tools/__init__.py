@@ -1,3 +1,5 @@
+from wi_super_root.agent.connections.google_tool import connect_account
+from wi_super_root.agent.connections.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.answers.get_answer_tool import get_answer
 from wi_super_root.agent.tools.food.swiggy_tool import (
     add_to_food_cart,
@@ -22,8 +24,6 @@ from wi_super_root.agent.tools.google.email_tool import (
 )
 from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 from wi_super_root.agent.tools.user.about_me_tool import about_me
-from wi_super_root.agent.tools.user.google_connect_tool import connect_account
-from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
 from wi_super_root.agent.tools.user.profile_tool import update_profile
 

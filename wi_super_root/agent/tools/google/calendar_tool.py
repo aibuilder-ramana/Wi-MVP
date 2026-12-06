@@ -17,8 +17,8 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
+from wi_super_root.agent.connections.google import authed_service, not_connected_message
 from wi_super_root.agent.memory.user_attributes import stored_timezone
-from wi_super_root.agent.tools.user.connections.google import authed_service, not_connected_message
 from wi_super_root.agent.waiting import drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings

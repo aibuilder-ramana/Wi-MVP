@@ -42,6 +42,8 @@ from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.clarify.missing_details import TOOL_QUESTION_KIND
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
+from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
+from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.llm import build_chat_model
 from wi_super_root.agent.memory import user_attributes as user_identity
 from wi_super_root.agent.memory import user_memories as user_memory
@@ -64,8 +66,6 @@ from wi_super_root.agent.tools.answers import get_answer_tool
 from wi_super_root.agent.tools.answers import plan as answer_buttons
 from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.agent.waiting.drafts import DRAFT_ARTIFACT_KIND

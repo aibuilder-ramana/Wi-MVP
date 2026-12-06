@@ -2,7 +2,7 @@
 career/profession question comes up and nothing is on file yet
 (prompt_linkedin_connect), one it calls when the user actually pastes
 their LinkedIn URL in reply (connect_linkedin). Mirrors connector_tool.py/
-user/connections/google.py's explicit-vs-implicit split, except there's no
+agent/connections/google.py's explicit-vs-implicit split, except there's no
 "implicit, inside another tool" case here - personfinder/email/calendar
 tools don't need LinkedIn data today, only the model's own judgment that
 a question is career-related triggers this.
@@ -14,7 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from wi_connectors.wi_linkedin import LinkedInLookupUnavailable
-from wi_super_root.agent.tools.user.connections.linkedin import (
+from wi_super_root.agent.connections.linkedin import (
     get_stored_linkedin_context,
     linkedin_connect_fallback_text,
     send_linkedin_connect_prompt,

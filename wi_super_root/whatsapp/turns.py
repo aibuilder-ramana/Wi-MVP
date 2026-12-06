@@ -20,7 +20,7 @@ carousels are worth computing (criticality/gate.py).
 A user with no Google connection is NOT gated here (2026-10-26)
 - they still reach the real agent for anything that doesn't need Google
 at all (general knowledge, web search). Each Google-touching tool
-(get_recent_emails/search_emails/get_upcoming_events/confirm_pending - see user/connections/google.py's
+(get_recent_emails/search_emails/get_upcoming_events/confirm_pending - see agent/connections/google.py's
 not_connected_message) returns its own real connect/reconnect link
 inline only when actually invoked, so the prompt to connect is specific
 to whatever question triggered it rather than blocking every single
@@ -52,11 +52,11 @@ from wi_nudges import service as nudges_service
 from wi_rag.answer import get_user_by_phone, not_linked_message
 from wi_super_root import telemetry as agent_telemetry
 from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
+from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.agent.tools.answers.criticality import context as criticality_context
 from wi_super_root.agent.tools.answers.criticality import gate as criticality_gate
-from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import sign_up
