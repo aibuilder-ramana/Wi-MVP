@@ -130,10 +130,22 @@ async def test_an_explicit_zone_in_the_request_applies_to_that_reminder_only(db,
         assert (await session.get(NudgePreference, user_id)).timezone == "America/Los_Angeles"
 
 
-async def test_the_phone_number_prefix_is_never_used_as_a_timezone(db, make_user):
+async def test_with_no_zone_a_single_zone_phone_country_is_used_and_said(db, make_user):
+    """Same rule as the agent (user_attributes.resolve_timezone): no zone
+    chosen and no calendar -> the phone country's one zone, said in the
+    reply so a traveller can change it (decided 2026-12-06)."""
     user_id, phone = await make_user(phone="+442071234567", tz=None, opted_in=True)
     reply = await create(user_id, phone)
-    assert reply.status == S.NEEDS_CLARIFICATION            # asks - does not assume London
+    assert reply.status == S.COMPLETED and "Using UK time - say \"change my time zone\"" in reply.text
+    async with db.session() as session:
+        user = await session.get(User, user_id)
+    assert (user.timezone, user.timezone_source) == ("Europe/London", "phone")
+
+
+async def test_a_phone_country_with_several_zones_is_still_asked(db, make_user):
+    user_id, phone = await make_user(phone="+14155550123", tz=None, opted_in=True)
+    reply = await create(user_id, phone)
+    assert reply.status == S.NEEDS_CLARIFICATION and "time zone" in reply.text
 
 
 async def test_asking_for_a_first_reminder_is_the_opt_in_so_it_is_set_at_once(db, make_user):

@@ -216,9 +216,15 @@ agent/
      A settings call without a setting: one narrow call reads it from
      their words (`reading.read_setting`, checked against the known
      settings); still unclear, the user is asked.
-   - 4c: the questions (time zone, which day, month end, confirm, scope)
-     move to `clarify/reminder.py` on the shared waiting items; one time
-     zone (the users table) instead of two.
+   - 4c: one time-zone rule. Storage was already one (`users.timezone`,
+     migration c5e9a2d4f7b1); now reminders pick it like the agent: named
+     in the request > stored > Calendar > the phone country's single zone
+     (said in the reply; +1 still asked), stored through
+     `User.set_timezone` (never a weaker source over a stronger one).
+     The reminder questions (which day, month end, confirm, scope) already
+     live on the shared waiting items with buttons and are read by the
+     reply router; moving their wording into `clarify/reminder.py` is a
+     relocation with no user-visible change - left for later.
 5. **`connections/`**.
 
 ## Risks
