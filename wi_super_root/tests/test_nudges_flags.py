@@ -61,14 +61,15 @@ from wi_super_root.whatsapp.reply import AgentReply
 # also takes a short-term fact - "in Delhi till Friday" - which ends on its own;
 # and 2026-12-06, the reply router: reply_to_user, confirm_pending and
 # cancel_pending removed - thanks, rubbish and yes/no are handled in code
-# (agent/reply/), drafts come with Yes / No buttons).
-ORIGINAL_AGENT_PROMPT_SHA256 = "79e1de29ae2d19252f64c852cbe464b9b15fba8b07fd3982af90e618b72c4380"
+# (agent/reply/), drafts come with Yes / No buttons; and set_timezone +
+# set_location became one update_profile - name, area + city, time zone).
+ORIGINAL_AGENT_PROMPT_SHA256 = "06ca3465a2fef76ecb3529ed22a0d1026f2f3860d98ba87e8d6f741edbde7515"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "get_upcoming_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
-    "set_timezone", "set_location", "about_me", "remember", "forget",
+    "update_profile", "about_me", "remember", "forget",
     "search_food", "get_food_menu", "add_to_food_cart", "draft_place_food_order", "track_my_food_order",
 ]
 

@@ -19,8 +19,8 @@ The safety rules are checked here, before anything is stored
   email or a web page can never be saved, even if the agent asks.
 - Never a secret or a sensitive number: codes, passwords, card or account
   numbers, amounts of money, full addresses, anyone's phone number or email.
-- Where they live and their time zone are identity (set_location,
-  set_timezone), not a preference or a memory.
+- Where they live and their time zone are identity (update_profile),
+  not a preference or a memory.
 
 A memory can be short-term: true only for a while ("I'm in Delhi till
 Friday", "down with flu this week", "exam on the 12th"). The model gives

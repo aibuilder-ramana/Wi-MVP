@@ -52,6 +52,7 @@ from wi_super_root.agent.memory.chat.checkpoints import (
     repair_interrupted_turn,
     unanswered_tool_calls,
 )
+from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.agent.reply import handle as reply_handle
 from wi_super_root.agent.reply import router
 from wi_super_root.agent.state import AgentState
@@ -64,7 +65,6 @@ from wi_super_root.agent.tools.answers.get_answer_tool import ANSWER_ARTIFACT_KI
 from wi_super_root.agent.tools.reminders.reminders_tool import REMINDER_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.tools.user.linkedin_tool import LINKEDIN_ARTIFACT_KIND
-from wi_super_root.agent.tools.user.timezone import resolve_timezone
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.agent.waiting.awaiting import TOOL_QUESTION_KIND

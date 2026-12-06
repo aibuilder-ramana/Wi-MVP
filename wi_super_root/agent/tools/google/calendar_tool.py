@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent.memory.user_attributes import stored_timezone
 from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.user.connections.google import authed_service, not_connected_message
-from wi_super_root.agent.tools.user.timezone import stored_timezone
 from wi_super_root.agent.waiting import awaiting, drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings

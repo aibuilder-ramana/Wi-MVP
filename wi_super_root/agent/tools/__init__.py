@@ -24,9 +24,8 @@ from wi_super_root.agent.tools.reminders.reminders_tool import manage_reminders
 from wi_super_root.agent.tools.user.about_me_tool import about_me
 from wi_super_root.agent.tools.user.google_connect_tool import connect_account
 from wi_super_root.agent.tools.user.linkedin_tool import career_context, connect_linkedin
-from wi_super_root.agent.tools.user.location_tool import set_location
 from wi_super_root.agent.tools.user.memory_tool import forget, remember
-from wi_super_root.agent.tools.user.timezone_tool import set_timezone
+from wi_super_root.agent.tools.user.profile_tool import update_profile
 
 # Tools grouped by folder: user/ (what Wi knows about the user, connecting
 # accounts), answers/ (get_answer: web search or Exa research,
@@ -66,8 +65,7 @@ BASE_TOOLS = [
     draft_reply_email,
     find_free_slots,
     draft_respond_to_invite,
-    set_timezone,
-    set_location,
+    update_profile,
     about_me,
     remember,
     forget,

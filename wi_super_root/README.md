@@ -67,7 +67,7 @@ agent/               the one LangGraph agent
     awaiting.py             a tool still waiting for a detail it asked for
     open_items.py           buttons that carry their item's id, parking, "finish it?"
   memory/              what Wi knows about the user, one file per table (docs/MEMORY_DESIGN.md)
-    user_attributes.py      users table: who they are (time zone, city, work)
+    user_attributes.py      users table: who they are (name, area + city, time zone, work) - and the time zone rules
     user_preferences.py     user_preferences: how to treat them - in every message
     user_memories.py        user_memories: facts about their life (some short-term) - only the ones that match
     user_profile_imports.py user_profile_imports: the "about me" from Claude / ChatGPT
@@ -79,9 +79,9 @@ agent/               the one LangGraph agent
                               clarification: last 3; reply router 2) - the only reader
       retention.py            every 6 h: old turns become a summary, ended memories deleted
   tools/               grouped by folder; the agent sees one flat list
-    user/                about_me, remember, forget, set_timezone, set_location,
+    user/                about_me, remember, forget, update_profile (name, area + city, time zone),
                          connect_account (Google), connect_linkedin, career_context
-                         + location.py timezone.py connections/ (google, swiggy, linkedin)
+                         + connections/ (google, swiggy, linkedin)
     answers/             get_answer - the only answer tool
                          + criticality/ research.py exa.py web_search.py (plain functions)
                          + clarify/ in_answer.py (understand, ask once only what flips the answer

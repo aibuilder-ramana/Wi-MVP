@@ -24,8 +24,8 @@ from wi_common.db.models import (
 from wi_common.db.session import db_manager
 from wi_super_root.agent.memory import user_memories as user_memory
 from wi_super_root.agent.memory import user_preferences as user_preferences
+from wi_super_root.agent.memory.user_attributes import resolve_timezone
 from wi_super_root.agent.tools.user.connections.linkedin import linkedin_summary
-from wi_super_root.agent.tools.user.timezone import resolve_timezone
 
 logger = logging.getLogger("wi_super_root.agent.tools.about_me")
 

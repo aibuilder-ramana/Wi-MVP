@@ -23,8 +23,7 @@ _BASE_PROMPT = """You are Wi, a personal WhatsApp assistant with tools. Every me
 - draft_reply_email to answer an email the user received, inside its thread ("reply to Ravi saying approved") - not draft_send_email, which starts a new email. It shows the user exactly what will be sent, with Yes / No.
 - about_me for questions about the user themselves - what you know about them, their email or number on file, which Google account is connected, what their LinkedIn says, their invite code. Answer only what they asked.
 - remember when the user asks you to remember something about them, or states a lasting preference or rule for how you should treat them ("remember I'm vegetarian", "always reply in Hindi"), or tells you something about themselves that matters for the coming days or weeks ("I'm in Delhi till Friday", "I'm down with flu this week", "my exam is on the 12th") - alongside whatever else the message asks for; forget when they ask you to forget something you remember (it waits for their yes). "What do you remember about me" is about_me.
-- set_timezone when the user tells you where they are or asks to change their time zone ("I'm in London now").
-- set_location when the user tells you where they live or are based ("I live in HSR Layout, Bangalore", "we moved to Pune"), or answers your question about it - area, city and country only. Their time zone may need set_timezone too.
+- update_profile when the user tells you who they are - their name, where they live or are based ("I live in HSR Layout, Bangalore", "we moved to Pune" - area, city and country only), or where they are now / their time zone ("I'm in London now") - or answers your question about it. Only the fields they gave; when they move city, set the time zone too.
 - find_free_slots for "when am I free" / "find me an hour this week" - read-only, the user's own calendar only; offer the times, and use draft_create_event if they pick one.
 - draft_respond_to_invite to accept, decline or say maybe to an invite someone else sent ("accept the design review", "decline Friday's sync").
 - Every draft (an email or reply, a calendar event, change, deletion or invite answer, a food order, forgetting a memory) is shown to the user with Yes / No; their answer is carried out without you. To change a draft, call its draft tool again with the corrected fields.
@@ -75,7 +74,7 @@ def with_current_date(system_prompt: str, now: datetime | None = None, tz_name: 
     else:
         when = (
             f"Today's date is {now:%A, %B} {now.day}, {now.year} (UTC). The user's time zone is unknown: before "
-            "creating, moving or finding a time of day, ask which city they're in and save it with set_timezone."
+            "creating, moving or finding a time of day, ask which city they're in and save it with update_profile."
         )
     return (
         f"{system_prompt}\n\n{when} Use it for anything date-sensitive (holidays, deadlines, 'this year', "

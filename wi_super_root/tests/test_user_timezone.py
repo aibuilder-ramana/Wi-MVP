@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from wi_super_root.agent import graph as graph_module
-from wi_super_root.agent.tools.user import timezone as tz
-from wi_super_root.agent.tools.user import timezone_tool
+from wi_super_root.agent.memory import user_attributes as tz
+from wi_super_root.agent.tools.user import profile_tool
 
 NOV_17_2045_UTC = datetime(2026, 11, 17, 20, 45, tzinfo=UTC)
 
@@ -70,7 +70,7 @@ def test_the_agent_is_told_the_users_local_date_time_and_offset():
 def test_an_unknown_zone_makes_the_agent_ask_first():
     text = graph_module.with_current_date("BASE", NOV_17_2045_UTC, None)
     assert "Today's date is Tuesday, November 17, 2026 (UTC)" in text
-    assert "ask which city they're in" in text and "set_timezone" in text
+    assert "ask which city they're in" in text and "update_profile" in text
 
 
 def test_the_prompt_uses_the_zone_from_the_state():
@@ -79,15 +79,15 @@ def test_the_prompt_uses_the_zone_from_the_state():
     assert "unknown" in prompt({"messages": []})[0].content
 
 
-async def test_set_timezone_saves_a_real_zone_and_refuses_a_made_up_one(monkeypatch):
+async def test_update_profile_saves_a_real_zone_and_refuses_a_made_up_one(monkeypatch):
     saved = []
 
     async def save(user_id, zone, source="user"):
         saved.append((zone, source))
 
-    monkeypatch.setattr(timezone_tool, "save_timezone", save)
+    monkeypatch.setattr(profile_tool.user_attributes, "save_timezone", save)
     config = {"configurable": {"user_id": uuid.uuid4()}}
-    ok = await timezone_tool.set_timezone.ainvoke({"zone": " Europe/London "}, config=config)
-    assert ok.startswith("Saved. Time zone is now Europe/London") and saved == [("Europe/London", "user")]
-    bad = await timezone_tool.set_timezone.ainvoke({"zone": "London time"}, config=config)
+    ok = await profile_tool.update_profile.ainvoke({"timezone": " Europe/London "}, config=config)
+    assert ok.startswith("Saved: time zone Europe/London") and saved == [("Europe/London", "user")]
+    bad = await profile_tool.update_profile.ainvoke({"timezone": "London time"}, config=config)
     assert "isn't a time zone name" in bad and saved == [("Europe/London", "user")]
