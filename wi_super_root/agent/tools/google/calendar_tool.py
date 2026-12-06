@@ -4,6 +4,7 @@ email_tool.py - see that module's docstring for why these are two
 separate tools rather than one combined module.
 """
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Any, List, Literal, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import authed_service, not_connected_message
@@ -49,7 +51,7 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
     for event in events:
         start = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
         lines.append(f"- {event.get('summary', '(no title)')} at {start}")
-    return ("\n".join(lines) if lines else "No upcoming events found."), None
+    return (untrusted.wrap("calendar events", "\n".join(lines)) if lines else "No upcoming events found."), None
 
 
 @tool(response_format="content_and_artifact")
@@ -89,11 +91,13 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         return await missing_details.ask(user_id, calendar_clarify.TOOL, calendar_clarify.action(summary), needed, state,
                                          known={"summary": summary, "when": when_said,
                                                 "attendees": ", ".join(attendees or []), "location": location})
-    return await make_draft(user_id, summary, start_iso, end_iso, attendees or [], location)
+    unchecked = [a for a in untrusted.addresses_in(attendees or []) if not missing_details.said_by_user(a, state)]
+    return await make_draft(user_id, summary, start_iso, end_iso, attendees or [], location, unchecked)
 
 
 async def make_draft(  # noqa: PLR0913 - the event's fields
     user_id: uuid.UUID, summary: str, start_iso: str, end_iso: str, attendees: list[str], location: str,
+    unchecked: Sequence[str] = (),
 ) -> tuple[str, dict[str, Any] | None]:
     """The event draft, shown with Yes / No - from the tool, or from code
     when the user's answer completed it (agent/clarify/calendar.py). No end:
@@ -120,7 +124,8 @@ async def make_draft(  # noqa: PLR0913 - the event's fields
     attendee_note = f", with {', '.join(attendees)}" if attendees else ""
     return drafts.shown(
         f"Draft ready - {summary} from {start_iso} to {end_iso}{attendee_note}.\n"
-        f"Create it? Or tell me what to change.", item)
+        + (f"{untrusted.check_note(unchecked)}\n" if unchecked else "")
+        + f"Create it? Or tell me what to change.", item)
 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:

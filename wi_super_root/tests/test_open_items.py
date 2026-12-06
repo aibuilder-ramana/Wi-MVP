@@ -434,3 +434,27 @@ async def test_the_router_sees_at_most_the_newest_waiting_items(monkeypatch):
     monkeypatch.setattr(graph_module.router, "decide", decide)
     _, items = await graph_module._route(None, USER, "yes")
     assert len(items) == graph_module.MAX_WAITING_IN_PROMPT and items[0].ref == many[0].ref
+
+
+async def test_changing_a_draft_closes_the_old_one_after_the_agent_drafts_again(agent, monkeypatch):
+    superseded, order = [], []
+
+    async def route(graph_, user_id, question):
+        return confirm.Decision("modify", "aaaa1111"), []
+
+    async def supersede(user_id, ref):
+        order.append("supersede")
+        superseded.append(ref)
+        return True
+
+    original = agent.graph.ainvoke
+
+    async def ainvoke(state, config):
+        order.append("agent")
+        return await original(state, config)
+
+    monkeypatch.setattr(graph_module, "_route", route)
+    monkeypatch.setattr(graph_module.pending, "supersede", supersede)
+    monkeypatch.setattr(agent.graph, "ainvoke", ainvoke)
+    await graph_module.ainvoke_agent(USER, "910000000000", "make it 4pm")
+    assert order == ["agent", "supersede"] and superseded == ["aaaa1111"]       # the agent re-drafts first

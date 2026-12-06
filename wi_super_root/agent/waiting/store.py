@@ -194,6 +194,25 @@ async def claim(session: AsyncSession, action: PendingAgentAction) -> PendingAge
     return row
 
 
+async def supersede(user_id: uuid.UUID, item_ref: str) -> bool:
+    """The draft the user changed is closed once a newer draft of the same
+    kind is waiting - so the [Yes] on the old message can't send the old
+    content. Untouched if the agent didn't make a new one (it asked a
+    question instead, or failed). True if closed."""
+    async with db_manager.session() as session:
+        items = await live_items(session, user_id)
+        old = find(items, item_ref)
+        if old is None or not any(i.kind == old.kind and i.created_at > old.created_at for i in items):
+            return False
+        claimed = await claim(session, old)
+        if claimed is None:
+            return False
+        claimed.status = PendingActionStatus.CANCELLED
+        claimed.payload = {**(claimed.payload or {}), "superseded": True}
+        await session.commit()
+        return True
+
+
 def find(items: Sequence[PendingAgentAction], item_ref: str) -> PendingAgentAction | None:
     item_ref = (item_ref or "").strip().lower().lstrip("#")
     if not item_ref:

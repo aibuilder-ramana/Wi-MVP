@@ -311,7 +311,11 @@ async def _carry_out(  # noqa: PLR0913 - the turn's parts
     message goes into the thread once."""
     notes = " ".join(p.note for p in plans if p.agent_runs and p.note)
     if all(p.agent_runs for p in plans):
-        return await _run_agent(graph, config, f"{notes} {said}" if notes else said, open_items_on)
+        reply = await _run_agent(graph, config, f"{notes} {said}" if notes else said, open_items_on)
+        if plans[0].replaces:
+            # "Make it 4pm": the agent drafted the new version; the old one's [Yes] must not send.
+            await pending.supersede(config["configurable"]["user_id"], plans[0].replaces)
+        return reply
     messages: list[OutboundMessage] = []
     recorded = False
     if any(p.agent_runs for p in plans):

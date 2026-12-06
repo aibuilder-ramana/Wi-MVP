@@ -122,4 +122,5 @@ model changes. `tests/test_evals_cases.py` keeps every case well-formed.
     python3 -m wi_super_root.evals_reply_router     every kind of waiting item, several waiting, one message answering several
     python3 -m wi_super_root.evals_missing_details  an answer to "What should the email say?" / "When should it be?"
     python3 -m wi_super_root.evals_reminders        reminder times (fixed "now") and reminder settings
+    python3 -m wi_super_root.evals_untrusted        instructions hidden in emails / invites are never acted on
     python3 -m wi_super_root.evals                  whole conversations through the agent

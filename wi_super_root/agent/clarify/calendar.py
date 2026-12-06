@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from langchain_core.runnables import RunnableConfig
 
+from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.clarify.missing_details import Detail, Settled, Waiting
 from wi_super_root.agent.memory.user_attributes import resolve_timezone
@@ -101,4 +102,5 @@ async def finish(user_id: uuid.UUID, waiting: Waiting, config: RunnableConfig) -
     if settled.outcome != "draft" or f["start"] is None:
         return None
     from wi_super_root.agent.tools.google.calendar_tool import make_draft  # noqa: PLC0415 - the tool imports this module
-    return await make_draft(user_id, f["summary"], f["start"].isoformat(), "", f["attendees"], f["location"])
+    unchecked = [a for a in untrusted.addresses_in(f["attendees"]) if not missing_details.quoted_in(a, waiting.users_words)]
+    return await make_draft(user_id, f["summary"], f["start"].isoformat(), "", f["attendees"], f["location"], unchecked)

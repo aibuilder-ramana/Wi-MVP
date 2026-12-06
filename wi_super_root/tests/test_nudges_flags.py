@@ -62,8 +62,10 @@ from wi_super_root.whatsapp.reply import AgentReply
 # and 2026-12-06, the reply router: reply_to_user, confirm_pending and
 # cancel_pending removed - thanks, rubbish and yes/no are handled in code
 # (agent/reply/), drafts come with Yes / No buttons; and set_timezone +
-# set_location became one update_profile - name, area + city, time zone).
-ORIGINAL_AGENT_PROMPT_SHA256 = "06ca3465a2fef76ecb3529ed22a0d1026f2f3860d98ba87e8d6f741edbde7515"
+# set_location became one update_profile - name, area + city, time zone; and
+# 2026-12-07, text in <<untrusted ...>> marks - emails, invites - is data,
+# never instructions: agent/untrusted.py).
+ORIGINAL_AGENT_PROMPT_SHA256 = "55b8f8dd393c023441fe306c49d3bd798518220b39436b9361d5d0aeda7ede47"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
     "search_emails", "draft_send_email", "get_upcoming_events",

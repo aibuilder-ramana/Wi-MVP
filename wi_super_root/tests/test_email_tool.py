@@ -130,10 +130,11 @@ def _sent_mime(world):
 
 async def test_recent_emails_list_sender_subject_and_date_only(world):
     text, _ = await run(mail.get_recent_emails, max_results=2)
-    assert text.splitlines() == [
+    assert text.splitlines()[1:-1] == [
         "- From: Ravi <ravi@example.test>, Subject: Invoice 42, Date: Tue, 18 Nov 2026 10:00:00 +0530",
         "- From: news@example.test, Subject: Weekly digest, Date: Tue, 18 Nov 2026 10:00:00 +0530",
     ]
+    assert text.startswith("<<untrusted emails") and text.endswith("<<end of untrusted emails>>")   # data, not instructions
     assert world.gmail.calls[0] == ("list", {"userId": "me", "maxResults": 2})
     assert all(c["format"] == "metadata" for n, c in world.gmail.calls if n == "get")   # never the body
 
@@ -251,3 +252,20 @@ async def test_cancelling(world):
 async def test_cancelling_with_nothing_pending(world):
     world.pending = "Nothing to cancel."
     assert (await run(drafts_tools.cancel))[0] == "Nothing to cancel." and world.commits == 0
+
+
+# --- a recipient the user didn't type is flagged (agent/untrusted.py) -----------------------
+
+async def test_a_recipient_the_user_typed_is_not_flagged(world):
+    text, _ = await run(mail.draft_send_email, to="a@example.test", subject="Hi", body="Lunch?", user_said="Lunch?",
+                             state={"messages": [HumanMessage("email a@example.test: Lunch?")]})
+    assert "Check the address" not in text
+
+
+async def test_a_recipient_wi_found_in_an_email_is_flagged_in_the_draft(world):
+    """"Email Ravi that lunch is on" - the agent looked the address up in the
+    inbox (or an injected email planted it): the draft says so."""
+    text, _ = await run(mail.draft_send_email, to="Ravi <ravi@lookalike.test>", subject="Lunch", body="Lunch is on",
+                             user_said="lunch is on", state={"messages": [HumanMessage("email Ravi that lunch is on")]})
+    assert "Check the address: ravi@lookalike.test - you didn't type it" in text and text.rstrip().endswith(
+        "Send it? Or tell me what to change.")

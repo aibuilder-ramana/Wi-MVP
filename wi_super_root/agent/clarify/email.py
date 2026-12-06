@@ -13,6 +13,7 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
+from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.clarify.missing_details import Detail, Settled, Waiting
 
@@ -73,4 +74,5 @@ async def finish(user_id: uuid.UUID, waiting: Waiting, config: RunnableConfig) -
         return None
     from wi_super_root.agent.tools.google.email_tool import make_draft  # noqa: PLC0415 - the tool imports this module
     f = settled.fields
-    return await make_draft(user_id, f["to"], f["subject"], f["body"])
+    unchecked = [a for a in untrusted.addresses_in(f["to"]) if not missing_details.quoted_in(a, waiting.users_words)]
+    return await make_draft(user_id, f["to"], f["subject"], f["body"], unchecked)

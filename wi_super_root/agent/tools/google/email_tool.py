@@ -9,6 +9,7 @@ in-memory handoff or a LangGraph interrupt).
 """
 import base64
 import uuid
+from collections.abc import Sequence
 from email.mime.text import MIMEText
 from email.utils import getaddresses
 from typing import Annotated, Any, Dict, List, Optional, Tuple
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
+from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import (
@@ -60,7 +62,7 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tu
         ).execute()
         headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
         lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, Date: {headers.get('Date', '?')}")
-    return ("\n".join(lines) if lines else "No recent emails found."), None
+    return (untrusted.wrap("emails", "\n".join(lines)) if lines else "No recent emails found."), None
 
 
 @tool(response_format="content_and_artifact")
@@ -101,7 +103,7 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
             f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
             f"Date: {headers.get('Date', '?')}" + (f"\n  {snippet}" if snippet else "")
         )
-    return ("\n".join(lines) if lines else "No emails found matching that search."), None
+    return (untrusted.wrap("emails", "\n".join(lines)) if lines else "No emails found matching that search."), None
 
 
 @tool(response_format="content_and_artifact")
@@ -131,19 +133,24 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
     if needed:
         return await missing_details.ask(user_id, email_clarify.TOOL, email_clarify.action(to), needed, state,
                                          known={"to": to, "subject": subject})
-    return await make_draft(user_id, to, subject, body)
+    unchecked = [a for a in untrusted.addresses_in(to) if not missing_details.said_by_user(a, state)]
+    return await make_draft(user_id, to, subject, body, unchecked)
 
 
-async def make_draft(user_id: uuid.UUID, to: str, subject: str, body: str) -> tuple[str, dict[str, Any] | None]:
+async def make_draft(  # noqa: PLR0913 - the email's fields
+    user_id: uuid.UUID, to: str, subject: str, body: str, unchecked: Sequence[str] = (),
+) -> tuple[str, dict[str, Any] | None]:
     """The email draft, shown with Yes / No - from the tool, or from code
-    when the user's answer completed it (agent/clarify/email.py)."""
+    when the user's answer completed it (agent/clarify/email.py).
+    unchecked: recipients the user didn't type - flagged in the draft."""
     subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
     await missing_details.done(user_id, email_clarify.TOOL)
     return drafts.shown(
         f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
-        f"Send it? Or tell me what to change.", item)
+        + (f"{untrusted.check_note(unchecked)}\n" if unchecked else "")
+        + "Send it? Or tell me what to change.", item)
 
 
 _REPLY_HEADERS = ["From", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID", "References"]
