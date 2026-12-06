@@ -1,7 +1,7 @@
 """The incident transcript, end to end through the real yes/no tools, the real
 service and a real database: a demo-flagged account is mid-conversation about Diwali,
 Wi has asked about a payment deadline, and the user says "yes". The one yes/no step
-(agent/reply/router.py) names the suggestion; confirm_pending answers it."""
+(agent/reply/router.py) names the suggestion; waiting/drafts.carry_out answers it."""
 import os
 import uuid
 from datetime import UTC, datetime, timedelta, timezone

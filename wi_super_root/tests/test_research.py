@@ -30,11 +30,6 @@ from wi_super_root.whatsapp.formatting import (
 USER = uuid.uuid4()
 
 
-async def _nothing_waiting(*_args):
-    return graph_module.waiting_answer.UNRELATED
-
-
-
 def _result(n: int, url: str | None = None) -> _exa.ExaResult:
     return _exa.ExaResult(url=url or f"https://example.com/{n}", title=f"Post {n}", published="2025-12-01", passages=f"story {n}")
 

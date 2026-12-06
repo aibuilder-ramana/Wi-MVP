@@ -204,7 +204,7 @@ async def test_forget_covers_both_and_waits_for_a_yes(db, monkeypatch):
     monkeypatch.setattr(memory_tool.memory_shape, "matching", pick)
     config = {"configurable": {"user_id": user_id}}
     reply = await memory_tool.forget.ainvoke({"what": "my diet and Anya"}, config=config)
-    assert "- Vegetarian\n- Anya is 7" in reply and "Reply yes" in reply
+    assert "- Vegetarian\n- Anya is 7" in reply and reply.endswith("Forget it?")
     assert await user_preferences.load(user_id) == ("Vegetarian",)       # nothing gone before the yes
 
     reply, _ = await drafts_tools.carry_out(config=config)

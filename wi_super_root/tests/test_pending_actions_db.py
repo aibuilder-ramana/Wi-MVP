@@ -1,6 +1,6 @@
 """What is waiting for the user's answer, against a real Postgres: drafting,
 which items count (kinds, users, expiry, status, the Nudges plumbing), and
-which one confirm_pending / cancel_pending act on (pending.choose). The one
+which one a yes or no acts on (pending.choose, waiting/drafts.py). The one
 yes/no step itself is in test_pending_actions.py."""
 from datetime import UTC, datetime, timedelta
 
@@ -98,7 +98,7 @@ async def test_reminder_questions_count_only_with_the_nudges_plumbing(db, nudges
     assert [a.kind for a in await _live(db, user_id)] == ["nudge_cancel"]       # a time zone isn't a yes/no
 
 
-# --- which one confirm_pending / cancel_pending act on ---------------------------
+# --- which one a yes or no acts on ----------------------------------------------
 
 async def test_nothing_waiting_says_so(db, nudges_off):
     user_id = await add_user(db)
