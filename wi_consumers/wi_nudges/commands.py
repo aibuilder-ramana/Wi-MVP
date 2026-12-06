@@ -28,6 +28,7 @@ from wi_common.db.models import (
     PendingActionStatus,
     PendingAgentAction,
 )
+from wi_common.utils.timezones import e164
 
 from . import payloads, presentation, reading, schemas, time_rules
 from . import repository as repo
@@ -49,7 +50,7 @@ from .recurrence import describe
 from .schemas import ButtonSpec, NudgeCommand, NudgeContext, NudgeReply, NudgeStatus
 from .state_machine import Event, can_apply, is_noop
 from .state_machine import apply as apply_event
-from .time_rules import Resolved, localize
+from .time_rules import Resolved, localize, phone_timezone
 
 LlmComplete = schemas.LlmComplete | None
 S = NudgeStatus
@@ -175,24 +176,38 @@ class _Draft:
         return _Question("nudge_pending_create", payload, text, status, buttons_for)
 
 
+def _store_zone(prefs: NudgePreference, zone: str, source: str) -> None:
+    """Into the user's one zone (users.timezone) by the same rule as
+    everywhere else: never a weaker source over a stronger one."""
+    if prefs.user is not None:
+        prefs.user.set_timezone(zone, source)
+
+
 async def _pick_timezone(
     session: AsyncSession, ctx: NudgeContext, prefs: NudgePreference, explicit_tz: str | None,
 ) -> tuple[str | None, str | None]:
-    """Timezone: stored preference > Calendar (disclosed) > explicit in the
-    request > ask. The explicit zone in a request applies to that reminder;
-    it only becomes the stored preference if none exists. Returns (zone, note);
-    no zone means the user must be asked."""
+    """The zone for this reminder, by the same rules as the agent
+    (user_attributes.resolve_timezone): a zone named in the request (for this
+    reminder; stored only if none is) > the user's one stored zone > their
+    Calendar's > their phone country's when it has one zone. Calendar and
+    phone are said in the reply. Returns (zone, note); no zone (a phone
+    country with several, e.g. +1) means the user must be asked."""
     if explicit_tz:
         if not prefs.timezone:
-            prefs.timezone, prefs.timezone_source = explicit_tz, "user"
+            _store_zone(prefs, explicit_tz, "user")
         return explicit_tz, None
     if prefs.timezone:
         return prefs.timezone, None
+    change = ' - say "change my time zone" if that\'s wrong.'
     calendar_tz = await repo.calendar_timezone(session, ctx.user_id)
-    if not calendar_tz:
-        return None, None
-    prefs.timezone, prefs.timezone_source = calendar_tz, "calendar"
-    return calendar_tz, f"Using {time_rules.friendly_tz(calendar_tz)} time from your calendar - say \"change my time zone\" if that's wrong."
+    if calendar_tz:
+        _store_zone(prefs, calendar_tz, "calendar")
+        return calendar_tz, f"Using {time_rules.friendly_tz(calendar_tz)} time from your calendar{change}"
+    phone_tz = phone_timezone(e164(ctx.from_number))
+    if phone_tz:
+        _store_zone(prefs, phone_tz, "phone")
+        return phone_tz, f"Using {time_rules.friendly_tz(phone_tz)} time{change}"
+    return None, None
 
 
 async def _settle_time(
@@ -786,7 +801,7 @@ async def _time_zone(
     zone = phrase.timezone if phrase else None
     if zone is None:
         return reply(S.NEEDS_CLARIFICATION, "Which time zone should I use? (For example \"Pacific\", \"New York\" or \"London\".)")
-    prefs.timezone, prefs.timezone_source = zone, "user"
+    _store_zone(prefs, zone, "user")
     pending = await _latest_pending_create(session, ctx, "timezone")
     if pending is not None:
         pending.status = PendingActionStatus.EXECUTED
