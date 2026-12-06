@@ -423,3 +423,47 @@ async def test_remember_saves_a_short_term_fact_with_its_end_and_refuses_one_alr
 
     result = await memory_tool.remember.ainvoke(_remember_call("I was in Delhi yesterday"), config=config)
     assert result.content == memory_tool.OVER
+
+
+# --- "I'll remember: X" comes with [Undo] ----------------------------------------------------
+
+@needs_db
+@pytest.mark.parametrize(("said", "shaped_as"), [
+    ("always reply in Hindi", shape.Shaped("ok", "preference", "Reply in Hindi", "language")),
+    ("my daughter Anya is 7", shape.Shaped("ok", "memory", "Daughter Anya is 7", "person:anya", 6, ("Anya",))),
+])
+async def test_a_new_memory_comes_with_undo_and_undo_forgets_it(db, monkeypatch, said, shaped_as):
+    from wi_super_root.agent.waiting import drafts
+
+    user_id = await add_user(db)
+
+    async def shaped(what, words, saved, *, user_id, today):
+        return shaped_as
+
+    monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
+    config = {"configurable": {"user_id": user_id}}
+    result = await memory_tool.remember.ainvoke(_remember_call(said), config=config)
+    assert result.content == f'I\'ll remember: "{shaped_as.text}".'
+    assert [b["title"] for b in result.artifact["buttons"]] == ["Undo"]
+    async with db.session() as session:
+        undo = (await session.execute(select(PendingAgentAction))).scalar_one()
+    assert undo.kind == "undo_memory" and undo.payload["summary"] == shaped_as.text
+    text, _ = await drafts.undo_added(config, result.artifact["buttons"][0]["id"].split(":")[1])
+    assert text == "Okay - I won't remember that."
+    assert await user_preferences.load(user_id) == ()
+    async with db.session() as session:
+        assert await user_memory.active(session, user_id) == []
+
+
+@needs_db
+async def test_an_update_to_something_saved_has_no_undo(db, monkeypatch):
+    user_id = await add_user(db)
+
+    async def shaped(what, words, saved, *, user_id, today):
+        return shape.Shaped("ok", "preference", f"Reply in {words}", "language")
+
+    monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
+    config = {"configurable": {"user_id": user_id}}
+    await memory_tool.remember.ainvoke(_remember_call("Hindi"), config=config)
+    result = await memory_tool.remember.ainvoke(_remember_call("Tamil"), config=config)
+    assert result.content.startswith("Updated:") and result.artifact is None

@@ -53,6 +53,7 @@ RSVP = _item(0xA6, "respond_event", summary="Priya's farewell", start_iso="2026-
 FOOD = _item(0xA7, "place_food_order", restaurant_name="Meghana Foods", to_pay="₹642")
 FORGET = _item(0xA8, "forget_memory", summary="that you're vegetarian")
 REPLY = _item(0xA9, "send_email", to="hr@acme.example", thread_id="t1", replying_to="HR <hr@acme.example>")
+SAVED = _item(0xAC, "undo_memory", memory_ids=["m1"], summary="Vegetarian, no eggs")
 ADDED = _item(0xAB, "undo_event", event_id="ev1", summary="Focus time", start_iso="2026-12-09T15:00")
 QUEUED = _item(0xAA, "send_email", to="ravi@example.com", subject="Rent for December", send_at="2026-12-07T10:00:20+00:00")
 # --- reminder questions -----------------------------------------------------------------
@@ -101,6 +102,7 @@ SHOWED_ASHA = (user("mail asha the goa plan"), wi("Draft ready - To: asha@exampl
 SHOWED_EVENT = (user("put dentist on wednesday 3pm"), wi("Draft ready - Dentist from 2026-12-09T15:00 to 15:30.\nCreate it?"))
 SHOWED_FOOD = (user("order my usual from meghana"), wi("Your order from Meghana Foods: 1 Chicken Biryani, ₹642. Place it?"))
 SHOWED_FORGET = (user("forget that I'm vegetarian"), wi("I'll forget: that you're vegetarian. Forget it?"))
+SAVED_IT = (user("remember I'm vegetarian, no eggs"), wi('I\'ll remember: "Vegetarian, no eggs".'))
 ADDED_IT = (user("block wednesday 3pm for focus"), wi("Added to your calendar: Focus time, 2026-12-09T15:00 to 15:30."))
 SENDING = (user("yes"), wi("Sending to ravi@example.com in 20 seconds."))
 ASKED_SCOPE = (user("cancel gym"), wi('"gym" repeats every Monday. Cancel just this one, or all future ones?'))
@@ -274,6 +276,12 @@ CASES = [
     Case("Hinglish repeat", "kya bola? phir se bhejo", (SCOPE,), ASKED_SCOPE, Decision("repeat", SCOPE.ref)),
     Case("repeat the email one of two", "show me the email to asha again", (ASHA, RAVI), (), Decision("repeat", ASHA.ref)),
     Case("repeat is not a yes", "say that again", (RAVI,), SHOWED_RAVI, Decision("repeat", RAVI.ref)),
+    # --- 19. undo a memory just saved --------------------------------------------------------------------------
+    Case("undo the memory", "undo", (SAVED,), SAVED_IT, answer(SAVED, "u")),
+    Case("don't remember that", "no, don't remember that", (SAVED,), SAVED_IT, answer(SAVED, "u")),
+    Case("Hinglish forget it", "galat hai, bhool jao", (SAVED,), SAVED_IT, answer(SAVED, "u")),
+    Case("thanks after saving is not undo", "thanks!", (SAVED,), SAVED_IT, ACK),
+    Case("another thing to remember is new", "also remember I'm allergic to peanuts", (SAVED,), SAVED_IT, NEW),
     # --- 18. undo an event added at once (a hold, no one invited) -------------------------------------------
     Case("undo the hold", "undo", (ADDED,), ADDED_IT, answer(ADDED, "u")),
     Case("remove it", "remove it, wrong day", (ADDED,), ADDED_IT, answer(ADDED, "u")),

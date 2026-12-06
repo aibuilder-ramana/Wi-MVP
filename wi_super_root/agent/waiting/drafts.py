@@ -67,7 +67,8 @@ def _executors() -> dict[str, _Execute]:
 ALREADY_SETTLED = "That one is already done or isn't waiting any more - nothing more to do."
 
 async def undo_added(config: RunnableConfig, item: str) -> _Reply:
-    """[Undo] on an event added at once (calendar_tool._add_at_once)."""
+    """[Undo] on an event added at once (calendar_tool._add_at_once) or a
+    memory just saved (memory_tool.remember)."""
     user_id = _user(config)
     try:
         async with db_manager.session() as session:
@@ -77,6 +78,10 @@ async def undo_added(config: RunnableConfig, item: str) -> _Reply:
             claimed = await pending.claim(session, action)
             if claimed is None:
                 return ALREADY_SETTLED, None
+            if claimed.kind == pending.UNDO_MEMORY_KIND:
+                from wi_super_root.agent.tools.user import memory_tool  # noqa: PLC0415 - see _executors
+                await memory_tool.forget_memories(claimed, session, user_id)
+                return "Okay - I won't remember that.", None
             from wi_super_root.agent.tools.google.calendar_tool import remove_added_event  # noqa: PLC0415 - see _executors
             return await remove_added_event(claimed, session, user_id)
     except Exception:
