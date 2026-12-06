@@ -798,12 +798,17 @@ async def _time_zone(
 async def settings(
     session: AsyncSession, ctx: NudgeContext, command: NudgeCommand, llm_complete: LlmComplete,
 ) -> NudgeReply:
-    """The setting the tool call names (command.setting). No setting, but a
-    time zone question is waiting: the message is its answer."""
+    """The setting the tool call names (command.setting). No setting: a
+    waiting time zone question makes the message its answer; otherwise one
+    narrow call reads it from their words (reading.read_setting); still
+    unclear, they are asked."""
     prefs = await repo.get_or_create_preferences(session, ctx.user_id)
     setting = command.setting
     if setting is None and await _latest_pending_create(session, ctx, "timezone") is not None:
         setting = "time_zone"
+    if setting is None:
+        # The agent's call didn't name one: read it from their words.
+        setting = await reading.read_setting(command.request, llm_complete, user_id=ctx.user_id)
     if setting == "time_zone":
         return await _time_zone(session, ctx, command, prefs, llm_complete)
     if setting == "reminders_off":

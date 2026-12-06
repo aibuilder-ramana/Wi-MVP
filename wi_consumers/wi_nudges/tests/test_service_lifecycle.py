@@ -415,12 +415,18 @@ async def test_stop_messaging_me_opts_out_without_deleting_anything(db, make_use
     assert (await get_occurrence_row(db, occ)).state == "SCHEDULED"
 
 
-async def test_a_settings_call_without_a_setting_asks_what_to_change(db, make_user):
+@pytest.mark.parametrize("phrase", ["turn off reminders", "turn reminders off", "no more reminders"])
+async def test_a_settings_call_without_a_setting_reads_it_from_the_words(db, make_user, phrase):
     user_id, phone = await make_user()
-    reply = await run(user_id, phone, "settings", "turn off reminders")      # the agent names the setting, not the words
-    assert reply.text.startswith("What would you like to change")
+    await run(user_id, phone, "settings", phrase)            # the agent left `setting` empty
     async with db.session() as session:
-        assert (await session.get(NudgePreference, user_id)).opted_out_at is None
+        assert (await session.get(NudgePreference, user_id)).opted_out_at is not None
+
+
+async def test_a_setting_that_cant_be_read_asks_what_to_change(db, make_user):
+    user_id, phone = await make_user()
+    reply = await run(user_id, phone, "settings", "change the thing")
+    assert reply.text.startswith("What would you like to change")
 
 
 async def test_turning_reminders_back_on(db, make_user):

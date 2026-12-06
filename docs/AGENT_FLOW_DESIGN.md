@@ -213,6 +213,9 @@ agent/
      `why`; a title is required. The settings / title / "why" regexes and
      the webhook's "stop suggesting promises" path are deleted - that
      message goes to the agent like any other.
+     A settings call without a setting: one narrow call reads it from
+     their words (`reading.read_setting`, checked against the known
+     settings); still unclear, the user is asked.
    - 4c: the questions (time zone, which day, month end, confirm, scope)
      move to `clarify/reminder.py` on the shared waiting items; one time
      zone (the users table) instead of two.

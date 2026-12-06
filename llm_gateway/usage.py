@@ -55,6 +55,8 @@ class Feature(StrEnum):
     NUDGES_DEADLINES = "nudges.deadlines"
     NUDGES_COMMITMENTS = "nudges.commitments"
     NUDGES_TIME_PARSING = "nudges.time_parsing"
+    # Which reminder setting a request means, when the agent didn't say (wi_nudges/reading.py).
+    NUDGES_SETTINGS = "nudges.settings"
     PERSONFINDER_RANK = "personfinder.rank"
     GATEWAY_API = "gateway.api"
     INTERNAL_SCRIPT = "internal.script"

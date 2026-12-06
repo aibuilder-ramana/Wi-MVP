@@ -17,6 +17,7 @@ TZ = "America/Los_Angeles"
 USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
 # The real reading - conftest swaps reading.read for a stand-in (wi_nudges/testing.py) in every other test.
 READ = reading.read
+READ_SETTING = reading.read_setting
 
 
 def fields(**kw):
@@ -169,3 +170,30 @@ def test_a_monthly_31st_asks_about_shorter_months_until_answered():
 def test_a_repeat_that_already_ended_is_asked_again():
     r = place(repeat={"freq": "daily", "interval": 1}, ends_on=date(2026, 10, 1))
     assert r.needs == "past"
+
+
+# --- the setting, when the agent's call didn't name one ---------------------------
+
+def model(answer):
+    async def llm(system, user, usage):
+        llm.usage = usage
+        return answer
+    return llm
+
+
+async def test_a_setting_is_read_and_checked_against_the_known_ones():
+    llm = model('{"setting": "hide_text"}')
+    assert await READ_SETTING("keep my reminders private", llm, user_id=USER) == "hide_text"
+    assert llm.usage.feature.value == "nudges.settings"
+    assert await READ_SETTING("x", model('{"setting": "delete_everything"}'), user_id=USER) is None
+    assert await READ_SETTING("x", model('{"setting": null}'), user_id=USER) is None
+
+
+async def test_no_model_a_failure_or_no_words_reads_no_setting():
+    async def broken(system, user, usage):
+        raise RuntimeError("down")
+
+    assert await READ_SETTING("stop messaging me", None, user_id=USER) is None
+    assert await READ_SETTING("stop messaging me", broken, user_id=USER) is None
+    assert await READ_SETTING("stop messaging me", model("not json"), user_id=USER) is None
+    assert await READ_SETTING(" ", model('{"setting": "reminders_off"}'), user_id=USER) is None
