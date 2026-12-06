@@ -53,6 +53,10 @@ POLICY: dict[str, Secret] = {
     "GOOGLE_CLIENT_SECRET": Secret(_only(WEB, SUPER_ROOT, INGESTION), "Google OAuth client: code exchange and token refresh"),
     "INTERNAL_SERVICE_TOKEN": Secret(_only(WEB, SUPER_ROOT, INGESTION, NUDGES, GATEWAY, CRITICALITY), "Service-to-service calls (X-Service-Token)"),
     "JEV_API_KEY": Secret(_only(CRITICALITY), "Calls to TypeSafe AI's Jev model (criticality score)"),
+    # wi_connectors.wi_linkedin runs in-process wherever a LinkedIn link is
+    # pasted: the website (onboarding, Workspace) and the WhatsApp agent.
+    "LINKEDIN_DATAMAGNET_API_KEY": Secret(_only(WEB, SUPER_ROOT), "LinkedIn profile lookup by URL (DataMagnet, main)"),
+    "LINKEDIN_REVERSE_CONTACT_API_KEY": Secret(_only(WEB, SUPER_ROOT), "LinkedIn profile lookup by URL (Reverse Contact, backup)"),
     "META_WHATSAPP_ACCESS_TOKEN": Secret(_only(WEB, SUPER_ROOT, NUDGES), "Sends WhatsApp messages: login codes, replies, reminders"),
     "META_WHATSAPP_APP_SECRET": Secret(_only(SUPER_ROOT), "Verifies the signature on Meta's webhook calls"),
     "META_WHATSAPP_WEBHOOK_VERIFY_TOKEN": Secret(_only(SUPER_ROOT), "Meta's webhook subscription handshake"),

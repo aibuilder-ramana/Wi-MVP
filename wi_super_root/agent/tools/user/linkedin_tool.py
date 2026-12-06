@@ -13,6 +13,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+from wi_connectors.wi_linkedin import LinkedInLookupUnavailable
 from wi_super_root.agent.tools.user.connections.linkedin import (
     get_stored_linkedin_context,
     linkedin_connect_fallback_text,
@@ -82,7 +83,12 @@ async def connect_linkedin(linkedin_url: str, config: RunnableConfig) -> str:
         return "That doesn't look like a LinkedIn profile link - could you double check and resend it?"
 
     user_id = config["configurable"]["user_id"]
-    profile = await store_linkedin_profile(user_id, _normalize(match.group(0)))
+    try:
+        profile = await store_linkedin_profile(user_id, _normalize(match.group(0)))
+    except LinkedInLookupUnavailable:
+        # The providers didn't answer in time (wi_linkedin V3). Nothing was
+        # stored, so sending the link again later does the whole lookup.
+        return "I couldn't reach LinkedIn right now - could you send me the link again in a minute?"
 
     if not profile.found:
         return "Got it, but I couldn't find anything for that link - want to try again, or just tell me about your background directly?"

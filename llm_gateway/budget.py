@@ -41,6 +41,9 @@ DEFAULT_DAILY_BUDGET_USD = 5.0
 # variants ("gpt-4o-2024-08-06") use their family's price.
 PRICES_PER_MILLION = {
     "gpt-4o-mini": (0.15, 0.60),
+    # Cached input ($0.01) is not modelled: every input token is charged at
+    # the full rate, which only makes the daily cap stricter.
+    "gpt-6-luna": (0.10, 0.50),
     "gpt-4o": (2.50, 10.00),
     "gpt-4.1-nano": (0.10, 0.40),
     "gpt-4.1-mini": (0.40, 1.60),
