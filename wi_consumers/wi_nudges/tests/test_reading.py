@@ -197,3 +197,41 @@ async def test_no_model_a_failure_or_no_words_reads_no_setting():
     assert await READ_SETTING("stop messaging me", broken, user_id=USER) is None
     assert await READ_SETTING("stop messaging me", model("not json"), user_id=USER) is None
     assert await READ_SETTING(" ", model('{"setting": "reminders_off"}'), user_id=USER) is None
+
+
+# --- checks in code that make a reminder confirmed first -------------------------------------
+
+def test_the_weekday_and_next_weekday_fields_are_checked():
+    r = reading.parse(fields(date="2026-10-30", time="10:00", weekday=4, next_weekday=True))
+    assert (r.weekday, r.next_weekday) == (4, True)
+    assert reading.parse(fields(weekday=9)).weekday is None and reading.parse(fields(weekday=True)).weekday is None
+    assert reading.parse(fields(next_weekday="yes")).next_weekday is False
+
+
+def test_a_named_weekday_that_isnt_the_dates_weekday_is_confirmed_first():
+    """"Friday at 10" read as Saturday the 31st - the off-by-one-day slip."""
+    wrong = place(day=date(2026, 10, 31), clock=time(10, 0), weekday=4)
+    right = place(day=date(2026, 10, 30), clock=time(10, 0), weekday=4)
+    assert wrong.confirm and not right.confirm and wrong.due_local == datetime(2026, 10, 31, 10, 0)
+
+
+def test_next_weekday_is_always_confirmed():
+    assert place(day=date(2026, 11, 6), clock=time(17, 0), weekday=4, next_weekday=True).confirm
+
+
+def test_a_repeat_is_not_checked_against_one_weekday():
+    r = place(repeat={"freq": "weekly", "interval": 1, "byday": [4]}, clock=time(17, 0), weekday=3)
+    assert not r.confirm
+
+
+def test_a_duration_is_never_confirmed_even_with_odd_fields():
+    assert not time_rules.resolve(Reading(in_minutes=30, weekday=2, next_weekday=True, sure=True), NOW, TZ).confirm
+
+
+@pytest.mark.parametrize(("hour", "part", "placed"), [(9, "night", 21), (5, "evening", 17), (7, "morning", 7),
+                                                     (2, "afternoon", 14), (12, "afternoon", 12), (12, "night", 0),
+                                                     (2, "night", 2), (11, "night", 23), (12, "morning", 12)])
+def test_the_part_of_the_day_settles_an_hour_without_am_pm(hour, part, placed):
+    """"aaj raat 9 baje" is 9 PM, not the bare-hour rule's 9 AM."""
+    r = place(day=date(2026, 10, 31), clock=time(hour, 0), no_am_pm=True, part_of_day=part)
+    assert r.due_local.hour == placed and not any("assuming" in a for a in r.assumptions)

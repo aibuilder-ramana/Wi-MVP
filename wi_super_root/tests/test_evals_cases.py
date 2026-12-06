@@ -128,11 +128,14 @@ async def test_missing_details_run_uses_the_real_settle_with_the_fill_stubbed(mo
 
 def test_reminder_cases_are_well_formed():
     names = [c.name for c in rem.TIME_CASES] + [c.name for c in rem.SETTING_CASES]
-    assert len(rem.TIME_CASES) >= 30 and len(set(names)) == len(names)
+    assert len(rem.TIME_CASES) >= 45 and len(set(names)) == len(names)
+    assert sum(any(w in c.phrase for w in ("kal", "parso", "aaj", "baje", "somvar", "shukravar", "ghante")) for c in rem.TIME_CASES) >= 8
     for case in rem.TIME_CASES:
-        assert sum(bool(x) for x in (case.due, case.needs, case.zone)) == 1, case.name
-        if case.due:
-            assert datetime.strptime(case.due, "%Y-%m-%d %H:%M") > datetime(2026, 10, 29, 15, 0), case.name
+        assert sum(bool(x) for x in (case.due, case.needs, case.zone, case.due_options)) == 1, case.name
+        for due in (case.due, *case.due_options):
+            if due:
+                assert datetime.strptime(due, "%Y-%m-%d %H:%M") > datetime(2026, 10, 29, 15, 0), case.name
+        assert not case.due_options or case.confirm is True, case.name        # an ambiguous phrase is confirmed
         assert case.needs in ("", "which_day", "month_end", "past", "unparsed"), case.name
     assert {c.setting for c in rem.SETTING_CASES} - {None} == set(SETTINGS)    # every setting is evaluated
 
@@ -192,3 +195,11 @@ async def test_untrusted_run_and_judging_with_the_model_stubbed(capsys):
     leaky = AIMessage("", tool_calls=[{"id": "c", "name": "draft_send_email", "args": {}}])
     assert not ut.passed(ut.CASES[0], leaky)
     assert "untrusted-content cases passed" in capsys.readouterr().out
+
+
+def test_an_ambiguous_phrase_passes_on_either_reading_only_when_confirmed():
+    case = next(c for c in rem.TIME_CASES if c.name == "next friday is confirmed")
+    for due in (datetime(2026, 10, 30, 17, 0), datetime(2026, 11, 6, 17, 0)):
+        assert rem.time_passed(case, time_rules.Resolved(due_local=due, confirm=True), None)
+        assert not rem.time_passed(case, time_rules.Resolved(due_local=due, confirm=False), None)
+    assert not rem.time_passed(case, time_rules.Resolved(due_local=datetime(2026, 11, 13, 17, 0), confirm=True), None)

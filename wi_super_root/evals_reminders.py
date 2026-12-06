@@ -38,6 +38,7 @@ class TimeCase:
     ends_on: date | None = None
     zone: str = ""                   # a zone the phrase names
     confirm: bool | None = None      # True: must be confirmed first; False: must not be
+    due_options: tuple[str, ...] = ()  # either of these is right (an ambiguous phrase that must be confirmed)
 
 
 TIME_CASES = [
@@ -89,6 +90,24 @@ TIME_CASES = [
     TimeCase("IST", "tomorrow 10am IST", zone="Asia/Kolkata"),
     # --- unusual wording: read, but confirmed first ------------------------------------------------
     TimeCase("the thursday after next", "the thursday after next", due="2026-11-12 09:00", confirm=True),
+    # --- checks in code: "next Friday" is always confirmed; a plain weekday isn't -----------------------
+    TimeCase("next friday is confirmed", "next friday at 5pm", due_options=("2026-10-30 17:00", "2026-11-06 17:00"),
+             confirm=True),
+    TimeCase("a plain weekday is not confirmed", "friday at 10am", due="2026-10-30 10:00", confirm=False),
+    TimeCase("next monday", "next monday morning", due_options=("2026-11-02 09:00", "2026-11-09 09:00"), confirm=True),
+    # --- Hindi / Hinglish ---------------------------------------------------------------------------------
+    TimeCase("kal subah", "kal subah", due="2026-10-30 09:00"),
+    TimeCase("parso shaam 6 baje", "parso shaam 6 baje", due="2026-10-31 18:00"),
+    TimeCase("kal 5 baje is PM", "kal 5 baje", due="2026-10-30 17:00"),
+    TimeCase("aaj raat", "aaj raat", due="2026-10-29 20:00"),
+    TimeCase("aaj raat 9 baje", "aaj raat 9 baje", due="2026-10-29 21:00"),
+    TimeCase("har somvar", "har somvar 9 baje", due="2026-11-02 09:00", repeat={"freq": "weekly", "byday": [0]}),
+    TimeCase("shukravar ko dopahar", "shukravar ko dopahar 2 baje", due="2026-10-30 14:00"),
+    TimeCase("agle shukravar is confirmed", "agle shukravar 11 baje", due_options=("2026-10-30 11:00", "2026-11-06 11:00"),
+             confirm=True),
+    TimeCase("do ghante baad", "do ghante baad", due="2026-10-29 17:00", confirm=False),
+    TimeCase("kal raat 11 baje is 11 PM", "kal raat 11 baje", due="2026-10-30 23:00"),
+    TimeCase("raat 2 baje with no day: which day?", "raat 2 baje", needs="which_day"),
 ]
 
 
@@ -121,7 +140,8 @@ def time_passed(case: TimeCase, got: Resolved, zone: str | None) -> bool:  # noq
         return zone == case.zone
     if case.needs:
         return bool(got.needs == case.needs)
-    if got.needs or got.due_local is None or f"{got.due_local:%Y-%m-%d %H:%M}" != case.due:
+    when = f"{got.due_local:%Y-%m-%d %H:%M}" if got.due_local else ""
+    if got.needs or not when or when not in (case.due_options or (case.due,)):
         return False
     if case.repeat is not None and any((got.recurrence or {}).get(k) != v for k, v in case.repeat.items()):
         return False
@@ -160,7 +180,7 @@ def print_report(times: list[tuple[TimeCase, Resolved, str | None]], settings: l
         ok = time_passed(case, got, zone)
         count += ok
         print(f"[{'PASS' if ok else 'FAIL'}] {case.name}: \"{case.phrase}\" -> {_show(got, zone)}"
-              + ("" if ok else f"  (expected {case.zone or case.needs or case.due})"))
+              + ("" if ok else f"  (expected {case.zone or case.needs or case.due or ' or '.join(case.due_options)})"))
     for setting_case, setting in settings:
         ok = setting == setting_case.setting
         count += ok
