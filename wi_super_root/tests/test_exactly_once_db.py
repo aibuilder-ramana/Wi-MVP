@@ -70,7 +70,9 @@ async def test_a_yes_and_a_no_at_once_do_one_of_them(db, monkeypatch):
     config = {"configurable": {"user_id": user_id}}
     replies = await asyncio.gather(drafts.carry_out(config, pa.ref(item)), drafts.cancel(config, pa.ref(item)))
     status = await _status(db, item)
-    assert drafts.ALREADY_SETTLED in [text for text, _ in replies]           # the loser does nothing
+    # The loser does nothing: it either waited on the row lock and found the draft settled,
+    # or came after the winner committed and found nothing waiting - both say so.
+    assert any(text == drafts.ALREADY_SETTLED or text.startswith("There's nothing waiting") for text, _ in replies)
     assert (status, len(sent)) in ((PendingActionStatus.EXECUTED, 1), (PendingActionStatus.CANCELLED, 0))
 
 
