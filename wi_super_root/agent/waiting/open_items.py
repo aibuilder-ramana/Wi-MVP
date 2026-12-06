@@ -116,6 +116,23 @@ async def ask_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str, 
     return str((item.payload or {}).get("question") or ""), buttons
 
 
+# Button titles for the answer codes that have a fixed meaning (WhatsApp: at
+# most 3 buttons, 20 characters each); free-text answers get no button.
+_TITLES = {"y": "Yes", "n": "No", "u": "Undo", JUST_SUGGEST_ANSWER: "Just suggest", MAKE_PLAN_ANSWER: "Make it a plan",
+           "1": "The first one", "2": "The second one", "d": "Details", "s": "Don't suggest"}
+NOTHING_TO_REPEAT = "Nothing is waiting for your answer right now."
+
+
+async def show_again(user_id: uuid.UUID, item: PendingAgentAction) -> tuple[str, list[ReplyButton]]:
+    """"Show me the draft again" / "what did you ask?": the item once more,
+    with its buttons - a parked question is unparked and asked again."""
+    if item.kind in PARKABLE:
+        return await ask_again(user_id, item)
+    ref = pending.ref(item)
+    codes = [code for code, _ in pending.answers_for(item) if code in _TITLES][:3]
+    return f"Still waiting: {pending.describe(item)}.", [button(ref, code, _TITLES[code]) for code in codes]
+
+
 def _waiting_line(item: PendingAgentAction) -> str:
     p = item.payload or {}
     if item.kind == CLARIFY_KIND:

@@ -6,6 +6,7 @@ daily budget) decides what the message is:
              (yes / no / an option / the details / Just suggest)
     modify   it changes a detail of one waiting draft ("make it 3pm")
     which    it answers something, but it can't tell which item
+    repeat   show a waiting item again ("what was the draft?", "kya bola?")
     ack      a thanks, ok, a greeting or small talk - nothing to do
     rubbish  random characters or text with no meaning in any language
     new      a new request or question - the agent handles it
@@ -44,7 +45,7 @@ from wi_super_root.agent.waiting.store import Item
 
 logger = logging.getLogger("wi_super_root.agent.reply.router")
 
-DECISIONS = ("answer", "modify", "which", "ack", "rubbish", "new")
+DECISIONS = ("answer", "modify", "which", "repeat", "ack", "rubbish", "new")
 MAX_OUTPUT_TOKENS = 500
 ACK_MAX_CHARS = 200
 
@@ -55,6 +56,7 @@ _PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's an
 - "modify" - it changes a detail of one waiting draft ("make it 3pm", "add Priya", "say thanks instead"). "answers" has one entry: that item, with answer "".
 - "which" - it answers something but you can't tell which waiting item: a bare "yes" with two items waiting and the last messages don't show which one Wi just asked about.
 - "ack" - it only thanks, acknowledges, greets or makes small talk ("thanks", "ok", "great", "hi", "good morning", "how are you"), with nothing to do. "reply" is Wi's short, warm reply in the user's language (under 150 characters, no emoji, no question unless it's a greeting: "Hi! What can I help with?").
+- "repeat" - they ask to see a waiting item again or what Wi asked ("show me the draft again", "what was the question?", "kya bola?", "say that again"). "answers" has one entry: that item, with answer "" - or [] if they don't say which (the newest is shown).
 - "rubbish" - random characters or text that means nothing in any language ("asdfgh", "jjjj kk"). A short word in another language, a name, a number or a typo of a real request is NOT rubbish.
 - "new" - a new request or question, or a reply to something else Wi said in the last messages (a "yes" to "want more options?" is not a yes to a draft).
 
@@ -140,32 +142,52 @@ def parse(raw: str, items: Sequence[Item]) -> Decision:
     """The model's JSON, checked against what is actually waiting: an item
     that doesn't exist or an answer it doesn't take is never acted on - and
     if any one answer can't be placed, none is (which)."""
+    return checked(raw, items)[0]
+
+
+def _no_answer(decision: str, data: dict[str, Any], items: Sequence[Item]) -> Decision:
+    """ack: Wi's short reply; repeat: the item named, if it is waiting."""
+    if decision == "ack":
+        return Decision("ack", reply=str(data.get("reply") or "").strip()[:ACK_MAX_CHARS])
+    named = next((i.ref for i in items if i.ref == str((_matches(data) or [{}])[0].get("item") or "").strip().lower()), "")
+    return Decision("repeat", named)
+
+
+def checked(raw: str, items: Sequence[Item]) -> tuple[Decision, str]:  # noqa: PLR0911 - one return per decision
+    """parse(), plus what was wrong when the model named an item that isn't
+    waiting or an answer that item doesn't take ("" when nothing was) - so
+    decide() can give it one more try before asking "which one?"."""
     data = json.loads(raw)
     decision = data.get("decision") if data.get("decision") in DECISIONS else "new"
     if decision == "which":
-        return Decision("which") if items else NEW
+        return (Decision("which") if items else NEW), ""
     if decision in ("rubbish", "new"):
-        return Decision(decision)
-    if decision == "ack":
-        return Decision("ack", reply=str(data.get("reply") or "").strip()[:ACK_MAX_CHARS])
+        return Decision(decision), ""
+    if decision in ("ack", "repeat"):
+        return _no_answer(decision, data, items), ""
     by_ref = {i.ref: i for i in items}
     found: list[Decision] = []
     for match in _matches(data):
-        item = by_ref.get(str(match.get("item") or "").strip().lower())
+        ref = str(match.get("item") or "").strip().lower()
+        item = by_ref.get(ref)
         if item is None:
-            return Decision("which") if decision == "answer" and items else NEW
+            return (Decision("which") if decision == "answer" and items else NEW), f'item "{ref}" is not waiting'
         if decision == "modify":
-            return Decision("modify", item.ref)
+            return Decision("modify", item.ref), ""
         answer = str(match.get("answer") or "").strip().lower()
         if answer not in {code for code, _ in item.answers}:
-            return Decision("which")
+            return Decision("which"), f"item {item.ref} does not take the answer '{answer}'"
         if all(d.item != item.ref for d in found):
             found.append(Decision("answer", item.ref, answer, request=str(match.get("request") or "").strip()))
     if not found:
-        return Decision("which") if decision == "answer" and items else NEW
+        return (Decision("which") if decision == "answer" and items else NEW), ""
     first, *more = found
     return Decision("answer", first.item, first.answer, request=first.request,
-                    rest=str(data.get("rest") or "").strip(), more=tuple(more))
+                    rest=str(data.get("rest") or "").strip(), more=tuple(more)), ""
+
+
+RETRY_NOTE = ("\n\nYour previous reply was not valid: {problem}. Use only the item ids listed above and only "
+              "the answer codes listed for that item.")
 
 
 async def decide(
@@ -182,7 +204,13 @@ async def decide(
     )
     try:
         client = fast_client(LLMUsage(Feature.AGENT_CONFIRMATION, user_id))
-        decision = parse(await acomplete(client, _PROMPT, prompt, MAX_OUTPUT_TOKENS, _FORMAT, 0.0), items)
+        decision, problem = checked(await acomplete(client, _PROMPT, prompt, MAX_OUTPUT_TOKENS, _FORMAT, 0.0), items)
+        if problem:
+            # One more try with what was wrong; still wrong: "which one?" (never a guess).
+            logger.info("reply router named something not waiting; trying once more", extra={"problem": problem})
+            retry = RETRY_NOTE.format(problem=problem)
+            decision, problem = checked(await acomplete(client, _PROMPT, prompt + retry, MAX_OUTPUT_TOKENS, _FORMAT, 0.0),
+                                        items)
     except Exception:
         logger.exception("reply router failed, treating the message as new")
         return NEW
