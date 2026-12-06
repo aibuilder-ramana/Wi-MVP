@@ -1,6 +1,6 @@
 """Open items: one list of everything Wi is waiting on the user for.
 
-Drafts, reminder questions, a tool's missing details (awaiting.py),
+Drafts, reminder questions, a tool's missing details (agent/clarify/missing_details.py),
 clarifying questions before an answer and the plan offer after one all live
 in pending_agent_actions (no new table). Each owner keeps its own questions
 next to it; this is the shared part:

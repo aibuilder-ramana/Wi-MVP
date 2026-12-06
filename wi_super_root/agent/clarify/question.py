@@ -57,7 +57,7 @@ from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.config import get_settings
 
-logger = logging.getLogger("wi_super_root.agent.tools.answers.clarify.in_answer")
+logger = logging.getLogger("wi_super_root.agent.clarify.question")
 
 CLARIFY_ARTIFACT_KIND = "clarify"
 USER_TURNS = 3

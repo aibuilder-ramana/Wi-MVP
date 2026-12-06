@@ -176,7 +176,7 @@ per version and holds the whole list, not just what changed.
 
 ### 8. What happens inside `get_answer` (between steps 1 and 2)
 
-1. Clarification first, before any score (`agent/tools/answers/clarify/in_answer.py`): one gpt-4o
+1. Clarification first, before any score (`agent/clarify/question.py`): one gpt-4o
    call (`agent.research`) reads the question - its topic, how big it is, whether it may be an emergency,
    what the user already said. If details from the topic's list (`topics.py`) are missing, `get_answer`
    returns the questions instead, sent once as they are with a [Just suggest] button; the next turn

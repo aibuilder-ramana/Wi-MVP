@@ -108,7 +108,7 @@ def _pending(kind, payload):
 
 async def run(tool, **kwargs):
     fn = getattr(tool, "coroutine", tool)                       # a tool, or drafts.carry_out / cancel
-    if "state" in inspect.signature(fn).parameters:   # tools that may ask for details (waiting/awaiting.py)
+    if "state" in inspect.signature(fn).parameters:   # tools that may ask for details (clarify/missing_details.py)
         kwargs.setdefault("state", {"messages": []})
     return await fn(config=CONFIG, **kwargs)
 

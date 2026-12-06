@@ -1,6 +1,6 @@
-"""Each action tool asks for what it can't act without, in its own folder
-(google/clarify.py, food/clarify.py), and the request waits for the answer
-(waiting/awaiting.py) - so "Send an email to my landlord" -> "What should it
+"""Each action tool asks for what it can't act without (agent/clarify/
+email.py, calendar.py, food.py), and the request waits for the answer
+(clarify/missing_details.py) - so "Send an email to my landlord" -> "What should it
 say?" -> something else -> "say I'm moving out" still finishes the email.
 Plus: drafts wait 15 minutes, and answers to questions asked a few turns
 back still count."""
@@ -12,14 +12,15 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent import graph as graph_module
+from wi_super_root.agent.clarify import calendar as calendar_clarify
+from wi_super_root.agent.clarify import email as email_clarify
+from wi_super_root.agent.clarify import food as food_clarify
+from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.reply import router as confirm
 from wi_super_root.agent.tools.answers import steps
-from wi_super_root.agent.tools.food import clarify as food_clarify
 from wi_super_root.agent.tools.food import swiggy_tool as sw
 from wi_super_root.agent.tools.google import calendar_tool as cal
-from wi_super_root.agent.tools.google import clarify as google_clarify
 from wi_super_root.agent.tools.google import email_tool as mail
-from wi_super_root.agent.waiting import awaiting
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
 
@@ -36,7 +37,7 @@ def saved(monkeypatch):
         rows.append((kind, payload, ttl))
         return SimpleNamespace(id=uuid.uuid4())                  # a saved item, for its [Yes] [No] ids
 
-    monkeypatch.setattr(awaiting, "create_pending_action", create_pending_action)
+    monkeypatch.setattr(missing_details, "create_pending_action", create_pending_action)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
     monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
     return rows
@@ -47,12 +48,12 @@ def saved(monkeypatch):
 async def test_an_email_with_nothing_to_say_asks_and_waits(saved):
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=STATE, to="landlord@example.test")
     assert text == "What should the email say?"
-    assert artifact == {"kind": awaiting.TOOL_QUESTION_KIND, "text": text}
+    assert artifact == {"kind": missing_details.TOOL_QUESTION_KIND, "text": text}
     [(kind, payload, ttl)] = saved
     assert kind == pending.AWAITING_KIND and ttl == get_settings().agent.pending_action_ttl_minutes
     assert payload == {"tool": "draft_send_email", "action": "the email to landlord@example.test", "question": text,
                        "request": "Send an email to my landlord", "needs": ["body"],
-                       "known": {"to": "landlord@example.test"}}               # kept, so it isn't asked again
+                       "known": {"to": "landlord@example.test"}, "again": False}               # kept, so it isn't asked again
 
 
 async def test_both_missing_are_asked_together(saved):
@@ -72,7 +73,7 @@ async def test_a_complete_email_drafts_and_writes_its_own_subject(saved):
 
 async def test_an_event_without_a_time_asks_when(saved):
     text, artifact = await cal.draft_create_event.coroutine(config=CONFIG, state=STATE, summary="Call with Rahul")
-    assert text == "When should it be - which day and time?" and artifact["kind"] == awaiting.TOOL_QUESTION_KIND
+    assert text == "When should it be - which day and time?" and artifact["kind"] == missing_details.TOOL_QUESTION_KIND
 
 
 async def test_an_event_without_an_end_lasts_30_minutes(saved):
@@ -86,7 +87,7 @@ async def test_an_event_without_an_end_lasts_30_minutes(saved):
 async def test_food_with_nothing_named_asks_what(saved, monkeypatch):
     monkeypatch.setattr(sw, "_not_enabled", lambda config: False)
     text, artifact = await sw.search_food.coroutine(config=CONFIG, state=STATE)
-    assert text == food_clarify.ORDER[0].ask and artifact["kind"] == awaiting.TOOL_QUESTION_KIND
+    assert text == food_clarify.REQUIRED[0].ask and artifact["kind"] == missing_details.TOOL_QUESTION_KIND
 
 
 async def test_content_the_user_never_wrote_is_not_accepted(saved):
@@ -94,7 +95,7 @@ async def test_content_the_user_never_wrote_is_not_accepted(saved):
     state = {"messages": [HumanMessage("Send an email to test@example.com")]}
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=state, to="test@example.com",
                                                            body="Hi, just checking in!", user_said="just checking in")
-    assert text == "What should the email say?" and artifact["kind"] == awaiting.TOOL_QUESTION_KIND
+    assert text == "What should the email say?" and artifact["kind"] == missing_details.TOOL_QUESTION_KIND
 
 
 async def test_a_time_the_user_never_said_is_not_accepted(saved):
@@ -106,14 +107,14 @@ async def test_a_time_the_user_never_said_is_not_accepted(saved):
 
 def test_said_by_user_checks_their_own_recent_words():
     state = {"messages": [HumanMessage("Say that the meeting moves to 4pm on Friday")]}
-    assert awaiting.said_by_user("the meeting moves to  4PM on friday.", state)
-    assert not awaiting.said_by_user("the meeting is cancelled", state) and not awaiting.said_by_user("", state)
+    assert missing_details.said_by_user("the meeting moves to  4PM on friday.", state)
+    assert not missing_details.said_by_user("the meeting is cancelled", state) and not missing_details.said_by_user("", state)
 
 
-def test_each_tool_keeps_its_rules_next_to_it():
-    assert [d.key for d in google_clarify.EMAIL] == ["to", "body"]
-    assert [d.key for d in google_clarify.EVENT] == ["summary", "start_iso"]
-    assert [d.key for d in food_clarify.ORDER] == ["query"]
+def test_each_use_case_keeps_its_rules_in_its_own_file():
+    assert [d.key for d in email_clarify.REQUIRED] == ["to", "body"]
+    assert [d.key for d in calendar_clarify.REQUIRED] == ["summary", "start_iso"]
+    assert [d.key for d in food_clarify.REQUIRED] == ["query"]
 
 
 # --- the request waits, and comes back when the details arrive -------------------
@@ -161,8 +162,8 @@ async def test_the_tool_recalls_what_was_already_given_and_finishes_the_request(
     async def done(user_id, tool):
         finished.append(tool)
 
-    monkeypatch.setattr(awaiting, "recall", recall)
-    monkeypatch.setattr(awaiting, "done", done)
+    monkeypatch.setattr(missing_details, "recall", recall)
+    monkeypatch.setattr(missing_details, "done", done)
     state = {"messages": [HumanMessage("Say that the meeting moves to 4pm on Friday")]}
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=state, body="The meeting moves to 4pm",
                                                            user_said="the meeting moves to 4pm on Friday")
@@ -172,7 +173,7 @@ async def test_the_tool_recalls_what_was_already_given_and_finishes_the_request(
 
 def test_one_question_per_message_a_tool_asked_so_the_agent_doesnt_ask_again():
     tool_asked = ToolMessage("q", tool_call_id="t1", name="draft_send_email",
-                             artifact={"kind": awaiting.TOOL_QUESTION_KIND, "text": "What should the email say?"})
+                             artifact={"kind": missing_details.TOOL_QUESTION_KIND, "text": "What should the email say?"})
     agent_asked = AIMessage("Could you tell me what to say in the email?")
     reply = graph_module.reply_from_result({"messages": [HumanMessage("email my landlord"), tool_asked, agent_asked]})
     assert [m.text for m in reply.messages] == ["What should the email say?"]
@@ -180,7 +181,7 @@ def test_one_question_per_message_a_tool_asked_so_the_agent_doesnt_ask_again():
 
 def test_a_tools_question_goes_out_exactly_as_written():
     asked = ToolMessage("q", tool_call_id="t", name="draft_send_email",
-                        artifact={"kind": awaiting.TOOL_QUESTION_KIND, "text": "What should the email say?"})
+                        artifact={"kind": missing_details.TOOL_QUESTION_KIND, "text": "What should the email say?"})
     reply = graph_module.reply_from_result({"messages": [HumanMessage("email my landlord"), asked]})
     assert reply.text == "What should the email say?"
 
@@ -214,9 +215,9 @@ async def test_a_button_tap_never_answers_an_older_waiting_item(tap, monkeypatch
 def test_a_tapped_message_is_never_content():
     state = {"messages": [HumanMessage("Send an email to test@example.com"), HumanMessage("i want to prepare for lld"),
                           HumanMessage("Just suggest - go ahead and assume the rest.")]}
-    assert not awaiting.said_by_user("Just suggest - go ahead and assume the rest", state)
-    assert not awaiting.said_by_user("assume the rest", state)
-    assert awaiting.said_by_user("prepare for lld", state)          # their own typed words still count
+    assert not missing_details.said_by_user("Just suggest - go ahead and assume the rest", state)
+    assert not missing_details.said_by_user("assume the rest", state)
+    assert missing_details.said_by_user("prepare for lld", state)          # their own typed words still count
 
 
 def test_the_classifier_is_told_a_reply_belongs_to_the_latest_question():

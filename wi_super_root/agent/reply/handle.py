@@ -6,7 +6,8 @@ carries out the Plan.
     no                                                waiting/drafts.cancel
     answers / Just suggest to clarifying questions    get_answer on the complete request, in code
     Make it a plan / No thanks                        get_answer(make_plan) / "No problem."
-    a tool's missing details                          the agent, with a note (until clarify/ answers them)
+    a tool's missing details                          agent/clarify: the draft or one more question, in code;
+                                                      what code can't finish, the agent with a note
     never mind                                        "Okay, I've dropped it."
     which item?                                       "Which one do you mean?" listing them
     thanks, ok, hi                                    a short reply
@@ -23,6 +24,7 @@ from langchain_core.runnables import RunnableConfig
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_super_root import telemetry
+from wi_super_root.agent import clarify
 from wi_super_root.agent.reply.router import Decision, which_one
 from wi_super_root.agent.waiting import drafts, open_items
 from wi_super_root.agent.waiting import store as pending
@@ -85,8 +87,8 @@ def _count(decision: str, kind: str = "") -> None:
     telemetry.reply_decisions.add(1, {"decision": decision, "kind": kind or "none"})
 
 
-async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,
-                       config: RunnableConfig) -> Plan:
+async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - the answer's parts
+                       config: RunnableConfig, message: str = "") -> Plan:
     """An answer (typed or tapped) to one waiting item."""
     ref, payload = pending.ref(item), item.payload or {}
     _count("answer", item.kind)
@@ -104,6 +106,9 @@ async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, 
         return Plan(reply=_text(open_items.NO_PLAN), tool="no_plan")
     if item.kind == pending.AWAITING_KIND:
         if code == pending.DETAILS_ANSWER:
+            finished = await clarify.answer(user_id, payload, message, config)
+            if finished is not None:
+                return Plan(reply=_from_tool(finished), tool=str(payload.get("tool") or "details"))
             return Plan(note=Decision("answer", ref, code, pending.describe(item)).note() or "")
         await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
         return Plan(reply=_text(open_items.DROPPED), tool="drop")
@@ -131,7 +136,8 @@ async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfi
     return plan
 
 
-async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, config: RunnableConfig) -> Plan:
+async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, config: RunnableConfig,
+                       message: str = "") -> Plan:
     """A typed message, as the router read it."""
     if decision.decision == "which":
         _count("which")
@@ -149,6 +155,6 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
     if item is None:
         _count("gone")
         return Plan()
-    plan = await _answer_item(user_id, item, decision.answer, decision.request, config)
+    plan = await _answer_item(user_id, item, decision.answer, decision.request, config, message)
     plan.rest = decision.rest
     return plan

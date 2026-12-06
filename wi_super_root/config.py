@@ -94,8 +94,7 @@ class AgentConfig(BaseSettings):
     # people's write-ups, the agent's model answers from them. Empty key =
     # research falls back to the plain web-search answer.
     exa_api_key: str = Field(default="", alias="EXA_API_KEY", repr=False)
-    # Clarification inside get_answer (agent/tools/answers/clarify/
-    # in_answer.py): "off", "demo" (demo numbers) or "all". It needs a
+    # Clarification inside get_answer (agent/clarify/question.py): "off", "demo" (demo numbers) or "all". It needs a
     # criticality score, and only scored (demo) numbers have one, so "all"
     # reaches the demo numbers today.
     clarify_in_answer: str = Field(default="all", alias="CLARIFY_IN_ANSWER")

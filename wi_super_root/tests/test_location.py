@@ -93,7 +93,7 @@ def test_the_agent_prompt_has_the_user_and_leaves_asking_to_clarification():
     assert "Lives in: HSR Layout, Bangalore, India" in known and "update_profile" not in known
     unknown = user_identity.prompt_section("")
     assert "don't guess it" in unknown and "update_profile" in unknown
-    assert "ask" not in unknown                     # asking happens in clarification (in_answer.py)
+    assert "ask" not in unknown                     # asking happens in clarification (clarify/question.py)
 
 
 async def test_the_profile_reaches_the_agent_state(monkeypatch):

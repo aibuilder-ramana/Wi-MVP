@@ -41,9 +41,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from wi_common.config import get_settings as get_data_access_settings
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
-from wi_super_root.agent.tools.food import clarify as food_clarify
+from wi_super_root.agent.clarify import food as food_clarify
+from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.tools.user.connections.swiggy import SwiggyCaller, authed_swiggy, not_connected_message
-from wi_super_root.agent.waiting import awaiting, drafts
+from wi_super_root.agent.waiting import drafts
 from wi_super_root.agent.waiting.store import create_pending_action
 from wi_super_root.config import get_settings
 
@@ -135,9 +136,9 @@ async def search_food(
     """
     if _not_enabled(config):
         return "Food ordering isn't turned on for this number yet.", None
-    needed = awaiting.missing(food_clarify.ORDER, {"query": query})
+    needed = missing_details.missing(food_clarify.REQUIRED, {"query": query})
     if needed:
-        return await awaiting.ask(config["configurable"]["user_id"], "search_food", "your food order", needed, state)
+        return await missing_details.ask(config["configurable"]["user_id"], food_clarify.TOOL, food_clarify.ACTION, needed, state)
     user_id = config["configurable"]["user_id"]
     call_tool, connection = await authed_swiggy(user_id)
     if call_tool is None:
