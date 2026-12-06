@@ -48,6 +48,13 @@ def world(monkeypatch):
         return NudgeReply(status=NudgeStatus.COMPLETED, text=f"reminder answered {answer}")
 
     monkeypatch.setattr(tools.pending, "choose", choose)
+
+    async def claim(_session, action):      # the row lock needs Postgres (test_exactly_once_db.py)
+
+        return action
+
+
+    monkeypatch.setattr(tools.pending, "claim", claim)
     monkeypatch.setattr(tools.db_manager, "session", session)
     monkeypatch.setattr(tools, "_executors", lambda: {k: executor(k) for k in tools.CANCELLED})
     monkeypatch.setattr(swiggy_tool, "_not_enabled", lambda _config: False)

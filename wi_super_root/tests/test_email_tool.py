@@ -101,6 +101,10 @@ def world(monkeypatch):
     monkeypatch.setattr(mail, "not_connected_message", not_connected)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
     monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
+    async def claim(_session, action):      # the row lock needs Postgres (test_exactly_once_db.py)
+        return action
+
+    monkeypatch.setattr(drafts_tools.pending, "claim", claim)
     monkeypatch.setattr(mail.db_manager, "session", session)
     return state
 

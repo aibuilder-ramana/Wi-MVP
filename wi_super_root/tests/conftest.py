@@ -58,3 +58,18 @@ def _reminder_times_read_without_a_model(monkeypatch):
 
     monkeypatch.setattr(reading, "read", testing.read_without_a_model)
     monkeypatch.setattr(reading, "read_setting", testing.read_setting_without_a_model)
+
+
+@pytest.fixture(autouse=True)
+def _turns_locked_in_process_only(monkeypatch):
+    """The cross-process turn lock (whatsapp/turn_lock.py) needs Postgres;
+    elsewhere it is a no-op. test_exactly_once_db.py tests the real one."""
+    import contextlib
+
+    from wi_super_root.whatsapp import turn_lock
+
+    @contextlib.asynccontextmanager
+    async def no_lock(from_number, wait_seconds):
+        yield True
+
+    monkeypatch.setattr(turn_lock, "across_processes", no_lock)

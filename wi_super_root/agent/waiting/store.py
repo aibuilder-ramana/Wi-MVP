@@ -179,6 +179,21 @@ async def waiting(user_id: uuid.UUID) -> list[PendingAgentAction]:
         return await live_items(session, user_id)
 
 
+async def claim(session: AsyncSession, action: PendingAgentAction) -> PendingAgentAction | None:
+    """The item, locked for this transaction (SELECT ... FOR UPDATE) and
+    re-read - or None if it is no longer waiting (done, dropped, expired).
+    A yes or no claims its draft first, so two at once - a double tap, a
+    redelivered message, a second process during a deploy - can never both
+    act: the second waits for the first to commit, then finds it done."""
+    row = (await session.execute(
+        select(PendingAgentAction).where(PendingAgentAction.id == action.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if row is None or row.status != PendingActionStatus.PENDING or row.expires_at < datetime.now(UTC):
+        return None
+    return row
+
+
 def find(items: Sequence[PendingAgentAction], item_ref: str) -> PendingAgentAction | None:
     item_ref = (item_ref or "").strip().lower().lstrip("#")
     if not item_ref:

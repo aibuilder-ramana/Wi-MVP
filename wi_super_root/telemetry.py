@@ -31,6 +31,10 @@ reply_decisions = _meter.create_counter(
     "wi.agent.reply.decisions", unit="{message}",
     description="What the reply router decided for each message (answer by item kind, which, ack, rubbish, new, modify) - never the text",
 )
+turn_lock = _meter.create_counter(
+    "wi.agent.turn.lock", unit="{turn}",
+    description="The cross-process per-person turn lock (whatsapp/turn_lock.py): held, timed_out, no_database",
+)
 out_of_steps = _meter.create_counter(
     "wi.agent.out_of_steps", unit="{turn}",
     description="Turns that hit AGENT_MAX_TOOL_ROUNDS and got the out-of-steps reply",
