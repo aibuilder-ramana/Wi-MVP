@@ -65,6 +65,10 @@ WHICH_DAY = _item(0xB3, "nudge_pending_create", awaiting="which_day",
 MONTH_END = _item(0xB4, "nudge_pending_create", awaiting="month_end",
                   question="Some months don't have a 31st. Use the last day of those months, or skip them?",
                   summary="set a reminder: pay the card")
+ZONE_QUESTION = ("What time zone are you in? Right now it's Eastern 6:00 PM, Central 5:00 PM, Pacific 3:00 PM "
+                 "- tap yours, or type your city.")
+ZONE = _item(0xB7, "nudge_pending_create", awaiting="timezone", summary="set a reminder: call Mom",
+             extra={"zones": ["America/New_York", "America/Chicago", "America/Los_Angeles"]}, question=ZONE_QUESTION)
 CONFIRM = _item(0xB5, "nudge_pending_create", awaiting="confirm_time",
                 question="I read that as Thu Dec 17 at 9:00 AM. Is that right?", summary="set a reminder: dentist")
 DEADLINE = _item(0xB6, "nudge_deadline_suggestion",
@@ -107,6 +111,7 @@ ADDED_IT = (user("block wednesday 3pm for focus"), wi("Added to your calendar: F
 SENDING = (user("yes"), wi("Sending to ravi@example.com in 20 seconds."))
 ASKED_SCOPE = (user("cancel gym"), wi('"gym" repeats every Monday. Cancel just this one, or all future ones?'))
 ASKED_DAY = (user("remind me to take meds at 1am"), wi("Which do you mean: tonight (Tue) at 1:00 AM, or Wed at 1:00 AM?"))
+ASKED_ZONE = (user("remind me to call Mom tomorrow at 3pm"), wi(ZONE_QUESTION))
 ASKED_LLD = (user("I want to prepare for LLD"),
              wi("1. Which role - backend, frontend or full stack?\n2. When is the interview?"))
 ASKED_TRIP = (user("plan a family trip in January"), wi("1. Where are you starting from?\n2. How many days?\n3. Rough budget per person?"))
@@ -355,6 +360,11 @@ CASES = [
          answer(GMAIL, "g"), request_has=("late",)),
     Case("a reminder while questions wait", "remind me to drink water at 5", (LLD,), ASKED_LLD, NEW),
     Case("a cab while trip questions wait", "book a cab to the airport for 6am", (TRIP,), ASKED_TRIP, NEW),
+    # --- the time-zone question with buttons: a typed zone it offered picks it; one it didn't goes to the agent ---
+    Case("zone: typed pacific", "pacific", (ZONE,), ASKED_ZONE, answer(ZONE, "3")),
+    Case("zone: west coast", "I'm in California", (ZONE,), ASKED_ZONE, answer(ZONE, "3")),
+    Case("zone: chicago", "chicago time", (ZONE,), ASKED_ZONE, answer(ZONE, "2")),
+    Case("zone: not offered", "London", (ZONE,), ASKED_ZONE, NEW),
 ]
 
 
