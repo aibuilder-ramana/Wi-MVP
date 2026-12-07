@@ -1,7 +1,9 @@
 <div class="welcome-wrap">
-  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
-  <h1>Welcome to Wi</h1>
-  <p class="login-sub">Your assistant for email, calendar, reminders and expert advice. Choose where you'd like to use it - there's nothing to fill in.</p>
+  <div class="welcome-head">
+    <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+    <h1>Welcome to Wi</h1>
+    <p class="login-sub">Your assistant for email, calendar, reminders and expert advice. Choose where to use it.</p>
+  </div>
 
   <div class="choices">
     <button type="button" class="choice" id="choiceChatgpt" onclick="choose('chatgpt')"@@chatgpt_disabled@@>
@@ -43,6 +45,8 @@
     </div>
   </div>
 
-  <p class="login-links">Already using Wi? <a href="/login">Sign in</a> for settings and connections.</p>
-  <p class="login-legal">By continuing, you agree to Wi's <a href="https://getwi.app/terms">Terms</a> and <a href="https://getwi.app/privacy">Privacy Policy</a>.</p>
+  <div class="welcome-foot">
+    <p class="login-links">Already using Wi? <a href="/login">Sign in</a></p>
+    <p class="login-legal">By continuing, you agree to Wi's <a href="https://getwi.app/terms">Terms</a> and <a href="https://getwi.app/privacy">Privacy Policy</a>.</p>
+  </div>
 </div>
