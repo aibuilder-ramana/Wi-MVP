@@ -692,6 +692,55 @@
         "h": 8
       },
       "id": 13
+    },
+    {
+      "type": "timeseries",
+      "title": "Clarify second reading per hour",
+      "description": "High-stakes questions only (agent/clarify/question.py): added = the readings disagreed and facts joined the list; nothing = one reading; failed = the call failed, first reading kept; asked = questions it added that Wi actually asked. asked / (added + nothing) is the gain per question - near 0 for weeks means the extra call isn't earning its cost.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (outcome) (increase(wi_agent_clarify_second_reading_total[1h]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 8
+      },
+      "id": 14
     }
   ]
 }
