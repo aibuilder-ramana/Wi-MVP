@@ -110,8 +110,8 @@ def test_a_question_too_short_or_too_long_is_refused(client, user):
 def test_find_expert_uses_the_chat_and_what_is_known_and_keeps_it_with_the_link(client, user, monkeypatch):
     seen = {}
 
-    async def result(user_id, question, *, context="", keep=None):
-        seen.update(context=context, keep=keep)
+    async def result(user_id, question, *, decided=False, context="", keep=None):
+        seen.update(context=context, keep=keep, decided=decided)
         return SimpleNamespace(candidates=[])
 
     async def wi_knows(user_id):
@@ -123,6 +123,7 @@ def test_find_expert_uses_the_chat_and_what_is_known_and_keeps_it_with_the_link(
     body = {"user_id": str(USER), "question": "How do I prepare for system design interviews?",
             "conversation": "Has 6 weeks; weak on distributed caching.", "about_user": "Backend engineer, 8 years."}
     assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 200
+    assert seen["decided"] is True                  # asked for help: always an expert, never "no expert needed"
     assert "What was discussed:\nHas 6 weeks" in seen["context"]
     assert "What their assistant knows about them:\nBackend engineer" in seen["context"]
     assert "What Wi remembers about them:\n- Vegetarian" in seen["context"]

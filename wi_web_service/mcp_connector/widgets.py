@@ -26,6 +26,10 @@ from typing import Any
 
 MIME_TYPE = "text/html;profile=mcp-app"
 LOGO_PATH = "/static/wi-logo.png"
+# Added to image URLs the cards load: Cloudflare kept the old same-origin
+# copies of these files (live 2026-12-08), and a new query is a new copy.
+# Change it if their headers change again.
+IMAGE_VERSION = "2"
 _HOST = "__WI_HOST__"                  # the connector's origin, filled in when served
 
 
@@ -233,7 +237,7 @@ def _page(title: str, script: str) -> str:
         "<!doctype html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<title>{title}</title><style>{_STYLE}</style></head>"
-        f"<body data-logo=\"{_HOST}{LOGO_PATH}\"><div class=\"card\" id=\"root\"></div>"
+        f"<body data-logo=\"{_HOST}{LOGO_PATH}?v={IMAGE_VERSION}\"><div class=\"card\" id=\"root\"></div>"
         f"<script>{_BRIDGE}{script}</script></body></html>"
     )
 

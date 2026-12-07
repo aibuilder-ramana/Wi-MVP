@@ -60,7 +60,9 @@ def expert_context(conversation: str, about_user: str, wi_knows: str) -> str:
 async def find_expert(user_id: uuid.UUID, question: str, conversation: str = "", about_user: str = "") -> dict[str, Any]:
     await _user(user_id)
     context = expert_context(conversation, about_user, await _wi_knows(user_id))
-    result = await get_expert_result(user_id, question, context=context,
+    # The assistant only calls this when the user wants help: always an
+    # expert, no second judgement on whether the need deserves one.
+    result = await get_expert_result(user_id, question, decided=True, context=context,
                                      keep={"conversation": conversation, "about_user": about_user})
     if not result.candidates:
         return {"found": False}
