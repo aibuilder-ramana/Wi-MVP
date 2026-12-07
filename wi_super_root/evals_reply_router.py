@@ -122,6 +122,11 @@ OFFERED_IAS = (user("i want to prepare for ias exam, gave me plan for this."),
 GMAIL = _item(0xE2, store.AWAITING_KIND, tool="draft_send_email", action="the email", question="What should the email say?",
               request="send email to friend@gmail.cim", known={"to": "friend@gmail.cim"})
 ASKED_GMAIL = (user("send email to friend@gmail.cim"), wi("What should the email say?"))
+CHECKED = _item(0xE3, store.REPLY_CHECK_KIND, message="i want to prepare for ias exam", item="00000000", answer="g",
+               about="the email to friend@gmail.cim", question="What should the email say?")
+ASKED_CHECK = (user("i want to prepare for ias exam"),
+               wi('Just checking - is "i want to prepare for ias exam" your answer to this, or something new?\n\n'
+                  "What should the email say?"))
 
 
 @dataclass(frozen=True)
@@ -142,6 +147,10 @@ def answer(item: Item, code: str, *more: tuple[Item, str], rest: str = "") -> De
 
 
 NEW, WHICH, ACK, RUBBISH = Decision("new"), Decision("which"), Decision("ack"), Decision("rubbish")
+
+
+def check(item: Item, code: str) -> Decision:
+    return Decision("check", item.ref, code)
 
 
 def modify(item: Item) -> Decision:
@@ -316,8 +325,18 @@ CASES = [
     Case("a new email request while one waits", "also email asha the goa plan", (RAVI,), SHOWED_RAVI, NEW),
     # --- 20. a new thread while Wi waits (live 2026-12-07, twice) ----------------------------------------------
     Case("live: a reminder right after the plan offer", "reminde me on 7:25 ist to call mom", (IAS_PLAN,), OFFERED_IAS, NEW),
-    Case("live: a new goal while the email waits for its content", "i want to prepare for ias exam", (GMAIL,),
-         ASKED_GMAIL, NEW),
+    Case("live: a new goal while the email waits for its content: ask", "i want to prepare for ias exam", (GMAIL,),
+         ASKED_GMAIL, check(GMAIL, "g")),
+    Case("a statement that could be the email or news: ask", "the flight got delayed by 3 hours", (GMAIL,), ASKED_GMAIL,
+         check(GMAIL, "g")),
+    Case("a topic that could be the trip or a new plan: ask", "a weekend in Coorg", (LANDLORD,), ASKED_LANDLORD,
+         check(LANDLORD, "g")),
+    Case("typed: it's something new", "no it's a new thing", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "w")),
+    Case("typed: it's for the email", "yes that's for the email", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "a")),
+    Case("Hinglish: naya hai", "nahi, ye naya hai", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "w")),
+    Case("an obvious command is new, not a check", "find me a dentist near HSR", (GMAIL,), ASKED_GMAIL, NEW),
+    Case("an obvious answer is an answer, not a check", "tell her the meeting moved to 4pm", (GMAIL,), ASKED_GMAIL,
+         answer(GMAIL, "g"), request_has=("4pm",)),
     Case("weather after the plan offer", "what's the weather tomorrow?", (IAS_PLAN,), OFFERED_IAS, NEW),
     Case("a follow-up question is not a yes to the plan", "how many hours should I study daily?", (IAS_PLAN,),
          OFFERED_IAS, NEW),

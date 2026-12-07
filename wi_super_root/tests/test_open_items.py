@@ -494,3 +494,52 @@ async def test_a_repeat_with_nothing_waiting_says_so(agent, store, monkeypatch):
     monkeypatch.setattr(reply_handle.pending, "live_items", nothing)
     reply = await graph_module.ainvoke_agent(USER, "910000000000", "what did you ask?")
     assert reply.text == open_items.NOTHING_TO_REPEAT and agent.graph.seen == []
+
+
+# --- answer or new? Wi asks, then carries the saved message on --------------------------------------
+
+async def _asked_check(store):
+    email = store.add(pending.AWAITING_KIND, {"tool": "draft_send_email", "question": "What should the email say?",
+                                               "request": "send email to friend@x.test"})
+    decision = confirm.Decision("check", pending.ref(email), pending.DETAILS_ANSWER)
+    items = pending.as_items([email])
+    plan = await reply_handle.for_decision(decision, items, USER, CONFIG, "i want to prepare for ias exam")
+    check = next(r for r in store.rows if r.kind == pending.REPLY_CHECK_KIND)
+    return email, check, plan
+
+
+async def test_unsure_wi_asks_answer_or_new_with_two_buttons_naming_the_item(store):
+    email, check, plan = await _asked_check(store)
+    text = plan.reply.text
+    assert text.startswith('Just checking - is "i want to prepare for ias exam" your answer to this, or something new?')
+    assert text.endswith("What should the email say?")
+    assert [b["title"] for b in plan.reply.messages[0].buttons] == ["For the email", "Something new"]
+    assert check.payload["message"] == "i want to prepare for ias exam" and email.status == PendingActionStatus.PENDING
+
+
+async def test_something_new_runs_the_saved_message_as_a_new_request(store):
+    email, check, _ = await _asked_check(store)
+    plan = await reply_handle.for_tap(USER, pending.ref(check), pending.NEW_THING_ANSWER, CONFIG)
+    assert plan.agent_runs and plan.words == "i want to prepare for ias exam"     # the agent gets the original message
+    assert check.status == PendingActionStatus.EXECUTED and email.status == PendingActionStatus.PENDING
+
+
+async def test_its_for_that_answers_the_item_with_the_saved_message(store, monkeypatch):
+    email, check, _ = await _asked_check(store)
+    seen = {}
+
+    async def answer(user_id, payload, reply, config):
+        seen["reply"] = reply
+        return "Draft ready - send it?", None
+
+    monkeypatch.setattr(reply_handle.clarify, "answer", answer)
+    plan = await reply_handle.for_tap(USER, pending.ref(check), pending.FOR_THAT_ANSWER, CONFIG)
+    assert seen["reply"] == "i want to prepare for ias exam" and plan.reply.text == "Draft ready - send it?"
+    assert plan.words == "i want to prepare for ias exam" and check.status == PendingActionStatus.EXECUTED
+
+
+def test_the_for_button_names_the_item_and_fits_whatsapp():
+    labels = [*reply_handle._FOR_TOOL.values(), *reply_handle._FOR_KIND.values(), reply_handle._for_label(None)]
+    assert all(len(label) <= 20 for label in labels)
+    offer = SimpleNamespace(kind=pending.PLAN_OFFER_KIND, payload={})
+    assert reply_handle._for_label(offer) == "Yes, make a plan"

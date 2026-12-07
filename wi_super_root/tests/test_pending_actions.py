@@ -287,3 +287,13 @@ def test_words_not_in_the_message_get_one_more_try_and_small_slips_are_fine():
     assert slip.answer == "y"
     fixed_typo = router.parse(_many(("aaaa1111", "y", ""), words="yes send it now"), [EMAIL], "yes send it nwo")
     assert fixed_typo.answer == "y"                                          # 3 of 4 words: enough
+
+
+# --- answer or new? Wi asks ----------------------------------------------------------------------
+
+def test_check_names_a_waiting_item_and_an_answer_it_takes_else_the_message_is_new():
+    raw = _many(("eeee5555", "g", ""), decision="check")
+    details = router.Item("eeee5555", "details for the email", (("g", "the details"), ("n", "never mind")))
+    assert router.parse(raw, [details], "i want to prepare for ias exam") == router.Decision("check", "eeee5555", "g")
+    assert router.parse(raw, [EMAIL], "x") == router.NEW                    # "g" isn't one of its answers
+    assert router.parse(_many(("zzzz9999", "y", ""), decision="check"), [EMAIL], "x") == router.NEW

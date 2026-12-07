@@ -6,6 +6,8 @@ daily budget) decides what the message is:
              (yes / no / an option / the details / Just suggest)
     modify   it changes a detail of one waiting draft ("make it 3pm")
     which    it answers something, but it can't tell which item
+    check    it could be the answer to one waiting item OR a new request -
+             both fit (an email's content can be any text): Wi asks which
     repeat   show a waiting item again ("what was the draft?", "kya bola?")
     ack      a thanks, ok, a greeting or small talk - nothing to do
     rubbish  random characters or text with no meaning in any language
@@ -46,7 +48,7 @@ from wi_super_root.agent.waiting.store import Item
 
 logger = logging.getLogger("wi_super_root.agent.reply.router")
 
-DECISIONS = ("answer", "modify", "which", "repeat", "ack", "rubbish", "new")
+DECISIONS = ("answer", "modify", "which", "check", "repeat", "ack", "rubbish", "new")
 MAX_OUTPUT_TOKENS = 500
 ACK_MAX_CHARS = 200
 WORDS_FOUND = 0.6             # share of an answer's words that must be in the message
@@ -57,13 +59,14 @@ _PROMPT = """A personal WhatsApp assistant, Wi, may be waiting for the user's an
 - "answer" - it answers one or more waiting items: "yes", "send it", "book it", "go ahead", "no", "cancel", "the second one", "all future ones", a thumbs-up, the details Wi asked for, "just suggest", in any language or wording. "answers" has one entry per item it answers.
 - "modify" - it changes a detail of one waiting draft ("make it 3pm", "add Priya", "say thanks instead"). "answers" has one entry: that item, with answer "".
 - "which" - it answers something but you can't tell which waiting item: a bare "yes" with two items waiting and the last messages don't show which one Wi just asked about.
+- "check" - you can't tell whether it answers one waiting item or is a new request: both readings are reasonable. Wi asked "What should the email say?" and the user writes "i want to prepare for the IAS exam" - that could be the email's text or a new goal. "answers" has one entry: that item, with the answer it would be. Wi then asks the user. Never for a plain yes/no, an obvious answer or an obvious new request.
 - "ack" - it only thanks, acknowledges, greets or makes small talk ("thanks", "ok", "great", "hi", "good morning", "how are you"), with nothing to do. "reply" is Wi's short, warm reply in the user's language (under 150 characters, no emoji, no question unless it's a greeting: "Hi! What can I help with?").
 - "repeat" - they ask to see a waiting item again or what Wi asked ("show me the draft again", "what was the question?", "kya bola?", "say that again"). "answers" has one entry: that item, with answer "" - or [] if they don't say which (the newest is shown).
 - "rubbish" - random characters or text that means nothing in any language ("asdfgh", "jjjj kk"). A short word in another language, a name, a number or a typo of a real request is NOT rubbish.
 - "new" - a new request or question, or a reply to something else Wi said in the last messages (a "yes" to "want more options?" is not a yes to a draft). A message that asks Wi to do, find, plan, remind, send or explain something is "new" even while Wi waits for an answer, details or an offer - unless it plainly gives what Wi asked for.
 
 Rules:
-- Details: for an item where Wi asked the user for details or clarifying questions, a message that plainly gives any of them - it fits what Wi asked - is "answer" with code "g", even if other messages came in between; "never mind" / "forget it" is "n". A message that starts something else is "new": Wi asked "What should the email to Ravi say?" and the user writes "i want to prepare for the IAS exam" -> "new", not the email's content.
+- Details: for an item where Wi asked the user for details or clarifying questions, a message that plainly gives any of them - it fits what Wi asked - is "answer" with code "g", even if other messages came in between; "never mind" / "forget it" is "n". A message that clearly starts something else is "new" ("remind me to call mom at 5", "what's the weather?"); one that could be either is "check".
 - Offers ("Want to turn this into a plan?"): answered only by words that accept or decline the offer ("yes", "make it a plan", "no thanks"). A new request right after an offer is "new", never a yes to it: "remind me at 7:25 to call mom" after the plan offer -> "new", answers [].
 - A reply to the question Wi asked MOST RECENTLY belongs to that question, not to an older waiting item.
 - Parked items (marked "(parked ...)") were interrupted by a newer question: prefer the newest item that is not parked; pick a parked one only if the message clearly gives its details or names it.
@@ -72,7 +75,7 @@ Rules:
 - Never pick an answer code that isn't listed for that item.
 - One message can answer several items ("yes send the email, and tomorrow for the reminder" -> the email "y" and the reminder "2"): one entry for each, in the order the message gives them, never the same item twice. Only include an item the message clearly answers; if one part can't be placed, the decision is "which".
 
-"answers": for "answer" and "modify", a list of {"item": its id, "answer": the code, "words": ..., "request": ...}; [] otherwise. "words" are the exact words of the new message that give this answer, copied character for character ("yes send it", "tomorrow", "Kerala, 4 days") - never words of the "rest". "request" is only for an item whose answers include "g", "s" or "m" (details, clarifying questions, the plan offer) - the complete request in the user's words, the original with their answers in, as one sentence ("Prepare for an LLD interview for a backend role in 2 weeks"); otherwise "".
+"answers": for "answer", "modify" and "check", a list of {"item": its id, "answer": the code, "words": ..., "request": ...}; [] otherwise. "words" are the exact words of the new message that give this answer, copied character for character ("yes send it", "tomorrow", "Kerala, 4 days") - never words of the "rest". "request" is only for an item whose answers include "g", "s" or "m" (details, clarifying questions, the plan offer) - the complete request in the user's words, the original with their answers in, as one sentence ("Prepare for an LLD interview for a backend role in 2 weeks"); otherwise "".
 "rest": for "answer", a new request in the same message that answers nothing waiting ("yes send it, and what's on tomorrow?" -> "what's on tomorrow?"). Otherwise "".
 "reply": only for "ack". Otherwise ""."""
 
@@ -179,6 +182,17 @@ def _no_answer(decision: str, data: dict[str, Any], items: Sequence[Item]) -> De
     return Decision("repeat", named)
 
 
+def _check(data: dict[str, Any], items: Sequence[Item]) -> tuple[Decision, str]:
+    """Answer or new - Wi asks. Only for an item that is waiting and an
+    answer it takes; otherwise the message is new."""
+    match = (_matches(data) or [{}])[0]
+    item = next((i for i in items if i.ref == str(match.get("item") or "").strip().lower()), None)
+    answer = str(match.get("answer") or "").strip().lower()
+    if item is None or answer not in {code for code, _ in item.answers}:
+        return NEW, ""
+    return Decision("check", item.ref, answer, request=str(match.get("request") or "").strip()), ""
+
+
 def checked(raw: str, items: Sequence[Item], message: str | None = None) -> tuple[Decision, str]:  # noqa: PLR0911, C901 - one return per decision
     """parse(), plus what was wrong when the model named an item that isn't
     waiting or an answer that item doesn't take ("" when nothing was) - so
@@ -194,6 +208,8 @@ def checked(raw: str, items: Sequence[Item], message: str | None = None) -> tupl
         return Decision(decision), ""
     if decision in ("ack", "repeat"):
         return _no_answer(decision, data, items), ""
+    if decision == "check":
+        return _check(data, items)
     by_ref = {i.ref: i for i in items}
     found: list[Decision] = []
     rest = str(data.get("rest") or "").strip()
