@@ -1,0 +1,121 @@
+// The chats API's JSON, exactly as it comes (snake_case). Source of truth:
+// wi_web_service/expert_chats/schemas.py (plan: 01-tecnica.md §5.1).
+
+export type ChatRole = "user" | "expert";
+export type Tick = "sent" | "delivered" | "read_ai" | "read_human";
+
+export interface Avatar {
+  url: string | null;
+  initials: string;
+}
+
+export interface LastMessage {
+  preview: string;
+  /** "wi" and a null `at` only on the fixed preview of the Wi agent row. */
+  sender: "user" | "twin" | "expert" | "system" | "wi";
+  at: string | null;
+  /** Only on my own messages. */
+  ticks: Tick | null;
+}
+
+/** Only on chats where I am the expert. */
+export interface TwinBrief {
+  /** This chat's own switch. */
+  enabled: boolean;
+  /** The expert's global pause (the Twin screen switch). */
+  global_enabled: boolean;
+  /** Both on and the twin still has messages left. */
+  effective: boolean;
+}
+
+export interface ChatSummary {
+  /** A UUID, or "wi" for the agent's chat. */
+  id: string;
+  kind: "expert" | "wi";
+  role: ChatRole;
+  title: string;
+  subtitle: string | null;
+  avatar: Avatar;
+  last_message: LastMessage | null;
+  unread: number;
+  pinned_at: string | null;
+  twin: TwinBrief | null;
+  you_asked: boolean;
+}
+
+export interface Message {
+  id: string;
+  seq: number;
+  sender: "user" | "twin" | "expert" | "system";
+  kind: "text" | "system" | "slots";
+  body: string;
+  meta: Record<string, unknown>;
+  status: "done" | "pending" | "failed";
+  created_at: string;
+  ticks: Tick | null;
+  mine: boolean;
+}
+
+export interface ExpertParty {
+  first_name: string;
+  name: string;
+  headline: string | null;
+  avatar: Avatar;
+}
+
+export interface UserParty {
+  first_name: string | null;
+  name: string | null;
+  avatar: Avatar;
+}
+
+export interface TwinDetail {
+  id: string;
+  enabled: boolean;
+  chat_enabled: boolean;
+  turns: number;
+  effective: boolean;
+}
+
+export interface ChatDetail {
+  chat: ChatSummary;
+  expert: ExpertParty;
+  user: UserParty;
+  twin: TwinDetail;
+  messages: Message[];
+  has_more: boolean;
+}
+
+export interface MessagesPage {
+  messages: Message[];
+  has_more: boolean;
+}
+
+export interface ChatsList {
+  chats: ChatSummary[];
+}
+
+export interface MeUser {
+  id: string;
+  first_name: string | null;
+  name: string | null;
+  avatar: Avatar;
+}
+
+/** `id` is null until the first chat with this expert exists. */
+export interface MeTwin {
+  id: string | null;
+  enabled: boolean;
+}
+
+/** GET /api/chats/me: what the app shell needs (who I am, am I an expert, my global twin switch). */
+export interface ChatsMe {
+  user: MeUser;
+  is_expert: boolean;
+  twin: MeTwin | null;
+}
+
+export interface TwinGlobalOut {
+  twin: MeTwin;
+  chats: ChatSummary[];
+}

@@ -36,6 +36,8 @@ Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 an
 2. **Scrolling content**: `space-5` side padding, about 20–22px between sections.
 3. **Sticky footer**: white, `border-subtle` top hairline, `shadow-footer`, holding the main button (and at most one quiet link under it).
 
+The screen is `w-full max-w-screen-mobile` (390px on wide displays, never wider than the phone: a 375px phone shows it whole, nothing is cut). The tab screens of the chats area add a fourth part under the footer: the `TabBar` (React: the `nav` prop of `Screen`). Chat, expert profile and login screens have none.
+
 **Shape.** Inputs and small buttons `radius-md`, main buttons `radius-lg`, cards `radius-xl`, tags and badges `radius-pill`. Cards use a 1px `border-subtle` border rather than shadows; shadows are for the few raised hero cards only.
 
 **States.** Selected = `tint-selected` fill + `border-emphasis` (1.5px) `brand-blue` border. Connected or verified = `success-tint` fill + `success-border` + a green tick. Disabled main buttons = `disabled-fill` with a one-line hint under them saying what's missing ("Enter your 10-digit mobile number").
