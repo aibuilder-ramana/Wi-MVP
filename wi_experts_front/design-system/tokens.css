@@ -32,6 +32,21 @@
   --autofill: #e8f0fe; /* Background of a browser-autofilled input. */
   --ai-tint: #eaf5e1; /* 'AI suggested' and 'Fastest' tag fill. */
   --ai-ink: #2f6b12; /* Text on ai-tint. */
+  --tick-sent: #5a6b88; /* Sent / delivered ticks on a light surface (list row, page, white bubble). Same grey as text-muted: 5.4:1 on white, 4.7:1 on chat-surface. */
+  --tick-read-ai: #238a3d; /* Ticks read by the AI twin, on a light surface. 4.4:1 on white, 3.8:1 on chat-surface (icons need 3:1). */
+  --tick-read-human: #1f5fd1; /* Ticks read by a person, on a light surface. Same blue as brand-blue: 5.8:1 on white. */
+  --tick-sent-on-mine: #dfe3ea; /* Sent / delivered ticks inside my bubble (brand-blue): 4.5:1. A neutral grey so it never reads as the blue 'read' tick. */
+  --tick-read-ai-on-mine: #9be3a7; /* Ticks read by the AI twin inside my bubble: 3.9:1 on chat-bubble-mine (a light green, because the dark green fails on blue). */
+  --tick-read-human-on-mine: #7fe0ff; /* Ticks read by a person inside my bubble: 3.9:1 on chat-bubble-mine (a light cyan; brand-blue would vanish on the blue bubble). */
+  --chat-bubble-mine: #1f5fd1; /* Fill of my message bubble (right side). White text on it passes 4.5:1. */
+  --chat-bubble-mine-ink: #ffffff; /* Text inside my bubble: 5.8:1 on chat-bubble-mine. */
+  --chat-bubble-mine-meta: #dbe7ff; /* Time inside my bubble: 4.7:1 on chat-bubble-mine. */
+  --chat-bubble-theirs: #ffffff; /* Fill of the other side's bubble (always with a border-subtle border). */
+  --chat-surface: #eaf0fa; /* Background behind the chat messages, a little deeper than surface-page so white bubbles stand out. text-muted passes 4.5:1 on it (4.7:1). */
+  --unread-badge: #1f5fd1; /* Fill of the unread-count circle in the chat list. */
+  --unread-badge-ink: #ffffff; /* Number inside the unread-count circle: 5.8:1. */
+  --switch-off: #7384a8; /* Track of a Switch that is off: 3.8:1 on white and 3.3:1 on chat-surface (a control's edge needs 3:1). */
+  --scrim: rgba(14,47,107,0.45); /* Dark veil behind a Sheet / modal. The ink blue at 45%. */
   --shadow-card: 0 1px 2px rgba(14,47,107,0.06), 0 12px 32px rgba(14,47,107,0.10); /* Raised hero cards (QR code card). */
   --shadow-lift: 0 12px 28px rgba(14,47,107,0.08); /* Profile summary card on the 'live' screen. */
   --shadow-footer: 0 -6px 16px rgba(14,47,107,0.06); /* Sticky footer with the main action. */
@@ -53,6 +68,7 @@
   --size-touch: 44px; /* Minimum touch target for icon buttons, links and chips. */
   --size-screen: 390px; /* Mobile design width; web screens are designed here first. */
   --size-button-compact: 42px; /* Compact CTA: a button 20% shorter, for in-content actions of lower rank. Hit area extended to size-touch. */
+  --size-avatar-list: 48px; /* Avatar in a chat list row (the medium avatar is 44px; the list row needs a little more presence). */
   --border-emphasis: 1.5px; /* Border width of selected cards, the open editor card and filled OTP boxes. */
   --font-display: "Space Grotesk", Inter, system-ui, sans-serif;
   --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -71,6 +87,7 @@
   --text-action-text: 600 13px/1.3 var(--font-sans); /* Text actions inside cards, on the line they act on ('Edit', 'More', 'Add expertise'). */
   --text-error-text: 400 12.5px/1.4 var(--font-sans); /* Inline error under a field or upload zone, in danger-text. */
   --text-callout-text: 400 13.5px/1.45 var(--font-sans); /* Body text of callouts. */
+  --text-meta: 400 11.5px/1.2 var(--font-sans); /* Time and delivery ticks inside a chat bubble, last-message time in the chat list. */
   --text-tag: 600 11.5px/1.2 var(--font-sans); /* Small pill tags ('Required', 'Optional', 'Fastest'). */
 }
 .display {
@@ -182,6 +199,13 @@
   font-family: var(--font-sans);
   font-size: 13.5px;
   line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.meta {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.2;
   font-weight: 400;
   letter-spacing: 0;
 }

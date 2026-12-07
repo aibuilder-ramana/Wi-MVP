@@ -1,0 +1,10 @@
+# Composer
+
+The message box at the bottom of a chat: a growing text field and a round send button. (Voice and attachments are not in this version.)
+
+- `surface-card` bar with a `border-subtle` top hairline and `space-3` padding. Field: `body-lg` (16px, so iOS does not zoom), `surface-page` fill, 1px `border-control`, `radius-xl`, 44px tall growing up to about 5 lines, then it scrolls.
+- Send: 44px round button, `brand-blue` with a white `Send` icon; when the field is empty it is `disabled-fill` / `disabled-ink` and disabled. `aria-label="Send message"`.
+- **Enter** sends and Shift+Enter makes a new line on a computer; on a phone keyboard Enter stays a new line and the send button sends.
+- **Status strip** above the field (`caption`, `ink-strong-blue` on `tint-blue-soft`), only when there is something to say, e.g. "Priya will reply personally." (the twin is paused or has finished its messages). It is an `aria-live="polite"` region.
+- Offline: the Composer still works; the sent message shows the clock tick (see Ticks) until the server has it.
+- Bottom padding respects the phone's safe area (`pb-safe`).

@@ -1,0 +1,467 @@
+"use client";
+
+// Development-only showcase of the chat components in all their states, for
+// design review (E10). It is `page.dev.tsx`: next.config.ts only registers the
+// "dev.tsx" page extension when NODE_ENV !== "production", so the route does not
+// exist in the static export. Open http://localhost:3000/experts/ui
+import { useState, type ReactNode } from "react";
+import {
+  Avatar,
+  BotIcon,
+  BotOffIcon,
+  Button,
+  CalendarIcon,
+  ChatBubble,
+  ChatHeader,
+  ChatListItem,
+  ChevronRightIcon,
+  Composer,
+  InfoCard,
+  MessageCircleIcon,
+  Menu,
+  PinIcon,
+  PinOffIcon,
+  SelectionBar,
+  SettingsIcon,
+  Sheet,
+  SparkleIcon,
+  Switch,
+  SystemMessage,
+  TabBar,
+  Ticks,
+  TypingIndicator,
+  UserIcon,
+  type TickStatus,
+} from "@/components/ui";
+
+const noop = () => {};
+
+function Frame({
+  title,
+  note,
+  surface = "bg-surface-page",
+  children,
+}: {
+  title: string;
+  note?: string;
+  surface?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="type-overline m-0 px-5 text-text-muted uppercase">{title}</h2>
+      {note && <p className="caption m-0 px-5 text-text-secondary">{note}</p>}
+      <div className={`flex flex-col gap-3 border-y border-border-subtle py-4 ${surface}`}>{children}</div>
+    </section>
+  );
+}
+
+const swatches: Array<[string, string]> = [
+  ["tick-sent", "bg-tick-sent"],
+  ["tick-read-ai", "bg-tick-read-ai"],
+  ["tick-read-human", "bg-tick-read-human"],
+  ["tick-sent-on-mine", "bg-tick-sent-on-mine"],
+  ["tick-read-ai-on-mine", "bg-tick-read-ai-on-mine"],
+  ["tick-read-human-on-mine", "bg-tick-read-human-on-mine"],
+  ["chat-bubble-mine", "bg-chat-bubble-mine"],
+  ["chat-bubble-mine-meta", "bg-chat-bubble-mine-meta"],
+  ["chat-bubble-theirs", "bg-chat-bubble-theirs"],
+  ["chat-surface", "bg-chat-surface"],
+  ["unread-badge", "bg-unread-badge"],
+  ["switch-off", "bg-switch-off"],
+  ["scrim", "bg-scrim"],
+];
+
+const statuses: TickStatus[] = ["sending", "sent", "delivered", "read-ai", "read-human"];
+
+type Chat = {
+  id: string;
+  name: string;
+  wi?: boolean;
+  last: string;
+  time: string;
+  ticks?: TickStatus;
+  unread?: number;
+  pinned?: boolean;
+  twinPaused?: boolean;
+  youAsked?: boolean;
+  expertChat?: boolean;
+};
+
+const chats: Chat[] = [
+  { id: "wi", name: "Wi", wi: true, last: "Here are three vets near you that I'd trust.", time: "4:32 PM", unread: 2, pinned: true },
+  { id: "arjun", name: "Arjun Mehta", last: "Here's how I'd approach hiring your first engineers, starting with one senior person who sets the bar.", time: "4:10 PM", unread: 124, expertChat: true },
+  { id: "priya", name: "Priya Nair", last: "Thanks, that helps a lot", time: "Yesterday", ticks: "read-human", twinPaused: true, expertChat: true },
+  { id: "dana", name: "Dana", last: "Can you share the contract?", time: "Yesterday", ticks: "delivered", youAsked: true },
+  { id: "none", name: "Wi user", last: "I have a question about my taxes", time: "3 Dec", ticks: "read-ai", pinned: true, expertChat: true },
+  { id: "sam", name: "Sam Okafor", last: "Sending…", time: "3 Dec", ticks: "sending", expertChat: true },
+];
+
+function ChatListDemo() {
+  const [selected, setSelected] = useState<string[]>([]);
+  const [paused, setPaused] = useState<string[]>(["priya"]);
+  const [pinned, setPinned] = useState<string[]>(["wi", "none"]);
+  const mode = selected.length > 0;
+  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const expertChats = chats.filter((c) => c.expertChat);
+  const allSelected = expertChats.every((c) => selected.includes(c.id));
+  const onlyExperts = selected.every((id) => chats.find((c) => c.id === id)?.expertChat);
+
+  return (
+    <div className="bg-surface-card">
+      {mode ? (
+        <SelectionBar
+          count={selected.length}
+          onClose={() => setSelected([])}
+          selectAll={{
+            checked: allSelected,
+            onToggle: () => setSelected(allSelected ? [] : expertChats.map((c) => c.id)),
+          }}
+          actions={[
+            ...(allSelected
+              ? []
+              : [
+                  {
+                    id: "pin",
+                    label: selected.every((id) => pinned.includes(id)) ? "Unpin" : "Pin",
+                    icon: selected.every((id) => pinned.includes(id)) ? <PinOffIcon /> : <PinIcon />,
+                    onClick: () =>
+                      setPinned((p) => (selected.every((id) => p.includes(id)) ? p.filter((x) => !selected.includes(x)) : [...new Set([...p, ...selected])])),
+                  },
+                ]),
+            ...(onlyExperts
+              ? [
+                  {
+                    id: "twin",
+                    label: "Twin on/off",
+                    icon: <BotOffIcon />,
+                    onClick: () =>
+                      setPaused((p) => (selected.every((id) => p.includes(id)) ? p.filter((x) => !selected.includes(x)) : [...new Set([...p, ...selected])])),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      ) : (
+        <header className="flex min-h-16 items-center justify-between border-b border-border-subtle pr-2 pl-4">
+          <span className="h3 text-brand-blue">Wi</span>
+          <Menu items={[]} label="Chat list options" />
+        </header>
+      )}
+      <ul className="m-0 p-0">
+        {chats.map((c) => (
+          <ChatListItem
+            key={c.id}
+            name={c.name}
+            wi={c.wi}
+            lastMessage={c.last}
+            time={c.time}
+            ticks={c.ticks}
+            unread={c.unread}
+            pinned={pinned.includes(c.id)}
+            twinPaused={c.expertChat && paused.includes(c.id)}
+            youAsked={c.youAsked}
+            selectionMode={mode}
+            selected={selected.includes(c.id)}
+            onPress={() => (mode ? toggle(c.id) : undefined)}
+            onLongPress={() => toggle(c.id)}
+          />
+        ))}
+      </ul>
+      <p className="caption m-0 px-4 py-3 text-text-muted">
+        Long-press (or right-click) a row to select. Select all chats leaves only the twin toggle.
+      </p>
+    </div>
+  );
+}
+
+function SwitchDemo() {
+  const [a, setA] = useState(true);
+  const [b, setB] = useState(false);
+  return (
+    <div className="flex flex-col gap-1 px-5">
+      <Switch label="AI twin answers in all my chats" checked={a} onChange={setA} />
+      <Switch label="Off by default" checked={b} onChange={setB} />
+      <Switch label="Disabled, on" checked disabled onChange={noop} />
+      <Switch label="Disabled, off" checked={false} disabled onChange={noop} />
+    </div>
+  );
+}
+
+function ExpertHeaderDemo() {
+  const [on, setOn] = useState(true);
+  return (
+    <ChatHeader variant="expert" name="Priya Nair" twin={{ on, onChange: setOn }} onBack={noop} typing={false} />
+  );
+}
+
+function SheetDemo() {
+  const [open, setOpen] = useState(false);
+  const [row, setRow] = useState<number | null>(null);
+  const rows = [
+    ["30 min", "$40"],
+    ["45 min", "$60"],
+    ["60 min", "₹1,500"],
+  ];
+  return (
+    <div className="px-5">
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        Open the Consultations sheet
+      </Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Consultations with Arjun">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {rows.map(([dur, fee], i) => (
+            <li key={dur} className="rounded-xl border border-border-subtle">
+              <button
+                type="button"
+                aria-expanded={row === i}
+                onClick={() => setRow(row === i ? null : i)}
+                className="flex min-h-touch w-full items-center justify-between px-4 text-left text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue"
+              >
+                <span className="label">{dur}</span>
+                <span className="label flex items-center gap-2">
+                  {fee}
+                  <ChevronRightIcon size={18} className="text-text-muted" />
+                </span>
+              </button>
+              {row === i && (
+                <div className="flex flex-col gap-3 border-t border-border-subtle p-4">
+                  <p className="label m-0">Book {dur}</p>
+                  <div className="flex gap-3">
+                    <Button variant="secondary" size="compact" onClick={() => setRow(null)}>
+                      Cancel
+                    </Button>
+                    <Button size="compact" onClick={() => setOpen(false)}>
+                      OK
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    </div>
+  );
+}
+
+const expertTabs = [
+  { id: "chats", label: "Chats", icon: <MessageCircleIcon />, href: "/ui#tabbar" },
+  { id: "twin", label: "Twin", icon: <BotIcon />, href: "/ui#tabbar" },
+  { id: "profile", label: "Profile", icon: <UserIcon />, href: "/ui#tabbar" },
+  { id: "settings", label: "Settings", icon: <SettingsIcon />, href: "/ui#tabbar" },
+];
+
+export default function UiShowcase() {
+  const [tab, setTab] = useState("chats");
+  return (
+    <div className="flex w-screen-mobile flex-col gap-6 bg-surface-page pb-10 text-ink">
+      <header className="flex flex-col gap-2 px-5 pt-6">
+        <h1 className="h1 m-0">Chat components</h1>
+        <p className="body-lg m-0 text-text-secondary">
+          Development-only showcase (not in the production build). Every new chat component, in every state.
+        </p>
+      </header>
+
+      <Frame title="New tokens">
+        <div className="grid grid-cols-2 gap-2 px-5">
+          {swatches.map(([name, cls]) => (
+            <div key={name} className="flex items-center gap-2">
+              <span className={`size-6 shrink-0 rounded-sm border border-border-subtle ${cls}`} />
+              <span className="caption min-w-0 truncate">{name}</span>
+            </div>
+          ))}
+        </div>
+      </Frame>
+
+      <Frame title="Avatar" note="Initials: two words -> 2 letters, one word -> 1, no name -> Wi user -> WU. Sizes sm, md, list (48), lg.">
+        <div className="flex flex-wrap items-center gap-3 px-5">
+          <Avatar name="Arjun Mehta" />
+          <Avatar name="Arjun" />
+          <Avatar name="Wi user" />
+          <Avatar name="" />
+          <Avatar name="María José del Río" />
+          <Avatar name="Wi" logo />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 px-5">
+          <Avatar name="Arjun Mehta" size="sm" />
+          <Avatar name="Arjun Mehta" size="md" />
+          <Avatar name="Arjun Mehta" size="list" />
+          <Avatar name="Arjun Mehta" size="lg" />
+          <Avatar name="Wi" size="list" logo />
+          <Avatar name="Wi" size="lg" logo />
+        </div>
+      </Frame>
+
+      <Frame title="Ticks" note="Light surface (list rows) and inside my blue bubble. Each has a text alternative.">
+        <div className="flex flex-col gap-2 px-5">
+          {statuses.map((s) => (
+            <div key={s} className="flex items-center gap-4">
+              <span className="caption w-24">{s}</span>
+              <Ticks status={s} />
+              <span className="inline-flex rounded-sm bg-chat-bubble-mine px-3 py-1.5">
+                <Ticks status={s} onMine />
+              </span>
+            </div>
+          ))}
+        </div>
+      </Frame>
+
+      <Frame title="TypingIndicator" note="Spinner inside the twin's bubble while the reply is generated.">
+        <div className="flex px-5">
+          <ChatBubble from="them" variant="twin" sender={{ name: "Arjun" }} thinking />
+        </div>
+      </Frame>
+
+      <Frame title="ChatBubble · user's view" surface="bg-chat-surface">
+        <div className="flex flex-col gap-3 px-4">
+          <SystemMessage>Today</SystemMessage>
+          <ChatBubble from="me" time="4:30 PM" ticks="read-ai">
+            How can I hire my first engineers?
+          </ChatBubble>
+          <ChatBubble from="me" variant="expert-human" time="4:31 PM" ticks="read-human">
+            And what should I pay them?
+          </ChatBubble>
+          <ChatBubble from="them" variant="twin" sender={{ name: "Arjun Mehta" }} time="4:31 PM">
+            I understand your concern about hiring. Here&apos;s how I&apos;d approach it: start with one strong senior hire who can set the
+            bar for the rest.
+          </ChatBubble>
+          <ChatBubble from="them" variant="twin" sender={{ name: "Arjun Mehta" }} thinking />
+          <ChatBubble
+            from="them"
+            variant="twin"
+            sender={{ name: "Arjun Mehta" }}
+            time="4:33 PM"
+            footer={
+              <Button size="compact" icon={<CalendarIcon size={18} />}>
+                Book a consultation
+              </Button>
+            }
+          >
+            This depends on your case. A one-to-one would help.
+          </ChatBubble>
+          <SystemMessage>Arjun will reply personally.</SystemMessage>
+          <ChatBubble from="them" variant="expert-human" sender={{ name: "Arjun Mehta" }} time="5:02 PM">
+            Hi, Arjun here. Happy to dig into it.
+          </ChatBubble>
+          <ChatBubble from="me" time="5:03 PM" ticks="sending">
+            Great, thank you!
+          </ChatBubble>
+        </div>
+      </Frame>
+
+      <Frame title="ChatBubble · expert's view" note="The twin and the expert are on my side (right); the user is on the left." surface="bg-chat-surface">
+        <div className="flex flex-col gap-3 px-4">
+          <ChatBubble from="them" variant="expert-human" sender={{ name: "Wi user" }} time="4:30 PM">
+            How can I hire my first engineers?
+          </ChatBubble>
+          <ChatBubble from="me" variant="twin" sender={{ name: "Arjun Mehta" }} time="4:31 PM" ticks="read-human">
+            Start with one strong senior hire who can set the bar.
+          </ChatBubble>
+          <ChatBubble from="me" variant="twin" sender={{ name: "Arjun Mehta" }} thinking />
+          <SystemMessage>You paused the AI twin</SystemMessage>
+          <ChatBubble from="me" variant="expert-human" sender={{ name: "Arjun Mehta" }} time="5:02 PM" ticks="delivered">
+            Hi, Arjun here.
+          </ChatBubble>
+        </div>
+      </Frame>
+
+      <Frame title="ChatBubble · legacy (onboarding twin preview)" surface="bg-surface-page">
+        <div className="flex flex-col gap-3 px-5">
+          <ChatBubble from="me">How can I hire my first engineers?</ChatBubble>
+          <ChatBubble from="them" sender={{ name: "Arjun Mehta", label: "Arjun's AI twin", ai: true }}>
+            Arjun would start with one strong senior hire.
+          </ChatBubble>
+        </div>
+      </Frame>
+
+      <Frame title="ChatHeader">
+        <ChatHeader
+          variant="user"
+          name="Arjun Mehta"
+          headline="Engineering leadership coach for early-stage founders"
+          onBack={noop}
+          menuItems={[
+            { id: "profile", label: "Expert profile", icon: <UserIcon />, onSelect: noop },
+            { id: "consultations", label: "Consultations", icon: <CalendarIcon />, onSelect: noop },
+          ]}
+        />
+        <ChatHeader
+          variant="user"
+          name="Arjun Mehta"
+          headline="Engineering coach"
+          typing
+          onBack={noop}
+          menuItems={[{ id: "profile", label: "Expert profile", onSelect: noop }]}
+        />
+        <ExpertHeaderDemo />
+        <ChatHeader variant="expert" name="Wi user" twin={{ on: false, onChange: noop }} typing onBack={noop} />
+        <ChatHeader variant="wi" name="Wi" onBack={noop} />
+      </Frame>
+
+      <Frame title="ChatListItem · SelectionBar" note="Long-press a row. Pin and Twin on/off; Select all chats.">
+        <ChatListDemo />
+      </Frame>
+
+      <Frame title="Switch">
+        <SwitchDemo />
+      </Frame>
+
+      <Frame title="Menu" note="The ⋮ drop-down: with two options, and empty.">
+        <div className="flex min-h-40 flex-col items-end gap-2 px-5">
+          <Menu
+            label="Chat options"
+            items={[
+              { id: "profile", label: "Expert profile", icon: <UserIcon />, onSelect: noop },
+              { id: "consultations", label: "Consultations", icon: <CalendarIcon />, onSelect: noop },
+            ]}
+          />
+          <Menu label="Chat list options" items={[]} />
+        </div>
+      </Frame>
+
+      <Frame title="Sheet">
+        <SheetDemo />
+      </Frame>
+
+      <Frame title="TabBar" note="Expert (4 tabs) and user (2 tabs). Active tab is marked and has aria-current." surface="bg-chat-surface">
+        <div id="tabbar" className="flex flex-col gap-4">
+          <TabBar items={expertTabs.map((t) => ({ ...t }))} activeId={tab} />
+          <TabBar
+            items={[expertTabs[0], expertTabs[2]].map((t) => ({ ...t }))}
+            activeId={tab === "profile" ? "profile" : "chats"}
+          />
+          <div className="flex flex-wrap gap-2 px-5">
+            {expertTabs.map((t) => (
+              <Button key={t.id} variant="secondary" size="compact" className="w-auto" onClick={() => setTab(t.id)}>
+                {t.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </Frame>
+
+      <Frame title="Composer" note="Normal, with the 'will reply personally' strip, and disabled.">
+        <Composer onSend={noop} />
+        <Composer onSend={noop} notice="Arjun will reply personally." />
+        <Composer onSend={noop} disabled />
+      </Frame>
+
+      <Frame title="SystemMessage · InfoCard · TypingIndicator">
+        <div className="flex flex-col gap-3 px-5">
+          <div className="flex flex-col items-center gap-2">
+            <SystemMessage>Consultation booked: Tue 12 Dec, 4:00 PM (simulated; nothing is charged).</SystemMessage>
+            <SystemMessage>Arjun is replying personally</SystemMessage>
+          </div>
+          <InfoCard icon={<SparkleIcon size={18} />} title="Your AI twin">
+            Soon you&apos;ll train and set up your AI twin here: what it knows, how it talks, and what it should never answer.
+          </InfoCard>
+          <InfoCard>Your profile will live here.</InfoCard>
+          <span className="inline-flex w-fit items-center gap-2 rounded-sm border border-border-subtle bg-surface-card px-3.5 py-2.5">
+            <TypingIndicator />
+          </span>
+        </div>
+      </Frame>
+    </div>
+  );
+}

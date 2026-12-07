@@ -10,11 +10,16 @@
     "components/Button/README.md",
     "components/Callout/README.md",
     "components/ChatBubble/README.md",
+    "components/ChatHeader/README.md",
+    "components/ChatListItem/README.md",
     "components/Chip/README.md",
+    "components/Composer/README.md",
     "components/ExpandableText/README.md",
     "components/Icons/README.md",
+    "components/InfoCard/README.md",
     "components/InfoTip/README.md",
     "components/LinkField/README.md",
+    "components/Menu/README.md",
     "components/NavRow/README.md",
     "components/NudgeCard/README.md",
     "components/OtpInput/README.md",
@@ -24,11 +29,18 @@
     "components/ProgressSteps/README.md",
     "components/ScreenHeader/README.md",
     "components/SelectableCard/README.md",
+    "components/SelectionBar/README.md",
     "components/SetupSteps/README.md",
+    "components/Sheet/README.md",
+    "components/Switch/README.md",
+    "components/SystemMessage/README.md",
+    "components/TabBar/README.md",
     "components/TextAction/README.md",
     "components/TextArea/README.md",
     "components/TextField/README.md",
+    "components/Ticks/README.md",
     "components/TrustNote/README.md",
+    "components/TypingIndicator/README.md",
     "components/VoiceInput/README.md",
     "tokens.css"
   ],
@@ -42,7 +54,7 @@
     {
       "name": "Avatar",
       "group": "Status",
-      "summary": "A round photo, or the person's initials on tint-blue when there's none."
+      "summary": "A round photo, or the person's initials on tint-blue when there's none; the Wi logo for the agent."
     },
     {
       "name": "Badge",
@@ -62,12 +74,27 @@
     {
       "name": "ChatBubble",
       "group": "Containers",
-      "summary": "Chat messages: mine on the right in brand-blue; the AI twin on the left, with the sender outside the bubble."
+      "summary": "Chat messages: mine on the right in blue, the AI twin and the expert on the other side with name and tag; time, ticks and a thinking state."
+    },
+    {
+      "name": "ChatHeader",
+      "group": "Layout",
+      "summary": "The top of a chat: back, avatar, name and a line under it; a ⋮ menu (user), the AI twin switch (expert) or nothing (Wi)."
+    },
+    {
+      "name": "ChatListItem",
+      "group": "Containers",
+      "summary": "One row of the chat list: avatar, name, last line with ticks, time, unread count, pin; long-press to select."
     },
     {
       "name": "Chip",
       "group": "Inputs",
       "summary": "Chips pick from a short set or show removable values."
+    },
+    {
+      "name": "Composer",
+      "group": "Inputs",
+      "summary": "The message box at the bottom of a chat: a growing text field, a send button and an optional status strip."
     },
     {
       "name": "ExpandableText",
@@ -80,6 +107,11 @@
       "summary": "Lucide line icons, 20px, currentColor. The only icons screens use."
     },
     {
+      "name": "InfoCard",
+      "group": "Containers",
+      "summary": "A placeholder card for screens that are not built yet."
+    },
+    {
       "name": "InfoTip",
       "group": "Status",
       "summary": "A small ⓘ button that explains something in one or two sentences, on tap."
@@ -88,6 +120,11 @@
       "name": "LinkField",
       "group": "Inputs",
       "summary": "A highlighted card for pasting a link (a LinkedIn profile URL), with a tick once it's valid."
+    },
+    {
+      "name": "Menu",
+      "group": "Actions",
+      "summary": "The ⋮ drop-down: an icon button that opens a short list of actions, with keyboard support."
     },
     {
       "name": "NavRow",
@@ -135,9 +172,34 @@
       "summary": "A whole card that is one tap target: profile matches, services, payout types, connected accounts."
     },
     {
+      "name": "SelectionBar",
+      "group": "Layout",
+      "summary": "The chat list header in selection mode: close, count, Pin, Twin on/off and Select all chats."
+    },
+    {
       "name": "SetupSteps",
       "group": "Status",
       "summary": "Profile → verified → paid, with the next step highlighted."
+    },
+    {
+      "name": "Sheet",
+      "group": "Containers",
+      "summary": "A bottom sheet (the app's modal): focus trapped, Escape and the scrim close it."
+    },
+    {
+      "name": "Switch",
+      "group": "Inputs",
+      "summary": "An on/off toggle with a visible label: a 44px tap target, brand-blue when on."
+    },
+    {
+      "name": "SystemMessage",
+      "group": "Status",
+      "summary": "A small centred line in the chat: the twin was paused, a consultation was booked."
+    },
+    {
+      "name": "TabBar",
+      "group": "Layout",
+      "summary": "The footer navigation: Chats, Twin, Profile, Settings (expert) or Chats, Profile (user)."
     },
     {
       "name": "TextAction",
@@ -155,9 +217,19 @@
       "summary": "A label, a 50px input and optional helper or error text, stacked with an 8px gap."
     },
     {
+      "name": "Ticks",
+      "group": "Status",
+      "summary": "Delivery ticks on my message: sending, sent, delivered, read by the AI twin, read by a person."
+    },
+    {
       "name": "TrustNote",
       "group": "Status",
       "summary": "One reassuring line at the end of the content, right above the footer."
+    },
+    {
+      "name": "TypingIndicator",
+      "group": "Status",
+      "summary": "A spinner inside the twin's bubble while its reply is generated."
     },
     {
       "name": "VoiceInput",

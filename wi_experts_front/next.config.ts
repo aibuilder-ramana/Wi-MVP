@@ -10,6 +10,9 @@ const backendUrl = process.env.WI_BACKEND_URL ?? "http://127.0.0.1:8003";
 const nextConfig: NextConfig = {
   output: isDev ? undefined : "export",
   basePath: "/experts",
+  // `page.dev.tsx` files (the design showcase at /experts/ui) are routes only in
+  // development: the production export does not even see them.
+  pageExtensions: isDev ? ["tsx", "ts", "jsx", "js", "dev.tsx"] : ["tsx", "ts", "jsx", "js"],
   images: { unoptimized: true },
   env: { NEXT_PUBLIC_BASE_PATH: "/experts" },
   ...(isDev && {
