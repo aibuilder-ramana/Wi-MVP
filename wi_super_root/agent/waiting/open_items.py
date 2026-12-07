@@ -20,6 +20,7 @@ next to it; this is the shared part:
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,11 +55,22 @@ NEWER_VERSION = "You changed that one - use the buttons on the newer version."
 NEVER_REOPENED = ("nudge_deadline_suggestion",)
 DROPPED = "Okay, I've dropped it."
 NO_PLAN = "No problem."
+TITLE_MAX = 20
 _TAP = re.compile(r"^oi:([0-9a-f]{8}):([a-z_]{1,12})$")
 
 
 def button(ref: str, code: str, title: str) -> ReplyButton:
     return ReplyButton(id=f"{TAP_PREFIX}{ref}:{code}", title=title)
+
+
+def option_buttons(ref: str, options: Sequence[str]) -> list[ReplyButton]:
+    """Likely answers as buttons (WhatsApp titles: 20 characters at most)."""
+    return [button(ref, code, _title(option)) for code, option in zip(pending.OPTION_CODES, options, strict=False)]
+
+
+def _title(text: str) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= TITLE_MAX else text[:TITLE_MAX - 1] + "…"
 
 
 def parse_tap(text: str) -> tuple[str, str] | None:

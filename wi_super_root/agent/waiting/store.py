@@ -58,7 +58,12 @@ MAKE_PLAN_ANSWER = "m"
 # "Is this your answer to that, or something new?" - the router couldn't tell (reply/handle.py).
 REPLY_CHECK_KIND = "reply_check"
 FOR_THAT_ANSWER, NEW_THING_ANSWER = "a", "w"
-QUESTION_KINDS = (AWAITING_KIND, CLARIFY_KIND, PLAN_OFFER_KIND, REPLY_CHECK_KIND)
+# "Which one do you mean?" with one button per waiting item (reply/handle.py).
+REPLY_PICK_KIND = "reply_pick"
+PICK_CODES = ("pa", "pb", "pc")
+# A likely answer offered as a button on a question (clarifying questions, a tool's missing details).
+OPTION_CODES = ("oa", "ob", "oc")
+QUESTION_KINDS = (AWAITING_KIND, CLARIFY_KIND, PLAN_OFFER_KIND, REPLY_CHECK_KIND, REPLY_PICK_KIND)
 
 # Every draft kind confirm_pending / cancel_pending carry out themselves.
 WRITE_KINDS = (
@@ -115,6 +120,7 @@ _QUESTION_ANSWERS: dict[str, tuple[tuple[str, str], ...]] = {
     PLAN_OFFER_KIND: ((MAKE_PLAN_ANSWER, "yes, make it a plan Wi tracks"), ("n", "no thanks")),
     REPLY_CHECK_KIND: ((FOR_THAT_ANSWER, "yes, their earlier message was the answer to that"),
                        (NEW_THING_ANSWER, "no, it was something new")),
+    REPLY_PICK_KIND: tuple((code, f"item {n} of the ones Wi listed") for n, code in enumerate(PICK_CODES, 1)),
 }
 
 
@@ -179,6 +185,8 @@ def _describe_question(kind: str, p: dict[str, Any]) -> str:
         return f"{parked}clarifying questions before answering \"{p.get('request', '')}\": {p.get('question', '')}"
     if kind == PLAN_OFFER_KIND:
         return f"the offer to turn \"{p.get('question', '')}\" into a plan Wi tracks"
+    if kind == REPLY_PICK_KIND:
+        return f"Wi asked which waiting item \"{p.get('message', '')}\" was for: {p.get('listed', '')}"
     if kind == REPLY_CHECK_KIND:
         return f"Wi asked whether \"{p.get('message', '')}\" was the answer to {p.get('about', 'its question')}, or something new"
     return parked + _describe_awaiting(p)

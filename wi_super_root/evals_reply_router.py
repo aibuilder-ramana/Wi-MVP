@@ -124,6 +124,10 @@ GMAIL = _item(0xE2, store.AWAITING_KIND, tool="draft_send_email", action="the em
 ASKED_GMAIL = (user("send email to friend@gmail.cim"), wi("What should the email say?"))
 CHECKED = _item(0xE3, store.REPLY_CHECK_KIND, message="i want to prepare for ias exam", item="00000000", answer="g",
                about="the email to friend@gmail.cim", question="What should the email say?")
+PICKED = _item(0xE4, store.REPLY_PICK_KIND, message="yes", refs=["000000a1", "000000a2"],
+               listed="an email to asha@example.com with subject 'Goa trip plan'; an email to ravi@example.com with subject 'Rent'")
+ASKED_PICK = (user("yes"), wi("Which one do you mean?\n- an email to asha@example.com with subject 'Goa trip plan'\n"
+                              "- an email to ravi@example.com with subject 'Rent'"))
 ASKED_CHECK = (user("i want to prepare for ias exam"),
                wi('Just checking - is "i want to prepare for ias exam" your answer to this, or something new?\n\n'
                   "What should the email say?"))
@@ -334,6 +338,8 @@ CASES = [
     Case("typed: it's something new", "no it's a new thing", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "w")),
     Case("typed: it's for the email", "yes that's for the email", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "a")),
     Case("Hinglish: naya hai", "nahi, ye naya hai", (CHECKED, GMAIL), ASKED_CHECK, answer(CHECKED, "w")),
+    Case("typed: the second one", "the second one", (PICKED, ASHA, RAVI), ASKED_PICK, answer(PICKED, "pb")),
+    Case("typed: names the one to Ravi", "the rent one to ravi", (PICKED, ASHA, RAVI), ASKED_PICK, answer(PICKED, "pb")),
     Case("an obvious command is new, not a check", "find me a dentist near HSR", (GMAIL,), ASKED_GMAIL, NEW),
     Case("an obvious answer is an answer, not a check", "tell her the meeting moved to 4pm", (GMAIL,), ASKED_GMAIL,
          answer(GMAIL, "g"), request_has=("4pm",)),

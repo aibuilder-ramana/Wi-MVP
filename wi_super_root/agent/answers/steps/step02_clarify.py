@@ -1,6 +1,7 @@
 """Clarification first, before any score (clarify/clarify_question.py): whether to
 ask doesn't depend on how important the bare question looks. Missing
-details -> the questions, once, with a [Just suggest] button; otherwise what
+details -> the questions, once, with a [Just suggest] button (one question
+with likely answers: the first two as buttons too); otherwise what
 to assume (and whether it may be an emergency) goes into the details. A
 simple fact asks nothing; a plan the user asked for is never held up."""
 import logging
@@ -16,6 +17,7 @@ from wi_super_root.agent.waiting.store import CLARIFY_KIND, JUST_SUGGEST_ANSWER
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.tools.get_answer")
+OPTION_BUTTONS = 2          # WhatsApp allows 3 buttons: two likely answers and [Just suggest]
 
 
 class Clarify(Step[AnswerContext]):
@@ -32,13 +34,19 @@ class Clarify(Step[AnswerContext]):
             text = check.questions_message()
             logger.info("get_answer", extra={"route": "clarify", "topic": check.topic})
             button: dict[str, str] = dict(plan.JUST_SUGGEST)
+            options: list[str] = []
+            buttons: list[dict[str, str]] = [button]
             if get_settings().agent.open_items_enabled:
+                single = check.ask[0] if len(check.ask) == 1 else None
+                options = list(single.options[:OPTION_BUTTONS]) if single else []
                 ref = await open_items.open_item(ctx.user_id, CLARIFY_KIND, {
-                    "topic": check.topic, "question": text, "request": _latest_words(ctx)[:300]})
+                    "topic": check.topic, "question": text, "request": _latest_words(ctx)[:300],
+                    "ask": single.ask if single else "", "options": options})
                 tap = open_items.button(ref, JUST_SUGGEST_ANSWER, "Just suggest")
-                button = {"id": tap["id"], "title": tap["title"]}
+                buttons = [*({"id": b["id"], "title": b["title"]} for b in open_items.option_buttons(ref, options)),
+                           {"id": tap["id"], "title": tap["title"]}]
             ctx.reply = (text, {"kind": clarify_question.CLARIFY_ARTIFACT_KIND, "text": text, "topic": check.topic,
-                                "buttons": [button]})
+                                "buttons": buttons})
             return
         ctx.urgent = check.urgent
         if note := check.details_note():

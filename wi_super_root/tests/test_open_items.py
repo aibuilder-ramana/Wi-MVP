@@ -589,3 +589,54 @@ async def test_its_for_that_still_works_after_the_email_question_timed_out(store
     monkeypatch.setattr(reply_handle.clarify, "answer", answer)
     plan = await reply_handle.for_tap(USER, pending.ref(check), pending.FOR_THAT_ANSWER, CONFIG)
     assert plan.reply.text == "Draft ready - send it?" and email.expires_at > datetime.now(UTC)
+
+
+# --- buttons wherever there is a choice ----------------------------------------------------------------
+
+async def test_a_likely_answer_button_on_a_clarifying_question_answers_it(store):
+    item = store.add(pending.CLARIFY_KIND, {"question": "Your child's age? (Under 5 / 5-10 / Older)", "ask": "Your child's age?",
+                                            "options": ["Under 5", "5-10"], "request": "which school is best?"})
+    plan = await reply_handle.for_tap(USER, pending.ref(item), "ob", CONFIG)
+    assert plan.answer == "which school is best? (Your child's age? 5-10)" and plan.words == "5-10"
+    assert item.status == PendingActionStatus.EXECUTED
+
+
+async def test_a_likely_answer_button_on_a_tools_question_fills_the_detail(store, monkeypatch):
+    item = store.add(pending.AWAITING_KIND, {"tool": "draft_create_event", "question": "What's it for?",
+                                             "options": ["A call", "A meeting"]})
+    seen = {}
+
+    async def answer(user_id, payload, reply, config):
+        seen["reply"] = reply
+        return "Draft ready - Call. Create it?", None
+
+    monkeypatch.setattr(reply_handle.clarify, "answer", answer)
+    plan = await reply_handle.for_tap(USER, pending.ref(item), "oa", CONFIG)
+    assert seen["reply"] == "A call" and plan.words == "A call" and plan.reply.text == "Draft ready - Call. Create it?"
+
+
+async def test_which_one_has_a_button_per_item_and_a_tap_reads_the_message_for_it(store, monkeypatch):
+    ravi = store.add("send_email", {"to": "ravi@x.test", "subject": "Rent"})
+    asha = store.add("send_email", {"to": "asha@x.test", "subject": "Goa"})
+    items = pending.as_items([asha, ravi])
+    plan = await reply_handle.for_decision(confirm.Decision("which"), items, USER, CONFIG, "yes")
+    titles = [b["title"] for b in plan.reply.messages[0].buttons]
+    assert len(titles) == 2 and all(len(t) <= 20 for t in titles) and titles[0].startswith("Email to asha")
+    pick = next(r for r in store.rows if r.kind == pending.REPLY_PICK_KIND)
+    assert pick.payload["message"] == "yes" and pick.payload["refs"] == [pending.ref(asha), pending.ref(ravi)]
+
+    decided, done = [], []
+
+    async def decide(message, recent, only, *, user_id):
+        decided.append((message, [i.ref for i in only]))
+        return confirm.Decision("answer", only[0].ref, "y")
+
+    async def carry_out(config, item="", answer="y"):
+        done.append(item)
+        return "Sent the email to ravi@x.test.", None
+
+    monkeypatch.setattr(reply_handle.router, "decide", decide)
+    monkeypatch.setattr(reply_handle.drafts, "carry_out", carry_out)
+    plan = await reply_handle.for_tap(USER, pending.ref(pick), "pb", CONFIG)
+    assert decided == [("yes", [pending.ref(ravi)])] and done == [pending.ref(ravi)]
+    assert plan.reply.text == "Sent the email to ravi@x.test." and plan.words == "yes"
