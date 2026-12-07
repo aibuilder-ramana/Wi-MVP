@@ -7,7 +7,7 @@ Hand-reviewed: the autogenerate output also carried unrelated drift
 is NOT part of this change and was removed.
 
 Revision ID: b3f7c1a9d2e6
-Revises: e8a3f1c5b7d9
+Revises: f2c4a6e8b1d3
 Create Date: 2026-12-06 20:18:16.148473
 
 """
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = 'b3f7c1a9d2e6'
-down_revision: Union[str, None] = 'e8a3f1c5b7d9'
+down_revision: Union[str, None] = 'f2c4a6e8b1d3'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
