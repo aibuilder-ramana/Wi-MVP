@@ -445,7 +445,9 @@ def test_the_detail_of_a_chat_for_the_user_and_for_the_expert(live_db, client, c
 @requires_db
 def test_the_detail_shows_a_pending_twin_message_without_ticks(live_db, client, chats_on):  # noqa: F811
     world = _world(live_db, client, chats_on)
-    _msg(live_db, world.chat_id, "twin", "", minutes=1, status="pending")
+    # A fresh one: a bubble older than 2 minutes turns failed on read (E07, test_expert_chats_twin).
+    live_db.add(ExpertChatMessage(chat_id=world.chat_id, sender="twin", kind="text", body="", status="pending",
+                                  created_at=datetime.now(UTC)))
     pending = _as(client, world.expert_user).get(f"/api/chats/{world.chat}").json()["messages"][-1]
     assert pending["status"] == "pending" and pending["ticks"] is None
 

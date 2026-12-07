@@ -167,6 +167,13 @@ class TypingIn(BaseModel):
 
 # ---------------------------------------------------------------- events of GET /api/chats/events (01-tecnica.md §6)
 
+class ArriveOut(BaseModel):
+    """POST /{id}/arrive: whether this call started the twin's first reply,
+    and its pending bubble (the spinner) when it did."""
+    started: bool
+    message: Message | None
+
+
 class MessageEvent(BaseModel):
     """`message`: a message was saved or finished, as the receiver's GET would show it."""
     chat_id: str

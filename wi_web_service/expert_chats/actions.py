@@ -26,7 +26,7 @@ WI_ID = "wi"
 
 # ---------------------------------------------------------------- messages
 
-async def _save_messages(session: AsyncSession, messages: list[ExpertChatMessage]) -> None:
+async def save_messages(session: AsyncSession, messages: list[ExpertChatMessage]) -> None:
     """Insert the messages and load what the database filled in (`seq`,
     `created_at`) with one query, so they can be read outside the session
     without a lazy load."""
@@ -42,13 +42,13 @@ async def _save_messages(session: AsyncSession, messages: list[ExpertChatMessage
         attributes.set_committed_value(message, "created_at", by_id[message.id].created_at)
 
 
-def _new_message(  # noqa: PLR0913 - keyword-only fields of one row
+def new_message(  # noqa: PLR0913 - keyword-only fields of one row
     chat_id: uuid.UUID, *, sender: str, kind: str, body: str, client_id: str | None = None,
-    meta: dict[str, object] | None = None,
+    meta: dict[str, object] | None = None, status: str = "done",
 ) -> ExpertChatMessage:
     # clock_timestamp() (not the transaction's now()): the instant it is written, so
     # created_at follows seq even when the chat row had to be waited for.
-    return ExpertChatMessage(id=uuid.uuid4(), chat_id=chat_id, sender=sender, kind=kind, body=body, status="done",
+    return ExpertChatMessage(id=uuid.uuid4(), chat_id=chat_id, sender=sender, kind=kind, body=body, status=status,
                              client_id=client_id, meta=meta, created_at=func.clock_timestamp())
 
 
@@ -87,8 +87,8 @@ def _twin_can_still_answer(chat: ExpertChat) -> bool:
     return chat.twin_turns < chat.twin_stop_at
 
 
-def _system_line(chat: ExpertChat, text: str, event: str, reason: str) -> ExpertChatMessage:
-    return _new_message(chat.id, sender="system", kind="system", body=text, meta={"event": event, "reason": reason})
+def system_line(chat: ExpertChat, text: str, event: str, reason: str) -> ExpertChatMessage:
+    return new_message(chat.id, sender="system", kind="system", body=text, meta={"event": event, "reason": reason})
 
 
 async def send_message(session: AsyncSession, access: ChatAccess, body: str, client_id: str) -> SendResult:
@@ -107,14 +107,14 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
         return SendResult(existing, False, [])
 
     sender = "user" if access.role == "user" else "expert"
-    message = _new_message(chat.id, sender=sender, kind="text", body=text, client_id=client_id)
+    message = new_message(chat.id, sender=sender, kind="text", body=text, client_id=client_id)
     saved = [message]
     # "On" is this chat's own switch; a twin that already ran out of messages here has nothing to hand over.
     if access.role == "expert" and chat.twin_enabled and _twin_can_still_answer(chat):
         chat.twin_enabled = False
-        saved.append(_system_line(chat, f"{access.expert_first_name} is replying personally",
+        saved.append(system_line(chat, f"{access.expert_first_name} is replying personally",
                                   "twin_paused", "expert_replied"))
-    await _save_messages(session, saved)
+    await save_messages(session, saved)
     _touch(chat, saved)
     await session.flush()
     return SendResult(message, True, saved)
@@ -224,11 +224,11 @@ async def set_chat_twin(session: AsyncSession, access: ChatAccess, enabled: bool
     twin = await session.get(ExpertTwin, chat.twin_id)
     if twin is None or not twin.enabled or not _twin_can_still_answer(chat):
         return []
-    line = _system_line(
+    line = system_line(
         chat, f"{access.expert_first_name} {'resumed' if enabled else 'paused'} the AI twin",
         "twin_resumed" if enabled else "twin_paused", "toggle",
     )
-    await _save_messages(session, [line])
+    await save_messages(session, [line])
     await session.flush()
     return [line]
 
@@ -273,12 +273,12 @@ async def set_global_twin(session: AsyncSession, viewer: Viewer, enabled: bool) 
         if before != after or flag_before != chat.twin_enabled:
             changed.append(chat)
         if before != after and _twin_can_still_answer(chat):
-            lines.append((chat, _system_line(
+            lines.append((chat, system_line(
                 chat, f"{first_name} {'resumed' if after else 'paused'} the AI twin",
                 "twin_resumed" if after else "twin_paused", "global",
             )))
     if lines:
-        await _save_messages(session, [line for _, line in lines])
+        await save_messages(session, [line for _, line in lines])
     await session.flush()
     return GlobalTwinResult(twin, changed, lines)
 

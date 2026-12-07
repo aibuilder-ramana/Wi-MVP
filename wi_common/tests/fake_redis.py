@@ -1,6 +1,6 @@
 """An in-memory stand-in for the few Redis commands the chat events use
 (wi_web_service/expert_chats/events.py): PUBLISH / SUBSCRIBE / PUBSUB NUMSUB,
-SET NX EX / DEL, and a sorted set with ZADD / ZREM / ZCARD /
+SET NX EX / GET / DEL, and a sorted set with ZADD / ZREM / ZCARD /
 ZREMRANGEBYSCORE / EXPIRE in a pipeline. CI has no Redis; the shapes follow
 redis.asyncio with decode_responses=True. One event loop at a time.
 """
@@ -103,6 +103,13 @@ class FakeRedis:
             return None
         self.values[key] = (value, time.time() + ex if ex else None)
         return True
+
+    async def get(self, key: str) -> str | None:
+        self._check()
+        current = self.values.get(key)
+        if current is None or (current[1] is not None and current[1] <= time.time()):
+            return None
+        return current[0]
 
     async def delete(self, *keys: str) -> int:
         self._check()

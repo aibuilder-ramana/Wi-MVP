@@ -13,6 +13,7 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
     POST /api/chats/{id}/read                   read up to a message
     POST /api/chats/{id}/twin                   this chat's twin switch (the expert)
     POST /api/chats/{id}/typing                 "is typing" to the other side (E05)
+    POST /api/chats/{id}/arrive                 the user's first arrival: the twin's first reply (E07)
 
 The user always comes from the session. A chat that is not mine, or does not
 exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
@@ -31,10 +32,11 @@ from wi_common.db.session import db_manager
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
-from . import actions, events, hooks, views
+from . import actions, events, hooks, twin, views
 from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
 from .deps import require_chats_enabled
 from .schemas import (
+    ArriveOut,
     ChatDetail,
     ChatsOut,
     ChatSummary,
@@ -133,8 +135,11 @@ async def get_chat(chat_id: str, user: User = CurrentUser) -> ChatDetail:
         access = await load_chat_for(session, user, chat_uuid)
         viewer = await load_viewer(session, user)
         moved = await actions.mark_delivered(session, viewer, [access.chat.id])
+        # A twin bubble left spinning by a process that ended (E07) shows as failed.
+        stale = await twin.fail_stale(session, chat_uuid)
         detail = await views.load_detail(session, viewer, chat_uuid)
     await events.safely("ticks", events.ticks_changed(moved))
+    await hooks.notify_saved(access.chat, stale)
     return detail
 
 
@@ -204,3 +209,24 @@ async def typing(chat_id: str, body: TypingIn | None = None, user: User = Curren
         chat_uuid, user.id, access.other_user_id, TypingEvent(chat_id=str(chat_uuid), who=access.role, on=on)))
     return Response(status_code=204)
 
+
+
+@router.post("/{chat_id}/arrive", response_model=ArriveOut)
+async def arrive(chat_id: str, user: User = CurrentUser) -> ArriveOut:
+    """The user landed in the chat (01-tecnica.md §7, E07). The first time,
+    while the twin is effective, it starts the twin's first reply: the
+    pending bubble is created before answering (it comes back here and as a
+    `message` event) and the model runs in the background. Idempotent: the
+    first arrival is claimed with one UPDATE ... WHERE first_reply_at IS NULL,
+    so two tabs never start it twice. Only the chat's user (the expert: 403)."""
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+        if access.role != "user":
+            fail(403, "not_the_user")
+        claimed = await twin.claim_first_reply(session, chat_uuid)
+    turn = await twin.begin(chat_uuid) if claimed else None
+    if turn is None:
+        return ArriveOut(started=False, message=None)
+    twin.continue_turn(turn)
+    return ArriveOut(started=True, message=views.message_out(turn.chat, turn.message, "user"))

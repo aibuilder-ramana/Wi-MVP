@@ -1,11 +1,11 @@
 """Extension points of the chat API, run after a transaction committed.
-E05 publishes the real-time events here; E07 adds the twin."""
+E05 publishes the real-time events here; E07 starts the twin."""
 import logging
 from collections.abc import Iterable
 
 from wi_common.db.models import ExpertChat, ExpertChatMessage
 
-from . import events
+from . import events, twin
 
 logger = logging.getLogger("wi_web_service.expert_chats")
 
@@ -17,9 +17,14 @@ async def on_message_saved(chat: ExpertChat, message: ExpertChatMessage) -> None
 
     E05: `message` and `chat` to both sides, and `ticks` when the receiver is
     online (events.message_saved). E07 starts the twin when the message is
-    the user's and the twin is effective.
+    the user's and the twin is effective (here: the chat's own switch and
+    its messages left; twin.begin also checks the global switch, under the
+    chat's lock).
     """
     await events.message_saved(chat.id, message)
+    if (message.sender == "user" and message.kind == "text" and message.status == "done"
+            and chat.twin_enabled and chat.twin_turns < chat.twin_stop_at):
+        twin.start(chat.id)
 
 
 async def notify_saved(chat: ExpertChat, messages: Iterable[ExpertChatMessage]) -> None:
