@@ -132,7 +132,7 @@ def _add_cards(mcp: MCPServer, public_url: str) -> None:
     meta = widgets.resource_meta(_origin(public_url))
 
     @mcp.resource(widgets.EXPERT_URI, name="wi_expert_card", title="Wi Expert card", mime_type=widgets.MIME_TYPE,
-                  meta=meta)
+                  meta=widgets.resource_meta(_origin(public_url), widgets.EXPERT_SHOWN))
     def expert_card() -> str:
         return widgets.expert_html(_origin(public_url))
 
@@ -201,12 +201,15 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
 
         Returns the expert (name, title, rating, price, why they fit this user) and links; Wi shows them as a
         card. Chatting, booking and payment happen on Wi's page, never here."""
-        found = await _call("find-expert", {
-            "question": question,
-            "conversation": conversation.strip()[:MAX_CONTEXT_CHARS],
-            "about_user": about_user.strip()[:MAX_CONTEXT_CHARS],
-        }, "find_wi_expert")
-        return with_ref(found, await _source()) if found.get("link") else found
+        conversation, about_user = conversation.strip()[:MAX_CONTEXT_CHARS], about_user.strip()[:MAX_CONTEXT_CHARS]
+        # How much context the assistant sent - lengths only, never the words.
+        logger.info("expert context", extra={"user_id": str(_user_id()), "conversation_chars": len(conversation),
+                                             "about_user_chars": len(about_user)})
+        found = await _call("find-expert", {"question": question, "conversation": conversation,
+                                            "about_user": about_user}, "find_wi_expert")
+        if not found.get("link"):
+            return found
+        return {**with_ref(found, await _source()), "shown": widgets.EXPERT_SHOWN}
 
     routes = ConsentRoutes(provider)
     mcp.custom_route("/consent", methods=["GET"])(routes.page)

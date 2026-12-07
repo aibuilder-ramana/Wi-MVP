@@ -256,6 +256,18 @@ def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monk
     card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
                 id_=3).json()["result"]["structuredContent"]
     assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png?v=" + widgets.IMAGE_VERSION
+    # Live 2026-12-08: ChatGPT drew its own copy of the expert, with an unrelated photo, under the card.
+    assert "Don't show the expert again" in card["shown"]
+
+
+def test_only_the_lengths_of_the_context_are_logged(app, world, caplog):
+    access = _connected(app)
+    with caplog.at_level("INFO", logger="wi_web_service.mcp_connector"):
+        _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
+            "question": "help me plan", "conversation": "SECRET chat", "about_user": "SECRET me"}}, id_=3)
+    (record,) = [r for r in caplog.records if r.getMessage() == "expert context"]
+    assert (record.conversation_chars, record.about_user_chars) == (11, 9)
+    assert all("SECRET" not in str(r.__dict__) for r in caplog.records)
 
 
 def test_the_menu_only_shows_the_card(app, world):
@@ -278,6 +290,8 @@ def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
     access = _connected(app)
     listed = {r["uri"]: r for r in _mcp(app, access, "resources/list", id_=2).json()["result"]["resources"]}
     assert set(listed) == {widgets.EXPERT_URI, widgets.MENU_URI}
+    expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
+    assert expert["_meta"]["openai/widgetDescription"] == widgets.EXPERT_SHOWN    # ChatGPT: don't show it again
     for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.MENU_URI, "What do you need help with?")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"

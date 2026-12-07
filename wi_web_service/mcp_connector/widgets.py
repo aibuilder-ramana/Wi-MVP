@@ -33,13 +33,25 @@ IMAGE_VERSION = "2"
 _HOST = "__WI_HOST__"                  # the connector's origin, filled in when served
 
 
-def resource_meta(image_origin: str) -> dict[str, Any]:
-    """prefersBorder, and the one origin the cards may load images from."""
-    return {
+def resource_meta(image_origin: str, describes: str = "") -> dict[str, Any]:
+    """prefersBorder, the one origin the cards may load images from, and -
+    for ChatGPT - what the card already shows, so its reply doesn't show it
+    again (live 2026-12-08: ChatGPT added its own copy of the expert with an
+    unrelated photo under Wi's card)."""
+    meta: dict[str, Any] = {
         "ui": {"prefersBorder": True, "csp": {"resourceDomains": [image_origin]}},
         # ChatGPT's older name for the same policy.
         "openai/widgetCSP": {"connect_domains": [], "resource_domains": [image_origin]},
     }
+    if describes:
+        meta["openai/widgetDescription"] = describes
+    return meta
+
+
+EXPERT_SHOWN = ("Wi's card above already shows this expert to the user: picture, name, title, rating, price, why "
+                "they fit, and buttons to chat or book. Don't show the expert again - no name card, picture, image, "
+                "price or link in your reply. Answer their question, then at most one short line pointing to the "
+                "card.")
 
 
 def tool_meta(uri: str) -> dict[str, Any]:
@@ -344,7 +356,7 @@ _EXPERT_PAGE = _page("Wi Expert", _EXPERT_SCRIPT)
 _MENU_PAGE = _page("Wi", _MENU_SCRIPT)
 
 # ChatGPT keeps a page and its _meta (csp) by address: change this when resource_meta changes.
-META_VERSION = "3"
+META_VERSION = "4"
 
 
 def _uri(name: str, page: str) -> str:
