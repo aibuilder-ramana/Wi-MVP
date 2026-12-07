@@ -16,6 +16,7 @@ import {
   ChatListItem,
   ChevronRightIcon,
   Composer,
+  ConnectionBanner,
   InfoCard,
   MessageCircleIcon,
   Menu,
@@ -445,6 +446,10 @@ export default function UiShowcase() {
         <Composer onSend={noop} />
         <Composer onSend={noop} notice="Arjun will reply personally." />
         <Composer onSend={noop} disabled />
+      </Frame>
+
+      <Frame title="ConnectionBanner" note="Under the header while the live connection is down.">
+        <ConnectionBanner />
       </Frame>
 
       <Frame title="SystemMessage · InfoCard · TypingIndicator">

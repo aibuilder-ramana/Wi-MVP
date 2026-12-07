@@ -4,12 +4,15 @@
 //   - no session            -> /login?next=<where you were>
 //   - chats off (404)       -> a short "not available" message
 //   - `expertOnly` + a user -> /chats
+// It also holds the tab's realtime stream open (useChatEvents) and shows "Connecting…" when it is down.
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Button, Callout, Screen, ScreenHeader, Spinner } from "@/components/ui";
 import { loginPathFor } from "@/lib/chats/next";
 import { refreshSession, useSession, type SessionState } from "@/lib/chats/session";
+import { useChatEvents } from "@/lib/chats/use-events";
 import { AppTabBar, type TabId } from "./AppTabBar";
+import { LiveConnection } from "./LiveConnection";
 
 /** Redirects to the login when there is no session. Returns the session for the screen to read. */
 export function useRequireSession(): SessionState {
@@ -40,6 +43,8 @@ export function AppShell({
   const router = useRouter();
   const session = useRequireSession();
   const blocked = expertOnly && session.status === "ready" && !session.isExpert;
+  // The tab's one realtime stream (shared by every screen of the area; see use-events.ts).
+  useChatEvents(session.status === "ready");
 
   useEffect(() => {
     if (blocked) router.replace("/chats");
@@ -65,7 +70,15 @@ export function AppShell({
   }
 
   return (
-    <Screen header={<ScreenHeader label={title} />} nav={active && <AppTabBar active={active} />}>
+    <Screen
+      header={
+        <>
+          <ScreenHeader label={title} />
+          <LiveConnection />
+        </>
+      }
+      nav={active && <AppTabBar active={active} />}
+    >
       {children}
     </Screen>
   );

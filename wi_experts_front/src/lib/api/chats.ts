@@ -1,8 +1,22 @@
 // Typed calls to /api/chats (plan: 01-tecnica.md §5.2). One function per
-// endpoint; no UI logic here. More endpoints are added by the stage that
-// needs them (list E13, thread E14, ...).
+// endpoint; no UI logic here (state lives in src/lib/chats/store.ts).
+// E08 (expert profile, consultations, slots) and E18 (the Wi agent) add theirs.
 import { apiFetch, apiJson } from "./client";
-import type { ChatsList, ChatsMe, TwinGlobalOut } from "@/lib/chats/types";
+import type {
+  ChatDetail,
+  ChatsList,
+  ChatsMe,
+  ChatSummary,
+  Message,
+  MessagesPage,
+  TwinChatOut,
+  TwinGlobalOut,
+} from "@/lib/chats/types";
+
+const enc = encodeURIComponent;
+
+/** The SSE stream (01-tecnica.md §6). Same origin: in development the Next rewrite proxies it unbuffered (verified in E12). */
+export const CHAT_EVENTS_PATH = "/api/chats/events";
 
 /** Who I am, whether I'm an expert and my global twin switch. 404 when the chats flag is off. */
 export async function getChatsMe(): Promise<ChatsMe> {
@@ -14,7 +28,54 @@ export async function getChats(): Promise<ChatsList> {
   return apiFetch<ChatsList>("/api/chats");
 }
 
+/** One chat with its last 50 messages (oldest first). Marks that chat's messages as delivered. 404 if not mine. */
+export async function getChat(chatId: string): Promise<ChatDetail> {
+  return apiFetch<ChatDetail>(`/api/chats/${enc(chatId)}`);
+}
+
+/** Older messages: up to `limit` (max 50) before `beforeSeq`, oldest first. */
+export async function getMessages(chatId: string, beforeSeq?: number, limit?: number): Promise<MessagesPage> {
+  const query = new URLSearchParams();
+  if (beforeSeq !== undefined) query.set("before_seq", String(beforeSeq));
+  if (limit !== undefined) query.set("limit", String(limit));
+  const qs = query.toString();
+  return apiFetch<MessagesPage>(`/api/chats/${enc(chatId)}/messages${qs ? `?${qs}` : ""}`);
+}
+
+/** Send a text. Idempotent by `clientId`: repeating it returns the same message. */
+export async function sendMessage(chatId: string, body: string, clientId: string): Promise<Message> {
+  return apiJson<Message>(`/api/chats/${enc(chatId)}/messages`, "POST", { body, client_id: clientId });
+}
+
+/** I read up to `throughSeq` (never moves back). Returns my row with `unread` up to date. */
+export async function markRead(chatId: string, throughSeq: number): Promise<ChatSummary> {
+  return apiJson<ChatSummary>(`/api/chats/${enc(chatId)}/read`, "POST", { through_seq: throughSeq });
+}
+
+/** Pin or unpin my rows (accepts "wi"). All or nothing: one foreign id -> 404 and nothing changes. */
+export async function pinChats(ids: string[], pinned: boolean): Promise<ChatsList> {
+  return apiJson<ChatsList>("/api/chats/pin", "POST", { ids, pinned });
+}
+
+/** The expert's switch for one chat (403 `not_the_expert` for the chat's user). */
+export async function setChatTwin(chatId: string, enabled: boolean): Promise<TwinChatOut> {
+  return apiJson<TwinChatOut>(`/api/chats/${enc(chatId)}/twin`, "POST", { enabled });
+}
+
 /** The expert's global twin pause. Turning it on also turns on every chat's own switch (P6). */
 export async function setGlobalTwin(enabled: boolean): Promise<TwinGlobalOut> {
   return apiJson<TwinGlobalOut>("/api/chats/twin", "POST", { enabled });
+}
+
+/** "I'm typing" (on) or "I stopped" (off) to the other side. Always 204 (the server throttles `on`). */
+export async function sendTyping(chatId: string, on: boolean): Promise<void> {
+  return apiJson<void>(`/api/chats/${enc(chatId)}/typing`, "POST", { on });
+}
+
+/**
+ * The user's first arrival in a chat: starts the twin's first reply if there was none (E07).
+ * Idempotent. The reply itself arrives through the stream (`message` pending, then done).
+ */
+export async function arrive(chatId: string): Promise<void> {
+  await apiJson<unknown>(`/api/chats/${enc(chatId)}/arrive`, "POST");
 }

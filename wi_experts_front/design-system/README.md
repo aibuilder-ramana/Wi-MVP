@@ -67,12 +67,13 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 - **AI is always labelled** in chat: every twin message has the "AI twin" tag (no AI icon); the expert in person has no tag.
 - **Ticks** use their own tokens (`tick-*`), one set that passes 3:1 on white, on my bubble and on `chat-surface`. Colour is never the only signal.
 - **Unread** is a `unread-badge` circle; **Switch off** is `switch-off`; overlays use `scrim`.
+- **Connection.** When the live connection is down, a `ConnectionBanner` ("Connecting…", `warning-tint`) sits right under the header; messages typed meanwhile keep their clock.
 - **Safe area.** Bottom bars (TabBar, Composer, Sheet) pad with `env(safe-area-inset-bottom)` (utility `pb-safe`, needs `viewport-fit=cover`).
 - A development-only showcase of all of it, at phone width, lives in the front at `/experts/ui` (`src/app/ui/page.dev.tsx`; not part of the production build).
 
 ## Components
 
-Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListItem · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · Switch · Menu · Sheet · TabBar · InfoCard — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListItem · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · Switch · Menu · Sheet · TabBar · InfoCard — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
 
 ## Changes and source of truth
 

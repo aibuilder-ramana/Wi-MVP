@@ -119,3 +119,45 @@ export interface TwinGlobalOut {
   twin: MeTwin;
   chats: ChatSummary[];
 }
+
+/** POST /api/chats/{id}/twin: the chat's row and the system line, if the behaviour changed. */
+export interface TwinChatOut {
+  chat: ChatSummary;
+  message: Message | null;
+}
+
+// ------------------------------------------------ events of GET /api/chats/events (01-tecnica.md §6)
+// Source of truth: wi_web_service/expert_chats/schemas.py (MessageEvent, TicksEvent, TypingEvent, ChatEvent).
+
+/** `message`: a message was saved or finished (a twin `pending` that became `done`), as my GET would show it. */
+export interface MessageEvent {
+  chat_id: string;
+  message: Message;
+}
+
+/** `ticks`: the delivered / read marks of a chat (ISO or null). The front derives the ticks itself (ticks.ts). */
+export interface TickMarks {
+  user_delivered_at: string | null;
+  user_read_at: string | null;
+  expert_delivered_at: string | null;
+  expert_read_at: string | null;
+  twin_read_at: string | null;
+}
+
+export interface TicksEvent extends TickMarks {
+  chat_id: string;
+}
+
+export type TypingWho = "user" | "expert" | "twin" | "wi";
+
+/** `typing`: the other side is (or stopped) writing. Only to the other side; not repeated more than once per 3 s. */
+export interface TypingEvent {
+  chat_id: string;
+  who: TypingWho;
+  on: boolean;
+}
+
+/** `chat`: a row of my list changed (last message, unread, pin, twin). */
+export interface ChatEvent {
+  chat: ChatSummary;
+}

@@ -8,6 +8,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError } from "@/lib/api/client";
 import { getChatsMe } from "@/lib/api/chats";
+import { resetChatsState } from "./store";
 import type { ChatsMe, MeTwin } from "./types";
 
 export type SessionState =
@@ -40,9 +41,14 @@ export async function refreshSession(): Promise<void> {
   inFlight = (async () => {
     try {
       const me = await getChatsMe();
+      // Another person signed in on this tab: drop the previous one's chats.
+      if (state.status === "ready" && state.me.user.id !== me.user.id) resetChatsState();
       setState({ status: "ready", isExpert: me.is_expert, me });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setState({ status: "signed_out" });
+      if (error instanceof ApiError && error.status === 401) {
+        resetChatsState();
+        setState({ status: "signed_out" });
+      }
       else if (error instanceof ApiError && error.status === 404) setState({ status: "unavailable" });
       else setState({ status: "error", error: error instanceof Error ? error.message : "Something went wrong." });
     } finally {

@@ -14,6 +14,7 @@
     "components/ChatListItem/README.md",
     "components/Chip/README.md",
     "components/Composer/README.md",
+    "components/ConnectionBanner/README.md",
     "components/ExpandableText/README.md",
     "components/Icons/README.md",
     "components/InfoCard/README.md",
@@ -95,6 +96,11 @@
       "name": "Composer",
       "group": "Inputs",
       "summary": "The message box at the bottom of a chat: a growing text field, a send button and an optional status strip."
+    },
+    {
+      "name": "ConnectionBanner",
+      "group": "Status",
+      "summary": "The Connecting… strip under the header when the live connection is down."
     },
     {
       "name": "ExpandableText",

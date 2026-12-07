@@ -5,6 +5,7 @@ export { Badge } from "./Badge";
 export { Button } from "./Button";
 export { Callout } from "./Callout";
 export { Composer } from "./Composer";
+export { ConnectionBanner } from "./ConnectionBanner";
 export { ChatBubble } from "./ChatBubble";
 export { ChatHeader } from "./ChatHeader";
 export { ChatListItem } from "./ChatListItem";
