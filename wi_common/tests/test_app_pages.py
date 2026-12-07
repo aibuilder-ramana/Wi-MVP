@@ -12,7 +12,7 @@ SIGNED_IN = {
 }
 ALL = {**SIGNED_IN, "login": app_ui.render_login_page,
        "google_consent": lambda: app_ui.render_google_consent_page("gmail,calendar"),
-       "welcome": lambda: app_ui.render_welcome_page("919999900000", "", "https://beta.getwi.app/mcp", True)}
+       "welcome": lambda: app_ui.render_welcome_page("919999900000", "", "https://beta.getwi.app/mcp")}
 
 
 @pytest.mark.parametrize("name", sorted(ALL))
@@ -44,8 +44,8 @@ def test_a_marker_without_a_value_is_an_error():
 
 # --- the welcome page (/): pick ChatGPT or WhatsApp, no sign-up form -----------------------------
 
-def _welcome(number="+91 99999 00000", chatgpt="", qr=True):
-    return app_ui.render_welcome_page(number, chatgpt, "https://beta.getwi.app/mcp", qr)
+def _welcome(number="+91 99999 00000", chatgpt=""):
+    return app_ui.render_welcome_page(number, chatgpt, "https://beta.getwi.app/mcp")
 
 
 def test_welcome_offers_chatgpt_and_whatsapp_and_fades_the_rest():
@@ -60,16 +60,26 @@ def test_welcome_offers_chatgpt_and_whatsapp_and_fades_the_rest():
     assert '<a href="/login">Sign in</a>' in html
 
 
-def test_whatsapp_opens_a_chat_with_wi_and_shows_the_qr_when_there_is_one():
+def test_whatsapp_opens_the_app_on_a_phone_and_shows_a_qr_on_a_computer():
     html = _welcome()
-    assert 'href="https://wa.me/919999900000?text=Hi%20Wi"' in html
-    assert 'src="/static/whatsapp-qr.png"' in html
-    assert 'src="/static/whatsapp-qr.png"' not in _welcome(qr=False)
+    assert 'var WHATSAPP_LINK = "https://wa.me/919999900000?text=Hi%20Wi";' in html
+    assert "window.location.href = WHATSAPP_LINK" in html and "function onPhone()" in html
+    assert 'id="waQr"' in html and "qr.addData(WHATSAPP_LINK)" in html
+    assert '<script src="/static/vendor/qrcode-generator-1.4.4.js"></script>' in html
+    assert 'id="phoneInput"' not in html                                  # nobody types a number
+
+
+def test_the_qr_library_is_served_by_wi_and_makes_no_requests():
+    from pathlib import Path
+    js = (Path(app_ui.__file__).parent / "static" / "vendor" / "qrcode-generator-1.4.4.js").read_text()
+    assert "Kazuhiko Arase" in js and "MIT license" in js
+    for risky in ("XMLHttpRequest", "fetch(", "eval(", "new Function"):
+        assert risky not in js
 
 
 def test_without_a_whatsapp_number_the_choice_is_faded():
     html = _welcome(number="")
-    assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')" disabled>' in html and 'class="wa-qr"' not in html
+    assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')" disabled>' in html
 
 
 def test_chatgpt_goes_to_the_listing_or_shows_the_connector_address():

@@ -74,29 +74,35 @@ def render_google_consent_page(sources: str) -> str:
     return _app_page("Connect Google", body, extra_head=_file("login_style.html"))
 
 
-WHATSAPP_QR = "whatsapp-qr.png"     # static/: Meta's message QR for Wi's number, when added
+QR_SCRIPT = '<script src="/static/vendor/qrcode-generator-1.4.4.js"></script>'   # MIT, served from Wi itself
 
 
-def render_welcome_page(whatsapp_number: str, chatgpt_app_url: str, mcp_url: str, has_qr: bool) -> str:
+def render_welcome_page(whatsapp_number: str, chatgpt_app_url: str, mcp_url: str) -> str:
     """The first page anyone sees: Welcome to Wi, then where to use it.
     ChatGPT goes to Wi's ChatGPT app listing (chatgpt_app_url), or - until
-    there is one - shows the connector address to add. WhatsApp shows the
-    QR (computers) and an Open WhatsApp link (phones); the first message
-    there creates the account. Claude, Gemini and the Wi app are shown
-    faded. Signing in (/login) is only for people already using Wi."""
+    there is one - shows the connector address to add. WhatsApp opens the
+    WhatsApp app on a phone, and on a computer shows a QR code (drawn in
+    the page) that opens it on the phone; the first message there creates
+    the account. Nobody types a phone number. Claude, Gemini and the Wi app
+    are shown faded. Signing in (/login) is for people already using Wi."""
     number = "".join(c for c in whatsapp_number if c.isdigit())
-    qr = (f'<img class="wa-qr" src="/static/{WHATSAPP_QR}" alt="QR code: scan with your phone to chat with Wi" '
-          'width="180" height="180">') if has_qr and number else ""
+    link = f"https://wa.me/{number}?text={quote('Hi Wi')}"
     body = _fill(
         "welcome.html",
         chatgpt_disabled="", chatgpt_note="Install Wi in ChatGPT" if chatgpt_app_url else "Add Wi to ChatGPT",
         mcp_url=escape(mcp_url),
         whatsapp_disabled="" if number else " disabled",
         whatsapp_note="Chat with Wi" if number else "Coming soon",
-        whatsapp_qr=qr, whatsapp_link=escape(f"https://wa.me/{number}?text={quote('Hi Wi')}"),
+        whatsapp_link=escape(link),
     )
-    script = _fill("welcome.js", chatgpt_app_url=json.dumps(chatgpt_app_url).replace("</", "<\\/"))
-    return _app_page("Welcome to Wi", body, script, extra_head=_file("login_style.html") + _file("welcome_style.html"))
+    script = _fill("welcome.js", chatgpt_app_url=_js_string(chatgpt_app_url), whatsapp_link_js=_js_string(link))
+    head = QR_SCRIPT + _file("login_style.html") + _file("welcome_style.html")
+    return _app_page("Welcome to Wi", body, script, extra_head=head)
+
+
+def _js_string(value: str) -> str:
+    """A JSON string literal that can't end the <script> it sits in."""
+    return json.dumps(value).replace("</", "<\\/")
 
 
 def render_login_page() -> str:

@@ -176,9 +176,6 @@ async def health_check() -> dict[str, str]:
     return {"status": "healthy", "service": "wi-web-service", "commit": build_commit()}
 
 
-_HAS_WHATSAPP_QR = (Path(__file__).parent / "static" / app_ui.WHATSAPP_QR).is_file()
-
-
 @app.get("/", response_model=None)
 async def landing_page(request: Request) -> RedirectResponse | HTMLResponse:
     """Signed in: the workspace. Otherwise the welcome page - pick ChatGPT
@@ -188,7 +185,7 @@ async def landing_page(request: Request) -> RedirectResponse | HTMLResponse:
     settings = get_settings()
     return HTMLResponse(app_ui.render_welcome_page(
         settings.meta_whatsapp.display_number, settings.app.chatgpt_app_url,
-        settings.mcp.public_url.rstrip("/") + "/mcp", _HAS_WHATSAPP_QR,
+        settings.mcp.public_url.rstrip("/") + "/mcp",
     ))
 
 
