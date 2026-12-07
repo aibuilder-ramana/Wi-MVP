@@ -5,6 +5,7 @@
 // set stays one list (design-system/components/Icons/README.md).
 // Never use emoji as icons.
 import {
+  ArrowLeft,
   Award,
   Bot,
   BotOff,
@@ -12,7 +13,6 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Clock,
   EllipsisVertical,
@@ -82,7 +82,7 @@ export const WalletIcon = wi(Wallet);
 
 // Chats (docs: design-system/components/Icons/README.md)
 export const CheckCheckIcon = wi(CheckCheck);
-export const ChevronLeftIcon = wi(ChevronLeft);
+export const ArrowLeftIcon = wi(ArrowLeft);
 export const MoreVerticalIcon = wi(EllipsisVertical);
 export const PinIcon = wi(Pin);
 export const PinOffIcon = wi(PinOff);

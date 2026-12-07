@@ -32,17 +32,14 @@
   --autofill: #e8f0fe; /* Background of a browser-autofilled input. */
   --ai-tint: #eaf5e1; /* 'AI suggested' and 'Fastest' tag fill. */
   --ai-ink: #2f6b12; /* Text on ai-tint. */
-  --tick-sent: #5a6b88; /* Sent / delivered ticks on a light surface (list row, page, white bubble). Same grey as text-muted: 5.4:1 on white, 4.7:1 on chat-surface. */
-  --tick-read-ai: #238a3d; /* Ticks read by the AI twin, on a light surface. 4.4:1 on white, 3.8:1 on chat-surface (icons need 3:1). */
-  --tick-read-human: #1f5fd1; /* Ticks read by a person, on a light surface. Same blue as brand-blue: 5.8:1 on white. */
-  --tick-sent-on-mine: #dfe3ea; /* Sent / delivered ticks inside my bubble (brand-blue): 4.5:1. A neutral grey so it never reads as the blue 'read' tick. */
-  --tick-read-ai-on-mine: #9be3a7; /* Ticks read by the AI twin inside my bubble: 3.9:1 on chat-bubble-mine (a light green, because the dark green fails on blue). */
-  --tick-read-human-on-mine: #7fe0ff; /* Ticks read by a person inside my bubble: 3.9:1 on chat-bubble-mine (a light cyan; brand-blue would vanish on the blue bubble). */
-  --chat-bubble-mine: #1f5fd1; /* Fill of my message bubble (right side). White text on it passes 4.5:1. */
-  --chat-bubble-mine-ink: #ffffff; /* Text inside my bubble: 5.8:1 on chat-bubble-mine. */
-  --chat-bubble-mine-meta: #dbe7ff; /* Time inside my bubble: 4.7:1 on chat-bubble-mine. */
+  --tick-sent: #5a6b88; /* Sent / delivered ticks (list row, white bubble, my bubble). Same grey as text-muted: 5.4:1 on white, 4.4:1 on chat-bubble-mine, 4.7:1 on chat-surface. */
+  --tick-read-ai: #238a3d; /* Ticks read by the AI twin. 4.4:1 on white, 3.6:1 on chat-bubble-mine, 3.9:1 on chat-surface (icons need 3:1). */
+  --tick-read-human: #1f5fd1; /* Ticks read by a person. Same blue as brand-blue: 5.8:1 on white, 4.8:1 on chat-bubble-mine, 5.1:1 on chat-surface. */
+  --chat-bubble-mine: #dceaff; /* Fill of my message bubble (right side): a very soft blue tint. ink on it 10.5:1. */
+  --chat-bubble-mine-ink: #0e2f6b; /* Text inside my bubble: the same ink as the white bubbles (10.5:1 on chat-bubble-mine). */
+  --chat-bubble-mine-meta: #536480; /* Time inside my bubble: 4.9:1 on chat-bubble-mine (text-muted would be 4.4:1, just under 4.5:1). */
   --chat-bubble-theirs: #ffffff; /* Fill of the other side's bubble (always with a border-subtle border). */
-  --chat-surface: #eaf0fa; /* Background behind the chat messages, a little deeper than surface-page so white bubbles stand out. text-muted passes 4.5:1 on it (4.7:1). */
+  --chat-surface: #eef0f3; /* Background behind the chat messages: a light neutral grey so white bubbles and my blue-tint bubbles both stand out. text-muted 4.7:1, text-secondary 6.3:1, ink 11.2:1 on it. */
   --unread-badge: #1f5fd1; /* Fill of the unread-count circle in the chat list. */
   --unread-badge-ink: #ffffff; /* Number inside the unread-count circle: 5.8:1. */
   --switch-off: #7384a8; /* Track of a Switch that is off: 3.8:1 on white and 3.3:1 on chat-surface (a control's edge needs 3:1). */

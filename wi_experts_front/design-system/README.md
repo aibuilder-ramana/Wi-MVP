@@ -61,9 +61,9 @@ Google sign-in, Plaid bank linking and similar flows are shown by the provider i
 
 The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundations:
 
-- **Chat surface.** Messages sit on `chat-surface`, a little deeper than `surface-page`. Mine: `chat-bubble-mine` with `chat-bubble-mine-ink` text, on the right. Theirs: `chat-bubble-theirs` with a `border-subtle` hairline, on the left. In the expert's own view the twin and the expert are on the right.
-- **AI is always labelled** in chat: every twin message has the "AI twin" tag and the AI mark; the expert in person has neither.
-- **Ticks** use their own tokens (`tick-*`), with a second set (`*-on-mine`) for the blue bubble, because no single colour passes 3:1 on both blue and white. Colour is never the only signal.
+- **Chat surface.** Messages sit on `chat-surface`, a light grey. Mine: `chat-bubble-mine` (a very soft blue tint) with `chat-bubble-mine-ink` text (the same `ink` as theirs), on the right. Theirs: `chat-bubble-theirs` with a `border-subtle` hairline, on the left. In the expert's own view the twin and the expert are on the right.
+- **AI is always labelled** in chat: every twin message has the "AI twin" tag (no AI icon); the expert in person has no tag.
+- **Ticks** use their own tokens (`tick-*`), one set that passes 3:1 on white, on my bubble and on `chat-surface`. Colour is never the only signal.
 - **Unread** is a `unread-badge` circle; **Switch off** is `switch-off`; overlays use `scrim`.
 - **Safe area.** Bottom bars (TabBar, Composer, Sheet) pad with `env(safe-area-inset-bottom)` (utility `pb-safe`, needs `viewport-fit=cover`).
 - A development-only showcase of all of it, at phone width, lives in the front at `/experts/ui` (`src/app/ui/page.dev.tsx`; not part of the production build).

@@ -74,7 +74,7 @@
     {
       "name": "ChatBubble",
       "group": "Containers",
-      "summary": "Chat messages: mine on the right in blue, the AI twin and the expert on the other side with name and tag; time, ticks and a thinking state."
+      "summary": "Chat messages: mine on the right in a soft blue tint, the AI twin and the expert on the other side with name and tag; time, ticks and a thinking state."
     },
     {
       "name": "ChatHeader",

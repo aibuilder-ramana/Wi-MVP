@@ -17,7 +17,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `TrashIcon` | `trash-2` | Discard (voice recording, offerings) |
 | `PauseIcon` | `pause` (filled) | Pause a recording — filled like a media control |
 | `PencilIcon` | `pencil` | Editable value (prices) |
-| `SparkleIcon` | `sparkles` | Made by AI; the AI mark on the right of a twin message header |
+| `SparkleIcon` | `sparkles` | Made by AI (onboarding: "Ideas you can mention"). Not used in chat: a twin message is marked only by the "AI twin" tag |
 | `MicIcon` | `mic` | Voice input, resume recording |
 | `ChevronRightIcon` | `chevron-right` | NavRow |
 | `ChevronDownIcon` | `chevron-down` | Selects, "More" / "Less" |
@@ -33,7 +33,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `LockIcon` | `lock` | A step that opens later |
 | `UsersIcon` | `users` | People who asked (missed demand) |
 | `WalletIcon` | `wallet` | Getting paid |
-| `ChevronLeftIcon` | `chevron-left` | Back in a chat header |
+| `ArrowLeftIcon` | `arrow-left` | Back in a chat header (an arrow, not a chevron) |
 | `MoreVerticalIcon` | `ellipsis-vertical` | The ⋮ menu button (chat list, chat header) |
 | `PinIcon` | `pin` | Pinned chat; "Pin" in the selection bar |
 | `PinOffIcon` | `pin-off` | "Unpin" in the selection bar |

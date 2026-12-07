@@ -1,10 +1,10 @@
 // design-system/components/ChatHeader/README.md
-// The top of a chat, like WhatsApp/Telegram: back, avatar, name + a line under
+// The top of a chat, like WhatsApp/Telegram: back (left arrow), avatar, name + a line under
 // it (headline, or "typing…"), and on the right a ⋮ menu (user), the twin
 // switch (expert) or nothing (Wi).
 import type { ReactNode } from "react";
 import { Avatar } from "./Avatar";
-import { ChevronLeftIcon } from "./icons";
+import { ArrowLeftIcon } from "./icons";
 import { Menu, type MenuItem } from "./Menu";
 import { Switch } from "./Switch";
 
@@ -52,7 +52,7 @@ export function ChatHeader(props: ChatHeaderProps) {
         onClick={onBack}
         className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-ink hover:bg-tint-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
       >
-        <ChevronLeftIcon size={24} />
+        <ArrowLeftIcon size={24} />
       </button>
       <Avatar name={name} src={avatarSrc} logo={variant === "wi"} size="md" />
       <div className="ml-2 flex min-w-0 flex-1 flex-col">

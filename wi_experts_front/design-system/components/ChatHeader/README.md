@@ -1,6 +1,6 @@
 # ChatHeader
 
-The top of a chat, like WhatsApp or Telegram. White (`surface-card`) with a `border-subtle` bottom hairline, at least 64px tall. Left to right: **Back** (44px, chevron, `aria-label="Back to chats"`), **Avatar** (44px), the **name** (`header-title` / `ink`, one line) with a line under it (`caption`), and the right-hand control. The name is the screen's single `h1`.
+The top of a chat, like WhatsApp or Telegram. White (`surface-card`) with a `border-subtle` bottom hairline, at least 64px tall. Left to right: **Back** (44px, left arrow `ArrowLeftIcon`, 24px, `aria-label="Back to chats"`), **Avatar** (44px), the **name** (`header-title` / `ink`, one line) with a line under it (`caption`), and the right-hand control. The name is the screen's single `h1`.
 
 | Variant | Who sees it | Line under the name | Right side |
 |---|---|---|---|

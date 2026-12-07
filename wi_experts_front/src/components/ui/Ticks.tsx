@@ -6,37 +6,19 @@ import { cn } from "./cn";
 
 export type TickStatus = "sending" | "sent" | "delivered" | "read-ai" | "read-human";
 
-const spec: Record<TickStatus, { Icon: typeof CheckIcon; label: string; light: string; onMine: string }> = {
-  sending: { Icon: ClockIcon, label: "Sending", light: "text-tick-sent", onMine: "text-tick-sent-on-mine" },
-  sent: { Icon: CheckIcon, label: "Sent", light: "text-tick-sent", onMine: "text-tick-sent-on-mine" },
-  delivered: { Icon: CheckCheckIcon, label: "Delivered", light: "text-tick-sent", onMine: "text-tick-sent-on-mine" },
-  "read-ai": {
-    Icon: CheckCheckIcon,
-    label: "Read by the AI twin",
-    light: "text-tick-read-ai",
-    onMine: "text-tick-read-ai-on-mine",
-  },
-  "read-human": {
-    Icon: CheckCheckIcon,
-    label: "Read",
-    light: "text-tick-read-human",
-    onMine: "text-tick-read-human-on-mine",
-  },
+const spec: Record<TickStatus, { Icon: typeof CheckIcon; label: string; color: string }> = {
+  sending: { Icon: ClockIcon, label: "Sending", color: "text-tick-sent" },
+  sent: { Icon: CheckIcon, label: "Sent", color: "text-tick-sent" },
+  delivered: { Icon: CheckCheckIcon, label: "Delivered", color: "text-tick-sent" },
+  "read-ai": { Icon: CheckCheckIcon, label: "Read by the AI twin", color: "text-tick-read-ai" },
+  "read-human": { Icon: CheckCheckIcon, label: "Read", color: "text-tick-read-human" },
 };
 
-export function Ticks({
-  status,
-  onMine = false,
-  className,
-}: {
-  status: TickStatus;
-  /** True inside my brand-blue bubble: uses the lighter *-on-mine tokens. */
-  onMine?: boolean;
-  className?: string;
-}) {
-  const { Icon, label, light, onMine: mine } = spec[status];
+// One token set: the ticks pass 3:1 on white, on my bubble and on chat-surface.
+export function Ticks({ status, className }: { status: TickStatus; className?: string }) {
+  const { Icon, label, color } = spec[status];
   return (
-    <span role="img" aria-label={label} className={cn("inline-flex shrink-0", onMine ? mine : light, className)}>
+    <span role="img" aria-label={label} className={cn("inline-flex shrink-0", color, className)}>
       <Icon size={16} />
     </span>
   );

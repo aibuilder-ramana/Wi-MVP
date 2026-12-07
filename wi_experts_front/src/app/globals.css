@@ -67,9 +67,6 @@
   --color-tick-sent: var(--tick-sent);
   --color-tick-read-ai: var(--tick-read-ai);
   --color-tick-read-human: var(--tick-read-human);
-  --color-tick-sent-on-mine: var(--tick-sent-on-mine);
-  --color-tick-read-ai-on-mine: var(--tick-read-ai-on-mine);
-  --color-tick-read-human-on-mine: var(--tick-read-human-on-mine);
   --color-chat-bubble-mine: var(--chat-bubble-mine);
   --color-chat-bubble-mine-ink: var(--chat-bubble-mine-ink);
   --color-chat-bubble-mine-meta: var(--chat-bubble-mine-meta);

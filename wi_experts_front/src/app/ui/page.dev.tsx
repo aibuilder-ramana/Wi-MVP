@@ -24,7 +24,6 @@ import {
   SelectionBar,
   SettingsIcon,
   Sheet,
-  SparkleIcon,
   Switch,
   SystemMessage,
   TabBar,
@@ -60,10 +59,8 @@ const swatches: Array<[string, string]> = [
   ["tick-sent", "bg-tick-sent"],
   ["tick-read-ai", "bg-tick-read-ai"],
   ["tick-read-human", "bg-tick-read-human"],
-  ["tick-sent-on-mine", "bg-tick-sent-on-mine"],
-  ["tick-read-ai-on-mine", "bg-tick-read-ai-on-mine"],
-  ["tick-read-human-on-mine", "bg-tick-read-human-on-mine"],
   ["chat-bubble-mine", "bg-chat-bubble-mine"],
+  ["chat-bubble-mine-ink", "bg-chat-bubble-mine-ink"],
   ["chat-bubble-mine-meta", "bg-chat-bubble-mine-meta"],
   ["chat-bubble-theirs", "bg-chat-bubble-theirs"],
   ["chat-surface", "bg-chat-surface"],
@@ -255,7 +252,7 @@ const expertTabs = [
 export default function UiShowcase() {
   const [tab, setTab] = useState("chats");
   return (
-    <div className="flex w-screen-mobile flex-col gap-6 bg-surface-page pb-10 text-ink">
+    <div className="flex w-full max-w-screen-mobile flex-col gap-6 bg-surface-page pb-10 text-ink">
       <header className="flex flex-col gap-2 px-5 pt-6">
         <h1 className="h1 m-0">Chat components</h1>
         <p className="body-lg m-0 text-text-secondary">
@@ -293,14 +290,17 @@ export default function UiShowcase() {
         </div>
       </Frame>
 
-      <Frame title="Ticks" note="Light surface (list rows) and inside my blue bubble. Each has a text alternative.">
+      <Frame title="Ticks" note="One token set: on white (list rows), inside my bubble and on the chat surface. Each has a text alternative.">
         <div className="flex flex-col gap-2 px-5">
           {statuses.map((s) => (
             <div key={s} className="flex items-center gap-4">
               <span className="caption w-24">{s}</span>
               <Ticks status={s} />
               <span className="inline-flex rounded-sm bg-chat-bubble-mine px-3 py-1.5">
-                <Ticks status={s} onMine />
+                <Ticks status={s} />
+              </span>
+              <span className="inline-flex rounded-sm bg-chat-surface px-3 py-1.5">
+                <Ticks status={s} />
               </span>
             </div>
           ))}
@@ -453,7 +453,7 @@ export default function UiShowcase() {
             <SystemMessage>Consultation booked: Tue 12 Dec, 4:00 PM (simulated; nothing is charged).</SystemMessage>
             <SystemMessage>Arjun is replying personally</SystemMessage>
           </div>
-          <InfoCard icon={<SparkleIcon size={18} />} title="Your AI twin">
+          <InfoCard icon={<BotIcon size={18} />} title="Your AI twin">
             Soon you&apos;ll train and set up your AI twin here: what it knows, how it talks, and what it should never answer.
           </InfoCard>
           <InfoCard>Your profile will live here.</InfoCard>

@@ -1,20 +1,19 @@
 // design-system/components/ChatBubble/README.md
-// Chat messages. Mine: brand-blue, on the right. Theirs: white with a border,
+// Chat messages. Mine: a soft blue tint, on the right. Theirs: white with a border,
 // on the left. Who is talking:
 //  - default: (legacy) sender line OUTSIDE the bubble, above it: small avatar,
 //    label and an "AI" tag (the onboarding AI twin preview).
-//  - "twin": name + "AI twin" tag + AI mark (right), above the bubble.
+//  - "twin": name + "AI twin" tag, above the bubble.
 //  - "expert-human": the expert's name above the bubble, no AI marks.
-// AI is always labelled: every twin message carries the AI tag.
+// AI is always labelled: every twin message carries the "AI twin" tag.
 import type { ReactNode } from "react";
 import { Avatar } from "./Avatar";
 import { cn } from "./cn";
-import { SparkleIcon } from "./icons";
 import { Ticks, type TickStatus } from "./Ticks";
 import { TypingIndicator } from "./TypingIndicator";
 
 type ChatBubbleProps = {
-  /** "me" = my side (right, blue); "them" = the other side (left, white). */
+  /** "me" = my side (right, blue tint); "them" = the other side (left, white). */
   from: "me" | "them";
   children?: ReactNode;
   /** Who is talking, shown above the bubble. Theirs only in the default variant. */
@@ -67,7 +66,7 @@ export function ChatBubble({
       {hasMeta && !thinking && (
         <span className="meta flex items-center gap-1 self-end">
           {time && <span className={mine ? "text-chat-bubble-mine-meta" : "text-text-muted"}>{time}</span>}
-          {mine && ticks && <Ticks status={ticks} onMine />}
+          {mine && ticks && <Ticks status={ticks} />}
         </span>
       )}
     </>
@@ -101,12 +100,7 @@ export function ChatBubble({
       {!legacy && sender && (
         <p className="caption m-0 flex items-center gap-1.5 self-stretch">
           <span className="min-w-0 truncate font-semibold text-text-secondary">{sender.name}</span>
-          {variant === "twin" && (
-            <>
-              <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>
-              <SparkleIcon size={16} className="ml-auto shrink-0 text-ai-ink" />
-            </>
-          )}
+          {variant === "twin" && <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>}
         </p>
       )}
       <div className={cn(body, legacy && place[from], !legacy && "self-stretch")}>{content}</div>
