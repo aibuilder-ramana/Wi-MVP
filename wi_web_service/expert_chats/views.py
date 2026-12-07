@@ -1,0 +1,289 @@
+"""Read side of the chat API: the rows of the list, the detail and the
+messages as the front sees them. Every list-like read is one query per kind
+of data (chats with the people, the last message of each chat, the unread
+counts, the Wi pin), never one per chat. Nothing here returns or logs a
+phone number or message text beyond what the response carries."""
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from wi_common.db.models import ChatListPref, Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User
+from wi_web_service.expert_chats import rules
+
+from .access import Viewer, first_name_of
+from .schemas import (
+    Avatar,
+    ChatDetail,
+    ChatSummary,
+    ExpertParty,
+    LastMessage,
+    Message,
+    Role,
+    TwinBrief,
+    TwinDetail,
+    UserParty,
+)
+
+WI_ID = "wi"
+WI_TITLE = "Wi"
+# Until the agent's conversation is wired in (E18) the Wi row has no last message.
+WI_PREVIEW = "Ask me anything"
+NO_NAME_USER = "Wi user"
+NO_NAME_EXPERT = "Wi expert"
+PREVIEW_CHARS = 120
+PAGE_SIZE = 50
+
+
+def initials(name: str) -> str:
+    """Two letters for a first and last name (first letter of each), one for a
+    single name. "Wi user" reads "WU"."""
+    words = name.split()
+    if not words:
+        return "?"
+    letters = words[0][0] if len(words) == 1 else words[0][0] + words[-1][0]
+    return letters.upper()
+
+
+def avatar(url: str | None, name: str) -> Avatar:
+    return Avatar(url=url, initials=initials(name))
+
+
+def first_word(name: str | None) -> str | None:
+    words = (name or "").split()
+    return words[0] if words else None
+
+
+def preview_of(body: str) -> str:
+    """One line of a message: the markup of the twin's Markdown dropped,
+    whitespace collapsed, cut with an ellipsis."""
+    text = re.sub(r"[*`]|^#+\s*", "", body, flags=re.MULTILINE)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= PREVIEW_CHARS else text[: PREVIEW_CHARS - 1].rstrip() + "…"
+
+
+@dataclass
+class _Row:
+    """One chat with the two people and the twin, as one joined row."""
+    chat: ExpertChat
+    role: Role
+    expert_name: str | None
+    expert_first_name: str
+    expert_headline: str | None
+    expert_avatar_url: str | None
+    user_name: str | None
+    user_avatar_url: str | None
+    twin_id: uuid.UUID
+    twin_enabled: bool
+
+    @property
+    def expert_title(self) -> str:
+        return self.expert_name or NO_NAME_EXPERT
+
+    @property
+    def user_title(self) -> str:
+        return self.user_name or NO_NAME_USER
+
+    @property
+    def effective(self) -> bool:
+        chat = self.chat
+        return self.twin_enabled and chat.twin_enabled and chat.twin_turns < chat.twin_stop_at
+
+
+async def _rows(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID] | None) -> list[_Row]:
+    expert_account = aliased(User)
+    consulting = aliased(User)
+    mine = ExpertChat.user_id == viewer.user_id
+    if viewer.expert_id is not None:
+        mine = or_(mine, ExpertChat.expert_id == viewer.expert_id)
+    query = (
+        select(
+            ExpertChat, Expert.first_name, Expert.last_name, Expert.avatar_url, Expert.profile["headline"].as_string(),
+            expert_account.name, expert_account.avatar_url, consulting.name, consulting.avatar_url,
+            ExpertTwin.id, ExpertTwin.enabled,
+        )
+        .join(Expert, Expert.id == ExpertChat.expert_id)
+        .join(expert_account, expert_account.id == Expert.user_id)
+        .join(consulting, consulting.id == ExpertChat.user_id)
+        .join(ExpertTwin, ExpertTwin.id == ExpertChat.twin_id)
+        .where(mine)
+        # The chats may already sit in the session, changed by a write of this same request.
+        .execution_options(populate_existing=True)
+    )
+    if chat_ids is not None:
+        query = query.where(ExpertChat.id.in_(chat_ids))
+    rows: list[_Row] = []
+    for (chat, first, last, avatar_url, headline, account_name, account_avatar, user_name, user_avatar,
+         twin_id, twin_enabled) in (await session.execute(query)).all():
+        full = " ".join(part for part in (first, last) if part) or account_name
+        rows.append(_Row(
+            chat=chat, role="user" if chat.user_id == viewer.user_id else "expert",
+            expert_name=full, expert_first_name=first_name_of(first, account_name), expert_headline=headline,
+            expert_avatar_url=avatar_url or account_avatar, user_name=user_name, user_avatar_url=user_avatar,
+            twin_id=twin_id, twin_enabled=twin_enabled,
+        ))
+    return rows
+
+
+async def _last_messages(session: AsyncSession, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, ExpertChatMessage]:
+    """The newest text-like message of each chat (system lines and the twin's
+    spinner are not the "last message"): the max seq per chat joined back to
+    its row, one query that uses the (chat_id, seq) index."""
+    m = ExpertChatMessage
+    newest = (
+        select(m.chat_id, func.max(m.seq).label("seq"))
+        .where(m.chat_id.in_(chat_ids), m.kind != "system", m.status != "pending")
+        .group_by(m.chat_id)
+        .subquery()
+    )
+    query = select(m).join(newest, and_(m.chat_id == newest.c.chat_id, m.seq == newest.c.seq))
+    return {message.chat_id: message for message in (await session.execute(query)).scalars()}
+
+
+async def unread_counts(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """Unread messages per chat for the viewer, in SQL (the same rule as
+    rules.unread_for): as the user, finished messages of the twin or the
+    expert after user_read_at; as the expert, the user's after expert_read_at."""
+    c, m = ExpertChat, ExpertChatMessage
+    as_user = c.user_id == viewer.user_id
+    for_user = and_(as_user, m.sender.in_(("twin", "expert")), m.status == "done",
+                    or_(c.user_read_at.is_(None), m.created_at > c.user_read_at))
+    for_expert = and_(~as_user, m.sender == "user", or_(c.expert_read_at.is_(None), m.created_at > c.expert_read_at))
+    query = (
+        select(m.chat_id, func.count())
+        .join(c, c.id == m.chat_id)
+        .where(m.chat_id.in_(chat_ids), or_(for_user, for_expert))
+        .group_by(m.chat_id)
+    )
+    return {chat_id: count for chat_id, count in (await session.execute(query)).all()}
+
+
+def _is_mine(role: Role, sender: str) -> bool:
+    """My side of the conversation: as the user, my own messages; as the
+    expert, the expert's and the twin's (the twin is "from my side")."""
+    return sender == "user" if role == "user" else sender in ("expert", "twin")
+
+
+def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Message:
+    mine = _is_mine(role, message.sender)
+    return Message(
+        id=str(message.id), seq=message.seq, sender=message.sender, kind=message.kind,  # type: ignore[arg-type]
+        body=message.body, meta=message.meta or {}, status=message.status,  # type: ignore[arg-type]
+        created_at=message.created_at,
+        ticks=rules.ticks_for(chat, message) if mine and message.status == "done" else None,
+        mine=mine,
+    )
+
+
+def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_asked: bool) -> ChatSummary:
+    chat = row.chat
+    as_user = row.role == "user"
+    last_out = None
+    if last is not None:
+        mine = _is_mine(row.role, last.sender)
+        last_out = LastMessage(
+            preview=preview_of(last.body), sender=last.sender,  # type: ignore[arg-type]
+            at=last.created_at, ticks=rules.ticks_for(chat, last) if mine else None,
+        )
+    return ChatSummary(
+        id=str(chat.id), kind="expert", role=row.role,
+        title=row.expert_title if as_user else row.user_title,
+        subtitle=row.expert_headline if as_user else None,
+        avatar=avatar(row.expert_avatar_url, row.expert_title) if as_user
+        else avatar(row.user_avatar_url, row.user_title),
+        last_message=last_out, unread=unread,
+        pinned_at=chat.user_pinned_at if as_user else chat.expert_pinned_at,
+        twin=None if as_user else TwinBrief(enabled=chat.twin_enabled, global_enabled=row.twin_enabled,
+                                            effective=row.effective),
+        you_asked=you_asked,
+    )
+
+
+def _wi_summary(pinned_at: datetime | None) -> ChatSummary:
+    """The agent's chat: not a row of expert_chats. Never an unread count (P7)."""
+    return ChatSummary(
+        id=WI_ID, kind="wi", role="user", title=WI_TITLE, subtitle=None,
+        avatar=Avatar(url=None, initials="W"),
+        last_message=LastMessage(preview=WI_PREVIEW, sender="wi", at=None, ticks=None),
+        unread=0, pinned_at=pinned_at, twin=None, you_asked=False,
+    )
+
+
+def _order_key(summary: ChatSummary, last_at: datetime | None) -> tuple[int, float, float, str]:
+    """Pinned first, the most recently pinned on top; then the newest last
+    message on top. A chat with no message at all (the Wi row, for now) goes
+    last among the unpinned. The id keeps ties stable."""
+    if summary.pinned_at is not None:
+        return (0, -summary.pinned_at.timestamp(), 0.0, summary.id)
+    return (1, 0.0, -last_at.timestamp() if last_at is not None else float("inf"), summary.id)
+
+
+async def load_summaries(
+    session: AsyncSession, viewer: Viewer, *, chat_ids: list[uuid.UUID] | None = None, include_wi: bool = True,
+) -> list[ChatSummary]:
+    """My chats (as the user and, if I am an expert, as the expert), ordered
+    as the list shows them; `chat_ids` restricts to some of them (chats that
+    are not mine never come back). `include_wi` adds the agent's row."""
+    return await _assemble(session, viewer, await _rows(session, viewer, chat_ids), include_wi)
+
+
+async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], include_wi: bool) -> list[ChatSummary]:
+    ids = [row.chat.id for row in rows]
+    last = await _last_messages(session, ids) if ids else {}
+    unread = await unread_counts(session, viewer, ids) if ids else {}
+    keyed: list[tuple[tuple[int, float, float, str], ChatSummary]] = []
+    for row in rows:
+        summary = _summary(row, last.get(row.chat.id), unread.get(row.chat.id, 0),
+                           you_asked=row.role == "user" and viewer.is_expert)
+        keyed.append((_order_key(summary, row.chat.last_message_at), summary))
+    if include_wi:
+        pinned_at = (await session.execute(
+            select(ChatListPref.wi_pinned_at).where(ChatListPref.user_id == viewer.user_id)
+        )).scalar_one_or_none()
+        wi = _wi_summary(pinned_at)
+        keyed.append((_order_key(wi, None), wi))
+    keyed.sort(key=lambda pair: pair[0])
+    return [summary for _, summary in keyed]
+
+
+async def load_messages(
+    session: AsyncSession, chat: ExpertChat, role: Role, *, before_seq: int | None, limit: int = PAGE_SIZE,
+) -> tuple[list[Message], bool]:
+    """A page of the chat, oldest first, ending right before `before_seq`
+    (the newest page if None). The bool: there are older messages."""
+    limit = max(1, min(limit, PAGE_SIZE))
+    m = ExpertChatMessage
+    query = select(m).where(m.chat_id == chat.id).order_by(m.seq.desc()).limit(limit + 1)
+    if before_seq is not None:
+        query = query.where(m.seq < before_seq)
+    found = list((await session.execute(query)).scalars())
+    has_more = len(found) > limit
+    page = list(reversed(found[:limit]))
+    return [message_out(chat, message, role) for message in page], has_more
+
+
+async def load_detail(session: AsyncSession, viewer: Viewer, chat_id: uuid.UUID) -> ChatDetail:
+    """The detail of a chat the caller already proved to be a member of."""
+    rows = await _rows(session, viewer, [chat_id])
+    [row] = rows
+    [summary] = await _assemble(session, viewer, rows, include_wi=False)
+    chat = row.chat
+    messages, has_more = await load_messages(session, chat, row.role, before_seq=None)
+    return ChatDetail(
+        chat=summary,
+        expert=ExpertParty(
+            first_name=row.expert_first_name, name=row.expert_title, headline=row.expert_headline,
+            avatar=avatar(row.expert_avatar_url, row.expert_title),
+        ),
+        user=UserParty(
+            first_name=first_word(row.user_name),
+            name=row.user_name, avatar=avatar(row.user_avatar_url, row.user_title),
+        ),
+        twin=TwinDetail(id=str(row.twin_id), enabled=row.twin_enabled, chat_enabled=chat.twin_enabled,
+                        turns=chat.twin_turns, effective=row.effective),
+        messages=messages, has_more=has_more,
+    )

@@ -1,0 +1,167 @@
+"""/api/chats: the chats of the signed-in user, as a user and, for an expert,
+as the expert (plan: martin-docs/plan-chats, 01-tecnica.md §5, stage E04).
+Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
+
+    GET  /api/chats/me                          who I am, for the footer
+    GET  /api/chats                             the list (plus the Wi row)
+    POST /api/chats/pin                         pin / unpin chats ("wi" included)
+    POST /api/chats/twin                        the expert's global twin switch
+    GET  /api/chats/{id}                        the chat and its newest messages
+    GET  /api/chats/{id}/messages               older messages
+    POST /api/chats/{id}/messages               send (idempotent by client_id)
+    POST /api/chats/{id}/read                   read up to a message
+    POST /api/chats/{id}/twin                   this chat's twin switch (the expert)
+
+The user always comes from the session. A chat that is not mine, or does not
+exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
+`twin`, later `events` and `wi/...`) are declared before `/{chat_id}`.
+Never log message text.
+"""
+import logging
+import uuid
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from wi_common.db.models import User
+from wi_common.db.session import db_manager
+from wi_web_service.expert_onboarding.router import fail
+
+from ..auth.session import CurrentUser
+from . import actions, hooks, views
+from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
+from .deps import require_chats_enabled
+from .schemas import (
+    ChatDetail,
+    ChatsOut,
+    ChatSummary,
+    MeOut,
+    Message,
+    MessagesPage,
+    MeTwin,
+    MeUser,
+    PinIn,
+    ReadIn,
+    SendIn,
+    TwinChatOut,
+    TwinGlobalOut,
+    TwinIn,
+)
+
+logger = logging.getLogger("wi_web_service.expert_chats")
+
+router = APIRouter(prefix="/api/chats", tags=["expert-chats"], dependencies=[Depends(require_chats_enabled)])
+
+
+async def _one_summary(session: AsyncSession, viewer: Viewer, chat_id: uuid.UUID) -> ChatSummary:
+    [summary] = await views.load_summaries(session, viewer, chat_ids=[chat_id], include_wi=False)
+    return summary
+
+
+@router.get("/me", response_model=MeOut)
+async def me(user: User = CurrentUser) -> MeOut:
+    async with db_manager.session() as session:
+        viewer = await load_viewer(session, user)
+        twin = await actions.current_twin(session, viewer)
+    name = user.name
+    return MeOut(
+        user=MeUser(id=str(user.id), first_name=views.first_word(name), name=name,
+                    avatar=views.avatar(user.avatar_url, name or views.NO_NAME_USER)),
+        is_expert=viewer.is_expert,
+        # Read-only: an expert whose first chat has not opened yet has no twin row (id null, on).
+        twin=MeTwin(id=str(twin.id) if twin else None, enabled=twin.enabled if twin else True)
+        if viewer.is_expert else None,
+    )
+
+
+@router.get("", response_model=ChatsOut)
+async def list_chats(user: User = CurrentUser) -> ChatsOut:
+    async with db_manager.session() as session:
+        viewer = await load_viewer(session, user)
+        chats = await views.load_summaries(session, viewer)
+        await actions.mark_delivered(session, viewer)
+    return ChatsOut(chats=chats)
+
+
+@router.post("/pin", response_model=ChatsOut)
+async def pin(body: PinIn, user: User = CurrentUser) -> ChatsOut:
+    async with db_manager.session() as session:
+        viewer = await load_viewer(session, user)
+        await actions.set_pins(session, viewer, body.ids, body.pinned)
+        wanted = set(body.ids)
+        chats = [c for c in await views.load_summaries(session, viewer) if c.id in wanted]
+    return ChatsOut(chats=chats)
+
+
+@router.post("/twin", response_model=TwinGlobalOut)
+async def set_global_twin(body: TwinIn, user: User = CurrentUser) -> TwinGlobalOut:
+    async with db_manager.session() as session:
+        viewer = await load_viewer(session, user)
+        result = await actions.set_global_twin(session, viewer, body.enabled)
+        changed_ids = [chat.id for chat in result.changed]
+        chats = await views.load_summaries(session, viewer, chat_ids=changed_ids, include_wi=False) if changed_ids else []
+        out = TwinGlobalOut(twin=MeTwin(id=str(result.twin.id), enabled=result.twin.enabled), chats=chats)
+    for chat, message in result.saved:
+        await hooks.notify_saved(chat, [message])
+    return out
+
+
+@router.get("/{chat_id}", response_model=ChatDetail)
+async def get_chat(chat_id: str, user: User = CurrentUser) -> ChatDetail:
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+        viewer = await load_viewer(session, user)
+        await actions.mark_delivered(session, viewer, [access.chat.id])
+        return await views.load_detail(session, viewer, chat_uuid)
+
+
+@router.get("/{chat_id}/messages", response_model=MessagesPage)
+async def get_messages(
+    chat_id: str, before_seq: int | None = Query(default=None, ge=0), limit: int = Query(default=views.PAGE_SIZE, ge=1),
+    user: User = CurrentUser,
+) -> MessagesPage:
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+        messages, has_more = await views.load_messages(
+            session, access.chat, access.role, before_seq=before_seq, limit=limit)
+    return MessagesPage(messages=messages, has_more=has_more)
+
+
+@router.post("/{chat_id}/messages", response_model=Message)
+async def send_message(chat_id: str, body: SendIn, user: User = CurrentUser) -> Message:
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid, lock=True)
+        result = await actions.send_message(session, access, body.body, body.client_id)
+        out = views.message_out(access.chat, result.message, access.role)
+    if result.created:
+        await hooks.notify_saved(access.chat, result.saved)
+    return out
+
+
+@router.post("/{chat_id}/read", response_model=ChatSummary)
+async def read(chat_id: str, body: ReadIn, user: User = CurrentUser) -> ChatSummary:
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+        await actions.mark_read(session, access, body.through_seq)
+        return await _one_summary(session, await load_viewer(session, user), chat_uuid)
+
+
+@router.post("/{chat_id}/twin", response_model=TwinChatOut)
+async def set_chat_twin(chat_id: str, body: TwinIn, user: User = CurrentUser) -> TwinChatOut:
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access: ChatAccess = await load_chat_for(session, user, chat_uuid, lock=True)
+        if access.role != "expert":
+            fail(403, "not_the_expert")
+        saved = await actions.set_chat_twin(session, access, body.enabled)
+        out = TwinChatOut(
+            chat=await _one_summary(session, await load_viewer(session, user), chat_uuid),
+            message=views.message_out(access.chat, saved[0], "expert") if saved else None,
+        )
+    await hooks.notify_saved(access.chat, saved)
+    return out
+
