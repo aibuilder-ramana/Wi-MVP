@@ -204,7 +204,7 @@ class ClaudeExpertRequest(BaseModel):
     question: str = Field(min_length=3, max_length=1000)
     # Written by the assistant (ChatGPT, Claude), not typed by the user.
     conversation: str = Field(default="", max_length=2000)
-    about_user: str = Field(default="", max_length=2000)
+    about_user: str = Field(default="", max_length=6000)      # their profile from all their chats
 
 
 @router.post("/claude/find-expert", response_model=dict)
