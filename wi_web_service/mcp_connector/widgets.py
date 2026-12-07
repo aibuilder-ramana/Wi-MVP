@@ -71,9 +71,20 @@ var Wi = (function () {
   // The card's data travels in the result's _meta, which only the card sees
   // (ChatGPT: toolResponseMetadata) - so the assistant can't redraw it.
   var CARD_KEY = 'wi/card';
+  // Both parts of a result, merged: the essentials (structuredContent /
+  // toolOutput) and the extras only the card sees (_meta / toolResponseMetadata).
+  // Hosts may send them separately or late (live 2026-12-08: ChatGPT's card
+  // got the essentials without the _meta part).
+  function merged(main, meta) {
+    var out = {}, k;
+    for (k in (main || {})) out[k] = main[k];
+    var extra = meta && meta[CARD_KEY];
+    for (k in (extra || {})) out[k] = extra[k];
+    return out;
+  }
   function fromOpenAI(o) {
-    var m = o.toolResponseMetadata;
-    return (m && m[CARD_KEY]) || o.toolOutput || null;
+    if (!o.toolOutput && !o.toolResponseMetadata) return null;
+    return merged(o.toolOutput, o.toolResponseMetadata);
   }
   function post(msg) { window.parent.postMessage(msg, '*'); }
   function request(method, params) {
@@ -89,8 +100,11 @@ var Wi = (function () {
   function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
   function deliver(result) {
     if (!result) return;
-    lastResult = result;
-    if (onResult) onResult(result);
+    var next = {}, k;
+    for (k in (lastResult || {})) next[k] = lastResult[k];
+    for (k in result) next[k] = result[k];
+    lastResult = next;
+    if (onResult) onResult(next);
   }
   window.addEventListener('message', function (event) {
     if (event.source !== window.parent) return;
@@ -105,7 +119,7 @@ var Wi = (function () {
     }
     if (msg.method === 'ui/notifications/tool-result') {
       var p = msg.params || {};
-      deliver((p._meta && p._meta[CARD_KEY]) || p.structuredContent || {});
+      deliver(merged(p.structuredContent, p._meta));
     } else if (msg.method === 'ui/notifications/host-context-changed' && msg.params) {
       theme(msg.params.theme);
     } else if (msg.method === 'ui/resource-teardown' && msg.id !== undefined) {
@@ -116,7 +130,7 @@ var Wi = (function () {
   window.addEventListener('openai:set_globals', function () {
     var o = oa();
     if (o && o.theme) theme(o.theme);
-    if (o && !lastResult) deliver(fromOpenAI(o));
+    if (o) deliver(fromOpenAI(o));
   });
   function theme(name) { if (name === 'light' || name === 'dark') document.documentElement.dataset.theme = name; }
   function resize() {
@@ -271,7 +285,8 @@ _EXPERT_SCRIPT = """
     root.textContent = '';
     if (!r.found || !r.link) {
       root.appendChild(Wi.brand('Wi Expert'));
-      root.appendChild(el('p', 'sub', 'No Wi Expert fits this yet.'));
+      // Found, details still on their way - or really none.
+      root.appendChild(el('p', 'sub', r.found ? 'Loading your expert...' : 'No Wi Expert fits this yet.'));
       Wi.resize();
       return;
     }
@@ -360,7 +375,7 @@ _EXPERT_PAGE = _page("Wi Expert", _EXPERT_SCRIPT)
 _MENU_PAGE = _page("Wi", _MENU_SCRIPT)
 
 # ChatGPT keeps a page and its _meta (csp) by address: change this when resource_meta changes.
-META_VERSION = "5"
+META_VERSION = "6"
 
 
 def _uri(name: str, page: str) -> str:

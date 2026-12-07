@@ -202,9 +202,12 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
     assert "Dr Meera Rao" in json.dumps(result.json())
-    card = result.json()["result"]["_meta"][widgets.CARD_KEY]               # only the card sees this
-    # The assistant sees who the expert is, not the picture, price or links (live 2026-12-08: it redrew them).
-    assert result.json()["result"]["structuredContent"] == {"found": True, "expert": "Dr Meera Rao", "title": None}
+    card = result.json()["result"]["_meta"][widgets.CARD_KEY]               # the whole card, for the card only
+    # What every host passes on: what the card can't work without (live 2026-12-08: ChatGPT gave the card
+    # only this part, and it said "No Wi Expert fits"). Picture, rating and price stay in _meta.
+    main = result.json()["result"]["structuredContent"]
+    assert main["found"] is True and main["name"] == "Dr Meera Rao" and main["link"].endswith("?ref=claude")
+    assert set(main) <= set(server.CARD_ESSENTIALS)
     assert card["link"] == "https://beta.getwi.app/expert/t?ref=claude"            # which assistant sent them
     assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
     path, payload, tool, who = world["calls"][-1]

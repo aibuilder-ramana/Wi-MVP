@@ -108,6 +108,11 @@ def with_ref(found: dict[str, Any], source: str) -> dict[str, Any]:
     return found
 
 
+# The card's data in the part every host passes on; only the picture goes
+# in _meta, which only the card sees (it fills in when it arrives).
+CARD_ESSENTIALS = ("found", "name", "first_name", "title", "why", "rating", "reviews", "years", "price",
+                   "price_unit", "link", "book_link", "profile_link")
+
 REPLY_SHAPE = (
     "How to reply: answer their question yourself first, short and structured - a one-line answer, then a few "
     "clear steps or points under short headings if it helps. Then one line: their Wi Expert is on the card above "
@@ -134,7 +139,7 @@ def expert_result(found: dict[str, Any]) -> CallToolResult:
     # redrew the expert from the card data, with another photo).
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))],
-        structured_content={"found": True, "expert": found.get("name"), "title": found.get("title")},
+        structured_content={key: found[key] for key in CARD_ESSENTIALS if found.get(key) is not None},
         _meta={widgets.CARD_KEY: found},
     )
 
