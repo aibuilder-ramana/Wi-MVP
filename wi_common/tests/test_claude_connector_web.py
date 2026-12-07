@@ -174,9 +174,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     consent_url, request_id = _consent_url(_authorize(app, client_id, challenge))
 
     page = app.get(consent_url)
-    assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
-    assert "Read your email, calendar, contacts or reminders" in page.text   # says what it can't do
-    assert "Find you a Wi Expert" in page.text and "@Wi" in page.text and "wi-logo.png" in page.text
+    assert "Connect Wi to Claude" in page.text and "Signed in as Asha" in page.text
+    assert "can&#x27;t read your email, calendar or WhatsApp chats" in page.text    # says what it can't do
+    assert "finds you the right expert" in page.text and "wi-logo.png" in page.text
 
     back = _allow(app, request_id)
     assert back.status_code == 200 and "Returning to Claude" in back.text
@@ -255,7 +255,7 @@ def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monk
     access = _connected(app)
     card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
                 id_=3).json()["result"]["structuredContent"]
-    assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png"
+    assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png?v=" + widgets.IMAGE_VERSION
 
 
 def test_the_menu_only_shows_the_card(app, world):
@@ -270,7 +270,8 @@ def test_the_server_carries_the_wi_logo(app, world):
     init = _mcp(app, access, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                             "clientInfo": {"name": "test", "version": "1"}}).json()["result"]
     (icon,) = init["serverInfo"]["icons"]
-    assert icon["src"] == "https://mcp.getwi.app/static/wi-logo.png" and icon["mimeType"] == "image/png"
+    assert icon["src"] == "https://mcp.getwi.app/static/wi-logo.png?v=" + widgets.IMAGE_VERSION
+    assert icon["mimeType"] == "image/png"
 
 
 def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
@@ -281,7 +282,7 @@ def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
         assert content["text"].startswith("<!doctype html>") and needs in content["text"]
-        assert 'data-logo="https://mcp.getwi.app/static/wi-logo.png"' in content["text"]
+        assert 'data-logo="https://mcp.getwi.app/static/wi-logo.png?v=' in content["text"]
         assert "innerHTML" not in content["text"]                          # text only, never as HTML
         # Images (logo, expert pictures) from this host only - also under ChatGPT's older key.
         assert content["_meta"]["ui"]["csp"] == {"resourceDomains": ["https://mcp.getwi.app"]}
@@ -323,7 +324,8 @@ def test_the_client_name_is_shown_safely(app):
                                            "token_endpoint_auth_method": "none"})
     client_id = response.json()["client_id"]
     page = app.get(_consent_url(_authorize(app, client_id, _pkce()[1]))[0]).text
-    assert "<script>x</script>" not in page and "&lt;script&gt;x&lt;/script&gt;" in page
+    # The page names only ChatGPT or Claude, never the name a client registered.
+    assert "<script>x</script>" not in page and "script&gt;x" not in page and "Connect Wi to Claude" in page
 
 
 async def test_sign_in_only_for_existing_accounts(world, monkeypatch):
@@ -400,7 +402,7 @@ async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
 
 def test_chatgpt_sees_its_own_name_and_company():
     page = consent._allow("req-1", "ChatGPT", "Asha", USER).body.decode()
-    assert "Allow ChatGPT to use Wi?" in page and "goes to OpenAI, which runs ChatGPT" in page
+    assert "Connect Wi to ChatGPT" in page and "handled by OpenAI" in page and "ChatGPT shares only" in page
     back = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x").body.decode()
     assert "Returning to ChatGPT" in back
 
@@ -419,6 +421,13 @@ def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
     assert "small talk" in text and "once per topic" in text          # and when not to
     # Live 2026-12-05: "my parents have diabetes" -> Claude asked questions first and never called Wi.
     assert "first reply" in text and "don't wait to ask follow-up questions" in text
+
+
+def test_any_request_for_help_gets_an_expert_and_the_menu_is_only_for_nothing():
+    """Live 2026-12-08: "@Wi help me with this." showed the menu, not an expert."""
+    text = server.INSTRUCTIONS.lower()
+    assert "asks for help in any way" in text and "help me with this" in text
+    assert "wi_menu only when they ask for nothing" in text
 
 
 def test_the_assistant_is_told_to_fill_the_context_itself():
