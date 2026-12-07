@@ -1,5 +1,5 @@
 "use client";
-// The chat list (00-producto.md §5.1, §5.2): like WhatsApp. Everything it shows comes from the
+// The chat list: like WhatsApp. Everything it shows comes from the
 // store (src/lib/chats/store.ts); this screen only adds the selection mode (long-press / right-click),
 // the multi pin and the twin on/off.
 import { useRouter } from "next/navigation";

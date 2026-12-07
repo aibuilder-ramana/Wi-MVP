@@ -1,5 +1,5 @@
 "use client";
-// The Consultations sheet (00-producto.md §5.6): "Consultations with {First name}", one row per consultation the
+// The Consultations sheet: "Consultations with {First name}", one row per consultation the
 // expert offers (duration, price, chevron), one open at a time. The open row says "Book {N} min" with Cancel
 // (closes the row) and OK (closes the sheet and starts the simulated coordination in the chat: POST /consultation).
 // If that fails the sheet comes back with the row still open and the reason. The list is read from the store

@@ -1,5 +1,5 @@
 "use client";
-// An expert's public profile as the user sees it (`/expert?c={id}`, 00-producto.md §5.5). Back to the chat. No
+// An expert's public profile as the user sees it (`/expert?c={id}`). Back to the chat. No
 // footer, like the chat screens. Data: GET /api/chats/{id}/expert (through the store); nothing private comes in it.
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";

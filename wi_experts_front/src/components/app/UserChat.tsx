@@ -1,5 +1,5 @@
 "use client";
-// One chat as the user sees it (00-producto.md §5.3, §6): header with ⋮, the bubbles and the composer. Who answers
+// One chat as the user sees it: header with ⋮, the bubbles and the composer. Who answers
 // (twin paused, resumed, finished) is said by the system lines in the thread: no strip above the composer.
 // Reads only from the store; the first arrival (spinner at once, then the twin's reply) is the store's
 // `maybeArrive` (src/lib/chats/store.ts), drawn by ChatMessages.

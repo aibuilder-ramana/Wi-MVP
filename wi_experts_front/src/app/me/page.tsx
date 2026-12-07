@@ -1,5 +1,5 @@
 "use client";
-// Profile (00-producto §5.10). An expert sees their home after onboarding: one ladder
+// Profile. An expert sees their home after onboarding: one ladder
 // (profile ready, verified by Wi (bookable), payouts arranged by hand in v1; the server's
 // lifecycle and identity_check decide what's next). A plain user sees a placeholder and is
 // never sent to the onboarding from here. With chats off (404) this is the expert area as

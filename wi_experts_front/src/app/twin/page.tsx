@@ -1,5 +1,5 @@
 "use client";
-// The expert's Twin screen (00-producto §5.9): the global pause switch, which is the same
+// The expert's Twin screen: the global pause switch, which is the same
 // state as "Select all chats" in the chat list, and a placeholder for training the twin.
 import { useState } from "react";
 import { BotIcon, Callout, InfoCard, Switch } from "@/components/ui";

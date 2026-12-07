@@ -1,5 +1,5 @@
 "use client";
-// The tab's one EventSource to GET /api/chats/events (plan: 01-tecnica.md §6).
+// The tab's one EventSource to GET /api/chats/events.
 //
 // - One per tab: screens call useChatEvents() (AppShell does it); the connection is
 //   reference-counted and closes a few seconds after the last screen goes, so moving

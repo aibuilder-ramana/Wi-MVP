@@ -4,7 +4,7 @@
 // elements, so raw HTML typed (or injected) in a message is shown as text, never run.
 // Supported: paragraphs (a single newline is a line break), `-` `*` `+` bullets, `1.` numbered lists,
 // **bold**, *italic*, `code`, fenced code, [links](url) and bare http(s) links, `#` headings (drawn as
-// bold text). Tables, images and HTML are not supported on purpose (00-producto.md §5.3).
+// bold text). Tables, images and HTML are not supported on purpose.
 
 export type Inline =
   | { t: "text"; v: string }

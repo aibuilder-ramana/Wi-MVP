@@ -1,7 +1,7 @@
 "use client";
 // The bubbles of one chat, from the store's thread (src/lib/chats/store.ts): the server's messages in
 // order, then the twin's spinner while its first reply is being asked for, then what I wrote that the
-// server hasn't confirmed (clock, or "Tap to retry"). Two viewers (00-producto.md §5.3, §5.4):
+// server hasn't confirmed (clock, or "Tap to retry"). Two viewers:
 // the user sees its own bubbles on the right and the twin and the expert on the left; the expert sees the user on
 // the left and its own side (the twin, "AI twin", and itself) on the right, with the user's read ticks.
 import { useState, type ReactNode } from "react";

@@ -1,5 +1,5 @@
 "use client";
-// The expert's Settings (00-producto §5.11): a placeholder until fees, ID checks and
+// The expert's Settings: a placeholder until fees, ID checks and
 // certificates are built.
 import { InfoCard, SettingsIcon } from "@/components/ui";
 import { AppShell } from "@/components/app/AppShell";

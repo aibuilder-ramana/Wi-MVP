@@ -1,4 +1,4 @@
-// Typed calls to /api/chats (plan: 01-tecnica.md §5.2). One function per
+// Typed calls to /api/chats. One function per
 // endpoint; no UI logic here (state lives in src/lib/chats/store.ts).
 // E18 (the Wi agent) adds its own.
 import { apiFetch, apiJson } from "./client";
@@ -19,7 +19,7 @@ import type {
 
 const enc = encodeURIComponent;
 
-/** The SSE stream (01-tecnica.md §6). Same origin: in development the Next rewrite proxies it unbuffered (verified in E12). */
+/** The SSE stream. Same origin: in development the Next rewrite proxies it unbuffered (verified in E12). */
 export const CHAT_EVENTS_PATH = "/api/chats/events";
 
 /** Who I am, whether I'm an expert and my global twin switch. 404 when the chats flag is off. */

@@ -1,5 +1,5 @@
 "use client";
-// The one place where the chats area keeps its state (plan: 01-tecnica.md §10.2).
+// The one place where the chats area keeps its state.
 // Fed by the REST API (this file's actions) and the SSE stream (use-events.ts);
 // screens only read it through the hooks at the bottom and call the actions.
 //
@@ -315,7 +315,7 @@ export async function loadChat(chatId: string): Promise<void> {
 const arriveRequested = new Set<string>();
 
 /**
- * The user's first arrival (00-producto.md §4): in a chat of mine as the user, with the twin able to answer and
+ * The user's first arrival: in a chat of mine as the user, with the twin able to answer and
  * no twin message yet, ask the server to start its first reply. `arriving` is on from this very call, so the
  * screen shows the spinner bubble before the server answers; the answer brings the real `pending` message
  * (the same one the stream sends: one id, so it is never drawn twice). Once per chat per page load.

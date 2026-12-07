@@ -1,5 +1,5 @@
 "use client";
-// One chat as the expert sees it (00-producto.md §5.4, §6.4): the user on the left; the twin ("AI twin") and
+// One chat as the expert sees it: the user on the left; the twin ("AI twin") and
 // me on the right; the twin switch in the header; me writing in person (the server turns the twin off in
 // this chat, P2). Same frame, list and scroll as UserChat; reads only from the store.
 import { useRouter } from "next/navigation";

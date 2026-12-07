@@ -1,6 +1,6 @@
 "use client";
 // One chat (`/chat?c={id}`; `c=wi` is the Wi agent, E19). The id is in the query string because the
-// export is static (01-tecnica.md §10.1). No footer: the chat screens have their own header.
+// export is static. No footer: the chat screens have their own header.
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";

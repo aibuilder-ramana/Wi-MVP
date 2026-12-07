@@ -1,5 +1,5 @@
 "use client";
-// Login by code (00-producto §4 step 5): mobile number, then the code sent on WhatsApp, then
+// Login by code: mobile number, then the code sent on WhatsApp, then
 // back to where the person was going (`?next=`, validated by `safeNext`: internal paths only).
 // No footer navigation here. The screen reuses the onboarding's number and code fields.
 import { useRouter, useSearchParams } from "next/navigation";

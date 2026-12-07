@@ -1,4 +1,4 @@
-// Ticks on the client (plan: 01-tecnica.md §3, 00-producto.md §6.1).
+// Ticks on the client.
 //
 // The server sends each message with its ticks at the moment it is read, and
 // afterwards only the chat's marks (`ticks` event: delivered / read instants of

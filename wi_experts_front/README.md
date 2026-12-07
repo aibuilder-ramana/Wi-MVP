@@ -1,6 +1,7 @@
 # Wi Experts front
 
-The expert onboarding and the expert's own area, built with Next.js as a **static export**
+The expert onboarding, the expert's own area and the chats app (users talking to an expert's AI
+twin and to the expert in person), built with Next.js as a **static export**
 and served by `wi_web_service` under `/experts` (same origin as `/api` and `/auth`, so the
 `wi_session` cookie works with no CORS). Node is only used to build it; production runs no
 Node server.
@@ -12,6 +13,18 @@ Node server.
   `npm run dev` here and open `http://localhost:3000/experts`. In development `next.config.ts`
   sends `/api/*` and `/auth/*` to `WI_BACKEND_URL` (default `http://127.0.0.1:8003`).
   Log in with a test number only, never a real user's.
+- **Develop the chats** (needs `REDIS_URL`, so run `make infra` first): in `.env.local` set
+  `EXPERT_CHATS_ENABLED=true`, `EXPERT_TWIN_MODE=mock` (canned twin replies, no LLM call; `live`
+  asks the model of `EXPERT_TWIN_MODEL`, empty = `EXPERT_LLM_MODEL`, and needs the OpenAI key) and
+  `PUBLIC_BASE_URL=http://localhost:3000` (so the short chat links `/c/{token}` go through the
+  Next dev server). Start uvicorn with `--timeout-graceful-shutdown 3`: an open event stream never
+  ends by itself, and without it every `--reload` hangs while a tab is open. Seed a fictional
+  expert with `python scripts/dev_seed_expert_chat.py` (local database only), open a chat with
+  `POST /internal/expert-chats/open` (service token; it returns the short `url`) and open that
+  url in the browser. To see both sides at once use two browsers (or `localhost` and
+  `127.0.0.1`: cookies are separate) and get the expert's link from
+  `POST /internal/expert-chats/{chat_id}/link` with `{"for": "expert"}`. Flag off, every chat
+  route is a 404 and the chats screens say "Chats aren't available yet."
 - **Check:** `npm run lint`, `npx tsc --noEmit`, `npm run build` (CI job `front` runs all three;
   the deploy waits for it).
 - **Build:** `npm run build` writes `out/`. The `wi_web_service` Dockerfile builds it in a Node
@@ -22,6 +35,39 @@ Node server.
   The global CSP middleware adds nonces, so no inline event handlers and no `eval`.
 
 ## Code map
+
+Routes (all under `/experts`; the chat id travels in the query string because the export is static):
+
+| Route | What |
+|---|---|
+| `/chats` | The chat list (selection by long-press or right-click, pin, twin on/off). |
+| `/chat?c={id}` | One chat. `c=wi` is the Wi agent row (a placeholder for now). |
+| `/expert?c={id}` | The expert's public profile as the user sees it. |
+| `/twin`, `/settings` | The expert's Twin switch and Settings placeholder. |
+| `/me` | Profile: the expert's own area (as before), or a placeholder for a plain user. |
+| `/login` | Log in with a code sent on WhatsApp, then back to `?next=` (internal paths only, `safeNext`). |
+| `/ui`, `/dev/chats` | **Development only** (`page.dev.tsx`, not in the export): the design-system showcase and a debug view of the chats store. |
+
+Chats code:
+
+- `src/lib/chats/`: `store.ts` is the only state of the chats area (module + `useSyncExternalStore`):
+  the list, the threads (server messages unique by `id`, ordered by `seq`, plus an `outbox` of
+  what I sent and the server hasn't confirmed), ticks, typing and the connection. Screens read
+  only from it (`useChatList`, `useChatThread`, ...) and call its actions. `use-events.ts` is
+  the tab's one `EventSource` to `/api/chats/events` (reconnects, resyncs what it missed, stops on
+  429). `ticks.ts` repeats the ticks rule of `wi_web_service/expert_chats/rules.py`: keep them
+  equal. `session.ts` is who is signed in (`GET /api/chats/me`), `next.ts` validates `?next=`.
+  `types.ts` mirrors `wi_web_service/expert_chats/schemas.py`.
+- `src/lib/api/chats.ts`: one function per `/api/chats` endpoint.
+- `src/components/app/`: the screens' pieces: `AppShell` (session rules, header, footer, the
+  stream) with `AppTabBar` (footer by role), `UserChat`, `ExpertChat`, `ChatView`,
+  `ChatMessages`, `ConsultationsSheet`, `LiveConnection`.
+- Design-system components added for the chats (each in `design-system/components/` and
+  `src/components/ui/`): `ChatHeader`, `ChatListHeader`, `ChatListItem`, `ChatListSkeleton`,
+  `SelectionBar`, `Ticks`, `TypingIndicator`, `SystemMessage`, `Composer`, `Switch`, `Menu`,
+  `Sheet`, `TabBar`, `InfoCard`, `ConnectionBanner`, `ChatScreen`, `MessageList`,
+  `NewMessagesButton`, `ChatMarkdown`, `SlotOptions`, `ConsultationRow`, `ProfileHeader`;
+  `ChatBubble`, `Avatar`, `ScreenHeader` and the icons gained variants and props.
 
 - `src/app/onboarding/<step>/`: one folder per step; order in `src/lib/onboarding/steps.ts`.
   `src/app/me/`: the expert's area (`/experts/me`, `/experts/me/verify`).

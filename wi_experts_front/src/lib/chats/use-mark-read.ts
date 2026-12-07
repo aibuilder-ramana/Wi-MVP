@@ -1,5 +1,5 @@
 "use client";
-// "I read this chat" (00-producto.md §6.1): tell the server when this tab is visible and the newest message is on
+// "I read this chat": tell the server when this tab is visible and the newest message is on
 // screen (also when a message finishes, e.g. the twin's spinner becomes text). The other side's ticks turn blue from it.
 import { useEffect, useRef, useState } from "react";
 import { markChatRead, type ChatThread } from "./store";

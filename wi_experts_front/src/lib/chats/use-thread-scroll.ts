@@ -1,5 +1,5 @@
 "use client";
-// The scroll behaviour of a chat (00-producto.md §5.3, E14 step 4):
+// The scroll behaviour of a chat:
 //   - opens at the bottom;
 //   - a new message while you are at the bottom keeps you at the bottom (also when a bubble grows,
 //     e.g. the twin's spinner becomes its text); a message of mine always takes you down;

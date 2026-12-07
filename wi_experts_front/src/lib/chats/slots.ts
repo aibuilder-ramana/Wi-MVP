@@ -1,4 +1,4 @@
-// The `meta` of a `slots` message (the simulated booking, 01-tecnica.md §2.3): three times, the zone they
+// The `meta` of a `slots` message (the simulated booking): three times, the zone they
 // are written in and the one picked, if any. The server writes each label already formatted ("Tue 8 Dec, 10:00 AM").
 import type { Message } from "./types";
 

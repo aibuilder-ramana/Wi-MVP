@@ -1,5 +1,5 @@
 "use client";
-// The app's bottom navigation, by role (00-producto §5.8): expert Chats | Twin | Profile | Settings,
+// The app's bottom navigation, by role: expert Chats | Twin | Profile | Settings,
 // user Chats | Profile. Renders nothing until the session is known, and nothing when chats are off.
 import { BotIcon, MessageCircleIcon, SettingsIcon, TabBar, UserIcon, type TabItem } from "@/components/ui";
 import { useSession } from "@/lib/chats/session";

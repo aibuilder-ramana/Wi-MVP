@@ -1,7 +1,7 @@
 import type { TickStatus } from "@/components/ui";
 import type { Tick } from "./types";
 
-// How the chat list writes a time (00-producto.md §5.1): today `HH:mm`, yesterday `Yesterday`,
+// How the chat list writes a time: today `HH:mm`, yesterday `Yesterday`,
 // before that a short date (`3 Dec`, with the year when it is not this one).
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

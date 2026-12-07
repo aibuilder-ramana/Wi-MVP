@@ -1,5 +1,5 @@
 // design-system/components/ConnectionBanner/README.md
-// The "Connecting…" strip under the header of the chats area (00-producto.md §8).
+// The "Connecting…" strip under the header of the chats area.
 import { Spinner } from "./Spinner";
 
 export function ConnectionBanner({ label = "Connecting…" }: { label?: string }) {

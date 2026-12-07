@@ -1,5 +1,5 @@
 "use client";
-// The chats area's "Connecting…" strip (00-producto.md §8), driven by the stream's state
+// The chats area's "Connecting…" strip, driven by the stream's state
 // (src/lib/chats/use-events.ts). Shown after a short delay so a navigation or a quick
 // reconnect doesn't flash it; shown at once when the stream stopped (too many tabs).
 import { useEffect, useState } from "react";
