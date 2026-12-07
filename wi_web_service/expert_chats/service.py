@@ -1,9 +1,8 @@
-"""Opening a chat between a user and an expert (plan: martin-docs/plan-chats,
-01-tecnica.md §2, E02). Until the engine exists, our team picks the expert by
-hand (user-to-experts R15) through POST /internal/expert-chats/open; the same
+"""Opening a chat between a user and an expert. Until the engine exists, our
+team picks the expert by hand through POST /internal/expert-chats/open; the same
 function will serve the engine later.
 
-Short links (01-tecnica.md §4, E03): create_chat_link and resolve_chat_link.
+Short links: create_chat_link and resolve_chat_link.
 
 Callers own the session and the transaction. Never log message text, phones,
 link tokens or anything built from them (the URL, the hash).
@@ -69,12 +68,12 @@ class OpenedChat:
     chat: ExpertChat
     # The question, saved as the user's message (with its `seq` and `created_at`).
     message: ExpertChatMessage
-    # The chat already had its first twin reply started (E07): this question is a follow-up
-    # that nobody will answer until the user writes in the app, unless the twin is run now (E08).
+    # The chat already had its first twin reply started: this question is a follow-up
+    # that nobody will answer until the user writes in the app, unless the twin is run now.
     followed_up: bool
 
 
-async def open_chat(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
+async def open_chat(  # noqa: PLR0913 - one argument per fact of the chat
     session: AsyncSession,
     user_id: uuid.UUID,
     expert_id: uuid.UUID,
@@ -86,7 +85,7 @@ async def open_chat(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
     return (await open_chat_with_message(session, user_id, expert_id, question, expertise_id, topic)).chat
 
 
-async def open_chat_with_message(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
+async def open_chat_with_message(  # noqa: PLR0913 - one argument per fact of the chat
     session: AsyncSession,
     user_id: uuid.UUID,
     expert_id: uuid.UUID,

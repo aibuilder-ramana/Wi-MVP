@@ -1,6 +1,5 @@
-"""The expert's AI twin in the chats (plan: martin-docs/plan-chats,
-01-tecnica.md §7, stage E07). No streaming: the twin writes its whole reply
-while the chat shows a spinner bubble, then the reply replaces it.
+"""The expert's AI twin in the chats. No streaming: the twin writes its whole
+reply while the chat shows a spinner bubble, then the reply replaces it.
 
 One reply ("a turn"):
 
@@ -419,7 +418,7 @@ def _profile_lines(profile: dict[str, Any]) -> str:
 
 
 def system_prompt(ctx: TwinContext, first_reply: bool) -> str:
-    """The twin's rules (00-producto.md §6.6) and what it knows about the expert."""
+    """The twin's rules and what it knows about the expert."""
     name = ctx.first_name
     area = ctx.chat_expertise or "the expert's field"
     expertises = "\n".join(f"- {f.name}: {f.credential}{' (this chat)' if f.this_chat else ''}" for f in ctx.expertises)

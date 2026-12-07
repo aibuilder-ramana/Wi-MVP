@@ -1,22 +1,22 @@
 """/api/chats: the chats of the signed-in user, as a user and, for an expert,
-as the expert (plan: martin-docs/plan-chats, 01-tecnica.md §5, stage E04).
+as the expert.
 Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
 
     GET  /api/chats/me                          who I am, for the footer
     GET  /api/chats                             the list (plus the Wi row)
     POST /api/chats/pin                         pin / unpin chats ("wi" included)
     POST /api/chats/twin                        the expert's global twin switch
-    GET  /api/chats/events                      the real-time stream (SSE, E05)
+    GET  /api/chats/events                      the real-time stream (SSE)
     GET  /api/chats/{id}                        the chat and its newest messages
     GET  /api/chats/{id}/messages               older messages
     POST /api/chats/{id}/messages               send (idempotent by client_id)
     POST /api/chats/{id}/read                   read up to a message
     POST /api/chats/{id}/twin                   this chat's twin switch (the expert)
-    POST /api/chats/{id}/typing                 "is typing" to the other side (E05)
-    POST /api/chats/{id}/arrive                 the user's first arrival: the twin's first reply (E07)
-    GET  /api/chats/{id}/expert                 the expert's public profile and consultations (E08)
-    POST /api/chats/{id}/consultation           start the simulated consultation (E08)
-    POST /api/chats/{id}/slots/{message_id}     pick one of the three times (E08)
+    POST /api/chats/{id}/typing                 "is typing" to the other side
+    POST /api/chats/{id}/arrive                 the user's first arrival: the twin's first reply
+    GET  /api/chats/{id}/expert                 the expert's public profile and consultations
+    POST /api/chats/{id}/consultation           start the simulated consultation
+    POST /api/chats/{id}/slots/{message_id}     pick one of the three times
 
 The user always comes from the session. A chat that is not mine, or does not
 exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
@@ -126,7 +126,7 @@ async def set_global_twin(body: TwinIn, user: User = CurrentUser) -> TwinGlobalO
 
 @router.get("/events", response_model=None)
 async def stream_events(user: User = CurrentUser) -> events.EventStreamResponse:
-    """The real-time stream of all my chats (01-tecnica.md §6). At most
+    """The real-time stream of all my chats. At most
     events.MAX_STREAMS at once per user: the next one is a 429."""
     slot = await events.open_slot(user.id)
     if slot is None:
@@ -143,7 +143,7 @@ async def get_chat(chat_id: str, user: User = CurrentUser) -> ChatDetail:
         access = await load_chat_for(session, user, chat_uuid)
         viewer = await load_viewer(session, user)
         moved = await actions.mark_delivered(session, viewer, [access.chat.id])
-        # A twin bubble left spinning by a process that ended (E07) shows as failed.
+        # A twin bubble left spinning by a process that ended shows as failed.
         stale = await twin.fail_stale(session, chat_uuid)
         detail = await views.load_detail(session, viewer, chat_uuid)
     await events.safely("ticks", events.ticks_changed(moved))
@@ -221,7 +221,7 @@ async def typing(chat_id: str, body: TypingIn | None = None, user: User = Curren
 
 @router.post("/{chat_id}/arrive", response_model=ArriveOut)
 async def arrive(chat_id: str, user: User = CurrentUser) -> ArriveOut:
-    """The user landed in the chat (01-tecnica.md §7, E07). The first time,
+    """The user landed in the chat. The first time,
     while the twin is effective, it starts the twin's first reply: the
     pending bubble is created before answering (it comes back here and as a
     `message` event) and the model runs in the background. Idempotent: the
@@ -257,7 +257,7 @@ async def expert(chat_id: str, user: User = CurrentUser) -> ExpertProfileOut:
 
 @router.post("/{chat_id}/consultation", response_model=ConsultationOut)
 async def start_consultation(chat_id: str, body: ConsultationIn, user: User = CurrentUser) -> ConsultationOut:
-    """Simulated (E08): the twin's pending bubble now; about a second later its fixed text and
+    """Simulated: the twin's pending bubble now; about a second later its fixed text and
     a `slots` message with three times, as events. Not a twin turn: it works with the twin
     paused or finished. Only the chat's user."""
     chat_uuid = parse_chat_id(chat_id)

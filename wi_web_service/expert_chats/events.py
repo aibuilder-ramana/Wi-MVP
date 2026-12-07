@@ -1,5 +1,4 @@
-"""Real-time events of the chats (plan: martin-docs/plan-chats, 01-tecnica.md
-§6, stage E05): one Server-Sent Events stream per browser tab,
+"""Real-time events of the chats: one Server-Sent Events stream per browser tab,
 GET /api/chats/events, fed by Redis pub/sub so it works across replicas.
 
 - Every user has one channel, `chat-events:{user_id}`. An event is published

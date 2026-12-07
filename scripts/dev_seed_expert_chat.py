@@ -1,6 +1,5 @@
-"""LOCAL ONLY. Seeds what you need to open an expert chat by hand (plan:
-martin-docs/plan-chats, stage E02): a fictional expert, "Pedro Expert", with
-the onboarding finished, plus the test-number user who consults.
+"""LOCAL ONLY. Seeds what you need to open an expert chat by hand: a
+fictional expert, "Pedro Expert", with the onboarding finished, plus the test-number user who consults.
 
     set -a; . ./.env.local; set +a        # DATABASE_URL of the local Docker Postgres
     python scripts/dev_seed_expert_chat.py
@@ -16,11 +15,11 @@ not touch it):
   real one - and his expert (US, lifecycle "registered", complete profile);
 - two confirmed expertises: dog_walker (no credential needed, so offerable)
   and veterinarian (needs a credential, none submitted, so NOT offerable:
-  R12 in user-to-experts.md);
+  a chat is only opened for expertises that are offerable);
 - two offerings: 30 and 60 minutes, in USD;
 - the user of the test number +1 347 441 7737 (the one that logs in locally).
-Then open the chat with POST /internal/expert-chats/open (see the stage file
-E02-abrir-chat.md in the plan folder).
+Then open the chat with POST /internal/expert-chats/open (wi_web_service/
+expert_chats/internal.py).
 """
 import asyncio
 import sys

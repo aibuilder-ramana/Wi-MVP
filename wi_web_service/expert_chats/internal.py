@@ -68,7 +68,7 @@ async def open_chat(body: OpenChatIn) -> OpenChatOut:
         url = await service.create_chat_link(session, user_id, chat.id)
         out = OpenChatOut(chat_id=chat.id, url=url)
     if opened.followed_up:
-        # A new question in a chat whose first reply already started (E08): the same path as a
+        # A new question in a chat whose first reply already started: the same path as a
         # message sent in the app (both sides see it; the twin answers if it is effective).
         await hooks.notify_saved(chat, [opened.message])
     return out

@@ -83,7 +83,7 @@ class AppConfig(BaseSettings):
     expert_front_enabled: bool = Field(default=False, alias="EXPERT_FRONT_ENABLED")
     expert_front_dir: str = Field(default="/srv/experts_front", alias="EXPERT_FRONT_DIR")
 
-    # Wi Experts chats (wi_web_service/expert_chats/, plan: martin-docs/plan-chats):
+    # Wi Experts chats (wi_web_service/expert_chats/):
     # a user talks to an expert's AI twin, and to the expert in person, inside
     # the Wi app. Off by default: the chat API, the short links and the
     # realtime stream all answer 404, and production behaves exactly as before.

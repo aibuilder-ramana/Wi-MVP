@@ -1,4 +1,4 @@
-"""Write side of the chat API (E04): delivered and read marks, sending,
+"""Write side of the chat API: delivered and read marks, sending,
 pins and the twin switches. Callers own the session and its transaction; the
 messages these functions create come back so the router can run the
 `on_message_saved` hook once the transaction has committed. Never log message
@@ -65,7 +65,7 @@ class SendResult:
     message: ExpertChatMessage
     # False: the same client_id had already been saved; nothing else happened.
     created: bool
-    # Everything saved by this call (the message and, for P2, its system line).
+    # Everything saved by this call (the message and, for the personal-reply case, its system line).
     saved: list[ExpertChatMessage]
 
 
@@ -95,7 +95,7 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
     """Save a message of mine (`access` must come from load_chat_for(lock=True)).
     Idempotent per (chat, client_id): a repeat returns the saved message.
 
-    P2 (02-aparte.md): when the expert writes and the twin was on in this
+    When the expert writes and the twin was on in this
     chat, it turns off here and the chat gets "{Name} is replying personally".
     """
     chat = access.chat
@@ -125,7 +125,7 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
 async def mark_delivered(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID] | None = None) -> list[uuid.UUID]:
     """Everything that reached my chats up to now has been delivered to me
     (I asked for the list or the chat). Moves my side's `*_delivered_at` only
-    where a newer message exists; returns the chats it moved (E05 tells the
+    where a newer message exists; returns the chats it moved (the realtime layer tells the
     other side's ticks). Relies on `last_message_at` being the newest real message."""
     c = ExpertChat
     moved: list[uuid.UUID] = []
@@ -243,7 +243,7 @@ class GlobalTwinResult:
 
 
 async def set_global_twin(session: AsyncSession, viewer: Viewer, enabled: bool) -> GlobalTwinResult:
-    """The pause for the whole expert (00-producto.md §6.4; P6). Turning it ON
+    """The pause for the whole expert. Turning it ON
     also turns on the switch of every chat, so "activate everything" does what
     it says; turning it OFF leaves the chat switches as they are (the twin
     keeps its place when it comes back). New chats follow the global switch.

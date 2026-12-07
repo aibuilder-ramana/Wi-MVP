@@ -1,6 +1,6 @@
-"""The expert's public profile for the user of a chat (00-producto.md §5.5,
-§5.6; stage E08): only what any user may see. Never the email, phone, Google
-id, documents, identity checks, consents or the market's credential rules."""
+"""The expert's public profile for the user of a chat: only what any user may
+see. Never the email, phone, Google id, documents, identity checks, consents
+or the market's credential rules."""
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, ExpertChat, User

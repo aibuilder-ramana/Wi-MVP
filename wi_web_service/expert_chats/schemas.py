@@ -1,5 +1,4 @@
-"""Request and response types of /api/chats (plan: martin-docs/plan-chats,
-01-tecnica.md §5.1). Nothing here ever carries a phone number."""
+"""Request and response types of /api/chats. Nothing here ever carries a phone number."""
 from datetime import datetime
 from typing import Any, Literal
 
@@ -16,7 +15,7 @@ class Avatar(BaseModel):
 
 class LastMessage(BaseModel):
     preview: str
-    # "wi" and a null `at` only on the fixed preview of the Wi agent row (until E18).
+    # "wi" and a null `at` only on the fixed preview of the Wi agent row.
     sender: Literal["user", "twin", "expert", "system", "wi"]
     at: datetime | None
     # Only on my own messages: what the receiver did with it.
@@ -58,7 +57,7 @@ class Message(BaseModel):
     created_at: datetime
     ticks: Tick | None
     mine: bool
-    # The id the sender gave it (E08): only on my own messages, so the front can match its
+    # The id the sender gave it: only on my own messages, so the front can match its
     # optimistic bubble with the saved one without comparing text. null on everything else.
     client_id: str | None = None
 
@@ -71,7 +70,7 @@ class ExpertParty(BaseModel):
 
 
 class UserParty(BaseModel):
-    # None when the user never gave a name: the avatar then reads "WU" (P4).
+    # None when the user never gave a name: the avatar then reads "WU".
     first_name: str | None
     name: str | None
     avatar: Avatar
@@ -186,7 +185,7 @@ class OfferingOut(BaseModel):
 
 
 class ExpertProfileOut(BaseModel):
-    """GET /{id}/expert: the public profile only (00-producto.md §5.5)."""
+    """GET /{id}/expert: the public profile only."""
     first_name: str
     name: str
     headline: str | None
@@ -221,7 +220,7 @@ class PickOut(BaseModel):
     booked: Message
 
 
-# ---------------------------------------------------------------- events of GET /api/chats/events (01-tecnica.md §6)
+# ---------------------------------------------------------------- events of GET /api/chats/events
 
 class ArriveOut(BaseModel):
     """POST /{id}/arrive: whether this call started the twin's first reply,
@@ -239,7 +238,7 @@ class MessageEvent(BaseModel):
 class TicksEvent(BaseModel):
     """`ticks`: the delivered / read marks of a chat moved. The front derives
     the ticks of its own messages (and of the list's last message) with the
-    rule of 01-tecnica.md §3."""
+    rule of rules.py (ticks_for)."""
     chat_id: str
     user_delivered_at: datetime | None
     user_read_at: datetime | None

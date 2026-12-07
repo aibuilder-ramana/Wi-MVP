@@ -1,5 +1,4 @@
-"""The simulated one-to-one consultation (plan: martin-docs/plan-chats,
-00-producto.md §5.6, 01-tecnica.md §5.2, stage E08). Nothing real happens: no
+"""The simulated one-to-one consultation. Nothing real happens: no
 calendar is read and nothing is charged.
 
     start()    the user picked one of the expert's consultations: the twin's
@@ -13,7 +12,7 @@ calendar is read and nothing is charged.
 None of these messages is a twin turn (`twin_turns` and the stop rules are not
 touched), so they work with the twin paused or finished: it is a function of
 the app, not an answer. The times are the next three business days at
-10:00, 15:00 and 17:00 in the user's time zone (P8; else the expert's, else UTC).
+10:00, 15:00 and 17:00 in the user's time zone (else the expert's, else UTC).
 Callers own the session and run `hooks.notify_saved` after the commit. Never
 log message text.
 """
@@ -62,7 +61,7 @@ def slot_label(moment: datetime) -> str:
 
 
 def resolve_zone(user_zone: str | None, expert_zone: str | None) -> str:
-    """P8: the user's zone if we have a valid one, else the expert's, else UTC."""
+    """The user's zone if we have a valid one, else the expert's, else UTC."""
     for candidate in (user_zone, expert_zone):
         if candidate and valid_timezone(candidate):
             return candidate

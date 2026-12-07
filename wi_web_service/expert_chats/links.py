@@ -1,5 +1,5 @@
-"""GET /c/{token}: the short link that signs a user in and opens their chat
-(01-tecnica.md §4, E03). Behind EXPERT_CHATS_ENABLED (404 when off).
+"""GET /c/{token}: the short link that signs a user in and opens their chat.
+Behind EXPERT_CHATS_ENABLED (404 when off).
 
 - Valid link: a fresh session cookie for the link's user (it replaces any
   other user's session: the link is the explicit intent) and a 303 to

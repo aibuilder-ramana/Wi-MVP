@@ -1,7 +1,7 @@
 """The expert's AI twin in the chats (wi_web_service/expert_chats/twin.py,
 E07), in mock mode against the disposable Postgres and the in-memory Redis:
 the first reply on /arrive (once), the pending bubble and the events in
-order, the stop at 6 and the one extension to k + 6 (00-producto.md §6.5),
+order, the stop at 6 and the one extension to k + 6,
 the switches and P2, coalescing user messages that arrive mid-generation,
 failures and stale bubbles. Plus the live path with a fake model client
 (prompt, response_format, usage) and the background task bookkeeping.

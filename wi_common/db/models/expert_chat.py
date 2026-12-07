@@ -1,5 +1,5 @@
 """Wi Experts chats: a user talks to an expert's AI twin (and to the expert in
-person) inside the Wi app. Plan: martin-docs/plan-chats (01-tecnica.md §2).
+person) inside the Wi app.
 
     users ──< expert_chats >── experts ──1:1── expert_twins
                   └──< expert_chat_messages
@@ -41,7 +41,7 @@ from .expert import _one_of
 MESSAGE_SENDERS = ("user", "twin", "expert", "system")
 MESSAGE_KINDS = ("text", "system", "slots")
 MESSAGE_STATUSES = ("done", "pending", "failed")
-# Messages the twin writes in one chat before it stops (00-producto.md §6.5).
+# Messages the twin writes in one chat before it stops.
 TWIN_TURNS = 6
 # Upper bound of twin_stop_at: the 6 initial turns can grow by 6 once.
 TWIN_STOP_AT_MAX = 12

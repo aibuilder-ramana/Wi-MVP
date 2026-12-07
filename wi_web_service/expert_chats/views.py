@@ -31,7 +31,7 @@ from .schemas import (
 
 WI_ID = "wi"
 WI_TITLE = "Wi"
-# Until the agent's conversation is wired in (E18) the Wi row has no last message.
+# Until the agent's conversation is wired in the Wi row has no last message.
 WI_PREVIEW = "Ask me anything"
 NO_NAME_USER = "Wi user"
 NO_NAME_EXPERT = "Wi expert"
@@ -204,7 +204,7 @@ def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_aske
 
 
 def _wi_summary(pinned_at: datetime | None) -> ChatSummary:
-    """The agent's chat: not a row of expert_chats. Never an unread count (P7)."""
+    """The agent's chat: not a row of expert_chats. Never an unread count."""
     return ChatSummary(
         id=WI_ID, kind="wi", role="user", title=WI_TITLE, subtitle=None,
         avatar=Avatar(url=None, initials="W"),
