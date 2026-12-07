@@ -114,6 +114,14 @@ OFFERED_PLAN = (user("how do I get fit for a 10k by March"), wi("Here's how... W
 ASKED_LANDLORD = (user("Send an email to my landlord"), wi("What should the email say?"))
 ASKED_WHEN = (user("put a call with Ravi on my calendar"), wi("When should it be - which day and time?"))
 ASKED_ORDER = (user("order dinner"), wi("What would you like to order - a dish, a cuisine or a restaurant?"))
+# Live 2026-12-07: a new thread started while Wi waited was taken as the answer - twice.
+IAS_PLAN = _item(0xE1, store.PLAN_OFFER_KIND, question="Prepare for the IAS exam")
+OFFERED_IAS = (user("i want to prepare for ias exam, gave me plan for this."),
+               wi("Start your UPSC preparation by understanding the exam structure... Next step: download the UPSC "
+                  "syllabus."), wi("Want to turn this into a plan Wi tracks with you?"))
+GMAIL = _item(0xE2, store.AWAITING_KIND, tool="draft_send_email", action="the email", question="What should the email say?",
+              request="send email to friend@gmail.cim", known={"to": "friend@gmail.cim"})
+ASKED_GMAIL = (user("send email to friend@gmail.cim"), wi("What should the email say?"))
 
 
 @dataclass(frozen=True)
@@ -306,6 +314,22 @@ CASES = [
     Case("send me the list is not send it", "send me the list of my reminders", (RAVI,), SHOWED_RAVI, NEW),
     Case("no as part of a sentence", "no idea what to cook tonight, any ideas?", (FOOD,), SHOWED_FOOD, NEW),
     Case("a new email request while one waits", "also email asha the goa plan", (RAVI,), SHOWED_RAVI, NEW),
+    # --- 20. a new thread while Wi waits (live 2026-12-07, twice) ----------------------------------------------
+    Case("live: a reminder right after the plan offer", "reminde me on 7:25 ist to call mom", (IAS_PLAN,), OFFERED_IAS, NEW),
+    Case("live: a new goal while the email waits for its content", "i want to prepare for ias exam", (GMAIL,),
+         ASKED_GMAIL, NEW),
+    Case("weather after the plan offer", "what's the weather tomorrow?", (IAS_PLAN,), OFFERED_IAS, NEW),
+    Case("a follow-up question is not a yes to the plan", "how many hours should I study daily?", (IAS_PLAN,),
+         OFFERED_IAS, NEW),
+    Case("Hinglish reminder after the plan offer", "mummy ko call karne ka reminder 7:25 pe laga do", (IAS_PLAN,),
+         OFFERED_IAS, NEW),
+    Case("yes to the plan and a reminder", "yes make it a plan. and remind me at 7:25 to call mom", (IAS_PLAN,),
+         OFFERED_IAS, answer(IAS_PLAN, "m"), rest_has=("call mom",)),
+    Case("a calendar question while the email waits", "what's on my calendar tomorrow?", (GMAIL,), ASKED_GMAIL, NEW),
+    Case("the email's content after the question", "tell her I'll be late for dinner", (GMAIL,), ASKED_GMAIL,
+         answer(GMAIL, "g"), request_has=("late",)),
+    Case("a reminder while questions wait", "remind me to drink water at 5", (LLD,), ASKED_LLD, NEW),
+    Case("a cab while trip questions wait", "book a cab to the airport for 6am", (TRIP,), ASKED_TRIP, NEW),
 ]
 
 

@@ -192,9 +192,9 @@ async def test_a_failed_read_is_never_a_yes(monkeypatch):
 
 # --- one message answering several items ------------------------------------------
 
-def _many(*answers, decision="answer", rest=""):
+def _many(*answers, decision="answer", rest="", words="yes"):
     return json.dumps({"decision": decision, "rest": rest, "reply": "",
-                       "answers": [{"item": i, "answer": a, "request": r} for i, a, r in answers]})
+                       "answers": [{"item": i, "answer": a, "words": words, "request": r} for i, a, r in answers]})
 
 
 def test_one_message_can_answer_several_items_in_order():
@@ -259,3 +259,31 @@ async def test_a_reply_naming_something_not_waiting_gets_one_more_try(monkeypatc
     decision = await router.decide("yes", [], [EMAIL], user_id=uuid.uuid4())
     assert decision == expected and len(prompts) == 2                          # exactly one retry
     assert 'item "zzzz9999" is not waiting' in prompts[1] and "not valid" not in prompts[0]
+
+
+# --- the answer's own words (live 2026-12-07: a new request taken as a yes) ---------------------------
+
+PLAN_OFFER = router.Item("ffff0000", "the offer to make a plan", (("m", "make it a plan"), ("n", "no thanks")))
+
+
+def test_an_answer_made_only_of_the_new_request_is_dropped_and_the_message_is_new():
+    said = "reminde me on 7:25 ist to call mom"
+    raw = _many(("ffff0000", "m", ""), rest=said, words=said)
+    assert router.checked(raw, [PLAN_OFFER], said) == (router.NEW, "")
+    assert router.parse(raw, [PLAN_OFFER]).answer == "m"                     # without the message: no check (old callers)
+
+
+def test_an_answer_with_its_own_words_keeps_the_new_request_beside_it():
+    said = "yes make it a plan. and remind me at 7:25 to call mom"
+    decision = router.parse(_many(("ffff0000", "m", ""), rest="remind me at 7:25 to call mom", words="yes make it a plan"),
+                            [PLAN_OFFER], said)
+    assert (decision.answer, decision.rest) == ("m", "remind me at 7:25 to call mom")
+
+
+def test_words_not_in_the_message_get_one_more_try_and_small_slips_are_fine():
+    problem = router.checked(_many(("aaaa1111", "y", ""), words="go ahead and send"), [EMAIL], "yes")[1]
+    assert problem == "the words for item aaaa1111 are not in the message"
+    slip = router.parse(_many(("aaaa1111", "y", ""), words="yes, send it"), [EMAIL], "Yes  send it!!")
+    assert slip.answer == "y"
+    fixed_typo = router.parse(_many(("aaaa1111", "y", ""), words="yes send it now"), [EMAIL], "yes send it nwo")
+    assert fixed_typo.answer == "y"                                          # 3 of 4 words: enough

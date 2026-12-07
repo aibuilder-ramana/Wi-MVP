@@ -146,7 +146,19 @@ def _hour_in_part(hour: int, part: str) -> int:
     return hour if hour == 12 else hour + 12
 
 
-def _clock_time(reading: "Reading", result: Resolved) -> time:
+def _next_of_am_pm(hour: int, minute: int, now_local: datetime) -> tuple[int, str] | None:
+    """"at 7:25" said at 7:22 PM, with no day: the next time the clock reads
+    7:25 today - 7:25 PM, not 7:25 AM tomorrow (live 2026-12-07). The AM
+    one only when it isn't late night. None when both have passed today:
+    then the usual bare-hour rule picks one for tomorrow."""
+    options = [(hour + 12, "PM")] if hour <= LATE_NIGHT_END_HOUR else [(hour, "AM"), (hour + 12, "PM")]
+    for h, note in options:
+        if datetime.combine(now_local.date(), time(h, minute)) > now_local:
+            return h, note
+    return None
+
+
+def _clock_time(reading: "Reading", result: Resolved, now_local: datetime | None = None) -> time:
     """Time of day: a clock time beats a part of the day beats the 9 AM default."""
     if reading.clock is not None:
         hour, minute = reading.clock.hour, reading.clock.minute
@@ -154,7 +166,10 @@ def _clock_time(reading: "Reading", result: Resolved) -> time:
             # "raat 9 baje", "5 in the evening": the part of the day says which.
             hour = _hour_in_part(hour, reading.part_of_day)
         elif reading.no_am_pm:
-            hour, note = _bare_hour(hour)
+            today = (_next_of_am_pm(hour, minute, now_local)
+                     if now_local is not None and 1 <= hour <= 11 and reading.day is None and reading.repeat is None
+                     else None)
+            hour, note = today or _bare_hour(hour)
             if note:
                 result.assumptions.append(f"assuming {note}")
         result.explicit_time = True
@@ -237,7 +252,7 @@ def resolve(reading: "Reading | None", now_utc: datetime, tz_name: str, month_en
         result.explicit_time, result.confirm = True, False
         return result
 
-    moment = _Moment(now_local, _clock_time(reading, result), reading.day)
+    moment = _Moment(now_local, _clock_time(reading, result, now_local), reading.day)
     # Midnight-4 AM with no day given is ambiguous: tonight or tomorrow night?
     if reading.clock is not None and moment.clock_time.hour < LATE_NIGHT_END_HOUR and reading.day is None \
             and reading.repeat is None:

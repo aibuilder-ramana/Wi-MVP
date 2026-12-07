@@ -150,7 +150,8 @@ def fast_llm(monkeypatch):
 
 
 async def test_the_yes_no_step_uses_the_fast_model(fast_llm):
-    fast_llm.reply = '{"decision": "answer", "item": "aaaa1111", "answer": "y", "request": "", "rest": "", "reply": ""}'
+    fast_llm.reply = ('{"decision": "answer", "item": "aaaa1111", "answer": "y", "words": "yes", "request": "",'
+                      ' "rest": "", "reply": ""}')
     item = classifier.Item("aaaa1111", "an email", (("y", "yes"), ("n", "no")))
     decision = await classifier.decide("yes", [], [item], user_id=TEST_USER)
     assert decision == classifier.Decision("answer", "aaaa1111", "y")

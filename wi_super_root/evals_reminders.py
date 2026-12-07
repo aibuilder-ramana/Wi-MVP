@@ -65,6 +65,9 @@ TIME_CASES = [
     TimeCase("evening", "friday evening", due="2026-10-30 18:00"),
     TimeCase("tonight", "tonight", due="2026-10-29 20:00"),
     TimeCase("at 5 without am/pm is PM", "tomorrow at 5", due="2026-10-30 17:00"),
+    # Live 2026-12-07: "reminde me on 7:25 ist" at 7:22 PM was set for 7:25 AM tomorrow. No day: the next 7:25.
+    TimeCase("bare 7:25 at 3 PM is tonight", "on 7:25 to call mom", due="2026-10-29 19:25"),
+    TimeCase("bare 9:30 at 3 PM is tonight", "at 9:30", due="2026-10-29 21:30"),
     TimeCase("at 9 without am/pm is AM", "tomorrow at 9", due="2026-10-30 09:00"),
     # --- questions instead of guesses ---------------------------------------------------------------
     TimeCase("1am with no day: which day?", "at 1am", needs="which_day"),

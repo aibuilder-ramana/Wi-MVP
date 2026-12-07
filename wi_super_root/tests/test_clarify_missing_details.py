@@ -143,7 +143,8 @@ async def test_details_after_something_else_still_answer_it(monkeypatch):
 
     class Model:
         def complete(self, *a, **k):
-            return json.dumps({"decision": "answer", "item": items[0].ref, "answer": pending.DETAILS_ANSWER})
+            return json.dumps({"decision": "answer", "item": items[0].ref, "answer": pending.DETAILS_ANSWER,
+                               "words": "say I'm moving out"})
 
     monkeypatch.setattr(confirm, "fast_client", lambda usage: Model())
     decision = await confirm.decide("say I'm moving out at the end of the month", [], items, user_id=USER)
