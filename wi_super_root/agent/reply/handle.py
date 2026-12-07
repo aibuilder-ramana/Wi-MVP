@@ -9,7 +9,9 @@ carries out the Plan.
     a tool's missing details                          agent/clarify: the draft or one more question, in code;
                                                       what code can't finish, the agent with a note
     never mind                                        "Okay, I've dropped it."
-    which item?                                       "Which one do you mean?" listing them
+    which item?                                       "Which one do you mean?" with a button per item
+                                                      (up to 3); a tap reads the message for that item
+    a likely answer's button on a question            that answer, as if typed
     answer or new? (check)                            "Is this your answer to ..., or something new?"
                                                       [It's for that] [Something new]; then the answer
                                                       with the saved message, or the message as new
@@ -30,6 +32,7 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
+from wi_super_root.agent.reply import router
 from wi_super_root.agent.reply.router import Decision, which_one
 from wi_super_root.agent.waiting import drafts, open_items, undo_send
 from wi_super_root.agent.waiting import store as pending
@@ -100,9 +103,21 @@ def _count(decision: str, kind: str = "") -> None:
     telemetry.reply_decisions.add(1, {"decision": decision, "kind": kind or "none"})
 
 
+def _option(payload: dict[str, Any], code: str) -> str:
+    """The likely answer a button offered ("" if the code isn't one)."""
+    options = list(payload.get("options") or [])
+    index = pending.OPTION_CODES.index(code) if code in pending.OPTION_CODES else len(options)
+    return str(options[index]) if index < len(options) else ""
+
+
 async def _clarify_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
                           config: RunnableConfig, message: str) -> Plan:
     ref, payload = pending.ref(item), item.payload or {}
+    if option := _option(payload, code):
+        # [Under 5]: the request with that answer in, as if typed.
+        await open_items.close(user_id, ref)
+        asked = str(payload.get("ask") or "")
+        return Plan(answer=f"{payload.get('request', '')} ({asked} {option})".strip(), words=option)
     if code in (pending.DETAILS_ANSWER, pending.JUST_SUGGEST_ANSWER):
         await open_items.close(user_id, ref)
         details = JUST_SUGGEST_DETAILS if code == pending.JUST_SUGGEST_ANSWER else ""
@@ -122,6 +137,11 @@ async def _plan_offer_answer(user_id: uuid.UUID, item: PendingAgentAction, code:
 async def _details_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
                           config: RunnableConfig, message: str) -> Plan:
     ref, payload = pending.ref(item), item.payload or {}
+    if option := _option(payload, code):
+        # [A call]: the detail, as if typed.
+        plan = await _details_answer(user_id, item, pending.DETAILS_ANSWER, request, config, option)
+        plan.words = option
+        return plan
     if code == pending.DETAILS_ANSWER:
         finished = await clarify.answer(user_id, payload, message, config)
         if finished is not None:
@@ -136,9 +156,31 @@ async def _check_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str,
     return await _after_check(user_id, item, code, config)
 
 
+async def _pick_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
+                       config: RunnableConfig, message: str) -> Plan:
+    """[Email to Ravi] on "Which one do you mean?": the saved message, read
+    again with only that item waiting - so "yes" becomes its yes."""
+    p = item.payload or {}
+    saved = str(p.get("message") or "")
+    refs = list(p.get("refs") or [])
+    await open_items.close(user_id, pending.ref(item))
+    index = pending.PICK_CODES.index(code) if code in pending.PICK_CODES else len(refs)
+    target, why = await open_items.find_for_tap(user_id, refs[index]) if index < len(refs) else (None, open_items.NOT_OPEN)
+    if target is None:
+        return Plan(reply=_text(why))
+    only = pending.as_items([target])
+    decision = await router.decide(saved, [], only, user_id=user_id)
+    if decision.decision not in ("answer", "modify"):
+        return Plan(words=saved)                     # not an answer after all: the agent, with the message
+    plan = await for_decision(decision, only, user_id, config, saved)
+    plan.words = plan.words or saved
+    return plan
+
+
 _QUESTION_HANDLERS = {
     pending.CLARIFY_KIND: _clarify_answer, pending.PLAN_OFFER_KIND: _plan_offer_answer,
     pending.AWAITING_KIND: _details_answer, pending.REPLY_CHECK_KIND: _check_answer,
+    pending.REPLY_PICK_KIND: _pick_answer,
 }
 
 
@@ -244,10 +286,36 @@ async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfi
     return plan
 
 
+_PICK_PREFIXES = ("an ", "a ", "the ")
+
+
+def _pick_title(item: Item) -> str:
+    """A waiting item named in 20 characters, for its button."""
+    text = item.text
+    for prefix in _PICK_PREFIXES:
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+            break
+    text = text[:1].upper() + text[1:]
+    return text if len(text) <= open_items.TITLE_MAX else text[:open_items.TITLE_MAX - 1] + "…"
+
+
+async def _ask_which(items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
+    """"Which one do you mean?" - the list, and a button for each of the
+    newest three; the message is kept, so a tap carries it on."""
+    shown = [i for i in items if i.ref][:len(pending.PICK_CODES)]
+    if not shown or not message.strip():
+        return Plan(reply=_text(which_one(items)), tool="which")
+    ref = await open_items.open_item(user_id, pending.REPLY_PICK_KIND, {
+        "message": message, "refs": [i.ref for i in shown], "listed": "; ".join(i.text for i in shown)})
+    buttons = [open_items.button(ref, code, _pick_title(i)) for code, i in zip(pending.PICK_CODES, shown, strict=False)]
+    return Plan(reply=_text(which_one(items), buttons), tool="which")
+
+
 async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
     """Everything but an answer: a reply in code, or the agent (new, modify)."""
     if decision.decision == "which":
-        return Plan(reply=_text(which_one(items)), tool="which")
+        return await _ask_which(items, user_id, message)
     if decision.decision == "check":
         return await _ask_check(decision, items, user_id, message)
     if decision.decision == "repeat":

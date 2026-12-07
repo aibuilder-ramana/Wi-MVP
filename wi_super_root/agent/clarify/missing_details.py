@@ -42,6 +42,7 @@ from wi_super_root.agent.waiting.store import AWAITING_KIND, create_pending_acti
 logger = logging.getLogger("wi_super_root.agent.clarify.missing_details")
 
 TOOL_QUESTION_KIND = "tool_question"   # the verbatim artifact a tool's question goes out as
+OPTION_BUTTONS = 2                     # two likely answers and [Never mind]
 FILL_MAX_OUTPUT_TOKENS = 600
 
 
@@ -49,6 +50,7 @@ FILL_MAX_OUTPUT_TOKENS = 600
 class Detail:
     key: str
     ask: str
+    options: tuple[str, ...] = ()      # likely answers, offered as buttons when it is the only thing asked
 
 
 def missing(details: Sequence[Detail], given: dict[str, str]) -> list[Detail]:
@@ -106,14 +108,18 @@ async def ask(  # noqa: PLR0913 - the waiting request's parts
     again: asked a second time, from code - the next miss goes to the agent."""
     text = question(action, needed)
     await open_items.park_older(user_id, AWAITING_KIND)
-    await create_pending_action(user_id, AWAITING_KIND, {
+    options = list(needed[0].options[:OPTION_BUTTONS]) if len(needed) == 1 else []
+    item = await create_pending_action(user_id, AWAITING_KIND, {
         "tool": tool, "action": action, "question": text,
         "request": (request or _latest_user_words(state.get("messages") or []))[:500],
         "needs": [d.key for d in needed],
         "known": {key: value for key, value in (known or {}).items() if str(value or "").strip()},
-        "again": again,
+        "again": again, "options": options,
     }, open_items.ttl_for(AWAITING_KIND))
-    return text, {"kind": TOOL_QUESTION_KIND, "text": text}
+    ref = pending.ref(item)
+    buttons = [*open_items.option_buttons(ref, options), open_items.button(ref, "n", "Never mind")]
+    return text, {"kind": TOOL_QUESTION_KIND, "text": text,
+                  "buttons": [{"id": b["id"], "title": b["title"]} for b in buttons]}
 
 
 async def recall(user_id: Any, tool: str) -> dict[str, str]:

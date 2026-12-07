@@ -23,7 +23,7 @@ from wi_super_root.agent.memory.user_attributes import resolve_timezone
 TOOL = "draft_create_event"
 DEFAULT_MINUTES = 30
 REQUIRED = (
-    Detail("summary", "What's it for - a call, a meeting, something else?"),
+    Detail("summary", "What's it for - a call, a meeting, something else?", ("A call", "A meeting")),
     Detail("start_iso", "When should it be - which day and time?"),
 )
 FIELDS = ("summary", "when_said", "start_local", "attendees", "location")

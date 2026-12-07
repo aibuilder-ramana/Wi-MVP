@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from wi_super_root.agent import graph as graph_module
 from wi_super_root.agent.answers import steps
 from wi_super_root.agent.clarify import calendar as calendar_clarify
+from wi_super_root.agent.clarify import calendar as event_details
 from wi_super_root.agent.clarify import email as email_clarify
 from wi_super_root.agent.clarify import food as food_clarify
 from wi_super_root.agent.clarify import missing_details
@@ -48,12 +49,14 @@ def saved(monkeypatch):
 async def test_an_email_with_nothing_to_say_asks_and_waits(saved):
     text, artifact = await mail.draft_send_email.coroutine(config=CONFIG, state=STATE, to="landlord@example.test")
     assert text == "What should the email say?"
-    assert artifact == {"kind": missing_details.TOOL_QUESTION_KIND, "text": text}
+    assert artifact["kind"] == missing_details.TOOL_QUESTION_KIND and artifact["text"] == text
+    assert [b["title"] for b in artifact["buttons"]] == ["Never mind"] and artifact["buttons"][0]["id"].endswith(":n")
     [(kind, payload, ttl)] = saved
     assert kind == pending.AWAITING_KIND and ttl == get_settings().agent.pending_action_ttl_minutes
     assert payload == {"tool": "draft_send_email", "action": "the email to landlord@example.test", "question": text,
                        "request": "Send an email to my landlord", "needs": ["body"],
-                       "known": {"to": "landlord@example.test"}, "again": False}               # kept, so it isn't asked again
+                       "known": {"to": "landlord@example.test"}, "again": False,
+                       "options": []}                                                       # kept, so it isn't asked again
 
 
 async def test_both_missing_are_asked_together(saved):
@@ -223,3 +226,11 @@ def test_a_tapped_message_is_never_content():
 
 def test_the_classifier_is_told_a_reply_belongs_to_the_latest_question():
     assert "belongs to that question, not to an older waiting item" in confirm._PROMPT
+
+
+async def test_a_question_with_likely_answers_offers_them_as_buttons(saved):
+    _, artifact = await missing_details.ask(uuid.uuid4(), event_details.TOOL, "the event", event_details.REQUIRED[:1], STATE)
+    assert [b["title"] for b in artifact["buttons"]] == ["A call", "A meeting", "Never mind"]
+    assert [b["id"][-2:] for b in artifact["buttons"][:2]] == ["oa", "ob"]
+    _, two = await missing_details.ask(uuid.uuid4(), event_details.TOOL, "the event", event_details.REQUIRED, STATE)
+    assert [b["title"] for b in two["buttons"]] == ["Never mind"]                  # two things asked: no options
