@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import {
-  Badge,
   Button,
   Callout,
   ConsultationRow,
@@ -83,7 +82,7 @@ function ProfileBody({ profile }: { profile: Profile }) {
 
   return (
     <>
-      <ProfileHeader name={profile.name} avatarSrc={profile.avatar.url ?? undefined} headline={profile.headline ?? undefined} facts={facts} />
+      <ProfileHeader name={profile.name} avatarSrc={profile.avatar.url ?? undefined} headline={profile.headline ?? undefined} facts={facts} verified={profile.verified} />
       {profile.about && (
         <ProfileSection title="About">
           <p className="body m-0 whitespace-pre-wrap text-text-secondary">{profile.about}</p>
@@ -95,7 +94,6 @@ function ProfileBody({ profile }: { profile: Profile }) {
             {profile.expertises.map((e) => (
               <li key={e.id} className="flex min-h-touch items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 py-2">
                 <span className="label text-ink">{e.name}</span>
-                {e.verified && <Badge variant="verified">Verified by Wi</Badge>}
               </li>
             ))}
           </ul>

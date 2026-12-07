@@ -7,7 +7,6 @@
 import { useState, type ReactNode } from "react";
 import {
   Avatar,
-  Badge,
   BotIcon,
   Button,
   CalendarIcon,
@@ -471,11 +470,10 @@ export default function UiShowcase() {
       <Frame title="ProfileHeader · ScreenHeader with back">
         <ScreenHeader label="Expert profile" logo={false} onBack={noop} backLabel="Back to chat" />
         <div className="flex flex-col gap-5 px-5">
-          <ProfileHeader name="Pedro Gómez" headline="Pet care and training" facts={["Mumbai", "8 years of experience"]} />
+          <ProfileHeader name="Pedro Gómez" headline="Pet care and training" facts={["Mumbai", "8 years of experience"]} verified />
           <ProfileSection title="Expertise">
             <div className="flex min-h-touch items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 py-2">
               <span className="label text-ink">Dog training</span>
-              <Badge variant="verified">Verified by Wi</Badge>
             </div>
           </ProfileSection>
           <ProfileSection title="Consultations">

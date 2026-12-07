@@ -88,12 +88,10 @@ export interface ChatDetail {
   has_more: boolean;
 }
 
-/** One expertise of the public profile. `verified` only when Wi checked the credential it needs. */
+/** One expertise Wi backs (no credential needed, or a verified one). No badge per expertise. */
 export interface ProfileExpertise {
   id: string;
   name: string;
-  verified: boolean;
-  credential_required: boolean;
 }
 
 /** One consultation the expert offers; `price` comes formatted ("₹1,500", "$40"). */
@@ -113,6 +111,8 @@ export interface ExpertProfile {
   years_experience: number | null;
   about: string | null;
   avatar: Avatar;
+  /** The real person was verified by Wi: one "Verified by Wi" badge for the whole profile. */
+  verified: boolean;
   expertises: ProfileExpertise[];
   offerings: Offering[];
 }

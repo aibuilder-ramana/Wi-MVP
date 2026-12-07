@@ -204,7 +204,7 @@
     {
       "name": "ProfileHeader",
       "group": "Layout",
-      "summary": "The expert's public profile: avatar, name, headline and facts, then titled sections (ProfileSection)."
+      "summary": "The expert's public profile: avatar, name, one Verified by Wi badge, headline and facts, then titled sections (ProfileSection)."
     },
     {
       "name": "ProfileMatchCard",
