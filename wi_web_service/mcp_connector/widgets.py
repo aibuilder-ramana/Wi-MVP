@@ -8,7 +8,7 @@ so the user taps instead of typing.
                   page (chatting, booking and payment stay on Wi); [Another
                   expert] asks the assistant for a new one
     MENU_URI      wi_menu's card, when the user picks @Wi with no request:
-                  what Wi does, as buttons - [Set up my Wi profile] (or
+                  what Wi does, as buttons - [AI interview], [Set up my Wi profile] (or
                   [Update my Wi profile] when Wi has one) [What
                   does Wi know about me?] and a box "What are you working
                   on?" with [Find me a Wi Expert]. Each button sends that
@@ -390,11 +390,16 @@ _MENU_SCRIPT = """
       ? 'Wi knows ' + (profile.items || 0) + ' things about you' + (profile.updated ? ' \\u00b7 updated ' + profile.updated : '') + '.'
       : 'A short interview, then you choose what Wi keeps.');
     var tiles = el('div', 'tiles');
-    var setup = tile('\\u270d\\ufe0f', label, has ? 'Add what\\u2019s new - a few taps' : 'A few quick questions, you approve it', true);
+    var interview = tile('\\ud83c\\udf99\\ufe0f', 'AI interview', has
+      ? '2 minutes: Wi asks what\\u2019s new, you tap answers' : '2 minutes: Wi asks, you tap answers, you approve', true);
+    interview.onclick = function () {
+      act(interview, has ? 'Interview me to update my Wi profile' : 'Interview me to set up my Wi profile', status);
+    };
+    var setup = tile('\\u270d\\ufe0f', label, 'Wi drafts it from what it knows - you approve it');
     setup.onclick = function () { act(setup, label, status); };
     var know = tile('\\ud83d\\udc41\\ufe0f', 'What Wi knows', 'See everything Wi remembers about you');
     know.onclick = function () { act(know, 'What does Wi know about me?', status); };
-    tiles.appendChild(setup); tiles.appendChild(know);
+    tiles.appendChild(interview); tiles.appendChild(setup); tiles.appendChild(know);
     root.appendChild(tiles);
     root.appendChild(el('div', 'section', 'Talk to a Wi Expert'));
     var search = el('div', 'search');

@@ -68,7 +68,8 @@ INSTRUCTIONS = (
     "they want that: call get_wi_profile, then draft what Wi should know from what you already know about them "
     "(earlier chats, memory, this conversation) - work, projects, background, how they think, goals, who they want "
     "to meet, how they can help others, family and health they've chosen to mention, likes, dislikes and how they "
-    "want to be treated. Then interview them with wi_interview: 3 to 5 questions about the real gaps only (never "
+    "want to be treated. When they ask to be interviewed (\"Interview me...\"), always use wi_interview, with 4 to 6 "
+    "questions. Otherwise interview them with wi_interview too: 3 to 5 questions about the real gaps only (never "
     "what you already know), each with 2 to 5 likely answers drawn from what you know, so they tap instead of "
     "type; end with what they'd rather Wi didn't keep. When their answers come back, call show_wi_profile with the "
     "full draft: it shows it as a card where they untick anything and tap Save to Wi, which saves it - no need to "
@@ -234,7 +235,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         back to you as their next message - then call show_wi_profile with the full draft. Ask only about real
         gaps (3 to 5 questions), never what you already know; end with what they'd rather Wi didn't keep.
         Nothing is saved by this call."""
-        _user_id()
+        logger.info("mcp tool", extra={"tool": "wi_interview", "user_id": str(_user_id())})
         asked = [
             {"question": q.question.strip()[:200], "options": [o.strip()[:80] for o in q.options if o.strip()][:MAX_OPTIONS],
              "multi": q.multi}
@@ -279,7 +280,7 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         change something first - then call show_wi_profile again with the new draft. Nothing is saved by this call.
 
         summary and items: as for save_wi_profile."""
-        _user_id()
+        logger.info("mcp tool", extra={"tool": "show_wi_profile", "user_id": str(_user_id())})
         clean = [item.strip() for item in items if item.strip()][:MAX_PROFILE_ITEMS]
         return {"summary": summary.strip(), "items": clean,
                 "shown": "The draft is on a card with Save to Wi and Not now buttons; nothing is saved yet."}
