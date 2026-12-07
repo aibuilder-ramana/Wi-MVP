@@ -632,6 +632,8 @@ _BOOKING_SCRIPT = """
       err.style.display = 'block';
     });
   });
+  // "Book a call" on Wi's card in Claude or ChatGPT links here with ?book=1.
+  if (new URLSearchParams(window.location.search).get('book') === '1') open();
 })();
 </script>
 """

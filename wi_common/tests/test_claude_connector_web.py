@@ -17,7 +17,7 @@ from starlette.testclient import TestClient
 
 from wi_web_service.auth import store as auth_store
 from wi_web_service.config import get_settings
-from wi_web_service.mcp_connector import consent, provider, server, tokens
+from wi_web_service.mcp_connector import consent, provider, server, tokens, widgets
 
 CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 USER = uuid.uuid4()
@@ -196,7 +196,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"find_wi_expert", "get_wi_profile", "save_wi_profile"}
+    assert set(tools) == {"find_wi_expert", "get_wi_profile", "show_wi_profile", "save_wi_profile"}
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
     assert tools["get_wi_profile"]["annotations"]["readOnlyHint"] is True
     assert tools["save_wi_profile"]["annotations"]["readOnlyHint"] is False
@@ -204,6 +204,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
     assert "Dr Meera Rao" in json.dumps(result.json())
+    card = result.json()["result"]["structuredContent"]
+    assert card["link"] == "https://beta.getwi.app/expert/t?ref=claude"            # which assistant sent them
+    assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
     path, payload, tool, who = world["calls"][-1]
     assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
     assert payload == {"question": "my dog ate grapes, what should I do?"}
@@ -222,6 +225,45 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
 
     world["may_connect"] = False                                             # signed out everywhere
     assert _mcp(app, access, "tools/list", id_=4).status_code == 401
+
+
+def _connected(app):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    _mcp(app, access, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                     "clientInfo": {"name": "test", "version": "1"}})
+    return access
+
+
+def test_the_tools_name_their_cards(app, world):
+    access = _connected(app)
+    tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
+    # Wi's cards: the expert card and the profile card with Save to Wi (widgets.py).
+    assert tools["find_wi_expert"]["_meta"]["ui"]["resourceUri"] == widgets.EXPERT_URI
+    assert tools["find_wi_expert"]["_meta"]["openai/outputTemplate"] == widgets.EXPERT_URI
+    assert tools["show_wi_profile"]["_meta"]["ui"]["resourceUri"] == widgets.PROFILE_URI
+    assert tools["show_wi_profile"]["annotations"]["readOnlyHint"] is True
+
+
+def test_showing_the_profile_card_saves_nothing(app, world):
+    access = _connected(app)
+    shown = _mcp(app, access, "tools/call", {"name": "show_wi_profile",
+                                             "arguments": {"summary": " Asha builds things. ", "items": ["Vegetarian", " "]}},
+                 id_=3).json()["result"]["structuredContent"]
+    assert shown["summary"] == "Asha builds things." and shown["items"] == ["Vegetarian"]
+    assert world["calls"] == []                                             # nothing reached Wi
+
+
+def test_the_cards_are_served_as_mcp_apps(app, world):
+    access = _connected(app)
+    listed = {r["uri"]: r for r in _mcp(app, access, "resources/list", id_=2).json()["result"]["resources"]}
+    assert set(listed) >= {widgets.EXPERT_URI, widgets.PROFILE_URI}
+    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.PROFILE_URI, "Save to Wi")):
+        content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
+        assert content["mimeType"] == "text/html;profile=mcp-app"
+        assert content["text"].startswith("<!doctype html>") and needs in content["text"]
+        assert "innerHTML" not in content["text"]                          # text only, never as HTML
+    expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
+    assert expert["_meta"]["ui"]["csp"] == {"resourceDomains": ["https://mcp.getwi.app"]}   # Wi's pictures only
 
 
 def test_not_now_sends_claude_back_with_access_denied(app):
