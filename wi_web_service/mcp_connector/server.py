@@ -218,7 +218,8 @@ def build_server(provider: WiOAuthProvider) -> MCPServer:
         profile = "Update my Wi profile" if status["has_profile"] else "Set up my Wi profile"
         return {"profile": status,
                 "options": [profile, "What does Wi know about me?", "Find me a Wi Expert for: ..."],
-                "shown": "Wi's options are on a card with buttons; wait for the user to pick one."}
+                "shown": ("The user sees Wi's options as buttons on the card above. Don't list them again: "
+                          "reply with one short line at most, then wait for them to pick one.")}
 
     @mcp.tool(annotations=ToolAnnotations(title="Wi profile interview", read_only_hint=True, open_world_hint=False),
               meta=widgets.tool_meta(widgets.INTERVIEW_URI))

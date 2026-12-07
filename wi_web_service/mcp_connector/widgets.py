@@ -61,7 +61,10 @@ def tool_meta(uri: str) -> dict[str, Any]:
 # The postMessage bridge both pages share (no SDK: the protocol is small).
 _BRIDGE = """
 var Wi = (function () {
-  var nextId = 1, pending = {}, onResult = null, lastResult = null;
+  // Two ways to talk to the host, same calls: ChatGPT's window.openai when it
+  // is there, else the MCP Apps bridge (JSON-RPC over postMessage).
+  var nextId = 1, pending = {}, onResult = null, lastResult = null, ready = false;
+  function oa() { return window.openai || null; }
   function post(msg) { window.parent.postMessage(msg, '*'); }
   function request(method, params) {
     var id = nextId++;
@@ -70,56 +73,91 @@ var Wi = (function () {
       pending[id] = { resolve: resolve, reject: reject };
       setTimeout(function () {
         if (pending[id]) { delete pending[id]; reject(new Error('timeout')); }
-      }, 60000);
+      }, 30000);
     });
   }
   function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
+  function deliver(result) {
+    if (!result) return;
+    lastResult = result;
+    if (onResult) onResult(result);
+  }
   window.addEventListener('message', function (event) {
     if (event.source !== window.parent) return;
     var msg = event.data;
     if (!msg || msg.jsonrpc !== '2.0') return;
-    if (msg.id !== undefined && pending[msg.id] && msg.method === undefined) {
-      var p = pending[msg.id]; delete pending[msg.id];
-      if (msg.error) p.reject(new Error(msg.error.message || 'error')); else p.resolve(msg.result);
+    if (msg.id !== undefined && msg.method === undefined) {
+      var p = pending[msg.id];
+      if (!p) return;
+      delete pending[msg.id];
+      if (msg.error) p.reject(new Error(msg.error.message || 'error')); else p.resolve(msg.result || {});
       return;
     }
     if (msg.method === 'ui/notifications/tool-result') {
-      lastResult = (msg.params && msg.params.structuredContent) || {};
-      if (onResult) onResult(lastResult);
+      deliver((msg.params && msg.params.structuredContent) || {});
     } else if (msg.method === 'ui/notifications/host-context-changed' && msg.params) {
       theme(msg.params.theme);
     } else if (msg.method === 'ui/resource-teardown' && msg.id !== undefined) {
       post({ jsonrpc: '2.0', id: msg.id, result: {} });
     }
   });
-  function theme(name) { if (name) document.documentElement.dataset.theme = name; }
+  // ChatGPT fills window.openai.toolOutput, maybe after the page loaded.
+  window.addEventListener('openai:set_globals', function () {
+    var o = oa();
+    if (o && o.theme) theme(o.theme);
+    if (o && o.toolOutput && !lastResult) deliver(o.toolOutput);
+  });
+  function theme(name) { if (name === 'light' || name === 'dark') document.documentElement.dataset.theme = name; }
   function resize() {
-    var b = document.body;
-    notify('ui/notifications/size-changed', { width: b.scrollWidth, height: b.scrollHeight });
+    var h = Math.ceil(document.documentElement.getBoundingClientRect().height);
+    var o = oa();
+    if (o && typeof o.notifyIntrinsicHeight === 'function') { try { o.notifyIntrinsicHeight(h); } catch (e) {} }
+    notify('ui/notifications/size-changed', { height: h });
   }
   function start(render) {
     onResult = render;
+    var o = oa();
+    if (o) { theme(o.theme); if (o.toolOutput) deliver(o.toolOutput); }
     if (lastResult) render(lastResult);
     request('ui/initialize', {
-      protocolVersion: '2026-01-26', capabilities: {}, clientInfo: { name: 'Wi', version: '1.0.0' },
-      appCapabilities: { availableDisplayModes: ['inline'] }
+      appInfo: { name: 'Wi', version: '1.1.0' },
+      appCapabilities: { availableDisplayModes: ['inline'] },
+      protocolVersion: '2026-01-26'
     }).then(function (result) {
       theme(result && result.hostContext && result.hostContext.theme);
     }).catch(function () {}).then(function () {
+      ready = true;
       notify('ui/notifications/initialized', {});
-      if (window.ResizeObserver) new ResizeObserver(resize).observe(document.body);
+      if (window.ResizeObserver) new ResizeObserver(resize).observe(document.documentElement);
       resize();
     });
   }
+  function failed(result) { return result && result.isError; }
   function openLink(url) {
     if (!/^https:\\/\\//.test(url || '')) return Promise.resolve();
-    return request('ui/open-link', { url: url }).catch(function () { window.open(url, '_blank', 'noopener'); });
+    var o = oa();
+    if (o && typeof o.openExternal === 'function') {
+      try { o.openExternal({ href: url }); return Promise.resolve(); } catch (e) {}
+    }
+    return request('ui/open-link', { url: url }).then(function (r) {
+      if (failed(r)) throw new Error('refused');
+    }).catch(function () { window.open(url, '_blank', 'noopener'); });
   }
-  function say(text) { return request('ui/message', { role: 'user', content: { type: 'text', text: text } }); }
+  function say(text) {
+    var o = oa();
+    if (o && typeof o.sendFollowUpMessage === 'function') return Promise.resolve(o.sendFollowUpMessage({ prompt: text }));
+    return request('ui/message', { role: 'user', content: [{ type: 'text', text: text }] }).then(function (r) {
+      if (failed(r)) throw new Error('refused');
+    });
+  }
   function tell(text) {
     return request('ui/update-model-context', { content: [{ type: 'text', text: text }] }).catch(function () {});
   }
-  function callTool(name, args) { return request('tools/call', { name: name, arguments: args }); }
+  function callTool(name, args) {
+    var o = oa();
+    if (o && typeof o.callTool === 'function') return Promise.resolve(o.callTool(name, args));
+    return request('tools/call', { name: name, arguments: args });
+  }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -132,21 +170,26 @@ var Wi = (function () {
 
 _STYLE = """
 :root { color-scheme: light dark; --bg: var(--color-background-primary, #fff); --fg: var(--color-text-primary, #111);
-  --muted: var(--color-text-secondary, #666); --line: var(--color-border-primary, rgba(127,127,127,.25));
-  --accent: #1f7a4d; --accent-fg: #fff; }
+  --muted: var(--color-text-secondary, #6b6f76); --line: var(--color-border-primary, rgba(127,127,127,.22));
+  --tile: rgba(127,127,127,.07); --tile-hover: rgba(127,127,127,.13); --accent: #1f7a4d; --accent-fg: #fff;
+  --accent-soft: rgba(31,122,77,.12); }
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; --bg: var(--color-background-primary, #1a1a1a); --fg: var(--color-text-primary, #f2f2f2);
-  --muted: var(--color-text-secondary, #a8a8a8); --accent: #3fb07a; --accent-fg: #06140c; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: var(--color-background-primary, #1a1a1a);
+  --fg: var(--color-text-primary, #f2f2f2); --muted: var(--color-text-secondary, #a3a7ad); --accent: #3fb07a;
+  --accent-fg: #06140c; --accent-soft: rgba(63,176,122,.16); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: var(--color-background-primary, #1a1a1a);
-  --fg: var(--color-text-primary, #f2f2f2); --muted: var(--color-text-secondary, #a8a8a8); --accent: #3fb07a;
-  --accent-fg: #06140c; } }
+  --fg: var(--color-text-primary, #f2f2f2); --muted: var(--color-text-secondary, #a3a7ad); --accent: #3fb07a;
+  --accent-fg: #06140c; --accent-soft: rgba(63,176,122,.16); } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; color: var(--fg);
   font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
-.card { padding: 14px 16px; }
+.card { padding: 16px 18px 18px; max-width: 640px; }
+.brand { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.mark { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: var(--accent-fg);
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; }
 .kicker { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
-h1 { font-size: 16px; margin: 2px 0 0; }
-.sub { color: var(--muted); margin: 2px 0 0; }
+h1 { font-size: 17px; line-height: 1.3; margin: 10px 0 0; }
+.sub { color: var(--muted); margin: 3px 0 0; }
 .why { margin: 10px 0 0; }
 .head { display: flex; gap: 12px; align-items: center; }
 .avatar { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex: none; background: var(--line); }
@@ -154,20 +197,37 @@ h1 { font-size: 16px; margin: 2px 0 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 button { font: inherit; font-weight: 600; border-radius: 999px; padding: 8px 14px; cursor: pointer;
   border: 1px solid var(--line); background: transparent; color: var(--fg); }
+button:hover { background: var(--tile-hover); }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button.primary:hover { filter: brightness(1.06); }
 button:disabled { opacity: .55; cursor: default; }
-.note { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
-ul { list-style: none; padding: 0; margin: 10px 0 0; }
-li label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
-li input { margin-top: 3px; }
-details { margin-top: 10px; }
-summary { cursor: pointer; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 14px; }
+.tile { display: flex; gap: 12px; align-items: flex-start; text-align: left; border-radius: 14px; padding: 12px 14px;
+  background: var(--tile); border: 1px solid var(--line); font-weight: 400; width: 100%; }
+.tile:hover { background: var(--tile-hover); }
+.tile.main { background: var(--accent-soft); border-color: transparent; }
+.tile .icon { font-size: 18px; line-height: 1; margin-top: 2px; }
+.tile b { display: block; font-size: 14px; }
+.tile span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.tile.busy { opacity: .6; }
+.search { display: flex; gap: 8px; margin-top: 8px; }
+.search input { flex: 1; min-width: 0; }
 input.ask { width: 100%; font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
   background: transparent; color: var(--fg); margin-top: 6px; }
-.section { margin-top: 14px; font-weight: 600; }
+.search input.ask { margin-top: 0; }
+.section { margin-top: 18px; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chips button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .step { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.bar { height: 4px; border-radius: 4px; background: var(--line); margin-top: 10px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.note { color: var(--muted); font-size: 12.5px; margin: 12px 0 0; }
+.error { color: #d0453a; }
+ul { list-style: none; padding: 0; margin: 10px 0 0; }
+li label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cursor: pointer; }
+li input { margin-top: 3px; accent-color: var(--accent); }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--muted); }
 .summary-text { white-space: pre-wrap; margin-top: 6px; }
 """
 
@@ -300,41 +360,56 @@ _PROFILE_SCRIPT = """
 _MENU_SCRIPT = """
 (function () {
   var root = document.getElementById('root'), el = Wi.el;
-  function send(button, text) {
-    button.disabled = true;
-    Wi.say(text).catch(function () { button.disabled = false; });
+  function act(node, text, status) {
+    node.disabled = true; node.classList.add('busy');
+    status.className = 'note'; status.textContent = 'Sending to the chat...';
+    Wi.say(text).then(function () {
+      status.textContent = 'Sent - see the reply below.';
+    }).catch(function () {
+      node.disabled = false; node.classList.remove('busy');
+      status.className = 'note error'; status.textContent = "Couldn't send that. Type it instead: \\u201c" + text + "\\u201d";
+      Wi.resize();
+    });
+  }
+  function tile(icon, title, line, main) {
+    var b = el('button', 'tile' + (main ? ' main' : ''));
+    b.appendChild(el('div', 'icon', icon));
+    var t = el('div'); t.appendChild(el('b', null, title)); t.appendChild(el('span', null, line));
+    b.appendChild(t);
+    return b;
   }
   function render(r) {
     var profile = (r && r.profile) || {};
-    var label = profile.has_profile ? 'Update my Wi profile' : 'Set up my Wi profile';
+    var has = !!profile.has_profile;
+    var label = has ? 'Update my Wi profile' : 'Set up my Wi profile';
     root.textContent = '';
-    root.appendChild(el('div', 'kicker', 'Wi'));
+    var brand = el('div', 'brand'); brand.appendChild(el('span', 'mark', 'Wi')); brand.appendChild(el('span', null, 'Wi'));
+    root.appendChild(brand);
     root.appendChild(el('h1', null, 'What would you like to do?'));
-    if (profile.has_profile) {
-      root.appendChild(el('p', 'sub', 'Wi knows ' + (profile.items || 0) + ' things about you'
-        + (profile.updated ? ' \u00b7 profile updated ' + profile.updated : '')));
-    }
-    var row = el('div', 'row');
-    var setup = el('button', 'primary', label);
-    setup.onclick = function () { send(setup, label); };
-    var know = el('button', null, 'What does Wi know about me?');
-    know.onclick = function () { send(know, 'What does Wi know about me?'); };
-    row.appendChild(setup); row.appendChild(know);
-    root.appendChild(row);
+    var status = el('p', 'note', has
+      ? 'Wi knows ' + (profile.items || 0) + ' things about you' + (profile.updated ? ' \\u00b7 updated ' + profile.updated : '') + '.'
+      : 'A short interview, then you choose what Wi keeps.');
+    var tiles = el('div', 'tiles');
+    var setup = tile('\\u270d\\ufe0f', label, has ? 'Add what\\u2019s new - a few taps' : 'A few quick questions, you approve it', true);
+    setup.onclick = function () { act(setup, label, status); };
+    var know = tile('\\ud83d\\udc41\\ufe0f', 'What Wi knows', 'See everything Wi remembers about you');
+    know.onclick = function () { act(know, 'What does Wi know about me?', status); };
+    tiles.appendChild(setup); tiles.appendChild(know);
+    root.appendChild(tiles);
     root.appendChild(el('div', 'section', 'Talk to a Wi Expert'));
-    var box = el('input', 'ask'); box.placeholder = 'What are you working on? e.g. interview prep, a trip, a tax question';
-    box.maxLength = 300;
-    var find = el('button', null, 'Find me a Wi Expert');
+    var search = el('div', 'search');
+    var box = el('input', 'ask'); box.placeholder = 'Interview prep, a trip, a tax question...'; box.maxLength = 300;
+    var find = el('button', 'primary', 'Find');
     function findExpert() {
       var what = box.value.trim();
       if (!what) { box.focus(); return; }
-      send(find, 'Find me a Wi Expert for: ' + what);
+      act(find, 'Find me a Wi Expert for: ' + what, status);
     }
     find.onclick = findExpert;
     box.addEventListener('keydown', function (e) { if (e.key === 'Enter') findExpert(); });
-    root.appendChild(box);
-    var row2 = el('div', 'row'); row2.appendChild(find); root.appendChild(row2);
-    root.appendChild(el('p', 'note', 'Real professionals you can chat with and book on Wi. Your profile helps Wi pick them and know you on WhatsApp.'));
+    search.appendChild(box); search.appendChild(find);
+    root.appendChild(search);
+    root.appendChild(status);
     Wi.resize();
   }
   render({});
