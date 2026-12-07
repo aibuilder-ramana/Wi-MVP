@@ -34,13 +34,10 @@ The pages load nothing from outside except the expert's picture,
 from Wi's own site (csp resourceDomains). All text is set with
 textContent, never as HTML, and only https links are opened.
 """
+import hashlib
 from typing import Any
 
 MIME_TYPE = "text/html;profile=mcp-app"
-EXPERT_URI = "ui://wi/expert-card.html"
-PROFILE_URI = "ui://wi/profile-review.html"
-MENU_URI = "ui://wi/menu.html"
-INTERVIEW_URI = "ui://wi/profile-interview.html"
 
 
 def resource_meta(image_origin: str | None = None) -> dict[str, Any]:
@@ -480,3 +477,16 @@ EXPERT_HTML = _page("Wi Expert", _EXPERT_SCRIPT)
 INTERVIEW_HTML = _page("Your Wi profile", _INTERVIEW_SCRIPT)
 MENU_HTML = _page("Wi", _MENU_SCRIPT)
 PROFILE_HTML = _page("Your Wi profile", _PROFILE_SCRIPT)
+
+
+def _uri(name: str, page: str) -> str:
+    """The page's address, with a fingerprint of its content: ChatGPT keeps
+    a page by its address, so a changed page needs a new one or users go on
+    seeing the old copy (live 2026-12-07: the fixed buttons never arrived)."""
+    return f"ui://wi/{name}-{hashlib.sha256(page.encode()).hexdigest()[:10]}.html"
+
+
+EXPERT_URI = _uri("expert-card", EXPERT_HTML)
+PROFILE_URI = _uri("profile-review", PROFILE_HTML)
+MENU_URI = _uri("menu", MENU_HTML)
+INTERVIEW_URI = _uri("profile-interview", INTERVIEW_HTML)
