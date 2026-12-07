@@ -130,18 +130,19 @@ async def recall(user_id: uuid.UUID, message: str) -> Recall:
 async def save(  # noqa: PLR0913 - one memory's fields
     session: AsyncSession, user_id: uuid.UUID, *, text_: str, key: str | None,
     importance: int = 5, triggers: Sequence[str] = (), source: str = "explicit",
-    expires_at: datetime | None = None,
+    expires_at: datetime | None = None, source_ref: str | None = None,
 ) -> Saved:
     """Add a memory. An active memory with the same key is replaced: it gets
     valid_to and superseded_by, and stays as history until forgotten - but a
     short-term one (expires_at) replaces only short-term ones, so "in Delhi
     till Friday" never ends a lasting memory. Over MAX_MEMORIES, the least
-    important, least recalled one retires. The caller commits."""
+    important, least recalled one retires. source_ref: what it came from
+    (models/memory.py). The caller commits."""
     now = datetime.now(UTC)
     memory = UserMemory(
         id=uuid.uuid4(), user_id=user_id, text=text_[:300], key=key or None,
         importance=max(1, min(10, importance)), triggers=", ".join(t for t in triggers if t)[:300] or None,
-        source=source, valid_from=now, expires_at=expires_at,
+        source=source, source_ref=source_ref, valid_from=now, expires_at=expires_at,
     )
     session.add(memory)
     await session.flush()            # the old rows point at it (superseded_by)

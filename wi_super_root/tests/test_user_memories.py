@@ -243,6 +243,37 @@ async def test_remember_puts_each_thing_in_its_place(db, monkeypatch):
             ("Daughter Anya is 7", "Anya")]
 
 
+@needs_db
+async def test_each_saved_thing_records_the_message_it_came_from(db, monkeypatch):
+    """P11: a wrong fact can be traced to the message that said it; a
+    changed preference takes the new message's id."""
+    user_id = await add_user(db)
+    answers = {
+        "always reply in Hindi": shape.Shaped("ok", "preference", "Reply in Hindi", "language"),
+        "reply in English from now": shape.Shaped("ok", "preference", "Reply in English", "language"),
+        "my daughter Anya is 7": shape.Shaped("ok", "memory", "Daughter Anya is 7", "person:anya", 6, ("Anya",)),
+    }
+
+    async def shaped(what, words, saved, *, user_id, today):
+        return answers[words]
+
+    monkeypatch.setattr(memory_tool.memory_shape, "shape", shaped)
+    config = {"configurable": {"user_id": user_id}}
+    for n, said in enumerate(answers):
+        call = _remember_call(said)
+        call["args"]["state"]["messages"] = [HumanMessage(said, id=f"wi1765000000000-msg{n}")]
+        await memory_tool.remember.ainvoke(call, config=config)
+    async with db.session() as session:
+        assert [p.source_ref for p in await user_preferences.active(session, user_id)] == ["wi1765000000000-msg1"]
+        assert [m.source_ref for m in await user_memory.active(session, user_id)] == ["wi1765000000000-msg2"]
+
+
+def test_the_message_id_is_the_users_latest_and_none_without_one():
+    assert memory_tool.users_message_id({"messages": [HumanMessage("a", id="m1"), AIMessage("b", id="m2")]}) == "m1"
+    assert memory_tool.users_message_id({"messages": [HumanMessage("a")]}) is None
+    assert memory_tool.users_message_id({}) is None
+
+
 @pytest.mark.parametrize("reason", ["not_said_by_user", "sensitive", "location"])
 async def test_a_refusal_says_why(monkeypatch, reason):
     class Session:

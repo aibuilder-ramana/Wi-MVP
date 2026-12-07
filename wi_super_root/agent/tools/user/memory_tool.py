@@ -70,6 +70,15 @@ def users_words(state: dict[str, Any]) -> str:
     return ""
 
 
+def users_message_id(state: dict[str, Any]) -> str | None:
+    """The id of the user's message being answered - where a remembered
+    fact came from (user_memories.source_ref)."""
+    for message in reversed(state.get("messages") or []):
+        if isinstance(message, HumanMessage):
+            return (message.id or None) and str(message.id)[:64]
+    return None
+
+
 @tool(response_format="content_and_artifact")
 async def remember(
     what: str, config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState],
@@ -103,7 +112,8 @@ async def remember(
                 telemetry.memory_writes.add(1, {"operation": "remember", "outcome": "over"})
                 return OVER, None
             if shaped.place == "preference":
-                replaced = await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text)
+                replaced = await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text,
+                                                       source_ref=users_message_id(state))
                 saved_ids = {"preference_ids": [str(p.id) for p in await user_preferences.active(session, user_id)
                                                 if p.key == shaped.key]}
             else:
@@ -111,6 +121,7 @@ async def remember(
                     session, user_id, text_=shaped.text, key=shaped.key,
                     importance=shaped.importance, triggers=shaped.triggers,
                     expires_at=user_memory.ends_at(shaped.until, state.get("timezone")) if shaped.until else None,
+                    source_ref=users_message_id(state),
                 )
                 replaced = result.replaced[0] if result.replaced else None
                 await session.flush()

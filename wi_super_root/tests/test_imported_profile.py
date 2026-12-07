@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from wi_common.db.models import UserMemory, UserPreference, UserProfileImport
 from wi_super_root import claude_connector as cc
@@ -116,6 +117,11 @@ async def test_save_then_read_back_with_sensitive_items_dropped(monkeypatch):
         now = await imported.current(user_id, "claude")
         assert now["preferences"] == ["Vegetarian"] and now["memories"] == ["Builds getWi"]
         assert now["summary_from_this_assistant"] == "Asha builds getWi."
+        async with db.session() as session:                                   # P11: traced to the import
+            [row] = (await session.execute(select(UserProfileImport))).scalars().all()
+            refs = {*(await session.execute(select(UserPreference.source_ref))).scalars(),
+                    *(await session.execute(select(UserMemory.source_ref))).scalars()}
+        assert refs == {str(row.id)}
         assert (await imported.current(user_id, "chatgpt"))["summary_from_this_assistant"] is None
 
         await imported.save(user_id, "claude", "Asha builds getWi and SlazySloth.", ["Vegetarian"])
