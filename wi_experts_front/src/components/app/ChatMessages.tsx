@@ -4,15 +4,47 @@
 // server hasn't confirmed (clock, or "Tap to retry"). Two viewers (00-producto.md §5.3, §5.4):
 // the user sees its own bubbles on the right and the twin and the expert on the left; the expert sees the user on
 // the left and its own side (the twin, "AI twin", and itself) on the right, with the user's read ticks.
-import type { ReactNode } from "react";
-import { Button, ChatBubble, ChatMarkdown, SystemMessage } from "@/components/ui";
-import { retryChatMessage, type ChatThread } from "@/lib/chats/store";
+import { useState, type ReactNode } from "react";
+import { Button, ChatBubble, ChatMarkdown, SlotOptions, SystemMessage } from "@/components/ui";
+import { pickSlot, retryChatMessage, type ChatThread } from "@/lib/chats/store";
 import { formatBubbleTime, tickStatus } from "@/lib/chats/format";
+import { readSlots } from "@/lib/chats/slots";
 import type { Message } from "@/lib/chats/types";
 
 /** Plain text keeps its line breaks. */
 function PlainText({ text }: { text: string }) {
   return <span className="min-w-0 break-words whitespace-pre-wrap">{text}</span>;
+}
+
+/**
+ * The three times inside a `slots` message. Tapping one asks the server (POST /slots/{id}); the answer replaces the
+ * message (same id, now with `meta.picked`), so the buttons lock and the picked one is marked. Only the user
+ * can pick: the expert sees the same times, locked.
+ */
+function SlotsFooter({ chatId, message, readOnly }: { chatId: string; message: Message; readOnly: boolean }) {
+  const { options, timezone, picked } = readSlots(message);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>();
+
+  const pick = async (optionId: string) => {
+    setPendingId(optionId);
+    setError(undefined);
+    const result = await pickSlot(chatId, message.id, optionId);
+    setPendingId(null);
+    if (result === "error") setError("We couldn't book that time. Please try again.");
+  };
+
+  return (
+    <SlotOptions
+      options={options}
+      picked={picked}
+      timezone={timezone}
+      pendingId={pendingId}
+      disabled={readOnly}
+      error={error}
+      onPick={(id) => void pick(id)}
+    />
+  );
 }
 
 /** Is a twin's `pending` bubble already in the thread (so the optimistic one must go)? */
@@ -42,7 +74,7 @@ export function ChatMessages({
   /** Shown above the twin's and the expert's bubbles. */
   expertName: string;
   onInternalLink: (path: string) => void;
-  /** Opens the Consultations sheet (E16). Without it the button is shown but not available yet. */
+  /** Opens the Consultations sheet ("Book a consultation"). */
   onBook?: () => void;
 }) {
   const twinSender = { name: expertName };
@@ -76,8 +108,9 @@ export function ChatMessages({
           thinking={m.status === "pending"}
           time={time}
           footer={
-            offer ? (
-              // TODO(E16): onBook opens the Consultations sheet; until then the button is not available.
+            m.kind === "slots" ? (
+              <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} />
+            ) : offer ? (
               <Button variant="secondary" size="compact" disabled={!onBook} onClick={onBook}>
                 Book a consultation
               </Button>

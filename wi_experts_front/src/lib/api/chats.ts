@@ -1,6 +1,6 @@
 // Typed calls to /api/chats (plan: 01-tecnica.md §5.2). One function per
 // endpoint; no UI logic here (state lives in src/lib/chats/store.ts).
-// E08 (expert profile, consultations, slots) and E18 (the Wi agent) add theirs.
+// E18 (the Wi agent) adds its own.
 import { apiFetch, apiJson } from "./client";
 import type {
   ArriveOut,
@@ -8,8 +8,11 @@ import type {
   ChatsList,
   ChatsMe,
   ChatSummary,
+  ConsultationOut,
+  ExpertProfile,
   Message,
   MessagesPage,
+  PickOut,
   TwinChatOut,
   TwinGlobalOut,
 } from "@/lib/chats/types";
@@ -79,4 +82,22 @@ export async function sendTyping(chatId: string, on: boolean): Promise<void> {
  */
 export async function arrive(chatId: string): Promise<ArriveOut> {
   return apiJson<ArriveOut>(`/api/chats/${enc(chatId)}/arrive`, "POST");
+}
+
+/** The expert's public profile and the consultations it offers. Only the chat's user (403 `not_the_user` for the expert). */
+export async function getExpertProfile(chatId: string): Promise<ExpertProfile> {
+  return apiFetch<ExpertProfile>(`/api/chats/${enc(chatId)}/expert`);
+}
+
+/**
+ * Book a consultation (simulated): starts the twin's coordination. The `pending` bubble comes back here;
+ * the fixed text and the three times arrive through the stream. 422 `invalid_offering` if the expert no longer offers it.
+ */
+export async function startConsultation(chatId: string, durationMinutes: number): Promise<ConsultationOut> {
+  return apiJson<ConsultationOut>(`/api/chats/${enc(chatId)}/consultation`, "POST", { duration_minutes: durationMinutes });
+}
+
+/** Pick one of the three times of a `slots` message (simulated). 409 `already_picked` if one was picked already. */
+export async function pickSlotOption(chatId: string, messageId: string, optionId: string): Promise<PickOut> {
+  return apiJson<PickOut>(`/api/chats/${enc(chatId)}/slots/${enc(messageId)}`, "POST", { option_id: optionId });
 }

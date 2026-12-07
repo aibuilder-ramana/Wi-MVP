@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from "react";
 import {
   Avatar,
+  Badge,
   BotIcon,
   BotOffIcon,
   Button,
@@ -18,9 +19,9 @@ import {
   ChatListHeader,
   ChatListItem,
   ChatListSkeleton,
-  ChevronRightIcon,
   Composer,
   ConnectionBanner,
+  ConsultationRow,
   InfoCard,
   MessageCircleIcon,
   Menu,
@@ -28,9 +29,13 @@ import {
   NewMessagesButton,
   PinIcon,
   PinOffIcon,
+  ProfileHeader,
+  ProfileSection,
+  ScreenHeader,
   SelectionBar,
   SettingsIcon,
   Sheet,
+  SlotOptions,
   Switch,
   SystemMessage,
   TabBar,
@@ -200,10 +205,10 @@ function SheetDemo() {
   const [open, setOpen] = useState(false);
   const [row, setRow] = useState<number | null>(null);
   const rows = [
-    ["30 min", "$40"],
-    ["45 min", "$60"],
-    ["60 min", "₹1,500"],
-  ];
+    [30, "$40"],
+    [45, "$60"],
+    [60, "₹1,500"],
+  ] as const;
   return (
     <div className="px-5">
       <Button variant="secondary" onClick={() => setOpen(true)}>
@@ -211,37 +216,62 @@ function SheetDemo() {
       </Button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Consultations with Arjun">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {rows.map(([dur, fee], i) => (
-            <li key={dur} className="rounded-xl border border-border-subtle">
-              <button
-                type="button"
-                aria-expanded={row === i}
-                onClick={() => setRow(row === i ? null : i)}
-                className="flex min-h-touch w-full items-center justify-between px-4 text-left text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue"
-              >
-                <span className="label">{dur}</span>
-                <span className="label flex items-center gap-2">
-                  {fee}
-                  <ChevronRightIcon size={18} className="text-text-muted" />
-                </span>
-              </button>
-              {row === i && (
-                <div className="flex flex-col gap-3 border-t border-border-subtle p-4">
-                  <p className="label m-0">Book {dur}</p>
-                  <div className="flex gap-3">
-                    <Button variant="secondary" size="compact" onClick={() => setRow(null)}>
-                      Cancel
-                    </Button>
-                    <Button size="compact" onClick={() => setOpen(false)}>
-                      OK
-                    </Button>
-                  </div>
-                </div>
-              )}
+          {rows.map(([minutes, fee]) => (
+            <li key={minutes}>
+              <ConsultationRow
+                duration={`${minutes} min`}
+                price={fee}
+                expanded={row === minutes}
+                onToggle={() => setRow(row === minutes ? null : minutes)}
+                onCancel={() => setRow(null)}
+                onConfirm={() => setOpen(false)}
+              />
             </li>
           ))}
         </ul>
       </Sheet>
+    </div>
+  );
+}
+
+const demoOptions = [
+  { id: "slot-1", label: "Tue 8 Dec, 10:00 AM" },
+  { id: "slot-2", label: "Wed 9 Dec, 3:00 PM" },
+  { id: "slot-3", label: "Thu 10 Dec, 5:00 PM" },
+];
+
+function SlotsDemo() {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col gap-3 px-3">
+      <ChatBubble
+        from="them"
+        variant="twin"
+        sender={{ name: "Arjun Mehta" }}
+        time="09:48"
+        footer={<SlotOptions options={demoOptions} picked={picked} timezone="Asia/Kolkata" onPick={setPicked} />}
+      >
+        Pick the time that suits you best.
+      </ChatBubble>
+      <ChatBubble
+        from="them"
+        variant="twin"
+        sender={{ name: "Arjun Mehta" }}
+        footer={<SlotOptions options={demoOptions} pendingId="slot-2" timezone="Asia/Kolkata" onPick={noop} />}
+      >
+        Sending the pick…
+      </ChatBubble>
+      <ChatBubble
+        from="them"
+        variant="twin"
+        sender={{ name: "Arjun Mehta" }}
+        footer={
+          <SlotOptions options={demoOptions} timezone="Asia/Kolkata" onPick={noop} error="We couldn't book that time. Please try again." />
+        }
+      >
+        Pick the time that suits you best.
+      </ChatBubble>
+      {picked && <SystemMessage>Consultation booked (simulated; nothing is charged).</SystemMessage>}
     </div>
   );
 }
@@ -431,6 +461,26 @@ export default function UiShowcase() {
 
       <Frame title="Sheet">
         <SheetDemo />
+      </Frame>
+
+      <Frame title="SlotOptions" note="Inside the twin's bubble: open, the pick on its way (locked, marked), and a failed pick. Tap a time in the first one.">
+        <SlotsDemo />
+      </Frame>
+
+      <Frame title="ProfileHeader · ScreenHeader with back">
+        <ScreenHeader label="Expert profile" logo={false} onBack={noop} backLabel="Back to chat" />
+        <div className="flex flex-col gap-5 px-5">
+          <ProfileHeader name="Pedro Gómez" headline="Pet care and training" facts={["Mumbai", "8 years of experience"]} />
+          <ProfileSection title="Expertise">
+            <div className="flex min-h-touch items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-card px-4 py-2">
+              <span className="label text-ink">Dog training</span>
+              <Badge variant="verified">Verified by Wi</Badge>
+            </div>
+          </ProfileSection>
+          <ProfileSection title="Consultations">
+            <ConsultationRow duration="30 min" price="₹1,500" />
+          </ProfileSection>
+        </div>
       </Frame>
 
       <Frame title="TabBar" note="Expert (4 tabs) and user (2 tabs). Active tab is marked and has aria-current." surface="bg-chat-surface">

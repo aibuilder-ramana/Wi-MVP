@@ -19,6 +19,7 @@
     "components/Chip/README.md",
     "components/Composer/README.md",
     "components/ConnectionBanner/README.md",
+    "components/ConsultationRow/README.md",
     "components/ExpandableText/README.md",
     "components/Icons/README.md",
     "components/InfoCard/README.md",
@@ -32,6 +33,7 @@
     "components/OtpInput/README.md",
     "components/PhoneField/README.md",
     "components/PriceRow/README.md",
+    "components/ProfileHeader/README.md",
     "components/ProfileMatchCard/README.md",
     "components/ProgressSteps/README.md",
     "components/ScreenHeader/README.md",
@@ -39,6 +41,7 @@
     "components/SelectionBar/README.md",
     "components/SetupSteps/README.md",
     "components/Sheet/README.md",
+    "components/SlotOptions/README.md",
     "components/Switch/README.md",
     "components/SystemMessage/README.md",
     "components/TabBar/README.md",
@@ -129,6 +132,11 @@
       "summary": "The Connecting… strip under the header when the live connection is down."
     },
     {
+      "name": "ConsultationRow",
+      "group": "Containers",
+      "summary": "One consultation (duration and price); in the Consultations sheet it opens to Book N min with Cancel / OK."
+    },
+    {
       "name": "ExpandableText",
       "group": "Containers",
       "summary": "Long text the reader already knows: two lines, then More / Less."
@@ -194,6 +202,11 @@
       "summary": "One line of a price list: tick to offer it, the price editable in place; off rows show the suggestion in grey."
     },
     {
+      "name": "ProfileHeader",
+      "group": "Layout",
+      "summary": "The expert's public profile: avatar, name, headline and facts, then titled sections (ProfileSection)."
+    },
+    {
       "name": "ProfileMatchCard",
       "group": "Containers",
       "summary": "\"Is this you?\": a profile Wi found, big enough to recognize yourself at a glance."
@@ -227,6 +240,11 @@
       "name": "Sheet",
       "group": "Containers",
       "summary": "A bottom sheet (the app's modal): focus trapped, Escape and the scrim close it."
+    },
+    {
+      "name": "SlotOptions",
+      "group": "Status",
+      "summary": "The three times the twin proposes inside its message; once one is picked they lock and it is marked."
     },
     {
       "name": "Switch",

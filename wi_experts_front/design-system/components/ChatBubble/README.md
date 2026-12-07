@@ -26,4 +26,4 @@ Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue 
 - **Error** (`error`): a line under the text in `caption` semibold / `warning-ink`. Used on a message of mine that did not go out: "Not sent. Tap to retry", with the bubble as a button (`onClick`). While it waits for the network it shows the clock (`Ticks` "sending") instead.
 - A twin message that failed shows the server's text ("Sorry — I couldn't answer that just now.") as a normal bubble, without the spinner.
 - The twin's text is drawn by **ChatMarkdown**; mine and the expert's are plain text with their line breaks.
-- The "Book a consultation" button goes in `footer` (Button, secondary, compact); until the Consultations sheet exists it is shown disabled.
+- The "Book a consultation" button goes in `footer` (Button, secondary, compact) and opens the Consultations sheet. The three proposed times of a booking go in `footer` too, as **SlotOptions**.

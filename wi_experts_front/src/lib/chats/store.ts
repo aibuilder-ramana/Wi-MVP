@@ -20,6 +20,7 @@ import type {
   ChatDetail,
   ChatEvent,
   ChatSummary,
+  ExpertProfile,
   Message,
   MessageEvent,
   TickMarks,
@@ -76,6 +77,14 @@ export interface ConnectionState {
   attempts: number;
 }
 
+/** The expert's public profile as the user sees it (`GET /api/chats/{id}/expert`), per chat. */
+export interface ProfileEntry {
+  status: "loading" | "ready" | "not_found" | "error";
+  error: string | null;
+  /** Kept while it is refetched (the Consultations sheet reloads it every time it opens). */
+  profile: ExpertProfile | null;
+}
+
 export interface ChatsState {
   list: ChatSummary[] | null;
   listStatus: "idle" | "loading" | "ready" | "error";
@@ -84,6 +93,7 @@ export interface ChatsState {
   threads: Record<string, ChatThread>;
   marks: Record<string, TickMarks>;
   typing: Record<string, TypingState>;
+  profiles: Record<string, ProfileEntry>;
   /** The chat on screen: refetched when the stream reconnects. */
   openChatId: string | null;
   connection: ConnectionState;
@@ -100,6 +110,7 @@ const initialState: ChatsState = {
   threads: {},
   marks: {},
   typing: {},
+  profiles: {},
   openChatId: null,
   connection: { status: "idle", stopReason: null, since: 0, attempts: 0 },
 };
@@ -205,15 +216,9 @@ function pickMessage(current: Message | undefined, incoming: Message, marks: Tic
   return ticks === chosen.ticks ? chosen : { ...chosen, ticks };
 }
 
-/** An echo of something in my outbox: my own text message, new to the thread, with the same body. */
+/** The server's copy of something in my outbox: it carries the `client_id` I sent (only on my own messages). */
 function isEchoOf(item: OutboxItem, message: Message): boolean {
-  return (
-    message.mine &&
-    (message.sender === "user" || message.sender === "expert") &&
-    message.kind === "text" &&
-    message.body === item.body.trim() &&
-    Date.parse(message.created_at) >= Date.parse(item.created_at) - 60_000
-  );
+  return message.mine && message.client_id === item.client_id;
 }
 
 function mergeMessages(thread: ChatThread, incoming: Message[], marks: TickMarks | undefined): ChatThread {
@@ -333,6 +338,77 @@ async function maybeArrive(chatId: string): Promise<void> {
     // Try again the next time the chat loads (a reconnect, or opening it again).
     arriveRequested.delete(chatId);
     setState((s) => withThread(s, chatId, (t) => ({ ...t, arriving: false })));
+  }
+}
+
+// ------------------------------------------------------------------ profile and consultations (E16)
+
+const profileRequests = new Map<string, number>();
+
+/** GET /api/chats/{id}/expert. The latest request wins; an older copy stays on screen while it reloads. */
+export async function loadExpertProfile(chatId: string): Promise<void> {
+  const mine = (profileRequests.get(chatId) ?? 0) + 1;
+  profileRequests.set(chatId, mine);
+  setState((s) => {
+    const current = s.profiles[chatId];
+    const entry: ProfileEntry = { status: current?.profile ? "ready" : "loading", error: null, profile: current?.profile ?? null };
+    return { ...s, profiles: { ...s.profiles, [chatId]: entry } };
+  });
+  try {
+    const profile = await api.getExpertProfile(chatId);
+    if (profileRequests.get(chatId) !== mine) return;
+    setState((s) => ({ ...s, profiles: { ...s.profiles, [chatId]: { status: "ready", error: null, profile } } }));
+  } catch (error) {
+    if (profileRequests.get(chatId) !== mine) return;
+    // 404 (not my chat) and 403 (I am the expert of this chat): there is no profile to show.
+    const gone = error instanceof ApiError && (error.status === 404 || error.status === 403);
+    setState((s) => {
+      const kept = s.profiles[chatId]?.profile ?? null;
+      const entry: ProfileEntry = { status: gone ? "not_found" : kept ? "ready" : "error", error: errorText(error), profile: gone ? null : kept };
+      return { ...s, profiles: { ...s.profiles, [chatId]: entry } };
+    });
+  }
+}
+
+export type BookResult = "ok" | "invalid_offering" | "error";
+
+/**
+ * "OK" in the Consultations sheet: starts the simulated coordination. The twin's `pending` bubble enters the thread
+ * with the answer (the same message comes by the stream: one id, never drawn twice).
+ * `invalid_offering`: the expert no longer offers that duration, so the profile is refetched.
+ */
+export async function bookConsultation(chatId: string, durationMinutes: number): Promise<BookResult> {
+  try {
+    const { message } = await api.startConsultation(chatId, durationMinutes);
+    setState((s) => withThread(s, chatId, (t) => mergeMessages(t, [message], s.marks[chatId])));
+    return "ok";
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "invalid_offering") {
+      void loadExpertProfile(chatId);
+      return "invalid_offering";
+    }
+    return "error";
+  }
+}
+
+export type PickResult = "ok" | "already_picked" | "error";
+
+/**
+ * The user taps one of the three times. The answer brings the `slots` message (same id, now with `meta.picked`:
+ * it replaces the one in the thread) and the "booked" line. `already_picked` (409): another tab got there first,
+ * so the chat is reloaded to show what was picked.
+ */
+export async function pickSlot(chatId: string, messageId: string, optionId: string): Promise<PickResult> {
+  try {
+    const { slots, booked } = await api.pickSlotOption(chatId, messageId, optionId);
+    setState((s) => withThread(s, chatId, (t) => mergeMessages(t, [slots, booked], s.marks[chatId])));
+    return "ok";
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "already_picked") {
+      void loadChat(chatId);
+      return "already_picked";
+    }
+    return "error";
   }
 }
 
@@ -592,4 +668,5 @@ export function useChats<T>(selector: (s: ChatsState) => T): T {
 export const useChatList = () => useChats((s) => s.list);
 export const useChatThread = (chatId: string | null) => useChats((s) => (chatId ? s.threads[chatId] : undefined));
 export const useTyping = (chatId: string | null) => useChats((s) => (chatId ? s.typing[chatId] : undefined));
+export const useExpertProfile = (chatId: string | null) => useChats((s) => (chatId ? s.profiles[chatId] : undefined));
 export const useConnection = () => useChats((s) => s.connection);

@@ -54,6 +54,8 @@ export interface Message {
   created_at: string;
   ticks: Tick | null;
   mine: boolean;
+  /** The id the sender's client gave it: only on my own messages (the optimistic one is matched by it), else null. */
+  client_id: string | null;
 }
 
 export interface ExpertParty {
@@ -84,6 +86,46 @@ export interface ChatDetail {
   twin: TwinDetail;
   messages: Message[];
   has_more: boolean;
+}
+
+/** One expertise of the public profile. `verified` only when Wi checked the credential it needs. */
+export interface ProfileExpertise {
+  id: string;
+  name: string;
+  verified: boolean;
+  credential_required: boolean;
+}
+
+/** One consultation the expert offers; `price` comes formatted ("₹1,500", "$40"). */
+export interface Offering {
+  duration_minutes: number;
+  price: string;
+  price_minor: number;
+  currency: string;
+}
+
+/** GET /api/chats/{id}/expert: the expert's public profile (nothing private). */
+export interface ExpertProfile {
+  first_name: string;
+  name: string;
+  headline: string | null;
+  city: string | null;
+  years_experience: number | null;
+  about: string | null;
+  avatar: Avatar;
+  expertises: ProfileExpertise[];
+  offerings: Offering[];
+}
+
+/** POST /api/chats/{id}/consultation: the twin's `pending` bubble (the text and the slots follow by the stream). */
+export interface ConsultationOut {
+  message: Message;
+}
+
+/** POST /api/chats/{id}/slots/{message_id}: the slots message with `meta.picked` set, and the "booked" line. */
+export interface PickOut {
+  slots: Message;
+  booked: Message;
 }
 
 export interface MessagesPage {

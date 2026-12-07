@@ -1,0 +1,20 @@
+<!-- @dsCard group="Containers" height=300 subtitle="A consultation: duration and price; in the sheet it opens to Book N min with Cancel / OK." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-card)}
+.wrap{padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-2);max-width:var(--size-screen);box-sizing:border-box}
+.row{border:1px solid var(--border-subtle);border-radius:var(--radius-xl);background:var(--surface-card)}
+.row.open{border-color:var(--brand-blue)}
+.head{display:flex;justify-content:space-between;align-items:center;min-height:var(--size-touch);padding:0 var(--space-4);font:var(--text-label)}
+.head span{display:inline-flex;align-items:center;gap:var(--space-2)}
+.panel{border-top:1px solid var(--border-subtle);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
+.panel p{margin:0;font:var(--text-label)}
+.btns{display:flex;gap:var(--space-3)}
+.btn{flex:1;height:var(--size-button-compact);border-radius:var(--radius-lg);font:var(--text-action-text);display:flex;align-items:center;justify-content:center;box-sizing:border-box}
+.sec{background:var(--surface-card);border:1px solid var(--border-control);color:var(--ink)}
+.pri{background:var(--brand-blue);color:#fff;border:0}
+.plain{border:1px solid var(--border-subtle);border-radius:var(--radius-xl);min-height:var(--size-touch);display:flex;justify-content:space-between;align-items:center;padding:0 var(--space-4);font:var(--text-label)}
+</style></head><body><div class="wrap">
+<div class="row"><div class="head"><b>30 min</b><span>$40 &#8250;</span></div></div>
+<div class="row open"><div class="head"><b>45 min</b><span>$60 &#8964;</span></div><div class="panel"><p>Book 45 min</p><div class="btns"><div class="btn sec">Cancel</div><div class="btn pri">OK</div></div></div></div>
+<div class="plain"><b>60 min</b><span>$80</span></div>
+</div></body></html>
