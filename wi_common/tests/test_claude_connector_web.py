@@ -240,10 +240,10 @@ def test_the_assistant_sends_the_chat_and_what_it_knows_capped(app, world):
     access = _connected(app)
     _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
         "question": "How do I prepare for system design interviews?",
-        "conversation": " Has 6 weeks. ", "about_user": "x" * 5000}}, id_=3)
+        "conversation": " Has 6 weeks. ", "about_user": "x" * 9000}}, id_=3)
     path, payload, tool, who = world["calls"][-1]
     assert (path, who) == ("find-expert", USER)
-    assert payload["conversation"] == "Has 6 weeks." and len(payload["about_user"]) == server.MAX_CONTEXT_CHARS
+    assert payload["conversation"] == "Has 6 weeks." and len(payload["about_user"]) == server.MAX_ABOUT_USER_CHARS
 
 
 def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monkeypatch):
@@ -256,6 +256,22 @@ def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monk
     card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
                 id_=3).json()["result"]["structuredContent"]
     assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png?v=" + widgets.IMAGE_VERSION
+    text = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
+                id_=4).json()["result"]["content"][0]["text"]
+    # What ChatGPT reads: a short summary and how to reply - not the card's data (links, picture, price).
+    assert text.startswith("Wi Expert, shown to the user on Wi's card above:\n- Ravi Iyer")
+    assert "answer their question yourself first" in text and "Don't show the expert again" in text   # live 2026-12-08
+    assert "http" not in text
+
+
+def test_only_the_lengths_of_the_context_are_logged(app, world, caplog):
+    access = _connected(app)
+    with caplog.at_level("INFO", logger="wi_web_service.mcp_connector"):
+        _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
+            "question": "help me plan", "conversation": "SECRET chat", "about_user": "SECRET me"}}, id_=3)
+    (record,) = [r for r in caplog.records if r.getMessage() == "expert context"]
+    assert (record.conversation_chars, record.about_user_chars) == (11, 9)
+    assert all("SECRET" not in str(r.__dict__) for r in caplog.records)
 
 
 def test_the_menu_only_shows_the_card(app, world):
@@ -278,6 +294,8 @@ def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
     access = _connected(app)
     listed = {r["uri"]: r for r in _mcp(app, access, "resources/list", id_=2).json()["result"]["resources"]}
     assert set(listed) == {widgets.EXPERT_URI, widgets.MENU_URI}
+    expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
+    assert expert["_meta"]["openai/widgetDescription"] == widgets.EXPERT_SHOWN    # ChatGPT: don't show it again
     for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.MENU_URI, "What do you need help with?")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
@@ -433,7 +451,8 @@ def test_any_request_for_help_gets_an_expert_and_the_menu_is_only_for_nothing():
 def test_the_assistant_is_told_to_fill_the_context_itself():
     text = server.INSTRUCTIONS.lower()
     assert "conversation and about_user yourself" in text and "never ask the user to type them" in text
-    assert "profile" not in text                                            # no profile tools any more
+    assert "get_wi_profile" not in text and "save_wi_profile" not in text    # no profile tools any more
+    assert "full profile from your memory and all past chats" in text         # rich, not a one-liner
 
 
 @pytest.mark.parametrize(("name", "source"), [

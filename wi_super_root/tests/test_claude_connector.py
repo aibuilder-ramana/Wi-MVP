@@ -134,7 +134,7 @@ def test_find_expert_uses_the_chat_and_what_is_known_and_keeps_it_with_the_link(
 
 def test_context_from_the_assistant_is_capped(client, user):
     http, headers = client
-    body = {"user_id": str(USER), "question": "help me plan", "about_user": "x" * 2001}
+    body = {"user_id": str(USER), "question": "help me plan", "about_user": "x" * 6001}
     assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 422
 
 
