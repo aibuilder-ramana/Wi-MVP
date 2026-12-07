@@ -577,3 +577,15 @@ def test_the_for_button_names_the_item_and_fits_whatsapp():
     assert all(len(label) <= 20 for label in labels)
     offer = SimpleNamespace(kind=pending.PLAN_OFFER_KIND, payload={})
     assert reply_handle._for_label(offer) == "Yes, make a plan"
+
+
+async def test_its_for_that_still_works_after_the_email_question_timed_out(store, monkeypatch):
+    email, check, _ = await _asked_check(store)
+    email.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+
+    async def answer(user_id, payload, reply, config):
+        return "Draft ready - send it?", None
+
+    monkeypatch.setattr(reply_handle.clarify, "answer", answer)
+    plan = await reply_handle.for_tap(USER, pending.ref(check), pending.FOR_THAT_ANSWER, CONFIG)
+    assert plan.reply.text == "Draft ready - send it?" and email.expires_at > datetime.now(UTC)

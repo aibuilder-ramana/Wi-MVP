@@ -196,9 +196,10 @@ async def _after_check(user_id: uuid.UUID, check: PendingAgentAction, code: str,
     await open_items.close(user_id, pending.ref(check))
     if code == pending.NEW_THING_ANSWER:
         return Plan(words=message)
-    target = await open_items.find(user_id, str(p.get("item") or ""))
+    # It may have timed out while they decided: the button names it, so it reopens (find_for_tap).
+    target, why = await open_items.find_for_tap(user_id, str(p.get("item") or ""))
     if target is None:
-        return Plan(reply=_text(open_items.NOT_OPEN))
+        return Plan(reply=_text(why))
     plan = await _answer_item(user_id, target, str(p.get("answer") or ""), str(p.get("request") or ""), config, message)
     plan.words = plan.words or message
     return plan
