@@ -229,9 +229,9 @@ async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfi
     """A button carrying its item's id: straight to that item - no matching,
     no guessing."""
     words = TAP_WORDS.get(code, code)
-    item = await open_items.find(user_id, ref)
+    item, why = await open_items.find_for_tap(user_id, ref)
     if item is None:
-        return Plan(reply=_text(open_items.NOT_OPEN), words=words)
+        return Plan(reply=_text(why), words=words)
     if code == open_items.RESUME and item.kind in open_items.PARKABLE:
         text, buttons = await open_items.ask_again(user_id, item)
         return Plan(reply=_text(text, buttons), words=words)

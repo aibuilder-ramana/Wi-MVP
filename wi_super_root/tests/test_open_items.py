@@ -9,6 +9,7 @@ no model calls."""
 import itertools
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -40,7 +41,7 @@ class Store:
 
     def add(self, kind, payload):
         row = SimpleNamespace(id=uuid.uuid4(), kind=kind, payload=payload, status=PendingActionStatus.PENDING,
-                              created_at=next(_clock))
+                              created_at=next(_clock), expires_at=datetime.now(UTC) + timedelta(minutes=15))
         self.rows.append(row)
         return row
 
@@ -56,6 +57,9 @@ def store(monkeypatch):
     async def live_items(session, user_id):
         return s.live()
 
+    async def any_item(session, user_id, ref):
+        return pending.find(s.rows, ref)
+
     async def create_pending_action(user_id, kind, payload, ttl):
         row = s.add(kind, payload)
         row.ttl = ttl
@@ -63,6 +67,7 @@ def store(monkeypatch):
 
     monkeypatch.setattr(open_items, "db_manager", SimpleNamespace(session=session))
     monkeypatch.setattr(pending, "live_items", live_items)
+    monkeypatch.setattr(pending, "any_item", any_item)
     monkeypatch.setattr(pending, "create_pending_action", create_pending_action)
     monkeypatch.setattr(missing_details, "create_pending_action", create_pending_action)
     for name, fn in REAL.items():
@@ -175,12 +180,41 @@ async def test_drop_it_cancels_only_that_item(store):
     assert item.status == PendingActionStatus.CANCELLED and keep.status == PendingActionStatus.PENDING
 
 
-async def test_a_tap_on_an_expired_or_closed_item_says_so(store):
-    item = _clarify(store)
-    item.status = PendingActionStatus.EXECUTED
-    plan = await reply_handle.for_tap(USER, pending.ref(item), pending.JUST_SUGGEST_ANSWER, CONFIG)
-    assert plan.reply.text == open_items.NOT_OPEN
-    assert (await reply_handle.for_tap(USER, "deadbeef", open_items.DROP, CONFIG)).reply.text == open_items.NOT_OPEN
+async def test_a_tap_on_a_closed_item_says_what_happened_to_it(store):
+    done, dropped, edited = _clarify(store), _clarify(store), store.add("send_email", {"to": "a@x.test"})
+    done.status = PendingActionStatus.EXECUTED
+    dropped.status = PendingActionStatus.CANCELLED
+    edited.status, edited.payload["superseded"] = PendingActionStatus.CANCELLED, True
+    tap = reply_handle.for_tap
+    assert (await tap(USER, pending.ref(done), pending.JUST_SUGGEST_ANSWER, CONFIG)).reply.text == open_items.ALREADY_DONE
+    assert (await tap(USER, pending.ref(dropped), pending.JUST_SUGGEST_ANSWER, CONFIG)).reply.text == open_items.WAS_CANCELLED
+    assert (await tap(USER, pending.ref(edited), "y", CONFIG)).reply.text == open_items.NEWER_VERSION
+    assert (await tap(USER, "deadbeef", open_items.DROP, CONFIG)).reply.text == open_items.NOT_OPEN    # deleted long ago
+
+
+@pytest.mark.parametrize("swept", [False, True])
+async def test_a_tap_on_a_timed_out_question_reopens_and_answers_it(store, monkeypatch, swept):
+    """Kept inactive, not deleted: the button on the old message still works."""
+    offer = store.add(pending.PLAN_OFFER_KIND, {"question": "Prepare for the IAS exam", "parked": True})
+    offer.expires_at = datetime.now(UTC) - timedelta(hours=2)
+    if swept:                                                                    # the retention sweep marked it
+        offer.status, offer.payload["timed_out"] = PendingActionStatus.EXPIRED, True
+    answered = []
+
+    async def answer_item(user_id, item, code, request, config, message=""):
+        answered.append((item.status, code))
+        return reply_handle.Plan(tool="plan")
+
+    monkeypatch.setattr(reply_handle, "_answer_item", answer_item)
+    await reply_handle.for_tap(USER, pending.ref(offer), pending.MAKE_PLAN_ANSWER, CONFIG)
+    assert answered == [(PendingActionStatus.PENDING, pending.MAKE_PLAN_ANSWER)]
+    assert offer.expires_at > datetime.now(UTC) and offer.payload["parked"] is False
+
+
+async def test_a_question_its_owner_expired_is_never_reopened(store):
+    suggestion = store.add("nudge_deadline_suggestion", {"question": "Bill due Friday - remind you Thursday?"})
+    suggestion.status = PendingActionStatus.EXPIRED                              # wi_nudges: the deadline passed
+    assert (await reply_handle.for_tap(USER, pending.ref(suggestion), "y", CONFIG)).reply.text == open_items.NOT_OPEN
 
 
 async def test_yes_and_no_on_a_draft_are_carried_out_in_code(store, monkeypatch):

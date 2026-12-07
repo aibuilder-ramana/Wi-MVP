@@ -227,8 +227,11 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
         session.add(User(id=owner_id, phone_number="+918000000001", invite_code="INV1CHATRET"))
     await sql("INSERT INTO pending_agent_actions (id, user_id, kind, payload, status, expires_at, created_at, updated_at) "
               "VALUES (:a, :u, 'send_email', '{}', 'PENDING', now() - interval '2 days', now(), now()), "
-              "(:b, :u, 'send_email', '{}', 'PENDING', now() + interval '1 hour', now(), now())",
-              a=uuid.uuid4(), b=uuid.uuid4(), u=owner_id)
+              "(:b, :u, 'send_email', '{}', 'PENDING', now() + interval '1 day', now(), now()), "
+              "(:c, :u, 'send_email', '{}', 'PENDING', now() - interval '40 days', now(), now()), "
+              "(:d, :u, 'send_email', '{\"send_at\": \"2026-01-01T00:00:00+00:00\"}', 'PENDING', "
+              "now() - interval '2 days', now(), now())",
+              a=uuid.uuid4(), b=uuid.uuid4(), c=uuid.uuid4(), d=uuid.uuid4(), u=owner_id)
     await sql("INSERT INTO query_events (id, phone_number, question_preview, status, error_message, created_at, updated_at) "
               "VALUES (:a, '+1', 'OLD PREVIEW', 'SUCCESS', 'boom', now() - interval '40 days', now()), "
               "(:b, '+1', 'new preview', 'SUCCESS', NULL, now(), now())", a=uuid.uuid4(), b=uuid.uuid4())
@@ -247,8 +250,12 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
     assert result["compacted"] == 2 and result["drafts_deleted"] == 0 and result["previews_cleared"] == 0
 
     previews = [r[0] for r in (await sql("SELECT question_preview FROM query_events ORDER BY created_at")).all()]
-    drafts = (await sql("SELECT count(*) FROM pending_agent_actions")).scalar()
-    assert previews == ["", "new preview"] and drafts == 1
+    # Timed out: kept, inactive, so a button can still answer it; older than the chat retention: deleted;
+    # an email queued for sending is left to undo_send's sweep.
+    drafts = sorted(tuple(r) for r in (await sql(
+        "SELECT status::text, payload->>'timed_out', payload ? 'send_at' FROM pending_agent_actions")).all())
+    assert previews == ["", "new preview"]
+    assert drafts == [("EXPIRED", "true", False), ("PENDING", None, False), ("PENDING", None, True)]
     memories = sorted(r[0] for r in (await sql("SELECT text FROM user_memories")).all())
     assert memories == ["Daughter Anya is 7", "Exam on Mon 14 Dec"]
 
