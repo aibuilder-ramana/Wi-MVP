@@ -37,6 +37,13 @@ from .base import Base, TimestampMixin, UUIDMixin
 # through Wi's connector (user_profile_imports).
 MEMORY_SOURCES = ("explicit", "consolidated", "claude", "chatgpt", "assistant")
 
+# source_ref - the one thing it came from, to trace a wrong fact back:
+# "explicit": the id of the user's chat message (wi<epoch ms>-..., so it
+# also says when); "claude" / "chatgpt": the user_profile_imports row id;
+# None for older rows and the nightly job. Not a foreign key: chat
+# messages live in the LangGraph checkpoint and age out after 30 days,
+# while the fact stays.
+
 
 class UserPreference(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "user_preferences"
@@ -47,6 +54,8 @@ class UserPreference(Base, UUIDMixin, TimestampMixin):
     # As it goes into the prompt, at most ~200 characters.
     text: Mapped[str] = mapped_column(String(300), nullable=False)
     source: Mapped[str] = mapped_column(String(20), default="explicit", nullable=False)
+    # Where this text came from (see source_ref above); a change takes the new one's.
+    source_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (UniqueConstraint("user_id", "key", name="uq_user_preferences_user_key"),)
 
@@ -63,6 +72,8 @@ class UserMemory(Base, UUIDMixin, TimestampMixin):
     # Short phrases that should recall it, comma-separated ("school, Anya").
     triggers: Mapped[str | None] = mapped_column(String(300), nullable=True)
     source: Mapped[str] = mapped_column(String(20), default="explicit", nullable=False)
+    # Where it came from (see source_ref above).
+    source_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
     valid_from: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=sql_text("now()"), nullable=False,
     )

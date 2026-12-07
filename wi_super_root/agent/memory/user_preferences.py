@@ -67,17 +67,22 @@ def prompt_section(texts: Sequence[str]) -> str:
             "Follow these in every reply unless they ask otherwise this time.")
 
 
-async def save(session: AsyncSession, user_id: uuid.UUID, *, key: str, text_: str, source: str = "explicit") -> str | None:
+async def save(  # noqa: PLR0913 - one preference's fields
+    session: AsyncSession, user_id: uuid.UUID, *, key: str, text_: str, source: str = "explicit",
+    source_ref: str | None = None,
+) -> str | None:
     """Set the preference for `key`; returns the text it replaced, if any.
-    Past MAX_PREFERENCES, the oldest one goes. The caller commits."""
+    source_ref: what it came from (models/memory.py). Past MAX_PREFERENCES,
+    the oldest one goes. The caller commits."""
     existing = (await session.execute(
         select(UserPreference).where(UserPreference.user_id == user_id, UserPreference.key == key)
     )).scalar_one_or_none()
     if existing is not None:
         old = existing.text
         existing.text, existing.source, existing.updated_at = text_[:300], source, datetime.now(UTC)
+        existing.source_ref = source_ref
         return old if old != existing.text else None
-    session.add(UserPreference(user_id=user_id, key=key, text=text_[:300], source=source))
+    session.add(UserPreference(user_id=user_id, key=key, text=text_[:300], source=source, source_ref=source_ref))
     await session.flush()
     rows = await active(session, user_id)
     for row in rows[:-MAX_PREFERENCES] if len(rows) > MAX_PREFERENCES else []:

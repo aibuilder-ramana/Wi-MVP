@@ -229,6 +229,7 @@ user_preferences                     (one row per preference; a change overwrite
   key        "language", "diet", "tone"  - unique per user
   text       "Reply in Hindi"            - as it goes into the prompt
   source     explicit | consolidated
+  source_ref where it came from (as on user_memories); a change takes the new one's
   created_at, updated_at
 
 user_memories                        (a change keeps the old version as history)
@@ -238,6 +239,10 @@ user_memories                        (a change keeps the old version as history)
   importance 1..10
   triggers   short phrases that should recall it ("school, Anya")
   source     explicit (the user said "remember") | consolidated (nightly)
+  source_ref the one thing it came from: the user's chat message id
+             ("wi<epoch ms>-...", so it also says when) for explicit; the
+             user_profile_imports id for claude/chatgpt; NULL for older
+             rows. Not a foreign key - chat messages age out, facts stay.
   valid_from, valid_to     valid_to set when superseded (kept, not deleted)
   superseded_by            id of the newer row
   expires_at short-term facts only ("In Delhi until Fri 11 Dec"): the end

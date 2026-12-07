@@ -159,24 +159,29 @@ async def save(user_id: uuid.UUID, source: str, summary: str, items: Sequence[st
     checked = await check(summary, items, saved_now, user_id=user_id)
     result = Result()
     async with db_manager.session() as session:
+        row = (await session.execute(select(UserProfileImport).where(
+            UserProfileImport.user_id == user_id, UserProfileImport.source == source,
+        ))).scalar_one_or_none()
         if checked.summary:
-            row = (await session.execute(select(UserProfileImport).where(
-                UserProfileImport.user_id == user_id, UserProfileImport.source == source,
-            ))).scalar_one_or_none()
             if row is None:
-                session.add(UserProfileImport(user_id=user_id, source=source, summary=checked.summary))
+                row = UserProfileImport(user_id=user_id, source=source, summary=checked.summary)
+                session.add(row)
+                await session.flush()
             else:
                 row.summary = checked.summary
             result.summary_saved = True
+        source_ref = str(row.id) if row is not None else None   # the import it came with
         for original, shaped in zip(items, checked.items, strict=True):
             if not shaped.ok:
                 result.skipped.append({"item": original, "why": shaped.reason})
             elif shaped.place == "preference":
-                await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text, source=source)
+                await user_preferences.save(session, user_id, key=shaped.key, text_=shaped.text, source=source,
+                                            source_ref=source_ref)
                 result.saved.append(shaped.text)
             else:
                 await user_memory.save(session, user_id, text_=shaped.text, key=shaped.key or None,
-                                       importance=shaped.importance, triggers=shaped.triggers, source=source)
+                                       importance=shaped.importance, triggers=shaped.triggers, source=source,
+                                       source_ref=source_ref)
                 result.saved.append(shaped.text)
         await session.commit()
     logger.info("assistant profile saved", extra={
