@@ -174,9 +174,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     consent_url, request_id = _consent_url(_authorize(app, client_id, challenge))
 
     page = app.get(consent_url)
-    assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
-    assert "Read your email, calendar, contacts or reminders" in page.text   # says what it can't do
-    assert "Find you a Wi Expert" in page.text and "@Wi" in page.text and "wi-logo.png" in page.text
+    assert "Connect Wi to Claude" in page.text and "Signed in as Asha" in page.text
+    assert "can&#x27;t read your email, calendar or WhatsApp chats" in page.text    # says what it can't do
+    assert "finds you the right expert" in page.text and "wi-logo.png" in page.text
 
     back = _allow(app, request_id)
     assert back.status_code == 200 and "Returning to Claude" in back.text
@@ -324,7 +324,8 @@ def test_the_client_name_is_shown_safely(app):
                                            "token_endpoint_auth_method": "none"})
     client_id = response.json()["client_id"]
     page = app.get(_consent_url(_authorize(app, client_id, _pkce()[1]))[0]).text
-    assert "<script>x</script>" not in page and "&lt;script&gt;x&lt;/script&gt;" in page
+    # The page names only ChatGPT or Claude, never the name a client registered.
+    assert "<script>x</script>" not in page and "script&gt;x" not in page and "Connect Wi to Claude" in page
 
 
 async def test_sign_in_only_for_existing_accounts(world, monkeypatch):
@@ -401,7 +402,7 @@ async def test_verify_without_an_account_checks_no_code(world, monkeypatch):
 
 def test_chatgpt_sees_its_own_name_and_company():
     page = consent._allow("req-1", "ChatGPT", "Asha", USER).body.decode()
-    assert "Allow ChatGPT to use Wi?" in page and "goes to OpenAI, which runs ChatGPT" in page
+    assert "Connect Wi to ChatGPT" in page and "handled by OpenAI" in page and "ChatGPT shares only" in page
     back = consent._returning("https://chatgpt.com/connector/oauth/abc?code=x").body.decode()
     assert "Returning to ChatGPT" in back
 

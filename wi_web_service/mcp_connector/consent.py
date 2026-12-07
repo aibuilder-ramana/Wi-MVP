@@ -31,22 +31,10 @@ from .provider import WiOAuthProvider
 
 logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
-CAN = (
-    "Find you a Wi Expert - a real professional for what you're working on - and show their card, with why they "
-    "fit you and buttons to chat with them or book a call on Wi",
-    "Use what it knows about you that matters for that, so Wi can pick the right person",
-)
-CANNOT = (
-    "Read your email, calendar, contacts or reminders",
-    "See your WhatsApp chats with Wi",
-    "Pay for or book anything - that happens only on Wi's page, by you",
-)
-# What to say once connected: shown on the Allow page, each with a Copy button.
-TRY = (
-    ("@Wi", "Wi's card: say what you need help with and tap Find"),
-    ("I'm preparing for system design interviews in 6 weeks - how should I plan?",
-     "its answer, then a Wi Expert card with why they fit you: Ask, Book a call"),
-)
+# What the Allow page says the connection does - and doesn't.
+DOES = "Wi finds you the right expert for what you're working on: a real professional you can chat with or book a call with."
+SHARES = "{app} shares only what matters for your request, so Wi can choose well."
+NEVER = "It can't read your email, calendar or WhatsApp chats, and it can't book or pay for anything."
 
 
 def form_token(request_id: str, user_id: uuid.UUID) -> str:
@@ -65,9 +53,10 @@ ul{{padding-left:18px;margin:6px 0 14px}} li{{margin:6px 0;line-height:1.4}} h2{
 input{{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #d6dae2;border-radius:10px;margin:8px 0}}
 button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margin-top:8px;cursor:pointer}}
 .phone-row{{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}} label{{font-size:13px;color:#4a5263}}
-.try{{background:#f6f7f9;border-radius:12px;padding:10px 12px;margin:8px 0}}
-.try q{{display:block;font-weight:600;quotes:"\\201C" "\\201D"}} .try span{{display:block;font-size:13px;color:#7a8294;margin-top:2px}}
-.try button{{width:auto;margin:8px 0 0;padding:6px 12px;font-size:13px}}
+.points{{list-style:none;padding:0;margin:18px 0 20px}} .points li{{display:flex;gap:10px;margin:10px 0;line-height:1.45;color:#1d2330}}
+.points li::before{{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#1f6feb;margin-top:8px}}
+.points li.no::before{{background:#b8bec9}} .points li.no{{color:#4a5263}}
+.fine{{color:#7a8294;font-size:12.5px;line-height:1.5;margin-top:14px}}
 .primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
 .brand{{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:16px}}
 .brand img{{width:28px;height:28px;border-radius:7px}}
@@ -145,34 +134,23 @@ def _returning(target: str) -> HTMLResponse:
 
 def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> HTMLResponse:
     rid = html.escape(request_id, quote=True)
-    name = html.escape(client_name or "Claude")
     app, company = _assistant(client_name or "")
-    can = "".join(f"<li>{html.escape(item)}</li>" for item in CAN)
-    cannot = "".join(f"<li>{html.escape(item)}</li>" for item in CANNOT)
-    tries = "".join(
-        f'<div class="try"><q>{html.escape(say)}</q><span>{html.escape(gets)}</span>'
-        f'<button type="button" class="secondary" data-copy="{html.escape(say, quote=True)}">Copy</button></div>'
-        for say, gets in TRY)
-    return _page(f"""<h1>Allow {name} to use Wi?</h1>
+    return _page(f"""<h1>Connect Wi to {app}</h1>
 <p class="muted">Signed in as {html.escape(who)}</p>
-<h2>{name} will be able to</h2><ul>{can}</ul>
-<h2>It won't be able to</h2><ul>{cannot}</ul>
-<h2>Once connected, start a new chat in {app} and say</h2>{tries}
-<p class="muted">Anything you share there goes to {company}, which runs {app}. You can disconnect any time
-in {app}'s settings, or by signing out of Wi everywhere.</p>
+<ul class="points">
+<li>{html.escape(DOES)}</li>
+<li>{html.escape(SHARES.format(app=app))}</li>
+<li class="no">{html.escape(NEVER)}</li>
+</ul>
 <form method="post" action="/consent" id="decide">
 <input type="hidden" name="request" value="{rid}">
 <input type="hidden" name="token" value="{form_token(request_id, user_id)}">
 <button class="primary" name="decision" value="allow">Allow</button>
 <button class="secondary" name="decision" value="deny">Not now</button>
 </form>
+<p class="fine">What you share in {app} is handled by {company}. You can disconnect any time in {app}'s
+settings.</p>
 <script>
-document.querySelectorAll('[data-copy]').forEach(function (b) {{
-  b.addEventListener('click', function () {{
-    if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(b.dataset.copy).then(function () {{ b.textContent = 'Copied'; }});
-  }});
-}});
 // One answer per request: a second click would find it already used.
 document.getElementById('decide').addEventListener('submit', function (e) {{
   var chosen = e.submitter;
