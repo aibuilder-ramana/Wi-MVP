@@ -14,6 +14,9 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
     POST /api/chats/{id}/twin                   this chat's twin switch (the expert)
     POST /api/chats/{id}/typing                 "is typing" to the other side (E05)
     POST /api/chats/{id}/arrive                 the user's first arrival: the twin's first reply (E07)
+    GET  /api/chats/{id}/expert                 the expert's public profile and consultations (E08)
+    POST /api/chats/{id}/consultation           start the simulated consultation (E08)
+    POST /api/chats/{id}/slots/{message_id}     pick one of the three times (E08)
 
 The user always comes from the session. A chat that is not mine, or does not
 exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
@@ -32,7 +35,7 @@ from wi_common.db.session import db_manager
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
-from . import actions, events, hooks, twin, views
+from . import actions, consultation, events, expert_profile, hooks, twin, views
 from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
 from .deps import require_chats_enabled
 from .schemas import (
@@ -40,11 +43,16 @@ from .schemas import (
     ChatDetail,
     ChatsOut,
     ChatSummary,
+    ConsultationIn,
+    ConsultationOut,
+    ExpertProfileOut,
     MeOut,
     Message,
     MessagesPage,
     MeTwin,
     MeUser,
+    PickIn,
+    PickOut,
     PinIn,
     ReadIn,
     SendIn,
@@ -230,3 +238,52 @@ async def arrive(chat_id: str, user: User = CurrentUser) -> ArriveOut:
         return ArriveOut(started=False, message=None)
     twin.continue_turn(turn)
     return ArriveOut(started=True, message=views.message_out(turn.chat, turn.message, "user"))
+
+
+def _only_the_user(access: ChatAccess) -> None:
+    if access.role != "user":
+        fail(403, "not_the_user")
+
+
+@router.get("/{chat_id}/expert", response_model=ExpertProfileOut)
+async def expert(chat_id: str, user: User = CurrentUser) -> ExpertProfileOut:
+    """The expert's public profile with their consultations and prices (only the chat's user)."""
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+        _only_the_user(access)
+        return await expert_profile.load_expert_profile(session, access.chat)
+
+
+@router.post("/{chat_id}/consultation", response_model=ConsultationOut)
+async def start_consultation(chat_id: str, body: ConsultationIn, user: User = CurrentUser) -> ConsultationOut:
+    """Simulated (E08): the twin's pending bubble now; about a second later its fixed text and
+    a `slots` message with three times, as events. Not a twin turn: it works with the twin
+    paused or finished. Only the chat's user."""
+    chat_uuid = parse_chat_id(chat_id)
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid, lock=True)
+        _only_the_user(access)
+        pending = await consultation.start(session, access, body.duration_minutes)
+        out = ConsultationOut(message=views.message_out(access.chat, pending, "user"))
+    await hooks.notify_saved(access.chat, [pending])
+    consultation.schedule_finish(chat_uuid, pending.id, body.duration_minutes)
+    return out
+
+
+@router.post("/{chat_id}/slots/{message_id}", response_model=PickOut)
+async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = CurrentUser) -> PickOut:
+    """Pick one of the times of a `slots` message: books the simulated consultation. Once picked,
+    the message takes no other pick (409 `already_picked`). Only the chat's user."""
+    chat_uuid = parse_chat_id(chat_id)
+    try:
+        message_uuid = uuid.UUID(message_id)
+    except ValueError:
+        fail(404, "message_not_found")
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid, lock=True)
+        _only_the_user(access)
+        slots, booked = await consultation.pick(session, access, message_uuid, body.option_id)
+        out = PickOut(slots=views.message_out(access.chat, slots, "user"), booked=views.message_out(access.chat, booked, "user"))
+    await hooks.notify_saved(access.chat, [slots, booked])
+    return out

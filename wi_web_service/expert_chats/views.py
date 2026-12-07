@@ -175,7 +175,7 @@ def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Mes
         body=message.body, meta=message.meta or {}, status=message.status,  # type: ignore[arg-type]
         created_at=message.created_at,
         ticks=rules.ticks_for(chat, message) if mine and message.status == "done" else None,
-        mine=mine,
+        mine=mine, client_id=message.client_id if mine else None,
     )
 
 

@@ -64,6 +64,16 @@ async def get_or_create_twin(session: AsyncSession, expert_id: uuid.UUID) -> Exp
     return twin
 
 
+@dataclass
+class OpenedChat:
+    chat: ExpertChat
+    # The question, saved as the user's message (with its `seq` and `created_at`).
+    message: ExpertChatMessage
+    # The chat already had its first twin reply started (E07): this question is a follow-up
+    # that nobody will answer until the user writes in the app, unless the twin is run now (E08).
+    followed_up: bool
+
+
 async def open_chat(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -72,6 +82,18 @@ async def open_chat(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
     expertise_id: str | None = None,
     topic: str | None = None,
 ) -> ExpertChat:
+    """`open_chat_with_message` for the callers that only need the chat."""
+    return (await open_chat_with_message(session, user_id, expert_id, question, expertise_id, topic)).chat
+
+
+async def open_chat_with_message(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    expert_id: uuid.UUID,
+    question: str,
+    expertise_id: str | None = None,
+    topic: str | None = None,
+) -> OpenedChat:
     """Opens (or reuses) the chat of this user with this expert and stores the
     question as the user's message. Raises OpenChatError:
 
@@ -111,13 +133,13 @@ async def open_chat(  # noqa: PLR0913 - the signature fixed in 01-tecnica.md
     message = ExpertChatMessage(chat_id=chat.id, sender="user", kind="text", body=question, status="done")
     session.add(message)
     await session.flush()
-    await session.refresh(message, ["created_at"])
+    await session.refresh(message, ["created_at", "seq"])
     # The same clock as the message, so the ticks' watermarks compare cleanly.
     chat.last_message_at = message.created_at
     await session.flush()
     logger.info("expert chat opened", extra={"chat_id": str(chat.id), "expert_id": str(expert.id),
                                              "expertise": expertise_id})
-    return chat
+    return OpenedChat(chat, message, followed_up=chat.first_reply_at is not None)
 
 
 async def _find_or_create_chat(session: AsyncSession, fresh: ExpertChat) -> ExpertChat:

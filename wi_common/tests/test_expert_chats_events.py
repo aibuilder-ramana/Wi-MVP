@@ -315,7 +315,7 @@ def test_a_message_reaches_the_other_side_live_and_is_delivered_at_once(live_db,
         message = got[0][1]
         assert message["chat_id"] == world.chat
         assert message["message"] | {"created_at": None} == sent.json() | {"created_at": None, "mine": False,
-                                                                             "ticks": None}
+                                                                             "ticks": None, "client_id": None}
         assert message["message"]["created_at"] == sent.json()["created_at"]
         assert got[1][1]["chat"]["role"] == "expert" and got[1][1]["chat"]["unread"] == 2
         assert got[1][1]["chat"]["last_message"]["preview"] == "Live hello"

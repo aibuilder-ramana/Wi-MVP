@@ -58,6 +58,9 @@ class Message(BaseModel):
     created_at: datetime
     ticks: Tick | None
     mine: bool
+    # The id the sender gave it (E08): only on my own messages, so the front can match its
+    # optimistic bubble with the saved one without comparing text. null on everything else.
+    client_id: str | None = None
 
 
 class ExpertParty(BaseModel):
@@ -163,6 +166,59 @@ class TypingIn(BaseModel):
 
     # false: I stopped (sent, cleared the box). Only `true` is throttled.
     on: bool = True
+
+
+class ExpertiseOut(BaseModel):
+    id: str
+    name: str
+    # Wi checked the credential this expertise needs ("Verified by Wi").
+    verified: bool
+    # Its credential has to be proven (verified or not): no badge without proof.
+    credential_required: bool
+
+
+class OfferingOut(BaseModel):
+    duration_minutes: int
+    # Ready to show: "₹1,500", "$40", "$40.50".
+    price: str
+    price_minor: int
+    currency: str
+
+
+class ExpertProfileOut(BaseModel):
+    """GET /{id}/expert: the public profile only (00-producto.md §5.5)."""
+    first_name: str
+    name: str
+    headline: str | None
+    city: str | None
+    years_experience: int | None
+    about: str | None
+    avatar: Avatar
+    expertises: list[ExpertiseOut]
+    offerings: list[OfferingOut]
+
+
+class ConsultationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    duration_minutes: int
+
+
+class ConsultationOut(BaseModel):
+    """The twin's pending bubble; its text and the slots message follow as events."""
+    message: Message
+
+
+class PickIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    option_id: str
+
+
+class PickOut(BaseModel):
+    # The slots message with `meta.picked` set, and the `booked` system line.
+    slots: Message
+    booked: Message
 
 
 # ---------------------------------------------------------------- events of GET /api/chats/events (01-tecnica.md §6)

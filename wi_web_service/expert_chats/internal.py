@@ -21,7 +21,7 @@ from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone
 from wi_web_service.expert_onboarding.router import fail
 
-from . import service
+from . import hooks, service
 from .deps import require_chats_enabled
 
 router = APIRouter(tags=["expert-chats-internal"],
@@ -60,12 +60,18 @@ async def open_chat(body: OpenChatIn) -> OpenChatOut:
                 fail(404, "user_not_found")
             user_id = user.id
         try:
-            chat = await service.open_chat(session, user_id, body.expert_id, body.question,
-                                           expertise_id=body.expertise_id, topic=body.topic)
+            opened = await service.open_chat_with_message(session, user_id, body.expert_id, body.question,
+                                                          expertise_id=body.expertise_id, topic=body.topic)
         except service.OpenChatError as error:
             fail(error.status, error.code)
+        chat = opened.chat
         url = await service.create_chat_link(session, user_id, chat.id)
-        return OpenChatOut(chat_id=chat.id, url=url)
+        out = OpenChatOut(chat_id=chat.id, url=url)
+    if opened.followed_up:
+        # A new question in a chat whose first reply already started (E08): the same path as a
+        # message sent in the app (both sides see it; the twin answers if it is effective).
+        await hooks.notify_saved(chat, [opened.message])
+    return out
 
 
 class ChatLinkIn(BaseModel):
