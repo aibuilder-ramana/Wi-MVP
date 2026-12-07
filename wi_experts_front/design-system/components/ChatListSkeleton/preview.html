@@ -1,0 +1,15 @@
+<!-- @dsCard group="Status" height=260 subtitle="The chat list while it loads: grey rows with the shape of a chat row." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.list{max-width:var(--size-screen)}
+.row{display:flex;align-items:center;gap:var(--space-3);min-height:var(--size-touch);padding:var(--space-3) var(--space-4);box-sizing:border-box;background:var(--surface-card);border-bottom:1px solid var(--border-subtle)}
+.bar{background:var(--border-subtle);border-radius:var(--radius-pill);animation:p 1.6s ease-in-out infinite}
+.av{width:var(--size-avatar-list);height:var(--size-avatar-list);border-radius:var(--radius-pill);background:var(--border-subtle);flex:none;animation:p 1.6s ease-in-out infinite}
+.col{flex:1;display:flex;flex-direction:column;gap:var(--space-2)}
+@keyframes p{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.bar,.av{animation:none}}
+</style></head><body><div class="list" role="status" aria-label="Loading chats">
+<div class="row"><span class="av"></span><span class="col"><span class="bar" style="height:14px;width:50%"></span><span class="bar" style="height:12px;width:60%"></span></span><span class="bar" style="height:12px;width:40px"></span></div>
+<div class="row"><span class="av"></span><span class="col"><span class="bar" style="height:14px;width:40%"></span><span class="bar" style="height:12px;width:80%"></span></span><span class="bar" style="height:12px;width:40px"></span></div>
+<div class="row"><span class="av"></span><span class="col"><span class="bar" style="height:14px;width:50%"></span><span class="bar" style="height:12px;width:80%"></span></span><span class="bar" style="height:12px;width:40px"></span></div>
+</div></body></html>

@@ -67,8 +67,9 @@ export function ChatListItem({
     onLongPress?.();
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (!onLongPress || (e.pointerType === "mouse" && e.button !== 0)) return;
+    // Every new press starts clean (a right-click leaves `fired` set, and no click follows it).
     fired.current = false;
+    if (!onLongPress || (e.pointerType === "mouse" && e.button !== 0)) return;
     origin.current = { x: e.clientX, y: e.clientY };
     cancel();
     timer.current = setTimeout(fire, LONG_PRESS_MS);
@@ -94,7 +95,11 @@ export function ChatListItem({
         onContextMenu={(e) => {
           if (!onLongPress) return;
           e.preventDefault();
+          cancel();
           fire();
+        }}
+        onKeyDown={() => {
+          fired.current = false;
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

@@ -11,7 +11,9 @@
     "components/Callout/README.md",
     "components/ChatBubble/README.md",
     "components/ChatHeader/README.md",
+    "components/ChatListHeader/README.md",
     "components/ChatListItem/README.md",
+    "components/ChatListSkeleton/README.md",
     "components/Chip/README.md",
     "components/Composer/README.md",
     "components/ConnectionBanner/README.md",
@@ -83,9 +85,19 @@
       "summary": "The top of a chat: back, avatar, name and a line under it; a ⋮ menu (user), the AI twin switch (expert) or nothing (Wi)."
     },
     {
+      "name": "ChatListHeader",
+      "group": "Layout",
+      "summary": "The chat list header: the Wi logo on the left and the ⋮ menu on the right."
+    },
+    {
       "name": "ChatListItem",
       "group": "Containers",
       "summary": "One row of the chat list: avatar, name, last line with ticks, time, unread count, pin; long-press to select."
+    },
+    {
+      "name": "ChatListSkeleton",
+      "group": "Status",
+      "summary": "The chat list while it loads: grey rows with the shape of a chat row."
     },
     {
       "name": "Chip",

@@ -13,7 +13,9 @@ import {
   CalendarIcon,
   ChatBubble,
   ChatHeader,
+  ChatListHeader,
   ChatListItem,
+  ChatListSkeleton,
   ChevronRightIcon,
   Composer,
   ConnectionBanner,
@@ -141,10 +143,7 @@ function ChatListDemo() {
           ]}
         />
       ) : (
-        <header className="flex min-h-16 items-center justify-between border-b border-border-subtle pr-2 pl-4">
-          <span className="h3 text-brand-blue">Wi</span>
-          <Menu items={[]} label="Chat list options" />
-        </header>
+        <ChatListHeader />
       )}
       <ul className="m-0 p-0">
         {chats.map((c) => (
@@ -402,6 +401,10 @@ export default function UiShowcase() {
 
       <Frame title="ChatListItem · SelectionBar" note="Long-press a row. Pin and Twin on/off; Select all chats.">
         <ChatListDemo />
+      </Frame>
+
+      <Frame title="ChatListSkeleton" note="The list while it loads.">
+        <ChatListSkeleton rows={3} />
       </Frame>
 
       <Frame title="Switch">

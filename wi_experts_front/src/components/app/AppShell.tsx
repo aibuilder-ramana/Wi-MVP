@@ -1,6 +1,6 @@
 "use client";
 // The frame of the chats area's tab screens (Chats, Twin, Profile, Settings): header with
-// the title, the footer by role, and the session rules in one place.
+// only the title (no logo; the chat list passes its own header), the footer by role, and the session rules in one place.
 //   - no session            -> /login?next=<where you were>
 //   - chats off (404)       -> a short "not available" message
 //   - `expertOnly` + a user -> /chats
@@ -30,6 +30,8 @@ export function AppShell({
   title,
   active,
   expertOnly = false,
+  header,
+  flush = false,
   children,
 }: {
   /** The header label: only the title ("Twin", "Profile", "Settings"). */
@@ -38,6 +40,10 @@ export function AppShell({
   active?: TabId;
   /** Twin and Settings: a plain user is sent to the chat list. */
   expertOnly?: boolean;
+  /** Replaces the title header (the chat list has its own: logo + ⋮, or the selection bar). */
+  header?: ReactNode;
+  /** Edge-to-edge content (the chat list's rows). */
+  flush?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -52,7 +58,7 @@ export function AppShell({
 
   if (session.status !== "ready" || blocked) {
     return (
-      <Screen header={<ScreenHeader label={title} />}>
+      <Screen header={header ?? <ScreenHeader label={title} logo={false} />} flush={flush}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           {session.status === "error" ? (
             <>
@@ -73,11 +79,12 @@ export function AppShell({
     <Screen
       header={
         <>
-          <ScreenHeader label={title} />
+          {header ?? <ScreenHeader label={title} logo={false} />}
           <LiveConnection />
         </>
       }
       nav={active && <AppTabBar active={active} />}
+      flush={flush}
     >
       {children}
     </Screen>

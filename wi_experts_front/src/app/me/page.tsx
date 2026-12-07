@@ -56,7 +56,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
 
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label={label} />} nav={nav}>
+      <Screen header={<ScreenHeader label={label} logo={!chats} />} nav={nav}>
         <div className="flex flex-1 items-center justify-center">
           {state.status === "error" ? (
             <div className="flex flex-col items-center gap-3">
@@ -81,7 +81,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
 
   return (
     <Screen
-      header={<ScreenHeader label={label} />}
+      header={<ScreenHeader label={label} logo={!chats} />}
       nav={nav}
       footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} />}
     >

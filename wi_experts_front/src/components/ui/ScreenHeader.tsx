@@ -10,8 +10,11 @@ import { Logo } from "./Logo";
 export function ScreenHeader({
   label = "Building Your Wi",
   progress,
+  logo = true,
 }: {
   label?: string;
+  /** The Wi mark next to the label. Off on the chats area's tab screens (Twin, Profile, Settings): title only. */
+  logo?: boolean;
   /** 0–1. Omit to hide the bar. */
   progress?: number;
 }) {
@@ -19,7 +22,7 @@ export function ScreenHeader({
   return (
     <header className="flex flex-col gap-3.5 border-b border-border-subtle bg-surface-card px-5 pt-4 pb-4">
       <div className="flex min-h-touch items-center gap-2.5">
-        <Logo size={28} />
+        {logo && <Logo size={28} />}
         <span className="header-title flex-1 text-ink">{label}</span>
       </div>
       {pct !== null && (

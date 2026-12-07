@@ -36,7 +36,7 @@ Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 an
 2. **Scrolling content**: `space-5` side padding, about 20–22px between sections.
 3. **Sticky footer**: white, `border-subtle` top hairline, `shadow-footer`, holding the main button (and at most one quiet link under it).
 
-The screen is `w-full max-w-screen-mobile` (390px on wide displays, never wider than the phone: a 375px phone shows it whole, nothing is cut). The tab screens of the chats area add a fourth part under the footer: the `TabBar` (React: the `nav` prop of `Screen`). Chat, expert profile and login screens have none.
+The screen is `w-full max-w-screen-mobile` (390px on wide displays, never wider than the phone: a 375px phone shows it whole, nothing is cut). The tab screens of the chats area add a fourth part under the footer: the `TabBar` (React: the `nav` prop of `Screen`). Chat, expert profile and login screens have none. A list of full-width rows (the chat list) uses `flush` (React: the `flush` prop of `Screen`): no side padding and no gap, so the rows run edge to edge.
 
 **Shape.** Inputs and small buttons `radius-md`, main buttons `radius-lg`, cards `radius-xl`, tags and badges `radius-pill`. Cards use a 1px `border-subtle` border rather than shadows; shadows are for the few raised hero cards only.
 
@@ -73,7 +73,7 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 
 ## Components
 
-Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListItem · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · Switch · Menu · Sheet · TabBar · InfoCard — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · Switch · Menu · Sheet · TabBar · InfoCard — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
 
 ## Changes and source of truth
 

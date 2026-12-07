@@ -7,5 +7,6 @@ The top of every onboarding screen: the 28px Wi logo, the header label and a pro
   - "Building Your Wi": from Google through the AI twin.
   - Then the step's own name: "Set your consultations", "Your profile is ready", "Get verified", "Get paid".
   - "Expert area": the expert's hub after onboarding (no progress bar).
+  - **Title only, no logo** (`logo={false}` in React): the tab screens of the chats area, "Twin", "Profile", "Settings" (00-producto §5.8). The Wi logo goes only in the chat list's own header (ChatListHeader).
 - Progress bar: 6px, `border-subtle` track, `brand-blue` fill, rounded. No "02 / 10" counters.
 - Sits under a white bar with a close (×) button and the address (beta.getwi.app/signup) in mockups.
