@@ -12,6 +12,8 @@ from .views import NO_NAME_EXPERT, avatar
 
 CURRENCY_SYMBOLS = {"INR": "₹", "USD": "$"}
 _PAISE_PER_RUPEE = 100
+# Real person verified by Wi (registered → silver); gold is above silver.
+VERIFIED_LIFECYCLES = frozenset({"silver", "gold"})
 
 
 def _group(digits: str, currency: str) -> str:
@@ -45,16 +47,16 @@ async def load_expert_profile(session: AsyncSession, chat: ExpertChat) -> Expert
     years = profile.get("years_experience")
     expertises = []
     for link, taxonomy, credential in bundle.expertises:
-        if link.status != "confirmed":
-            continue
-        status = state.credential_status(bundle, taxonomy, credential)
-        expertises.append(ExpertiseOut(id=link.expertise_id, name=link.title or taxonomy.name, verified=status == "verified",
-                                       credential_required=status != "not_required"))
+        # Only the expertises Wi backs (the same rule as state.offerable),
+        # and none carries a badge: "Verified by Wi" is one flag for the profile.
+        if link.status == "confirmed" and state.credential_status(bundle, taxonomy, credential) in state.OFFERABLE_CREDENTIALS:
+            expertises.append(ExpertiseOut(id=link.expertise_id, name=link.title or taxonomy.name))
     return ExpertProfileOut(
         first_name=first_name_of(expert.first_name, account.name if account else None), name=full,
         headline=profile.get("headline") or None, city=profile.get("city") or None,
         years_experience=years if isinstance(years, int) else None, about=profile.get("about") or None,
         avatar=avatar(expert.avatar_url or (account.avatar_url if account else None), full),
+        verified=expert.lifecycle in VERIFIED_LIFECYCLES,
         expertises=expertises,
         offerings=[OfferingOut(duration_minutes=o.duration_minutes, price=format_price(o.price_minor, o.currency),
                                price_minor=o.price_minor, currency=o.currency) for o in bundle.offerings],

@@ -170,10 +170,6 @@ class TypingIn(BaseModel):
 class ExpertiseOut(BaseModel):
     id: str
     name: str
-    # Wi checked the credential this expertise needs ("Verified by Wi").
-    verified: bool
-    # Its credential has to be proven (verified or not): no badge without proof.
-    credential_required: bool
 
 
 class OfferingOut(BaseModel):
@@ -193,6 +189,9 @@ class ExpertProfileOut(BaseModel):
     years_experience: int | None
     about: str | None
     avatar: Avatar
+    # The real person was verified by Wi (lifecycle silver or gold): one badge, "Verified by Wi".
+    verified: bool
+    # Only the expertises Wi backs: no credential needed, or a verified one. No badge each.
     expertises: list[ExpertiseOut]
     offerings: list[OfferingOut]
 

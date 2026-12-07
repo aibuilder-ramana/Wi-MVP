@@ -110,8 +110,8 @@ def test_the_expert_profile_is_public_and_has_nothing_private(live_db, client, c
     assert (body["first_name"], body["headline"], body["city"], body["years_experience"]) == (
         world.expert.first_name, "Dog walker and vet", "Austin", 8)
     assert body["about"].startswith("I love dogs") and body["avatar"]["initials"]
-    assert {e["id"]: (e["verified"], e["credential_required"]) for e in body["expertises"]} == {
-        "dog_walker": (False, False), "veterinarian": (False, True)}   # a licence is needed and not verified: no badge
+    # Only what Wi backs; the vet licence is not verified, so it is left out. No per-expertise badge.
+    assert body["expertises"] == [{"id": "dog_walker", "name": body["expertises"][0]["name"]}]
     assert [(o["duration_minutes"], o["currency"]) for o in body["offerings"]] == [(30, "USD"), (60, "USD")]
     assert all(o["price"].startswith("$") and o["price_minor"] > 0 for o in body["offerings"])
     dump = response.text
@@ -119,7 +119,7 @@ def test_the_expert_profile_is_public_and_has_nothing_private(live_db, client, c
                     str(world.expert.id), str(world.expert.user_id)):
         assert private not in dump
     assert set(body) == {"first_name", "name", "headline", "city", "years_experience", "about", "avatar",
-                         "expertises", "offerings"}
+                         "verified", "expertises", "offerings"}
 
 
 @requires_db
@@ -136,18 +136,30 @@ def test_only_the_user_of_the_chat_sees_the_profile(live_db, client, chats_on): 
 
 
 @requires_db
-def test_the_profile_marks_verified_credentials_and_hides_unconfirmed_expertises(live_db, client, chats_on):  # noqa: F811
+def test_the_profile_shows_only_expertises_wi_backs(live_db, client, chats_on):  # noqa: F811
     from wi_common.db.models import ExpertCredential, ExpertExpertise
     world = _world(live_db, client, chats_on)
     # The seeded vet expertise needs a US licence (test taxonomy): confirmed, no credential yet.
     vet = live_db.scalars(select(ExpertExpertise).where(ExpertExpertise.expertise_id == "veterinarian"))[0]
-    get = lambda: {e["id"]: e for e in _as(client, world.consumer).get(f"/api/chats/{world.chat}/expert").json()["expertises"]}  # noqa: E731
-    assert get()["veterinarian"]["credential_required"] is True and get()["veterinarian"]["verified"] is False
-    live_db.add(ExpertCredential(expert_expertise_id=vet.id, register="State veterinary board", registration_number="123",
-                                 status="verified"))
-    assert get()["veterinarian"]["verified"] is True
+    get = lambda: [e["id"] for e in _as(client, world.consumer).get(f"/api/chats/{world.chat}/expert").json()["expertises"]]  # noqa: E731
+    assert get() == ["dog_walker"]                       # the licence is not verified: Wi does not back it
+    credential = live_db.add(ExpertCredential(expert_expertise_id=vet.id, register="State veterinary board",
+                                              registration_number="123", status="pending"))
+    assert get() == ["dog_walker"]                       # pending is not verified either
+    live_db.sql("UPDATE expert_credentials SET status = 'verified' WHERE id = :id", id=credential.id)
+    assert sorted(get()) == ["dog_walker", "veterinarian"]
     live_db.sql("UPDATE expert_expertises SET status = 'not_me' WHERE id = :id", id=vet.id)
-    assert "veterinarian" not in get()
+    assert get() == ["dog_walker"]                       # unconfirmed: never shown
+
+
+@requires_db
+@pytest.mark.parametrize("lifecycle,verified", [("onboarding", False), ("registered", False), ("silver", True), ("gold", True)])
+def test_the_profile_is_verified_when_the_expert_is_silver_or_gold(live_db, client, chats_on, lifecycle, verified):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    live_db.sql("UPDATE experts SET lifecycle = :l WHERE id = :id", l=lifecycle, id=world.expert.id)
+    body = _as(client, world.consumer).get(f"/api/chats/{world.chat}/expert").json()
+    assert body["verified"] is verified
+    assert all(set(e) == {"id", "name"} for e in body["expertises"])   # no badge per expertise
 
 
 @requires_db
