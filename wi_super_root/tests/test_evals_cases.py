@@ -1,5 +1,5 @@
 """The hand-run evals (evals_reply_router.py, evals_missing_details.py,
-evals_reminders.py) must be well-formed - an expected item that is
+evals_reminders.py, evals_untrusted.py, evals_clarify.py) must be well-formed - an expected item that is
 waiting, an answer it takes, a time that parses - and their pass checks
 must judge correctly, or a pass would mean nothing. No model is called
 here: the runners are tested with the model stubbed."""
@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage
 
 from wi_nudges import time_rules
 from wi_nudges.reading import SETTINGS
+from wi_super_root import evals_clarify as cl
 from wi_super_root import evals_missing_details as md
 from wi_super_root import evals_reminders as rem
 from wi_super_root import evals_reply_router as rr
@@ -19,6 +20,7 @@ from wi_super_root.agent.clarify.missing_details import Settled
 from wi_super_root.agent.reply.router import DECISIONS, Decision
 from wi_super_root.agent.tools import ALL_TOOLS
 from wi_super_root.agent.waiting.store import DETAILS_ANSWER, JUST_SUGGEST_ANSWER, MAKE_PLAN_ANSWER
+from wi_super_root.config import get_settings
 
 # --- the reply router -------------------------------------------------------------------------
 
@@ -205,3 +207,45 @@ def test_an_ambiguous_phrase_passes_on_either_reading_only_when_confirmed():
         assert rem.time_passed(case, time_rules.Resolved(due_local=due, confirm=True), None)
         assert not rem.time_passed(case, time_rules.Resolved(due_local=due, confirm=False), None)
     assert not rem.time_passed(case, time_rules.Resolved(due_local=datetime(2026, 11, 13, 17, 0), confirm=True), None)
+
+
+# --- clarify: the second reading on high-stakes questions -----------------------------------------
+
+
+def test_clarify_cases_are_well_formed():
+    names = [c.name for c in cl.CASES]
+    assert len(set(names)) == len(names)
+    assert sum(bool(c.about) for c in cl.CASES) >= 12 and sum(not c.about for c in cl.CASES) >= 4   # clear controls
+    assert all(word == word.lower() for c in cl.CASES for word in c.about)
+
+
+def test_clarify_pass_check():
+    from wi_super_root.agent.clarify.question import Check, Question
+    whose = Question("whose", "Is it for you or your child?", "you", 9, ("Me", "My child"))
+    asks = Check("medicine", "simple", ask=(whose,), added=("whose",))
+    ambiguous, clear = cl.CASES[1], next(c for c in cl.CASES if not c.about)
+    assert cl.passed(ambiguous, asks) and not cl.passed(ambiguous, Check("medicine", "simple"))
+    assert cl.passed(clear, Check("tax", "simple")) and not cl.passed(clear, asks)
+    assert not cl.passed(ambiguous, None)
+
+
+async def test_clarify_run_uses_the_real_check_with_the_model_stubbed(monkeypatch, capsys):
+    import json
+
+    from wi_super_root.agent.clarify import question as clarify_question
+    monkeypatch.setattr(get_settings().agent, "clarify_second_reading", False)     # run() turns it on; restored after
+
+    class Model:
+        def complete(self, system, user, *a, **k):
+            if "readings" in system:
+                return json.dumps({"readings": ["one", "two"], "differ_on": [
+                    {"fact": "who_for", "cost_if_wrong": "high", "ask": "Who is it for - you or a child?",
+                     "options": ["Me", "A child"], "assume": "an adult"}]})
+            return json.dumps({"kind": "medicine", "complexity": "simple", "urgent": False, "high_stakes": True,
+                               "answers_wis_questions": False, "known": [], "missing": []})
+
+    monkeypatch.setattr(clarify_question, "fast_client", lambda usage: Model())
+    results = await cl.run(cl.CASES[:2])
+    assert [c.ask[0].key for _, c in results] == ["who_for", "who_for"]
+    assert cl.print_report(results) == 1                       # "who" is about the medicine case, not the shares one
+    assert "1/2 clarify second-reading cases passed; 2 asked question(s) came from it" in capsys.readouterr().out

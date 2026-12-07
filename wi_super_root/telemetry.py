@@ -44,6 +44,10 @@ email_undo = _meter.create_counter(
     "wi.agent.email.undo", unit="{email}",
     description="Undo for email (agent/waiting/undo_send.py): queued, sent, undone, too_late",
 )
+clarify_second_reading = _meter.create_counter(
+    "wi.agent.clarify.second_reading", unit="{question}",
+    description="Second reading on high-stakes questions (agent/clarify/question.py): added, nothing, failed; asked = questions it added that were asked",
+)
 turn_lock = _meter.create_counter(
     "wi.agent.turn.lock", unit="{turn}",
     description="The cross-process per-person turn lock (whatsapp/turn_lock.py): held, timed_out, no_database",

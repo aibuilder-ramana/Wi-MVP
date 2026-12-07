@@ -10,8 +10,11 @@ from wi_super_root.config import get_settings
 def _no_clarification_model_calls(monkeypatch):
     """Clarification inside get_answer is on by default in production; in
     tests it is off unless a test turns it on (test_clarify_question.py
-    stubs its model), so no test ever reaches a real model through it."""
+    stubs its model), so no test ever reaches a real model through it. The
+    second reading on high-stakes questions is off too, unless a test turns
+    it on with its model stubbed."""
     monkeypatch.setattr(get_settings().agent, "clarify_in_answer", "off")
+    monkeypatch.setattr(get_settings().agent, "clarify_second_reading", False)
 
 
 @pytest.fixture(autouse=True)

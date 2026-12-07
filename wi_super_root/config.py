@@ -78,6 +78,10 @@ class AgentConfig(BaseSettings):
     # added at once with [Undo] instead of a draft and a yes (calendar_tool).
     # Events with attendees always need the yes: invites go to other people.
     calendar_holds_at_once: bool = True
+    # A second reading for high-stakes questions (agent/clarify/question.py):
+    # one more fast call lists the ways the request could be read and the
+    # facts they disagree on; those join the missing list. Off: one reading.
+    clarify_second_reading: bool = True
     # How long the agent keeps a conversation (retention.py): older
     # turns become a short summary and their checkpoints are deleted.
     chat_retention_days: int = Field(default=30, ge=1)
