@@ -10,6 +10,9 @@ carries out the Plan.
                                                       what code can't finish, the agent with a note
     never mind                                        "Okay, I've dropped it."
     which item?                                       "Which one do you mean?" listing them
+    answer or new? (check)                            "Is this your answer to ..., or something new?"
+                                                      [It's for that] [Something new]; then the answer
+                                                      with the saved message, or the message as new
     show it again                                     the item once more, with its buttons
     thanks, ok, hi                                    a short reply
     rubbish                                           "Sorry, I didn't get that..."
@@ -43,7 +46,9 @@ TAP_WORDS = {
     "y": "Yes", "n": "No", undo_send.UNDO_ANSWER: "Undo", pending.JUST_SUGGEST_ANSWER: "Just suggest - go ahead and assume the rest.",
     pending.MAKE_PLAN_ANSWER: "Yes, make it a plan Wi tracks with me.",
     open_items.RESUME: "Finish it", open_items.DROP: "Drop it",
+    pending.FOR_THAT_ANSWER: "It's for that", pending.NEW_THING_ANSWER: "Something new",
 }
+CHECK_QUOTE_CHARS = 80
 
 
 @dataclass
@@ -95,37 +100,108 @@ def _count(decision: str, kind: str = "") -> None:
     telemetry.reply_decisions.add(1, {"decision": decision, "kind": kind or "none"})
 
 
+async def _clarify_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
+                          config: RunnableConfig, message: str) -> Plan:
+    ref, payload = pending.ref(item), item.payload or {}
+    if code in (pending.DETAILS_ANSWER, pending.JUST_SUGGEST_ANSWER):
+        await open_items.close(user_id, ref)
+        details = JUST_SUGGEST_DETAILS if code == pending.JUST_SUGGEST_ANSWER else ""
+        return Plan(answer=request or str(payload.get("request") or ""), details=details)
+    await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
+    return Plan(reply=_text(open_items.DROPPED), tool="drop")
+
+
+async def _plan_offer_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
+                             config: RunnableConfig, message: str) -> Plan:
+    await open_items.close(user_id, pending.ref(item))
+    if code == pending.MAKE_PLAN_ANSWER:
+        return Plan(answer=str((item.payload or {}).get("question") or request), make_plan=True)
+    return Plan(reply=_text(open_items.NO_PLAN), tool="no_plan")
+
+
+async def _details_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
+                          config: RunnableConfig, message: str) -> Plan:
+    ref, payload = pending.ref(item), item.payload or {}
+    if code == pending.DETAILS_ANSWER:
+        finished = await clarify.answer(user_id, payload, message, config)
+        if finished is not None:
+            return Plan(reply=_from_tool(finished), tool=str(payload.get("tool") or "details"))
+        return Plan(note=Decision("answer", ref, code, pending.describe(item)).note() or "")
+    await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
+    return Plan(reply=_text(open_items.DROPPED), tool="drop")
+
+
+async def _check_answer(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - one shape for every kind
+                        config: RunnableConfig, message: str) -> Plan:
+    return await _after_check(user_id, item, code, config)
+
+
+_QUESTION_HANDLERS = {
+    pending.CLARIFY_KIND: _clarify_answer, pending.PLAN_OFFER_KIND: _plan_offer_answer,
+    pending.AWAITING_KIND: _details_answer, pending.REPLY_CHECK_KIND: _check_answer,
+}
+
+
 async def _answer_item(user_id: uuid.UUID, item: PendingAgentAction, code: str, request: str,  # noqa: PLR0913 - the answer's parts
                        config: RunnableConfig, message: str = "") -> Plan:
     """An answer (typed or tapped) to one waiting item."""
-    ref, payload = pending.ref(item), item.payload or {}
     _count("answer", item.kind)
-    if item.kind == pending.CLARIFY_KIND:
-        if code in (pending.DETAILS_ANSWER, pending.JUST_SUGGEST_ANSWER):
-            await open_items.close(user_id, ref)
-            details = JUST_SUGGEST_DETAILS if code == pending.JUST_SUGGEST_ANSWER else ""
-            return Plan(answer=request or str(payload.get("request") or ""), details=details)
-        await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
-        return Plan(reply=_text(open_items.DROPPED), tool="drop")
-    if item.kind == pending.PLAN_OFFER_KIND:
-        await open_items.close(user_id, ref)
-        if code == pending.MAKE_PLAN_ANSWER:
-            return Plan(answer=str(payload.get("question") or request), make_plan=True)
-        return Plan(reply=_text(open_items.NO_PLAN), tool="no_plan")
-    if item.kind == pending.AWAITING_KIND:
-        if code == pending.DETAILS_ANSWER:
-            finished = await clarify.answer(user_id, payload, message, config)
-            if finished is not None:
-                return Plan(reply=_from_tool(finished), tool=str(payload.get("tool") or "details"))
-            return Plan(note=Decision("answer", ref, code, pending.describe(item)).note() or "")
-        await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
-        return Plan(reply=_text(open_items.DROPPED), tool="drop")
+    handler = _QUESTION_HANDLERS.get(item.kind)
+    if handler is not None:
+        return await handler(user_id, item, code, request, config, message)
     if code == undo_send.UNDO_ANSWER:
         return await _undo(user_id, item, config)
     # A draft or a reminder question.
+    ref = pending.ref(item)
     if code == "n":
         return Plan(reply=_from_tool(await drafts.cancel(config, ref)), tool="cancel_pending")
     return Plan(reply=_from_tool(await drafts.carry_out(config, ref, code)), tool="confirm_pending")
+
+
+async def _ask_check(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
+    """The router couldn't tell an answer from a new request: Wi asks, and
+    keeps the message, so either button carries it on."""
+    item = next((i for i in items if i.ref == decision.item), None)
+    about = (item.text if item else "") or "what Wi asked"
+    asked = await open_items.find(user_id, decision.item)
+    question = str(((asked.payload or {}) if asked else {}).get("question") or about)
+    ref = await open_items.open_item(user_id, pending.REPLY_CHECK_KIND, {
+        "message": message, "item": decision.item, "answer": decision.answer, "request": decision.request,
+        "about": about, "question": question})
+    quoted = message if len(message) <= CHECK_QUOTE_CHARS else message[:CHECK_QUOTE_CHARS - 3] + "..."
+    text = f'Just checking - is "{quoted}" your answer to this, or something new?\n\n{question}'
+    return Plan(reply=_text(text, [open_items.button(ref, pending.FOR_THAT_ANSWER, _for_label(asked)),
+                                   open_items.button(ref, pending.NEW_THING_ANSWER, "Something new")]), tool="check")
+
+
+# The [It's for that] button names what it is for, so the choice is plain (titles: 20 characters at most).
+_FOR_TOOL = {"draft_send_email": "For the email", "draft_reply_email": "For the email", "draft_create_event": "For the event",
+             "draft_update_event": "For the event", "search_food": "For the order"}
+_FOR_KIND = {pending.CLARIFY_KIND: "It's my answer", pending.PLAN_OFFER_KIND: "Yes, make a plan",
+             "send_email": "For the email", "create_event": "For the event"}
+
+
+def _for_label(asked: PendingAgentAction | None) -> str:
+    if asked is None:
+        return "It's for that"
+    tool = str((asked.payload or {}).get("tool") or "")
+    return _FOR_TOOL.get(tool) or _FOR_KIND.get(asked.kind) or "It's for that"
+
+
+async def _after_check(user_id: uuid.UUID, check: PendingAgentAction, code: str, config: RunnableConfig) -> Plan:
+    """[It's for that]: the saved message answers the item it was checked
+    against. [Something new]: the saved message, as a new request."""
+    p = check.payload or {}
+    message = str(p.get("message") or "")
+    await open_items.close(user_id, pending.ref(check))
+    if code == pending.NEW_THING_ANSWER:
+        return Plan(words=message)
+    target = await open_items.find(user_id, str(p.get("item") or ""))
+    if target is None:
+        return Plan(reply=_text(open_items.NOT_OPEN))
+    plan = await _answer_item(user_id, target, str(p.get("answer") or ""), str(p.get("request") or ""), config, message)
+    plan.words = plan.words or message
+    return plan
 
 
 async def _show_again(user_id: uuid.UUID, ref: str) -> Plan:
@@ -163,31 +239,33 @@ async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfi
         await open_items.close(user_id, ref, PendingActionStatus.CANCELLED)
         return Plan(reply=_text(open_items.DROPPED), tool="drop", words=words)
     plan = await _answer_item(user_id, item, code, "", config)
-    plan.words = words
+    plan.words = plan.words or words              # [It's for that] / [Something new] carry the saved message
     return plan
+
+
+async def _not_an_answer(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, message: str) -> Plan:
+    """Everything but an answer: a reply in code, or the agent (new, modify)."""
+    if decision.decision == "which":
+        return Plan(reply=_text(which_one(items)), tool="which")
+    if decision.decision == "check":
+        return await _ask_check(decision, items, user_id, message)
+    if decision.decision == "repeat":
+        return await _show_again(user_id, decision.item)
+    if decision.decision == "ack":
+        return Plan(reply=_text(decision.reply or ACK), tool="ack")
+    if decision.decision == "rubbish":
+        return Plan(reply=_text(RUBBISH), tool="rubbish")
+    if decision.decision == "modify":
+        return Plan(replaces=decision.item)
+    return Plan()
 
 
 async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.UUID, config: RunnableConfig,
                        message: str = "") -> Plan:
     """A typed message, as the router read it."""
-    if decision.decision == "which":
-        _count("which")
-        return Plan(reply=_text(which_one(items)), tool="which")
-    if decision.decision == "repeat":
-        _count("repeat")
-        return await _show_again(user_id, decision.item)
-    if decision.decision == "ack":
-        _count("ack")
-        return Plan(reply=_text(decision.reply or ACK), tool="ack")
-    if decision.decision == "rubbish":
-        _count("rubbish")
-        return Plan(reply=_text(RUBBISH), tool="rubbish")
-    if decision.decision == "modify":
-        _count("modify")
-        return Plan(replaces=decision.item)
     if decision.decision != "answer":
         _count(decision.decision)
-        return Plan()
+        return await _not_an_answer(decision, items, user_id, message)
     item = await open_items.find(user_id, decision.item)
     if item is None:
         _count("gone")

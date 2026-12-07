@@ -130,6 +130,25 @@ def test_no_day_means_today_if_still_ahead_else_the_next_time():
     assert later.due_local == datetime(2026, 10, 30, 11, 0) and "next time that comes around" in later.assumptions
 
 
+def test_an_hour_without_am_pm_and_no_day_is_the_next_time_the_clock_reads_it():
+    """Live 2026-12-07: "remind me on 7:25 ist" at 7:22 PM was set for 7:25 AM tomorrow."""
+    at_722_pm = datetime(2026, 12, 7, 13, 52, tzinfo=UTC)                     # 7:22 PM IST
+    r = time_rules.resolve(Reading(clock=time(7, 25), no_am_pm=True, sure=True), at_722_pm, "Asia/Kolkata")
+    assert r.due_local == datetime(2026, 12, 7, 19, 25) and "assuming PM" in r.assumptions
+    assert "next time that comes around" not in r.assumptions
+    at_8_am = datetime(2026, 12, 7, 2, 30, tzinfo=UTC)                         # 8:00 AM IST
+    morning = time_rules.resolve(Reading(clock=time(9, 0), no_am_pm=True, sure=True), at_8_am, "Asia/Kolkata")
+    assert morning.due_local == datetime(2026, 12, 7, 9, 0) and "assuming AM" in morning.assumptions
+    assert place(clock=time(9, 30), no_am_pm=True).due_local == datetime(2026, 10, 29, 21, 30)   # 3 PM now: 9:30 PM
+
+
+def test_both_passed_today_or_late_night_keeps_the_bare_hour_rule():
+    assert place(clock=time(2, 0), no_am_pm=True).due_local == datetime(2026, 10, 30, 14, 0)    # never 2 AM unasked
+    late = datetime(2026, 10, 30, 6, 30, tzinfo=UTC)                           # 11:30 PM PDT: 7 AM and 7 PM passed
+    r = time_rules.resolve(Reading(clock=time(7, 0), no_am_pm=True, sure=True), late, TZ)
+    assert r.due_local == datetime(2026, 10, 30, 7, 0) and "assuming AM" in r.assumptions
+
+
 def test_midnight_to_4am_with_no_day_asks_which_day():
     r = place(clock=time(1, 0))
     assert r.needs == "which_day" and r.candidates == [datetime(2026, 10, 30, 1, 0), datetime(2026, 10, 31, 1, 0)]
