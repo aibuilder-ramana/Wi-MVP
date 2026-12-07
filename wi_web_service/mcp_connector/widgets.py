@@ -7,6 +7,16 @@ so the user taps instead of typing.
                   [Ask {first name}] [Book a call] [Profile] open Wi's expert
                   page (chatting, booking and payment stay on Wi); [Another
                   expert] asks the assistant for a new one
+    MENU_URI      wi_menu's card, when the user picks @Wi with no request:
+                  what Wi does, as buttons - [Set up my Wi profile] (or
+                  [Update my Wi profile] when Wi has one) [What
+                  does Wi know about me?] and a box "What are you working
+                  on?" with [Find me a Wi Expert]. Each button sends that
+                  request into the chat (ui/message), so the assistant
+                  answers and calls Wi's tools as usual
+    INTERVIEW_URI wi_interview's card: the profile questions one at a time,
+                  the assistant's likely answers as buttons, a box for their
+                  own words, Skip; [Done] sends all answers as one message
     PROFILE_URI   show_wi_profile's draft: a tick box per item and
                   [Save to Wi] [Not now]; Save calls save_wi_profile directly
                   with the ticked items - no model in between
@@ -29,6 +39,8 @@ from typing import Any
 MIME_TYPE = "text/html;profile=mcp-app"
 EXPERT_URI = "ui://wi/expert-card.html"
 PROFILE_URI = "ui://wi/profile-review.html"
+MENU_URI = "ui://wi/menu.html"
+INTERVIEW_URI = "ui://wi/profile-interview.html"
 
 
 def resource_meta(image_origin: str | None = None) -> dict[str, Any]:
@@ -150,6 +162,12 @@ li label { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; cur
 li input { margin-top: 3px; }
 details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--muted); }
+input.ask { width: 100%; font: inherit; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: transparent; color: var(--fg); margin-top: 6px; }
+.section { margin-top: 14px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chips button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.step { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .summary-text { white-space: pre-wrap; margin-top: 6px; }
 """
 
@@ -279,5 +297,111 @@ _PROFILE_SCRIPT = """
 })();
 """
 
+_MENU_SCRIPT = """
+(function () {
+  var root = document.getElementById('root'), el = Wi.el;
+  function send(button, text) {
+    button.disabled = true;
+    Wi.say(text).catch(function () { button.disabled = false; });
+  }
+  function render(r) {
+    var profile = (r && r.profile) || {};
+    var label = profile.has_profile ? 'Update my Wi profile' : 'Set up my Wi profile';
+    root.textContent = '';
+    root.appendChild(el('div', 'kicker', 'Wi'));
+    root.appendChild(el('h1', null, 'What would you like to do?'));
+    if (profile.has_profile) {
+      root.appendChild(el('p', 'sub', 'Wi knows ' + (profile.items || 0) + ' things about you'
+        + (profile.updated ? ' \u00b7 profile updated ' + profile.updated : '')));
+    }
+    var row = el('div', 'row');
+    var setup = el('button', 'primary', label);
+    setup.onclick = function () { send(setup, label); };
+    var know = el('button', null, 'What does Wi know about me?');
+    know.onclick = function () { send(know, 'What does Wi know about me?'); };
+    row.appendChild(setup); row.appendChild(know);
+    root.appendChild(row);
+    root.appendChild(el('div', 'section', 'Talk to a Wi Expert'));
+    var box = el('input', 'ask'); box.placeholder = 'What are you working on? e.g. interview prep, a trip, a tax question';
+    box.maxLength = 300;
+    var find = el('button', null, 'Find me a Wi Expert');
+    function findExpert() {
+      var what = box.value.trim();
+      if (!what) { box.focus(); return; }
+      send(find, 'Find me a Wi Expert for: ' + what);
+    }
+    find.onclick = findExpert;
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') findExpert(); });
+    root.appendChild(box);
+    var row2 = el('div', 'row'); row2.appendChild(find); root.appendChild(row2);
+    root.appendChild(el('p', 'note', 'Real professionals you can chat with and book on Wi. Your profile helps Wi pick them and know you on WhatsApp.'));
+    Wi.resize();
+  }
+  render({});
+  Wi.start(render);
+})();
+"""
+
+_INTERVIEW_SCRIPT = """
+(function () {
+  var root = document.getElementById('root'), el = Wi.el;
+  var questions = [], answers = [], at = 0;
+  function finish() {
+    var lines = ['My answers for my Wi profile:'];
+    questions.forEach(function (q, i) { lines.push('- ' + q.question + ' ' + (answers[i] || '(skipped)')); });
+    root.textContent = '';
+    root.appendChild(el('div', 'kicker', 'Your Wi profile'));
+    root.appendChild(el('h1', null, 'Thanks - drafting your profile'));
+    root.appendChild(el('p', 'note', "You'll see it next, and nothing is saved until you tap Save to Wi."));
+    Wi.resize();
+    Wi.say(lines.join('\\n')).catch(function () { show(); });
+  }
+  function next(value) { answers[at] = value; at += 1; if (at >= questions.length) finish(); else show(); }
+  function show() {
+    var q = questions[at];
+    root.textContent = '';
+    root.appendChild(el('div', 'kicker', 'Your Wi profile'));
+    root.appendChild(el('div', 'step', 'Question ' + (at + 1) + ' of ' + questions.length));
+    root.appendChild(el('h1', null, q.question));
+    var picked = [], chips = el('div', 'chips');
+    (q.options || []).forEach(function (o) {
+      var b = el('button', null, o);
+      b.onclick = function () {
+        if (!q.multi) { next(o); return; }
+        var i = picked.indexOf(o);
+        if (i >= 0) picked.splice(i, 1); else picked.push(o);
+        b.classList.toggle('on', i < 0);
+      };
+      chips.appendChild(b);
+    });
+    root.appendChild(chips);
+    var box = el('input', 'ask'); box.placeholder = q.options && q.options.length ? 'Or in your own words' : 'Your answer';
+    box.maxLength = 300;
+    root.appendChild(box);
+    var row = el('div', 'row');
+    var go = el('button', 'primary', at + 1 >= questions.length ? 'Done' : 'Next');
+    go.onclick = function () {
+      var parts = picked.slice(), own = box.value.trim();
+      if (own) parts.push(own);
+      if (!parts.length) { box.focus(); return; }
+      next(parts.join('; '));
+    };
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.onclick(); });
+    var skip = el('button', null, 'Skip');
+    skip.onclick = function () { next(''); };
+    row.appendChild(go); row.appendChild(skip);
+    root.appendChild(row);
+    Wi.resize();
+  }
+  Wi.start(function (r) {
+    questions = (r.questions || []).filter(function (q) { return q && q.question; });
+    answers = []; at = 0;
+    if (questions.length) show();
+  });
+})();
+"""
+
 EXPERT_HTML = _page("Wi Expert", _EXPERT_SCRIPT)
+INTERVIEW_HTML = _page("Your Wi profile", _INTERVIEW_SCRIPT)
+MENU_HTML = _page("Wi", _MENU_SCRIPT)
 PROFILE_HTML = _page("Your Wi profile", _PROFILE_SCRIPT)

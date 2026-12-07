@@ -176,7 +176,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     page = app.get(consent_url)
     assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
     assert "Read your email, calendar, contacts or reminders" in page.text   # says what it can't do
-    assert "Find a Wi Expert" in page.text
+    assert "Find a Wi Expert" in page.text and "Set up my Wi profile" in page.text    # what to say once connected
 
     back = _allow(app, request_id)
     assert back.status_code == 200 and "Returning to Claude" in back.text
@@ -196,7 +196,8 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"find_wi_expert", "get_wi_profile", "show_wi_profile", "save_wi_profile"}
+    assert set(tools) == {"wi_menu", "wi_interview", "find_wi_expert", "get_wi_profile", "show_wi_profile",
+                          "save_wi_profile"}
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
     assert tools["get_wi_profile"]["annotations"]["readOnlyHint"] is True
     assert tools["save_wi_profile"]["annotations"]["readOnlyHint"] is False
@@ -242,6 +243,34 @@ def test_the_tools_name_their_cards(app, world):
     assert tools["find_wi_expert"]["_meta"]["openai/outputTemplate"] == widgets.EXPERT_URI
     assert tools["show_wi_profile"]["_meta"]["ui"]["resourceUri"] == widgets.PROFILE_URI
     assert tools["show_wi_profile"]["annotations"]["readOnlyHint"] is True
+    assert tools["wi_menu"]["_meta"]["ui"]["resourceUri"] == widgets.MENU_URI
+    assert tools["wi_interview"]["_meta"]["ui"]["resourceUri"] == widgets.INTERVIEW_URI
+
+
+def test_the_menu_offers_set_up_or_update(app, world, monkeypatch):
+    access = _connected(app)
+    menu = _mcp(app, access, "tools/call", {"name": "wi_menu", "arguments": {}}, id_=3).json()["result"]
+    assert "Set up my Wi profile" in menu["structuredContent"]["options"]       # Wi knows nothing yet
+    assert world["calls"][-1][0] == "profile"                                    # it only reads
+
+    async def known(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
+        return {"preferences": ["Vegetarian"], "memories": ["Works as a backend engineer"],
+                "summary_from_this_assistant": None, "summary_updated": None}
+
+    monkeypatch.setattr(server, "_call", known)
+    menu = _mcp(app, access, "tools/call", {"name": "wi_menu", "arguments": {}}, id_=4).json()["result"]
+    assert "Update my Wi profile" in menu["structuredContent"]["options"]
+    assert menu["structuredContent"]["profile"] == {"has_profile": True, "items": 2, "updated": None}
+
+
+def test_the_interview_is_trimmed_and_saves_nothing(app, world):
+    access = _connected(app)
+    questions = [{"question": f" Q{i} ", "options": ["a", " ", "b", "c", "d", "e", "f"]} for i in range(8)]
+    asked = _mcp(app, access, "tools/call", {"name": "wi_interview", "arguments": {"questions": questions}},
+                 id_=3).json()["result"]["structuredContent"]["questions"]
+    assert len(asked) == server.MAX_QUESTIONS and asked[0] == {"question": "Q0", "options": ["a", "b", "c", "d", "e"],
+                                                                "multi": False}
+    assert world["calls"] == []
 
 
 def test_showing_the_profile_card_saves_nothing(app, world):
@@ -256,8 +285,9 @@ def test_showing_the_profile_card_saves_nothing(app, world):
 def test_the_cards_are_served_as_mcp_apps(app, world):
     access = _connected(app)
     listed = {r["uri"]: r for r in _mcp(app, access, "resources/list", id_=2).json()["result"]["resources"]}
-    assert set(listed) >= {widgets.EXPERT_URI, widgets.PROFILE_URI}
-    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.PROFILE_URI, "Save to Wi")):
+    assert set(listed) >= {widgets.EXPERT_URI, widgets.PROFILE_URI, widgets.MENU_URI, widgets.INTERVIEW_URI}
+    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.PROFILE_URI, "Save to Wi"),
+                       (widgets.MENU_URI, "Update my Wi profile"), (widgets.INTERVIEW_URI, "Skip")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
         assert content["text"].startswith("<!doctype html>") and needs in content["text"]

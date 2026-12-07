@@ -32,8 +32,16 @@ from .provider import WiOAuthProvider
 logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
 CAN = (
-    "Find a Wi Expert for your question (using your city) and give you the link to chat with them or book a call",
-    "See what Wi remembers about you, and save the profile of you that you approve there",
+    "Find a Wi Expert for your question (using your city) and show their card, with buttons to chat with them or "
+    "book a call on Wi",
+    "See what Wi remembers about you, and save the profile of you that you approve there - you untick what to "
+    "leave out and tap Save to Wi",
+)
+# What to say once connected: shown on the Allow page, each with a Copy button.
+TRY = (
+    ("Set up my Wi profile", "a card with everything it would save; untick anything and tap Save to Wi"),
+    ("I'm preparing for system design interviews in 6 weeks - how should I plan?",
+     "its answer, then a Wi Expert card: Ask, Book a call, Another expert"),
 )
 CANNOT = (
     "Read your email, calendar, contacts or reminders",
@@ -58,6 +66,9 @@ ul{{padding-left:18px;margin:6px 0 14px}} li{{margin:6px 0;line-height:1.4}} h2{
 input{{width:100%;box-sizing:border-box;padding:12px;font-size:16px;border:1px solid #d6dae2;border-radius:10px;margin:8px 0}}
 button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margin-top:8px;cursor:pointer}}
 .phone-row{{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}} label{{font-size:13px;color:#4a5263}}
+.try{{background:#f6f7f9;border-radius:12px;padding:10px 12px;margin:8px 0}}
+.try q{{display:block;font-weight:600;quotes:"\\201C" "\\201D"}} .try span{{display:block;font-size:13px;color:#7a8294;margin-top:2px}}
+.try button{{width:auto;margin:8px 0 0;padding:6px 12px;font-size:13px}}
 .primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
 </style></head><body><main class="card">{body}</main></body></html>""", status_code=status)
 
@@ -136,10 +147,15 @@ def _allow(request_id: str, client_name: str, who: str, user_id: uuid.UUID) -> H
     app, company = _assistant(client_name or "")
     can = "".join(f"<li>{html.escape(item)}</li>" for item in CAN)
     cannot = "".join(f"<li>{html.escape(item)}</li>" for item in CANNOT)
+    tries = "".join(
+        f'<div class="try"><q>{html.escape(say)}</q><span>{html.escape(gets)}</span>'
+        f'<button type="button" class="secondary" data-copy="{html.escape(say, quote=True)}">Copy</button></div>'
+        for say, gets in TRY)
     return _page(f"""<h1>Allow {name} to use Wi?</h1>
 <p class="muted">Signed in as {html.escape(who)}</p>
 <h2>{name} will be able to</h2><ul>{can}</ul>
 <h2>It won't be able to</h2><ul>{cannot}</ul>
+<h2>Once connected, start a new chat in {app} and say</h2>{tries}
 <p class="muted">Anything you share there goes to {company}, which runs {app}. You can disconnect any time
 in {app}'s settings, or by signing out of Wi everywhere.</p>
 <form method="post" action="/consent" id="decide">
@@ -149,6 +165,12 @@ in {app}'s settings, or by signing out of Wi everywhere.</p>
 <button class="secondary" name="decision" value="deny">Not now</button>
 </form>
 <script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {{
+  b.addEventListener('click', function () {{
+    if (!navigator.clipboard) return;
+    navigator.clipboard.writeText(b.dataset.copy).then(function () {{ b.textContent = 'Copied'; }});
+  }});
+}});
 // One answer per request: a second click would find it already used.
 document.getElementById('decide').addEventListener('submit', function (e) {{
   var chosen = e.submitter;
