@@ -123,7 +123,12 @@ def _origin(url: str) -> str:
 
 def with_ref(found: dict[str, Any], source: str) -> dict[str, Any]:
     """The expert's links, saying which assistant sent them (Wi's page logs
-    it); book_link opens the booking step straight away."""
+    it); book_link opens the booking step straight away. The picture is the
+    website's own file, served from this host - the only one the card may
+    load images from (widgets.resource_meta)."""
+    if found.get("image_url"):
+        path = urlsplit(found["image_url"]).path
+        found["image_url"] = f"{_origin(get_settings().mcp.public_url)}{path}"
     found["book_link"] = with_query(found["link"], ref=source, book="1")
     found["link"] = with_query(found["link"], ref=source)
     if found.get("profile_link"):

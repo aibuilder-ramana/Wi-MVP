@@ -44,9 +44,12 @@ def resource_meta(image_origin: str | None = None) -> dict[str, Any]:
     """prefersBorder; and, for the expert card, the one origin its picture
     may load from (Wi's own site) - nothing else."""
     ui: dict[str, Any] = {"prefersBorder": True}
+    meta: dict[str, Any] = {"ui": ui}
     if image_origin:
         ui["csp"] = {"resourceDomains": [image_origin]}
-    return {"ui": ui}
+        # ChatGPT's older name for the same policy.
+        meta["openai/widgetCSP"] = {"connect_domains": [], "resource_domains": [image_origin]}
+    return meta
 
 
 def tool_meta(uri: str) -> dict[str, Any]:
@@ -479,11 +482,15 @@ MENU_HTML = _page("Wi", _MENU_SCRIPT)
 PROFILE_HTML = _page("Your Wi profile", _PROFILE_SCRIPT)
 
 
+# ChatGPT keeps a page's _meta (its csp) with it: change this when resource_meta changes.
+META_VERSION = "2"
+
+
 def _uri(name: str, page: str) -> str:
     """The page's address, with a fingerprint of its content: ChatGPT keeps
     a page by its address, so a changed page needs a new one or users go on
     seeing the old copy (live 2026-12-07: the fixed buttons never arrived)."""
-    return f"ui://wi/{name}-{hashlib.sha256(page.encode()).hexdigest()[:10]}.html"
+    return f"ui://wi/{name}-{hashlib.sha256((META_VERSION + page).encode()).hexdigest()[:10]}.html"
 
 
 EXPERT_URI = _uri("expert-card", EXPERT_HTML)

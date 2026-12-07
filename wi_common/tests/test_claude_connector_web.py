@@ -42,7 +42,8 @@ def world(monkeypatch):
     async def call(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
         state["calls"].append((path, payload, tool, server._user_id()))
         if path == "find-expert":
-            return {"found": True, "name": "Dr Meera Rao", "link": "https://beta.getwi.app/expert/t"}
+            return {"found": True, "name": "Dr Meera Rao", "link": "https://beta.getwi.app/expert/t",
+                    "image_url": "https://wi-web.internal.example/static/experts/e1.png"}
         return {"text": f"{tool} ok"}
 
     monkeypatch.setattr(provider, "user_may_connect", may_connect)
@@ -208,6 +209,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     card = result.json()["result"]["structuredContent"]
     assert card["link"] == "https://beta.getwi.app/expert/t?ref=claude"            # which assistant sent them
     assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
+    assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png"   # the site's picture, from this host
     path, payload, tool, who = world["calls"][-1]
     assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
     assert payload == {"question": "my dog ate grapes, what should I do?"}
