@@ -202,12 +202,15 @@ async def expert_booked(body: ExpertBookedRequest) -> dict[str, object]:
 class ClaudeExpertRequest(BaseModel):
     user_id: uuid.UUID
     question: str = Field(min_length=3, max_length=1000)
+    # Written by the assistant (ChatGPT, Claude), not typed by the user.
+    conversation: str = Field(default="", max_length=2000)
+    about_user: str = Field(default="", max_length=2000)
 
 
 @router.post("/claude/find-expert", response_model=dict)
 async def claude_find_expert(body: ClaudeExpertRequest) -> dict[str, object]:
     try:
-        return await claude_connector.find_expert(body.user_id, body.question)
+        return await claude_connector.find_expert(body.user_id, body.question, body.conversation, body.about_user)
     except claude_connector.UnknownUser:
         raise HTTPException(status_code=404, detail="no such user") from None
 

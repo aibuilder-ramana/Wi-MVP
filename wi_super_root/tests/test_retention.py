@@ -242,10 +242,18 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
               "(:c, :u, 'Daughter Anya is 7', 5, 'explicit', now(), NULL, 0, now(), now())",
               a=uuid.uuid4(), b=uuid.uuid4(), c=uuid.uuid4(), u=owner_id)
 
+    await sql("INSERT INTO expert_recommendations (token, user_id, expert_id, question, reason, expert_profile, "
+              "expires_at, created_at, updated_at) VALUES "
+              "('old-link', :u, 'gen-a', 'q', '', '{\"name\": \"A\", \"context\": {\"about_user\": \"x\"}}', "
+              "now() - interval '1 hour', now(), now()), "
+              "('live-link', :u, 'gen-b', 'q', '', '{\"name\": \"B\", \"context\": {\"about_user\": \"y\"}}', "
+              "now() + interval '1 day', now(), now())", u=owner_id)
+
     later = datetime.now(UTC) + timedelta(minutes=30)                       # busy is still within the hour
     result = await retention.sweep(later)
     assert result is not None and result["active"] == 2                     # both were touched within the hour
     assert result["memories_expired"] == 1                                  # only the ended one
+    assert result["expert_contexts_cleared"] == 1                           # only the expired link's
     result = await retention.sweep(later + timedelta(hours=1))
     assert result["compacted"] == 2 and result["drafts_deleted"] == 0 and result["previews_cleared"] == 0
 
@@ -258,6 +266,9 @@ async def test_the_sweep_compacts_idle_threads_leaves_active_ones_and_clears_old
     assert drafts == [("EXPIRED", "true", False), ("PENDING", None, False), ("PENDING", None, True)]
     memories = sorted(r[0] for r in (await sql("SELECT text FROM user_memories")).all())
     assert memories == ["Daughter Anya is 7", "Exam on Mon 14 Dec"]
+    links = sorted(tuple(r) for r in (await sql(
+        "SELECT token, expert_profile->>'name', expert_profile ? 'context' FROM expert_recommendations")).all())
+    assert links == [("live-link", "B", True), ("old-link", "A", False)]     # the expert stays, the context goes
 
 
 @requires_db

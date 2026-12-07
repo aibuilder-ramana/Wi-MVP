@@ -3,8 +3,10 @@ wi_web_service/mcp_connector/, calls it through internal_api.py with the service
 token; the user was identified there by their OAuth access token).
 
     find_expert     one generated Wi Expert for their question (their city
-                    shapes it, demo/expert.py), with the link to chat with
-                    them and book a call on Wi
+                    shapes it, demo/expert.py), picked with what the
+                    assistant summarised of the chat, what it knows about
+                    them and what Wi remembers - with why they fit this
+                    user, and the link to chat with them and book a call
     profile         what Wi knows about them, for the assistant to build on
     save_profile    the "about me" summary and facts the user approved in
                     the assistant (agent/memory/user_profile_imports.py)
@@ -37,9 +39,29 @@ async def _user(user_id: uuid.UUID) -> User:
     return user
 
 
-async def find_expert(user_id: uuid.UUID, question: str) -> dict[str, Any]:
+MAX_WI_KNOWS_CHARS = 1500
+
+
+async def _wi_knows(user_id: uuid.UUID) -> str:
+    """What Wi remembers about them (preferences and memories), for the
+    match - never their name, phone or email."""
+    known = await imported.current(user_id, "assistant")
+    lines = [*known.get("preferences", []), *known.get("memories", [])]
+    return "\n".join(f"- {line}" for line in lines)[:MAX_WI_KNOWS_CHARS]
+
+
+def expert_context(conversation: str, about_user: str, wi_knows: str) -> str:
+    """The context block after the question (demo/expert.py reads it)."""
+    parts = [("What was discussed", conversation), ("What their assistant knows about them", about_user),
+             ("What Wi remembers about them", wi_knows)]
+    return "\n\n".join(f"{label}:\n{text.strip()}" for label, text in parts if text.strip())
+
+
+async def find_expert(user_id: uuid.UUID, question: str, conversation: str = "", about_user: str = "") -> dict[str, Any]:
     await _user(user_id)
-    result = await get_expert_result(user_id, question)
+    context = expert_context(conversation, about_user, await _wi_knows(user_id))
+    result = await get_expert_result(user_id, question, context=context,
+                                     keep={"conversation": conversation, "about_user": about_user})
     if not result.candidates:
         return {"found": False}
     card = result.candidates[0]

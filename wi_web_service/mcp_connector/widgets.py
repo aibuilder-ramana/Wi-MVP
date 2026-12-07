@@ -1,61 +1,49 @@
-"""The connector's buttons: small pages Claude and ChatGPT show inside the
-chat (the MCP Apps extension, io.modelcontextprotocol/ui, spec 2026-01-26),
-so the user taps instead of typing.
+"""The connector's cards: small pages ChatGPT and Claude show inside the
+chat (the MCP Apps extension, io.modelcontextprotocol/ui, spec 2026-01-26).
 
     EXPERT_URI    find_wi_expert's card, the same as Wi's WhatsApp expert
-                  card (picture, name, title, rating, price, why they fit):
-                  [Ask {first name}] [Book a call] [Profile] open Wi's expert
-                  page (chatting, booking and payment stay on Wi); [Another
-                  expert] asks the assistant for a new one
-    MENU_URI      wi_menu's card, when the user picks @Wi with no request:
-                  what Wi does, as buttons - [Set up my Wi profile] (or
-                  [Update my Wi profile] when Wi has one) [What
-                  does Wi know about me?] and a box "What are you working
-                  on?" with [Find me a Wi Expert]. Each button sends that
-                  request into the chat (ui/message), so the assistant
-                  answers and calls Wi's tools as usual
-    INTERVIEW_URI wi_interview's card: the profile questions one at a time,
-                  the assistant's likely answers as buttons, a box for their
-                  own words, Skip; [Done] sends all answers as one message
-    PROFILE_URI   show_wi_profile's draft: a tick box per item and
-                  [Save to Wi] [Not now]; Save calls save_wi_profile directly
-                  with the ticked items - no model in between
+                  card (picture, name, title, rating, price) with "Why for
+                  you": [Ask {first name}] [Book a call] [Profile] open
+                  Wi's expert page (chatting, booking and payment stay on
+                  Wi); [Another expert] asks the assistant for a new one
+    MENU_URI      wi_menu's card for @Wi: "What do you need help with?",
+                  a box, [Find an expert] and example topics
 
-How it works: a tool names its page in _meta.ui.resourceUri; the host
-reads the page (resources/read), shows it in a sandboxed frame and talks
-to it over postMessage, JSON-RPC 2.0: ui/initialize, then
-ui/notifications/tool-result with the tool's structuredContent. The page
-calls tools/call (the host sends it to this server with the user's own
-access token, so who the user is still comes only from the token),
-ui/open-link and ui/message. Hosts without the extension ignore the _meta
-and show the tool's text, so every tool still works as plain text.
+Both carry the Wi logo. How it works: a tool names its page in
+_meta.ui.resourceUri; the host reads the page (resources/read), shows it
+in a sandboxed frame and talks to it over postMessage, JSON-RPC 2.0
+(ui/initialize, ui/notifications/tool-result, ui/message, ui/open-link).
+In ChatGPT the page uses window.openai first. Hosts without the extension
+show the tool's text instead.
 
-The pages load nothing from outside except the expert's picture,
-from Wi's own site (csp resourceDomains). All text is set with
-textContent, never as HTML, and only https links are opened.
+The pages load nothing from outside except images (the logo, expert
+pictures) from the connector's own host (csp resourceDomains). All text is
+set with textContent, never as HTML, and only https links are opened.
 """
 import hashlib
+import html
 from typing import Any
 
 MIME_TYPE = "text/html;profile=mcp-app"
+LOGO_PATH = "/static/wi-logo.png"
+_HOST = "__WI_HOST__"                  # the connector's origin, filled in when served
 
 
-def resource_meta(image_origin: str | None = None) -> dict[str, Any]:
-    """prefersBorder; and, for the expert card, the one origin its picture
-    may load from (Wi's own site) - nothing else."""
-    ui: dict[str, Any] = {"prefersBorder": True}
-    if image_origin:
-        ui["csp"] = {"resourceDomains": [image_origin]}
-    return {"ui": ui}
+def resource_meta(image_origin: str) -> dict[str, Any]:
+    """prefersBorder, and the one origin the cards may load images from."""
+    return {
+        "ui": {"prefersBorder": True, "csp": {"resourceDomains": [image_origin]}},
+        # ChatGPT's older name for the same policy.
+        "openai/widgetCSP": {"connect_domains": [], "resource_domains": [image_origin]},
+    }
 
 
 def tool_meta(uri: str) -> dict[str, Any]:
     """Links a tool to its page. "openai/outputTemplate" is ChatGPT's older
-    name for the same field, for clients that predate the standard."""
+    name for the same field."""
     return {"ui": {"resourceUri": uri}, "openai/outputTemplate": uri}
 
 
-# The postMessage bridge both pages share (no SDK: the protocol is small).
 _BRIDGE = """
 var Wi = (function () {
   // Two ways to talk to the host, same calls: ChatGPT's window.openai when it
@@ -161,7 +149,16 @@ var Wi = (function () {
     if (text !== undefined && text !== null) e.textContent = text;
     return e;
   }
-  return { start: start, openLink: openLink, say: say, tell: tell, callTool: callTool, el: el, resize: resize };
+  function brand(label) {
+    var b = el('div', 'brand'), logo = el('img', 'logo');
+    logo.alt = ''; logo.src = document.body.dataset.logo || '';
+    logo.onerror = function () { logo.remove(); };
+    b.appendChild(logo); b.appendChild(el('b', null, 'Wi'));
+    if (label) b.appendChild(el('span', null, '\\u00b7 ' + label));
+    return b;
+  }
+  return { start: start, openLink: openLink, say: say, tell: tell, callTool: callTool, el: el, resize: resize,
+           brand: brand };
 })();
 """
 
@@ -182,8 +179,10 @@ html, body { margin: 0; background: transparent; color: var(--fg);
   font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif); }
 .card { padding: 16px 18px 18px; max-width: 640px; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-.mark { width: 22px; height: 22px; border-radius: 7px; background: var(--accent); color: var(--accent-fg);
-  display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; }
+.logo { width: 22px; height: 22px; border-radius: 6px; object-fit: contain; flex: none; }
+.brand b { color: var(--fg); font-weight: 600; }
+.examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.examples button { font-weight: 500; font-size: 12.5px; padding: 5px 11px; }
 .kicker { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
 h1 { font-size: 17px; line-height: 1.3; margin: 10px 0 0; }
 .sub { color: var(--muted); margin: 3px 0 0; }
@@ -234,7 +233,8 @@ def _page(title: str, script: str) -> str:
         "<!doctype html><html><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<title>{title}</title><style>{_STYLE}</style></head>"
-        f"<body><div class=\"card\" id=\"root\"></div><script>{_BRIDGE}{script}</script></body></html>"
+        f"<body data-logo=\"{_HOST}{LOGO_PATH}\"><div class=\"card\" id=\"root\"></div>"
+        f"<script>{_BRIDGE}{script}</script></body></html>"
     )
 
 
@@ -244,12 +244,13 @@ _EXPERT_SCRIPT = """
   function render(r) {
     root.textContent = '';
     if (!r.found || !r.link) {
-      root.appendChild(el('div', 'kicker', 'Wi Expert'));
+      root.appendChild(Wi.brand('Wi Expert'));
       root.appendChild(el('p', 'sub', 'No Wi Expert fits this yet.'));
       Wi.resize();
       return;
     }
     var name = r.name || 'this expert', first = r.first_name || name;
+    root.appendChild(Wi.brand('Wi Expert for you'));
     var head = el('div', 'head');
     if (/^https:\\/\\//.test(r.image_url || '')) {
       var img = el('img', 'avatar'); img.alt = ''; img.src = r.image_url;
@@ -258,7 +259,6 @@ _EXPERT_SCRIPT = """
       head.appendChild(img);
     }
     var who = el('div');
-    who.appendChild(el('div', 'kicker', 'Wi Expert'));
     who.appendChild(el('h1', null, name));
     if (r.title) who.appendChild(el('p', 'sub', r.title));
     var facts = [];
@@ -268,7 +268,10 @@ _EXPERT_SCRIPT = """
     if (facts.length) who.appendChild(el('p', 'facts', facts.join(' \u00b7 ')));
     head.appendChild(who);
     root.appendChild(head);
-    if (r.why) root.appendChild(el('p', 'why', r.why));
+    if (r.why) {
+      var why = el('p', 'why'); why.appendChild(el('b', null, 'Why for you: ')); why.appendChild(document.createTextNode(r.why));
+      root.appendChild(why);
+    }
     var row = el('div', 'row');
     var ask = el('button', 'primary', 'Ask ' + first);
     ask.onclick = function () { Wi.openLink(r.link); };
@@ -294,199 +297,70 @@ _EXPERT_SCRIPT = """
 })();
 """
 
-_PROFILE_SCRIPT = """
-(function () {
-  var root = document.getElementById('root'), el = Wi.el;
-  function render(r) {
-    root.textContent = '';
-    var items = r.items || [];
-    root.appendChild(el('div', 'kicker', 'Your Wi profile'));
-    root.appendChild(el('h1', null, 'Untick anything Wi should not keep'));
-    var list = el('ul'), boxes = [];
-    items.forEach(function (text) {
-      var li = el('li'), label = el('label'), box = el('input');
-      box.type = 'checkbox'; box.checked = true;
-      label.appendChild(box); label.appendChild(el('span', null, text));
-      li.appendChild(label); list.appendChild(li); boxes.push([box, text]);
-    });
-    root.appendChild(list);
-    var keepSummary = null;
-    if (r.summary) {
-      var d = el('details'), s = el('summary', null, 'About you (summary) ');
-      d.appendChild(s);
-      var line = el('label'); keepSummary = el('input'); keepSummary.type = 'checkbox'; keepSummary.checked = true;
-      line.appendChild(keepSummary); line.appendChild(el('span', null, ' Save this summary too'));
-      d.appendChild(line); d.appendChild(el('div', 'summary-text', r.summary));
-      d.addEventListener('toggle', Wi.resize);
-      root.appendChild(d);
-    }
-    var row = el('div', 'row'), save = el('button', 'primary', 'Save to Wi'), later = el('button', null, 'Not now');
-    var note = el('p', 'note', 'Wi uses this on WhatsApp and to pick better experts.');
-    save.onclick = function () {
-      var chosen = boxes.filter(function (b) { return b[0].checked; }).map(function (b) { return b[1]; });
-      var summary = keepSummary && keepSummary.checked ? r.summary : '';
-      if (!chosen.length && !summary) { note.textContent = 'Tick at least one thing to save.'; return; }
-      save.disabled = later.disabled = true; note.textContent = 'Saving...';
-      Wi.callTool('save_wi_profile', { summary: summary, items: chosen }).then(function (res) {
-        var out = (res && res.structuredContent) || {};
-        if (res && res.isError) throw new Error('error');
-        var saved = (out.saved || []).length, skipped = out.not_saved || [];
-        note.textContent = 'Saved to Wi: ' + saved + (saved === 1 ? ' item' : ' items')
-          + (out.summary_saved ? ' and your summary.' : '.')
-          + (skipped.length ? ' Not saved: ' + skipped.length + '.' : '');
-        Wi.tell('The user tapped Save to Wi. Saved ' + saved + ' items' + (out.summary_saved ? ' and the summary' : '')
-          + (skipped.length ? '; not saved: ' + JSON.stringify(skipped) : '') + '.');
-        Wi.resize();
-      }).catch(function () {
-        save.disabled = later.disabled = false;
-        note.textContent = "Wi couldn't save that just now - nothing was changed. Try again.";
-      });
-    };
-    later.onclick = function () {
-      save.disabled = later.disabled = true; note.textContent = 'Nothing was saved.';
-      Wi.tell('The user tapped Not now: nothing was saved to Wi.');
-    };
-    row.appendChild(save); row.appendChild(later);
-    root.appendChild(row); root.appendChild(note);
-    Wi.resize();
-  }
-  Wi.start(render);
-})();
-"""
-
 _MENU_SCRIPT = """
 (function () {
   var root = document.getElementById('root'), el = Wi.el;
-  function act(node, text, status) {
-    node.disabled = true; node.classList.add('busy');
-    status.className = 'note'; status.textContent = 'Sending to the chat...';
-    Wi.say(text).then(function () {
-      status.textContent = 'Sent - see the reply below.';
+  var EXAMPLES = ['Interview prep', 'Planning a trip', 'A tax question', 'A health worry', 'Starting a business'];
+  root.appendChild(Wi.brand('Real experts you can talk to'));
+  root.appendChild(el('h1', null, 'What do you need help with?'));
+  var search = el('div', 'search');
+  var box = el('input', 'ask'); box.placeholder = 'e.g. preparing for a system design interview'; box.maxLength = 300;
+  var find = el('button', 'primary', 'Find an expert');
+  var status = el('p', 'note', 'Wi picks the right person for you and says why. Chat or book a call on Wi.');
+  function go() {
+    var what = box.value.trim();
+    if (!what) { box.focus(); return; }
+    find.disabled = true; status.className = 'note'; status.textContent = 'Finding your expert...';
+    Wi.say('Find me a Wi Expert for: ' + what).then(function () {
+      status.textContent = 'Sent - your expert is on the way below.';
     }).catch(function () {
-      node.disabled = false; node.classList.remove('busy');
-      status.className = 'note error'; status.textContent = "Couldn't send that. Type it instead: \\u201c" + text + "\\u201d";
+      find.disabled = false; status.className = 'note error';
+      status.textContent = "Couldn't send that. Type it instead: Find me a Wi Expert for " + what;
       Wi.resize();
     });
   }
-  function tile(icon, title, line, main) {
-    var b = el('button', 'tile' + (main ? ' main' : ''));
-    b.appendChild(el('div', 'icon', icon));
-    var t = el('div'); t.appendChild(el('b', null, title)); t.appendChild(el('span', null, line));
-    b.appendChild(t);
-    return b;
-  }
-  function render(r) {
-    var profile = (r && r.profile) || {};
-    var has = !!profile.has_profile;
-    var label = has ? 'Update my Wi profile' : 'Set up my Wi profile';
-    root.textContent = '';
-    var brand = el('div', 'brand'); brand.appendChild(el('span', 'mark', 'Wi')); brand.appendChild(el('span', null, 'Wi'));
-    root.appendChild(brand);
-    root.appendChild(el('h1', null, 'What would you like to do?'));
-    var status = el('p', 'note', has
-      ? 'Wi knows ' + (profile.items || 0) + ' things about you' + (profile.updated ? ' \\u00b7 updated ' + profile.updated : '') + '.'
-      : 'A short interview, then you choose what Wi keeps.');
-    var tiles = el('div', 'tiles');
-    var setup = tile('\\u270d\\ufe0f', label, has ? 'Add what\\u2019s new - a few taps' : 'A few quick questions, you approve it', true);
-    setup.onclick = function () { act(setup, label, status); };
-    var know = tile('\\ud83d\\udc41\\ufe0f', 'What Wi knows', 'See everything Wi remembers about you');
-    know.onclick = function () { act(know, 'What does Wi know about me?', status); };
-    tiles.appendChild(setup); tiles.appendChild(know);
-    root.appendChild(tiles);
-    root.appendChild(el('div', 'section', 'Talk to a Wi Expert'));
-    var search = el('div', 'search');
-    var box = el('input', 'ask'); box.placeholder = 'Interview prep, a trip, a tax question...'; box.maxLength = 300;
-    var find = el('button', 'primary', 'Find');
-    function findExpert() {
-      var what = box.value.trim();
-      if (!what) { box.focus(); return; }
-      act(find, 'Find me a Wi Expert for: ' + what, status);
-    }
-    find.onclick = findExpert;
-    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') findExpert(); });
-    search.appendChild(box); search.appendChild(find);
-    root.appendChild(search);
-    root.appendChild(status);
-    Wi.resize();
-  }
-  render({});
-  Wi.start(render);
-})();
-"""
-
-_INTERVIEW_SCRIPT = """
-(function () {
-  var root = document.getElementById('root'), el = Wi.el;
-  var questions = [], answers = [], at = 0;
-  function finish() {
-    var lines = ['My answers for my Wi profile:'];
-    questions.forEach(function (q, i) { lines.push('- ' + q.question + ' ' + (answers[i] || '(skipped)')); });
-    root.textContent = '';
-    root.appendChild(el('div', 'kicker', 'Your Wi profile'));
-    root.appendChild(el('h1', null, 'Thanks - drafting your profile'));
-    root.appendChild(el('p', 'note', "You'll see it next, and nothing is saved until you tap Save to Wi."));
-    Wi.resize();
-    Wi.say(lines.join('\\n')).catch(function () { show(); });
-  }
-  function next(value) { answers[at] = value; at += 1; if (at >= questions.length) finish(); else show(); }
-  function show() {
-    var q = questions[at];
-    root.textContent = '';
-    root.appendChild(el('div', 'kicker', 'Your Wi profile'));
-    root.appendChild(el('div', 'step', 'Question ' + (at + 1) + ' of ' + questions.length));
-    root.appendChild(el('h1', null, q.question));
-    var picked = [], chips = el('div', 'chips');
-    (q.options || []).forEach(function (o) {
-      var b = el('button', null, o);
-      b.onclick = function () {
-        if (!q.multi) { next(o); return; }
-        var i = picked.indexOf(o);
-        if (i >= 0) picked.splice(i, 1); else picked.push(o);
-        b.classList.toggle('on', i < 0);
-      };
-      chips.appendChild(b);
-    });
-    root.appendChild(chips);
-    var box = el('input', 'ask'); box.placeholder = q.options && q.options.length ? 'Or in your own words' : 'Your answer';
-    box.maxLength = 300;
-    root.appendChild(box);
-    var row = el('div', 'row');
-    var go = el('button', 'primary', at + 1 >= questions.length ? 'Done' : 'Next');
-    go.onclick = function () {
-      var parts = picked.slice(), own = box.value.trim();
-      if (own) parts.push(own);
-      if (!parts.length) { box.focus(); return; }
-      next(parts.join('; '));
-    };
-    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') go.onclick(); });
-    var skip = el('button', null, 'Skip');
-    skip.onclick = function () { next(''); };
-    row.appendChild(go); row.appendChild(skip);
-    root.appendChild(row);
-    Wi.resize();
-  }
-  Wi.start(function (r) {
-    questions = (r.questions || []).filter(function (q) { return q && q.question; });
-    answers = []; at = 0;
-    if (questions.length) show();
+  find.onclick = go;
+  box.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  search.appendChild(box); search.appendChild(find);
+  root.appendChild(search);
+  var ex = el('div', 'examples');
+  EXAMPLES.forEach(function (t) {
+    var b = el('button', null, t);
+    b.onclick = function () { box.value = t; box.focus(); };
+    ex.appendChild(b);
   });
+  root.appendChild(ex);
+  root.appendChild(status);
+  Wi.resize();
+  Wi.start(function () {});
 })();
 """
 
-EXPERT_HTML = _page("Wi Expert", _EXPERT_SCRIPT)
-INTERVIEW_HTML = _page("Your Wi profile", _INTERVIEW_SCRIPT)
-MENU_HTML = _page("Wi", _MENU_SCRIPT)
-PROFILE_HTML = _page("Your Wi profile", _PROFILE_SCRIPT)
+_EXPERT_PAGE = _page("Wi Expert", _EXPERT_SCRIPT)
+_MENU_PAGE = _page("Wi", _MENU_SCRIPT)
+
+# ChatGPT keeps a page and its _meta (csp) by address: change this when resource_meta changes.
+META_VERSION = "3"
 
 
 def _uri(name: str, page: str) -> str:
     """The page's address, with a fingerprint of its content: ChatGPT keeps
     a page by its address, so a changed page needs a new one or users go on
     seeing the old copy (live 2026-12-07: the fixed buttons never arrived)."""
-    return f"ui://wi/{name}-{hashlib.sha256(page.encode()).hexdigest()[:10]}.html"
+    return f"ui://wi/{name}-{hashlib.sha256((META_VERSION + page).encode()).hexdigest()[:10]}.html"
 
 
-EXPERT_URI = _uri("expert-card", EXPERT_HTML)
-PROFILE_URI = _uri("profile-review", PROFILE_HTML)
-MENU_URI = _uri("menu", MENU_HTML)
-INTERVIEW_URI = _uri("profile-interview", INTERVIEW_HTML)
+EXPERT_URI = _uri("expert-card", _EXPERT_PAGE)
+MENU_URI = _uri("menu", _MENU_PAGE)
+
+
+def _served(page: str, origin: str) -> str:
+    return page.replace(_HOST, html.escape(origin.rstrip("/"), quote=True))
+
+
+def expert_html(origin: str) -> str:
+    return _served(_EXPERT_PAGE, origin)
+
+
+def menu_html(origin: str) -> str:
+    return _served(_MENU_PAGE, origin)
