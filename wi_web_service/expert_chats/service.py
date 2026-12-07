@@ -3,17 +3,26 @@
 hand (user-to-experts R15) through POST /internal/expert-chats/open; the same
 function will serve the engine later.
 
-Callers own the session and the transaction. Never log message text or phones.
+Short links (01-tecnica.md §4, E03): create_chat_link and resolve_chat_link.
+
+Callers own the session and the transaction. Never log message text, phones,
+link tokens or anything built from them (the URL, the hash).
 """
+import hashlib
+import hmac
 import logging
 import re
+import secrets
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from wi_common.db.models import Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User, UserStatus
+from wi_common.db.models import ChatLink, Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User, UserStatus
+from wi_web_service.config import get_settings
 from wi_web_service.expert_onboarding import state
 
 logger = logging.getLogger("wi_web_service.expert_chats")
@@ -124,3 +133,69 @@ async def _find_or_create_chat(session: AsyncSession, fresh: ExpertChat) -> Expe
         # Lost the race on UNIQUE (user_id, expert_id): the other one's chat is the chat.
         return (await session.execute(query)).scalar_one()
     return fresh
+
+
+# ---------------------------------------------------------------- short links
+
+LINK_PATH = "/c/"
+# secrets.token_urlsafe(16): 128 random bits, 22 characters of [A-Za-z0-9_-].
+_TOKEN_BYTES = 16
+# What a token may look like before it is hashed and looked up: anything else
+# is unknown without touching the database.
+_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def create_chat_link(session: AsyncSession, user_id: uuid.UUID, chat_id: uuid.UUID | None) -> str:
+    """A new short link that signs `user_id` in and opens `chat_id` (the chat
+    list if None): {PUBLIC_BASE_URL}/c/{token}. Only the token's SHA-256 is
+    stored; the token itself exists only in the returned URL. Reusable until
+    it expires (EXPERT_CHAT_LINK_TTL_HOURS). The user's expired links are
+    swept on the way, so the table stays small."""
+    app = get_settings().app
+    now = datetime.now(UTC)
+    await session.execute(delete(ChatLink).where(ChatLink.user_id == user_id, ChatLink.expires_at <= now))
+    token = secrets.token_urlsafe(_TOKEN_BYTES)
+    session.add(ChatLink(token_hash=_token_hash(token), user_id=user_id, chat_id=chat_id,
+                         expires_at=now + timedelta(hours=app.expert_chat_link_ttl_hours)))
+    await session.flush()
+    logger.info("expert chat link created", extra={"user_id": str(user_id), "chat_id": str(chat_id)})
+    return app.public_link(LINK_PATH + token)
+
+
+@dataclass(frozen=True)
+class LinkResolution:
+    """What GET /c/{token} does. `user_id` set: sign this user in. Otherwise
+    the link is unknown or no longer valid; `chat_id` is set when the link
+    was real (so the login can come back to that chat)."""
+    user_id: uuid.UUID | None
+    chat_id: uuid.UUID | None
+    reason: str  # for the logs: ok | unknown | expired | revoked | user_gone
+
+
+async def resolve_chat_link(session: AsyncSession, token: str) -> LinkResolution:
+    """Checks a short-link token. Valid means: known, not expired, created
+    after the user's last sign-out everywhere (sessions_revoked_at ends the
+    links too, not only the cookies), and the user still active. A valid
+    link stamps last_used_at. Never raises on a bad token."""
+    if not _TOKEN_SHAPE.fullmatch(token):
+        return LinkResolution(None, None, "unknown")
+    digest = _token_hash(token)
+    link = await session.get(ChatLink, digest)
+    # The lookup is by primary key; compare again in constant time so no
+    # code path ever compares token material with ==.
+    if link is None or not hmac.compare_digest(link.token_hash, digest):
+        return LinkResolution(None, None, "unknown")
+    now = datetime.now(UTC)
+    if link.expires_at <= now:
+        return LinkResolution(None, link.chat_id, "expired")
+    user = await session.get(User, link.user_id)
+    if user is None or user.status != UserStatus.ACTIVE:
+        return LinkResolution(None, link.chat_id, "user_gone")
+    if user.sessions_revoked_at is not None and link.created_at <= user.sessions_revoked_at:
+        return LinkResolution(None, link.chat_id, "revoked")
+    link.last_used_at = now
+    return LinkResolution(user.id, link.chat_id, "ok")

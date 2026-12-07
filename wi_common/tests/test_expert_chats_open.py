@@ -117,7 +117,7 @@ def test_the_flags_default_to_off_and_mock(monkeypatch):
 def test_opening_a_chat_stores_the_question_and_the_twin(live_db, client, chats_on):
     expert_id = _seed(live_db)
     response = _open(client, chats_on, expert_id, expertise_id="dog_walker")
-    assert response.status_code == 200 and set(response.json()) == {"chat_id"}
+    assert response.status_code == 200 and set(response.json()) == {"chat_id", "url"}
 
     chat = live_db.get(ExpertChat, uuid.UUID(response.json()["chat_id"]))
     assert chat.user_id == _consumer(live_db).id and chat.expert_id == expert_id

@@ -13,6 +13,8 @@ So is the last path segment of /expert/... share links, and of the old
 /connect/whatsapp/<token> and /connect/swiggy/<token> shape (connect links
 now carry their token in the #fragment, which never reaches a server):
 a log line or trace must never hold a usable link (CASA 2.1.1, 6.5.1).
+The same for the short chat links /c/<token> (wi_web_service expert chats),
+which sign a user in.
 """
 import re
 from typing import Any
@@ -26,6 +28,9 @@ _QUERY = re.compile(r"((?:\b[a-zA-Z][a-zA-Z0-9+.\-]*://|(?<![\w/.:?=&%-])/)[^\s?
 QUERY_REDACTED = "?<redacted>"
 # Paths whose last segment is a bearer token.
 _PATH_TOKEN = re.compile(r"(/(?:connect/whatsapp|connect/swiggy|expert)/)[^\s/?#\"'<>]+")
+# /c/<token>: only a token-shaped segment (16+ URL-safe characters), so an
+# unrelated "/c/" in text is left alone.
+_CHAT_LINK_TOKEN = re.compile(r"(/c/)[A-Za-z0-9_\-]{16,}")
 PATH_TOKEN_REDACTED = "<redacted>"  # noqa: S105 - a placeholder, not a secret
 PII_KEYS = frozenset({
     "phone", "phone_number", "from_number", "to_number", "wa_id", "email", "google_email",
@@ -36,6 +41,7 @@ PII_KEYS = frozenset({
 def mask_text(text: str) -> str:
     text = _QUERY.sub(lambda m: m.group(1) + QUERY_REDACTED, text)
     text = _PATH_TOKEN.sub(lambda m: m.group(1) + PATH_TOKEN_REDACTED, text)
+    text = _CHAT_LINK_TOKEN.sub(lambda m: m.group(1) + PATH_TOKEN_REDACTED, text)
     text = _EMAIL.sub(lambda m: f"***@{m.group(1)}", text)
     return _PHONE.sub(lambda m: f"+********{m.group(1)}", text)
 

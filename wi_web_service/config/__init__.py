@@ -95,6 +95,10 @@ class AppConfig(BaseSettings):
     expert_twin_model: str = Field(default="", alias="EXPERT_TWIN_MODEL")
     # How long a short chat link (/c/{token}) logs a user in. Hours.
     expert_chat_link_ttl_hours: int = Field(default=24, ge=1, alias="EXPERT_CHAT_LINK_TTL_HOURS")
+    # This service's public address, the start of every link we hand out
+    # (today the short chat links: {PUBLIC_BASE_URL}/c/{token}). Production:
+    # https://beta.getwi.app. No trailing slash needed.
+    public_base_url: str = Field(default="http://localhost:8003", alias="PUBLIC_BASE_URL")
     # The Wi agent's chat inside the chat list. Off: that row shows a
     # placeholder instead of the WhatsApp agent's conversation.
     expert_chat_wi_agent_enabled: bool = Field(default=False, alias="EXPERT_CHAT_WI_AGENT_ENABLED")
@@ -105,6 +109,10 @@ class AppConfig(BaseSettings):
         if mode == "mock" and self.env == "production":
             return "off"
         return mode if mode in ("live", "mock") else "off"
+
+    def public_link(self, path: str) -> str:
+        """An absolute link to `path` (starting with "/") on PUBLIC_BASE_URL."""
+        return self.public_base_url.strip().rstrip("/") + path
 
     def expert_twin_live(self) -> bool:
         return self.expert_twin_mode.strip().lower() == "live"

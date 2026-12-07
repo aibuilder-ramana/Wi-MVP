@@ -18,3 +18,8 @@ def test_events_lose_request_data_local_variables_and_extras():
     assert out["request"] == {"url": "/webhooks/whatsapp-meta"}
     assert out["exception"]["values"][0]["stacktrace"]["frames"][0] == {"function": "f"}
     assert "extra" not in out
+
+
+def test_a_link_token_in_the_request_url_is_masked():
+    event = {"request": {"url": "https://beta.getwi.app/c/AbCdEfGhIjKlMnOpQrStUv"}}
+    assert observability._scrub(event, {})["request"]["url"] == "https://beta.getwi.app/c/<redacted>"
