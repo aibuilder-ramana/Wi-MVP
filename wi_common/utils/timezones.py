@@ -38,6 +38,18 @@ _PHONE_ZONES = {
 }
 _PHONE_CODES = tuple(sorted(_PHONE_ZONES, key=len, reverse=True))
 
+# Countries with several zones: the ones most of their people use, at most
+# three (one WhatsApp button each) - offered when Wi has to ask. Anyone
+# else types their city.
+_PHONE_CHOICES = {
+    "1": ("America/New_York", "America/Chicago", "America/Los_Angeles"),
+    "7": ("Europe/Moscow", "Asia/Yekaterinburg", "Asia/Novosibirsk"),
+    "61": ("Australia/Sydney", "Australia/Brisbane", "Australia/Perth"),
+    "55": ("America/Sao_Paulo", "America/Manaus", "America/Rio_Branco"),
+    "52": ("America/Mexico_City", "America/Tijuana", "America/Cancun"),
+    "62": ("Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"),
+}
+
 
 def phone_timezone(phone: str | None) -> str | None:
     """The zone of an E.164 number's country, when that country has one zone."""
@@ -49,6 +61,19 @@ def phone_timezone(phone: str | None) -> str | None:
         if digits.startswith(code):
             return _PHONE_ZONES[code]
     return None
+
+
+def phone_zone_choices(phone: str | None) -> tuple[str, ...]:
+    """The main zones of an E.164 number's country when it has several;
+    () when it has one (phone_timezone) or isn't known."""
+    raw = (phone or "").strip()
+    if not raw.startswith("+") or phone_timezone(raw):
+        return ()
+    digits = "".join(c for c in raw if c.isdigit())
+    for code in sorted(_PHONE_CHOICES, key=len, reverse=True):
+        if digits.startswith(code):
+            return _PHONE_CHOICES[code]
+    return ()
 
 
 def e164(phone: str | None) -> str | None:

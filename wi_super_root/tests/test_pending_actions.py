@@ -125,6 +125,9 @@ def test_reminder_questions_offer_their_own_answers():
     assert [c for c, _ in pa.answers_for(_action("nudge_pending_create", {"awaiting": "which_day"}))] == ["1", "2", "n"]
     assert [c for c, _ in pa.answers_for(_action("nudge_deadline_suggestion"))] == ["y", "n", "d", "s", "1", "2"]
     assert pa.answers_for(_action("nudge_pending_create", {"awaiting": "timezone"})) == ()   # a time zone, not a yes/no
+    zones = {"awaiting": "timezone", "extra": {"zones": ["America/New_York", "America/Chicago", "America/Los_Angeles"]}}
+    assert pa.answers_for(_action("nudge_pending_create", zones)) == (
+        ("1", "time zone America/New_York"), ("2", "time zone America/Chicago"), ("3", "time zone America/Los_Angeles"))
 
 
 @pytest.mark.parametrize(("kind", "payload", "expected"), [
