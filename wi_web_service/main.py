@@ -46,6 +46,7 @@ from .auth.session import (
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
+from .expert_chats.internal import router as expert_chats_internal_router
 from .expert_front import router as expert_front_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
 from .expert_onboarding.google import router as expert_google_router
@@ -146,6 +147,7 @@ app.include_router(expert_router)
 app.include_router(expert_onboarding_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
+app.include_router(expert_chats_internal_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)
 app.include_router(expert_front_router)

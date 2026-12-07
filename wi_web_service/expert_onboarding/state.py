@@ -166,6 +166,21 @@ def credential_status(b: ExpertBundle, taxonomy: TaxonomyExpertise, credential: 
     return credential.status if credential else "missing"
 
 
+# Credential statuses that let Wi put an expert forward for an expertise
+# (user-to-experts R12): nothing to prove, or proven and checked by our team.
+OFFERABLE_CREDENTIALS = frozenset({"not_required", "verified"})
+
+
+def offerable(b: ExpertBundle, expertise_id: str) -> bool:
+    """R12: the expert has confirmed this expertise and it needs no credential
+    or has a verified one. Reads the same derived status the API shows."""
+    return any(
+        x.expertise_id == expertise_id and x.status == "confirmed"
+        and credential_status(b, t, c) in OFFERABLE_CREDENTIALS
+        for x, t, c in b.expertises
+    )
+
+
 def credential_rule(market: str, taxonomy: TaxonomyExpertise) -> CredentialRule | None:
     """The rule shown to the expert. Rules are written through the internal
     taxonomy API (validated); a malformed hand-edited row is logged and left
