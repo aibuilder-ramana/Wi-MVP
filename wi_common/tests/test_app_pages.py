@@ -51,8 +51,10 @@ def _welcome(number="+91 99999 00000", chatgpt="", qr=True):
 def test_welcome_offers_chatgpt_and_whatsapp_and_fades_the_rest():
     html = _welcome()
     assert "Welcome to Wi" in html and 'id="phoneInput"' not in html          # no phone form
-    for name in ("Claude", "Gemini", "Wi app"):
-        assert f'<button type="button" class="choice faded" disabled><span class="choice-name">{name}</span>' in html
+    assert html.count('class="choice faded" aria-disabled="true"') == 3
+    for name, logo in (("ChatGPT", "brands/chatgpt.svg"), ("WhatsApp", "brands/whatsapp.svg"), ("Claude", "brands/claude.svg"),
+                       ("Gemini", "brands/gemini.svg"), ("Wi app", "wi-logo.png")):
+        assert f'<span class="choice-name">{name}</span>' in html and f'src="/static/{logo}"' in html
     assert 'id="choiceChatgpt" onclick="choose(\'chatgpt\')">' in html
     assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')">' in html
     assert '<a href="/login">Sign in</a>' in html
@@ -76,6 +78,14 @@ def test_chatgpt_goes_to_the_listing_or_shows_the_connector_address():
     unlisted = _welcome()
     assert 'var CHATGPT_APP_URL = "";' in unlisted and "Add Wi to ChatGPT" in unlisted
     assert '<code id="mcpUrl">https://beta.getwi.app/mcp</code>' in unlisted
+
+
+def test_the_brand_logos_are_plain_svg():
+    from pathlib import Path
+    folder = Path(app_ui.__file__).parent / "static" / "brands"
+    for name in ("chatgpt", "whatsapp", "claude", "gemini"):
+        svg = (folder / f"{name}.svg").read_text()
+        assert svg.startswith("<svg fill=") and "<script" not in svg and "href" not in svg
 
 
 def test_the_listing_url_cannot_break_out_of_the_script():

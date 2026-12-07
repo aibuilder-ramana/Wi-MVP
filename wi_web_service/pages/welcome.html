@@ -1,11 +1,13 @@
 <div class="welcome-wrap">
   <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
   <h1>Welcome to Wi</h1>
-  <p class="login-sub">Your assistant for email, calendar, reminders and expert advice. Pick where you want to use it - nothing to fill in.</p>
+  <p class="login-sub">Your assistant for email, calendar, reminders and expert advice. Choose where you'd like to use it - there's nothing to fill in.</p>
 
   <div class="choices">
     <button type="button" class="choice" id="choiceChatgpt" onclick="choose('chatgpt')"@@chatgpt_disabled@@>
-      <span class="choice-name">ChatGPT</span><span class="choice-note">@@chatgpt_note@@</span>
+      <span class="choice-logo"><img src="/static/brands/chatgpt.svg" alt="" width="22" height="22"></span>
+      <span class="choice-text"><span class="choice-name">ChatGPT</span><span class="choice-note">@@chatgpt_note@@</span></span>
+      <span class="choice-go" aria-hidden="true">&rsaquo;</span>
     </button>
     <div class="choice-panel" id="panelChatgpt" hidden>
       <p>In ChatGPT, open <strong>Settings &rarr; Apps &amp; Connectors &rarr; Create</strong>, paste this address and allow Wi:</p>
@@ -14,7 +16,9 @@
     </div>
 
     <button type="button" class="choice" id="choiceWhatsapp" onclick="choose('whatsapp')"@@whatsapp_disabled@@>
-      <span class="choice-name">WhatsApp</span><span class="choice-note">@@whatsapp_note@@</span>
+      <span class="choice-logo"><img src="/static/brands/whatsapp.svg" alt="" width="24" height="24"></span>
+      <span class="choice-text"><span class="choice-name">WhatsApp</span><span class="choice-note">@@whatsapp_note@@</span></span>
+      <span class="choice-go" aria-hidden="true">&rsaquo;</span>
     </button>
     <div class="choice-panel" id="panelWhatsapp" hidden>
       @@whatsapp_qr@@
@@ -22,9 +26,21 @@
       <p class="choice-small">Say hi - your first message sets you up. No form, no password.</p>
     </div>
 
-    <button type="button" class="choice faded" disabled><span class="choice-name">Claude</span><span class="choice-note">Coming soon</span></button>
-    <button type="button" class="choice faded" disabled><span class="choice-name">Gemini</span><span class="choice-note">Coming soon</span></button>
-    <button type="button" class="choice faded" disabled><span class="choice-name">Wi app</span><span class="choice-note">Coming soon</span></button>
+    <div class="choice faded" aria-disabled="true">
+      <span class="choice-logo"><img src="/static/brands/claude.svg" alt="" width="22" height="22"></span>
+      <span class="choice-text"><span class="choice-name">Claude</span><span class="choice-note">Use Wi inside Claude</span></span>
+      <span class="choice-soon">Soon</span>
+    </div>
+    <div class="choice faded" aria-disabled="true">
+      <span class="choice-logo"><img src="/static/brands/gemini.svg" alt="" width="22" height="22"></span>
+      <span class="choice-text"><span class="choice-name">Gemini</span><span class="choice-note">Use Wi inside Gemini</span></span>
+      <span class="choice-soon">Soon</span>
+    </div>
+    <div class="choice faded" aria-disabled="true">
+      <span class="choice-logo"><img src="/static/wi-logo.png" alt="" width="24" height="23"></span>
+      <span class="choice-text"><span class="choice-name">Wi app</span><span class="choice-note">For iPhone and Android</span></span>
+      <span class="choice-soon">Soon</span>
+    </div>
   </div>
 
   <p class="login-links">Already using Wi? <a href="/login">Sign in</a> for settings and connections.</p>

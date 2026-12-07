@@ -1,26 +1,57 @@
 <style>
-  .welcome-wrap { width: 100%; max-width: 440px; align-self: center; }
+  .welcome-wrap { width: 100%; max-width: 460px; align-self: center; }
   .welcome-wrap h1 {
-    font-family: 'Source Serif 4', Georgia, serif; font-weight: 600; font-size: 27px;
-    color: #14140f; margin: 0 0 8px; line-height: 1.2;
+    font-family: 'Source Serif 4', Georgia, serif; font-weight: 600; font-size: 30px;
+    color: #14140f; margin: 0 0 10px; line-height: 1.2;
   }
-  .choices { display: flex; flex-direction: column; gap: 10px; margin: 0 0 22px; }
+  .welcome-wrap .login-sub { font-size: 14.5px; line-height: 1.55; margin-bottom: 28px; }
+  .choices { display: flex; flex-direction: column; gap: 10px; margin: 0 0 26px; }
   .choice {
-    display: flex; justify-content: space-between; align-items: center; width: 100%;
-    padding: 15px 17px; border: 1px solid #d8d5ce; border-radius: 12px; background: #fff;
-    font-family: inherit; font-size: 15px; color: #14140f; cursor: pointer; text-align: left;
+    display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box;
+    padding: 14px 16px; border: 1px solid #e4e1d8; border-radius: 14px; background: #fff;
+    font-family: inherit; color: #14140f; cursor: pointer; text-align: left;
+    box-shadow: 0 1px 2px rgba(20,20,15,.04); transition: border-color .15s, box-shadow .15s, transform .15s;
   }
-  .choice:hover:not(:disabled), .choice.open { border-color: #14140f; }
-  .choice-name { font-weight: 600; }
+  .choice:hover:not(:disabled):not(.faded), .choice.open {
+    border-color: #14140f; box-shadow: 0 6px 18px rgba(20,20,15,.08); transform: translateY(-1px);
+  }
+  .choice:focus-visible { outline: 2px solid #14140f; outline-offset: 2px; }
+  .choice-logo {
+    flex: none; width: 42px; height: 42px; border-radius: 11px; background: #f4f2ec;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .choice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .choice-name { font-weight: 600; font-size: 15px; }
   .choice-note { font-size: 12.5px; color: #6b6558; }
-  .choice.faded, .choice:disabled { opacity: .45; cursor: default; }
-  .choice-panel { border: 1px solid #e4e1d8; border-radius: 12px; background: #faf9f6; padding: 16px 17px; font-size: 13.5px; color: #3a372f; }
+  .choice-go { flex: none; font-size: 22px; color: #8a8577; line-height: 1; transition: transform .15s; }
+  .choice.open .choice-go { transform: rotate(90deg); }
+  .choice-soon {
+    flex: none; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #6b6558;
+    background: #f4f2ec; border-radius: 999px; padding: 4px 10px;
+  }
+  .choice.faded { cursor: default; box-shadow: none; background: #fbfaf7; }
+  .choice.faded .choice-logo img { filter: grayscale(1); opacity: .5; }
+  .choice.faded .choice-name, .choice.faded .choice-note { color: #a9a597; }
+  .choice:disabled { opacity: .5; cursor: default; }
+  .choice-panel {
+    border: 1px solid #e4e1d8; border-radius: 14px; background: #faf9f6; padding: 18px;
+    font-size: 13.5px; color: #3a372f; margin-top: -2px;
+  }
   .choice-panel p { margin: 0 0 12px; line-height: 1.55; }
   .choice-small { font-size: 12px; color: #8a8577; margin: 12px 0 0 !important; }
   .copy-row { display: flex; gap: 8px; align-items: center; }
-  .copy-row code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: #fff; border: 1px solid #e4e1d8; border-radius: 8px; padding: 9px 11px; font-size: 13px; }
-  .copy-btn { border: 1px solid #14140f; background: #fff; border-radius: 8px; padding: 8px 13px; font-family: inherit; font-size: 13px; cursor: pointer; }
-  .wa-qr { display: block; width: 180px; height: 180px; margin: 0 auto 14px; }
-  .btn-link { display: block; text-align: center; text-decoration: none; }
-  @media (max-width: 640px) { .wa-qr { display: none; } }   /* on a phone, the button opens WhatsApp itself */
+  .copy-row code {
+    flex: 1; min-width: 0; overflow-wrap: anywhere; background: #fff; border: 1px solid #e4e1d8;
+    border-radius: 9px; padding: 9px 11px; font-size: 13px;
+  }
+  .copy-btn {
+    border: 1px solid #14140f; background: #fff; border-radius: 9px; padding: 8px 14px;
+    font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .wa-qr { display: block; width: 180px; height: 180px; margin: 0 auto 16px; border-radius: 12px; background: #fff; padding: 8px; }
+  .btn-link { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
+  @media (max-width: 640px) {
+    .wa-qr { display: none; }           /* on a phone, the button opens WhatsApp itself */
+    .welcome-wrap h1 { font-size: 26px; }
+  }
 </style>
