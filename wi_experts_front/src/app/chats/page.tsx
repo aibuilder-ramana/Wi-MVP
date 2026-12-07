@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import {
-  BotIcon,
-  BotOffIcon,
   Button,
   Callout,
   ChatListHeader,
@@ -46,6 +44,8 @@ export default function Chats() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [allMode, setAllMode] = useState(false);
   const [busy, setBusy] = useState(false);
+  // What the twin switch asked for, shown while the request is on its way.
+  const [twinPending, setTwinPending] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
   const rows = list ?? [];
@@ -110,13 +110,14 @@ export default function Chats() {
     setSelected(new Set(myExpertRows.map((row) => row.id)));
   }
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, leave = true) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       await action();
-      clearSelection();
+      // A switch stays in sight to show its new state; the actions that are done (Pin) leave the selection.
+      if (leave) clearSelection();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "We couldn't do that. Try again.");
     } finally {
@@ -140,26 +141,35 @@ export default function Chats() {
         }),
     });
   }
-  // Twin on/off only when every marked chat is one where I am the expert.
+  // The twin switch only when every marked chat is one where I am the expert. It shows "on" when all marked chats
+  // have the twin on (with "Select all chats": the global twin) and asks for the opposite of what it shows.
   if (selecting && selectedRows.every(isMyExpertChat)) {
-    const turnOn = global ? !globalTwinOn : !selectedRows.every((row) => row.twin?.enabled);
+    const twinOn = global ? globalTwinOn : selectedRows.every((row) => row.twin?.enabled);
     actions.push({
       id: "twin",
-      label: "Twin on/off",
-      icon: turnOn ? <BotIcon /> : <BotOffIcon />,
-      onClick: () =>
-        void run(async () => {
-          if (global) {
-            // The global pause: also covers the chats that don't exist yet.
-            const result = await setGlobalTwin(turnOn);
-            setSessionTwin(result.twin);
-            applyChatRows(result.chats);
-          } else {
-            await Promise.all(
-              selectedRows.filter((row) => row.twin?.enabled !== turnOn).map((row) => setChatTwinEnabled(row.id, turnOn)),
-            );
-          }
-        }),
+      label: "AI twin",
+      switch: {
+        checked: twinPending ?? twinOn,
+        disabled: busy,
+        onChange: (turnOn) =>
+          void run(async () => {
+            setTwinPending(turnOn);
+            try {
+              if (global) {
+                // The global pause: also covers the chats that don't exist yet.
+                const result = await setGlobalTwin(turnOn);
+                setSessionTwin(result.twin);
+                applyChatRows(result.chats);
+              } else {
+                await Promise.all(
+                  selectedRows.filter((row) => row.twin?.enabled !== turnOn).map((row) => setChatTwinEnabled(row.id, turnOn)),
+                );
+              }
+            } finally {
+              setTwinPending(null);
+            }
+          }, false),
+      },
     });
   }
 

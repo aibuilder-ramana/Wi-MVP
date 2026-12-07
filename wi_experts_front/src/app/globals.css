@@ -142,6 +142,10 @@
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }
+/* The same, plus --space-6 of breathing room: content that ends at the screen's bottom edge (the Sheet). */
+@utility pb-safe-6 {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
 
 @layer base {
   /* Legacy aliases used by the v3 mockup in src/screens/. Delete with them. */

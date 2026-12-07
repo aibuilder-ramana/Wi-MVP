@@ -1,7 +1,8 @@
 "use client";
-// One chat as the user sees it (00-producto.md §5.3, §6): header with ⋮, the bubbles, the twin's status
-// strip and the composer. Reads only from the store; the first arrival (spinner at once, then the twin's
-// reply) is the store's `maybeArrive` (src/lib/chats/store.ts), drawn by ChatMessages.
+// One chat as the user sees it (00-producto.md §5.3, §6): header with ⋮, the bubbles and the composer. Who answers
+// (twin paused, resumed, finished) is said by the system lines in the thread: no strip above the composer.
+// Reads only from the store; the first arrival (spinner at once, then the twin's reply) is the store's
+// `maybeArrive` (src/lib/chats/store.ts), drawn by ChatMessages.
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
@@ -30,23 +31,6 @@ import { LiveConnection } from "./LiveConnection";
 import { openInternalLink } from "./open-link";
 
 type Detail = Omit<ChatDetail, "messages" | "has_more">;
-
-/** The system lines that say who answers: the latest one wins. */
-const ANSWER_EVENTS = new Set(["twin_paused", "twin_resumed", "twin_done"]);
-
-/**
- * "{First name} will reply personally." (00 §5.3, §6.4–§6.5): the twin is paused or has said its last message.
- * The latest "who answers" line of the thread decides (it also covers what happens while the chat is open);
- * with none in view, what the server said when the chat loaded.
- */
-export function twinStripVisible(thread: ChatThread, detail: Detail): boolean {
-  for (let i = thread.messages.length - 1; i >= 0; i--) {
-    const m = thread.messages[i];
-    const event = m.sender === "system" && typeof m.meta.event === "string" ? m.meta.event : null;
-    if (event && ANSWER_EVENTS.has(event)) return event !== "twin_resumed";
-  }
-  return !detail.twin.effective;
-}
 
 export function UserChat({ chatId, thread, detail }: { chatId: string; thread: ChatThread; detail: Detail }) {
   const router = useRouter();
@@ -94,7 +78,6 @@ export function UserChat({ chatId, thread, detail }: { chatId: string; thread: C
         composer={
           <Composer
             placeholder="Message"
-            notice={twinStripVisible(thread, detail) ? `${expert.first_name} will reply personally.` : undefined}
             onChange={(text) => (text.trim() ? notifyTyping(chatId) : stopTyping(chatId))}
             onSend={(text) => {
               stopTyping(chatId);

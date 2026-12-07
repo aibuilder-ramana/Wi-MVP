@@ -229,7 +229,7 @@
     {
       "name": "SelectionBar",
       "group": "Layout",
-      "summary": "The chat list header in selection mode: close, count, Pin, Twin on/off and Select all chats."
+      "summary": "The chat list header in selection mode: close, count, Pin or the AI twin switch, and Select all chats."
     },
     {
       "name": "SetupSteps",

@@ -4,8 +4,12 @@
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { CheckIcon, CloseIcon } from "./icons";
+import { Switch } from "./Switch";
 
-export type SelectionAction = { id: string; label: string; icon: ReactNode; onClick: () => void };
+/** A button with an icon (Pin), or an on/off switch (the twin): `switch` is the state it shows and what it asks for. */
+export type SelectionAction =
+  | { id: string; label: string; icon: ReactNode; onClick: () => void }
+  | { id: string; label: string; switch: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean } };
 
 export function SelectionBar({
   count,
@@ -32,20 +36,31 @@ export function SelectionBar({
         >
           <CloseIcon />
         </button>
-        <h1 aria-live="polite" className="header-title m-0 flex-1 text-ink">
+        <h1 aria-live="polite" className="header-title m-0 flex-1 whitespace-nowrap text-ink">
           {count} selected
         </h1>
-        {actions.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            onClick={a.onClick}
-            className="action-text inline-flex min-h-touch items-center gap-1.5 rounded-lg px-2.5 text-brand-blue hover:bg-tint-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
-          >
-            {a.icon}
-            {a.label}
-          </button>
-        ))}
+        {actions.map((a) =>
+          "switch" in a ? (
+            <Switch
+              key={a.id}
+              label={a.label}
+              checked={a.switch.checked}
+              onChange={a.switch.onChange}
+              disabled={a.switch.disabled}
+              className="w-auto gap-2 rounded-lg px-1"
+            />
+          ) : (
+            <button
+              key={a.id}
+              type="button"
+              onClick={a.onClick}
+              className="action-text inline-flex min-h-touch items-center gap-1.5 rounded-lg px-2.5 text-brand-blue hover:bg-tint-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+            >
+              {a.icon}
+              {a.label}
+            </button>
+          ),
+        )}
       </header>
       {selectAll && (
         <button

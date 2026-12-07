@@ -9,7 +9,6 @@ import {
   Avatar,
   Badge,
   BotIcon,
-  BotOffIcon,
   Button,
   CalendarIcon,
   ChatBubble,
@@ -142,10 +141,12 @@ function ChatListDemo() {
               ? [
                   {
                     id: "twin",
-                    label: "Twin on/off",
-                    icon: <BotOffIcon />,
-                    onClick: () =>
-                      setPaused((p) => (selected.every((id) => p.includes(id)) ? p.filter((x) => !selected.includes(x)) : [...new Set([...p, ...selected])])),
+                    label: "AI twin",
+                    switch: {
+                      checked: !selected.some((id) => paused.includes(id)),
+                      onChange: (on: boolean) =>
+                        setPaused((p) => (on ? p.filter((x) => !selected.includes(x)) : [...new Set([...p, ...selected])])),
+                    },
                   },
                 ]
               : []),
@@ -434,7 +435,7 @@ export default function UiShowcase() {
         <ChatHeader variant="wi" name="Wi" onBack={noop} />
       </Frame>
 
-      <Frame title="ChatListItem · SelectionBar" note="Long-press a row. Pin and Twin on/off; Select all chats.">
+      <Frame title="ChatListItem · SelectionBar" note="Long-press a row. Pin and the AI twin switch; Select all chats.">
         <ChatListDemo />
       </Frame>
 
@@ -500,9 +501,9 @@ export default function UiShowcase() {
         </div>
       </Frame>
 
-      <Frame title="Composer" note="Normal, with the 'will reply personally' strip, and disabled.">
+      <Frame title="Composer" note="Normal, with a status strip (the expert's side: why the twin switch is disabled), and disabled.">
         <Composer onSend={noop} />
-        <Composer onSend={noop} notice="Arjun will reply personally." />
+        <Composer onSend={noop} notice="Your AI twin is paused in all chats." />
         <Composer onSend={noop} disabled />
       </Frame>
 
