@@ -19,7 +19,7 @@ Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue 
 ## Which side
 
 - User's view: my messages right/blue tint; twin and expert left/white.
-- Expert's view: my messages, the twin's and the expert's, **right/blue tint** (told apart by the "AI twin" tag); the user's, left/white. Ticks on the right-hand messages are the user's read state.
+- Expert's view: my messages, the twin's and the expert's, **right/blue tint** (told apart by the "AI twin" tag: name + tag above the bubble, **aligned to the right** like the bubble); the user's, left/white, with no name (the header has it). Ticks on the right-hand messages are the user's read state: grey until the user opens the chat, then blue. The twin's bubble has no "Book a consultation" button there (it is for the user).
 
 ## Error line and retry (E14)
 

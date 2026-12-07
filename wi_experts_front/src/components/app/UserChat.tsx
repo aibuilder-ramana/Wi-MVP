@@ -3,7 +3,7 @@
 // strip and the composer. Reads only from the store; the first arrival (spinner at once, then the twin's
 // reply) is the store's `maybeArrive` (src/lib/chats/store.ts), drawn by ChatMessages.
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import {
   ChatHeader,
   ChatScreen,
@@ -15,13 +15,13 @@ import {
 } from "@/components/ui";
 import {
   loadOlderMessages,
-  markChatRead,
   notifyTyping,
   sendChatMessage,
   stopTyping,
   useTyping,
   type ChatThread,
 } from "@/lib/chats/store";
+import { useMarkRead } from "@/lib/chats/use-mark-read";
 import { useThreadScroll } from "@/lib/chats/use-thread-scroll";
 import type { ChatDetail } from "@/lib/chats/types";
 import { ChatMessages, lastBubble } from "./ChatMessages";
@@ -47,21 +47,9 @@ export function twinStripVisible(thread: ChatThread, detail: Detail): boolean {
   return !detail.twin.effective;
 }
 
-function useTabVisible(): boolean {
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const update = () => setVisible(document.visibilityState === "visible");
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-  return visible;
-}
-
 export function UserChat({ chatId, thread, detail }: { chatId: string; thread: ChatThread; detail: Detail }) {
   const router = useRouter();
   const typing = useTyping(chatId);
-  const visible = useTabVisible();
   const { expert } = detail;
 
   const last = lastBubble(thread);
@@ -74,16 +62,7 @@ export function UserChat({ chatId, thread, detail }: { chatId: string; thread: C
     onNearTop: () => void loadOlderMessages(chatId),
   });
 
-  // Mark read when this tab is visible and the newest message is on screen (also when a message finishes).
-  const newest = thread.messages[thread.messages.length - 1];
-  const marked = useRef("");
-  useEffect(() => {
-    if (!newest || !visible || !atBottom) return;
-    const key = `${newest.seq}:${newest.status}`;
-    if (marked.current === key) return;
-    marked.current = key;
-    void markChatRead(chatId);
-  }, [chatId, newest, visible, atBottom]);
+  useMarkRead(chatId, thread, atBottom);
 
   const typingNow = thread.arriving || (typing !== undefined && (typing.who === "twin" || typing.who === "expert"));
 
@@ -138,6 +117,7 @@ export function UserChat({ chatId, thread, detail }: { chatId: string; thread: C
         <ChatMessages
           chatId={chatId}
           thread={thread}
+          viewer="user"
           expertName={expert.name}
           onInternalLink={(path) => openInternalLink(router, path)}
         />

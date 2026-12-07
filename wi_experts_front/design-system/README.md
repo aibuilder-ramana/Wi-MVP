@@ -68,7 +68,7 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 - **Ticks** use their own tokens (`tick-*`), one set that passes 3:1 on white, on my bubble and on `chat-surface`. Colour is never the only signal.
 - **Unread** is a `unread-badge` circle; **Switch off** is `switch-off`; overlays use `scrim`.
 - **Connection.** When the live connection is down, a `ConnectionBanner` ("Connecting…", `warning-tint`) sits right under the header; messages typed meanwhile keep their clock.
-- **One chat** (E14): `ChatScreen` frames it (header, `MessageList`, `Composer`, no TabBar); the twin's text is `ChatMarkdown` (safe, no HTML); `NewMessagesButton` offers a new message while you read older ones. Message text on the user side is the twin's Markdown or plain text; times are `HH:mm`.
+- **One chat** (E14): `ChatScreen` frames it (header, `MessageList`, `Composer`, no TabBar); the twin's text is `ChatMarkdown` (safe, no HTML); `NewMessagesButton` offers a new message while you read older ones. Message text on the user side is the twin's Markdown or plain text; times are `HH:mm`. **Expert's side** (E15): the user's bubbles on the left (no name), the twin ("AI twin") and the expert's own on the right with the user's read ticks; the header's twin switch can be disabled with the reason in the Composer's notice strip.
 - **Safe area.** Bottom bars (TabBar, Composer, Sheet) pad with `env(safe-area-inset-bottom)` (utility `pb-safe`, needs `viewport-fit=cover`).
 - A development-only showcase of all of it, at phone width, lives in the front at `/experts/ui` (`src/app/ui/page.dev.tsx`; not part of the production build).
 

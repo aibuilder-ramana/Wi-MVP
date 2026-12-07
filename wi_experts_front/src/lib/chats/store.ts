@@ -178,6 +178,17 @@ function upsertRows(list: ChatSummary[] | null, rows: ChatSummary[], marks: Reco
   return sortChats([...byId.values()]);
 }
 
+/** New chat rows from the server: into the list, and into the header data of the threads we hold (twin switch, unread). */
+function withRows(s: ChatsState, rows: ChatSummary[]): ChatsState {
+  let next: ChatsState = { ...s, list: upsertRows(s.list, rows, s.marks) };
+  for (const row of rows) {
+    if (next.threads[row.id]?.detail) {
+      next = withThread(next, row.id, (t) => (t.detail ? { ...t, detail: { ...t.detail, chat: row } } : t));
+    }
+  }
+  return next;
+}
+
 function rowWithMarks(row: ChatSummary, marks: TickMarks | undefined): ChatSummary {
   const last = row.last_message;
   if (!marks || !last || last.ticks === null || last.at === null) return row;
@@ -417,7 +428,7 @@ export async function markChatRead(chatId: string): Promise<void> {
   if (!last) return;
   try {
     const row = await api.markRead(chatId, last.seq);
-    setState((s) => ({ ...s, list: upsertRows(s.list, [row], s.marks) }));
+    setState((s) => withRows(s, [row]));
   } catch {
     // The row stays as it is; the next list load fixes it.
   }
@@ -425,13 +436,13 @@ export async function markChatRead(chatId: string): Promise<void> {
 
 export async function pinChatRows(ids: string[], pinned: boolean): Promise<void> {
   const { chats } = await api.pinChats(ids, pinned);
-  setState((s) => ({ ...s, list: upsertRows(s.list, chats, s.marks) }));
+  setState((s) => withRows(s, chats));
 }
 
 export async function setChatTwinEnabled(chatId: string, enabled: boolean): Promise<void> {
   const { chat, message } = await api.setChatTwin(chatId, enabled);
   setState((s) => {
-    let next: ChatsState = { ...s, list: upsertRows(s.list, [chat], s.marks) };
+    let next = withRows(s, [chat]);
     if (message) next = withThread(next, chatId, (t) => mergeMessages(t, [message], s.marks[chatId]));
     return next;
   });
@@ -439,7 +450,7 @@ export async function setChatTwinEnabled(chatId: string, enabled: boolean): Prom
 
 /** After POST /api/chats/twin (the Twin screen): the rows whose switch or state changed. */
 export function applyChatRows(rows: ChatSummary[]) {
-  setState((s) => ({ ...s, list: upsertRows(s.list, rows, s.marks) }));
+  setState((s) => withRows(s, rows));
 }
 
 const typingSentAt = new Map<string, number>();

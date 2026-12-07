@@ -28,7 +28,7 @@ type ChatHeaderProps =
   | (Common & {
       /** The expert's view: name of the user, the twin switch, no ⋮. */
       variant: "expert";
-      twin: { on: boolean; onChange: (on: boolean) => void };
+      twin: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
     })
   | (Common & {
       /** The Wi agent: logo, "Wi", nothing on the right. */
@@ -41,7 +41,7 @@ export function ChatHeader(props: ChatHeaderProps) {
   let right: ReactNode = null;
   if (variant === "user") right = <Menu items={props.menuItems} label="Chat options" />;
   if (variant === "expert") {
-    right = <Switch hideLabel label="AI twin answers in this chat" checked={props.twin.on} onChange={props.twin.onChange} />;
+    right = <Switch hideLabel label="AI twin answers in this chat" checked={props.twin.on} disabled={props.twin.disabled} onChange={props.twin.onChange} />;
   }
 
   return (

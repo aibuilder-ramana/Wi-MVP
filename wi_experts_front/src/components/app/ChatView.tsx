@@ -12,7 +12,7 @@ import { refreshSession } from "@/lib/chats/session";
 import { useRequireSession } from "./AppShell";
 import { LiveConnection } from "./LiveConnection";
 import { UserChat } from "./UserChat";
-import { ExpertChatPlaceholder } from "./ExpertChatPlaceholder";
+import { ExpertChat } from "./ExpertChat";
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 flex-col items-center justify-center gap-4 p-5">{children}</div>;
@@ -57,7 +57,7 @@ export function ChatView({ chatId }: { chatId: string }) {
     return thread.detail.chat.role === "user" ? (
       <UserChat chatId={chatId} thread={thread} detail={thread.detail} />
     ) : (
-      <ExpertChatPlaceholder />
+      <ExpertChat chatId={chatId} thread={thread} detail={thread.detail} />
     );
   }
 

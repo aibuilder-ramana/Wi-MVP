@@ -1,7 +1,9 @@
 "use client";
 // The bubbles of one chat, from the store's thread (src/lib/chats/store.ts): the server's messages in
 // order, then the twin's spinner while its first reply is being asked for, then what I wrote that the
-// server hasn't confirmed (clock, or "Tap to retry"). Viewer: the user (E14). E15 adds the expert's view.
+// server hasn't confirmed (clock, or "Tap to retry"). Two viewers (00-producto.md §5.3, §5.4):
+// the user sees its own bubbles on the right and the twin and the expert on the left; the expert sees the user on
+// the left and its own side (the twin, "AI twin", and itself) on the right, with the user's read ticks.
 import type { ReactNode } from "react";
 import { Button, ChatBubble, ChatMarkdown, SystemMessage } from "@/components/ui";
 import { retryChatMessage, type ChatThread } from "@/lib/chats/store";
@@ -28,12 +30,15 @@ export function lastBubble(thread: ChatThread): { key: string | null; mine: bool
 export function ChatMessages({
   chatId,
   thread,
+  viewer,
   expertName,
   onInternalLink,
   onBook,
 }: {
   chatId: string;
   thread: ChatThread;
+  /** Whose screen this is: decides the side of each bubble. */
+  viewer: "user" | "expert";
   /** Shown above the twin's and the expert's bubbles. */
   expertName: string;
   onInternalLink: (path: string) => void;
@@ -41,6 +46,8 @@ export function ChatMessages({
   onBook?: () => void;
 }) {
   const twinSender = { name: expertName };
+  const userSide = viewer === "user" ? "me" : "them";
+  const twinSide = viewer === "user" ? "them" : "me";
   const items: ReactNode[] = [];
 
   for (const m of thread.messages) {
@@ -50,17 +57,20 @@ export function ChatMessages({
     }
     const time = m.status === "pending" ? undefined : formatBubbleTime(m.created_at);
     if (m.sender === "user") {
+      // Ticks are the sender's: the user's bubbles carry none on the expert's screen.
       items.push(
-        <ChatBubble key={m.id} from="me" time={time} ticks={tickStatus(m.ticks)}>
+        <ChatBubble key={m.id} from={userSide} time={time} ticks={viewer === "user" ? tickStatus(m.ticks) : undefined}>
           <PlainText text={m.body} />
         </ChatBubble>,
       );
     } else if (m.sender === "twin") {
-      const offer = m.meta.offer_one_to_one === true;
+      // The "Book a consultation" button is for the user: the expert doesn't get it.
+      const offer = viewer === "user" && m.meta.offer_one_to_one === true;
       items.push(
         <ChatBubble
           key={m.id}
-          from="them"
+          from={twinSide}
+          ticks={tickStatus(m.ticks)}
           variant="twin"
           sender={twinSender}
           thinking={m.status === "pending"}
@@ -77,9 +87,16 @@ export function ChatMessages({
           {m.kind === "slots" ? <PlainText text={m.body} /> : <ChatMarkdown text={m.body} onInternalLink={onInternalLink} />}
         </ChatBubble>,
       );
-    } else {
+    } else if (viewer === "user") {
       items.push(
         <ChatBubble key={m.id} from="them" variant="expert-human" sender={twinSender} time={time}>
+          <PlainText text={m.body} />
+        </ChatBubble>,
+      );
+    } else {
+      // The expert's own message, on its side, without a name or an AI tag.
+      items.push(
+        <ChatBubble key={m.id} from="me" time={time} ticks={tickStatus(m.ticks)}>
           <PlainText text={m.body} />
         </ChatBubble>,
       );

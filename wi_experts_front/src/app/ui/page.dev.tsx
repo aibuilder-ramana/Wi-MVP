@@ -356,7 +356,7 @@ export default function UiShowcase() {
 
       <Frame title="ChatBubble · expert's view" note="The twin and the expert are on my side (right); the user is on the left." surface="bg-chat-surface">
         <div className="flex flex-col gap-3 px-4">
-          <ChatBubble from="them" variant="expert-human" sender={{ name: "Wi user" }} time="4:30 PM">
+          <ChatBubble from="them" time="4:30 PM">
             How can I hire my first engineers?
           </ChatBubble>
           <ChatBubble from="me" variant="twin" sender={{ name: "Arjun Mehta" }} time="4:31 PM" ticks="read-human">
@@ -364,7 +364,7 @@ export default function UiShowcase() {
           </ChatBubble>
           <ChatBubble from="me" variant="twin" sender={{ name: "Arjun Mehta" }} thinking />
           <SystemMessage>You paused the AI twin</SystemMessage>
-          <ChatBubble from="me" variant="expert-human" sender={{ name: "Arjun Mehta" }} time="5:02 PM" ticks="delivered">
+          <ChatBubble from="me" time="5:02 PM" ticks="delivered">
             Hi, Arjun here.
           </ChatBubble>
         </div>
@@ -400,6 +400,7 @@ export default function UiShowcase() {
         />
         <ExpertHeaderDemo />
         <ChatHeader variant="expert" name="Wi user" twin={{ on: false, onChange: noop }} typing onBack={noop} />
+        <ChatHeader variant="expert" name="Priya Nair" twin={{ on: false, disabled: true, onChange: noop }} onBack={noop} />
         <ChatHeader variant="wi" name="Wi" onBack={noop} />
       </Frame>
 

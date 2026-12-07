@@ -102,7 +102,7 @@ export function ChatBubble({
         </p>
       )}
       {!legacy && sender && (
-        <p className="caption m-0 flex items-center gap-1.5 self-stretch">
+        <p className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
           <span className="min-w-0 truncate font-semibold text-text-secondary">{sender.name}</span>
           {variant === "twin" && <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>}
         </p>
