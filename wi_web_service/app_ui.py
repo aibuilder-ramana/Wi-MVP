@@ -1,5 +1,5 @@
-"""The app pages: /login (phone+OTP, single-page fetch-driven; / just
-redirects here), /settings, /workspace, /circle, /invite, /usage and the
+"""The app pages: / (the welcome page: pick ChatGPT or WhatsApp), /login
+(phone+OTP, single-page fetch-driven), /settings, /workspace, /circle, /invite, /usage and the
 Google consent step.
 
 Each page's HTML, CSS and JavaScript live as plain files in pages/ (no
@@ -15,6 +15,7 @@ directly, so the address bar never changes between steps. The signed-in
 pages are client-side pages (vanilla JS, no framework) wired to the JSON
 API in api/settings.py, api/workspace.py and the others.
 """
+import json
 import re
 from functools import cache
 from html import escape
@@ -71,6 +72,31 @@ def render_google_consent_page(sources: str) -> str:
     continue_url = f"/api/connectors/google/connect?sources={quote(sources)}"
     body = _fill("google_consent.html", continue_url=continue_url)
     return _app_page("Connect Google", body, extra_head=_file("login_style.html"))
+
+
+WHATSAPP_QR = "whatsapp-qr.png"     # static/: Meta's message QR for Wi's number, when added
+
+
+def render_welcome_page(whatsapp_number: str, chatgpt_app_url: str, mcp_url: str, has_qr: bool) -> str:
+    """The first page anyone sees: Welcome to Wi, then where to use it.
+    ChatGPT goes to Wi's ChatGPT app listing (chatgpt_app_url), or - until
+    there is one - shows the connector address to add. WhatsApp shows the
+    QR (computers) and an Open WhatsApp link (phones); the first message
+    there creates the account. Claude, Gemini and the Wi app are shown
+    faded. Signing in (/login) is only for people already using Wi."""
+    number = "".join(c for c in whatsapp_number if c.isdigit())
+    qr = (f'<img class="wa-qr" src="/static/{WHATSAPP_QR}" alt="QR code: scan with your phone to chat with Wi" '
+          'width="180" height="180">') if has_qr and number else ""
+    body = _fill(
+        "welcome.html",
+        chatgpt_disabled="", chatgpt_note="Install Wi in ChatGPT" if chatgpt_app_url else "Add Wi to ChatGPT",
+        mcp_url=escape(mcp_url),
+        whatsapp_disabled="" if number else " disabled",
+        whatsapp_note="Chat with Wi" if number else "Coming soon",
+        whatsapp_qr=qr, whatsapp_link=escape(f"https://wa.me/{number}?text={quote('Hi Wi')}"),
+    )
+    script = _fill("welcome.js", chatgpt_app_url=json.dumps(chatgpt_app_url).replace("</", "<\\/"))
+    return _app_page("Welcome to Wi", body, script, extra_head=_file("login_style.html") + _file("welcome_style.html"))
 
 
 def render_login_page() -> str:

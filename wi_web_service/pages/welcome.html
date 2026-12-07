@@ -1,0 +1,32 @@
+<div class="welcome-wrap">
+  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+  <h1>Welcome to Wi</h1>
+  <p class="login-sub">Your assistant for email, calendar, reminders and expert advice. Pick where you want to use it - nothing to fill in.</p>
+
+  <div class="choices">
+    <button type="button" class="choice" id="choiceChatgpt" onclick="choose('chatgpt')"@@chatgpt_disabled@@>
+      <span class="choice-name">ChatGPT</span><span class="choice-note">@@chatgpt_note@@</span>
+    </button>
+    <div class="choice-panel" id="panelChatgpt" hidden>
+      <p>In ChatGPT, open <strong>Settings &rarr; Apps &amp; Connectors &rarr; Create</strong>, paste this address and allow Wi:</p>
+      <div class="copy-row"><code id="mcpUrl">@@mcp_url@@</code><button type="button" class="copy-btn" id="copyBtn" onclick="copyMcpUrl()">Copy</button></div>
+      <p class="choice-small">You sign in to Wi inside ChatGPT the first time you use it.</p>
+    </div>
+
+    <button type="button" class="choice" id="choiceWhatsapp" onclick="choose('whatsapp')"@@whatsapp_disabled@@>
+      <span class="choice-name">WhatsApp</span><span class="choice-note">@@whatsapp_note@@</span>
+    </button>
+    <div class="choice-panel" id="panelWhatsapp" hidden>
+      @@whatsapp_qr@@
+      <a class="btn-dark btn-link" href="@@whatsapp_link@@" target="_blank" rel="noopener">Open WhatsApp &rarr;</a>
+      <p class="choice-small">Say hi - your first message sets you up. No form, no password.</p>
+    </div>
+
+    <button type="button" class="choice faded" disabled><span class="choice-name">Claude</span><span class="choice-note">Coming soon</span></button>
+    <button type="button" class="choice faded" disabled><span class="choice-name">Gemini</span><span class="choice-note">Coming soon</span></button>
+    <button type="button" class="choice faded" disabled><span class="choice-name">Wi app</span><span class="choice-note">Coming soon</span></button>
+  </div>
+
+  <p class="login-links">Already using Wi? <a href="/login">Sign in</a> for settings and connections.</p>
+  <p class="login-legal">By continuing, you agree to Wi's <a href="https://getwi.app/terms">Terms</a> and <a href="https://getwi.app/privacy">Privacy Policy</a>.</p>
+</div>

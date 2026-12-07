@@ -25,7 +25,12 @@ def test_login_page_loads(http):
     assert response.status_code == 200 and "text/html" in response.headers["content-type"]
 
 
-@pytest.mark.parametrize("path", ["/", "/settings", "/workspace"])
+def test_a_visitor_gets_the_welcome_page(http):
+    response = http.get(f"{URLS['web']}/")
+    assert response.status_code == 200 and "Welcome to Wi" in response.text
+
+
+@pytest.mark.parametrize("path", ["/settings", "/workspace"])
 def test_signed_in_pages_send_a_visitor_to_login(http, path):
     response = http.get(f"{URLS['web']}{path}")
     assert response.status_code in (302, 303, 307)

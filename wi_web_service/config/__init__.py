@@ -20,6 +20,10 @@ class AppConfig(BaseSettings):
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
     max_users: int = Field(default=200, alias="MAX_USERS")
+    # Wi's listing in ChatGPT's app directory: the welcome page's ChatGPT
+    # choice opens it. Empty until listed - the page then shows the
+    # connector address to add by hand.
+    chatgpt_app_url: str = Field(default="", alias="CHATGPT_APP_URL")
     # Circle Intelligence (wi_web_service/circle/) has real Expertise* data
     # for exactly one account today - an allowlisted phone number (see
     # demo_phone_allowlist below) shares that one account's data as a

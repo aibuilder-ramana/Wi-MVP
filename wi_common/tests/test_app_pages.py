@@ -11,7 +11,8 @@ SIGNED_IN = {
     "circle": app_ui.render_circle_page, "invite": app_ui.render_invite_page, "usage": app_ui.render_usage_page,
 }
 ALL = {**SIGNED_IN, "login": app_ui.render_login_page,
-       "google_consent": lambda: app_ui.render_google_consent_page("gmail,calendar")}
+       "google_consent": lambda: app_ui.render_google_consent_page("gmail,calendar"),
+       "welcome": lambda: app_ui.render_welcome_page("919999900000", "", "https://beta.getwi.app/mcp", True)}
 
 
 @pytest.mark.parametrize("name", sorted(ALL))
@@ -39,3 +40,44 @@ def test_the_consent_link_is_url_encoded():
 def test_a_marker_without_a_value_is_an_error():
     with pytest.raises(KeyError):
         app_ui._fill("google_consent.html")
+
+
+# --- the welcome page (/): pick ChatGPT or WhatsApp, no sign-up form -----------------------------
+
+def _welcome(number="+91 99999 00000", chatgpt="", qr=True):
+    return app_ui.render_welcome_page(number, chatgpt, "https://beta.getwi.app/mcp", qr)
+
+
+def test_welcome_offers_chatgpt_and_whatsapp_and_fades_the_rest():
+    html = _welcome()
+    assert "Welcome to Wi" in html and 'id="phoneInput"' not in html          # no phone form
+    for name in ("Claude", "Gemini", "Wi app"):
+        assert f'<button type="button" class="choice faded" disabled><span class="choice-name">{name}</span>' in html
+    assert 'id="choiceChatgpt" onclick="choose(\'chatgpt\')">' in html
+    assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')">' in html
+    assert '<a href="/login">Sign in</a>' in html
+
+
+def test_whatsapp_opens_a_chat_with_wi_and_shows_the_qr_when_there_is_one():
+    html = _welcome()
+    assert 'href="https://wa.me/919999900000?text=Hi%20Wi"' in html
+    assert 'src="/static/whatsapp-qr.png"' in html
+    assert 'src="/static/whatsapp-qr.png"' not in _welcome(qr=False)
+
+
+def test_without_a_whatsapp_number_the_choice_is_faded():
+    html = _welcome(number="")
+    assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')" disabled>' in html and 'class="wa-qr"' not in html
+
+
+def test_chatgpt_goes_to_the_listing_or_shows_the_connector_address():
+    listed = _welcome(chatgpt="https://chatgpt.com/apps/wi")
+    assert 'var CHATGPT_APP_URL = "https://chatgpt.com/apps/wi";' in listed and "Install Wi in ChatGPT" in listed
+    unlisted = _welcome()
+    assert 'var CHATGPT_APP_URL = "";' in unlisted and "Add Wi to ChatGPT" in unlisted
+    assert '<code id="mcpUrl">https://beta.getwi.app/mcp</code>' in unlisted
+
+
+def test_the_listing_url_cannot_break_out_of_the_script():
+    html = _welcome(chatgpt='https://x/"</script><script>alert(1)</script>')
+    assert "</script><script>alert(1)" not in html
