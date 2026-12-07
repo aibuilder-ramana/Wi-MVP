@@ -28,10 +28,14 @@ class Viewer:
 
 
 async def load_viewer(session: AsyncSession, user: User) -> Viewer:
-    row = (await session.execute(select(Expert.id, Expert.lifecycle).where(Expert.user_id == user.id))).first()
+    return await load_viewer_by_id(session, user.id)
+
+
+async def load_viewer_by_id(session: AsyncSession, user_id: uuid.UUID) -> Viewer:
+    row = (await session.execute(select(Expert.id, Expert.lifecycle).where(Expert.user_id == user_id))).first()
     if row is None:
-        return Viewer(user.id, None, None)
-    return Viewer(user.id, row.id, row.lifecycle)
+        return Viewer(user_id, None, None)
+    return Viewer(user_id, row.id, row.lifecycle)
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,12 @@ class ChatAccess:
     role: Role
     # The expert's first name, for the system messages ("{Name} paused the AI twin").
     expert_first_name: str
+    # The account behind the expert: the chat's other member when I am its user.
+    expert_user_id: uuid.UUID
+
+    @property
+    def other_user_id(self) -> uuid.UUID:
+        return self.expert_user_id if self.role == "user" else self.chat.user_id
 
 
 def parse_chat_id(raw: str) -> uuid.UUID:
@@ -83,4 +93,4 @@ async def load_chat_for(session: AsyncSession, user: User, chat_id: uuid.UUID, *
         role = "expert"
     else:
         fail(404, "chat_not_found")
-    return ChatAccess(chat, role, first_name_of(first_name, account_name))
+    return ChatAccess(chat, role, first_name_of(first_name, account_name), expert_user_id)

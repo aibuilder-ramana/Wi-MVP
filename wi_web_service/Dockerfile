@@ -51,4 +51,7 @@ COPY --from=expert-front-build /front/out /srv/experts_front
 
 EXPOSE 8000
 
-CMD ["uvicorn", "wi_web_service.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The chat event streams (GET /api/chats/events, SSE) stay open until the
+# browser leaves: on a deploy, cut them after 10 s instead of waiting for
+# them (the browsers reconnect to the new replica on their own).
+CMD ["uvicorn", "wi_web_service.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "10"]

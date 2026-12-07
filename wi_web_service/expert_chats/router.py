@@ -6,21 +6,24 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
     GET  /api/chats                             the list (plus the Wi row)
     POST /api/chats/pin                         pin / unpin chats ("wi" included)
     POST /api/chats/twin                        the expert's global twin switch
+    GET  /api/chats/events                      the real-time stream (SSE, E05)
     GET  /api/chats/{id}                        the chat and its newest messages
     GET  /api/chats/{id}/messages               older messages
     POST /api/chats/{id}/messages               send (idempotent by client_id)
     POST /api/chats/{id}/read                   read up to a message
     POST /api/chats/{id}/twin                   this chat's twin switch (the expert)
+    POST /api/chats/{id}/typing                 "is typing" to the other side (E05)
 
 The user always comes from the session. A chat that is not mine, or does not
 exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
-`twin`, later `events` and `wi/...`) are declared before `/{chat_id}`.
-Never log message text.
+`twin`, `events`, later `wi/...`) are declared before `/{chat_id}`.
+Every write publishes its real-time events (events.py) after the commit;
+a failure to publish never fails the request. Never log message text.
 """
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
@@ -28,7 +31,7 @@ from wi_common.db.session import db_manager
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
-from . import actions, hooks, views
+from . import actions, events, hooks, views
 from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
 from .deps import require_chats_enabled
 from .schemas import (
@@ -46,6 +49,8 @@ from .schemas import (
     TwinChatOut,
     TwinGlobalOut,
     TwinIn,
+    TypingEvent,
+    TypingIn,
 )
 
 logger = logging.getLogger("wi_web_service.expert_chats")
@@ -79,7 +84,8 @@ async def list_chats(user: User = CurrentUser) -> ChatsOut:
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
         chats = await views.load_summaries(session, viewer)
-        await actions.mark_delivered(session, viewer)
+        moved = await actions.mark_delivered(session, viewer)
+    await events.safely("ticks", events.ticks_changed(moved))
     return ChatsOut(chats=chats)
 
 
@@ -90,6 +96,7 @@ async def pin(body: PinIn, user: User = CurrentUser) -> ChatsOut:
         await actions.set_pins(session, viewer, body.ids, body.pinned)
         wanted = set(body.ids)
         chats = [c for c in await views.load_summaries(session, viewer) if c.id in wanted]
+    await events.safely("chat", events.chats_changed(user.id, chats))
     return ChatsOut(chats=chats)
 
 
@@ -101,9 +108,22 @@ async def set_global_twin(body: TwinIn, user: User = CurrentUser) -> TwinGlobalO
         changed_ids = [chat.id for chat in result.changed]
         chats = await views.load_summaries(session, viewer, chat_ids=changed_ids, include_wi=False) if changed_ids else []
         out = TwinGlobalOut(twin=MeTwin(id=str(result.twin.id), enabled=result.twin.enabled), chats=chats)
+    await events.safely("chat", events.chats_changed(user.id, chats))
     for chat, message in result.saved:
         await hooks.notify_saved(chat, [message])
     return out
+
+
+@router.get("/events", response_model=None)
+async def stream_events(user: User = CurrentUser) -> events.EventStreamResponse:
+    """The real-time stream of all my chats (01-tecnica.md §6). At most
+    events.MAX_STREAMS at once per user: the next one is a 429."""
+    slot = await events.open_slot(user.id)
+    if slot is None:
+        fail(429, "too_many_streams")
+    user_id = user.id
+    return events.EventStreamResponse(
+        events.stream(user_id, slot, on_connected=lambda: events.deliver_on_connect(user_id)))
 
 
 @router.get("/{chat_id}", response_model=ChatDetail)
@@ -112,8 +132,10 @@ async def get_chat(chat_id: str, user: User = CurrentUser) -> ChatDetail:
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid)
         viewer = await load_viewer(session, user)
-        await actions.mark_delivered(session, viewer, [access.chat.id])
-        return await views.load_detail(session, viewer, chat_uuid)
+        moved = await actions.mark_delivered(session, viewer, [access.chat.id])
+        detail = await views.load_detail(session, viewer, chat_uuid)
+    await events.safely("ticks", events.ticks_changed(moved))
+    return detail
 
 
 @router.get("/{chat_id}/messages", response_model=MessagesPage)
@@ -147,7 +169,10 @@ async def read(chat_id: str, body: ReadIn, user: User = CurrentUser) -> ChatSumm
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid)
         await actions.mark_read(session, access, body.through_seq)
-        return await _one_summary(session, await load_viewer(session, user), chat_uuid)
+        summary = await _one_summary(session, await load_viewer(session, user), chat_uuid)
+    await events.safely("ticks", events.ticks_changed([chat_uuid]))
+    await events.safely("chat", events.chats_changed(user.id, [summary]))
+    return summary
 
 
 @router.post("/{chat_id}/twin", response_model=TwinChatOut)
@@ -162,6 +187,20 @@ async def set_chat_twin(chat_id: str, body: TwinIn, user: User = CurrentUser) ->
             chat=await _one_summary(session, await load_viewer(session, user), chat_uuid),
             message=views.message_out(access.chat, saved[0], "expert") if saved else None,
         )
+    await events.safely("chat", events.chats_changed(user.id, [out.chat]))
     await hooks.notify_saved(access.chat, saved)
     return out
+
+
+@router.post("/{chat_id}/typing", status_code=204, response_class=Response)
+async def typing(chat_id: str, body: TypingIn | None = None, user: User = CurrentUser) -> Response:
+    """"I am typing" (or I stopped) to the other side of the chat. `on` goes
+    out at most once every 3 s per user and chat; the rest is ignored."""
+    chat_uuid = parse_chat_id(chat_id)
+    on = body.on if body is not None else True
+    async with db_manager.session() as session:
+        access = await load_chat_for(session, user, chat_uuid)
+    await events.safely("typing", events.typing(
+        chat_uuid, user.id, access.other_user_id, TypingEvent(chat_id=str(chat_uuid), who=access.role, on=on)))
+    return Response(status_code=204)
 

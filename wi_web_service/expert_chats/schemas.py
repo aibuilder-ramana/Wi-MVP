@@ -156,3 +156,43 @@ class TwinIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class TypingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # false: I stopped (sent, cleared the box). Only `true` is throttled.
+    on: bool = True
+
+
+# ---------------------------------------------------------------- events of GET /api/chats/events (01-tecnica.md §6)
+
+class MessageEvent(BaseModel):
+    """`message`: a message was saved or finished, as the receiver's GET would show it."""
+    chat_id: str
+    message: Message
+
+
+class TicksEvent(BaseModel):
+    """`ticks`: the delivered / read marks of a chat moved. The front derives
+    the ticks of its own messages (and of the list's last message) with the
+    rule of 01-tecnica.md §3."""
+    chat_id: str
+    user_delivered_at: datetime | None
+    user_read_at: datetime | None
+    expert_delivered_at: datetime | None
+    expert_read_at: datetime | None
+    twin_read_at: datetime | None
+
+
+class TypingEvent(BaseModel):
+    """`typing`: the other side is (or stopped) writing. Not repeated more than
+    once per 3 s while it goes on: the front hides it a few seconds after the last one."""
+    chat_id: str
+    who: Literal["user", "expert", "twin", "wi"]
+    on: bool
+
+
+class ChatEvent(BaseModel):
+    """`chat`: a row of my list changed (last message, unread, pin, twin)."""
+    chat: ChatSummary

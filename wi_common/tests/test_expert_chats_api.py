@@ -386,6 +386,8 @@ def test_the_list_does_not_run_a_query_per_chat(live_db, client, chats_on):  # n
         statements.append(statement)
 
     def list_as(user) -> int:
+        # Undelivered everywhere, so every listing also reads the moved chats for the `ticks` event (E05).
+        live_db.sql("UPDATE expert_chats SET user_delivered_at = NULL, expert_delivered_at = NULL")
         statements.clear()
         response = _as(client, user).get("/api/chats")
         assert response.status_code == 200
