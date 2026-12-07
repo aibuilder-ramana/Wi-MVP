@@ -105,7 +105,7 @@ jobs:
           pytest -q
           --cov --cov-report=term --cov-fail-under=74
           wi_common/tests wi_connectors/tests llm_gateway/tests
-          wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_personfinder/tests
+          wi_consumers/wi_nudges/tests wi_consumers/wi_rag/tests wi_consumers/wi_rag/answer/tests wi_consumers/wi_personfinder/tests
           wi_super_root/tests wi_criticality/tests tests_e2e
 
   # The Wi Experts front (Next.js/Node) is part of the image wi_web_service

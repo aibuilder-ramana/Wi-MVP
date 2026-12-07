@@ -6,6 +6,7 @@ the retrieved facts, the exact failure mode found in golden-dataset
 testing (fabricated names like "Isabella Phillips" alongside real ones).
 """
 import json
+import uuid
 from types import SimpleNamespace
 
 from wi_rag.answer import helpers as helpers_module
@@ -71,11 +72,11 @@ async def test_retries_once_on_a_fabricated_name_then_returns_the_grounded_retry
 
     monkeypatch.setattr(helpers_module, "get_settings", lambda: _settings())
     fake_client = SimpleNamespace(complete=lambda *a, **k: next(responses))
-    monkeypatch.setattr(helpers_module, "_default_client", lambda: fake_client)
+    monkeypatch.setattr(helpers_module, "_default_client", lambda *a, **k: fake_client)
     monkeypatch.setattr(helpers_module.asyncio, "to_thread", _fake_to_thread)
 
     answer = await helpers_module.synthesize_grounded_answer(
-        "who spent money?", ["Deepa Patel paid ₹500 to Zomato"], [], [],
+        "who spent money?", ["Deepa Patel paid ₹500 to Zomato"], [], [], user_id=uuid.uuid4(),
     )
 
     assert answer == "Deepa Patel spent money."
@@ -86,11 +87,11 @@ async def test_gives_up_and_returns_none_if_every_attempt_is_ungrounded(monkeypa
     fake_client = SimpleNamespace(
         complete=lambda *a, **k: _structured("Isabella Phillips also spent money.")
     )
-    monkeypatch.setattr(helpers_module, "_default_client", lambda: fake_client)
+    monkeypatch.setattr(helpers_module, "_default_client", lambda *a, **k: fake_client)
     monkeypatch.setattr(helpers_module.asyncio, "to_thread", _fake_to_thread)
 
     answer = await helpers_module.synthesize_grounded_answer(
-        "who spent money?", ["Deepa Patel paid ₹500 to Zomato"], [], [],
+        "who spent money?", ["Deepa Patel paid ₹500 to Zomato"], [], [], user_id=uuid.uuid4(),
     )
 
     assert answer is None
