@@ -35,6 +35,7 @@ from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
 from .auth import invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth.google_signin import router as google_signin_router
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
     CurrentUser,
@@ -141,6 +142,7 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
+app.include_router(google_signin_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.include_router(expert_onboarding_router)

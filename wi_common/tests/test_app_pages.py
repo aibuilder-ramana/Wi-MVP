@@ -48,12 +48,11 @@ def _welcome(number="+91 99999 00000", chatgpt=""):
     return app_ui.render_welcome_page(number, chatgpt, "https://beta.getwi.app/mcp")
 
 
-def test_welcome_offers_chatgpt_and_whatsapp_and_fades_the_rest():
+def test_welcome_offers_only_chatgpt_and_whatsapp():
     html = _welcome()
     assert "Welcome to Wi" in html and 'id="phoneInput"' not in html          # no phone form
-    assert html.count('class="choice faded" aria-disabled="true"') == 3
-    for name, logo in (("ChatGPT", "brands/chatgpt.svg"), ("WhatsApp", "brands/whatsapp.svg"), ("Claude", "brands/claude.svg"),
-                       ("Gemini", "brands/gemini.svg"), ("Wi app", "wi-logo.png")):
+    assert "faded" not in html and "Claude" not in html and "Gemini" not in html
+    for name, logo in (("ChatGPT", "brands/chatgpt.svg"), ("WhatsApp", "brands/whatsapp.svg")):
         assert f'<span class="choice-name">{name}</span>' in html and f'src="/static/{logo}"' in html
     assert 'id="choiceChatgpt" onclick="choose(\'chatgpt\')">' in html
     assert 'id="choiceWhatsapp" onclick="choose(\'whatsapp\')">' in html
@@ -93,7 +92,7 @@ def test_chatgpt_goes_to_the_listing_or_shows_the_connector_address():
 def test_the_brand_logos_are_plain_svg():
     from pathlib import Path
     folder = Path(app_ui.__file__).parent / "static" / "brands"
-    for name in ("chatgpt", "whatsapp", "claude", "gemini"):
+    for name in ("chatgpt", "whatsapp", "google"):
         svg = (folder / f"{name}.svg").read_text()
         assert svg.startswith("<svg fill=") and "<script" not in svg and "href" not in svg
 
@@ -101,3 +100,10 @@ def test_the_brand_logos_are_plain_svg():
 def test_the_listing_url_cannot_break_out_of_the_script():
     html = _welcome(chatgpt='https://x/"</script><script>alert(1)</script>')
     assert "</script><script>alert(1)" not in html
+
+
+def test_sign_in_is_only_continue_with_google():
+    html = app_ui.render_login_page()
+    assert '<a class="google-btn" href="/auth/google">' in html and "Continue with Google" in html
+    assert 'id="phoneInput"' not in html and "Send code" not in html
+    assert '<a href="/">Get started</a>' in html

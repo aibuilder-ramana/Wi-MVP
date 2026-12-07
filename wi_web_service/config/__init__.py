@@ -72,6 +72,15 @@ class AppConfig(BaseSettings):
     # in the Google client). "mock": no Google, a fixed identity; ignored in
     # production. After the callback the browser goes to
     # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
+    # "Continue with Google" - the website's sign-in (auth/google_signin.py).
+    # "off" (default): 503. "live": Google, identity scopes only, through
+    # GOOGLE_SIGNIN_REDIRECT_URI (register it in the Google OAuth client).
+    # "mock": a fixed identity, no Google; ignored in production.
+    google_signin_mode: str = Field(default="off", alias="GOOGLE_SIGNIN_MODE")
+    google_signin_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/google/callback", alias="GOOGLE_SIGNIN_REDIRECT_URI",
+    )
+
     expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
     expert_google_redirect_uri: str = Field(
         default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
@@ -86,6 +95,13 @@ class AppConfig(BaseSettings):
     # volume would shadow).
     expert_front_enabled: bool = Field(default=False, alias="EXPERT_FRONT_ENABLED")
     expert_front_dir: str = Field(default="/srv/experts_front", alias="EXPERT_FRONT_DIR")
+
+    def google_signin(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.google_signin_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
 
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""

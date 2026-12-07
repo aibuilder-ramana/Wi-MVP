@@ -15,7 +15,7 @@
     font-family: inherit; color: #14140f; cursor: pointer; text-align: left;
     box-shadow: 0 1px 2px rgba(20,20,15,.04); transition: border-color .15s, box-shadow .15s, transform .15s;
   }
-  .choice:hover:not(:disabled):not(.faded), .choice.open {
+  .choice:hover:not(:disabled), .choice.open {
     border-color: #14140f; box-shadow: 0 6px 18px rgba(20,20,15,.08); transform: translateY(-1px);
   }
   .choice:focus-visible { outline: 2px solid #14140f; outline-offset: 2px; }
@@ -28,13 +28,6 @@
   .choice-note { font-size: 12.5px; color: #6b6558; }
   .choice-go { flex: none; font-size: 22px; color: #8a8577; line-height: 1; transition: transform .15s; }
   .choice.open .choice-go { transform: rotate(90deg); }
-  .choice-soon {
-    flex: none; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #6b6558;
-    background: #f4f2ec; border-radius: 999px; padding: 4px 10px;
-  }
-  .choice.faded { cursor: default; box-shadow: none; background: #fbfaf7; }
-  .choice.faded .choice-logo img { filter: grayscale(1); opacity: .5; }
-  .choice.faded .choice-name, .choice.faded .choice-note { color: #a9a597; }
   .choice:disabled { opacity: .5; cursor: default; }
   .choice-panel {
     border: 1px solid #e4e1d8; border-radius: 14px; background: #faf9f6; padding: 18px;
@@ -59,4 +52,14 @@
   @media (max-width: 640px) {
     .welcome-wrap h1 { font-size: 26px; }
   }
+</style>
+<style>
+  .google-btn {
+    display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; box-sizing: border-box;
+    padding: 13px 16px; margin: 0 0 26px; border: 1px solid #d8d5ce; border-radius: 12px; background: #fff;
+    color: #14140f; font-weight: 600; font-size: 15px; text-decoration: none;
+    box-shadow: 0 1px 2px rgba(20,20,15,.05); transition: border-color .15s, box-shadow .15s;
+  }
+  .google-btn:hover { border-color: #14140f; box-shadow: 0 6px 18px rgba(20,20,15,.08); }
+  .welcome-wrap .login-error { text-align: center; }
 </style>

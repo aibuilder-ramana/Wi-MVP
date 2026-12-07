@@ -1,5 +1,5 @@
 """The app pages: / (the welcome page: pick ChatGPT or WhatsApp), /login
-(phone+OTP, single-page fetch-driven), /settings, /workspace, /circle, /invite, /usage and the
+(Continue with Google), /settings, /workspace, /circle, /invite, /usage and the
 Google consent step.
 
 Each page's HTML, CSS and JavaScript live as plain files in pages/ (no
@@ -9,9 +9,9 @@ in the page on purpose: the strict-CSP middleware (csp.py) rewrites
 inline onclick= handlers - including ones the scripts build into HTML -
 only in HTML responses it serves, not in separate .js files.
 
-/login is one page/one URL - phoneStep/codeStep toggle via JS and both
-fetch() the real JSON endpoints (/auth/otp/request, /auth/otp/verify)
-directly, so the address bar never changes between steps. The signed-in
+/login is one button, Continue with Google (auth/google_signin.py). The
+phone-code endpoints (/auth/otp/*) stay for the Claude connector's
+consent page, not for the website. The signed-in
 pages are client-side pages (vanilla JS, no framework) wired to the JSON
 API in api/settings.py, api/workspace.py and the others.
 """
@@ -106,7 +106,9 @@ def _js_string(value: str) -> str:
 
 
 def render_login_page() -> str:
-    return _app_page("Sign in", _fill("login.html"), _file("login.js"), extra_head=_file("login_style.html"))
+    """Continue with Google - the website's only sign-in (auth/google_signin.py)."""
+    return _app_page("Sign in", _fill("login.html"), _file("login.js"),
+                     extra_head=_file("login_style.html") + _file("welcome_style.html"))
 
 
 def render_settings_page() -> str:
