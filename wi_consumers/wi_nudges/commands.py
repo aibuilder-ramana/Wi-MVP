@@ -28,7 +28,7 @@ from wi_common.db.models import (
     PendingActionStatus,
     PendingAgentAction,
 )
-from wi_common.utils.timezones import e164
+from wi_common.utils.timezones import e164, phone_zone_choices
 
 from . import payloads, presentation, reading, schemas, time_rules
 from . import repository as repo
@@ -89,6 +89,26 @@ def _short_when(local: datetime) -> str:
     return f"{presentation.format_date(local.date())} {hour12}:{local.minute:02d}{'AM' if local.hour < 12 else 'PM'}"
 
 
+ASK_ZONE = "What time zone are you in? (For example \"Pacific\", \"New York\", \"London\" or \"India\".)"
+
+
+def _zone_question(zones: tuple[str, ...], now: datetime) -> str:
+    """The time-zone question; with the phone country's main zones, each
+    with the time there now, so the user can tell which is theirs."""
+    if not zones:
+        return ASK_ZONE
+    def clock(zone: str) -> str:
+        local = now.astimezone(ZoneInfo(zone))
+        return f"{local.hour % 12 or 12}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    times = ", ".join(f"{time_rules.friendly_tz(z)} {clock(z)}" for z in zones)
+    return f"What time zone are you in? Right now it's {times} - tap yours, or type your city."
+
+
+def _zone_buttons(pid: str, zones: list[str] | tuple[str, ...]) -> list[ButtonSpec]:
+    return [ButtonSpec(id=payloads.encode("cf", pid, str(i + 1)), title=time_rules.friendly_tz(z)[:20])
+            for i, z in enumerate(zones)]
+
+
 @dataclass(frozen=True)
 class _Question:
     """A question to park as a pending action: its kind, the payload stored
@@ -128,6 +148,8 @@ def _buttons_for_pending(pending: PendingAgentAction) -> list[ButtonSpec]:
             return presentation.confirm_buttons(pid, "Yes", "No")
         if awaiting == "month_end":
             return presentation.confirm_buttons(pid, "Last day", "Skip them")
+        if awaiting == "timezone":
+            return _zone_buttons(pid, (payload.get("extra") or {}).get("zones") or [])
         if awaiting == "which_day":
             labels = [_short_when(datetime.fromisoformat(c)) for c in payload["extra"]["candidates"]]
             return [ButtonSpec(id=payloads.encode("cf", pid, str(i + 1)), title=label) for i, label in enumerate(labels)]
@@ -287,9 +309,11 @@ async def create(
     phrase = None if overrides.forced else await reading.read(when_text, ctx.now, read_in, llm_complete, user_id=ctx.user_id)
     tz_name, tz_note = await _pick_timezone(session, ctx, prefs, phrase.timezone if phrase else None)
     if tz_name is None:
+        zones = phone_zone_choices(e164(ctx.from_number))
         return await _ask(session, ctx, draft.question(
-            "timezone", "What time zone are you in? (For example \"Pacific\", \"New York\", \"London\" or \"India\".)",
-            S.NEEDS_CLARIFICATION,
+            "timezone", _zone_question(zones, ctx.now), S.NEEDS_CLARIFICATION,
+            (lambda pid: _zone_buttons(pid, zones)) if zones else None,
+            extra={"zones": list(zones)} if zones else None,
         ))
     draft = _Draft(command, title, when_text, tz_name)
 
@@ -940,9 +964,26 @@ async def _resume_create(
     elif awaiting == "confirm_time":
         overrides.forced = _resolved_from_dict(payload["extra"])
     elif awaiting == "timezone":
-        return reply(S.NEEDS_CLARIFICATION, payload.get("question", "What time zone are you in?"))
+        return await _zone_tapped(session, ctx, pending, answer, llm_complete)
     pending.status = PendingActionStatus.EXECUTED
     return await create(session, ctx, command, llm_complete, overrides)
+
+
+async def _zone_tapped(
+    session: AsyncSession, ctx: NudgeContext, pending: PendingAgentAction, answer: str, llm_complete: LlmComplete,
+) -> NudgeReply:
+    """A zone button (1-3) on "what time zone are you in?": stored as the
+    user's own, then the parked reminder is set. Anything else asks again -
+    a typed city goes through the agent to settings (_time_zone)."""
+    zones = (pending.payload.get("extra") or {}).get("zones") or []
+    if not (answer.isdigit() and 1 <= int(answer) <= len(zones)):
+        return _ask_again(pending, ASK_ZONE)
+    zone = zones[int(answer) - 1]
+    prefs = await repo.get_or_create_preferences(session, ctx.user_id)
+    _store_zone(prefs, zone, "user")
+    pending.status = PendingActionStatus.EXECUTED
+    resumed = await create(session, ctx, NudgeCommand(**pending.payload["command"]), llm_complete)
+    return resumed.model_copy(update={"text": f"Got it - using {time_rules.friendly_tz(zone)} time.\n{resumed.text}"})
 
 
 # ----------------------------------------------------------------- dispatch

@@ -101,6 +101,47 @@ async def test_a_brand_new_user_answers_only_the_timezone_question_then_the_remi
     assert len(await occurrences(db, user_id)) == 1
 
 
+async def test_a_us_number_is_offered_its_main_zones_as_buttons_and_a_tap_sets_the_reminder(db, make_user):
+    user_id, phone = await make_user(tz=None, opted_in=True)
+    ask = await create(user_id, phone)
+    assert ask.status == S.NEEDS_CLARIFICATION
+    assert [b.title for b in ask.buttons] == ["Eastern", "Central", "Pacific"]
+    # NOW is 2026-10-29 22:00 UTC: each zone shows its time now.
+    assert "Eastern 6:00 PM, Central 5:00 PM, Pacific 3:00 PM - tap yours, or type your city." in ask.text
+    done = await service.handle_tap(user_id, phone, ask.buttons[2].id, "wamid.tap", NOW)
+    assert done.status == S.COMPLETED and done.text.startswith("Got it - using Pacific time.")
+    _, nudge = await only_occurrence(db, user_id)
+    assert nudge.tz == "America/Los_Angeles"
+    async with db.session() as session:
+        user = await session.get(User, user_id)
+    assert (user.timezone, user.timezone_source) == ("America/Los_Angeles", "user")
+
+
+async def test_a_typed_zone_picked_by_the_agent_answers_the_same_way(db, make_user):
+    user_id, phone = await make_user(tz=None, opted_in=True)
+    ask = await create(user_id, phone)
+    done = await service.answer_pending(user_id, phone, "wamid.2", uuid.UUID(ask.pending_action_id), "2", NOW)
+    assert done.text.startswith("Got it - using Central time.")
+    _, nudge = await only_occurrence(db, user_id)
+    assert nudge.tz == "America/Chicago"
+
+
+async def test_an_answer_that_is_not_one_of_the_zones_asks_again_with_the_buttons(db, make_user):
+    user_id, phone = await make_user(tz=None, opted_in=True)
+    ask = await create(user_id, phone)
+    again = await service.answer_pending(user_id, phone, "wamid.2", uuid.UUID(ask.pending_action_id), "7", NOW)
+    assert again.status == S.NEEDS_CLARIFICATION and again.text == ask.text
+    assert [b.title for b in again.buttons] == ["Eastern", "Central", "Pacific"]
+    assert await occurrences(db, user_id) == []
+
+
+async def test_a_number_from_an_unknown_country_gets_the_question_without_buttons(db, make_user):
+    user_id, phone = await make_user(phone="+2125550100", tz=None, opted_in=True)
+    ask = await create(user_id, phone)
+    assert ask.status == S.NEEDS_CLARIFICATION and ask.buttons == []
+    assert ask.text.startswith("What time zone are you in? (For example")
+
+
 async def test_calendar_timezone_is_used_and_disclosed(db, make_user):
     user_id, phone = await make_user(tz=None, opted_in=True)
     async with db.session() as session:

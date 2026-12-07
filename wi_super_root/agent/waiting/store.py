@@ -151,7 +151,8 @@ def _describe_email(p: dict[str, Any]) -> str:
 
 def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     """What each possible answer means for this item. () when it isn't
-    waiting for a choice (a reminder question that needs a time zone)."""
+    waiting for a choice (a reminder question that needs a time zone and
+    has no zones to offer: the user types their city)."""
     payload = action.payload or {}
     if action.kind in _QUESTION_ANSWERS:
         return _QUESTION_ANSWERS[action.kind]
@@ -165,7 +166,8 @@ def answers_for(action: PendingAgentAction) -> tuple[tuple[str, str], ...]:
     if action.kind == "nudge_pending_create":
         awaiting = payload.get("awaiting")
         if awaiting == "timezone":
-            return ()
+            zones = (payload.get("extra") or {}).get("zones") or []
+            return tuple((str(i + 1), f"time zone {zone}") for i, zone in enumerate(zones))
         if awaiting == "which_day":
             return (("1", "the first day offered"), ("2", "the second day offered"), ("n", "never mind"))
         if awaiting == "month_end":

@@ -3,7 +3,7 @@ stronger one: user > calendar > phone."""
 import pytest
 
 from wi_common.db.models import User
-from wi_common.utils.timezones import e164, phone_timezone
+from wi_common.utils.timezones import e164, phone_timezone, phone_zone_choices, valid_timezone
 
 
 def test_signup_takes_the_zone_from_the_country_code():
@@ -13,6 +13,17 @@ def test_signup_takes_the_zone_from_the_country_code():
     user = User()
     assert user.set_timezone(phone_timezone(e164("918307952536")), "phone")
     assert (user.timezone, user.timezone_source) == ("Asia/Kolkata", "phone")
+
+
+def test_a_country_with_several_zones_offers_its_main_ones():
+    assert phone_zone_choices(e164("14155550100")) == ("America/New_York", "America/Chicago", "America/Los_Angeles")
+    assert phone_zone_choices(e164("61412345678"))[0] == "Australia/Sydney"
+    assert phone_zone_choices(e164("918307952536")) == ()      # one zone: phone_timezone has it
+    assert phone_zone_choices(e164("2125551234")) == ()        # not known: the user types their city
+    assert phone_zone_choices(None) == ()
+    for code in ("1", "7", "61", "55", "52", "62"):
+        zones = phone_zone_choices(f"+{code}5550100")
+        assert 1 <= len(zones) <= 3 and all(valid_timezone(z) for z in zones)
 
 
 @pytest.mark.parametrize("current,zone,source,changed,expected", [
