@@ -234,7 +234,12 @@ def test_the_tools_name_their_cards(app, world):
     assert tools["wi_menu"]["_meta"]["ui"]["resourceUri"] == widgets.MENU_URI
     # The assistant fills these itself; the user never types them.
     props = tools["find_wi_expert"]["inputSchema"]["properties"]
-    assert set(props) == {"question", "conversation", "about_user"}
+    assert set(props) == {"question", "persona", "need", "conversation", "about_user"}
+    # The person is asked for field by field (live 2026-12-08: free text drifted into the chat's topic).
+    schema = json.dumps(tools["find_wi_expert"]["inputSchema"])
+    for field in ("working_on_most", "goals_near", "goals_long", "gaps", "how_they_like_help", "seniority",
+                  "already_tried", "desired_outcome", "urgency"):
+        assert field in schema, field
     assert tools["find_wi_expert"]["inputSchema"]["required"] == ["question"]
 
 
@@ -246,6 +251,31 @@ def test_the_assistant_sends_the_chat_and_what_it_knows_capped(app, world):
     path, payload, tool, who = world["calls"][-1]
     assert (path, who) == ("find-expert", USER)
     assert payload["conversation"] == "Has 6 weeks." and len(payload["about_user"]) == server.MAX_ABOUT_USER_CHARS
+
+
+def test_persona_and_need_become_labelled_text_for_wi(app, world):
+    access = _connected(app)
+    _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
+        "question": "How do I prepare for system design interviews?",
+        "persona": {"role": "Senior backend engineer", "seniority": "Senior", "skills": ["Python", " ", "Kafka"],
+                    "goals_near": "Pass staff interviews", "gaps": ["distributed caching"], "budget_sensitivity": "huge"},
+        "need": {"summary": "A 6-week plan", "urgency": "this week", "already_tried": "Read DDIA"},
+        "about_user": "ignored when persona is given"}}, id_=3)
+    payload = world["calls"][-1][1]
+    assert payload["about_user"] == ("Role: Senior backend engineer\nSeniority: senior\nSkills: Python, Kafka\n"
+                                     "Goals (next 1-3 months): Pass staff interviews\n"
+                                     "Gaps / wants to get better at: distributed caching")   # "huge" isn't a choice
+    assert payload["conversation"] == ("What they want: A 6-week plan\nAlready tried or decided: Read DDIA\n"
+                                       "Urgency: this week")
+
+
+def test_an_odd_persona_never_fails_the_search(app, world):
+    access = _connected(app)
+    reply = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
+        "question": "help me plan", "persona": {"skills": ["x" * 500] * 30, "role": "y" * 5000}}}, id_=3).json()
+    assert "error" not in reply and not reply["result"].get("isError")
+    about = world["calls"][-1][1]["about_user"]
+    assert about.count("x" * 80) == 8 and "y" * 241 not in about                      # trimmed, not refused
 
 
 def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monkeypatch):
@@ -273,6 +303,7 @@ def test_only_the_lengths_of_the_context_are_logged(app, world, caplog):
             "question": "help me plan", "conversation": "SECRET chat", "about_user": "SECRET me"}}, id_=3)
     (record,) = [r for r in caplog.records if r.getMessage() == "expert context"]
     assert (record.conversation_chars, record.about_user_chars) == (11, 9)
+    assert (record.persona_fields, record.need_fields) == (0, 0)
     assert all("SECRET" not in str(r.__dict__) for r in caplog.records)
 
 
@@ -452,10 +483,11 @@ def test_any_request_for_help_gets_an_expert_and_the_menu_is_only_for_nothing():
 
 def test_the_assistant_is_told_to_fill_the_context_itself():
     text = server.INSTRUCTIONS.lower()
-    assert "conversation and about_user yourself" in text and "never ask the user to type them" in text
+    assert "always fill persona and need yourself" in text and "never ask the user to type them" in text
     assert "get_wi_profile" not in text and "save_wi_profile" not in text    # no profile tools any more
-    # about_user is the person (profession, focus, goals, gaps), never this chat again.
-    assert "about_user is who the person is" in text and "never a summary of this chat" in text
+    # persona is the person (role, focus, goals, gaps), never this chat; no guessing.
+    assert "persona is who the person is" in text and "- never this chat" in text
+    assert "leave a field empty rather than guess" in text
 
 
 @pytest.mark.parametrize(("name", "source"), [
