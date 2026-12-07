@@ -90,6 +90,11 @@ _DECIDED = """This message has already been judged a real need an expert can hel
 Invent ONE"""
 
 
+# Marks what follows the question in the message: context about the user,
+# not their words (claude_connector.expert_context).
+CONTEXT_MARK = "--- Context (from their assistant and Wi, not the user's words) ---"
+
+
 def system_prompt(where: str, *, decided: bool = False) -> str:
     return f"""You create the expert a user could pay to talk to about their message, for a product demo.
 
@@ -107,7 +112,8 @@ record ("Has guided 1,200+ families through newborn sleep").
 two sentences that mention a concrete result.
 - languages: 2-3 spoken where they are based. response_time like "within 2 hours".
 - bio: 1-2 sentences.
-- reason: one sentence to the user (under 120 characters) on why this expert fits their question. Never use the \
+- reason: one sentence to the user (under 120 characters) on why this expert fits them: their need and, when the \
+context says something about them (work, experience, goals, situation), that too. Never use the \
 expert's name or "he"/"she" - start with a verb, like "Has helped 1,200+ Bengaluru parents choose a nanny or daycare".
 - question: the user's question written clearly, as they would put it to an expert, in first person: fix typos and \
 grammar, combine their messages into one, keep every detail they gave (amounts, places, ages, dates) and add nothing \
@@ -133,12 +139,15 @@ async def _where(user_id: uuid.UUID) -> str:
     return ", ".join(parts) if parts else "unknown - pick the country their message suggests, else the United States"
 
 
-async def generate_expert(question: str, *, user_id: uuid.UUID, decided: bool = False) -> generated.GeneratedExpert | None:
+async def generate_expert(
+    question: str, *, user_id: uuid.UUID, decided: bool = False, context: str = "",
+) -> generated.GeneratedExpert | None:
     """The expert for this question, or None when it needs none or the
     call fails. `decided`: the turn already decided it deserves one."""
     try:
         client = _client(LLMUsage(Feature.EXPERT_MATCH, user_id))
-        raw = await acomplete(client, system_prompt(await _where(user_id), decided=decided), question,
+        message = f"{question}\n\n{CONTEXT_MARK}\n{context}" if context.strip() else question
+        raw = await acomplete(client, system_prompt(await _where(user_id), decided=decided), message,
                               MAX_OUTPUT_TOKENS, RESPONSE_FORMAT, 0.4)
         data = json.loads(raw)
     except Exception:
@@ -152,25 +161,40 @@ async def generate_expert(question: str, *, user_id: uuid.UUID, decided: bool = 
     return expert
 
 
-async def save_recommendation(user_id: uuid.UUID, question: str, expert: generated.GeneratedExpert) -> dict[str, Any]:
+async def save_recommendation(
+    user_id: uuid.UUID, question: str, expert: generated.GeneratedExpert, keep: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """The ExpertRecommendation row. Returns the card data the WhatsApp
-    side needs: {"token", "expert_id", "reason", "profile"}."""
+    side needs: {"token", "expert_id", "reason", "profile"}.
+
+    `keep` (the connector's {"conversation", "about_user"}) is stored with
+    the link under expert_profile["context"] - for the expert chat, booking
+    and a later sign-in - and only while the link lives: the retention sweep
+    removes it once the link expires (agent/memory/chat/retention.py)."""
     profile = expert.model_dump()
+    kept = {key: value for key, value in (keep or {}).items() if value.strip()}
     card = {"token": secrets.token_urlsafe(16), "expert_id": generated.slug(expert.name),
             "reason": expert.reason, "profile": profile}
     async with db_manager.session() as session:
         session.add(ExpertRecommendation(
             token=card["token"], user_id=user_id, expert_id=card["expert_id"], question=expert.question or question,
-            reason=expert.reason, expert_profile=profile, expires_at=datetime.now(UTC) + LINK_TTL,
+            reason=expert.reason, expert_profile={**profile, "context": kept} if kept else profile,
+            expires_at=datetime.now(UTC) + LINK_TTL,
         ))
     return card
 
 
-async def get_expert_result(user_id: uuid.UUID, question: str, *, decided: bool = False) -> RecommendationResult:
-    expert = await generate_expert(question, user_id=user_id, decided=decided)
+async def get_expert_result(
+    user_id: uuid.UUID, question: str, *, decided: bool = False, context: str = "",
+    keep: dict[str, str] | None = None,
+) -> RecommendationResult:
+    """`context`: what is known about the user and the conversation (the
+    Claude/ChatGPT connector), to pick the expert and say why they fit.
+    `keep`: what to store with the link for later (save_recommendation)."""
+    expert = await generate_expert(question, user_id=user_id, decided=decided, context=context)
     if expert is None:
         return RecommendationResult()
-    card = await save_recommendation(user_id, question, expert)
+    card = await save_recommendation(user_id, question, expert, keep)
     logger.info("expert generated", extra={"expert_title": expert.title, "expert_location": expert.location})
     return RecommendationResult(addendum=f"An expert who can help:\n- {expert.name}, {expert.title}: {expert.reason}",
                                 kind="expert", candidates=[card])

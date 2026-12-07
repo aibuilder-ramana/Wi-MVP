@@ -14,6 +14,9 @@ A background sweep in wi-super-root, every AGENT_CHAT_RETENTION_SWEEP_SECONDS
 - Short-term memories (user_memories.expires_at, "In Delhi until Fri 12
   Dec") are deleted once their day is over, with any older versions of
   them.
+- Expert links (expert_recommendations) lose the context the Claude/ChatGPT
+  connector kept with them (expert_profile.context: the chat summary and
+  what the assistant knew about the user) once the link expires.
 - query_events keeps its counts and timings, but the message preview and
   error text are blanked once older than the window.
 
@@ -189,7 +192,7 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
     return outcomes
 
 
-async def _sweep_tables(now: datetime) -> tuple[int, int, int]:
+async def _sweep_tables(now: datetime) -> tuple[int, int, int, int]:
     cutoff = now - timedelta(days=get_settings().agent.chat_retention_days)
     async with db_manager.session() as session:
         # Waiting items that timed out are kept, inactive, so a button on an
@@ -210,7 +213,11 @@ async def _sweep_tables(now: datetime) -> tuple[int, int, int]:
         memories = len((await session.execute(
             text("DELETE FROM user_memories WHERE expires_at < :now RETURNING 1"), {"now": now},
         )).all())
-    return drafts, previews, memories
+        contexts = len((await session.execute(text(
+            "UPDATE expert_recommendations SET expert_profile = expert_profile - 'context' "
+            "WHERE expires_at < :now AND expert_profile -> 'context' IS NOT NULL RETURNING 1"
+        ), {"now": now})).all())
+    return drafts, previews, memories, contexts
 
 
 async def sweep(now: datetime | None = None) -> dict[str, int] | None:
@@ -221,7 +228,8 @@ async def sweep(now: datetime | None = None) -> dict[str, int] | None:
             return None
         try:
             result = await _sweep_threads(now)
-            result["drafts_deleted"], result["previews_cleared"], result["memories_expired"] = await _sweep_tables(now)
+            (result["drafts_deleted"], result["previews_cleared"], result["memories_expired"],
+             result["expert_contexts_cleared"]) = await _sweep_tables(now)
         finally:
             await lock_session.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _LOCK_KEY})
     logger.info("chat retention sweep done", extra=result)

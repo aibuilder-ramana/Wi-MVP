@@ -30,7 +30,11 @@ def user(monkeypatch):
         if user_id != USER:
             raise cc.UnknownUser(str(user_id))
         return SimpleNamespace(id=USER)
+
+    async def wi_knows(user_id):
+        return ""
     monkeypatch.setattr(cc, "_user", lookup)
+    monkeypatch.setattr(cc, "_wi_knows", wi_knows)
 
 
 def test_find_expert_needs_the_service_token(client):
@@ -51,7 +55,7 @@ def test_an_unknown_user_is_a_404(client, user):
 
 
 def test_find_expert_returns_the_link(client, user, monkeypatch):
-    async def result(user_id, question):
+    async def result(user_id, question, **_):
         card = {"token": "tok123", "reason": "Fits", "profile": {"name": "Dr Meera Rao", "title": "Veterinarian"}}
         return SimpleNamespace(candidates=[card])
 
@@ -68,7 +72,7 @@ def test_find_expert_returns_wis_card_for_a_known_expert(client, user, monkeypat
     from wi_common.experts.catalog import EXPERTS
     expert = EXPERTS[0]
 
-    async def result(user_id, question):
+    async def result(user_id, question, **_):
         return SimpleNamespace(candidates=[{"token": "tok9", "expert_id": expert.id, "reason": "Fits"}])
 
     monkeypatch.setattr(cc, "get_expert_result", result)
@@ -86,7 +90,7 @@ def test_find_expert_returns_wis_card_for_a_known_expert(client, user, monkeypat
 
 
 def test_find_expert_with_no_expert(client, user, monkeypatch):
-    async def none(user_id, question):
+    async def none(user_id, question, **_):
         return SimpleNamespace(candidates=[])
 
     monkeypatch.setattr(cc, "get_expert_result", none)
@@ -101,3 +105,37 @@ def test_a_question_too_short_or_too_long_is_refused(client, user):
     for question in ("a", "x" * 1001):
         body = {"user_id": str(USER), "question": question}
         assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 422
+
+
+def test_find_expert_uses_the_chat_and_what_is_known_and_keeps_it_with_the_link(client, user, monkeypatch):
+    seen = {}
+
+    async def result(user_id, question, *, context="", keep=None):
+        seen.update(context=context, keep=keep)
+        return SimpleNamespace(candidates=[])
+
+    async def wi_knows(user_id):
+        return "- Vegetarian"
+
+    monkeypatch.setattr(cc, "get_expert_result", result)
+    monkeypatch.setattr(cc, "_wi_knows", wi_knows)
+    http, headers = client
+    body = {"user_id": str(USER), "question": "How do I prepare for system design interviews?",
+            "conversation": "Has 6 weeks; weak on distributed caching.", "about_user": "Backend engineer, 8 years."}
+    assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 200
+    assert "What was discussed:\nHas 6 weeks" in seen["context"]
+    assert "What their assistant knows about them:\nBackend engineer" in seen["context"]
+    assert "What Wi remembers about them:\n- Vegetarian" in seen["context"]
+    # Only what the assistant sent is kept with the link (Wi's own memory stays where it is).
+    assert seen["keep"] == {"conversation": "Has 6 weeks; weak on distributed caching.",
+                            "about_user": "Backend engineer, 8 years."}
+
+
+def test_context_from_the_assistant_is_capped(client, user):
+    http, headers = client
+    body = {"user_id": str(USER), "question": "help me plan", "about_user": "x" * 2001}
+    assert http.post("/internal/claude/find-expert", json=body, headers=headers).status_code == 422
+
+
+def test_no_context_means_no_context_block():
+    assert cc.expert_context("", " ", "") == ""

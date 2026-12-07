@@ -176,7 +176,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     page = app.get(consent_url)
     assert "Allow Claude to use Wi?" in page.text and "Signed in as Asha" in page.text
     assert "Read your email, calendar, contacts or reminders" in page.text   # says what it can't do
-    assert "Find a Wi Expert" in page.text and "Set up my Wi profile" in page.text    # what to say once connected
+    assert "Find you a Wi Expert" in page.text and "@Wi" in page.text and "wi-logo.png" in page.text
 
     back = _allow(app, request_id)
     assert back.status_code == 200 and "Returning to Claude" in back.text
@@ -196,11 +196,8 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
                                             "clientInfo": {"name": "test", "version": "1"}})
     assert init.status_code == 200, init.text
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    assert set(tools) == {"wi_menu", "wi_interview", "find_wi_expert", "get_wi_profile", "show_wi_profile",
-                          "save_wi_profile"}
+    assert set(tools) == {"wi_menu", "find_wi_expert"}                          # one job: find an expert
     assert tools["find_wi_expert"]["annotations"]["readOnlyHint"] is True
-    assert tools["get_wi_profile"]["annotations"]["readOnlyHint"] is True
-    assert tools["save_wi_profile"]["annotations"]["readOnlyHint"] is False
 
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
@@ -210,15 +207,7 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
     path, payload, tool, who = world["calls"][-1]
     assert (path, tool, who) == ("find-expert", "find_wi_expert", USER)       # the user comes from the token
-    assert payload == {"question": "my dog ate grapes, what should I do?"}
-
-    _mcp(app, access, "tools/call", {"name": "get_wi_profile", "arguments": {}}, id_=5)
-    assert world["calls"][-1][:3] == ("profile", {"source": "claude"}, "get_wi_profile")   # from client_name
-    _mcp(app, access, "tools/call", {"name": "save_wi_profile",
-                                     "arguments": {"summary": "Asha builds things.", "items": ["Vegetarian"]}}, id_=6)
-    path, payload, tool, who = world["calls"][-1]
-    assert (path, tool, who) == ("save-profile", "save_wi_profile", USER)
-    assert payload == {"source": "claude", "summary": "Asha builds things.", "items": ["Vegetarian"]}
+    assert payload == {"question": "my dog ate grapes, what should I do?", "conversation": "", "about_user": ""}
 
     refresh = {"grant_type": "refresh_token", "refresh_token": issued["refresh_token"], "client_id": client_id}
     assert app.post("/token", data=refresh).status_code == 200
@@ -238,62 +227,65 @@ def _connected(app):
 def test_the_tools_name_their_cards(app, world):
     access = _connected(app)
     tools = {t["name"]: t for t in _mcp(app, access, "tools/list", id_=2).json()["result"]["tools"]}
-    # Wi's cards: the expert card and the profile card with Save to Wi (widgets.py).
     assert tools["find_wi_expert"]["_meta"]["ui"]["resourceUri"] == widgets.EXPERT_URI
     assert tools["find_wi_expert"]["_meta"]["openai/outputTemplate"] == widgets.EXPERT_URI
-    assert tools["show_wi_profile"]["_meta"]["ui"]["resourceUri"] == widgets.PROFILE_URI
-    assert tools["show_wi_profile"]["annotations"]["readOnlyHint"] is True
     assert tools["wi_menu"]["_meta"]["ui"]["resourceUri"] == widgets.MENU_URI
-    assert tools["wi_interview"]["_meta"]["ui"]["resourceUri"] == widgets.INTERVIEW_URI
+    # The assistant fills these itself; the user never types them.
+    props = tools["find_wi_expert"]["inputSchema"]["properties"]
+    assert set(props) == {"question", "conversation", "about_user"}
+    assert tools["find_wi_expert"]["inputSchema"]["required"] == ["question"]
 
 
-def test_the_menu_offers_set_up_or_update(app, world, monkeypatch):
+def test_the_assistant_sends_the_chat_and_what_it_knows_capped(app, world):
+    access = _connected(app)
+    _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {
+        "question": "How do I prepare for system design interviews?",
+        "conversation": " Has 6 weeks. ", "about_user": "x" * 5000}}, id_=3)
+    path, payload, tool, who = world["calls"][-1]
+    assert (path, who) == ("find-expert", USER)
+    assert payload["conversation"] == "Has 6 weeks." and len(payload["about_user"]) == server.MAX_CONTEXT_CHARS
+
+
+def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monkeypatch):
+    async def found(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
+        return {"found": True, "name": "Ravi Iyer", "link": "https://beta.getwi.app/expert/t",
+                "image_url": "https://wi-web.internal.example/static/experts/e1.png"}
+
+    monkeypatch.setattr(server, "_call", found)
+    access = _connected(app)
+    card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
+                id_=3).json()["result"]["structuredContent"]
+    assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png"
+
+
+def test_the_menu_only_shows_the_card(app, world):
     access = _connected(app)
     menu = _mcp(app, access, "tools/call", {"name": "wi_menu", "arguments": {}}, id_=3).json()["result"]
-    assert "Set up my Wi profile" in menu["structuredContent"]["options"]       # Wi knows nothing yet
-    assert world["calls"][-1][0] == "profile"                                    # it only reads
-
-    async def known(path, payload, tool, timeout=server.TIMEOUT_SECONDS):
-        return {"preferences": ["Vegetarian"], "memories": ["Works as a backend engineer"],
-                "summary_from_this_assistant": None, "summary_updated": None}
-
-    monkeypatch.setattr(server, "_call", known)
-    menu = _mcp(app, access, "tools/call", {"name": "wi_menu", "arguments": {}}, id_=4).json()["result"]
-    assert "Update my Wi profile" in menu["structuredContent"]["options"]
-    assert menu["structuredContent"]["profile"] == {"has_profile": True, "items": 2, "updated": None}
+    assert "Don't repeat it" in menu["structuredContent"]["shown"]
+    assert world["calls"] == []                                                 # nothing reaches Wi
 
 
-def test_the_interview_is_trimmed_and_saves_nothing(app, world):
-    access = _connected(app)
-    questions = [{"question": f" Q{i} ", "options": ["a", " ", "b", "c", "d", "e", "f"]} for i in range(8)]
-    asked = _mcp(app, access, "tools/call", {"name": "wi_interview", "arguments": {"questions": questions}},
-                 id_=3).json()["result"]["structuredContent"]["questions"]
-    assert len(asked) == server.MAX_QUESTIONS and asked[0] == {"question": "Q0", "options": ["a", "b", "c", "d", "e"],
-                                                                "multi": False}
-    assert world["calls"] == []
+def test_the_server_carries_the_wi_logo(app, world):
+    access, _ = tokens.issue("access", USER, "client-1", ["wi"])
+    init = _mcp(app, access, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "test", "version": "1"}}).json()["result"]
+    (icon,) = init["serverInfo"]["icons"]
+    assert icon["src"] == "https://mcp.getwi.app/static/wi-logo.png" and icon["mimeType"] == "image/png"
 
 
-def test_showing_the_profile_card_saves_nothing(app, world):
-    access = _connected(app)
-    shown = _mcp(app, access, "tools/call", {"name": "show_wi_profile",
-                                             "arguments": {"summary": " Asha builds things. ", "items": ["Vegetarian", " "]}},
-                 id_=3).json()["result"]["structuredContent"]
-    assert shown["summary"] == "Asha builds things." and shown["items"] == ["Vegetarian"]
-    assert world["calls"] == []                                             # nothing reached Wi
-
-
-def test_the_cards_are_served_as_mcp_apps(app, world):
+def test_the_cards_are_served_as_mcp_apps_with_the_logo(app, world):
     access = _connected(app)
     listed = {r["uri"]: r for r in _mcp(app, access, "resources/list", id_=2).json()["result"]["resources"]}
-    assert set(listed) >= {widgets.EXPERT_URI, widgets.PROFILE_URI, widgets.MENU_URI, widgets.INTERVIEW_URI}
-    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.PROFILE_URI, "Save to Wi"),
-                       (widgets.MENU_URI, "Update my Wi profile"), (widgets.INTERVIEW_URI, "Skip")):
+    assert set(listed) == {widgets.EXPERT_URI, widgets.MENU_URI}
+    for uri, needs in ((widgets.EXPERT_URI, "Book a call"), (widgets.MENU_URI, "What do you need help with?")):
         content = _mcp(app, access, "resources/read", {"uri": uri}, id_=3).json()["result"]["contents"][0]
         assert content["mimeType"] == "text/html;profile=mcp-app"
         assert content["text"].startswith("<!doctype html>") and needs in content["text"]
+        assert 'data-logo="https://mcp.getwi.app/static/wi-logo.png"' in content["text"]
         assert "innerHTML" not in content["text"]                          # text only, never as HTML
-    expert = _mcp(app, access, "resources/read", {"uri": widgets.EXPERT_URI}, id_=4).json()["result"]["contents"][0]
-    assert expert["_meta"]["ui"]["csp"] == {"resourceDomains": ["https://mcp.getwi.app"]}   # Wi's pictures only
+        # Images (logo, expert pictures) from this host only - also under ChatGPT's older key.
+        assert content["_meta"]["ui"]["csp"] == {"resourceDomains": ["https://mcp.getwi.app"]}
+        assert content["_meta"]["openai/widgetCSP"]["resource_domains"] == ["https://mcp.getwi.app"]
 
 
 def test_not_now_sends_claude_back_with_access_denied(app):
@@ -429,10 +421,10 @@ def test_claude_is_told_to_offer_an_expert_on_its_own_including_travel():
     assert "first reply" in text and "don't wait to ask follow-up questions" in text
 
 
-def test_claude_is_told_to_save_a_profile_only_after_approval():
+def test_the_assistant_is_told_to_fill_the_context_itself():
     text = server.INSTRUCTIONS.lower()
-    assert "get_wi_profile" in text and "save_wi_profile" in text
-    assert "only after they approve" in text and "private" in text
+    assert "conversation and about_user yourself" in text and "never ask the user to type them" in text
+    assert "profile" not in text                                            # no profile tools any more
 
 
 @pytest.mark.parametrize(("name", "source"), [

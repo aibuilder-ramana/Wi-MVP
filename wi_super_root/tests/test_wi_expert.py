@@ -251,3 +251,19 @@ async def test_already_decided_the_model_never_judges_relevance_again(monkeypatc
     system = llm.calls[0][0]
     assert "already been judged" in system and "First decide" not in system
     assert result.kind == "expert"
+
+
+async def test_context_from_the_connector_shapes_the_match_and_stays_with_the_link(monkeypatch, saved):
+    llm = _FakeLLM({"needs_expert": True, "expert": GENERATED})
+    _use_llm(monkeypatch, llm)
+    await expert_rec.get_expert_result(TEST_USER, "how do i prepare for system design interviews",
+                                       context="What their assistant knows about them:\nBackend engineer",
+                                       keep={"conversation": "", "about_user": "Backend engineer"})
+    _, message, _ = llm.calls[0]
+    assert message.startswith("how do i prepare for system design interviews\n\n" + expert_rec.CONTEXT_MARK)
+    assert "Backend engineer" in message
+    (row,) = saved.rows
+    assert row.expert_profile["context"] == {"about_user": "Backend engineer"}      # empty parts are not kept
+    # The page reads the same profile: the extra key doesn't break it.
+    from wi_common.experts import generated
+    assert generated.parse(row.expert_profile) is not None

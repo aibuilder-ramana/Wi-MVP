@@ -32,21 +32,20 @@ from .provider import WiOAuthProvider
 logger = logging.getLogger("wi_web_service.mcp_connector.consent")
 
 CAN = (
-    "Find a Wi Expert for your question (using your city) and show their card, with buttons to chat with them or "
-    "book a call on Wi",
-    "See what Wi remembers about you, and save the profile of you that you approve there - you untick what to "
-    "leave out and tap Save to Wi",
-)
-# What to say once connected: shown on the Allow page, each with a Copy button.
-TRY = (
-    ("Set up my Wi profile", "a card with everything it would save; untick anything and tap Save to Wi"),
-    ("I'm preparing for system design interviews in 6 weeks - how should I plan?",
-     "its answer, then a Wi Expert card: Ask, Book a call, Another expert"),
+    "Find you a Wi Expert - a real professional for what you're working on - and show their card, with why they "
+    "fit you and buttons to chat with them or book a call on Wi",
+    "Use what it knows about you that matters for that, so Wi can pick the right person",
 )
 CANNOT = (
     "Read your email, calendar, contacts or reminders",
     "See your WhatsApp chats with Wi",
     "Pay for or book anything - that happens only on Wi's page, by you",
+)
+# What to say once connected: shown on the Allow page, each with a Copy button.
+TRY = (
+    ("@Wi", "Wi's card: say what you need help with and tap Find"),
+    ("I'm preparing for system design interviews in 6 weeks - how should I plan?",
+     "its answer, then a Wi Expert card with why they fit you: Ask, Book a call"),
 )
 
 
@@ -70,7 +69,10 @@ button{{width:100%;padding:13px;font-size:16px;border-radius:10px;border:0;margi
 .try q{{display:block;font-weight:600;quotes:"\\201C" "\\201D"}} .try span{{display:block;font-size:13px;color:#7a8294;margin-top:2px}}
 .try button{{width:auto;margin:8px 0 0;padding:6px 12px;font-size:13px}}
 .primary{{background:#1f6feb;color:#fff}} .secondary{{background:#eef0f4;color:#1d2330}} .error{{color:#b42318}}
-</style></head><body><main class="card">{body}</main></body></html>""", status_code=status)
+.brand{{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin-bottom:16px}}
+.brand img{{width:28px;height:28px;border-radius:7px}}
+</style></head><body><main class="card"><div class="brand"><img src="/static/wi-logo.png" alt=""> Wi</div>{body}</main>
+</body></html>""", status_code=status)
 
 
 def _expired() -> HTMLResponse:

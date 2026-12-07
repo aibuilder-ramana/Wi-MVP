@@ -57,6 +57,23 @@ def test_every_response_has_the_security_headers(production):
         assert name in response.headers, name
 
 
+def test_only_the_logo_and_expert_pictures_may_be_shown_on_other_sites(production):
+    """ChatGPT and Claude show Wi's cards with the logo and expert pictures;
+    everything else stays same-origin."""
+    app = FastAPI()
+    service_auth.install_http_hardening(app, csp="default-src 'self'", browser_facing=True)
+
+    @app.get("/{path:path}")
+    async def anything(path: str):
+        return {"ok": True}
+
+    client = TestClient(app)
+    for path in ("/static/experts/priya-raman.png", "/static/wi-logo.png"):
+        assert client.get(path).headers["Cross-Origin-Resource-Policy"] == "cross-origin", path
+    for path in ("/static/app.js", "/expert/tok", "/public", "/static/wi-logo.png.bak/x"):
+        assert client.get(path).headers["Cross-Origin-Resource-Policy"] == "same-origin", path
+
+
 def test_cors_allows_only_the_configured_origins(production):
     client = _app()
     ok = client.options("/public", headers={"Origin": "https://beta.getwi.app", "Access-Control-Request-Method": "GET"})

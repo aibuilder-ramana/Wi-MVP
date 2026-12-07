@@ -93,6 +93,12 @@ SECURITY_HEADERS = {
 }
 
 
+# Public images other sites may show: the Wi logo and the expert pictures
+# (illustrations, no personal data), which the ChatGPT/Claude connector's
+# cards load from inside those apps. Everything else stays same-origin.
+EMBEDDABLE_PREFIXES = ("/static/experts/",)
+EMBEDDABLE_FILES = frozenset({"/static/wi-logo.png"})
+
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -138,6 +144,9 @@ def install_http_hardening(app: FastAPI, *, csp: str | None = None, browser_faci
     @app.middleware("http")
     async def _security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         response = await call_next(request)
+        path = request.url.path
+        if path in EMBEDDABLE_FILES or (path.startswith(EMBEDDABLE_PREFIXES) and ".." not in path):
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         for name, value in headers.items():
             response.headers.setdefault(name, value)
         # Pages and API answers can carry personal data: never cache them.
