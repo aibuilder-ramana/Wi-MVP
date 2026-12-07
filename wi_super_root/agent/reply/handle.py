@@ -196,9 +196,10 @@ async def _after_check(user_id: uuid.UUID, check: PendingAgentAction, code: str,
     await open_items.close(user_id, pending.ref(check))
     if code == pending.NEW_THING_ANSWER:
         return Plan(words=message)
-    target = await open_items.find(user_id, str(p.get("item") or ""))
+    # It may have timed out while they decided: the button names it, so it reopens (find_for_tap).
+    target, why = await open_items.find_for_tap(user_id, str(p.get("item") or ""))
     if target is None:
-        return Plan(reply=_text(open_items.NOT_OPEN))
+        return Plan(reply=_text(why))
     plan = await _answer_item(user_id, target, str(p.get("answer") or ""), str(p.get("request") or ""), config, message)
     plan.words = plan.words or message
     return plan
@@ -229,9 +230,9 @@ async def for_tap(user_id: uuid.UUID, ref: str, code: str, config: RunnableConfi
     """A button carrying its item's id: straight to that item - no matching,
     no guessing."""
     words = TAP_WORDS.get(code, code)
-    item = await open_items.find(user_id, ref)
+    item, why = await open_items.find_for_tap(user_id, ref)
     if item is None:
-        return Plan(reply=_text(open_items.NOT_OPEN), words=words)
+        return Plan(reply=_text(why), words=words)
     if code == open_items.RESUME and item.kind in open_items.PARKABLE:
         text, buttons = await open_items.ask_again(user_id, item)
         return Plan(reply=_text(text, buttons), words=words)

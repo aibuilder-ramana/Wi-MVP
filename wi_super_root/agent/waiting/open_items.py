@@ -21,11 +21,13 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_meta import ReplyButton
+from wi_super_root import telemetry
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.agent.waiting.store import (
     AWAITING_KIND,
@@ -44,6 +46,12 @@ RESUME, DROP = "resume", "drop"
 PARKABLE = (CLARIFY_KIND, AWAITING_KIND)
 TTL_MINUTES = {CLARIFY_KIND: 30, PLAN_OFFER_KIND: 24 * 60}     # others: AGENT_PENDING_ACTION_TTL_MINUTES
 NOT_OPEN = "That question isn't open any more - just ask me again."
+ALREADY_DONE = "That's already done."
+WAS_CANCELLED = "You'd cancelled that one - just ask me again if you still want it."
+NEWER_VERSION = "You changed that one - use the buttons on the newer version."
+# Questions whose expiry their owner decides (wi_nudges expires a deadline
+# suggestion when its deadline passes): a tap never reopens them.
+NEVER_REOPENED = ("nudge_deadline_suggestion",)
 DROPPED = "Okay, I've dropped it."
 NO_PLAN = "No problem."
 _TAP = re.compile(r"^oi:([0-9a-f]{8}):([a-z_]{1,12})$")
@@ -101,6 +109,41 @@ async def _update(user_id: uuid.UUID, ref: str, status: PendingActionStatus | No
 
 async def find(user_id: uuid.UUID, ref: str) -> PendingAgentAction | None:
     return pending.find(await _live(user_id), ref)
+
+
+def _timed_out(item: PendingAgentAction, now: datetime) -> bool:
+    """Waited past its time with no answer - not done, not cancelled. The
+    retention sweep marks these EXPIRED with timed_out (and keeps them)."""
+    if item.status == PendingActionStatus.PENDING:
+        return item.expires_at < now
+    return item.status == PendingActionStatus.EXPIRED and bool((item.payload or {}).get("timed_out"))
+
+
+async def find_for_tap(user_id: uuid.UUID, ref: str) -> tuple[PendingAgentAction | None, str]:
+    """A button names its item exactly, so a tap can answer a question that
+    timed out: it is made live again (for its usual time) and answered -
+    timed-out items are kept inactive, not deleted. Typed replies still see
+    only live items: a "yes" typed much later must not land on an old draft.
+    (item, "") or (None, what to tell the user)."""
+    now = datetime.now(UTC)
+    async with db_manager.session() as session:
+        item = await pending.any_item(session, user_id, ref)
+        if item is None:
+            return None, NOT_OPEN
+        if item.status == PendingActionStatus.PENDING and not _timed_out(item, now):
+            return item, ""
+        if item.status == PendingActionStatus.EXECUTED:
+            return None, ALREADY_DONE
+        if item.status == PendingActionStatus.CANCELLED:
+            return None, NEWER_VERSION if (item.payload or {}).get("superseded") else WAS_CANCELLED
+        if not _timed_out(item, now) or item.kind in NEVER_REOPENED or not pending.answers_for(item):
+            return None, NOT_OPEN
+        item.status = PendingActionStatus.PENDING
+        item.expires_at = now + timedelta(minutes=ttl_for(item.kind))
+        item.payload = {**(item.payload or {}), "parked": False, "timed_out": False}
+        await session.commit()
+    telemetry.draft_outcome.add(1, {"kind": item.kind, "outcome": "reopened_by_tap"})
+    return item, ""
 
 
 async def close(user_id: uuid.UUID, ref: str, status: PendingActionStatus = PendingActionStatus.EXECUTED) -> None:

@@ -222,6 +222,18 @@ async def live_items(session: AsyncSession, user_id: uuid.UUID) -> list[PendingA
     return [row for row in rows if row.expires_at >= now and answers_for(row)]
 
 
+async def any_item(session: AsyncSession, user_id: uuid.UUID, item_ref: str) -> PendingAgentAction | None:
+    """The item a button named, whatever its state - live, timed out, done
+    or cancelled - for a tap (open_items.find_for_tap). Typed replies only
+    ever see live_items."""
+    rows = (await session.execute(
+        select(PendingAgentAction).where(
+            PendingAgentAction.user_id == user_id, PendingAgentAction.kind.in_(kinds_in_play()),
+        ).order_by(PendingAgentAction.created_at.desc())
+    )).scalars().all()
+    return find(rows, item_ref)
+
+
 async def waiting(user_id: uuid.UUID) -> list[PendingAgentAction]:
     """live_items in its own session (for graph.ainvoke_agent)."""
     async with db_manager.session() as session:

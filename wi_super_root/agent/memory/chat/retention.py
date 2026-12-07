@@ -45,7 +45,6 @@ logger = logging.getLogger("wi_super_root.agent.memory.chat.retention")
 # Any fixed number shared by every super-root replica.
 _LOCK_KEY = 7_291_830_114
 _IDLE = timedelta(hours=1)
-_DRAFT_GRACE = timedelta(days=1)
 
 _SUMMARY_PROMPT = (
     "You keep a short memory of a user's past conversations with Wi, a personal assistant on WhatsApp. "
@@ -193,9 +192,16 @@ async def _sweep_threads(now: datetime) -> dict[str, int]:
 async def _sweep_tables(now: datetime) -> tuple[int, int, int]:
     cutoff = now - timedelta(days=get_settings().agent.chat_retention_days)
     async with db_manager.session() as session:
+        # Waiting items that timed out are kept, inactive, so a button on an
+        # old message can still answer them (open_items.find_for_tap); an
+        # email queued for sending is left to undo_send's sweep. Deleted with
+        # the chat they were shown in, after chat_retention_days.
+        await session.execute(text(
+            "UPDATE pending_agent_actions SET status = 'EXPIRED', payload = payload || '{\"timed_out\": true}'::jsonb "
+            "WHERE status = 'PENDING' AND expires_at < :now AND payload->>'send_at' IS NULL"
+        ), {"now": now})
         drafts = len((await session.execute(
-            text("DELETE FROM pending_agent_actions WHERE expires_at < :before RETURNING 1"),
-            {"before": now - _DRAFT_GRACE},
+            text("DELETE FROM pending_agent_actions WHERE expires_at < :before RETURNING 1"), {"before": cutoff},
         )).all())
         previews = len((await session.execute(text(
             "UPDATE query_events SET question_preview = '', error_message = NULL "
