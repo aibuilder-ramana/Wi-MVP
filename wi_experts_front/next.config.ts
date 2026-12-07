@@ -16,11 +16,15 @@ const nextConfig: NextConfig = {
   images: { unoptimized: true },
   env: { NEXT_PUBLIC_BASE_PATH: "/experts" },
   ...(isDev && {
+    // A second login on the same machine (a user and an expert side by side) uses 127.0.0.1 next to localhost.
+    allowedDevOrigins: ["127.0.0.1"],
     async rewrites() {
       return [
         // basePath: false - the API lives at the root, not under /experts.
         { source: "/api/:path*", destination: `${backendUrl}/api/:path*`, basePath: false },
         { source: "/auth/:path*", destination: `${backendUrl}/auth/:path*`, basePath: false },
+        // Short links to a chat (`/c/{token}`): the backend sets the session and redirects to /experts/chat.
+        { source: "/c/:path*", destination: `${backendUrl}/c/:path*`, basePath: false },
       ];
     },
   }),

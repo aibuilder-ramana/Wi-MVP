@@ -8,7 +8,14 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { cn } from "./cn";
 import { MoreVerticalIcon } from "./icons";
 
-export type MenuItem = { id: string; label: string; icon?: ReactNode; onSelect: () => void };
+export type MenuItem = {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  /** Shown but not available yet: muted, announced as unavailable, does nothing. */
+  disabled?: boolean;
+};
 
 export function Menu({
   items,
@@ -110,12 +117,17 @@ export function Menu({
               }}
               type="button"
               role="menuitem"
+              aria-disabled={item.disabled || undefined}
               onClick={() => {
+                if (item.disabled) return;
                 close(true);
                 item.onSelect();
               }}
               className={cn(
-                "body flex min-h-touch w-full items-center gap-3 px-4 text-left text-ink hover:bg-tint-selected focus-visible:bg-tint-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue",
+                "body flex min-h-touch w-full items-center gap-3 px-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue",
+                item.disabled
+                  ? "cursor-not-allowed text-disabled-ink"
+                  : "text-ink hover:bg-tint-selected focus-visible:bg-tint-selected",
               )}
             >
               {item.icon && <span className="shrink-0 text-brand-blue">{item.icon}</span>}

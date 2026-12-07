@@ -17,11 +17,10 @@ import {
   PinOffIcon,
   SelectionBar,
   type SelectionAction,
-  type TickStatus,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
 import { setGlobalTwin } from "@/lib/api/chats";
-import { formatListTime } from "@/lib/chats/format";
+import { formatListTime, tickStatus } from "@/lib/chats/format";
 import { setSessionTwin, useSession } from "@/lib/chats/session";
 import {
   applyChatRows,
@@ -31,14 +30,7 @@ import {
   useChatList,
   useChats,
 } from "@/lib/chats/store";
-import type { ChatSummary, Tick } from "@/lib/chats/types";
-
-const TICK_STATUS: Record<Tick, TickStatus> = {
-  sent: "sent",
-  delivered: "delivered",
-  read_ai: "read-ai",
-  read_human: "read-human",
-};
+import type { ChatSummary } from "@/lib/chats/types";
 
 /** A chat where I am the expert (the only ones with a twin I can switch). */
 const isMyExpertChat = (row: ChatSummary) => row.kind === "expert" && row.role === "expert" && row.twin !== null;
@@ -288,7 +280,7 @@ function ChatRow({
       wi={isWi}
       lastMessage={last?.preview ?? row.subtitle ?? ""}
       time={formatListTime(last?.at ?? null)}
-      ticks={last?.ticks ? TICK_STATUS[last.ticks] : undefined}
+      ticks={tickStatus(last?.ticks)}
       // The Wi row never shows a count (P7).
       unread={isWi ? 0 : row.unread}
       pinned={row.pinned_at !== null}

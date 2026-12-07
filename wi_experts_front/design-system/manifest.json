@@ -14,6 +14,8 @@
     "components/ChatListHeader/README.md",
     "components/ChatListItem/README.md",
     "components/ChatListSkeleton/README.md",
+    "components/ChatMarkdown/README.md",
+    "components/ChatScreen/README.md",
     "components/Chip/README.md",
     "components/Composer/README.md",
     "components/ConnectionBanner/README.md",
@@ -23,7 +25,9 @@
     "components/InfoTip/README.md",
     "components/LinkField/README.md",
     "components/Menu/README.md",
+    "components/MessageList/README.md",
     "components/NavRow/README.md",
+    "components/NewMessagesButton/README.md",
     "components/NudgeCard/README.md",
     "components/OtpInput/README.md",
     "components/PhoneField/README.md",
@@ -100,6 +104,16 @@
       "summary": "The chat list while it loads: grey rows with the shape of a chat row."
     },
     {
+      "name": "ChatMarkdown",
+      "group": "Containers",
+      "summary": "The AI twin's text: simple Markdown (bold, lists, links), drawn safely, no HTML."
+    },
+    {
+      "name": "ChatScreen",
+      "group": "Layout",
+      "summary": "The frame of one chat: header, message list, composer; no footer."
+    },
+    {
       "name": "Chip",
       "group": "Inputs",
       "summary": "Chips pick from a short set or show removable values."
@@ -145,9 +159,19 @@
       "summary": "The ⋮ drop-down: an icon button that opens a short list of actions, with keyboard support."
     },
     {
+      "name": "MessageList",
+      "group": "Containers",
+      "summary": "The scrolling chat surface: grey, bubbles stacked, newest at the bottom, a log region."
+    },
+    {
       "name": "NavRow",
       "group": "Containers",
       "summary": "A card-shaped link to another screen: icon tile, title, one line of detail and a chevron."
+    },
+    {
+      "name": "NewMessagesButton",
+      "group": "Status",
+      "summary": "The ↓ New messages pill shown when a message arrives while reading older ones."
     },
     {
       "name": "NudgeCard",

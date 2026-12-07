@@ -91,6 +91,12 @@ export interface MessagesPage {
   has_more: boolean;
 }
 
+/** POST /api/chats/{id}/arrive: `started` when this call began the twin's first reply; `message` is its `pending` bubble. */
+export interface ArriveOut {
+  started: boolean;
+  message: Message | null;
+}
+
 export interface ChatsList {
   chats: ChatSummary[];
 }

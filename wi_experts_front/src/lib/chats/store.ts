@@ -51,6 +51,8 @@ export interface ChatThread {
   hasMore: boolean;
   loadingOlder: boolean;
   outbox: OutboxItem[];
+  /** POST /arrive is in flight: the screen draws the twin's spinner bubble at once (before the real `pending` one exists). */
+  arriving: boolean;
   /** Date.now() when the last full GET started: use-events.ts refetches what was loaded before it subscribed. */
   loadedAt: number;
 }
@@ -141,6 +143,7 @@ const emptyThread: ChatThread = {
   hasMore: false,
   loadingOlder: false,
   outbox: [],
+  arriving: false,
   loadedAt: 0,
 };
 
@@ -283,12 +286,42 @@ export async function loadChat(chatId: string): Promise<void> {
       });
       return { ...next, list: upsertRows(next.list, [detail.chat], next.marks) };
     });
+    if (state.openChatId === chatId) void maybeArrive(chatId);
   } catch (error) {
     if (chatRequests.get(chatId) !== mine) return;
     const notFound = error instanceof ApiError && error.status === 404;
     setState((s) =>
       withThread(s, chatId, (t) => ({ ...t, status: notFound ? "not_found" : "error", error: errorText(error) })),
     );
+  }
+}
+
+const arriveRequested = new Set<string>();
+
+/**
+ * The user's first arrival (00-producto.md §4): in a chat of mine as the user, with the twin able to answer and
+ * no twin message yet, ask the server to start its first reply. `arriving` is on from this very call, so the
+ * screen shows the spinner bubble before the server answers; the answer brings the real `pending` message
+ * (the same one the stream sends: one id, so it is never drawn twice). Once per chat per page load.
+ */
+async function maybeArrive(chatId: string): Promise<void> {
+  const thread = state.threads[chatId];
+  const detail = thread?.detail;
+  if (!thread || !detail || arriveRequested.has(chatId)) return;
+  const { chat, twin } = detail;
+  if (chat.kind !== "expert" || chat.role !== "user" || !twin.effective) return;
+  if (thread.messages.some((m) => m.sender === "twin")) return;
+  arriveRequested.add(chatId);
+  setState((s) => withThread(s, chatId, (t) => ({ ...t, arriving: true })));
+  try {
+    const { message } = await api.arrive(chatId);
+    setState((s) =>
+      withThread(s, chatId, (t) => ({ ...(message ? mergeMessages(t, [message], s.marks[chatId]) : t), arriving: false })),
+    );
+  } catch {
+    // Try again the next time the chat loads (a reconnect, or opening it again).
+    arriveRequested.delete(chatId);
+    setState((s) => withThread(s, chatId, (t) => ({ ...t, arriving: false })));
   }
 }
 

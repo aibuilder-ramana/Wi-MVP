@@ -66,3 +66,24 @@ export function ChatHeader(props: ChatHeaderProps) {
     </header>
   );
 }
+
+/** The header while the chat loads: the back arrow and grey placeholders for the avatar and the name. */
+export function ChatHeaderSkeleton({ onBack, backLabel = "Back to chats" }: { onBack: () => void; backLabel?: string }) {
+  return (
+    <header className="flex min-h-16 items-center gap-1 border-b border-border-subtle bg-surface-card pr-2 pl-1">
+      <button
+        type="button"
+        aria-label={backLabel}
+        onClick={onBack}
+        className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-ink hover:bg-tint-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+      >
+        <ArrowLeftIcon size={24} />
+      </button>
+      <span aria-hidden="true" className="size-11 shrink-0 animate-pulse rounded-full bg-border-subtle" />
+      <span aria-hidden="true" className="ml-2 flex flex-1 flex-col gap-2">
+        <span className="h-3.5 w-2/5 animate-pulse rounded-pill bg-border-subtle" />
+        <span className="h-3 w-3/5 animate-pulse rounded-pill bg-border-subtle" />
+      </span>
+    </header>
+  );
+}

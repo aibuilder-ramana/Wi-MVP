@@ -8,3 +8,6 @@ The message box at the bottom of a chat: a growing text field and a round send b
 - **Status strip** above the field (`caption`, `ink-strong-blue` on `tint-blue-soft`), only when there is something to say, e.g. "Priya will reply personally." (the twin is paused or has finished its messages). It is an `aria-live="polite"` region.
 - Offline: the Composer still works; the sent message shows the clock tick (see Ticks) until the server has it.
 - Bottom padding respects the phone's safe area (`pb-safe`).
+
+- `onChange` gives the screen the text on every edit (and "" after sending): the chat sends the "typing…" signal from it (at most once every 2.5 s) and clears it when the field is emptied or sent.
+- The field's height is its content plus its 1px borders, so an empty field never shows a scroll bar.

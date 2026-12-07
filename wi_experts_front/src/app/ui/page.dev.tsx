@@ -13,6 +13,8 @@ import {
   CalendarIcon,
   ChatBubble,
   ChatHeader,
+  ChatHeaderSkeleton,
+  ChatMarkdown,
   ChatListHeader,
   ChatListItem,
   ChatListSkeleton,
@@ -22,6 +24,8 @@ import {
   InfoCard,
   MessageCircleIcon,
   Menu,
+  MessageList,
+  NewMessagesButton,
   PinIcon,
   PinOffIcon,
   SelectionBar,
@@ -449,6 +453,41 @@ export default function UiShowcase() {
         <Composer onSend={noop} />
         <Composer onSend={noop} notice="Arjun will reply personally." />
         <Composer onSend={noop} disabled />
+      </Frame>
+
+      <Frame title="ChatMarkdown" note="The twin's text: bold, lists, links (external: new tab; /c/ and /experts/: in the app). HTML and javascript: links stay inert.">
+        <div className="px-3">
+          <ChatBubble from="them" variant="twin" sender={{ name: "Pedro Gómez" }} time="09:48">
+            <ChatMarkdown
+              onInternalLink={noop}
+              text={"I understand your concern about **summer walks**. A few tips:\n\n- Walk early in the *morning* or late evening.\n- Bring water and `check the pavement`.\n\nRead more at [ASPCA](https://www.aspca.org) or open [my chat](/experts/chat?c=1). <script>alert(1)</script> [bad](javascript:alert(1))"}
+            />
+          </ChatBubble>
+        </div>
+      </Frame>
+
+      <Frame title="MessageList · NewMessagesButton · ChatHeaderSkeleton" note="The chat surface with a failed message of mine, a disabled Book button and the floating pill.">
+        <ChatHeaderSkeleton onBack={noop} />
+        <div className="flex h-72 flex-col">
+          <MessageList floating={<NewMessagesButton onClick={noop} />} label="Example chat">
+            <ChatBubble from="me" time="09:47" ticks="sending" error="Not sent. Tap to retry" onClick={noop}>
+              Can you walk on Sundays?
+            </ChatBubble>
+            <ChatBubble
+              from="them"
+              variant="twin"
+              sender={{ name: "Pedro Gómez" }}
+              time="09:48"
+              footer={
+                <Button variant="secondary" size="compact" disabled>
+                  Book a consultation
+                </Button>
+              }
+            >
+              If you&apos;d like to go deeper, Pedro can take it from here in a one-to-one consultation.
+            </ChatBubble>
+          </MessageList>
+        </div>
       </Frame>
 
       <Frame title="ConnectionBanner" note="Under the header while the live connection is down.">

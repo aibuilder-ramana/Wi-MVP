@@ -9,12 +9,15 @@ import { SendIcon } from "./icons";
 
 export function Composer({
   onSend,
+  onChange,
   placeholder = "Message",
   notice,
   disabled = false,
   sendLabel = "Send message",
 }: {
   onSend: (text: string) => void;
+  /** Called with the text on every edit (and with "" after sending): the screen sends "typing…" from it. */
+  onChange?: (text: string) => void;
   placeholder?: string;
   /** Status strip above the field, announced politely when it changes. */
   notice?: string;
@@ -29,13 +32,15 @@ export function Composer({
     const el = field.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // scrollHeight leaves out the borders: without them the field scrolls by 2px.
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
   };
 
   const send = () => {
     if (!canSend) return;
     onSend(text.trim());
     setText("");
+    onChange?.("");
     // Wait for React to clear the value before measuring.
     requestAnimationFrame(grow);
   };
@@ -67,6 +72,7 @@ export function Composer({
           enterKeyHint="send"
           onChange={(e) => {
             setText(e.target.value);
+            onChange?.(e.target.value);
             grow();
           }}
           onKeyDown={onKeyDown}

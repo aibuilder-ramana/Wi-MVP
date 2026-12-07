@@ -11,3 +11,6 @@ The top of a chat, like WhatsApp or Telegram. White (`surface-card`) with a `bor
 - **typing…** replaces the line under the name (`caption`, `brand-blue`) when the other side is writing or the twin is generating. The line is an `aria-live="polite"` region.
 - Name missing (the expert's view of a user with no name): pass "Wi user"; the avatar shows "WU". The user's phone number is never shown.
 - The Wi variant shows the logo as the avatar. No footer (TabBar) in any chat screen.
+
+- **ChatHeaderSkeleton:** the header while the chat loads or can't be shown: the back arrow and grey (`border-subtle`, pulsing) placeholders for the avatar and the two lines.
+- Menu items can be **disabled** (see Menu): the user variant shows "Consultations" disabled until E16.

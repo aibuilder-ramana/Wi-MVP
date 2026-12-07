@@ -11,3 +11,5 @@ One row of the chat list, like WhatsApp. The whole row is a button of at least 4
 - **Selection:** long-press (about 500 ms; moving more than a few px cancels it), a right-click, or the keyboard's context-menu key starts selection. In selection mode a tap toggles the row (`aria-pressed`); selected rows are `tint-selected` with a `brand-blue` tick on the avatar. The click that ends a long-press does not open the chat.
 - Accessibility: the row reads as name, tags, ticks' text, last message and time; the unread count and the pin / paused icons have text alternatives ("3 unread messages", "Pinned", "AI twin paused").
 - Wrap rows in a `<ul>`; the component renders the `<li>`.
+
+- The selection tick (a `brand-blue` circle with a white check on the avatar) has **no animation**: every selected row must look the same at every moment, also right after "Select all chats" marks them all at once (E14: a fade-in made the freshly marked rows look almost empty next to the one that was already marked).

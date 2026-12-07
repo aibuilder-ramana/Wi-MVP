@@ -3,6 +3,7 @@
 // E08 (expert profile, consultations, slots) and E18 (the Wi agent) add theirs.
 import { apiFetch, apiJson } from "./client";
 import type {
+  ArriveOut,
   ChatDetail,
   ChatsList,
   ChatsMe,
@@ -74,8 +75,8 @@ export async function sendTyping(chatId: string, on: boolean): Promise<void> {
 
 /**
  * The user's first arrival in a chat: starts the twin's first reply if there was none (E07).
- * Idempotent. The reply itself arrives through the stream (`message` pending, then done).
+ * Idempotent. The `pending` bubble comes back in `message`; the reply itself arrives through the stream.
  */
-export async function arrive(chatId: string): Promise<void> {
-  await apiJson<unknown>(`/api/chats/${enc(chatId)}/arrive`, "POST");
+export async function arrive(chatId: string): Promise<ArriveOut> {
+  return apiJson<ArriveOut>(`/api/chats/${enc(chatId)}/arrive`, "POST");
 }

@@ -28,7 +28,9 @@ type ChatBubbleProps = {
   thinking?: boolean;
   /** Inside the bubble under the text: "Book a consultation", time slots. */
   footer?: ReactNode;
-  /** Mine only: makes the bubble a button (a question to tap). */
+  /** A line under the text in `warning-ink`: "Not sent. Tap to retry". */
+  error?: string;
+  /** Mine only: makes the bubble a button (a question to tap, or "Tap to retry"). */
   onClick?: () => void;
   disabled?: boolean;
 };
@@ -53,6 +55,7 @@ export function ChatBubble({
   ticks,
   thinking = false,
   footer,
+  error,
   onClick,
   disabled,
 }: ChatBubbleProps) {
@@ -62,6 +65,7 @@ export function ChatBubble({
   const content = (
     <>
       {thinking ? <TypingIndicator /> : children}
+      {!thinking && error && <span className="caption font-medium text-warning-ink">{error}</span>}
       {!thinking && footer}
       {hasMeta && !thinking && (
         <span className="meta flex items-center gap-1 self-end">
