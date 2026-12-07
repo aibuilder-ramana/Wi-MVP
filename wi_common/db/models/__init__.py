@@ -30,6 +30,13 @@ from .expert import (
     TaxonomyDomain,
     TaxonomyExpertise,
 )
+from .expert_chat import (
+    ChatLink,
+    ChatListPref,
+    ExpertChat,
+    ExpertChatMessage,
+    ExpertTwin,
+)
 from .expertise import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -89,6 +96,7 @@ __all__ = [
     "TopicAlias", "TopicLink",
     "Expert", "ExpertSource", "ExpertOffering", "ExpertConsent", "ExpertIdentityCheck",
     "ExpertExpertise", "ExpertCredential", "ExpertCredentialFile", "TaxonomyDomain", "TaxonomyExpertise",
+    "ExpertTwin", "ExpertChat", "ExpertChatMessage", "ChatLink", "ChatListPref",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",
