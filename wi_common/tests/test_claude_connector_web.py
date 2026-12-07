@@ -202,7 +202,9 @@ def test_claude_connects_end_to_end_and_uses_the_tools(app, world):
     result = _mcp(app, access, "tools/call", {"name": "find_wi_expert",
                                               "arguments": {"question": "my dog ate grapes, what should I do?"}}, id_=3)
     assert "Dr Meera Rao" in json.dumps(result.json())
-    card = result.json()["result"]["structuredContent"]
+    card = result.json()["result"]["_meta"][widgets.CARD_KEY]               # only the card sees this
+    # The assistant sees who the expert is, not the picture, price or links (live 2026-12-08: it redrew them).
+    assert result.json()["result"]["structuredContent"] == {"found": True, "expert": "Dr Meera Rao", "title": None}
     assert card["link"] == "https://beta.getwi.app/expert/t?ref=claude"            # which assistant sent them
     assert card["book_link"] == "https://beta.getwi.app/expert/t?ref=claude&book=1"   # opens the booking step
     path, payload, tool, who = world["calls"][-1]
@@ -254,7 +256,7 @@ def test_the_expert_picture_is_the_websites_file_from_this_host(app, world, monk
     monkeypatch.setattr(server, "_call", found)
     access = _connected(app)
     card = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
-                id_=3).json()["result"]["structuredContent"]
+                id_=3).json()["result"]["_meta"][widgets.CARD_KEY]
     assert card["image_url"] == "https://mcp.getwi.app/static/experts/e1.png?v=" + widgets.IMAGE_VERSION
     text = _mcp(app, access, "tools/call", {"name": "find_wi_expert", "arguments": {"question": "help me plan"}},
                 id_=4).json()["result"]["content"][0]["text"]
@@ -452,7 +454,8 @@ def test_the_assistant_is_told_to_fill_the_context_itself():
     text = server.INSTRUCTIONS.lower()
     assert "conversation and about_user yourself" in text and "never ask the user to type them" in text
     assert "get_wi_profile" not in text and "save_wi_profile" not in text    # no profile tools any more
-    assert "full profile from your memory and all past chats" in text         # rich, not a one-liner
+    # about_user is the person (profession, focus, goals, gaps), never this chat again.
+    assert "about_user is who the person is" in text and "never a summary of this chat" in text
 
 
 @pytest.mark.parametrize(("name", "source"), [
@@ -535,3 +538,7 @@ def test_a_record_of_one_kind_is_never_accepted_as_another(world):
     assert tokens.read_record("authreq", request)[0] == {"x": 1}
     assert tokens.read_record("code", request) is None
     assert tokens.read_record("authreq", tokens.sign_record("authreq", {}, 60, now=int(time.time()) - 120)) is None
+
+
+def test_the_expert_card_has_no_another_expert_button():
+    assert "Another expert" not in widgets.expert_html("https://beta.getwi.app")

@@ -5,7 +5,8 @@ chat (the MCP Apps extension, io.modelcontextprotocol/ui, spec 2026-01-26).
                   card (picture, name, title, rating, price) with "Why for
                   you": [Ask {first name}] [Book a call] [Profile] open
                   Wi's expert page (chatting, booking and payment stay on
-                  Wi); [Another expert] asks the assistant for a new one
+                  Wi). The card's data comes in the result's _meta, which
+                  only the card sees, so the assistant can't redraw it
     MENU_URI      wi_menu's card for @Wi: "What do you need help with?",
                   a box, [Find an expert] and example topics
 
@@ -25,6 +26,7 @@ import html
 from typing import Any
 
 MIME_TYPE = "text/html;profile=mcp-app"
+CARD_KEY = "wi/card"        # the card's data in the tool result's _meta (the bridge reads the same key)
 LOGO_PATH = "/static/wi-logo.png"
 # Added to image URLs the cards load: Cloudflare kept the old same-origin
 # copies of these files (live 2026-12-08), and a new query is a new copy.
@@ -66,6 +68,13 @@ var Wi = (function () {
   // is there, else the MCP Apps bridge (JSON-RPC over postMessage).
   var nextId = 1, pending = {}, onResult = null, lastResult = null, ready = false;
   function oa() { return window.openai || null; }
+  // The card's data travels in the result's _meta, which only the card sees
+  // (ChatGPT: toolResponseMetadata) - so the assistant can't redraw it.
+  var CARD_KEY = 'wi/card';
+  function fromOpenAI(o) {
+    var m = o.toolResponseMetadata;
+    return (m && m[CARD_KEY]) || o.toolOutput || null;
+  }
   function post(msg) { window.parent.postMessage(msg, '*'); }
   function request(method, params) {
     var id = nextId++;
@@ -95,7 +104,8 @@ var Wi = (function () {
       return;
     }
     if (msg.method === 'ui/notifications/tool-result') {
-      deliver((msg.params && msg.params.structuredContent) || {});
+      var p = msg.params || {};
+      deliver((p._meta && p._meta[CARD_KEY]) || p.structuredContent || {});
     } else if (msg.method === 'ui/notifications/host-context-changed' && msg.params) {
       theme(msg.params.theme);
     } else if (msg.method === 'ui/resource-teardown' && msg.id !== undefined) {
@@ -106,7 +116,7 @@ var Wi = (function () {
   window.addEventListener('openai:set_globals', function () {
     var o = oa();
     if (o && o.theme) theme(o.theme);
-    if (o && o.toolOutput && !lastResult) deliver(o.toolOutput);
+    if (o && !lastResult) deliver(fromOpenAI(o));
   });
   function theme(name) { if (name === 'light' || name === 'dark') document.documentElement.dataset.theme = name; }
   function resize() {
@@ -118,7 +128,7 @@ var Wi = (function () {
   function start(render) {
     onResult = render;
     var o = oa();
-    if (o) { theme(o.theme); if (o.toolOutput) deliver(o.toolOutput); }
+    if (o) { theme(o.theme); deliver(fromOpenAI(o)); }
     if (lastResult) render(lastResult);
     request('ui/initialize', {
       appInfo: { name: 'Wi', version: '1.1.0' },
@@ -299,12 +309,6 @@ _EXPERT_SCRIPT = """
       prof.onclick = function () { Wi.openLink(r.profile_link); };
       row.appendChild(prof);
     }
-    var other = el('button', null, 'Another expert');
-    other.onclick = function () {
-      other.disabled = true;
-      Wi.say('Find me a different Wi Expert for this.').catch(function () { other.disabled = false; });
-    };
-    row.appendChild(other);
     root.appendChild(row);
     root.appendChild(el('p', 'note', 'Chatting, booking and payment happen on Wi.'));
     Wi.resize();
@@ -356,7 +360,7 @@ _EXPERT_PAGE = _page("Wi Expert", _EXPERT_SCRIPT)
 _MENU_PAGE = _page("Wi", _MENU_SCRIPT)
 
 # ChatGPT keeps a page and its _meta (csp) by address: change this when resource_meta changes.
-META_VERSION = "4"
+META_VERSION = "5"
 
 
 def _uri(name: str, page: str) -> str:
