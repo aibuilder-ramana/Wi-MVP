@@ -43,9 +43,10 @@ PET = [_m("what_since", "flips", "high", "What's happening right now, and since 
        _m("weight", "detail", "medium", "How much does your dog weigh?", "a medium-sized dog")]
 
 
-def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), missing=TRIP, answers=False):
-    return json.dumps({"kind": kind, "complexity": complexity, "urgent": urgent, "answers_wis_questions": answers,
-                       "known": list(known), "missing": list(missing)})
+def _raw(kind="family trip", complexity="multi_step", urgent=False, known=(), missing=TRIP, answers=False,
+         stakes=False):
+    return json.dumps({"kind": kind, "complexity": complexity, "urgent": urgent, "high_stakes": stakes,
+                       "answers_wis_questions": answers, "known": list(known), "missing": list(missing)})
 
 
 def _known(fact, quote, source="user"):
@@ -158,7 +159,8 @@ def test_a_possible_emergency_is_answered_first_and_asked_after():
 def test_the_log_has_a_generic_label_and_counts_never_words():
     record = clarify_question.parse(_raw(known=[_known("destination", "Kerala")]), "Kerala trip", "").record()
     assert record == {"kind": "family trip", "complexity": "multi_step", "urgent": False, "asked": 1, "assumed": 2,
-                      "known": 1, "asked_before": False, "priorities": [6, 2, 2]}
+                      "known": 1, "asked_before": False, "second_reading": "not_run",
+                      "asked_from_second_reading": 0, "priorities": [6, 2, 2]}
 
 
 def test_a_single_question_is_not_numbered():
@@ -417,3 +419,101 @@ def test_options_are_short_and_at_most_three():
     item = _m("where", "flips", "high", "Where?", "near", ("Beach", "Hills", "Abroad", "Desert", "x" * 40))
     (q,) = clarify_question.parse(_raw(complexity="simple", missing=[item]), "trip", "").ask
     assert q.options == ("Beach", "Hills", "Abroad")
+
+
+# --- the second reading, high-stakes questions only --------------------------------------------
+
+TAX = [_m("income", "detail", "medium", "Roughly what's your income?", "a salaried income")]
+WHOSE = {"fact": "whose_return", "cost_if_wrong": "high", "ask": "Is this for your own return or your father's?",
+         "options": ["Mine", "My father's"], "assume": "their own return"}
+YEAR = {"fact": "tax_year", "cost_if_wrong": "medium", "ask": "Which year - this one or last?",
+        "options": ["This year", "Last year"], "assume": "this year"}
+
+
+def _second(readings=("their own return", "their father's return"), differ=(WHOSE,)):
+    return json.dumps({"readings": list(readings), "differ_on": list(differ)})
+
+
+def _tax(**k):
+    return clarify_question.parse(_raw("tax filing", "simple", missing=TAX, stakes=True, **k), "can I claim the HRA?", "")
+
+
+def test_only_high_stakes_questions_get_a_second_reading():
+    assert clarify_question.high_stakes(_tax())                                         # the reading says so
+    assert not clarify_question.high_stakes(clarify_question.parse(_raw(), "plan a holiday", ""))
+    assert clarify_question.high_stakes(clarify_question.parse(_raw("interview prep", "goal"), "prep me", ""))
+    costly = [_m("age", "detail", "high", "Child's age?", "school age")]
+    assert clarify_question.high_stakes(clarify_question.parse(_raw("dose", "simple", missing=costly), "dose?", ""))
+    pet = clarify_question.parse(_raw("pet", "simple", urgent=True, missing=PET, stakes=True), "grapes", "")
+    assert not clarify_question.high_stakes(pet)                                        # an emergency is never held up
+    assert not clarify_question.high_stakes(clarify_question.parse(_raw("fact", "instant", stakes=True), "x", ""))
+    answered = clarify_question.parse(_raw(stakes=True, answers=True), "Kerala", "", "family trip")
+    assert not clarify_question.high_stakes(answered)                                   # never a second round
+
+
+def test_facts_the_readings_disagree_on_join_the_list_and_the_same_rules_decide():
+    check = clarify_question.widened(_tax(), _second(differ=(WHOSE, YEAR)))
+    assert check.second_reading == "added" and check.added == ("whose_return", "tax_year")
+    assert [q.key for q in check.ask] == ["whose_return"]                 # flips x high = 9; a simple question asks 1
+    assert {q.key for q in check.assumed} == {"tax_year", "income"}        # the rest assumed, stated
+    record = check.record()
+    assert record["second_reading"] == "added" and record["asked_from_second_reading"] == 1
+
+
+def test_one_reading_adds_nothing_and_known_or_noted_facts_are_never_added_again():
+    assert clarify_question.widened(_tax(), _second(readings=("their own return",))).second_reading == "nothing"
+    again = {**WHOSE, "fact": "income"}
+    same_ask = {**WHOSE, "fact": "salary", "ask": "Roughly what's your income?"}
+    check = clarify_question.widened(_tax(), _second(differ=(again, same_ask)))
+    assert check.second_reading == "nothing" and [q.key for q in check.assumed] == ["income"]
+    known = clarify_question.parse(_raw("tax filing", "simple", missing=TAX, stakes=True,
+                                        known=[_known("whose_return", "my father")]), "my father's HRA claim", "")
+    assert clarify_question.widened(known, _second()).added == ()
+
+
+def test_at_most_two_facts_are_added():
+    many = [{**YEAR, "fact": f"f{i}", "ask": f"Question {i}?"} for i in range(4)]
+    assert len(clarify_question.widened(_tax(), _second(differ=many)).added) == clarify_question.MAX_ADDED
+
+
+class _TwoReadings:
+    """The first call reads the question; the second lists the readings."""
+
+    def __init__(self, first, second):
+        self.first, self.second, self.calls = first, second, []
+
+    def complete(self, system, user, *a, **k):
+        self.calls.append(user)
+        if "readings" in system:
+            if isinstance(self.second, Exception):
+                raise self.second
+            return self.second
+        return self.first
+
+
+async def test_check_asks_what_the_second_reading_found(monkeypatch):
+    monkeypatch.setattr(get_settings().agent, "clarify_second_reading", True)
+    model = _TwoReadings(_raw("tax filing", "simple", missing=TAX, stakes=True), _second())
+    monkeypatch.setattr(clarify_question, "fast_client", lambda usage: model)
+    check = await clarify_question.check("can I claim HRA", "", {"messages": [HumanMessage("can I claim HRA")]},
+                                         user_id=USER)
+    assert [q.key for q in check.ask] == ["whose_return"] and len(model.calls) == 2
+    assert model.calls[1].endswith("Facts Wi already noted as missing: income")
+
+
+async def test_a_failed_second_reading_keeps_the_first(monkeypatch):
+    monkeypatch.setattr(get_settings().agent, "clarify_second_reading", True)
+    model = _TwoReadings(_raw("tax filing", "simple", missing=TAX, stakes=True), RuntimeError("down"))
+    monkeypatch.setattr(clarify_question, "fast_client", lambda usage: model)
+    check = await clarify_question.check("can I claim HRA", "", {"messages": []}, user_id=USER)
+    assert check.second_reading == "failed" and check.ask == () and [q.key for q in check.assumed] == ["income"]
+
+
+async def test_no_second_call_when_it_is_off_or_the_stakes_are_low(monkeypatch):
+    model = _TwoReadings(_raw("tax filing", "simple", missing=TAX, stakes=True), _second())
+    monkeypatch.setattr(clarify_question, "fast_client", lambda usage: model)
+    await clarify_question.check("can I claim HRA", "", {"messages": []}, user_id=USER)      # off (conftest)
+    monkeypatch.setattr(get_settings().agent, "clarify_second_reading", True)
+    model.first = _raw()                                                                    # a holiday: low stakes
+    await clarify_question.check("plan a holiday", "", {"messages": []}, user_id=USER)
+    assert len(model.calls) == 2                                                            # one each, no second reading

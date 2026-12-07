@@ -38,6 +38,18 @@ Code then decides, so the rules hold whatever the model says:
 - a possible emergency is never held up: it is answered at once, and the
   first two questions follow the answer.
 
+A second reading, for high-stakes questions only (health, money, legal
+standing, safety, a goal worked on for weeks - the first reading says so,
+or a missing fact is costly to guess): models miss ambiguity they don't
+look for (CLAMBER, arXiv 2405.12063), and asking for the different ways a
+request could be read finds it (INTENT-SIM, arXiv 2311.09469). One more
+fast call lists 1-3 readings and the facts they disagree on; with two or
+more readings, those facts join the missing list as answer-flipping and
+the same rules above decide what is asked. Its failure keeps the first
+reading. The log and wi.agent.clarify.second_reading count what it added
+and how much of it was asked - the gain per question (LHAW). Off with
+AGENT_CLARIFY_SECOND_READING=false.
+
 Any failure means no questions: the answer goes ahead as before.
 """
 import json
@@ -53,6 +65,7 @@ from langchain_core.messages import BaseMessage, ToolMessage
 from llm_gateway.clients import acomplete
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
+from wi_super_root import telemetry
 from wi_super_root.agent.llm import fast_client
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.config import get_settings
@@ -92,6 +105,7 @@ Return JSON:
   "goal" - something they will work on over weeks or months (lose weight, prepare for interviews, find a job, build a team).
 - "urgent": true when it could be an emergency that needs action now - sudden or severe symptoms (chest pain, trouble breathing, fainting, sudden confusion), a bad fall, a person or pet that swallowed something possibly harmful (a coin, medicine, chemicals, grapes, chocolate, lilies), a serious injury, or someone talking about harming themselves. When in doubt about health or safety, true.
 - "known": facts the answer depends on that are ALREADY given, each {{"fact": short_snake_case, "quote": the exact words that state it, copied character for character, "source": "user" or "profile"}}. "user" = their own messages; "profile" = what Wi knows about them. Where they live and their time zone are in the profile: they give the country (and its rules, currency and seasons) - quote them and never ask. Partly stated counts: "my dog" gives the pet. Never count something only Wi said.
+- "high_stakes": true when a wrong or misread answer could hurt their health, money, legal standing or safety, or it is a big decision or a goal they will spend weeks on.
 - "missing": the facts NOT known that the answer depends on, at most 6, each:
   {{"fact": short_snake_case,
     "changes_answer": "flips" - a different answer depending on what they say (the destination of a trip they haven't named, which exam they prepare for);
@@ -124,11 +138,12 @@ RESPONSE_FORMAT: dict[str, Any] = {
         "schema": {
             "type": "object",
             "additionalProperties": False,
-            "required": ["kind", "complexity", "urgent", "answers_wis_questions", "known", "missing"],
+            "required": ["kind", "complexity", "urgent", "high_stakes", "answers_wis_questions", "known", "missing"],
             "properties": {
                 "kind": {"type": "string"},
                 "complexity": {"type": "string", "enum": list(COMPLEXITIES)},
                 "urgent": {"type": "boolean"},
+                "high_stakes": {"type": "boolean"},
                 "answers_wis_questions": {"type": "boolean"},
                 "known": {"type": "array", "items": {
                     "type": "object", "additionalProperties": False, "required": ["fact", "quote", "source"],
@@ -149,6 +164,7 @@ class Question:
     assume: str
     priority: int = 9                  # CHANGES x COST, 0-9
     options: tuple[str, ...] = ()      # likely answers, the most likely first
+    cost: str = "low"                  # what a wrong guess costs: low, medium, high
 
     @property
     def text(self) -> str:
@@ -166,6 +182,9 @@ class Check:
     assumed: tuple[Question, ...] = ()               # not known and not asked: assumed in the answer
     follow_ups: tuple[Question, ...] = ()            # urgent: asked after the answer
     asked_before: bool = False
+    high_stakes: bool = False                        # the first reading says a misread is costly
+    second_reading: str = ""                         # "" not run; added, nothing or failed
+    added: tuple[str, ...] = ()                      # facts the second reading added
 
     def questions_message(self) -> str:
         lines = [f"{i}. {q.text}" for i, q in enumerate(self.ask, 1)] if len(self.ask) > 1 else [self.ask[0].text]
@@ -195,6 +214,8 @@ class Check:
             "kind": self.topic, "complexity": self.complexity, "urgent": self.urgent,
             "asked": len(self.ask), "assumed": len(self.assumed), "known": len(self.known),
             "asked_before": self.asked_before,
+            "second_reading": self.second_reading or "not_run",
+            "asked_from_second_reading": sum(q.key in self.added for q in self.ask),
             "priorities": sorted((q.priority for q in (*self.ask, *self.assumed)), reverse=True),
         }
 
@@ -260,11 +281,15 @@ def _missing(data: dict[str, Any], known: dict[str, str]) -> tuple[Question, ...
         changes = CHANGES.get(str(item.get("changes_answer")), 0)
         if changes == 0:
             continue                                   # the same answer whatever they say: never asked or assumed aloud
-        priority = changes * COST.get(str(item.get("cost_if_wrong")), 1)
-        options = tuple(o for o in (str(x).strip()[:20] for x in item.get("options") or []) if o)[:MAX_OPTIONS]
-        found.append(Question(key, ask, str(item.get("assume") or "something sensible").strip(), priority, options))
+        found.append(_question(item, key, ask, changes))
     # Most important first: the highest priority, the model's order among equals.
     return tuple(sorted(found, key=lambda q: -q.priority))
+
+
+def _question(item: dict[str, Any], key: str, ask: str, changes: int) -> Question:
+    cost = str(item.get("cost_if_wrong")) if item.get("cost_if_wrong") in COST else "low"
+    options = tuple(o for o in (str(x).strip()[:20] for x in item.get("options") or []) if o)[:MAX_OPTIONS]
+    return Question(key, ask, str(item.get("assume") or "something sensible").strip(), changes * COST[cost], options, cost)
 
 
 def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None = None) -> Check:
@@ -287,14 +312,94 @@ def parse(raw: str, user_text: str, profile_text: str, asked_topic: str | None =
     missing = _missing(data, known)
     # Only an actual reply to Wi's questions ends the asking (see the module docstring).
     asked_before = asked_topic is not None and data.get("answers_wis_questions") is True
-    base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before)
-    if asked_before or MAX_QUESTIONS[complexity] == 0:
-        return _replace(base, assumed=missing)
-    if urgent:
-        return _replace(base, assumed=missing, follow_ups=missing[:URGENT_FOLLOW_UPS])
+    base = Check(kind, complexity, urgent, tuple(known.items()), asked_before=asked_before,
+                 high_stakes=data.get("high_stakes") is True)
+    return _decide(base, missing)
+
+
+def _decide(base: Check, missing: tuple[Question, ...]) -> Check:
+    if base.asked_before or MAX_QUESTIONS[base.complexity] == 0:
+        return _replace(base, ask=(), assumed=missing)
+    if base.urgent:
+        return _replace(base, ask=(), assumed=missing, follow_ups=missing[:URGENT_FOLLOW_UPS])
     # Ask only what flips the answer and is costly to guess; assume the rest, stated.
-    ask = tuple(q for q in missing if q.priority >= ASK_FROM)[:MAX_QUESTIONS[complexity]]
+    ask = tuple(q for q in missing if q.priority >= ASK_FROM)[:MAX_QUESTIONS[base.complexity]]
     return _replace(base, ask=ask, assumed=tuple(q for q in missing if q not in ask))
+
+
+# --- the second reading (high-stakes questions only) ------------------------------------------
+
+MAX_READINGS = 3
+MAX_ADDED = 2
+SECOND_READING_TOKENS = 500
+
+_SECOND_PROMPT = """You check how a personal assistant, Wi, understood a user's request before it answers. The stakes are high - health, money, legal standing, safety or a big decision - so a misread is costly. You only READ: you never write the answer.
+
+List what the user could reasonably mean: 1 reading when the request is clear, 2-3 when a careful person could take it more than one way (which person, which account, which year, buy or sell, the user or someone else, a one-off or a plan). Then list the facts the readings disagree on: facts that, once known, say which reading is right. Never a fact already given in their messages or in what Wi knows about them, and never one Wi already noted as missing.
+
+Return JSON:
+- "readings": 1-3 short descriptions of what they could mean, the most likely first.
+- "differ_on": at most 3 facts, empty when there is 1 reading, each
+  {{"fact": short_snake_case,
+    "cost_if_wrong": "high" (bad advice, harm to health, money or legal standing), "medium" (wasted effort) or "low" (easy to correct next message),
+    "ask": a short plain question for that one fact, without the options,
+    "options": 2-3 likely answers, short (under 20 characters), the most likely first,
+    "assume": what to assume if they skip it - the most likely reading}}"""
+
+_DIFFER_ITEM: dict[str, Any] = {
+    "type": "object", "additionalProperties": False,
+    "required": ["fact", "cost_if_wrong", "ask", "options", "assume"],
+    "properties": {"fact": {"type": "string"}, "cost_if_wrong": {"type": "string", "enum": list(COST)},
+                   "ask": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}},
+                   "assume": {"type": "string"}},
+}
+
+SECOND_READING_FORMAT: dict[str, Any] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "clarify_second_reading",
+        "strict": True,
+        "schema": {
+            "type": "object", "additionalProperties": False, "required": ["readings", "differ_on"],
+            "properties": {"readings": {"type": "array", "items": {"type": "string"}},
+                           "differ_on": {"type": "array", "items": _DIFFER_ITEM}},
+        },
+    },
+}
+
+
+def high_stakes(check: Check) -> bool:
+    """Worth a second reading: a misread is costly, and something may still
+    be asked (never an emergency - it is answered at once - nor a reply to
+    Wi's questions, nor an instant fact)."""
+    if check.urgent or check.asked_before or MAX_QUESTIONS[check.complexity] == 0:
+        return False
+    return (check.high_stakes or check.complexity == "goal"
+            or any(q.cost == "high" for q in (*check.ask, *check.assumed)))
+
+
+def widened(first: Check, raw: str) -> Check:
+    """The first reading plus the facts a second reading says the possible
+    readings disagree on - only when it found two or more readings - and
+    what to ask decided again by the same rules."""
+    data = json.loads(raw)
+    readings = [r for r in (str(x).strip() for x in data.get("readings") or []) if r][:MAX_READINGS]
+    missing = (*first.ask, *first.assumed)
+    seen = {k for k, _ in first.known} | {q.key for q in missing}
+    seen_asks = {_normalize(q.ask) for q in missing}
+    added: list[Question] = []
+    for item in (data.get("differ_on") or []) if len(readings) >= 2 else []:
+        if not isinstance(item, dict) or len(added) >= MAX_ADDED:
+            continue
+        key, ask = str(item.get("fact") or "").strip()[:40], str(item.get("ask") or "").strip()
+        if not key or not ask or key in seen or _normalize(ask) in seen_asks or ask.lower().startswith("what about"):
+            continue
+        seen.add(key)
+        added.append(_question(item, key, ask, CHANGES["flips"]))     # the readings disagree on it: it flips the answer
+    if not added:
+        return _replace(first, second_reading="nothing")
+    merged = tuple(sorted((*missing, *added), key=lambda q: -q.priority))
+    return _replace(_decide(first, merged), second_reading="added", added=tuple(q.key for q in added))
 
 
 def answered(check: Check) -> Check:
@@ -329,5 +434,26 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
     except Exception:
         logger.warning("clarify in answer failed, answering without questions", exc_info=True)
         return None
+    if get_settings().agent.clarify_second_reading and high_stakes(result):
+        result = await second_reading(result, prompt, user_id=user_id)
     logger.info("clarify in answer", extra=result.record())
+    return result
+
+
+async def second_reading(first: Check, prompt: str, *, user_id: uuid.UUID) -> Check:
+    """One more fast call on a high-stakes question; any failure keeps the
+    first reading."""
+    noted = ", ".join(q.key for q in (*first.ask, *first.assumed)) or "nothing"
+    try:
+        client = fast_client(LLMUsage(Feature.AGENT_CLARIFY, user_id))
+        raw = await acomplete(client, _SECOND_PROMPT.format(), f"{prompt}\nFacts Wi already noted as missing: {noted}",
+                              SECOND_READING_TOKENS, SECOND_READING_FORMAT, 0.0)
+        result = widened(first, raw)
+    except Exception:
+        logger.warning("second reading failed, keeping the first", exc_info=True)
+        result = _replace(first, second_reading="failed")
+    telemetry.clarify_second_reading.add(1, {"outcome": result.second_reading})
+    asked = sum(q.key in result.added for q in result.ask)
+    if asked:
+        telemetry.clarify_second_reading.add(asked, {"outcome": "asked"})
     return result
