@@ -15,6 +15,8 @@ from typing import Any
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_common.experts import avatar_url
+from wi_common.experts.generated import for_card
 from wi_super_root.agent.memory import user_profile_imports as imported
 from wi_super_root.config import get_settings
 from wi_super_root.demo.expert import get_expert_result
@@ -42,13 +44,27 @@ async def find_expert(user_id: uuid.UUID, question: str) -> dict[str, Any]:
         return {"found": False}
     card = result.candidates[0]
     profile = card.get("profile") or {}
-    return {
+    base_url = get_settings().app.web_service_url
+    link = expert_page_url(base_url, card["token"])
+    found: dict[str, Any] = {
         "found": True,
         "name": profile.get("name"),
         "title": profile.get("title"),
         "why": card.get("reason") or profile.get("reason"),
-        "link": expert_page_url(get_settings().app.web_service_url, card["token"]),
+        "link": link,
     }
+    # The rest of the card Wi shows on WhatsApp (carousel_cards.py): the
+    # same picture, rating and price, for the card inside Claude and ChatGPT.
+    expert = for_card(card)
+    if expert is not None:
+        found.update({
+            "name": expert.name, "title": expert.title, "first_name": expert.first_name,
+            "image_url": avatar_url(expert, base_url),
+            "rating": expert.rating, "reviews": expert.reviews, "years": expert.years,
+            "price": expert.price, "price_unit": expert.price_unit,
+            "profile_link": f"{link}/profile",
+        })
+    return found
 
 
 async def profile(user_id: uuid.UUID, source: str) -> dict[str, Any]:

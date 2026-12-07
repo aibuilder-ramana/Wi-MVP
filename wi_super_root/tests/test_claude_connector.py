@@ -64,6 +64,27 @@ def test_find_expert_returns_the_link(client, user, monkeypatch):
                     "link": "https://beta.getwi.app/expert/tok123"}
 
 
+def test_find_expert_returns_wis_card_for_a_known_expert(client, user, monkeypatch):
+    from wi_common.experts.catalog import EXPERTS
+    expert = EXPERTS[0]
+
+    async def result(user_id, question):
+        return SimpleNamespace(candidates=[{"token": "tok9", "expert_id": expert.id, "reason": "Fits"}])
+
+    monkeypatch.setattr(cc, "get_expert_result", result)
+    monkeypatch.setattr(cc.get_settings().app, "web_service_url", "https://beta.getwi.app")
+    http, headers = client
+    data = http.post("/internal/claude/find-expert", json={"user_id": str(USER), "question": "my dog ate grapes"},
+                     headers=headers).json()
+    # The same fields as Wi's WhatsApp expert card (whatsapp/cards/carousel_cards.py).
+    assert data["name"] == expert.name and data["title"] == expert.title and data["why"] == "Fits"
+    assert data["first_name"] == expert.first_name
+    assert data["rating"] == expert.rating and data["price"] == expert.price and data["price_unit"] == expert.price_unit
+    assert data["image_url"].startswith("https://beta.getwi.app/")
+    assert data["link"] == "https://beta.getwi.app/expert/tok9"
+    assert data["profile_link"] == "https://beta.getwi.app/expert/tok9/profile"
+
+
 def test_find_expert_with_no_expert(client, user, monkeypatch):
     async def none(user_id, question):
         return SimpleNamespace(candidates=[])
