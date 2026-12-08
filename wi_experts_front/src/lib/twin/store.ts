@@ -112,8 +112,8 @@ export function useTwinTraining(enabled: boolean) {
   }, [allCorrect, allMarked, answers, correctIds, load, marked, selected]);
 
   /** The second tap: the answer that sounds like the expert; saves the picked example. */
-  const chooseBest = useCallback(async (answerId: string) => {
-    if (!selected || !allMarked || !allCorrect) return;
+  const chooseBest = useCallback(async (answerId: string): Promise<boolean> => {
+    if (!selected || !allMarked || !allCorrect) return false;
     setBest(answerId);
     setBusy(true);
     setError("");
@@ -121,8 +121,10 @@ export function useTwinTraining(enabled: boolean) {
       await api.pickAnswers(selected.id, correctIds, answerId);
       await load();
       setNotice("Saved. Here are four new questions for you.");
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
