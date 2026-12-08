@@ -34,6 +34,7 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   User,
@@ -65,6 +66,7 @@ export const TrashIcon = wi(Trash2);
 export const PauseIcon = wi(Pause, { fill: "currentColor" });
 export const PencilIcon = wi(Pencil);
 export const SparkleIcon = wi(Sparkles);
+export const StarIcon = wi(Star);
 export const MicIcon = wi(Mic);
 export const ChevronRightIcon = wi(ChevronRight);
 export const ChevronDownIcon = wi(ChevronDown);

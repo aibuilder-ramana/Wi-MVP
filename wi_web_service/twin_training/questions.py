@@ -86,12 +86,18 @@ def normalize(text: str) -> str:
 
 async def _areas(session: AsyncSession, expert_id: uuid.UUID) -> list[str]:
     rows = (await session.execute(
-        select(TaxonomyExpertise.name)
+        select(ExpertExpertise.covers, TaxonomyExpertise.name)
         .join(ExpertExpertise, ExpertExpertise.expertise_id == TaxonomyExpertise.id)
         .where(ExpertExpertise.expert_id == expert_id, ExpertExpertise.status == "confirmed")
         .order_by(ExpertExpertise.rank)
-    )).scalars()
-    return [name for name in rows if name] or ["your field"]
+    )).all()
+    areas: list[str] = []
+    for covers, name in rows:
+        if isinstance(covers, list) and covers:
+            areas.extend(str(topic) for topic in covers if topic)
+        elif name:
+            areas.append(name)
+    return list(dict.fromkeys(areas)) or ["your field"]
 
 
 async def _has_teaching(session: AsyncSession, expert_id: uuid.UUID) -> bool:
@@ -170,7 +176,7 @@ async def _generate(session: AsyncSession, expert: Expert) -> list[dict[str, Any
         if rewritten:
             candidates.append(rewritten)
     if not await _has_teaching(session, expert.id):
-        candidates.extend(f"What should someone know about {area} before their first conversation with you?"
+        candidates.extend(f"What should someone bring to a first conversation about {area}?"
                           for area in areas[:2])
     for area in areas:
         candidates.extend(template.format(area=area) for template in TEMPLATES)

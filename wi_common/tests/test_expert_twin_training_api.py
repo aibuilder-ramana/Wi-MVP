@@ -155,6 +155,18 @@ def test_pick_partial_needs_correction_and_correct_saves_even_if_embedding_fails
 
 
 @requires_db
+def test_pick_with_some_wrong_does_not_require_a_best(live_db, client, training_on):
+    expert = _expert(live_db)
+    me = _sign(client, live_db.get(User, expert.user_id))
+    [question] = _questions(me)[:1]
+    answers = me.post("/api/me/expert/twin/train/answers", json={"question_id": question["id"]}).json()["answers"]
+    response = me.post("/api/me/expert/twin/train/pick", json={
+        "question_id": question["id"], "correct": [answers[0]["id"]],
+    })
+    assert response.status_code == 200 and response.json() == {"example_id": None, "needs_correction": True}
+
+
+@requires_db
 def test_pick_with_every_answer_wrong_needs_correction(live_db, client, training_on):
     expert = _expert(live_db)
     me = _sign(client, live_db.get(User, expert.user_id))

@@ -81,6 +81,18 @@ function messageForCode(code: string | undefined, status: number): string {
       return "That expertise doesn't need a credential.";
     case "validation":
       return "Some of the information isn't valid.";
+    case "twin_budget":
+      return "You've reached today's training limit. Try again tomorrow.";
+    case "question_expired":
+      return "Those questions expired. Get four new ones.";
+    case "answers_not_ready":
+      return "Generate the answers first.";
+    case "challenge_invalid":
+      return "That challenge expired. Ask your twin again.";
+    case "example_not_found":
+    case "rule_not_found":
+    case "message_not_found":
+      return "We couldn't find that.";
     default:
       return status === 429 ? "Too many requests. Please wait a moment." : "Something went wrong. Please try again.";
   }

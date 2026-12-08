@@ -143,11 +143,11 @@ async def train_pick(body: PickIn, user: User = CurrentUser) -> PickOut:
         if not body.correct:
             await questions.delete_set(session, expert.id)
             return PickOut(example_id=None, needs_correction=True)
-        if body.best is None or body.best not in body.correct:
-            fail(422, "validation")
         if len(set(body.correct)) < len(stored):
             await questions.delete_set(session, expert.id)
             return PickOut(example_id=None, needs_correction=True)
+        if body.best is None or body.best not in body.correct:
+            fail(422, "validation")
 
         example, _ = await examples.save(
             session, expert, kind="picked", question=str(item["text"]), answer=stored[body.best]["text"],

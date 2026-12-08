@@ -17,6 +17,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `TrashIcon` | `trash-2` | Discard (voice recording, offerings) |
 | `PauseIcon` | `pause` (filled) | Pause a recording — filled like a media control |
 | `PencilIcon` | `pencil` | Editable value (prices) |
+| `StarIcon` | `star` | Rating an answer the expert approved (1–5) |
 | `SparkleIcon` | `sparkles` | Made by AI (onboarding: "Ideas you can mention"); in chats, the user-side mark next to a twin message's time (D23) |
 | `MicIcon` | `mic` | Voice input, resume recording |
 | `ChevronRightIcon` | `chevron-right` | NavRow |
