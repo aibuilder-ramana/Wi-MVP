@@ -6,13 +6,17 @@ phone number or message text beyond what the response carries."""
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from wi_common.db.models import ChatListPref, Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User
+from wi_common.utils.timezones import valid_timezone
+from wi_web_service.config import get_settings
 from wi_web_service.expert_chats import rules
 
 from .access import Viewer, first_name_of
@@ -23,7 +27,9 @@ from .schemas import (
     ExpertParty,
     LastMessage,
     Message,
+    NeedsYouReason,
     Role,
+    TodayConsultation,
     TwinBrief,
     TwinDetail,
     UserParty,
@@ -149,6 +155,52 @@ async def _last_messages(session: AsyncSession, chat_ids: list[uuid.UUID]) -> di
     return {message.chat_id: message for message in (await session.execute(query)).scalars()}
 
 
+async def _latest_twin_messages(session: AsyncSession,
+                                chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, ExpertChatMessage]:
+    """The newest finished twin message of each chat (for `cannot_answer`)."""
+    m = ExpertChatMessage
+    query = (
+        select(m)
+        .where(m.chat_id.in_(chat_ids), m.sender == "twin", m.kind == "text", m.status == "done")
+        .order_by(m.chat_id, m.seq.desc())
+        .ext(distinct_on(m.chat_id))
+    )
+    return {message.chat_id: message for message in (await session.execute(query)).scalars()}
+
+
+async def _latest_booked_messages(session: AsyncSession,
+                                  chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, ExpertChatMessage]:
+    """The newest "Consultation booked" line of each chat."""
+    m = ExpertChatMessage
+    query = (
+        select(m)
+        .where(m.chat_id.in_(chat_ids), m.kind == "system", m.meta["event"].astext == "booked")
+        .order_by(m.chat_id, m.seq.desc())
+        .ext(distinct_on(m.chat_id))
+    )
+    return {message.chat_id: message for message in (await session.execute(query)).scalars()}
+
+
+def _needs_you(row: _Row, unread: int, twin_last: ExpertChatMessage | None,
+               booked_last: ExpertChatMessage | None) -> tuple[bool, NeedsYouReason | None]:
+    """The Home rule of §8: the first reason that applies to the expert's row.
+    Reading (or writing, see actions.mark_read_expert) moves the watermark and
+    turns it off."""
+    mark = row.chat.expert_read_at
+
+    def unread_by_expert(at: datetime) -> bool:
+        return mark is None or mark < at
+
+    if (twin_last is not None and (twin_last.meta or {}).get("cannot_answer") is True
+            and unread_by_expert(twin_last.created_at)):
+        return True, "twin_cannot_answer"
+    if unread > 0 and not row.effective:
+        return True, "unread_twin_paused"
+    if booked_last is not None and unread_by_expert(booked_last.created_at):
+        return True, "booking_unconfirmed"
+    return False, None
+
+
 async def unread_counts(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
     """Unread messages per chat for the viewer, in SQL (the same rule as
     rules.unread_for): as the user, finished messages of the twin or the
@@ -202,7 +254,9 @@ def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Mes
     )
 
 
-def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_asked: bool) -> ChatSummary:
+def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_asked: bool,  # noqa: PLR0913
+             needs_you: bool | None = None,
+             needs_you_reason: NeedsYouReason | None = None) -> ChatSummary:
     chat = row.chat
     as_user = row.role == "user"
     last_out = None
@@ -222,7 +276,7 @@ def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_aske
         pinned_at=chat.user_pinned_at if as_user else chat.expert_pinned_at,
         twin=None if as_user else TwinBrief(enabled=chat.twin_enabled, global_enabled=row.twin_enabled,
                                             effective=row.effective),
-        you_asked=you_asked,
+        you_asked=you_asked, needs_you=needs_you, needs_you_reason=needs_you_reason,
     )
 
 
@@ -258,10 +312,21 @@ async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], inc
     ids = [row.chat.id for row in rows]
     last = await _last_messages(session, ids) if ids else {}
     unread = await unread_counts(session, viewer, ids) if ids else {}
+    home = get_settings().app.expert_home_enabled
+    expert_ids = [row.chat.id for row in rows if row.role == "expert"] if home else []
+    twin_last = await _latest_twin_messages(session, expert_ids) if expert_ids else {}
+    booked_last = await _latest_booked_messages(session, expert_ids) if expert_ids else {}
     keyed: list[tuple[tuple[int, float, float, str], ChatSummary]] = []
     for row in rows:
+        needs_you: bool | None = None
+        needs_you_reason: NeedsYouReason | None = None
+        if home and row.role == "expert":
+            needs_you, needs_you_reason = _needs_you(
+                row, unread.get(row.chat.id, 0), twin_last.get(row.chat.id), booked_last.get(row.chat.id),
+            )
         summary = _summary(row, last.get(row.chat.id), unread.get(row.chat.id, 0),
-                           you_asked=row.role == "user" and viewer.is_expert)
+                           you_asked=row.role == "user" and viewer.is_expert,
+                           needs_you=needs_you, needs_you_reason=needs_you_reason)
         keyed.append((_order_key(summary, row.chat.last_message_at), summary))
     if include_wi:
         pinned_at = (await session.execute(
@@ -318,3 +383,54 @@ async def load_detail(session: AsyncSession, viewer: Viewer, chat_id: uuid.UUID)
                         turns=chat.twin_turns, effective=row.effective),
         messages=messages, has_more=has_more,
     )
+
+
+async def today_consultations(session: AsyncSession, viewer: Viewer) -> list[TodayConsultation]:
+    """The booked consultations that fall today in the expert's zone, earliest first.
+
+    Each chat counts once: its newest booking wins. The `starts_at` of the line
+    is the moment the user picked (an ISO string with its zone); it comes back
+    converted to the expert's zone for the Home row.
+    """
+    if viewer.expert_id is None:
+        return []
+    zone_name = (await session.execute(
+        select(User.timezone).join(Expert, Expert.user_id == User.id).where(Expert.id == viewer.expert_id)
+    )).scalar_one_or_none()
+    zone = ZoneInfo(zone_name if zone_name and valid_timezone(zone_name) else "UTC")
+    today = datetime.now(zone).date()
+    m, c = ExpertChatMessage, ExpertChat
+    rows = (await session.execute(
+        select(m, c, User.name, User.avatar_url)
+        .join(c, c.id == m.chat_id)
+        .join(User, User.id == c.user_id)
+        .where(c.expert_id == viewer.expert_id, m.kind == "system", m.meta["event"].astext == "booked")
+        .order_by(m.created_at.desc())
+    )).all()
+    found: list[TodayConsultation] = []
+    seen: set[uuid.UUID] = set()
+    for message, chat, name, avatar_url in rows:
+        if chat.id in seen:
+            continue
+        seen.add(chat.id)  # the newest booking of this chat is the one that counts
+        meta = message.meta or {}
+        raw = meta.get("starts_at")
+        if not isinstance(raw, str):
+            continue
+        try:
+            starts = datetime.fromisoformat(raw)
+        except ValueError:
+            continue
+        if starts.tzinfo is None:
+            starts = starts.replace(tzinfo=UTC)
+        local = starts.astimezone(zone)
+        if local.date() != today:
+            continue
+        duration = meta.get("duration")
+        title = name or NO_NAME_USER
+        found.append(TodayConsultation(
+            chat_id=str(chat.id), title=title, avatar=avatar(avatar_url, title),
+            starts_at=local, duration_minutes=duration if isinstance(duration, int) else None,
+        ))
+    found.sort(key=lambda item: item.starts_at)
+    return found

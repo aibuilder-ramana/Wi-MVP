@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import User
 from wi_common.db.session import db_manager
+from wi_web_service.config import get_settings
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
@@ -94,9 +95,11 @@ async def list_chats(user: User = CurrentUser) -> ChatsOut:
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
         chats = await views.load_summaries(session, viewer)
+        today = (await views.today_consultations(session, viewer)
+                 if get_settings().app.expert_home_enabled and viewer.is_expert else None)
         moved = await actions.mark_delivered(session, viewer)
     await events.safely("ticks", events.ticks_changed(moved))
-    return ChatsOut(chats=chats)
+    return ChatsOut(chats=chats, today=today)
 
 
 @router.post("/pin", response_model=ChatsOut)
