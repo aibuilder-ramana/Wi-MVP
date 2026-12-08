@@ -17,7 +17,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `TrashIcon` | `trash-2` | Discard (voice recording, offerings) |
 | `PauseIcon` | `pause` (filled) | Pause a recording — filled like a media control |
 | `PencilIcon` | `pencil` | Editable value (prices) |
-| `SparkleIcon` | `sparkles` | Made by AI |
+| `SparkleIcon` | `sparkles` | Made by AI (onboarding: "Ideas you can mention"). Not used in chat: a twin message is marked only by the "AI twin" tag |
 | `MicIcon` | `mic` | Voice input, resume recording |
 | `ChevronRightIcon` | `chevron-right` | NavRow |
 | `ChevronDownIcon` | `chevron-down` | Selects, "More" / "Less" |
@@ -25,14 +25,24 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `UploadIcon` | `upload` | CV upload |
 | `CalendarIcon` | `calendar` | Google Calendar, consultations |
 | `FolderIcon` | `folder` | Documents (not used in the onboarding today) |
-| `UserIcon` | `user` | Name and profile |
+| `UserIcon` | `user` | Name and profile; Profile tab |
 | `BankIcon` | `landmark` | Bank payout |
-| `ClockIcon` | `clock` | In review (verification) |
+| `ClockIcon` | `clock` | In review (verification); a message still sending (Ticks) |
 | `IdCardIcon` | `id-card` | Identity check |
 | `AwardIcon` | `award` | Professional credential (registration, license) |
 | `LockIcon` | `lock` | A step that opens later |
 | `UsersIcon` | `users` | People who asked (missed demand) |
 | `WalletIcon` | `wallet` | Getting paid |
+| `ArrowLeftIcon` | `arrow-left` | Back in a chat header (an arrow, not a chevron) |
+| `MoreVerticalIcon` | `ellipsis-vertical` | The ⋮ menu button (chat list, chat header) |
+| `PinIcon` | `pin` | Pinned chat; "Pin" in the selection bar |
+| `PinOffIcon` | `pin-off` | "Unpin" in the selection bar |
+| `CheckCheckIcon` | `check-check` | Delivered / read ticks (Ticks); `CheckIcon` is the single "sent" tick |
+| `SendIcon` | `send` | Send button in the Composer |
+| `BotIcon` | `bot` | Twin tab; the twin switch in the expert's chat header |
+| `BotOffIcon` | `bot-off` | AI twin paused (chat list row, selection bar "Twin off") |
+| `MessageCircleIcon` | `message-circle` | Chats tab |
+| `SettingsIcon` | `settings` | Settings tab |
 
 ## Rules
 

@@ -64,6 +64,18 @@
   --color-ai-tint: var(--ai-tint);
   --color-ai-ink: var(--ai-ink);
 
+  --color-tick-sent: var(--tick-sent);
+  --color-tick-read-ai: var(--tick-read-ai);
+  --color-tick-read-human: var(--tick-read-human);
+  --color-chat-bubble-mine: var(--chat-bubble-mine);
+  --color-chat-bubble-mine-ink: var(--chat-bubble-mine-ink);
+  --color-chat-bubble-mine-meta: var(--chat-bubble-mine-meta);
+  --color-chat-bubble-theirs: var(--chat-bubble-theirs);
+  --color-chat-surface: var(--chat-surface);
+  --color-unread-badge: var(--unread-badge);
+  --color-unread-badge-ink: var(--unread-badge-ink);
+  --color-switch-off: var(--switch-off);
+  --color-scrim: var(--scrim);
 }
 
 /*
@@ -73,7 +85,7 @@
  */
 /*
  * Type styles: use the design system classes (.display .h1 .h2 .h3
- * .header-title .body-lg .body .label .button .caption .tag .link-text .action-text
+ * .header-title .body-lg .body .label .button .caption .meta .tag .link-text .action-text
  * .error-text .callout-text) — EXCEPT
  * .overline, which collides with Tailwind's `overline` (text-decoration).
  * Use `type-overline` instead.
@@ -118,6 +130,21 @@
 }
 @utility w-screen-mobile {
   width: var(--size-screen);
+}
+@utility max-w-screen-mobile {
+  max-width: var(--size-screen);
+}
+@utility size-avatar-list {
+  width: var(--size-avatar-list);
+  height: var(--size-avatar-list);
+}
+/* Room for the phone's home indicator under a bottom bar (needs viewport-fit=cover). */
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* The same, plus --space-6 of breathing room: content that ends at the screen's bottom edge (the Sheet). */
+@utility pb-safe-6 {
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
 @layer base {

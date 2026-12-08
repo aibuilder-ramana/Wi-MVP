@@ -1,0 +1,13 @@
+<!-- @dsCard group="Status" height=330 subtitle="The three proposed times inside the twin's message: open, and picked." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--chat-surface)}
+.wrap{padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3);max-width:var(--size-screen);box-sizing:border-box}
+.bubble{align-self:flex-start;padding:10px var(--space-4);border-radius:var(--radius-sm);font:var(--text-body);background:var(--chat-bubble-theirs);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:var(--space-2);min-width:224px}
+.opt{min-height:var(--size-touch);border-radius:var(--radius-lg);font:var(--text-label);display:flex;align-items:center;justify-content:center;gap:var(--space-2);background:var(--surface-card);border:1px solid var(--border-control);color:var(--ink);box-sizing:border-box}
+.opt.on{border:var(--border-emphasis) solid var(--brand-blue);background:var(--tint-selected)}
+.opt.off{border:0;background:var(--disabled-fill);color:var(--disabled-ink)}
+.tz{font:var(--text-caption);color:var(--text-muted);margin:0}
+</style></head><body><div class="wrap">
+<div class="bubble">Pick the time that suits you best.<div class="opt">Tue 8 Dec, 10:00 AM</div><div class="opt">Wed 9 Dec, 3:00 PM</div><div class="opt">Thu 10 Dec, 5:00 PM</div><p class="tz">Times shown in Asia/Kolkata</p></div>
+<div class="bubble">Pick the time that suits you best.<div class="opt off">Tue 8 Dec, 10:00 AM</div><div class="opt on">&#10003; Wed 9 Dec, 3:00 PM</div><div class="opt off">Thu 10 Dec, 5:00 PM</div><p class="tz">Times shown in Asia/Kolkata</p></div>
+</div></body></html>

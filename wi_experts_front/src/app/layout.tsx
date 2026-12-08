@@ -19,6 +19,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // Lets the bottom bars use the phone's safe area (`pb-safe`: TabBar, Composer, Sheet).
+  viewportFit: "cover",
+  // The on-screen keyboard shrinks the page (Chrome on Android), so a chat's composer stays above it.
+  interactiveWidget: "resizes-content",
   themeColor: "#f5f8fd", // = --surface-page (metadata cannot read CSS vars)
 };
 

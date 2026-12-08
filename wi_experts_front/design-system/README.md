@@ -36,6 +36,8 @@ Built from the Wi Experts Experience design canvas (expert onboarding v1–v3 an
 2. **Scrolling content**: `space-5` side padding, about 20–22px between sections.
 3. **Sticky footer**: white, `border-subtle` top hairline, `shadow-footer`, holding the main button (and at most one quiet link under it).
 
+The screen is `w-full max-w-screen-mobile` (390px on wide displays, never wider than the phone: a 375px phone shows it whole, nothing is cut). The tab screens of the chats area add a fourth part under the footer: the `TabBar` (React: the `nav` prop of `Screen`). Chat, expert profile and login screens have none. A list of full-width rows (the chat list) uses `flush` (React: the `flush` prop of `Screen`): no side padding and no gap, so the rows run edge to edge.
+
 **Shape.** Inputs and small buttons `radius-md`, main buttons `radius-lg`, cards `radius-xl`, tags and badges `radius-pill`. Cards use a 1px `border-subtle` border rather than shadows; shadows are for the few raised hero cards only.
 
 **States.** Selected = `tint-selected` fill + `border-emphasis` (1.5px) `brand-blue` border. Connected or verified = `success-tint` fill + `success-border` + a green tick. Disabled main buttons = `disabled-fill` with a one-line hint under them saying what's missing ("Enter your 10-digit mobile number").
@@ -57,9 +59,23 @@ Google sign-in, Plaid bank linking and similar flows are shown by the provider i
 - Real `<button>`, `<a href>`, `<input>` with `<label>`. Icon-only buttons get `aria-label`.
 - Status changes ("Number verified", "Reading code from Messages…") sit in `aria-live="polite"` regions.
 
+## Chats
+
+The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundations:
+
+- **Chat surface.** Messages sit on `chat-surface`, a light grey. Mine: `chat-bubble-mine` (a very soft blue tint) with `chat-bubble-mine-ink` text (the same `ink` as theirs), on the right. Theirs: `chat-bubble-theirs` with a `border-subtle` hairline, on the left. In the expert's own view the twin and the expert are on the right.
+- **AI is always labelled** in chat: every twin message has the "AI twin" tag (no AI icon); the expert in person has no tag.
+- **Ticks** use their own tokens (`tick-*`), one set that passes 3:1 on white, on my bubble and on `chat-surface`. Colour is never the only signal.
+- **Unread** is a `unread-badge` circle; **Switch off** is `switch-off`; overlays use `scrim`.
+- **Connection.** When the live connection is down, a `ConnectionBanner` ("Connecting…", `warning-tint`) sits right under the header; messages typed meanwhile keep their clock.
+- **One chat** (E14): `ChatScreen` frames it (header, `MessageList`, `Composer`, no TabBar); the twin's text is `ChatMarkdown` (safe, no HTML); `NewMessagesButton` offers a new message while you read older ones. Message text on the user side is the twin's Markdown or plain text; times are `HH:mm`. **Expert's side** (E15): the user's bubbles on the left (no name), the twin ("AI twin") and the expert's own on the right with the user's read ticks; the header's twin switch can be disabled with the reason in the Composer's notice strip.
+- **Profile and consultations** (E16): the ⋮ menu opens the `Sheet` "Consultations with {First name}" made of `ConsultationRow`s (one open at a time: "Book N min" with Cancel / OK) and the expert's profile (`ScreenHeader` with a back arrow, `ProfileHeader`, `ProfileSection`s; one "Verified by Wi" `Badge` under the name when the expert is verified, none per expertise, and only the expertises Wi backs). The twin's proposal of three times is `SlotOptions` in the bubble's `footer`; once one is picked they lock and it is marked.
+- **Safe area.** Bottom bars (TabBar, Composer, Sheet) pad with `env(safe-area-inset-bottom)` (utility `pb-safe`, needs `viewport-fit=cover`). Content that scrolls to the screen's bottom edge (Sheet) uses `pb-safe-6`: `space-6` plus the safe area.
+- A development-only showcase of all of it, at phone width, lives in the front at `/experts/ui` (`src/app/ui/page.dev.tsx`; not part of the production build).
+
 ## Components
 
-Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · ChatScreen · MessageList · NewMessagesButton · ChatMarkdown · Switch · Menu · Sheet · TabBar · InfoCard · ConsultationRow · SlotOptions · ProfileHeader — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
 
 ## Changes and source of truth
 

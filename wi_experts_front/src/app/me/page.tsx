@@ -1,9 +1,13 @@
 "use client";
-// The expert's home after onboarding. One ladder: profile ready, verified by
-// Wi (bookable), and payouts arranged by hand in v1. The server's lifecycle
-// and identity_check decide what's next.
+// Profile. An expert sees their home after onboarding: one ladder
+// (profile ready, verified by Wi (bookable), payouts arranged by hand in v1; the server's
+// lifecycle and identity_check decide what's next). A plain user sees a placeholder and is
+// never sent to the onboarding from here. With chats off (404) this is the expert area as
+// it was before chats: no footer and its own onboarding guard.
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { AppShell } from "@/components/app/AppShell";
+import { AppTabBar } from "@/components/app/AppTabBar";
 import {
   AwardIcon,
   Badge,
@@ -11,6 +15,7 @@ import {
   Callout,
   CalendarIcon,
   IconTile,
+  InfoCard,
   NavRow,
   Screen,
   ScreenHeader,
@@ -21,14 +26,29 @@ import {
   type SetupStep,
 } from "@/components/ui";
 import type { ExpertOut, ExpertiseOut } from "@/lib/api/types";
+import { useSession } from "@/lib/chats/session";
 import { refresh } from "@/lib/expert/store";
 import { useExpertAreaGuard } from "@/lib/expert/use-guard";
 import { formatDuration, formatMoney } from "@/lib/onboarding/pricing";
 
-export default function ExpertArea() {
+export default function Profile() {
+  const session = useSession(); // AppShell handles the signed-out redirect
+  if (session.status === "unavailable") return <ExpertArea chats={false} />;
+  if (session.status === "ready" && session.isExpert) return <ExpertArea chats />;
+  return (
+    <AppShell title="Profile" active="me">
+      <InfoCard icon={<UserIcon />}>Your profile will live here.</InfoCard>
+    </AppShell>
+  );
+}
+
+/** The expert's area. `chats`: the app footer is on and the header says "Profile". */
+function ExpertArea({ chats }: { chats: boolean }) {
   const state = useExpertAreaGuard();
   const router = useRouter();
   const expert = state.expert;
+  const label = chats ? "Profile" : "Expert area";
+  const nav = chats ? <AppTabBar active="me" /> : undefined;
 
   useEffect(() => {
     if (state.status === "signed_out") router.replace("/onboarding/phone");
@@ -36,7 +56,7 @@ export default function ExpertArea() {
 
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Expert area" />}>
+      <Screen header={<ScreenHeader label={label} logo={!chats} />} nav={nav}>
         <div className="flex flex-1 items-center justify-center">
           {state.status === "error" ? (
             <div className="flex flex-col items-center gap-3">
@@ -61,7 +81,8 @@ export default function ExpertArea() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Expert area" />}
+      header={<ScreenHeader label={label} logo={!chats} />}
+      nav={nav}
       footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} />}
     >
       <div className="flex flex-col items-start gap-2">

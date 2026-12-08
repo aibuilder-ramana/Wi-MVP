@@ -1,0 +1,32 @@
+<!-- @dsCard group="Status" height=230 subtitle="Delivery ticks: sending, sent, delivered, read by the AI twin, read by a person." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-3);max-width:var(--size-screen);box-sizing:border-box}
+.row{display:flex;gap:var(--space-3);flex-wrap:wrap;align-items:center}
+.ic{flex:none}
+.tick{display:inline-flex}
+.tick-sent{color:var(--tick-sent)}.tick-ai{color:var(--tick-read-ai)}.tick-human{color:var(--tick-read-human)}
+.avatar{border-radius:var(--radius-pill);background:var(--tint-blue);color:var(--brand-blue);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.av-md{width:var(--size-touch);height:var(--size-touch);font:var(--text-label)}
+.av-list{width:var(--size-avatar-list);height:var(--size-avatar-list);font:var(--text-label)}
+.bubble{padding:10px var(--space-4);border-radius:var(--radius-sm);font:var(--text-body);display:flex;flex-direction:column;gap:var(--space-1)}
+.mine{background:var(--chat-bubble-mine);color:var(--chat-bubble-mine-ink);align-self:flex-end;max-width:88%}
+.theirs{background:var(--chat-bubble-theirs);border:1px solid var(--border-subtle);color:var(--ink)}
+.meta{font:var(--text-meta);display:flex;gap:var(--space-1);align-items:center;align-self:flex-end}
+.mine .meta{color:var(--chat-bubble-mine-meta)}.theirs .meta{color:var(--text-muted)}
+.sender{display:flex;align-items:center;gap:6px;font:var(--text-caption);font-weight:600;color:var(--text-secondary)}
+.aitag{font:var(--text-tag);padding:1px 6px;border-radius:var(--radius-pill);background:var(--ai-tint);color:var(--ai-ink)}
+.tag{font:var(--text-tag)}
+.icbtn{width:var(--size-touch);height:var(--size-touch);display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-pill);color:var(--ink)}
+.sw{display:inline-flex;align-items:center;width:calc(var(--space-6) * 2);height:calc(var(--space-6) + var(--space-1));border-radius:var(--radius-pill);padding:2px;box-sizing:border-box;background:var(--switch-off)}
+.sw.on{background:var(--brand-blue)}
+.sw i{width:var(--space-6);height:var(--space-6);border-radius:var(--radius-pill);background:var(--surface-card);box-shadow:var(--shadow-footer)}
+.sw.on i{margin-left:auto}
+
+</style></head><body><div class="wrap"><div style="display:grid;grid-template-columns:1fr auto auto;gap:var(--space-3);align-items:center;font:var(--text-caption)">
+<b>Sending</b><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span><span class="bubble mine" style="padding:var(--space-1) var(--space-3)"><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span></span>
+<b>Sent</b><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="bubble mine" style="padding:var(--space-1) var(--space-3)"><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+<b>Delivered</b><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span><span class="bubble mine" style="padding:var(--space-1) var(--space-3)"><span class="tick tick-sent"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span></span>
+<b>Read by the AI twin</b><span class="tick tick-ai"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span><span class="bubble mine" style="padding:var(--space-1) var(--space-3)"><span class="tick tick-ai"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span></span>
+<b>Read by a person</b><span class="tick tick-human"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span><span class="bubble mine" style="padding:var(--space-1) var(--space-3)"><span class="tick tick-human"><svg class="ic " style="width:var(--space-4);height:var(--space-4);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg></span></span>
+</div></div></body></html>

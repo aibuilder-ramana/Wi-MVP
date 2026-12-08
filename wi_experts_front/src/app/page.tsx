@@ -1,14 +1,42 @@
 "use client";
-// The export needs an index.html at /experts; send people to the entry.
+// The export needs an index.html at /experts; this is the entry.
+//   - signed in with chats (an expert, or a user with a chat with an expert) -> /chats
+//   - anything else (no session, chats off, an error, a user with no chats)  -> /onboarding, as before chats
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Screen, Spinner } from "@/components/ui";
+import { getChats } from "@/lib/api/chats";
+import { useSession } from "@/lib/chats/session";
 
 export default function Home() {
   const router = useRouter();
+  const session = useSession();
+
   useEffect(() => {
-    router.replace("/onboarding");
-  }, [router]);
+    if (session.status === "loading") return;
+    if (session.status !== "ready") {
+      router.replace("/onboarding");
+      return;
+    }
+    if (session.isExpert) {
+      router.replace("/chats");
+      return;
+    }
+    // A plain user: the chat list only if they have a chat with an expert (the list always
+    // carries the Wi row); otherwise they came to become an expert, so the onboarding.
+    let cancelled = false;
+    getChats()
+      .then(({ chats }) => {
+        if (!cancelled) router.replace(chats.some((chat) => chat.kind === "expert") ? "/chats" : "/onboarding");
+      })
+      .catch(() => {
+        if (!cancelled) router.replace("/onboarding");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, router]);
+
   return (
     <Screen>
       <div className="flex flex-1 items-center justify-center">

@@ -131,7 +131,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     ...init,
   });
   if (response.status === 401) {
-    if (!path.startsWith("/auth/")) redirectToLogin();
+    // /auth/* is the login itself. /api/chats/* belongs to the chats area, whose guard sends
+    // people to /login?next=... (the onboarding phone screen is only for the onboarding API).
+    if (!path.startsWith("/auth/") && !path.startsWith("/api/chats")) redirectToLogin();
     throw new ApiError(401, "Please sign in again.");
   }
   if (!response.ok) {
