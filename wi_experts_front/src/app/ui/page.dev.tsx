@@ -6,6 +6,7 @@
 // exist in the static export. Open http://localhost:3000/experts/ui
 import { useState, type ReactNode } from "react";
 import {
+  AnswerChoice,
   Avatar,
   BotIcon,
   Button,
@@ -20,7 +21,13 @@ import {
   Composer,
   ConnectionBanner,
   ConsultationRow,
+  GroundingNote,
   InfoCard,
+  LearnedItem,
+  PromptChips,
+  ProposedRule,
+  QuestionGrid,
+  SourceRow,
   MessageCircleIcon,
   Menu,
   MessageList,
@@ -540,6 +547,80 @@ export default function UiShowcase() {
               If you&apos;d like to go deeper, Pedro can take it from here in a one-to-one consultation.
             </ChatBubble>
           </MessageList>
+        </div>
+      </Frame>
+
+      <Frame title="QuestionGrid" note="The 2×2 training questions; the second one is selected.">
+        <div className="px-4">
+          <QuestionGrid
+            questions={[
+              { id: "q1", text: "What should a beginner know about a puppy's first vaccination?" },
+              { id: "q2", text: "Where do you disagree with what people read online about dog food?" },
+              { id: "q3", text: "What do you tell clients that nobody else tells them?" },
+              { id: "q4", text: "A question you'd love a client to ask" },
+            ]}
+            selectedId="q2"
+            onPick={noop}
+          />
+        </div>
+      </Frame>
+
+      <Frame title="AnswerChoice" note="Default, correct (with “This one sounds like me”), incorrect and the chosen one.">
+        <div className="flex flex-col gap-3 px-4">
+          <AnswerChoice text="Keep the ear dry and see a vet today if there is pain, discharge or a head tilt." grounding="sources" onCorrect={noop} onIncorrect={noop} />
+          <AnswerChoice text="Ask how long it has been going on and what the dog eats before giving any advice." grounding="teaching" state="correct" onCorrect={noop} onIncorrect={noop} onBest={noop} />
+          <AnswerChoice text="Put a few drops of olive oil in the ear and wait a week." grounding="general" state="incorrect" onCorrect={noop} onIncorrect={noop} />
+          <AnswerChoice text="Keep the ear dry and see a vet today if there is pain, discharge or a head tilt." grounding="sources" state="best" onCorrect={noop} onIncorrect={noop} onBest={noop} />
+        </div>
+      </Frame>
+
+      <Frame title="GroundingNote" note="The three origins, as a line.">
+        <div className="flex flex-col gap-2 px-4">
+          <GroundingNote grounding="sources" />
+          <GroundingNote grounding="teaching" />
+          <GroundingNote grounding="general" />
+        </div>
+      </Frame>
+
+      <Frame title="ProposedRule" note="The general rule after a correction.">
+        <div className="px-4">
+          <ProposedRule
+            rule="Always ask how long the symptom has lasted and what the pet eats before giving advice."
+            onYes={noop}
+            onEdit={noop}
+            onOnlyThis={noop}
+          />
+        </div>
+      </Frame>
+
+      <Frame title="PromptChips" note="Challenge triggers; tapping one fills the composer.">
+        <div className="px-4">
+          <PromptChips
+            prompts={[
+              "What does a beginner always get wrong?",
+              "Where do you disagree with what people read online?",
+              "What do you tell clients that nobody else tells them?",
+              "A question you'd love a client to ask",
+            ]}
+            onPick={noop}
+          />
+        </div>
+      </Frame>
+
+      <Frame title="SourceRow" note="Active, to review, reading and failed; own and reference.">
+        <div className="flex flex-col gap-3 px-4">
+          <SourceRow href="/ui" title="My site" kind="link" role="own" status="active" detail="12 points" />
+          <SourceRow href="/ui" title="Ear care notes.pdf" kind="file" role="reference" status="review" />
+          <SourceRow title="A talk on puppy nutrition" kind="video" role="own" status="reading" />
+          <SourceRow title="A page that blocks robots" kind="link" role="own" status="failed" />
+        </div>
+      </Frame>
+
+      <Frame title="LearnedItem" note="Pending, kept and dropped; tapping toggles kept.">
+        <div className="flex flex-col gap-1 px-4">
+          <LearnedItem text="Ear irritation can have several causes; the vet examines the ear to tell which." state="pending" onToggle={noop} />
+          <LearnedItem text="Keep the ear dry and do not use cotton buds." state="kept" onToggle={noop} />
+          <LearnedItem text="Give olive oil drops and wait a week." state="dropped" onToggle={noop} />
         </div>
       </Frame>
 

@@ -25,6 +25,7 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `UploadIcon` | `upload` | CV upload |
 | `CalendarIcon` | `calendar` | Google Calendar, consultations |
 | `FolderIcon` | `folder` | Documents (not used in the onboarding today) |
+| `VideoIcon` | `video` | A video source in the twin training |
 | `UserIcon` | `user` | Name and profile; Profile tab |
 | `BankIcon` | `landmark` | Bank payout |
 | `ClockIcon` | `clock` | In review (verification); a message still sending (Ticks) |

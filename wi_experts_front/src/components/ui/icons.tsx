@@ -38,6 +38,7 @@ import {
   Upload,
   User,
   Users,
+  Video,
   Wallet,
   X,
   type LucideIcon,
@@ -79,6 +80,9 @@ export const AwardIcon = wi(Award);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);
+
+// Twin training sources
+export const VideoIcon = wi(Video);
 
 // Chats (docs: design-system/components/Icons/README.md)
 export const CheckCheckIcon = wi(CheckCheck);
