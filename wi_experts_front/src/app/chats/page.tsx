@@ -3,7 +3,7 @@
 // store (src/lib/chats/store.ts); this screen only adds the selection mode (long-press / right-click),
 // the multi pin and the twin on/off.
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import {
   Button,
@@ -28,7 +28,7 @@ import {
   useChatList,
   useChats,
 } from "@/lib/chats/store";
-import type { ChatSummary } from "@/lib/chats/types";
+import type { ChatSummary, TodayConsultation } from "@/lib/chats/types";
 
 /** A chat where I am the expert (the only ones with a twin I can switch). */
 const isMyExpertChat = (row: ChatSummary) => row.kind === "expert" && row.role === "expert" && row.twin !== null;
@@ -39,6 +39,7 @@ export default function Chats() {
   const isExpert = session.status === "ready" && session.isExpert;
   const globalTwinOn = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
   const list = useChatList();
+  const today = useChats((s) => s.today);
   const listStatus = useChats((s) => s.listStatus);
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -49,6 +50,8 @@ export default function Chats() {
   const [error, setError] = useState("");
 
   const rows = list ?? [];
+  const needsRows = isExpert ? rows.filter((row) => row.needs_you) : [];
+  const todayRows = isExpert ? today : [];
   const selectedRows = rows.filter((row) => selected.has(row.id));
   const selecting = selectedRows.length > 0;
   const myExpertRows = rows.filter(isMyExpertChat);
@@ -188,6 +191,9 @@ export default function Chats() {
     <AppShell title="Chats" active="chats" header={header} flush>
       <ChatRows
         rows={rows}
+        needsRows={needsRows}
+        todayRows={todayRows}
+        isExpert={isExpert}
         loaded={list !== null}
         failed={listStatus === "error"}
         selecting={selecting}
@@ -206,6 +212,9 @@ export default function Chats() {
 
 function ChatRows({
   rows,
+  needsRows,
+  todayRows,
+  isExpert,
   loaded,
   failed,
   selecting,
@@ -216,6 +225,9 @@ function ChatRows({
   onStartSelecting,
 }: {
   rows: ChatSummary[];
+  needsRows: ChatSummary[];
+  todayRows: TodayConsultation[];
+  isExpert: boolean;
   loaded: boolean;
   failed: boolean;
   selecting: boolean;
@@ -241,6 +253,13 @@ function ChatRows({
     );
   }
 
+  // While choosing rows, everything is one selectable list (the two Home sections are for reading).
+  const needs = selecting ? [] : needsRows;
+  const today = selecting ? [] : todayRows;
+  const sectionIds = new Set([...needs.map((row) => row.id), ...today.map((item) => item.chat_id)]);
+  const rest = selecting ? rows : rows.filter((row) => !sectionIds.has(row.id));
+  const empty = isExpert && !selecting && rows.every((row) => row.kind === "wi");
+
   return (
     <>
       {error && (
@@ -248,8 +267,48 @@ function ChatRows({
           <Callout variant="consent">{error}</Callout>
         </div>
       )}
+      {empty && (
+        <p className="body m-0 px-5 py-6 text-text-secondary">
+          You&apos;re all set. Your twin answers as you; Wi will tell you when someone needs you.
+        </p>
+      )}
+      {needs.length > 0 && (
+        <HomeSection title="Needs you">
+          {needs.map((row) => (
+            <ChatListItem
+              key={row.id}
+              name={row.title}
+              avatarSrc={row.avatar.url ?? undefined}
+              lastMessage={needsLine(row)}
+              time={formatListTime(row.last_message?.at ?? null)}
+              ticks={tickStatus(row.last_message?.ticks)}
+              unread={row.unread}
+              pinned={row.pinned_at !== null}
+              twinPaused={isMyExpertChat(row) && row.twin !== null && !(row.twin.enabled && row.twin.global_enabled)}
+              youAsked={row.you_asked}
+              onPress={() => onOpen(row.id)}
+            />
+          ))}
+        </HomeSection>
+      )}
+      {today.length > 0 && (
+        <HomeSection title="Today">
+          {today.map((item) => (
+            <ChatListItem
+              key={item.chat_id}
+              name={item.title}
+              avatarSrc={item.avatar.url ?? undefined}
+              lastMessage={item.duration_minutes
+                ? `${item.duration_minutes} min consultation`
+                : "Consultation today"}
+              time={formatListTime(item.starts_at)}
+              onPress={() => onOpen(item.chat_id)}
+            />
+          ))}
+        </HomeSection>
+      )}
       <ul className="m-0 p-0">
-        {rows.map((row) => (
+        {rest.map((row) => (
           <ChatRow
             key={row.id}
             row={row}
@@ -263,6 +322,29 @@ function ChatRows({
       </ul>
     </>
   );
+}
+
+function HomeSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h2 className="label m-0 px-4 pt-4 pb-2 text-text-secondary">{title}</h2>
+      <ul className="m-0 p-0">{children}</ul>
+    </section>
+  );
+}
+
+/** Why this chat needs the expert, in the list's one small line. */
+function needsLine(row: ChatSummary): string {
+  switch (row.needs_you_reason) {
+    case "twin_cannot_answer":
+      return "Your twin couldn't answer";
+    case "unread_twin_paused":
+      return "Waiting for your reply";
+    case "booking_unconfirmed":
+      return "New booking to check";
+    default:
+      return row.last_message?.preview ?? row.subtitle ?? "";
+  }
 }
 
 function ChatRow({
