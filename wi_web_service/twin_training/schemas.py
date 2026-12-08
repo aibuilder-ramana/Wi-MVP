@@ -3,6 +3,7 @@
 Everything the training UI needs; the model-facing grounding values are the
 same strings the engine emits ("sources", "teaching", "general").
 """
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,6 +23,8 @@ class QuestionOut(BaseModel):
 
 class QuestionsOut(BaseModel):
     questions: list[QuestionOut]
+    # The "What it knows" counter: rules + examples + kept points.
+    count: int = 0
 
 
 class AnswersIn(_In):
@@ -84,6 +87,8 @@ class CorrectIn(_In):
     client_id: str = Field(min_length=1, max_length=64)
     chat_message_id: str | None = None
     question_id: str | None = Field(default=None, max_length=64)
+    # When the correction comes from a drifted fixed-test card.
+    test_run_id: str | None = Field(default=None, max_length=64)
 
 
 class ConflictOut(BaseModel):
@@ -158,3 +163,16 @@ class KnowledgeOut(BaseModel):
     sources: list[SourceOut]
     profile: dict[str, Any]
     count: int
+
+
+class TestRunOut(BaseModel):
+    id: str
+    example_id: str
+    question: str
+    approved_answer: str
+    answer: str
+    ran_at: datetime
+
+
+class TestRunsOut(BaseModel):
+    runs: list[TestRunOut]

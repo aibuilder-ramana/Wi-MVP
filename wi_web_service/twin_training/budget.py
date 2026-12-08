@@ -19,8 +19,7 @@ from wi_web_service.expert_onboarding.router import fail
 TRAINING_CALLS_PER_DAY = 200
 
 
-async def ensure(session: AsyncSession, user_id: uuid.UUID, *, extra: int = 1) -> None:
-    """429 `twin_budget` when this expert is at the cap for today."""
+async def used_today(session: AsyncSession, user_id: uuid.UUID) -> int:
     used = await session.scalar(
         select(func.coalesce(func.sum(LLMUsageDaily.calls), 0)).where(
             LLMUsageDaily.user_id == user_id,
@@ -28,5 +27,10 @@ async def ensure(session: AsyncSession, user_id: uuid.UUID, *, extra: int = 1) -
             LLMUsageDaily.day == datetime.now(UTC).date(),
         )
     )
-    if int(used or 0) + extra > TRAINING_CALLS_PER_DAY:
+    return int(used or 0)
+
+
+async def ensure(session: AsyncSession, user_id: uuid.UUID, *, extra: int = 1) -> None:
+    """429 `twin_budget` when this expert is at the cap for today."""
+    if await used_today(session, user_id) + extra > TRAINING_CALLS_PER_DAY:
         fail(429, "twin_budget")

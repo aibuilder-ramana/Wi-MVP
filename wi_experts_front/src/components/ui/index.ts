@@ -5,6 +5,7 @@ export { Avatar, initials, NO_NAME } from "./Avatar";
 export { Badge } from "./Badge";
 export { Button } from "./Button";
 export { Callout } from "./Callout";
+export { ChangeNotice } from "./ChangeNotice";
 export { Composer } from "./Composer";
 export { ConsultationRow } from "./ConsultationRow";
 export { ConnectionBanner } from "./ConnectionBanner";

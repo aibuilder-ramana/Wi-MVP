@@ -9,6 +9,7 @@ import {
   BotIcon,
   Button,
   Callout,
+  ChangeNotice,
   InfoCard,
   LinkIcon,
   NavRow,
@@ -22,8 +23,10 @@ import {
 import { AppShell } from "@/components/app/AppShell";
 import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
 import { ChallengeSheet } from "@/components/app/twin/ChallengeSheet";
+import { ChangedAnswerSheet } from "@/components/app/twin/ChangedAnswerSheet";
 import { CorrectionSheet, type CorrectionRequest } from "@/components/app/twin/CorrectionSheet";
 import { ApiError } from "@/lib/api/client";
+import type { TestRun } from "@/lib/api/twin";
 import { setGlobalTwin } from "@/lib/api/chats";
 import { setSessionTwin, useSession } from "@/lib/chats/session";
 import { useTwinTraining } from "@/lib/twin/store";
@@ -37,6 +40,7 @@ export default function Twin() {
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
+  const [drift, setDrift] = useState<TestRun | null>(null);
   const enabled = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
 
   async function toggle(next: boolean) {
@@ -69,6 +73,22 @@ export default function Twin() {
     void training.load();
   };
 
+  const confirmDrift = async () => {
+    if (!drift) return;
+    if (await training.confirmDrift(drift.id)) setDrift(null);
+  };
+
+  const correctDrift = () => {
+    if (!drift) return;
+    setCorrection({
+      question: drift.question,
+      wrongAnswer: drift.answer,
+      origin: "train_challenge",
+      testRunId: drift.id,
+    });
+    setDrift(null);
+  };
+
   return (
     <AppShell title="Twin" active="twin" expertOnly>
       <Switch label="AI twin answers in all my chats" checked={enabled} disabled={busy} onChange={(next) => void toggle(next)} />
@@ -90,7 +110,25 @@ export default function Twin() {
       ) : (
         <>
           <ScreenTitle title="Your twin" intro="Your twin answers as you. Teach it what only you know." />
+          {training.count > 0 && (
+            <p className="body m-0 text-text-secondary">
+              Your twin has learned <strong className="text-ink">{training.count}</strong>{" "}
+              {training.count === 1 ? "thing" : "things"} from you.
+            </p>
+          )}
           {training.notice && <Callout variant="info">{training.notice}</Callout>}
+
+          {training.drifts.map((run) => (
+            <ChangeNotice
+              key={run.id}
+              title="Your twin now answers something differently"
+              action="Check it"
+              onAction={() => setDrift(run)}
+              disabled={training.busy}
+            >
+              {run.question}
+            </ChangeNotice>
+          ))}
 
           <section className="flex flex-col gap-3">
             <h2 className="h2 m-0 text-ink">Pick and confirm</h2>
@@ -213,6 +251,16 @@ export default function Twin() {
           onNeedsCorrection={(question, wrongAnswer) => setCorrection({
             question, wrongAnswer, origin: "train_challenge",
           })}
+        />
+      )}
+      {drift && (
+        <ChangedAnswerSheet
+          run={drift}
+          onClose={() => setDrift(null)}
+          onConfirm={() => void confirmDrift()}
+          onCorrect={correctDrift}
+          busy={training.busy}
+          error={training.error}
         />
       )}
       {correction && (

@@ -7,7 +7,7 @@ retrieval ignores it. The same (expert, request_key) returns the existing row.
 import logging
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from wi_common.db.models import Expert, TwinExample
@@ -16,10 +16,15 @@ from . import llm
 
 logger = logging.getLogger("wi_web_service.twin_training.examples")
 
+# The fixed test set keeps the first ten approved or corrected answers (X09/Q2).
+TEST_SET_SIZE = 10
+TEST_KINDS = ("approved", "corrected")
+
 
 async def save(session: AsyncSession, expert: Expert, *, kind: str, question: str, answer: str,  # noqa: PLR0913
                origin: str, request_key: str, explanation: str | None = None, stars: int | None = None,
-               chat_message_id: uuid.UUID | None = None) -> tuple[TwinExample, bool]:
+               chat_message_id: uuid.UUID | None = None,
+               add_to_test_set: bool = True) -> tuple[TwinExample, bool]:
     """The example, and whether this call created it (False: request_key already saved it)."""
     existing = (await session.execute(
         select(TwinExample).where(TwinExample.expert_id == expert.id, TwinExample.request_key == request_key)
@@ -27,9 +32,18 @@ async def save(session: AsyncSession, expert: Expert, *, kind: str, question: st
     if existing is not None:
         return existing, False
 
+    in_test_set = False
+    if add_to_test_set and kind in TEST_KINDS:
+        count = await session.scalar(
+            select(func.count()).select_from(TwinExample)
+            .where(TwinExample.expert_id == expert.id, TwinExample.in_test_set.is_(True))
+        )
+        in_test_set = int(count or 0) < TEST_SET_SIZE
+
     example = TwinExample(
         expert_id=expert.id, kind=kind, question=question, answer=answer, explanation=explanation,
         stars=stars, origin=origin, request_key=request_key, chat_message_id=chat_message_id,
+        in_test_set=in_test_set,
     )
     session.add(example)
     await session.flush()

@@ -286,8 +286,13 @@ async def answers_for(session: AsyncSession, expert: Expert, question_id: str) -
     return answers
 
 
-async def answer_question(session: AsyncSession, expert: Expert, question: str) -> tuple[str, str, list[str]]:
-    """One v2 answer for the challenge, with its grounding and source ids."""
+async def answer_question(session: AsyncSession, expert: Expert, question: str, *,
+                          strict: bool = False) -> tuple[str, str, list[str]]:
+    """One v2 answer for the challenge, with its grounding and source ids.
+
+    `strict` re-raises instead of falling back to the mock answer: the fixed
+    test set must not compare a fake answer against the expert's real one.
+    """
     if not get_settings().app.expert_twin_live():
         return MOCK_CHALLENGE, "general", []
     ctx = await chat_twin.build_question_context(session, expert.id, question)
@@ -299,6 +304,8 @@ async def answer_question(session: AsyncSession, expert: Expert, question: str) 
                               chat_twin.RESPONSE_FORMAT_V2)
         reply = chat_twin.parse_reply(raw)
     except Exception as error:  # noqa: BLE001 - the challenge must still render; the type only
+        if strict:
+            raise
         logger.warning("twin training: challenge answer failed", extra={"error": type(error).__name__})
         return MOCK_CHALLENGE, "general", []
     return reply.text, reply.grounding, list(reply.used_source_ids)

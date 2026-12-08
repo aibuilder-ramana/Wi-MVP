@@ -10,6 +10,7 @@
     "components/Badge/README.md",
     "components/Button/README.md",
     "components/Callout/README.md",
+    "components/ChangeNotice/README.md",
     "components/ChatBubble/README.md",
     "components/ChatHeader/README.md",
     "components/ChatListHeader/README.md",
@@ -92,6 +93,11 @@
       "name": "Callout",
       "group": "Containers",
       "summary": "A short boxed note that explains privacy, consent or what happens next."
+    },
+    {
+      "name": "ChangeNotice",
+      "group": "Status",
+      "summary": "One thing that changed and needs the expert's eyes: your twin now answers something differently. Check it."
     },
     {
       "name": "ChatBubble",

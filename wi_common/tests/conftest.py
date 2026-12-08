@@ -38,3 +38,15 @@ def twin_jobs(monkeypatch):
     jobs: list = []
     monkeypatch.setattr(twin, "spawn", lambda job, chat_id: jobs.append((chat_id, job)))
     return jobs
+
+
+@pytest.fixture(autouse=True)
+def twin_test_runs(monkeypatch):
+    """The fixed test set's background runs (X09) are recorded instead of
+    started: the request's loop ends with it. A test runs one with
+    `run(testset.run(expert_id))`."""
+    from wi_web_service.twin_training import testset
+
+    spawned: list = []
+    monkeypatch.setattr(testset, "spawn", lambda expert_id: spawned.append(expert_id))
+    return spawned

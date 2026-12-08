@@ -16,6 +16,8 @@ export interface CorrectionRequest {
   origin: api.CorrectionOrigin;
   questionId?: string;
   chatMessageId?: string;
+  /** A drifted fixed-test card: the correction updates that question's answer. */
+  testRunId?: string;
 }
 
 function errorText(error: unknown): string {
@@ -57,6 +59,7 @@ export function CorrectionSheet({
         client_id: clientId,
         question_id: request.questionId,
         chat_message_id: request.chatMessageId,
+        test_run_id: request.testRunId,
       });
       setResult(out);
       setRuleDraft(out.proposed_rule ?? "");

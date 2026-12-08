@@ -17,6 +17,7 @@ import {
   ChatMarkdown,
   ChatListHeader,
   ChatListItem,
+  ChangeNotice,
   ChatListSkeleton,
   Composer,
   ConnectionBanner,
@@ -547,6 +548,18 @@ export default function UiShowcase() {
               If you&apos;d like to go deeper, Pedro can take it from here in a one-to-one consultation.
             </ChatBubble>
           </MessageList>
+        </div>
+      </Frame>
+
+      <Frame title="ChangeNotice" note="A changed answer the expert should check; the card shows the question.">
+        <div className="px-4">
+          <ChangeNotice
+            title="Your twin now answers something differently"
+            action="Check it"
+            onAction={noop}
+          >
+            Is it urgent if my dog keeps shaking his head?
+          </ChangeNotice>
         </div>
       </Frame>
 

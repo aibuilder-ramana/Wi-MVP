@@ -34,7 +34,7 @@ from wi_web_service.config import get_settings
 from wi_web_service.expert_onboarding import resume
 from wi_web_service.expert_onboarding.router import fail
 
-from . import budget, examples, fetch, processing, questions, tokens, youtube
+from . import budget, examples, fetch, processing, questions, testset, tokens, youtube
 from .schemas import (
     AnswerOut,
     AnswersIn,
@@ -58,6 +58,8 @@ from .schemas import (
     SourceCreateIn,
     SourceOut,
     SourceReviewIn,
+    TestRunOut,
+    TestRunsOut,
     VerdictIn,
     VerdictOut,
 )
@@ -123,6 +125,21 @@ async def _learned_for(session: AsyncSession, source_id: uuid.UUID) -> list[Twin
     return list((await session.execute(
         select(TwinLearned).where(TwinLearned.source_id == source_id).order_by(TwinLearned.position)
     )).scalars())
+
+
+async def _knowledge_count(session: AsyncSession, expert_id: uuid.UUID) -> int:
+    """The counter of "What it knows": rules + examples + confirmed points."""
+    rules = await session.scalar(
+        select(func.count()).select_from(TwinRule).where(TwinRule.expert_id == expert_id)
+    )
+    learned_examples = await session.scalar(
+        select(func.count()).select_from(TwinExample).where(TwinExample.expert_id == expert_id)
+    )
+    kept = await session.scalar(
+        select(func.count()).select_from(TwinLearned).join(TwinSource, TwinSource.id == TwinLearned.source_id)
+        .where(TwinSource.expert_id == expert_id, TwinLearned.status == "kept")
+    )
+    return int(rules or 0) + int(learned_examples or 0) + int(kept or 0)
 
 
 async def _source_of(session: AsyncSession, expert: Expert, source_id: str, *, lock: bool = False) -> TwinSource:
@@ -206,7 +223,11 @@ async def review_source(source_id: str, body: SourceReviewIn, user: User = Curre
                 point.status = "dropped"
         source.status, source.error = "active", None
         await session.flush()
-        return _source_out(source, points)
+        expert_id = expert.id
+        result = _source_out(source, points)
+    # The source is active now: the fixed test set checks what changed.
+    testset.spawn(expert_id)
+    return result
 
 
 @router.post("/sources/{source_id}/retry", response_model=SourceOut, dependencies=[Depends(require_sources)])
@@ -234,6 +255,8 @@ async def delete_source(source_id: str, user: User = CurrentUser) -> Response:
         expert = await _expert(session, user)
         source = await _source_of(session, expert, source_id, lock=True)
         await session.delete(source)
+        expert_id = expert.id
+    testset.spawn(expert_id)
     return Response(status_code=204)
 
 
@@ -242,7 +265,9 @@ async def train_questions(user: User = CurrentUser) -> QuestionsOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=8)
         items = await questions.get_or_create(session, expert)
-    return QuestionsOut(questions=[QuestionOut(id=item["id"], text=item["text"]) for item in items])
+        count = await _knowledge_count(session, expert.id)
+    return QuestionsOut(questions=[QuestionOut(id=item["id"], text=item["text"]) for item in items],
+                        count=count)
 
 
 @router.post("/train/answers", response_model=AnswersOut)
@@ -328,10 +353,14 @@ async def train_verdict(body: VerdictIn, user: User = CurrentUser) -> VerdictOut
 async def train_correct(body: CorrectIn, user: User = CurrentUser) -> CorrectOut:
     async with db_manager.session() as session:
         expert = await _expert_with_budget(session, user, extra=3)
+        test_run_id = _uuid(body.test_run_id, "test_run_not_found") if body.test_run_id else None
         existing = (await session.execute(
             select(TwinExample).where(TwinExample.expert_id == expert.id, TwinExample.request_key == body.client_id)
         )).scalar_one_or_none()
         if existing is not None:
+            # A retry after the first request already saved everything.
+            if test_run_id is not None:
+                await testset.apply_correction(session, expert, test_run_id, body.right_answer, body.why)
             return CorrectOut(example_id=str(existing.id), proposed_rule=None, conflicts=[])
 
         chat_message_id = None
@@ -348,9 +377,14 @@ async def train_correct(body: CorrectIn, user: User = CurrentUser) -> CorrectOut
             session, expert, kind="corrected", question=body.question, answer=body.right_answer,
             explanation=body.why, origin=body.origin, request_key=body.client_id,
             chat_message_id=chat_message_id,
+            # A drift correction updates the existing test question; it is not a
+            # second entry for the same question.
+            add_to_test_set=test_run_id is None,
         )
         if not created:
             return CorrectOut(example_id=str(example.id), proposed_rule=None, conflicts=[])
+        if test_run_id is not None:
+            await testset.apply_correction(session, expert, test_run_id, body.right_answer, body.why)
         try:
             rule, conflicts = await questions.propose_rule(
                 session, expert, body.question, body.right_answer, body.why, body.wrong_answer)
@@ -380,7 +414,10 @@ async def create_rule(body: RuleIn, user: User = CurrentUser) -> RuleOut:
                         origin="from_correction" if example_id else "manual", example_id=example_id)
         session.add(rule)
         await session.flush()
-        return _rule_out(rule)
+        expert_id = expert.id
+        result = _rule_out(rule)
+    testset.spawn(expert_id)
+    return result
 
 
 @router.patch("/rules/{rule_id}", response_model=RuleOut)
@@ -392,7 +429,10 @@ async def update_rule(rule_id: str, body: RulePatch, user: User = CurrentUser) -
             fail(404, "rule_not_found")
         rule.text = body.text
         await session.flush()
-        return _rule_out(rule)
+        expert_id = expert.id
+        result = _rule_out(rule)
+    testset.spawn(expert_id)
+    return result
 
 
 @router.delete("/rules/{rule_id}", status_code=204)
@@ -403,6 +443,30 @@ async def delete_rule(rule_id: str, user: User = CurrentUser) -> Response:
         if rule is None or rule.expert_id != expert.id:
             fail(404, "rule_not_found")
         await session.delete(rule)
+        expert_id = expert.id
+    testset.spawn(expert_id)
+    return Response(status_code=204)
+
+
+@router.get("/test", response_model=TestRunsOut)
+async def test_runs(user: User = CurrentUser) -> TestRunsOut:
+    """The drifted answers of the fixed test set that the expert has not checked."""
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        rows = await testset.pending(session, expert.id)
+        return TestRunsOut(runs=[
+            TestRunOut(id=str(run.id), example_id=str(example.id), question=example.question,
+                       approved_answer=example.answer, answer=run.answer or "", ran_at=run.ran_at)
+            for run, example in rows
+        ])
+
+
+@router.post("/test/{run_id}/confirm", status_code=204)
+async def confirm_test_run(run_id: str, user: User = CurrentUser) -> Response:
+    """The new answer is right: it becomes the approved answer and the card goes."""
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        await testset.confirm(session, expert, _uuid(run_id, "test_run_not_found"))
     return Response(status_code=204)
 
 
@@ -428,10 +492,7 @@ async def knowledge(user: User = CurrentUser) -> KnowledgeOut:
         for point in learned:
             by_source.setdefault(point.source_id, []).append(
                 LearnedOut(id=str(point.id), text=point.text, status=point.status, position=point.position))
-        kept = await session.scalar(
-            select(func.count()).select_from(TwinLearned).join(TwinSource, TwinSource.id == TwinLearned.source_id)
-            .where(TwinSource.expert_id == expert.id, TwinLearned.status == "kept")
-        )
+        count = await _knowledge_count(session, expert.id)
         source = await session.get(ExpertSource, expert.id)
         profile: dict[str, Any] = {"profile": expert.profile or {},
                                    "about_you": (expert.about_you or {}).get("answer")}
@@ -447,7 +508,7 @@ async def knowledge(user: User = CurrentUser) -> KnowledgeOut:
                            error=source_row.error, learned=by_source.get(source_row.id, []))
                  for source_row in sources],
         profile=profile,
-        count=len(rules) + len(examples_rows) + int(kept or 0),
+        count=count,
     )
 
 

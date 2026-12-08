@@ -20,6 +20,8 @@ export function useTwinTraining(enabled: boolean) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [questions, setQuestions] = useState<api.TrainingQuestion[]>([]);
+  const [count, setCount] = useState(0);
+  const [drifts, setDrifts] = useState<api.TestRun[]>([]);
   const [selected, setSelected] = useState<api.TrainingQuestion | null>(null);
   const [answers, setAnswers] = useState<api.TrainingAnswer[]>([]);
   const [answersStatus, setAnswersStatus] = useState<AnswersStatus>("idle");
@@ -41,7 +43,10 @@ export function useTwinTraining(enabled: boolean) {
     setMarked({});
     setBest(null);
     try {
-      setQuestions(await api.getTrainingQuestions());
+      const [training, changed] = await Promise.all([api.getTrainingQuestions(), api.getTestRuns()]);
+      setQuestions(training.questions);
+      setCount(training.count);
+      setDrifts(changed);
       setStatus("ready");
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -123,8 +128,26 @@ export function useTwinTraining(enabled: boolean) {
     }
   }, [allCorrect, allMarked, correctIds, load, selected]);
 
+  /** The drifted answer is right: it becomes the approved one and the card goes. */
+  const confirmDrift = useCallback(async (runId: string): Promise<boolean> => {
+    if (busy) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await api.confirmTestRun(runId);
+      await load();
+      setNotice("Saved. Your twin will answer this question this way from now on.");
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, load]);
+
   return {
-    status, error, notice, questions, selected, answers, answersStatus, marked, best, busy,
-    allMarked, allCorrect, checkAnswers, chooseBest, load, pickQuestion, markAnswer,
+    status, error, notice, questions, count, drifts, selected, answers, answersStatus, marked, best, busy,
+    allMarked, allCorrect, checkAnswers, chooseBest, confirmDrift, load, pickQuestion, markAnswer,
   };
 }

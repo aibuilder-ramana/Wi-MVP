@@ -16,6 +16,21 @@ export interface TrainingAnswer {
   grounding: Grounding;
 }
 
+export interface TrainingQuestionsOut {
+  questions: TrainingQuestion[];
+  /** "What it knows" counter: rules + examples + kept points. */
+  count: number;
+}
+
+export interface TestRun {
+  id: string;
+  example_id: string;
+  question: string;
+  approved_answer: string;
+  answer: string;
+  ran_at: string;
+}
+
 export interface PickOut {
   example_id: string | null;
   needs_correction: boolean;
@@ -97,9 +112,8 @@ export interface KnowledgeOut {
   count: number;
 }
 
-export async function getTrainingQuestions(): Promise<TrainingQuestion[]> {
-  const out = await apiFetch<{ questions: TrainingQuestion[] }>("/api/me/expert/twin/train/questions");
-  return out.questions;
+export async function getTrainingQuestions(): Promise<TrainingQuestionsOut> {
+  return apiFetch<TrainingQuestionsOut>("/api/me/expert/twin/train/questions");
 }
 
 export async function getTrainingAnswers(questionId: string): Promise<TrainingAnswer[]> {
@@ -136,8 +150,18 @@ export async function correct(body: {
   client_id: string;
   chat_message_id?: string;
   question_id?: string;
+  test_run_id?: string;
 }): Promise<CorrectOut> {
   return apiJson<CorrectOut>("/api/me/expert/twin/train/correct", "POST", body);
+}
+
+export async function getTestRuns(): Promise<TestRun[]> {
+  const out = await apiFetch<{ runs: TestRun[] }>("/api/me/expert/twin/test");
+  return out.runs;
+}
+
+export async function confirmTestRun(id: string): Promise<void> {
+  await apiJson<unknown>(`/api/me/expert/twin/test/${encodeURIComponent(id)}/confirm`, "POST");
 }
 
 export async function getKnowledge(): Promise<KnowledgeOut> {
