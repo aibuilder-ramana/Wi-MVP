@@ -130,13 +130,15 @@ async def _rows(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID]
 
 
 async def _last_messages(session: AsyncSession, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, ExpertChatMessage]:
-    """The newest text-like message of each chat (system lines and the twin's
-    spinner are not the "last message"): the max seq per chat joined back to
+    """The newest text-like message of each chat (system lines and spinners are
+    not the "last message", except "Consultation booked": see
+    actions.counts_as_last, keep both in step): the max seq per chat joined back to
     its row, one query that uses the (chat_id, seq) index."""
     m = ExpertChatMessage
     newest = (
         select(m.chat_id, func.max(m.seq).label("seq"))
-        .where(m.chat_id.in_(chat_ids), m.kind != "system", m.status != "pending")
+        .where(m.chat_id.in_(chat_ids), or_(m.kind != "system", m.meta["event"].astext == "booked"),
+               m.status != "pending")
         .group_by(m.chat_id)
         .subquery()
     )

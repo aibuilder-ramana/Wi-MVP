@@ -52,11 +52,17 @@ def new_message(  # noqa: PLR0913 - keyword-only fields of one row
                              client_id=client_id, meta=meta, created_at=func.clock_timestamp())
 
 
-def _touch(chat: ExpertChat, messages: list[ExpertChatMessage]) -> None:
+def counts_as_last(message: ExpertChatMessage) -> bool:
+    """A message that can be a chat's "last message" (list order and preview):
+    anything but system lines, except the booked one, which is news."""
+    return message.kind != "system" or (message.meta or {}).get("event") == "booked"
+
+
+def touch(chat: ExpertChat, messages: list[ExpertChatMessage]) -> None:
     """The chat moves up the list for its newest real message. System lines
-    (twin switches) don't move it."""
+    (twin switches) don't move it; the "Consultation booked" line does."""
     for message in messages:
-        if message.kind != "system" and message.created_at > chat.last_message_at:
+        if counts_as_last(message) and message.created_at > chat.last_message_at:
             chat.last_message_at = message.created_at
 
 
@@ -115,7 +121,7 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
         saved.append(system_line(chat, f"{access.expert_first_name} is replying personally",
                                   "twin_paused", "expert_replied"))
     await save_messages(session, saved)
-    _touch(chat, saved)
+    touch(chat, saved)
     await session.flush()
     return SendResult(message, True, saved)
 
