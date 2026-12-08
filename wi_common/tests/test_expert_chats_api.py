@@ -61,11 +61,11 @@ def _open_for(live_db, client, headers, user, expert, question="Hello there"):  
     return uuid.UUID(body["chat_id"])
 
 
-def _msg(live_db, chat_id, sender, body="hi", *, minutes=0, status="done", kind="text", bump=True):  # noqa: F811
+def _msg(live_db, chat_id, sender, body="hi", *, minutes=0, status="done", kind="text", bump=True, meta=None):  # noqa: F811
     """A message at BASE + minutes (the chat's last_message_at follows it)."""
     at = BASE + timedelta(minutes=minutes)
     message = live_db.add(ExpertChatMessage(chat_id=chat_id, sender=sender, kind=kind, body=body, status=status,
-                                            created_at=at))
+                                            created_at=at, meta=meta))
     if bump and kind != "system":
         live_db.sql("UPDATE expert_chats SET last_message_at = :at WHERE id = :id", at=at, id=chat_id)
     return message
@@ -565,10 +565,14 @@ def test_the_expert_sends_as_the_expert_and_the_twin_steps_back_p2(live_db, clie
     assert lines[0].seq == expert_message.seq + 1 and chat.last_message_at == expert_message.created_at   # the line doesn't move the chat
     assert seen == [("expert", "text", "Hi, it's Pedro. Let me help.", None),
                     ("system", "system", "Pedro is replying personally", "twin_paused")]
-    # The user sees the line, and the summary says the twin is off.
-    detail = _as(client, world.consumer).get(f"/api/chats/{world.chat}").json()
-    assert detail["twin"]["chat_enabled"] is False and detail["twin"]["effective"] is False
-    assert detail["messages"][-1]["body"] == "Pedro is replying personally"
+    # The switch line is for the expert only (D23); the user still sees the
+    # twin is off and the expert's message as the last bubble.
+    user_detail = _as(client, world.consumer).get(f"/api/chats/{world.chat}").json()
+    assert user_detail["twin"]["chat_enabled"] is False and user_detail["twin"]["effective"] is False
+    assert user_detail["messages"][-1]["body"] == "Hi, it's Pedro. Let me help."
+    assert "Pedro is replying personally" not in [m["body"] for m in user_detail["messages"]]
+    expert_detail = _as(client, world.expert_user).get(f"/api/chats/{world.chat}").json()
+    assert expert_detail["messages"][-1]["body"] == "Pedro is replying personally"
 
     # A second message adds no second line; a repeat of the first is idempotent.
     seen.clear()
@@ -770,11 +774,35 @@ def test_the_expert_switches_the_twin_of_one_chat(live_db, client, chats_on, mon
     same = me.post(f"/api/chats/{world.chat}/twin", json={"enabled": True}).json()
     assert same["message"] is None and _count(live_db, ExpertChatMessage) == 3
     assert seen == [("system", "Pedro paused the AI twin"), ("system", "Pedro resumed the AI twin")]
-    # Switch lines don't move the chat up and the user sees them.
+    # Switch lines don't move the chat up and only the expert sees them (D23).
     assert _row(live_db, world.chat_id).last_message_at == live_db.scalars(select(ExpertChatMessage).where(
         ExpertChatMessage.sender == "user"))[0].created_at
-    assert [m["body"] for m in _as(client, world.consumer).get(f"/api/chats/{world.chat}").json()["messages"][1:]] == [
+    user_detail = _as(client, world.consumer).get(f"/api/chats/{world.chat}").json()
+    assert [m["body"] for m in user_detail["messages"][1:]] == []
+    expert_detail = _as(client, world.expert_user).get(f"/api/chats/{world.chat}").json()
+    assert [m["body"] for m in expert_detail["messages"][1:]] == [
         "Pedro paused the AI twin", "Pedro resumed the AI twin"]
+
+
+@requires_db
+def test_the_user_never_sees_the_twins_switch_lines_not_even_paginated(live_db, client, chats_on):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    _reset_chat(live_db, world.chat_id)
+    _msg(live_db, world.chat_id, "twin", "Hi", minutes=1)
+    paused = _msg(live_db, world.chat_id, "system", "Pedro paused the AI twin", minutes=2, kind="system",
+                  meta={"event": "twin_paused", "reason": "toggle"})
+    _msg(live_db, world.chat_id, "user", "Hello", minutes=3)
+    paused_seq = live_db.get(ExpertChatMessage, paused.id).seq
+
+    me = _as(client, world.consumer)
+    detail = me.get(f"/api/chats/{world.chat}").json()
+    assert [m["body"] for m in detail["messages"]] == ["Hi", "Hello"]
+    page = me.get(f"/api/chats/{world.chat}/messages",
+                  params={"before_seq": paused_seq + 1, "limit": 2}).json()
+    assert [m["body"] for m in page["messages"]] == ["Hi"] and page["has_more"] is False
+
+    expert_detail = _as(client, world.expert_user).get(f"/api/chats/{world.chat}").json()
+    assert [m["body"] for m in expert_detail["messages"]] == ["Hi", "Pedro paused the AI twin", "Hello"]
 
 
 @requires_db

@@ -271,10 +271,14 @@ async def message_saved(chat_id: uuid.UUID, message: ExpertChatMessage) -> None:
         for role, viewer in sides.items():
             # load_summaries re-reads the chat (populate_existing): its marks are current below.
             summary = await _summary(session, viewer, chat_id)
-            frames[viewer.user_id] = [
-                frame("message", MessageEvent(chat_id=str(chat_id), message=views.message_out(chat, message, role))),
-                frame("chat", ChatEvent(chat=summary)),
-            ]
+            texts: list[str] = []
+            # The twin's switch lines are for the expert only (D23); the user
+            # still gets the row, which carries the twin's new state.
+            if not (role == "user" and views.hidden_from_user(message)):
+                texts.append(frame("message", MessageEvent(
+                    chat_id=str(chat_id), message=views.message_out(chat, message, role))))
+            texts.append(frame("chat", ChatEvent(chat=summary)))
+            frames[viewer.user_id] = texts
         ticks = ticks_of(chat) if moved else None
     if ticks is not None:
         for texts in frames.values():

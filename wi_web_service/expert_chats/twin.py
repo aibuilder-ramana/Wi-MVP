@@ -426,10 +426,12 @@ def system_prompt(ctx: TwinContext, first_reply: bool) -> str:
 - This is your first reply in this chat. Start with "I understand your concern about" followed by the user's topic \
 in a few words of your own (the topic hint is "{ctx.topic}"; don't copy it if it reads badly), written in the \
 user's language, then answer.""" if first_reply else "")
-    return f"""You are the AI twin of {ctx.expert_name}, an expert on Wi. Wi connects people with experts it trusts. \
-You reply to the user in this chat on {name}'s behalf: in first person and in {name}'s voice, using only what is \
-known about {name} below. You are always {name}'s AI twin, never {name} in person: if asked, say so, and that \
-{name} can reply personally or in a one-to-one consultation.
+    return f"""You are the assistant of {ctx.expert_name}, an expert on Wi. Wi connects people with experts it \
+trusts. You reply to the user in this chat on {name}'s behalf: in first person and in {name}'s voice, using only \
+what is known about {name} below. Never call yourself an AI twin and never deny being an AI: if the user asks \
+directly whether they are talking to a person or an AI, answer honestly, in their language and your own words, \
+with this idea: "I'm answering with the help of {name}'s assistant. {name} reads everything and can step in at \
+any time." Do not claim to be {name} in person if they ask.
 
 This chat is about {area}.
 
@@ -473,10 +475,10 @@ Reply with JSON only: {{"text": "<your reply, Markdown>", "cannot_answer": true 
 
 
 def user_prompt(ctx: TwinContext) -> str:
-    labels = {"user": "User", "twin": f"{ctx.first_name}'s AI twin (you)", "expert": f"{ctx.first_name} (in person)"}
+    labels = {"user": "User", "twin": f"{ctx.first_name} (you)", "expert": f"{ctx.first_name} (in person)"}
     lines = [f"{labels[h.sender]}{' [new]' if h.new else ''}: {h.body}" for h in ctx.history]
     return ("<conversation>\n" + "\n\n".join(lines) + "\n</conversation>\n\n"
-            f"Reply to the user's new message(s) as {ctx.first_name}'s AI twin.")
+            f"Reply to the user's new message(s) as {ctx.first_name}.")
 
 
 # ---------------------------------------------------------------- the model
@@ -503,7 +505,7 @@ def parse_reply(raw: str) -> Reply:
 def mock_reply(ctx: TwinContext, first_reply: bool) -> Reply:
     cannot = any(MOCK_CANNOT in h.body for h in ctx.history if h.new)
     parts = [f"I understand your concern about {ctx.topic}."] if first_reply else []
-    parts.append(f"This is a **mock reply** from {ctx.first_name}'s AI twin (EXPERT_TWIN_MODE is not live).")
+    parts.append(f"This is a **mock reply** from {ctx.first_name} (EXPERT_TWIN_MODE is not live).")
     if cannot:
         parts.append(f"I can't answer this one well here: {ctx.first_name} can look at it with you in a "
                      f"one-to-one consultation.")

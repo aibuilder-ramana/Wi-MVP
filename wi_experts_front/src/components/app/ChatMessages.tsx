@@ -2,8 +2,9 @@
 // The bubbles of one chat, from the store's thread (src/lib/chats/store.ts): the server's messages in
 // order, then the twin's spinner while its first reply is being asked for, then what I wrote that the
 // server hasn't confirmed (clock, or "Tap to retry"). Two viewers:
-// the user sees its own bubbles on the right and the twin and the expert on the left; the expert sees the user on
-// the left and its own side (the twin, "AI twin", and itself) on the right, with the user's read ticks.
+// the user sees its own bubbles on the right and the twin (as the expert, D23) and the expert on the left; the
+// expert sees the user on the left and its own side (the twin, "AI twin", and itself) on the right, with the user's
+// read ticks.
 import { useState, type ReactNode } from "react";
 import { Button, ChatBubble, ChatMarkdown, SlotOptions, SystemMessage } from "@/components/ui";
 import { pickSlot, retryChatMessage, type ChatThread } from "@/lib/chats/store";
@@ -119,7 +120,7 @@ export function ChatMessages({
           key={m.id}
           from={twinSide}
           ticks={tickStatus(m.ticks)}
-          variant="twin"
+          variant={viewer === "user" ? "expert-ai" : "twin"}
           sender={twinSender}
           thinking={m.status === "pending"}
           time={time}
@@ -154,7 +155,15 @@ export function ChatMessages({
 
   // The user just arrived: the spinner is there before the server has even answered.
   if (thread.arriving && !hasPendingTwin(thread.messages)) {
-    items.push(<ChatBubble key="arriving" from="them" variant="twin" sender={twinSender} thinking />);
+    items.push(
+      <ChatBubble
+        key="arriving"
+        from="them"
+        variant={viewer === "user" ? "expert-ai" : "twin"}
+        sender={twinSender}
+        thinking
+      />,
+    );
   }
 
   for (const item of thread.outbox) {

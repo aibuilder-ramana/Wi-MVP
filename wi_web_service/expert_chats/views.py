@@ -37,6 +37,9 @@ NO_NAME_USER = "Wi user"
 NO_NAME_EXPERT = "Wi expert"
 PREVIEW_CHARS = 120
 PAGE_SIZE = 50
+# System lines about the twin's switches: the expert sees them, the user does
+# not (D23: to the user, the twin is the expert).
+USER_HIDDEN_TWIN_EVENTS = ("twin_paused", "twin_resumed")
 
 
 def initials(name: str) -> str:
@@ -170,6 +173,12 @@ def _is_mine(role: Role, sender: str) -> bool:
     return sender == "user" if role == "user" else sender in ("expert", "twin")
 
 
+def hidden_from_user(message: ExpertChatMessage) -> bool:
+    """A twin switch line (paused, resumed, replying personally): the expert
+    sees it, the user does not (D23)."""
+    return message.kind == "system" and (message.meta or {}).get("event") in USER_HIDDEN_TWIN_EVENTS
+
+
 def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Message:
     mine = _is_mine(role, message.sender)
     return Message(
@@ -255,11 +264,19 @@ async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], inc
 async def load_messages(
     session: AsyncSession, chat: ExpertChat, role: Role, *, before_seq: int | None, limit: int = PAGE_SIZE,
 ) -> tuple[list[Message], bool]:
-    """A page of the chat, oldest first, ending right before `before_seq`
-    (the newest page if None). The bool: there are older messages."""
+    """A page of the chat as `role` sees it, oldest first, ending right before
+    `before_seq` (the newest page if None). The bool: there are older messages."""
     limit = max(1, min(limit, PAGE_SIZE))
     m = ExpertChatMessage
     query = select(m).where(m.chat_id == chat.id).order_by(m.seq.desc()).limit(limit + 1)
+    if role == "user":
+        # Filter in SQL so the page size and `has_more` count only what the
+        # user sees; the seq gaps this leaves are fine (the front pages by seq).
+        query = query.where(or_(
+            m.kind != "system",
+            m.meta["event"].astext.is_(None),
+            m.meta["event"].astext.notin_(USER_HIDDEN_TWIN_EVENTS),
+        ))
     if before_seq is not None:
         query = query.where(m.seq < before_seq)
     found = list((await session.execute(query)).scalars())

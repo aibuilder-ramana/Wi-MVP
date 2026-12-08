@@ -430,7 +430,10 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     [call] = fake.calls
     assert call["response_format"]["json_schema"]["schema"]["required"] == ["text", "cannot_answer"]
     system = call["system"]
-    assert "AI twin of Pedro Expert" in system and "never Pedro in person" in system
+    assert "assistant of Pedro Expert" in system
+    assert "Never call yourself an AI twin" in system and "never deny being an AI" in system
+    assert "I'm answering with the help of Pedro's assistant" in system
+    assert "You are the AI twin" not in system and "never Pedro in person" not in system
     assert "I understand your concern about" in system                     # the first reply
     assert "Small-animal vet: credential NOT verified by Wi" in system      # R12: never presented as verified
     assert "Dog walker: no credential needed (this chat)" in system
@@ -446,7 +449,7 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     _says(client, world, twin_jobs, "What about winter?")
     second = fake.calls[1]
     assert "I understand your concern about" not in second["system"]
-    assert "Pedro's AI twin (you): **Twice a day** in summer." in second["user"]
+    assert "Pedro (you): **Twice a day** in summer." in second["user"]
     assert "User [new]: What about winter?" in second["user"]
     assert f"User: {QUESTION.strip()}" in second["user"]
 
