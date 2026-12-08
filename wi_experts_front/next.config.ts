@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
         { source: "/auth/:path*", destination: `${backendUrl}/auth/:path*`, basePath: false },
         // Short links to a chat (`/c/{token}`): the backend sets the session and redirects to /experts/chat.
         { source: "/c/:path*", destination: `${backendUrl}/c/:path*`, basePath: false },
+        // Expert photos (`/static/experts/...`): same origin as in production, where the backend serves both.
+        { source: "/static/:path*", destination: `${backendUrl}/static/:path*`, basePath: false },
       ];
     },
   }),
