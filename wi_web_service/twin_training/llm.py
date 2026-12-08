@@ -17,7 +17,7 @@ from wi_web_service.config import get_settings
 EMBEDDING_DIM = 1536
 # X04/A8 will give the training its own budget; until then its calls ride on
 # the same feature as the chat twin, so every token is still counted.
-FEATURE = Feature.EXPERT_CHAT_TWIN
+FEATURE = Feature.EXPERT_TWIN_TRAINING
 
 
 def chat_client(user_id: uuid.UUID) -> LLMClient:

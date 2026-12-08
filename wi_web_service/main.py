@@ -55,6 +55,7 @@ from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
+from .twin_training.router import router as expert_twin_training_router
 
 configure_logging("wi-web-service")
 init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
@@ -149,6 +150,7 @@ app.include_router(waitlist_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.include_router(expert_onboarding_router)
+app.include_router(expert_twin_training_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
 app.include_router(expert_chats_internal_router)

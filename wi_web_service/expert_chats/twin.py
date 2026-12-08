@@ -298,7 +298,14 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
                                            cannot_answer=reply.cannot_answer)
             message.status = "done"
             message.body = reply.text + (f"\n\n{finish_text(first_name)}" if plan.finish else "")
-            message.meta = {"offer_one_to_one": True} if plan.offer_one_to_one else None
+            meta: dict[str, object] = {}
+            if plan.offer_one_to_one:
+                meta["offer_one_to_one"] = True
+            if get_settings().app.expert_twin_training_enabled:
+                # The training asks for gaps in the twin's own chats; not shown by the UI.
+                meta["cannot_answer"] = reply.cannot_answer
+                meta["grounding"] = reply.grounding
+            message.meta = meta or None
             chat.twin_turns, chat.twin_stop_at, chat.twin_extended = n, plan.twin_stop_at, plan.twin_extended
             if plan.offer_one_to_one and chat.one_to_one_offered_at is None:
                 chat.one_to_one_offered_at = func.now()
@@ -425,6 +432,32 @@ async def build_context(session: AsyncSession, chat: ExpertChat, *, since: datet
         expertises=facts, chat_expertise=chat_expertise, topic=chat.topic,
         history=[HistoryItem(r.sender, r.body[:HISTORY_MESSAGE_CHARS],
                              r.sender == "user" and (since is None or r.created_at > since)) for r in rows],
+    )
+
+
+async def build_question_context(session: AsyncSession, expert_id: uuid.UUID, question: str) -> TwinContext:
+    """The v2 context for a training question: the expert's profile and one user
+    question, without a chat. Used by the training API's answers/challenge."""
+    expert = await session.get(Expert, expert_id)
+    if expert is None:
+        raise LookupError("expert gone")
+    account = await session.get(User, expert.user_id)
+    bundle = await state.load(session, expert)
+    first_name = first_name_of(expert.first_name, account.name if account else None)
+    full = " ".join(p for p in (expert.first_name, expert.last_name) if p) or (account.name if account else "") or first_name
+    facts = [
+        ExpertiseFact(x.title or t.name, CREDENTIAL_WORDS.get(state.credential_status(bundle, t, c), UNVERIFIED),
+                      False)
+        for x, t, c in bundle.expertises if x.status == "confirmed"
+    ]
+    about = bundle.expert.about_you or {}
+    text = question.strip()[:HISTORY_MESSAGE_CHARS]
+    return TwinContext(
+        expert_name=full, first_name=first_name, profile=expert.profile or {},
+        about_you="" if about.get("skipped") else str(about.get("answer") or "")[:MAX_ABOUT_YOU_CHARS],
+        source=(bundle.source.text if bundle.source else "")[:MAX_SOURCE_CHARS],
+        expertises=facts, chat_expertise=facts[0].name if facts else None, topic=text[:120],
+        history=[HistoryItem("user", text, True)],
     )
 
 
