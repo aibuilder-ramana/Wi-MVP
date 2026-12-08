@@ -2,3 +2,5 @@
 4ad222099ff92eecebe35ae6b06fe9b7cf3d0b14:wi_consumers/wi_rag/tests/test_answer_helpers.py:generic-api-key:34
 # "shortLinkedinUrl" (a function name in an import) matches the LinkedIn client-secret rule (PR #245), not a credential.
 c08bc16aba5db6c180851778d915fb873571f91c:wi_experts_front/src/app/onboarding/linkedin/page.tsx:linkedin-client-secret:24
+# "my-very-private-question-9f3" is the text a test checks never reaches the logs (PR #291), not a credential.
+797fb4a57fbb452255c0eb92668668e1004ecb16:wi_common/tests/test_expert_chats_api.py:generic-api-key:609
