@@ -184,8 +184,10 @@ async def stream(
     finally:
         # Shielded: when the client goes away the task is being cancelled,
         # and these awaits must still run (bounded, so a dead Redis can't hang it).
+        # Typed alias: redis-py 8.1 (the CI pin) leaves `aclose` unannotated, 8.2 annotates it.
+        aclose: Callable[[], Awaitable[None]] = pubsub.aclose
         with anyio.CancelScope(shield=True), anyio.move_on_after(CLEANUP_SECONDS):
-            for step in (lambda: pubsub.unsubscribe(), lambda: pubsub.aclose(), lambda: close_slot(user_id, slot)):
+            for step in (lambda: pubsub.unsubscribe(), aclose, lambda: close_slot(user_id, slot)):
                 try:
                     await step()
                 except Exception:
