@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   Button,
   Callout,
+  LinkIcon,
   LearnedItem,
   ScreenHeader,
   ScreenTitle,
@@ -15,6 +16,7 @@ import {
   Spinner,
   type SourceStatus,
 } from "@/components/ui";
+import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
 import { AppShell } from "@/components/app/AppShell";
 import { ApiError } from "@/lib/api/client";
 import * as api from "@/lib/api/twin";
@@ -38,6 +40,7 @@ export default function WhatItKnows() {
   const [status, setStatus] = useState<"loading" | "ready" | "off" | "error">("loading");
   const [error, setError] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   async function load() {
@@ -156,13 +159,18 @@ export default function WhatItKnows() {
 
           <section className="flex flex-col gap-3">
             <h2 className="h2 m-0 text-ink">Your sources</h2>
-            {sources.length === 0 ? (
-              <p className="caption m-0 text-text-muted">No sources yet.</p>
-            ) : (
+            {sources.length === 0 && (
+              <p className="caption m-0 text-text-muted">No sources yet. Add one to teach your twin more.</p>
+            )}
+            <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
+              Add a source
+            </Button>
+            {sources.length > 0 && (
               <div className="flex flex-col gap-2">
                 {sources.map((item) => (
                   <div key={item.id} className="flex flex-col gap-2">
                     <SourceRow
+                      href={`/twin/source?s=${item.id}`}
                       title={item.title ?? "Source"}
                       kind={item.kind}
                       role={item.role}
@@ -204,6 +212,15 @@ export default function WhatItKnows() {
             Delete everything your twin knows
           </button>
 
+          {addSourceOpen && (
+            <AddSourceSheet
+              onClose={() => setAddSourceOpen(false)}
+              onAdded={(source) => {
+                setAddSourceOpen(false);
+                router.push(`/twin/source?s=${source.id}`);
+              }}
+            />
+          )}
           <Sheet open={confirmOpen} onClose={() => setConfirmOpen(false)} title="Delete everything your twin knows?">
             <div className="flex flex-col gap-4">
               <p className="body m-0 text-text-secondary">

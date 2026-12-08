@@ -81,6 +81,12 @@ function messageForCode(code: string | undefined, status: number): string {
       return "That expertise doesn't need a credential.";
     case "validation":
       return "Some of the information isn't valid.";
+    case "unsafe_url":
+      return "That link isn't allowed. Use a public website or page.";
+    case "source_not_ready":
+      return "That source is still being read.";
+    case "reupload":
+      return "Upload the file again from Add a source.";
     case "twin_budget":
       return "You've reached today's training limit. Try again tomorrow.";
     case "question_expired":

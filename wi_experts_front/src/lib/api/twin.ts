@@ -1,6 +1,6 @@
 // Typed calls to /api/me/expert/twin (X04). One function per endpoint; no UI
 // logic here (the training flow lives in src/lib/twin/store.ts).
-import { apiFetch, apiJson } from "./client";
+import { apiFetch, apiForm, apiJson } from "./client";
 
 export type Grounding = "sources" | "teaching" | "general";
 export type CorrectionOrigin = "train_pick" | "train_challenge" | "chat_correct";
@@ -70,13 +70,16 @@ export interface LearnedPoint {
   position: number;
 }
 
+export type SourceRole = "own" | "reference";
+
 export interface KnowledgeSource {
   id: string;
   kind: "link" | "file" | "video" | "profile";
-  role: "own" | "reference";
+  role: SourceRole;
   url: string | null;
   title: string | null;
   status: "reading" | "review" | "active" | "failed" | "removed";
+  error?: string | null;
   learned: LearnedPoint[];
 }
 
@@ -147,4 +150,33 @@ export async function deleteKnowledge(): Promise<void> {
 
 export async function createRule(text: string, exampleId?: string): Promise<void> {
   await apiJson<unknown>("/api/me/expert/twin/rules", "POST", { text, example_id: exampleId });
+}
+
+export async function addSource(url: string, role: SourceRole): Promise<KnowledgeSource> {
+  return apiJson<KnowledgeSource>("/api/me/expert/twin/sources", "POST", { url, role });
+}
+
+export async function addSourceFile(file: File, role: SourceRole): Promise<KnowledgeSource> {
+  const form = new FormData();
+  form.append("role", role);
+  form.append("file", file, file.name);
+  return apiForm<KnowledgeSource>("/api/me/expert/twin/sources/file", "POST", form);
+}
+
+export async function getSource(id: string): Promise<KnowledgeSource> {
+  return apiFetch<KnowledgeSource>(`/api/me/expert/twin/sources/${encodeURIComponent(id)}`);
+}
+
+export async function reviewSource(id: string, kept: string[], dropped: string[]): Promise<KnowledgeSource> {
+  return apiJson<KnowledgeSource>(`/api/me/expert/twin/sources/${encodeURIComponent(id)}/review`, "POST", {
+    kept, dropped,
+  });
+}
+
+export async function retrySource(id: string): Promise<KnowledgeSource> {
+  return apiJson<KnowledgeSource>(`/api/me/expert/twin/sources/${encodeURIComponent(id)}/retry`, "POST");
+}
+
+export async function deleteSource(id: string): Promise<void> {
+  return apiJson<void>(`/api/me/expert/twin/sources/${encodeURIComponent(id)}`, "DELETE");
 }

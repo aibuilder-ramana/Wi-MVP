@@ -3,12 +3,14 @@
 // training flow, the challenge sheet and the entry to "What it knows".
 // Flag off (the training API is a 404) keeps the old switch + placeholder.
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AnswerChoice,
   BotIcon,
   Button,
   Callout,
   InfoCard,
+  LinkIcon,
   NavRow,
   QuestionGrid,
   ScreenTitle,
@@ -17,6 +19,7 @@ import {
   TextAction,
 } from "@/components/ui";
 import { AppShell } from "@/components/app/AppShell";
+import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
 import { ChallengeSheet } from "@/components/app/twin/ChallengeSheet";
 import { CorrectionSheet, type CorrectionRequest } from "@/components/app/twin/CorrectionSheet";
 import { ApiError } from "@/lib/api/client";
@@ -25,11 +28,13 @@ import { setSessionTwin, useSession } from "@/lib/chats/session";
 import { useTwinTraining } from "@/lib/twin/store";
 
 export default function Twin() {
+  const router = useRouter();
   const session = useSession();
   const training = useTwinTraining(session.status === "ready" && session.isExpert);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [challengeOpen, setChallengeOpen] = useState(false);
+  const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
   const enabled = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
 
@@ -180,9 +185,21 @@ export default function Twin() {
             title="What it knows"
             detail="Your teaching, sources and profile"
           />
+          <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
+            Add a source
+          </Button>
         </>
       )}
 
+      {addSourceOpen && (
+        <AddSourceSheet
+          onClose={() => setAddSourceOpen(false)}
+          onAdded={(source) => {
+            setAddSourceOpen(false);
+            router.push(`/twin/source?s=${source.id}`);
+          }}
+        />
+      )}
       {challengeOpen && (
         <ChallengeSheet
           onClose={() => setChallengeOpen(false)}

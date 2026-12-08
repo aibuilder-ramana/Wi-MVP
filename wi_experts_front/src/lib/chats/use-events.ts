@@ -77,6 +77,16 @@ function connect() {
   es.addEventListener("ticks", handler<TicksEvent>(applyTicksEvent));
   es.addEventListener("typing", handler<TypingEvent>(applyTypingEvent));
   es.addEventListener("chat", handler<ChatEvent>(applyChatEvent));
+  // The training source reader lives outside the chat store: pass its event to
+  // the screens that care without touching chat state.
+  es.addEventListener("twin_source", (event) => {
+    try {
+      const detail = JSON.parse((event as globalThis.MessageEvent<string>).data) as { source_id?: string; status?: string };
+      window.dispatchEvent(new CustomEvent("wi:twin-source", { detail }));
+    } catch {
+      // A frame we can't read: skip it; the source page refetches on open.
+    }
+  });
   es.addEventListener("error", () => {
     if (source !== es) return;
     if (es.readyState === EventSource.CONNECTING) {

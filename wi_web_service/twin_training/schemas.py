@@ -98,6 +98,16 @@ class CorrectOut(BaseModel):
     conflicts: list[ConflictOut]
 
 
+class SourceCreateIn(_In):
+    url: str = Field(min_length=1, max_length=2_048)
+    role: Literal["own", "reference"]
+
+
+class SourceReviewIn(_In):
+    kept: list[str] = Field(default_factory=list, max_length=20)
+    dropped: list[str] = Field(default_factory=list, max_length=20)
+
+
 class RuleIn(_In):
     text: str = Field(min_length=1, max_length=300)
     example_id: str | None = None
@@ -128,6 +138,7 @@ class SourceOut(BaseModel):
     url: str | None
     title: str | None
     status: str
+    error: str | None = None
     learned: list[LearnedOut]
 
 

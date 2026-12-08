@@ -9,7 +9,7 @@ import logging
 import uuid
 from typing import Any, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from wi_common.db.models import (
     ExpertChat,
     ExpertChatMessage,
     ExpertSource,
+    TwinChunk,
     TwinExample,
     TwinLearned,
     TwinProfileCard,
@@ -30,9 +31,10 @@ from wi_common.db.models import (
 from wi_common.db.session import db_manager
 from wi_web_service.auth.session import CurrentUser
 from wi_web_service.config import get_settings
+from wi_web_service.expert_onboarding import resume
 from wi_web_service.expert_onboarding.router import fail
 
-from . import budget, examples, questions, tokens
+from . import budget, examples, fetch, processing, questions, tokens, youtube
 from .schemas import (
     AnswerOut,
     AnswersIn,
@@ -53,7 +55,9 @@ from .schemas import (
     RuleIn,
     RuleOut,
     RulePatch,
+    SourceCreateIn,
     SourceOut,
+    SourceReviewIn,
     VerdictIn,
     VerdictOut,
 )
@@ -63,6 +67,11 @@ logger = logging.getLogger("wi_web_service.twin_training")
 
 def require_enabled() -> None:
     if not get_settings().app.expert_twin_training_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def require_sources() -> None:
+    if not get_settings().app.expert_twin_sources_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
@@ -99,6 +108,133 @@ def _example_out(example: TwinExample) -> ExampleOut:
     return ExampleOut(id=str(example.id), kind=example.kind, question=example.question,
                       answer=example.answer, explanation=example.explanation,
                       stars=example.stars, origin=example.origin)
+
+
+def _source_out(source: TwinSource, learned: list[TwinLearned]) -> SourceOut:
+    return SourceOut(
+        id=str(source.id), kind=source.kind, role=source.role, url=source.url, title=source.title,
+        status=source.status, error=source.error,
+        learned=[LearnedOut(id=str(point.id), text=point.text, status=point.status, position=point.position)
+                 for point in learned],
+    )
+
+
+async def _learned_for(session: AsyncSession, source_id: uuid.UUID) -> list[TwinLearned]:
+    return list((await session.execute(
+        select(TwinLearned).where(TwinLearned.source_id == source_id).order_by(TwinLearned.position)
+    )).scalars())
+
+
+async def _source_of(session: AsyncSession, expert: Expert, source_id: str, *, lock: bool = False) -> TwinSource:
+    source = await session.get(TwinSource, _uuid(source_id, "source_not_found"), with_for_update=lock)
+    if source is None or source.expert_id != expert.id:
+        fail(404, "source_not_found")
+    return source
+
+
+@router.post("/sources", response_model=SourceOut, status_code=201, dependencies=[Depends(require_sources)])
+async def create_source(body: SourceCreateIn, user: User = CurrentUser) -> SourceOut:
+    try:
+        url = fetch.validate(body.url)
+    except fetch.UnsafeURL:
+        fail(422, "unsafe_url")
+    kind = "video" if youtube.video_id(url) else "link"
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        source = TwinSource(expert_id=expert.id, kind=kind, role=body.role, url=url, status="reading")
+        session.add(source)
+        await session.flush()
+        result = _source_out(source, [])
+        source_id = source.id
+    processing.spawn(source_id)
+    return result
+
+
+@router.post("/sources/file", response_model=SourceOut, status_code=201, dependencies=[Depends(require_sources)])
+async def create_source_file(role: str = Form(...),  # noqa: B008
+                             file: UploadFile = File(...),  # noqa: B008
+                             user: User = CurrentUser) -> SourceOut:
+    if role not in ("own", "reference"):
+        fail(422, "validation")
+    data = await file.read()
+    if len(data) > resume.MAX_UPLOAD_BYTES:
+        fail(413, "file_too_large")
+    try:
+        _, text = resume.extract_text(data)
+    except resume.UnsupportedFile:
+        fail(415, "unsupported_file")
+    except resume.NoText:
+        fail(422, "no_text")
+    title = (file.filename or "File")[:500]
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        source = TwinSource(expert_id=expert.id, kind="file", role=role, title=title, status="reading")
+        session.add(source)
+        await session.flush()
+        result = _source_out(source, [])
+        source_id = source.id
+    processing.spawn(source_id, text=text, title=title)
+    return result
+
+
+@router.get("/sources/{source_id}", response_model=SourceOut, dependencies=[Depends(require_sources)])
+async def get_source(source_id: str, user: User = CurrentUser) -> SourceOut:
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        await processing.mark_stale(session, expert.id)
+        source = await _source_of(session, expert, source_id)
+        return _source_out(source, await _learned_for(session, source.id))
+
+
+@router.post("/sources/{source_id}/review", response_model=SourceOut, dependencies=[Depends(require_sources)])
+async def review_source(source_id: str, body: SourceReviewIn, user: User = CurrentUser) -> SourceOut:
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        source = await _source_of(session, expert, source_id, lock=True)
+        if source.status not in ("review", "active"):
+            fail(409, "source_not_ready")
+        points = await _learned_for(session, source.id)
+        by_id = {str(point.id): point for point in points}
+        kept = {_uuid(raw, "validation", status=422) for raw in body.kept}
+        dropped = {_uuid(raw, "validation", status=422) for raw in body.dropped}
+        if not (kept | dropped) <= {point.id for point in points} or kept & dropped:
+            fail(422, "validation")
+        for point in points:
+            if point.id in kept:
+                point.status = "kept"
+            elif point.id in dropped:
+                point.status = "dropped"
+        source.status, source.error = "active", None
+        await session.flush()
+        return _source_out(source, points)
+
+
+@router.post("/sources/{source_id}/retry", response_model=SourceOut, dependencies=[Depends(require_sources)])
+async def retry_source(source_id: str, user: User = CurrentUser) -> SourceOut:
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        source = await _source_of(session, expert, source_id, lock=True)
+        if source.kind == "file":
+            fail(422, "reupload")
+        if source.status == "reading":
+            fail(409, "reading")
+        await session.execute(delete(TwinLearned).where(TwinLearned.source_id == source.id))
+        await session.execute(delete(TwinChunk).where(TwinChunk.source_id == source.id))
+        source.status, source.error = "reading", None
+        await session.flush()
+        result = _source_out(source, [])
+        source_id_value = source.id
+    processing.spawn(source_id_value)
+    return result
+
+
+@router.delete("/sources/{source_id}", status_code=204, dependencies=[Depends(require_sources)])
+async def delete_source(source_id: str, user: User = CurrentUser) -> Response:
+    async with db_manager.session() as session:
+        expert = await _expert(session, user)
+        source = await _source_of(session, expert, source_id, lock=True)
+        await session.delete(source)
+    return Response(status_code=204)
 
 
 @router.get("/train/questions", response_model=QuestionsOut)
@@ -274,6 +410,7 @@ async def delete_rule(rule_id: str, user: User = CurrentUser) -> Response:
 async def knowledge(user: User = CurrentUser) -> KnowledgeOut:
     async with db_manager.session() as session:
         expert = await _expert(session, user)
+        await processing.mark_stale(session, expert.id)
         rules = list((await session.execute(
             select(TwinRule).where(TwinRule.expert_id == expert.id).order_by(TwinRule.created_at)
         )).scalars())
@@ -307,7 +444,8 @@ async def knowledge(user: User = CurrentUser) -> KnowledgeOut:
         examples=[_example_out(example) for example in examples_rows],
         sources=[SourceOut(id=str(source_row.id), kind=source_row.kind, role=source_row.role,
                            url=source_row.url, title=source_row.title, status=source_row.status,
-                           learned=by_source.get(source_row.id, [])) for source_row in sources],
+                           error=source_row.error, learned=by_source.get(source_row.id, []))
+                 for source_row in sources],
         profile=profile,
         count=len(rules) + len(examples_rows) + int(kept or 0),
     )
