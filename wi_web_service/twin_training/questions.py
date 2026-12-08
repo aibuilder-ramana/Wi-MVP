@@ -308,7 +308,7 @@ async def propose_rule(session: AsyncSession, expert: Expert, question: str, rig
                        why: str | None, wrong_answer: str | None) -> tuple[str | None, list[dict[str, Any]]]:
     """The general rule after a correction, plus the source chunks that seem to disagree."""
     if not get_settings().app.expert_twin_live():
-        return f"In general: {right_answer.strip()[:RULE_MAX_CHARS]}", []
+        return right_answer.strip()[:RULE_MAX_CHARS], []
 
     found = await retrieve.search(session, expert.id, question, user_id=expert.user_id)
     chunks = found.chunks[:SOURCE_IDS_MAX]

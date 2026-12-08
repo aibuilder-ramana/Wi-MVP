@@ -6,7 +6,7 @@
 // expert sees the user on the left and its own side (the twin, "AI twin", and itself) on the right, with the user's
 // read ticks.
 import { useState, type ReactNode } from "react";
-import { Button, ChatBubble, ChatMarkdown, SlotOptions, SystemMessage } from "@/components/ui";
+import { Button, ChatBubble, ChatMarkdown, Menu, PencilIcon, SlotOptions, SystemMessage } from "@/components/ui";
 import { pickSlot, retryChatMessage, type ChatThread } from "@/lib/chats/store";
 import { formatBubbleTime, tickStatus } from "@/lib/chats/format";
 import { readSlots } from "@/lib/chats/slots";
@@ -67,6 +67,7 @@ export function ChatMessages({
   expertName,
   onInternalLink,
   onBook,
+  onCorrect,
 }: {
   chatId: string;
   thread: ChatThread;
@@ -77,13 +78,15 @@ export function ChatMessages({
   onInternalLink: (path: string) => void;
   /** Opens the Consultations sheet ("Book a consultation"). */
   onBook?: () => void;
+  /** The expert can correct a twin answer in a real chat (X08). */
+  onCorrect?: (message: Message, question: string) => void;
 }) {
   const twinSender = { name: expertName };
   const userSide = viewer === "user" ? "me" : "them";
   const twinSide = viewer === "user" ? "them" : "me";
   const items: ReactNode[] = [];
 
-  for (const m of thread.messages) {
+  for (const [index, m] of thread.messages.entries()) {
     // Wi's own bubbles (a system sender with a text or slots kind): booking a consultation.
     if (m.sender === "system" && m.kind !== "system") {
       items.push(
@@ -115,6 +118,21 @@ export function ChatMessages({
     } else if (m.sender === "twin") {
       // The "Book a consultation" button is for the user: the expert doesn't get it.
       const offer = viewer === "user" && m.meta.offer_one_to_one === true;
+      const question = thread.messages
+        .slice(0, index)
+        .reverse()
+        .find((item) => item.sender === "user" && item.kind === "text")?.body;
+      const menu = viewer === "expert" && onCorrect && question ? (
+        <Menu
+          label="Twin message options"
+          items={[{
+            id: "correct",
+            label: "Correct",
+            icon: <PencilIcon size={18} />,
+            onSelect: () => onCorrect(m, question),
+          }]}
+        />
+      ) : undefined;
       items.push(
         <ChatBubble
           key={m.id}
@@ -122,6 +140,7 @@ export function ChatMessages({
           ticks={tickStatus(m.ticks)}
           variant={viewer === "user" ? "expert-ai" : "twin"}
           sender={twinSender}
+          menu={menu}
           thinking={m.status === "pending"}
           time={time}
           footer={

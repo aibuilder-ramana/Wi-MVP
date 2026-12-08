@@ -12,6 +12,7 @@ import {
   InfoCard,
   LinkIcon,
   NavRow,
+  PencilIcon,
   QuestionGrid,
   ScreenTitle,
   Spinner,
@@ -184,6 +185,12 @@ export default function Twin() {
             icon={<BotIcon />}
             title="What it knows"
             detail="Your teaching, sources and profile"
+          />
+          <NavRow
+            href="/twin/rules"
+            icon={<PencilIcon />}
+            title="Your rules"
+            detail="In your words, in every chat"
           />
           <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
             Add a source

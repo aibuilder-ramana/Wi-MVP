@@ -12,6 +12,7 @@ from sqlalchemy import select
 from llm_gateway.usage import Feature
 from wi_common.db.models import (
     Expert,
+    ExpertChatMessage,
     LLMUsageDaily,
     TwinExample,
     TwinLearned,
@@ -22,7 +23,8 @@ from wi_common.db.models import (
     TwinTestRun,
     User,
 )
-from wi_common.tests.test_expert_chats_open import _seed  # noqa: F401 - helper
+from wi_common.tests.test_expert_chats_api import _world
+from wi_common.tests.test_expert_chats_open import _seed, chats_on  # noqa: F401 - fixtures/helpers
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
 from wi_web_service.twin_training import questions
@@ -144,7 +146,7 @@ def test_pick_partial_needs_correction_and_correct_saves_even_if_embedding_fails
     })
     assert corrected.status_code == 200
     body = corrected.json()
-    assert body["example_id"] and body["proposed_rule"].startswith("In general:")
+    assert body["example_id"] and body["proposed_rule"]
     repeat = me.post("/api/me/expert/twin/train/correct", json={
         "question": question["text"], "right_answer": "Call the clinic today.", "origin": "train_pick",
         "client_id": "correct-1",
@@ -236,6 +238,26 @@ def test_rules_crud_and_another_expert_cannot_touch_them(live_db, client, traini
     me.cookies.clear()
     sign_in(me, first_user.id)
     assert me.delete(f"/api/me/expert/twin/rules/{rule_id}").status_code == 204
+
+
+@requires_db
+def test_correct_from_a_real_chat_stores_the_message_id(live_db, client, training_on, chats_on):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    message = live_db.add(ExpertChatMessage(chat_id=world.chat_id, sender="twin", kind="text",
+                                            body="An old twin answer", status="done"))
+    me = _sign(client, world.expert_user)
+    response = me.post("/api/me/expert/twin/train/correct", json={
+        "question": "Is it urgent?", "wrong_answer": message.body, "right_answer": "Call today.",
+        "origin": "chat_correct", "client_id": "chat-correct-1", "chat_message_id": str(message.id),
+    })
+    assert response.status_code == 200 and response.json()["example_id"]
+    example = live_db.get(TwinExample, uuid.UUID(response.json()["example_id"]))
+    assert example.origin == "chat_correct" and example.chat_message_id == message.id
+    bad = me.post("/api/me/expert/twin/train/correct", json={
+        "question": "Is it urgent?", "right_answer": "Call today.", "origin": "chat_correct",
+        "client_id": "chat-correct-2", "chat_message_id": str(uuid.uuid4()),
+    })
+    assert bad.status_code == 404 and bad.json()["detail"]["code"] == "message_not_found"
 
 
 @requires_db

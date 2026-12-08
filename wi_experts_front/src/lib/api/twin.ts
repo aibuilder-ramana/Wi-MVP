@@ -180,3 +180,11 @@ export async function retrySource(id: string): Promise<KnowledgeSource> {
 export async function deleteSource(id: string): Promise<void> {
   return apiJson<void>(`/api/me/expert/twin/sources/${encodeURIComponent(id)}`, "DELETE");
 }
+
+export async function patchRule(id: string, text: string): Promise<KnowledgeRule> {
+  return apiJson<KnowledgeRule>(`/api/me/expert/twin/rules/${encodeURIComponent(id)}`, "PATCH", { text });
+}
+
+export async function deleteRule(id: string): Promise<void> {
+  return apiJson<void>(`/api/me/expert/twin/rules/${encodeURIComponent(id)}`, "DELETE");
+}
