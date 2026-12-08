@@ -102,6 +102,12 @@ class AppConfig(BaseSettings):
     # The Wi agent's chat inside the chat list. Off: that row shows a
     # placeholder instead of the WhatsApp agent's conversation.
     expert_chat_wi_agent_enabled: bool = Field(default=False, alias="EXPERT_CHAT_WI_AGENT_ENABLED")
+    # The expert's twin training (D24/D25): the training API under
+    # /api/me/expert/twin and the v2 engine in the chats. Off by default.
+    expert_twin_training_enabled: bool = Field(default=False, alias="EXPERT_TWIN_TRAINING_ENABLED")
+    # Adding links and files as twin sources (X07): it reads the web, so it
+    # has its own flag. Off by default.
+    expert_twin_sources_enabled: bool = Field(default=False, alias="EXPERT_TWIN_SOURCES_ENABLED")
 
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
