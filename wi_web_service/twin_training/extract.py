@@ -58,6 +58,15 @@ def chunks(text: str) -> list[str]:
         sentences = re.split(r"(?<=[.!?])\s+", paragraph)
         buffer = ""
         for sentence in sentences:
+            # A single very long sentence (or an unpunctuated paragraph) must be
+            # sliced: the DB column is 1,500 and the docstring promises 1,200.
+            if len(sentence) > MAX_CHUNK_CHARS:
+                if buffer:
+                    pieces.append(buffer.strip())
+                    buffer = ""
+                pieces.extend(sentence[i:i + MAX_CHUNK_CHARS]
+                              for i in range(0, len(sentence), MAX_CHUNK_CHARS))
+                continue
             if len(buffer) + len(sentence) + 1 > MAX_CHUNK_CHARS and buffer:
                 pieces.append(buffer.strip())
                 buffer = ""

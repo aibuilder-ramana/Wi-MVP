@@ -11,7 +11,7 @@ from wi_common.tests.test_expert_chats_open import _seed
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, sign_in  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
 from wi_web_service.expert_onboarding import resume
-from wi_web_service.twin_training import processing
+from wi_web_service.twin_training import extract, processing
 
 pytestmark = pytest.mark.skipif(
     not __import__("os").environ.get("NUDGES_TEST_DATABASE_URL"),
@@ -37,6 +37,15 @@ def _expert(live_db) -> Expert:
 def _sign(client, user: User):
     client.cookies.clear()
     return sign_in(client, user.id)
+
+
+def test_a_long_unpunctuated_paragraph_is_sliced_for_the_chunk_column():
+    # A real page can hold a long sentence or a table cell: every piece must
+    # fit twin_chunks.text (1,500) and the promised 1,200.
+    text = "frontotemporal " * 400
+    pieces = extract.chunks(text)
+    assert pieces and all(0 < len(piece) <= extract.MAX_CHUNK_CHARS for piece in pieces)
+    assert "".join(pieces).replace(" ", "") == text.replace(" ", "")
 
 
 @requires_db
