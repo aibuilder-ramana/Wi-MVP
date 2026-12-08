@@ -177,11 +177,9 @@ export interface TwinChatOut {
 // ------------------------------------------------ events of GET /api/chats/events
 // Source of truth: wi_web_service/expert_chats/schemas.py (MessageEvent, TicksEvent, TypingEvent, ChatEvent).
 
-/** `message`: a message was saved or finished (a twin `pending` that became `done`), as my GET would show it. */
-export interface MessageEvent {
-  chat_id: string;
-  message: Message;
-}
+/** `message`: a message was saved or finished (a twin `pending` that became `done`), as my GET would show it.
+ * On the Wi chat (`chat_id` "wi") the message is a WiMessage. */
+export type MessageEvent = { chat_id: string; message: Message } | { chat_id: "wi"; message: WiMessage };
 
 /** `ticks`: the delivered / read marks of a chat (ISO or null). The front derives the ticks itself (ticks.ts). */
 export interface TickMarks {
@@ -209,3 +207,50 @@ export interface TypingEvent {
 export interface ChatEvent {
   chat: ChatSummary;
 }
+
+// ------------------------------------------------ the chat with the Wi agent (`/api/chats/wi/*`, E18)
+// Source of truth: wi_web_service/expert_chats/schemas.py (WiMessage, WiMessagesPage, WiSendIn, WiMessageEvent).
+
+/** A reply button of Wi's: tapping it sends its `id` as `button_id`. */
+export interface WiButton {
+  id: string;
+  title: string;
+}
+
+/** An action Wi offers as a card. Today only "connect_google". */
+export interface WiCard {
+  type: "action";
+  action: string;
+  title: string;
+}
+
+/** One bubble of the chat with Wi: the same conversation as on WhatsApp. `text_md` is Markdown. */
+export interface WiMessage {
+  id: string;
+  role: "user" | "wi";
+  text_md: string;
+  /** Exact for the user's messages; Wi's carry the time of the question they answer (`at_exact` false). */
+  at: string | null;
+  at_exact: boolean;
+  source: "typed" | "tap" | "scheduled" | null;
+  buttons: WiButton[];
+  cards: WiCard[];
+  /** Shown once: the agent sent it but its thread doesn't keep it (it is gone after a reload). */
+  ephemeral: boolean;
+  /** Only the user's own message while the agent works on it. */
+  status: "done" | "pending" | "failed";
+  client_id: string | null;
+  error: "agent_busy" | "failed" | null;
+}
+
+/** GET /api/chats/wi/messages: oldest first; `next_before` pages back. */
+export interface WiMessagesPage {
+  messages: WiMessage[];
+  has_more: boolean;
+  next_before: string | null;
+  /** Messages older than 30 days were summarized away. */
+  older_summarized: boolean;
+}
+
+/** POST /api/chats/wi/messages: exactly one of `text` or `button_id`. */
+export type WiSendIn = { client_id: string } & ({ text: string } | { button_id: string; button_title?: string });

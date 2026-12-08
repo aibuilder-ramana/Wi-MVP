@@ -8,6 +8,7 @@
 //              outbox (optimistic messages not confirmed yet)
 //   marks      per chat: the last delivered / read marks (`ticks` event)
 //   typing     per chat: who is typing, hidden ~5 s after the last `on`
+//   wi         the chat with the Wi agent (`/chat?c=wi`, E19): its own shape (no seq, no ticks)
 //   connection the stream's state (use-events.ts writes it)
 //
 // The state is immutable: every change makes new objects along the changed path,
@@ -27,6 +28,7 @@ import type {
   TicksEvent,
   TypingEvent,
   TypingWho,
+  WiMessage,
 } from "./types";
 
 // ------------------------------------------------------------------ types
@@ -85,6 +87,29 @@ export interface ProfileEntry {
   profile: ExpertProfile | null;
 }
 
+/** What I asked Wi: typed text, or a reply button I tapped. */
+export type WiInput = { text: string } | { button_id: string; button_title: string };
+
+/**
+ * The chat with the Wi agent. Its messages have no seq: the order is the server's (oldest first), and what arrives
+ * later goes at the end. My message is `pending` (id `web:{client_id}`) until the stream brings it back `done`
+ * (its real id, same `client_id`) or `failed`.
+ */
+export interface WiThread {
+  status: "idle" | "loading" | "ready" | "disabled" | "error";
+  error: string | null;
+  messages: WiMessage[];
+  hasMore: boolean;
+  /** The id to ask older messages before. */
+  nextBefore: string | null;
+  loadingOlder: boolean;
+  /** Older than 30 days was summarized away: a line at the top once there is nothing older. */
+  olderSummarized: boolean;
+  /** How many messages older pages added at the top: the scroll keeps its place when it grows. */
+  olderCount: number;
+  loadedAt: number;
+}
+
 export interface ChatsState {
   list: ChatSummary[] | null;
   listStatus: "idle" | "loading" | "ready" | "error";
@@ -94,6 +119,7 @@ export interface ChatsState {
   marks: Record<string, TickMarks>;
   typing: Record<string, TypingState>;
   profiles: Record<string, ProfileEntry>;
+  wi: WiThread;
   /** The chat on screen: refetched when the stream reconnects. */
   openChatId: string | null;
   connection: ConnectionState;
@@ -101,6 +127,21 @@ export interface ChatsState {
 
 /** How long "typing…" stays after the last `on` (the server repeats it at most every 3 s). */
 export const TYPING_TTL_MS = 5_000;
+
+/** The chat id of the Wi agent (in the list, the URL and the stream). */
+export const WI_CHAT_ID = "wi";
+
+const initialWi: WiThread = {
+  status: "idle",
+  error: null,
+  messages: [],
+  hasMore: false,
+  nextBefore: null,
+  loadingOlder: false,
+  olderSummarized: false,
+  olderCount: 0,
+  loadedAt: 0,
+};
 
 const initialState: ChatsState = {
   list: null,
@@ -111,6 +152,7 @@ const initialState: ChatsState = {
   marks: {},
   typing: {},
   profiles: {},
+  wi: initialWi,
   openChatId: null,
   connection: { status: "idle", stopReason: null, since: 0, attempts: 0 },
 };
@@ -141,6 +183,7 @@ export function getChatsState(): ChatsState {
 /** Sign-out or another person signed in: back to empty (the stream's state is use-events.ts's, it stays). */
 export function resetChatsState() {
   clearTypingTimer();
+  wiInputs.clear();
   setState((s) => (s === initialState ? s : { ...initialState, connection: s.connection }));
 }
 
@@ -547,9 +590,233 @@ export function stopTyping(chatId: string) {
   void api.sendTyping(chatId, false).catch(() => {});
 }
 
+// ------------------------------------------------------------------ the chat with the Wi agent (E19)
+
+/** My message still `pending` after this long is shown as failed (the server's turn takes ~4 min at most). */
+const WI_PENDING_MS = 5 * 60_000;
+
+/** What each of my messages asked (by client_id), so "Tap to retry" can ask it again. */
+const wiInputs = new Map<string, WiInput>();
+let wiExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function withWi(s: ChatsState, update: (wi: WiThread) => WiThread): ChatsState {
+  const next = update(s.wi);
+  return next === s.wi ? s : { ...s, wi: next };
+}
+
+/** Same message? The same id, or my own message coming back (`web:{client_id}` becomes its real id). */
+function sameWi(a: WiMessage, b: WiMessage): boolean {
+  return a.id === b.id || (a.client_id !== null && a.client_id === b.client_id);
+}
+
+/** New copies replace the old ones in place (a late `pending` never undoes a `done` or `failed`); new ones go last. */
+function mergeWi(messages: WiMessage[], incoming: WiMessage[]): WiMessage[] {
+  let out = messages;
+  for (const message of incoming) {
+    const index = out.findIndex((m) => sameWi(m, message));
+    if (index < 0) {
+      out = [...out, message];
+      continue;
+    }
+    const current = out[index];
+    if (current.status !== "pending" && message.status === "pending") continue;
+    // The server's copy of my message has no client_id once it is history: keep the one we matched it by.
+    const merged = message.client_id === null && current.client_id !== null ? { ...message, client_id: current.client_id } : message;
+    out = out.map((m, i) => (i === index ? merged : m));
+  }
+  return out;
+}
+
+/** Mine and still waiting too long: failed, so it can be asked again. Plans the next check. */
+function expireWiPending() {
+  if (wiExpiryTimer) clearTimeout(wiExpiryTimer);
+  wiExpiryTimer = null;
+  const now = Date.now();
+  const sentAt = (m: WiMessage) => (m.at ? Date.parse(m.at) : now);
+  setState((s) =>
+    withWi(s, (wi) => {
+      if (!wi.messages.some((m) => m.status === "pending" && now - sentAt(m) >= WI_PENDING_MS)) return wi;
+      const messages = wi.messages.map((m) =>
+        m.status === "pending" && now - sentAt(m) >= WI_PENDING_MS ? { ...m, status: "failed" as const, error: "failed" as const } : m,
+      );
+      return { ...wi, messages };
+    }),
+  );
+  const next = Math.min(...state.wi.messages.filter((m) => m.status === "pending").map((m) => sentAt(m) + WI_PENDING_MS));
+  if (Number.isFinite(next)) wiExpiryTimer = setTimeout(expireWiPending, Math.max(0, next - Date.now()) + 50);
+}
+
+/** Messages from the stream or an answer. Wi's reply ends its "typing…". */
+export function applyWiMessages(incoming: WiMessage[]) {
+  if (incoming.length === 0) return;
+  setState((s) => {
+    let next = s;
+    if (incoming.some((m) => m.role === "wi") && s.typing[WI_CHAT_ID]) {
+      const rest = { ...s.typing };
+      delete rest[WI_CHAT_ID];
+      next = { ...next, typing: rest };
+    }
+    // Only once the chat is open: before that, its first load brings everything.
+    if (next.wi.status !== "ready") return next;
+    return withWi(next, (wi) => ({ ...wi, messages: mergeWi(wi.messages, incoming) }));
+  });
+  expireWiPending();
+}
+
+let wiRequest = 0;
+
+/**
+ * GET /api/chats/wi/messages: the newest page. Keeps the older pages already loaded, and what this tab has that the
+ * page can't have yet: my messages on their way, the ones shown once (`ephemeral`), anything newer than the page.
+ */
+export async function loadWiChat(): Promise<void> {
+  const mine = ++wiRequest;
+  const startedAt = Date.now();
+  setState((s) => withWi(s, (wi) => (wi.status === "ready" ? wi : { ...wi, status: "loading", error: null })));
+  try {
+    const page = await api.getWiMessages();
+    if (mine !== wiRequest) return;
+    setState((s) =>
+      withWi(s, (wi) => {
+        const held = wi.messages;
+        const ids = new Set(page.messages.map((m) => m.id));
+        const first = page.messages[0];
+        const firstAt = first ? held.findIndex((m) => m.id === first.id) : -1;
+        const keepOlder = wi.olderCount > 0 && firstAt > 0;
+        const older = keepOlder ? held.slice(0, firstAt) : [];
+        // After the newest held message that the page also has: what came by the stream or is still on its way.
+        let lastShared = -1;
+        held.forEach((m, i) => {
+          if (ids.has(m.id)) lastShared = i;
+        });
+        const after = held.slice(lastShared + 1).filter((m) => {
+          if (ids.has(m.id)) return false;
+          if (m.status !== "pending" || !m.at) return true;
+          // My pending message whose `done` copy the stream missed: the page has it (same text, sent since).
+          const at = Date.parse(m.at) - 60_000;
+          return !page.messages.some((p) => p.role === "user" && p.text_md === m.text_md && p.at !== null && Date.parse(p.at) >= at);
+        });
+        return {
+          ...wi,
+          status: "ready",
+          error: null,
+          messages: mergeWi([...older, ...page.messages], after),
+          hasMore: keepOlder ? wi.hasMore : page.has_more,
+          nextBefore: keepOlder ? wi.nextBefore : page.next_before,
+          olderSummarized: page.older_summarized,
+          olderCount: keepOlder ? wi.olderCount : 0,
+          loadedAt: startedAt,
+        };
+      }),
+    );
+    expireWiPending();
+  } catch (error) {
+    if (mine !== wiRequest) return;
+    const disabled = error instanceof ApiError && error.status === 404;
+    setState((s) =>
+      withWi(s, (wi) =>
+        wi.status === "ready" && !disabled ? wi : { ...wi, status: disabled ? "disabled" : "error", error: errorText(error) },
+      ),
+    );
+  }
+}
+
+/** The Wi chat on screen: load it and remember it so a reconnect refetches it. */
+export function openWiChat(): Promise<void> {
+  setState((s) => (s.openChatId === WI_CHAT_ID ? s : { ...s, openChatId: WI_CHAT_ID }));
+  return loadWiChat();
+}
+
+/** Older messages (scrolling up). One page at a time. */
+export async function loadOlderWiMessages(): Promise<void> {
+  const { wi } = state;
+  if (wi.status !== "ready" || wi.loadingOlder || !wi.hasMore || !wi.nextBefore) return;
+  const before = wi.nextBefore;
+  setState((s) => withWi(s, (w) => ({ ...w, loadingOlder: true })));
+  try {
+    const page = await api.getWiMessages(before);
+    setState((s) =>
+      withWi(s, (w) => {
+        const fresh = page.messages.filter((m) => !w.messages.some((held) => held.id === m.id));
+        return {
+          ...w,
+          messages: [...fresh, ...w.messages],
+          hasMore: page.has_more,
+          nextBefore: page.next_before,
+          olderSummarized: page.older_summarized,
+          olderCount: w.olderCount + fresh.length,
+          loadingOlder: false,
+        };
+      }),
+    );
+  } catch (error) {
+    setState((s) => withWi(s, (w) => ({ ...w, loadingOlder: false, error: errorText(error) })));
+  }
+}
+
+async function postWi(clientId: string, input: WiInput): Promise<void> {
+  try {
+    const message = await api.sendWiMessage({ client_id: clientId, ...input });
+    applyWiMessages([message]);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "wi_agent_disabled") {
+      setState((s) => withWi(s, (wi) => ({ ...wi, status: "disabled" })));
+      return;
+    }
+    setState((s) =>
+      withWi(s, (wi) => ({
+        ...wi,
+        messages: wi.messages.map((m) => (m.client_id === clientId && m.status === "pending" ? { ...m, status: "failed", error: "failed" } : m)),
+      })),
+    );
+  }
+}
+
+/** Optimistic: my bubble shows at once (pending); the stream brings it back done, and then Wi's answer. */
+export function sendWi(input: WiInput): string {
+  const clientId = newClientId();
+  wiInputs.set(clientId, input);
+  const text = "text" in input ? input.text : input.button_title;
+  const message: WiMessage = {
+    id: `web:${clientId}`,
+    role: "user",
+    text_md: text,
+    at: new Date().toISOString(),
+    at_exact: true,
+    source: "text" in input ? "typed" : "tap",
+    buttons: [],
+    cards: [],
+    ephemeral: false,
+    status: "pending",
+    client_id: clientId,
+    error: null,
+  };
+  setState((s) => withWi(s, (wi) => ({ ...wi, messages: [...wi.messages, message] })));
+  expireWiPending();
+  void postWi(clientId, input);
+  return clientId;
+}
+
+/**
+ * "Tap to retry" on a failed message of mine: asked again as a new message (a new client_id: the server already
+ * remembers the old one), in place of the failed bubble.
+ */
+export function retryWi(message: WiMessage) {
+  if (message.status !== "failed") return;
+  const input: WiInput = (message.client_id && wiInputs.get(message.client_id)) || { text: message.text_md };
+  setState((s) => withWi(s, (wi) => ({ ...wi, messages: wi.messages.filter((m) => m.id !== message.id) })));
+  sendWi(input);
+}
+
 // ------------------------------------------------------------------ stream events (use-events.ts)
 
-export function applyMessageEvent({ chat_id, message }: MessageEvent) {
+export function applyMessageEvent(event: MessageEvent) {
+  if (event.chat_id === WI_CHAT_ID) {
+    applyWiMessages([event.message as WiMessage]);
+    return;
+  }
+  const { chat_id } = event;
+  const message = event.message as Message;
   setState((s) => {
     let next = s;
     const typing = s.typing[chat_id];
@@ -650,7 +917,9 @@ export function setConnection(update: Partial<ConnectionState>) {
 export function resyncSince(subscribedAt: number) {
   if (state.list !== null && state.listLoadedAt < subscribedAt) void loadChatList();
   const open = state.openChatId;
-  if (open && (state.threads[open]?.loadedAt ?? 0) < subscribedAt) void loadChat(open);
+  if (open === WI_CHAT_ID) {
+    if (state.wi.loadedAt < subscribedAt) void loadWiChat();
+  } else if (open && (state.threads[open]?.loadedAt ?? 0) < subscribedAt) void loadChat(open);
   flushQueuedMessages();
 }
 
@@ -670,3 +939,4 @@ export const useChatThread = (chatId: string | null) => useChats((s) => (chatId 
 export const useTyping = (chatId: string | null) => useChats((s) => (chatId ? s.typing[chatId] : undefined));
 export const useExpertProfile = (chatId: string | null) => useChats((s) => (chatId ? s.profiles[chatId] : undefined));
 export const useConnection = () => useChats((s) => s.connection);
+export const useWiThread = () => useChats((s) => s.wi);

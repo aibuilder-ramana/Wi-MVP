@@ -1,6 +1,6 @@
 // Typed calls to /api/chats. One function per
 // endpoint; no UI logic here (state lives in src/lib/chats/store.ts).
-// E18 (the Wi agent) adds its own.
+// The Wi agent's chat (E18) has its own two, at the end.
 import { apiFetch, apiJson } from "./client";
 import type {
   ArriveOut,
@@ -15,6 +15,9 @@ import type {
   PickOut,
   TwinChatOut,
   TwinGlobalOut,
+  WiMessage,
+  WiMessagesPage,
+  WiSendIn,
 } from "@/lib/chats/types";
 
 const enc = encodeURIComponent;
@@ -100,4 +103,25 @@ export async function startConsultation(chatId: string, durationMinutes: number)
 /** Pick one of the three times of a `slots` message (simulated). 409 `already_picked` if one was picked already. */
 export async function pickSlotOption(chatId: string, messageId: string, optionId: string): Promise<PickOut> {
   return apiJson<PickOut>(`/api/chats/${enc(chatId)}/slots/${enc(messageId)}`, "POST", { option_id: optionId });
+}
+
+/**
+ * The chat with the Wi agent, oldest first: the last `limit` messages, or those before the id `before` (exclusive).
+ * 404 `wi_agent_disabled` while the feature is off; 502 `agent_unavailable` when the agent can't be reached.
+ */
+export async function getWiMessages(before?: string, limit?: number): Promise<WiMessagesPage> {
+  const query = new URLSearchParams();
+  if (before !== undefined) query.set("before", before);
+  if (limit !== undefined) query.set("limit", String(limit));
+  const qs = query.toString();
+  return apiFetch<WiMessagesPage>(`/api/chats/wi/messages${qs ? `?${qs}` : ""}`);
+}
+
+/**
+ * A message (or a tapped button) to the Wi agent. Answers at once with my bubble, `pending`; the agent's turn runs in
+ * the background and arrives through the stream (`typing`, then `message` with chat_id "wi"). Idempotent by `client_id`.
+ * Nothing is sent on WhatsApp.
+ */
+export async function sendWiMessage(body: WiSendIn): Promise<WiMessage> {
+  return apiJson<WiMessage>("/api/chats/wi/messages", "POST", body);
 }

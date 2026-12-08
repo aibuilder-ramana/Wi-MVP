@@ -6,7 +6,7 @@ Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue 
 
 - **AI twin** (`variant="twin"`): the name in `caption` semibold / `text-secondary`, an **AI twin** tag (`tag`, `ai-tint` / `ai-ink`) and nothing else (no AI icon: the tag is enough). Every twin message carries the tag. The same in the expert's view (where twin messages are on the right).
 - **Expert in person** (`variant="expert-human"`): the name only, **no** AI tag.
-- **Wi** (`variant="wi"`): the Wi logo (16px) and **Wi** in `caption` semibold / `text-secondary`; no tag. Used for what the app itself does in a chat, such as coordinating a booking ("let me find a time…" and the three slots). Always on the left, on both sides, with the twin on or off: booking is never the twin (Martin, 2026-12-07).
+- **Wi** (`variant="wi"`): the Wi logo (16px) and **Wi** in `caption` semibold / `text-secondary`; no tag. Used for what the app itself does in a chat, such as coordinating a booking ("let me find a time…" and the three slots). Always on the left, on both sides, with the twin on or off: booking is never the twin (Martin, 2026-12-07). Also every reply in the chat with the Wi agent (`/chat?c=wi`).
 - **Default** (the onboarding twin preview): a 20px Avatar (**sm**), the name and an **AI** tag (`tag`, `ai-tint` / `ai-ink`) outside the bubble. Unchanged.
 
 ## Inside the bubble
@@ -27,4 +27,4 @@ Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue 
 - **Error** (`error`): a line under the text in `caption` semibold / `warning-ink`. Used on a message of mine that did not go out: "Not sent. Tap to retry", with the bubble as a button (`onClick`). While it waits for the network it shows the clock (`Ticks` "sending") instead.
 - A twin message that failed shows the server's text ("Sorry — I couldn't answer that just now.") as a normal bubble, without the spinner.
 - The twin's text is drawn by **ChatMarkdown**; mine and the expert's are plain text with their line breaks.
-- The "Book a consultation" button goes in `footer` (Button, secondary, compact) and opens the Consultations sheet. The three proposed times of a booking go in `footer` too, as **SlotOptions**, inside a `variant="wi"` bubble.
+- The "Book a consultation" button goes in `footer` (Button, secondary, compact) and opens the Consultations sheet. The three proposed times of a booking go in `footer` too, as **SlotOptions**, inside a `variant="wi"` bubble. In the Wi agent's chat, Wi's reply buttons go in `footer` as a stack of Buttons (secondary, compact; only the last group is enabled, like WhatsApp), and an action card such as "Connect Google" as a Button (primary, compact).

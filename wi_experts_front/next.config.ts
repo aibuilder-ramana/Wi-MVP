@@ -26,7 +26,9 @@ const nextConfig: NextConfig = {
         // Short links to a chat (`/c/{token}`): the backend sets the session and redirects to /experts/chat.
         { source: "/c/:path*", destination: `${backendUrl}/c/:path*`, basePath: false },
         // Expert photos (`/static/experts/...`): same origin as in production, where the backend serves both.
-        { source: "/static/:path*", destination: `${backendUrl}/static/:path*`, basePath: false },
+        // "Connect Google" from the Wi chat: the backend's disclosure page, then Google (same origin in production).
+      { source: "/connect/google", destination: `${backendUrl}/connect/google`, basePath: false },
+      { source: "/static/:path*", destination: `${backendUrl}/static/:path*`, basePath: false },
       ];
     },
   }),

@@ -200,7 +200,10 @@ def _artifact_messages(turn: _Turn, message: ToolMessage, artifact: dict[str, An
     found: list[ChatMessage] = []
     cards = [GOOGLE_CARD.model_copy()] if kind == CONNECT_ARTIFACT_KIND else []
     shown = text
-    if not shown and kind == CONNECT_ARTIFACT_KIND:
+    if kind == CONNECT_ARTIFACT_KIND:
+        # The app's card does the connecting (a fresh link of its own). The text
+        # fallback's link is a signed token that expires: never shown, so an old
+        # one in the history can't be tapped either.
         shown = CONNECT_BUTTON_BODY
     elif not shown and kind == LINKEDIN_ARTIFACT_KIND:
         shown = linkedin_connect_fallback_text()

@@ -10,7 +10,7 @@ import { cn } from "./cn";
 import { classifyHref, parseMarkdown, type Inline } from "./markdown";
 
 const linkClass =
-  "text-brand-blue underline underline-offset-2 break-words focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
+  "text-brand-blue underline underline-offset-2 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue";
 
 function renderInline(
   nodes: Inline[],
@@ -88,7 +88,7 @@ export function ChatMarkdown({
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const blocks = parseMarkdown(text);
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2 break-words", className)}>
+    <div className={cn("flex min-w-0 flex-col gap-2 wrap-anywhere", className)}>
       {blocks.map((block, i) => {
         const key = `b${i}`;
         if (block.t === "p") {

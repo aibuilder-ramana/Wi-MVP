@@ -395,6 +395,19 @@ def test_the_connect_button_and_the_linkedin_template_show_as_what_whatsapp_got(
     assert _texts(messages)[3] == ("wi", linkedin.linkedin_connect_fallback_text())
 
 
+def test_the_connect_text_fallback_shows_without_its_link():
+    """A turn from the app gets the text fallback with a signed link; the app
+    shows the card instead, and never the link."""
+    text = "You haven't connected your Google account yet - connect here: https://wi.test/connect/whatsapp#tok"
+    thread = [_human("read my mail"), _call("get_recent_emails"),
+              _result({"kind": google.CONNECT_ARTIFACT_KIND, "text": text}, name="get_recent_emails"),
+              AIMessage(text, id="lc_run-z")]
+    messages, _ = web_chat.normalize(thread)
+    assert _texts(messages) == [("user", "read my mail"), ("wi", google.CONNECT_BUTTON_BODY)]
+    assert [c.action for c in messages[1].cards] == ["connect_google"]
+    assert all("#tok" not in m.text_md for m in messages)
+
+
 def test_replies_written_in_code_show_once():
     """_carry_out's code replies and record_assistant_message (stamped) show;
     the copy _answer_in_code writes after its get_answer artifact does not."""
