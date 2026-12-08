@@ -83,6 +83,22 @@ export function ChatMessages({
   const items: ReactNode[] = [];
 
   for (const m of thread.messages) {
+    // Wi's own bubbles (a system sender with a text or slots kind): booking a consultation.
+    if (m.sender === "system" && m.kind !== "system") {
+      items.push(
+        <ChatBubble
+          key={m.id}
+          from="them"
+          variant="wi"
+          thinking={m.status === "pending"}
+          time={m.status === "pending" ? undefined : formatBubbleTime(m.created_at)}
+          footer={m.kind === "slots" ? <SlotsFooter chatId={chatId} message={m} readOnly={viewer !== "user"} /> : undefined}
+        >
+          <PlainText text={m.body} />
+        </ChatBubble>,
+      );
+      continue;
+    }
     if (m.sender === "system" || m.kind === "system") {
       items.push(<SystemMessage key={m.id}>{m.body}</SystemMessage>);
       continue;

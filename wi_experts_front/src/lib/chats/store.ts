@@ -373,7 +373,7 @@ export async function loadExpertProfile(chatId: string): Promise<void> {
 export type BookResult = "ok" | "invalid_offering" | "error";
 
 /**
- * "OK" in the Consultations sheet: starts the simulated coordination. The twin's `pending` bubble enters the thread
+ * "OK" in the Consultations sheet: starts the simulated coordination (signed by Wi). Its `pending` bubble enters the thread
  * with the answer (the same message comes by the stream: one id, never drawn twice).
  * `invalid_offering`: the expert no longer offers that duration, so the profile is refetched.
  */

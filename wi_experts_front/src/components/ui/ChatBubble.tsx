@@ -5,9 +5,12 @@
 //    label and an "AI" tag (the onboarding AI twin preview).
 //  - "twin": name + "AI twin" tag, above the bubble.
 //  - "expert-human": the expert's name above the bubble, no AI marks.
+//  - "wi": Wi itself (logo + "Wi" above the bubble): what the app does, such as
+//    coordinating a booking. Never the twin, so it carries no "AI twin" tag.
 // AI is always labelled: every twin message carries the "AI twin" tag.
 import type { ReactNode } from "react";
 import { Avatar } from "./Avatar";
+import { Logo } from "./Logo";
 import { cn } from "./cn";
 import { Ticks, type TickStatus } from "./Ticks";
 import { TypingIndicator } from "./TypingIndicator";
@@ -18,8 +21,8 @@ type ChatBubbleProps = {
   children?: ReactNode;
   /** Who is talking, shown above the bubble. Theirs only in the default variant. */
   sender?: { name: string; label?: string; ai?: boolean };
-  /** "twin" and "expert-human" need `sender.name`. */
-  variant?: "default" | "twin" | "expert-human";
+  /** "twin" and "expert-human" need `sender.name`; "wi" needs no sender. */
+  variant?: "default" | "twin" | "expert-human" | "wi";
   /** Time inside the bubble, bottom right ("4:32 PM"). */
   time?: string;
   /** Delivery ticks next to the time (only on my messages). */
@@ -101,7 +104,13 @@ export function ChatBubble({
           {sender.ai && <span className="tag rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI</span>}
         </p>
       )}
-      {!legacy && sender && (
+      {variant === "wi" && (
+        <p className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
+          <Logo size={16} alt="" />
+          <span className="font-semibold text-text-secondary">Wi</span>
+        </p>
+      )}
+      {!legacy && variant !== "wi" && sender && (
         <p className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
           <span className="min-w-0 truncate font-semibold text-text-secondary">{sender.name}</span>
           {variant === "twin" && <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>}

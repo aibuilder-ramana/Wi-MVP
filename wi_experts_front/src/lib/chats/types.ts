@@ -117,7 +117,7 @@ export interface ExpertProfile {
   offerings: Offering[];
 }
 
-/** POST /api/chats/{id}/consultation: the twin's `pending` bubble (the text and the slots follow by the stream). */
+/** POST /api/chats/{id}/consultation: Wi's `pending` bubble (the text and the slots follow by the stream). */
 export interface ConsultationOut {
   message: Message;
 }
