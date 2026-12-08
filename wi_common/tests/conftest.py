@@ -12,3 +12,29 @@ def _fresh_auth_store():
     previous = store.use(store.MemoryStore())
     yield
     store.use(previous)
+
+
+@pytest.fixture(autouse=True)
+def fake_redis():
+    """The chat events (wi_web_service/expert_chats/events.py) on an
+    in-memory Redis, fresh per test: CI has no Redis."""
+    from wi_common.tests.fake_redis import FakeRedis
+    from wi_web_service.expert_chats import events
+
+    fake = FakeRedis()
+    previous = events.use_redis(fake)
+    yield fake
+    events.use_redis(previous)
+
+
+@pytest.fixture(autouse=True)
+def twin_jobs(monkeypatch):
+    """The twin's background jobs (wi_web_service/expert_chats/twin.py, E07)
+    are recorded instead of started: a TestClient request runs on a loop that
+    ends with the request, and most tests don't want the twin at all. A test
+    runs them by hand: `run(job())` for each `(chat_id, job)`."""
+    from wi_web_service.expert_chats import twin
+
+    jobs: list = []
+    monkeypatch.setattr(twin, "spawn", lambda job, chat_id: jobs.append((chat_id, job)))
+    return jobs

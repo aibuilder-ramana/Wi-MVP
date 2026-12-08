@@ -40,6 +40,8 @@ class Feature(StrEnum):
     EXPERT_MATCH = "expert.match"
     # The expert's digital twin answering the user in the Wi Expert chat.
     EXPERT_TWIN = "expert.twin"
+    # The expert's AI twin replying in the Wi Experts chats (wi_web_service/expert_chats/twin.py).
+    EXPERT_CHAT_TWIN = "expert.chat_twin"
     # The Wi Experts onboarding's AI steps (ideas, profile, expertises).
     EXPERT_ONBOARDING = "expert.onboarding"
     CIRCLE_SEARCH = "circle.search"
