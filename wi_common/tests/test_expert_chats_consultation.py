@@ -1,8 +1,8 @@
 """The simulated one-to-one consultation (wi_web_service/expert_chats/consultation.py,
 expert_profile.py, E08) against the disposable Postgres: the public profile
-(nothing private), the consultation (pending bubble, fixed text, three slots on
-business days in the P8 zone, not a twin turn, works with the twin paused or
-done), picking a slot (409 the second time), the `client_id` echo and the twin
+(nothing private), the consultation (Wi's pending bubble, fixed text, three slots
+on business days in the P8 zone, signed by Wi and not a twin turn, works with the
+twin paused or done), picking a slot (409 the second time), the `client_id` echo and the twin
 answering a question that reopens a chat. `twin_jobs` (conftest) records the
 background jobs; `_run_jobs` runs them.
 """
@@ -171,20 +171,25 @@ def test_an_expert_without_consultations_has_an_empty_list(live_db, client, chat
 
 # ---------------------------------------------------------------- POST /consultation
 
+def _wi(live_db, chat_id):
+    """The booking's bubbles: Wi's (`sender="system"`), not system lines."""
+    return [m for m in _messages(live_db, chat_id) if m.sender == "system" and m.kind != "system"]
+
+
 @requires_db
 def test_the_consultation_shows_a_spinner_then_the_fixed_text_then_the_slots(live_db, client, chats_on, twin_jobs, fake_redis):  # noqa: F811
     world = _world(live_db, client, chats_on)
     response = _consult(client, world, 60)
     assert response.status_code == 200
     bubble = response.json()["message"]
-    assert (bubble["sender"], bubble["status"], bubble["body"], bubble["kind"]) == ("twin", "pending", "", "text")
+    assert (bubble["sender"], bubble["status"], bubble["body"], bubble["kind"]) == ("system", "pending", "", "text")
     [job] = twin_jobs
     assert job[0] == world.chat_id
     chat = _chat(live_db, world.chat_id)
     last_before = chat.last_message_at
 
     _run_jobs(twin_jobs)
-    text, slots = [m for m in _messages(live_db, world.chat_id) if m.sender == "twin"]
+    text, slots = _wi(live_db, world.chat_id)
     assert text.id == uuid.UUID(bubble["id"]) and text.status == "done"
     assert text.body == f"Great — let me find a time for a 60-minute consultation with {world.expert.first_name}."
     assert (slots.kind, slots.status, slots.seq > text.seq) == ("slots", "done", True)
@@ -205,12 +210,12 @@ def test_the_consultation_shows_a_spinner_then_the_fixed_text_then_the_slots(liv
         for channel, data in fake_redis.published:
             if channel == events.channel(who.id) and data.startswith("event: message"):
                 payload = json.loads(data.split("\n")[1][len("data: "):])["message"]
-                if payload["sender"] == "twin":
+                if payload["sender"] == "system" and payload["kind"] != "system":
                     seen.append((payload["kind"], payload["status"]))
         assert seen == [("text", "pending"), ("text", "done"), ("slots", "done")]
     # It reads back as part of the thread.
     detail = _as(client, world.consumer).get(f"/api/chats/{world.chat}").json()
-    assert [(m["sender"], m["kind"]) for m in detail["messages"]][-2:] == [("twin", "text"), ("twin", "slots")]
+    assert [(m["sender"], m["kind"]) for m in detail["messages"]][-2:] == [("system", "text"), ("system", "slots")]
     assert detail["twin"]["turns"] == 0
 
 
@@ -227,7 +232,7 @@ def test_the_consultation_validates_the_offering(live_db, client, chats_on, twin
     live_db.sql("DELETE FROM expert_offerings WHERE expert_id = :id AND duration_minutes = 60", id=world.expert.id)
     assert _consult(client, world, 60).status_code == 422
     assert not twin_jobs
-    assert [m for m in _messages(live_db, world.chat_id) if m.sender == "twin"] == []
+    assert _wi(live_db, world.chat_id) == []
 
 
 @requires_db
@@ -282,7 +287,7 @@ def test_a_spinner_that_failed_before_the_text_stays_failed(live_db, client, cha
     assert _consult(client, world).status_code == 200
     live_db.sql("UPDATE expert_chat_messages SET status = 'failed', body = 'Sorry' WHERE status = 'pending'")
     _run_jobs(twin_jobs)
-    assert [m.kind for m in _messages(live_db, world.chat_id) if m.sender == "twin"] == ["text"]
+    assert [m.kind for m in _wi(live_db, world.chat_id)] == ["text"]
 
 
 # ---------------------------------------------------------------- POST /slots/{id}
@@ -304,8 +309,12 @@ def test_picking_a_slot_books_the_simulated_consultation(live_db, client, chats_
                             "duration": 30, "simulated": True}
     chat = _chat(live_db, world.chat_id)
     assert chat.booked_simulated_at is not None
-    assert chat.last_message_at == last_before   # a system line does not move the chat
+    assert chat.last_message_at == _messages(live_db, world.chat_id)[-1].created_at > last_before   # booking is news
     assert _slots(live_db, world.chat_id).meta["picked"] == "slot-2"
+    # The list shows the booking as the chat's last message, on both sides.
+    for who in (world.consumer, world.expert_user):
+        rows = [r for r in _as(client, who).get("/api/chats").json()["chats"] if r["id"] == world.chat]
+        assert rows[0]["last_message"]["preview"].startswith("Consultation booked:")
     # Both sides are told: the slots message (now picked) and the line.
     for who in (world.consumer, world.expert_user):
         got = [json.loads(d.split("\n")[1][len("data: "):])["message"] for c, d in fake_redis.published
@@ -329,7 +338,7 @@ def test_slot_errors(live_db, client, chats_on, twin_jobs):  # noqa: F811
     world, slots = _booked_chat(live_db, client, chats_on, twin_jobs)
     bad = _booked(client, world, slots, "slot-9")
     assert bad.status_code == 422 and bad.json()["detail"] == {"code": "validation", "field": "option_id"}
-    text = [m for m in _messages(live_db, world.chat_id) if m.sender == "twin" and m.kind == "text"][0]
+    text = [m for m in _wi(live_db, world.chat_id) if m.kind == "text"][0]
     for message_id in (text.id, uuid.uuid4(), "not-a-uuid"):
         response = _as(client, world.consumer).post(f"/api/chats/{world.chat}/slots/{message_id}",
                                                     json={"option_id": "slot-1"})

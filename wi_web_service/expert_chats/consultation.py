@@ -1,7 +1,7 @@
 """The simulated one-to-one consultation. Nothing real happens: no
 calendar is read and nothing is charged.
 
-    start()    the user picked one of the expert's consultations: the twin's
+    start()    the user picked one of the expert's consultations: Wi's
                pending bubble is saved inside the request (the spinner)
     finish()   about a second later, in the background: the bubble becomes a
                FIXED text (no model) and a `slots` message follows with three
@@ -9,9 +9,11 @@ calendar is read and nothing is charged.
     pick()     the user taps a time: the option is marked, the chat's
                `booked_simulated_at` is set and a `booked` system line is written
 
-None of these messages is a twin turn (`twin_turns` and the stop rules are not
-touched), so they work with the twin paused or finished: it is a function of
-the app, not an answer. The times are the next three business days at
+These messages are Wi's, not the twin's (`sender="system"` with kind `text` /
+`slots`; the app signs them "Wi"): booking is a function of the app, not an
+answer, so it never counts as a twin turn, works with the twin paused or
+finished, and never shows "AI twin" right after "{Name} paused the AI twin"
+(Martin, 2026-12-07). The times are the next three business days at
 10:00, 15:00 and 17:00 in the user's time zone (else the expert's, else UTC).
 Callers own the session and run `hooks.notify_saved` after the commit. Never
 log message text.
@@ -85,7 +87,7 @@ def next_slots(now: datetime, zone_name: str) -> list[dict[str, str]]:
 
 async def start(session: AsyncSession, access: ChatAccess, duration_minutes: int) -> ExpertChatMessage:
     """Validate the duration (it must be one of the expert's consultations)
-    and save the twin's pending bubble. `access` comes from load_chat_for(lock=True)."""
+    and save Wi's pending bubble. `access` comes from load_chat_for(lock=True)."""
     chat = access.chat
     offered = (await session.execute(
         select(ExpertOffering.id).where(ExpertOffering.expert_id == chat.expert_id,
@@ -93,7 +95,7 @@ async def start(session: AsyncSession, access: ChatAccess, duration_minutes: int
     )).scalar_one_or_none()
     if offered is None:
         fail(422, "invalid_offering", field="duration_minutes")
-    pending = actions.new_message(chat.id, sender="twin", kind="text", body="", status="pending")
+    pending = actions.new_message(chat.id, sender="system", kind="text", body="", status="pending")
     await actions.save_messages(session, [pending])
     await session.flush()
     return pending
@@ -127,7 +129,7 @@ async def finish(chat_id: uuid.UUID, message_id: uuid.UUID, duration_minutes: in
         await session.flush()
         await session.refresh(message, ["created_at"])
         slots = actions.new_message(
-            chat.id, sender="twin", kind="slots", body=SLOTS_BODY,
+            chat.id, sender="system", kind="slots", body=SLOTS_BODY,
             meta={"duration": duration_minutes, "timezone": zone,
                   "options": next_slots(datetime.now(UTC), zone), "picked": None},
         )
@@ -166,5 +168,6 @@ async def pick(session: AsyncSession, access: ChatAccess, message_id: uuid.UUID,
               "duration": meta.get("duration"), "simulated": True},
     )
     await actions.save_messages(session, [line])
+    actions.touch(chat, [line])   # the booking is news: the chat moves up and shows it as its last message
     await session.flush()
     return message, line
