@@ -31,7 +31,7 @@ from .schemas import (
 
 WI_ID = "wi"
 WI_TITLE = "Wi"
-# Until the agent's conversation is wired in the Wi row has no last message.
+# The Wi row's preview while its chat is off (EXPERT_CHAT_WI_AGENT_ENABLED) or empty.
 WI_PREVIEW = "Ask me anything"
 NO_NAME_USER = "Wi user"
 NO_NAME_EXPERT = "Wi expert"
@@ -205,20 +205,34 @@ def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_aske
     )
 
 
-def _wi_summary(pinned_at: datetime | None) -> ChatSummary:
-    """The agent's chat: not a row of expert_chats. Never an unread count."""
+def _wi_summary(pinned_at: datetime | None, last: LastMessage | None = None) -> ChatSummary:
+    """The agent's chat: not a row of expert_chats. Never an unread count.
+    `last`: the conversation's real last message (wi_agent.last_message), when
+    the chat is on and it could be read; otherwise the fixed preview."""
     return ChatSummary(
         id=WI_ID, kind="wi", role="user", title=WI_TITLE, subtitle=None,
         avatar=Avatar(url=None, initials="W"),
-        last_message=LastMessage(preview=WI_PREVIEW, sender="wi", at=None, ticks=None),
+        last_message=last or LastMessage(preview=WI_PREVIEW, sender="wi", at=None, ticks=None),
         unread=0, pinned_at=pinned_at, twin=None, you_asked=False,
     )
 
 
+async def _wi_pinned_at(session: AsyncSession, user_id: uuid.UUID) -> datetime | None:
+    pinned_at: datetime | None = (await session.execute(
+        select(ChatListPref.wi_pinned_at).where(ChatListPref.user_id == user_id)
+    )).scalar_one_or_none()
+    return pinned_at
+
+
+async def wi_summary(session: AsyncSession, user_id: uuid.UUID, last: LastMessage | None) -> ChatSummary:
+    """The Wi row alone (the `chat` event after the agent answered)."""
+    return _wi_summary(await _wi_pinned_at(session, user_id), last)
+
+
 def _order_key(summary: ChatSummary, last_at: datetime | None) -> tuple[int, float, float, str]:
     """Pinned first, the most recently pinned on top; then the newest last
-    message on top. A chat with no message at all (the Wi row, for now) goes
-    last among the unpinned. The id keeps ties stable."""
+    message on top. A chat with no message at all (the Wi row without its
+    conversation) goes last among the unpinned. The id keeps ties stable."""
     if summary.pinned_at is not None:
         return (0, -summary.pinned_at.timestamp(), 0.0, summary.id)
     return (1, 0.0, -last_at.timestamp() if last_at is not None else float("inf"), summary.id)
@@ -226,14 +240,18 @@ def _order_key(summary: ChatSummary, last_at: datetime | None) -> tuple[int, flo
 
 async def load_summaries(
     session: AsyncSession, viewer: Viewer, *, chat_ids: list[uuid.UUID] | None = None, include_wi: bool = True,
+    wi_last: LastMessage | None = None,
 ) -> list[ChatSummary]:
     """My chats (as the user and, if I am an expert, as the expert), ordered
     as the list shows them; `chat_ids` restricts to some of them (chats that
-    are not mine never come back). `include_wi` adds the agent's row."""
-    return await _assemble(session, viewer, await _rows(session, viewer, chat_ids), include_wi)
+    are not mine never come back). `include_wi` adds the agent's row, with
+    `wi_last` as its last message when given."""
+    return await _assemble(session, viewer, await _rows(session, viewer, chat_ids), include_wi, wi_last)
 
 
-async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], include_wi: bool) -> list[ChatSummary]:
+async def _assemble(
+    session: AsyncSession, viewer: Viewer, rows: list[_Row], include_wi: bool, wi_last: LastMessage | None = None,
+) -> list[ChatSummary]:
     ids = [row.chat.id for row in rows]
     last = await _last_messages(session, ids) if ids else {}
     unread = await unread_counts(session, viewer, ids) if ids else {}
@@ -243,11 +261,8 @@ async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], inc
                            you_asked=row.role == "user" and viewer.is_expert)
         keyed.append((_order_key(summary, row.chat.last_message_at), summary))
     if include_wi:
-        pinned_at = (await session.execute(
-            select(ChatListPref.wi_pinned_at).where(ChatListPref.user_id == viewer.user_id)
-        )).scalar_one_or_none()
-        wi = _wi_summary(pinned_at)
-        keyed.append((_order_key(wi, None), wi))
+        wi = _wi_summary(await _wi_pinned_at(session, viewer.user_id), wi_last)
+        keyed.append((_order_key(wi, wi_last.at if wi_last is not None else None), wi))
     keyed.sort(key=lambda pair: pair[0])
     return [summary for _, summary in keyed]
 

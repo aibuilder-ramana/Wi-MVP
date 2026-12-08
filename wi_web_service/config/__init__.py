@@ -99,8 +99,9 @@ class AppConfig(BaseSettings):
     # (today the short chat links: {PUBLIC_BASE_URL}/c/{token}). Production:
     # https://beta.getwi.app. No trailing slash needed.
     public_base_url: str = Field(default="http://localhost:8003", alias="PUBLIC_BASE_URL")
-    # The Wi agent's chat inside the chat list. Off: that row shows a
-    # placeholder instead of the WhatsApp agent's conversation.
+    # The Wi agent's chat inside the chat list (expert_chats/wi_agent.py): the
+    # WhatsApp agent's conversation, and messages to it from the app. Off: that
+    # row shows a fixed preview and /api/chats/wi/* answers 404.
     expert_chat_wi_agent_enabled: bool = Field(default=False, alias="EXPERT_CHAT_WI_AGENT_ENABLED")
 
     def expert_google(self) -> str:

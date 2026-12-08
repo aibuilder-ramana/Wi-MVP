@@ -7,6 +7,8 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
     POST /api/chats/pin                         pin / unpin chats ("wi" included)
     POST /api/chats/twin                        the expert's global twin switch
     GET  /api/chats/events                      the real-time stream (SSE)
+    GET  /api/chats/wi/messages                 the chat with the Wi agent (wi_agent.py)
+    POST /api/chats/wi/messages                 a message to the Wi agent (answered by events)
     GET  /api/chats/{id}                        the chat and its newest messages
     GET  /api/chats/{id}/messages               older messages
     POST /api/chats/{id}/messages               send (idempotent by client_id)
@@ -20,7 +22,7 @@ Behind EXPERT_CHATS_ENABLED: off, every route is a 404.
 
 The user always comes from the session. A chat that is not mine, or does not
 exist, is a 404 `chat_not_found`. Routes with a fixed word (`me`, `pin`,
-`twin`, `events`, later `wi/...`) are declared before `/{chat_id}`.
+`twin`, `events`, `wi/...`) are declared before `/{chat_id}`.
 Every write publishes its real-time events (events.py) after the commit;
 a failure to publish never fails the request. Never log message text.
 """
@@ -35,7 +37,7 @@ from wi_common.db.session import db_manager
 from wi_web_service.expert_onboarding.router import fail
 
 from ..auth.session import CurrentUser
-from . import actions, consultation, events, expert_profile, hooks, twin, views
+from . import actions, consultation, events, expert_profile, hooks, twin, views, wi_agent
 from .access import ChatAccess, Viewer, load_chat_for, load_viewer, parse_chat_id
 from .deps import require_chats_enabled
 from .schemas import (
@@ -61,6 +63,9 @@ from .schemas import (
     TwinIn,
     TypingEvent,
     TypingIn,
+    WiMessage,
+    WiMessagesPage,
+    WiSendIn,
 )
 
 logger = logging.getLogger("wi_web_service.expert_chats")
@@ -91,9 +96,11 @@ async def me(user: User = CurrentUser) -> MeOut:
 
 @router.get("", response_model=ChatsOut)
 async def list_chats(user: User = CurrentUser) -> ChatsOut:
+    # Before the session: an HTTP call to wi-super-root, never inside a transaction.
+    wi_last = await wi_agent.last_message(user.id)
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
-        chats = await views.load_summaries(session, viewer)
+        chats = await views.load_summaries(session, viewer, wi_last=wi_last)
         moved = await actions.mark_delivered(session, viewer)
     await events.safely("ticks", events.ticks_changed(moved))
     return ChatsOut(chats=chats)
@@ -101,11 +108,12 @@ async def list_chats(user: User = CurrentUser) -> ChatsOut:
 
 @router.post("/pin", response_model=ChatsOut)
 async def pin(body: PinIn, user: User = CurrentUser) -> ChatsOut:
+    wi_last = await wi_agent.last_message(user.id) if views.WI_ID in body.ids else None
     async with db_manager.session() as session:
         viewer = await load_viewer(session, user)
         await actions.set_pins(session, viewer, body.ids, body.pinned)
         wanted = set(body.ids)
-        chats = [c for c in await views.load_summaries(session, viewer) if c.id in wanted]
+        chats = [c for c in await views.load_summaries(session, viewer, wi_last=wi_last) if c.id in wanted]
     await events.safely("chat", events.chats_changed(user.id, chats))
     return ChatsOut(chats=chats)
 
@@ -134,6 +142,25 @@ async def stream_events(user: User = CurrentUser) -> events.EventStreamResponse:
     user_id = user.id
     return events.EventStreamResponse(
         events.stream(user_id, slot, on_connected=lambda: events.deliver_on_connect(user_id)))
+
+
+@router.get("/wi/messages", response_model=WiMessagesPage, dependencies=[Depends(wi_agent.require_enabled)])
+async def wi_messages(
+    before: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=wi_agent.PAGE_SIZE, ge=1, le=wi_agent.MAX_PAGE_SIZE),
+    user: User = CurrentUser,
+) -> WiMessagesPage:
+    """The chat with the Wi agent: the same conversation as on WhatsApp,
+    oldest first; `before` (a message id, `next_before`) pages back."""
+    return await wi_agent.history(user.id, before, limit)
+
+
+@router.post("/wi/messages", response_model=WiMessage, dependencies=[Depends(wi_agent.require_enabled)])
+async def send_wi_message(body: WiSendIn, user: User = CurrentUser) -> WiMessage:
+    """A message (`text`) or a tapped button (`button_id`) to the Wi agent:
+    the user's bubble comes back pending at once, the answer by events.
+    Idempotent by client_id. Never sent on WhatsApp."""
+    return await wi_agent.send(user.id, body)
 
 
 @router.get("/{chat_id}", response_model=ChatDetail)

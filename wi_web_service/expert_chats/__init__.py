@@ -18,9 +18,11 @@ Modules, by layer:
     twin.py           the expert's AI twin: one reply at a time, mock or live
     consultation.py   the simulated one-to-one consultation (nothing is booked)
     expert_profile.py the expert's public profile for the user of a chat
+    wi_agent.py       the chat with the Wi agent (wi-super-root's thread; EXPERT_CHAT_WI_AGENT_ENABLED)
     deps.py           require_chats_enabled
 
 Tables: wi_common/db/models/expert_chat.py. Configuration: EXPERT_CHATS_ENABLED,
-EXPERT_TWIN_MODE, EXPERT_TWIN_MODEL, EXPERT_CHAT_LINK_TTL_HOURS, PUBLIC_BASE_URL
+EXPERT_TWIN_MODE, EXPERT_TWIN_MODEL, EXPERT_CHAT_LINK_TTL_HOURS, PUBLIC_BASE_URL,
+EXPERT_CHAT_WI_AGENT_ENABLED
 (see .env.example); the stream and the twin's lock need REDIS_URL.
 """

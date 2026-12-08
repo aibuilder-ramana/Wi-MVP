@@ -257,3 +257,78 @@ class TypingEvent(BaseModel):
 class ChatEvent(BaseModel):
     """`chat`: a row of my list changed (last message, unread, pin, twin)."""
     chat: ChatSummary
+
+
+# ---------------------------------------------------------------- the Wi agent's chat (E18)
+
+class WiButton(BaseModel):
+    id: str
+    title: str
+
+
+class WiCard(BaseModel):
+    """An action the front draws as a card ("connect_google": asks for a fresh link when tapped)."""
+    type: Literal["action"]
+    action: str
+    title: str
+
+
+class WiMessage(BaseModel):
+    """One bubble of the chat with the Wi agent (`chat_id` "wi"): the same
+    conversation the user has with Wi on WhatsApp, as wi-super-root derives it
+    from the agent's thread (wi_super_root/web_chat.py). `text_md` is Markdown.
+    `at` is exact for the user's messages; Wi's replies carry the time of the
+    question they answer (`at_exact` false), and very old ones may have none."""
+    id: str
+    role: Literal["user", "wi"]
+    text_md: str
+    at: datetime | None
+    at_exact: bool
+    # typed | tap (a button) | scheduled (Wi's answer to a scheduled task); null on Wi's replies.
+    source: Literal["typed", "tap", "scheduled"] | None = None
+    # Reply buttons: tapping one sends its `id` as `button_id`. The front keeps only
+    # the last group of Wi's buttons active.
+    buttons: list[WiButton] = []
+    cards: list[WiCard] = []
+    # Shown once (not in the history): what the agent sent that its thread does not keep.
+    ephemeral: bool = False
+    # Only the user's own message, while the agent works on it: pending, then done or failed.
+    status: Literal["done", "pending", "failed"] = "done"
+    client_id: str | None = None
+    # Why a pending message failed: the agent was busy with another message (try
+    # again in a minute) or the turn failed.
+    error: Literal["agent_busy", "failed"] | None = None
+
+
+class WiMessagesPage(BaseModel):
+    """GET /api/chats/wi/messages: oldest first; `next_before` pages back."""
+    messages: list[WiMessage]
+    has_more: bool
+    next_before: str | None = None
+    # Messages older than 30 days were summarized away: the front shows a separator.
+    older_summarized: bool = False
+
+
+class WiSendIn(BaseModel):
+    """Exactly one of `text` (1-4000 after trimming) or `button_id` (a button of Wi's).
+    `button_title` is the title of the tapped button, for its bubble."""
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str
+    text: str | None = None
+    button_id: str | None = None
+    button_title: str | None = None
+
+
+class WiTurn(BaseModel):
+    """What wi-super-root answers for one message (POST /internal/agent/message)."""
+    status: Literal["ok", "timeout", "failed"]
+    user_message: WiMessage
+    messages: list[WiMessage]
+
+
+class WiMessageEvent(BaseModel):
+    """`message` on the Wi chat: a bubble of the user or of Wi, new or finished
+    (the user's pending one comes back done or failed, matched by `client_id`)."""
+    chat_id: Literal["wi"]
+    message: WiMessage
