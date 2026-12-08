@@ -539,6 +539,44 @@ async def _one_turn_at_a_time(from_number: str) -> AsyncIterator[None]:
             _turn_locks.pop(from_number, None)
 
 
+class TurnBusy(Exception):
+    """Another turn for this person kept the lock past the wait."""
+
+
+@contextlib.asynccontextmanager
+async def one_turn_or_busy(from_number: str, wait_seconds: float) -> AsyncIterator[None]:
+    """The same lock as _one_turn_at_a_time - the same in-process lock and
+    advisory lock, keyed the same way (pass the digits of the number, as
+    Meta's `from` is) - for a turn from the Wi app (web_chat.py), so it never
+    runs beside a WhatsApp turn on the same thread. Unlike a WhatsApp turn,
+    which runs anyway after turn_timeout_seconds, it gives up: TurnBusy after
+    `wait_seconds`, and the app tells the user to try again."""
+    lock = _turn_locks.setdefault(from_number, asyncio.Lock())
+    _turn_waiters[from_number] = _turn_waiters.get(from_number, 0) + 1
+    deadline = time.monotonic() + wait_seconds
+    try:
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=wait_seconds)
+        except TimeoutError:
+            raise TurnBusy from None
+        try:
+            async with turn_lock.across_processes(from_number, max(deadline - time.monotonic(), 0.0)) as held:
+                if not held:
+                    raise TurnBusy
+                agent_telemetry.turns_in_progress.add(1)
+                try:
+                    yield
+                finally:
+                    agent_telemetry.turns_in_progress.add(-1)
+        finally:
+            lock.release()
+    finally:
+        _turn_waiters[from_number] -= 1
+        if not _turn_waiters[from_number]:       # nobody else waiting: forget the number
+            _turn_waiters.pop(from_number, None)
+            _turn_locks.pop(from_number, None)
+
+
 class _StillWorkingNotice:
     """Sends STILL_WORKING_MESSAGE once if the answer isn't ready after
     `after_seconds`. stop() cancels it if it hasn't gone yet, or waits for

@@ -40,6 +40,7 @@ from llm_gateway.budget import usage_metadata
 from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry as agent_telemetry
+from wi_super_root.agent import channel as agent_channel
 from wi_super_root.agent.answers import plan as answer_buttons
 from wi_super_root.agent.answers import run as answers
 from wi_super_root.agent.answers.run import ANSWER_ARTIFACT_KIND, RESEARCH_ARTIFACT_KIND
@@ -275,6 +276,17 @@ async def _route(graph: Any, user_id: uuid.UUID, question: str) -> tuple[router.
 
 async def ainvoke_agent(
     user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None = None,
+    channel: str = agent_channel.WHATSAPP,
+) -> AgentReply:
+    """channel: where the message came from. "web" (the Wi app,
+    wi_super_root/web_chat.py) turns off what a turn would otherwise send on
+    WhatsApp by itself (agent/channel.py); the default is WhatsApp, as before."""
+    with agent_channel.using(channel):
+        return await _ainvoke_agent(user_id, from_number, question, inbound_message_id, channel)
+
+
+async def _ainvoke_agent(
+    user_id: uuid.UUID, from_number: str, question: str, inbound_message_id: str | None, channel: str,
 ) -> AgentReply:
     # Only an allowlisted number gets the reminder tool and prompt; everyone
     # else is served by the unchanged agent (see FeatureFlags in
@@ -285,6 +297,7 @@ async def ainvoke_agent(
     # call without a result; the model would refuse the whole thread.
     await _repair(graph, user_id)
     config = _run_config(user_id, from_number, inbound_message_id)
+    config["configurable"]["channel"] = channel
 
     # Every message first: a tapped button goes straight to its item; a
     # typed one is read by the reply router (agent/reply/). Answers to what

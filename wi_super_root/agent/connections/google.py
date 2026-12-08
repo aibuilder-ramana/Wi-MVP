@@ -22,6 +22,7 @@ from wi_common.db.session import db_manager
 from wi_common.google import GoogleOAuthManager
 from wi_common.security.whatsapp_signing import mint_token
 from wi_meta import MetaWhatsAppClient, MetaWhatsAppConfig
+from wi_super_root.agent import channel as agent_channel
 from wi_super_root.config import get_settings
 
 logger = logging.getLogger("wi_super_root.agent.connections.google")
@@ -45,6 +46,8 @@ _CONNECT_LINK_PURPOSE = "connect"
 # top of that template every time (confirmed live 2026-11-05, reported
 # as an unwanted second message alongside the real connect button).
 CONNECT_ARTIFACT_KIND = "connect_prompt"
+# The text of the connect button's message (the Wi app shows it too: web_chat.py).
+CONNECT_BUTTON_BODY = "Connect your Google account so Wi can read your email and calendar."
 
 
 async def _load_active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
@@ -133,7 +136,13 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     only append a path suffix to its approved base URL, which put the token
     in the path. This is always sent in reply to the user's own message, so
     it is inside the 24-hour window and needs no template.
+
+    None on a turn from the Wi app (agent/channel.py): nothing goes to
+    WhatsApp, and the caller's text fallback - the link in the reply - is
+    what the app shows.
     """
+    if agent_channel.is_web():
+        return None
     async with db_manager.session() as session:
         user = await session.get(User, user_id)
     if user is None or not user.phone_number:
@@ -142,7 +151,7 @@ async def send_connect_prompt(user_id: uuid.UUID) -> str | None:
     to_number = user.phone_number.lstrip("+")
     wamid = await asyncio.to_thread(
         _whatsapp_client.send_cta_url_button, to_number,
-        "Connect your Google account so Wi can read your email and calendar.", "Connect Google", link,
+        CONNECT_BUTTON_BODY, "Connect Google", link,
     )
     if wamid:
         return "I just sent you a button to connect your Google account - tap it to continue."

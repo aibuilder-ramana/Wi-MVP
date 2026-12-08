@@ -27,6 +27,7 @@ from sqlalchemy import select
 from wi_common.db.models import PendingActionStatus, PendingAgentAction, User
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
+from wi_super_root.agent import channel as agent_channel
 from wi_super_root.agent.waiting import open_items
 from wi_super_root.agent.waiting import store as pending
 from wi_super_root.config import get_settings
@@ -60,6 +61,10 @@ async def queue(action: PendingAgentAction, from_number: str) -> tuple[str, dict
     seconds = window_seconds()
     send_at = datetime.now(UTC) + timedelta(seconds=seconds)
     action.payload = {**(action.payload or {}), "send_at": send_at.isoformat(), "from_number": from_number}
+    if agent_channel.is_web():
+        # Stored, not read at send time: the email goes out later, from the
+        # timer or from the sweep after a restart, outside the app's turn.
+        action.payload["channel"] = agent_channel.WEB
     action.expires_at = max(action.expires_at, send_at + GRACE)
     _schedule(action.id, seconds)
     telemetry.email_undo.add(1, {"outcome": "queued"})
@@ -102,8 +107,12 @@ async def send_due(action_id: uuid.UUID, now: datetime | None = None) -> str | N
             return None
         text, _ = await _executors()[KIND](claimed, session, claimed.user_id)
         user_id, from_number = claimed.user_id, str(claimed.payload.get("from_number") or "")
+        in_app = claimed.payload.get("channel") == agent_channel.WEB
     telemetry.email_undo.add(1, {"outcome": "sent"})
-    await _tell(user_id, from_number, text)
+    if in_app:
+        await _tell_in_app(user_id, from_number, text)
+    else:
+        await _tell(user_id, from_number, text)
     return text
 
 
@@ -152,3 +161,11 @@ async def _tell(user_id: uuid.UUID, from_number: str, text: str) -> None:
         if from_number:
             await asyncio.to_thread(send_text_message, from_number, text)
             await record_assistant_message(user_id, from_number, text)
+
+
+async def _tell_in_app(user_id: uuid.UUID, from_number: str, text: str) -> None:
+    """The same notice for an email confirmed in the Wi app: into the chat
+    only (the app shows the chat), never on WhatsApp. Best effort."""
+    from wi_super_root.agent.graph import record_assistant_message  # noqa: PLC0415 - graph imports drafts
+    with contextlib.suppress(Exception):
+        await record_assistant_message(user_id, from_number, text)
