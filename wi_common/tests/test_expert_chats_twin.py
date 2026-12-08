@@ -19,14 +19,16 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from llm_gateway.clients.embeddings import feature_hash_embedding
 from llm_gateway.usage import Feature
-from wi_common.db.models import ExpertChat, ExpertChatMessage
+from wi_common.db.models import ExpertChat, ExpertChatMessage, TwinRule
 from wi_common.db.session import db_manager
 from wi_common.tests.test_expert_chats_api import _as, _send, _world
 from wi_common.tests.test_expert_chats_open import QUESTION, chats_on  # noqa: F401 - fixture
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
 from wi_web_service.expert_chats import events, twin
+from wi_web_service.twin_training import llm as training_llm
 
 SECRET = "my-very-private-dog-question"
 
@@ -454,6 +456,37 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     assert "Pedro (you): **Twice a day** in summer." in second["user"]
     assert "User [new]: What about winter?" in second["user"]
     assert f"User: {QUESTION.strip()}" in second["user"]
+
+
+@requires_db
+def test_the_v2_flag_puts_the_experts_training_in_the_prompt(live_db, client, chats_on, twin_jobs, monkeypatch):  # noqa: F811
+    world = _world(live_db, client, chats_on)
+    live_db.add(TwinRule(expert_id=world.expert.id, text="Always ask about the dog's age", origin="manual"))
+    monkeypatch.setattr(get_settings().app, "expert_twin_training_enabled", True)
+    monkeypatch.setattr(get_settings().app, "expert_twin_mode", "live")
+    answer = FakeClient(json.dumps({"text": "Gently clean the ears.", "cannot_answer": False,
+                                    "grounding": "teaching", "used_source_ids": []}))
+    card_client = FakeClient("CARD FROM THE MODEL")
+    monkeypatch.setattr(twin, "_client", lambda user_id: answer)
+    monkeypatch.setattr(training_llm, "chat_client", lambda user_id: card_client)
+
+    async def fake_embed(text_: str, user_id: uuid.UUID) -> list[float]:
+        return feature_hash_embedding(text_, dim=1536)
+    monkeypatch.setattr(training_llm, "embed", fake_embed)
+
+    _arrive(client, world)
+    _run_jobs(twin_jobs)
+
+    [reply] = _twin_messages(live_db, world.chat_id)
+    assert reply.status == "done" and reply.body == "Gently clean the ears."
+    [answer_call] = answer.calls
+    system = answer_call["system"]
+    assert "<profile_card>" in system and "CARD FROM THE MODEL" in system
+    assert "<expert_rules>" in system and "Always ask about the dog's age" in system
+    assert '"grounding"' in system and "used_source_ids" in system
+    assert answer_call["response_format"]["json_schema"]["schema"]["required"] == [
+        "text", "cannot_answer", "grounding", "used_source_ids"]
+    assert len(card_client.calls) == 1
 
 
 @requires_db
