@@ -4,6 +4,10 @@ wi_common.security.service_auth): this service has a public domain for the
 Meta webhook, so private networking alone is not the boundary.
 
     POST   /internal/agent/run                 wi_nudges: run a scheduled task the user set up
+    GET    /internal/agent/history/{user_id}   wi-web-service: the agent's conversation, for the
+                                               Wi chat inside the app (web_chat.py)
+    POST   /internal/agent/message             wi-web-service: one message to the agent from the
+                                               app - answered in the app, nothing on WhatsApp
     POST   /internal/google-connected          wi-web-service: Google just connected - tell the
                                                user on WhatsApp and replay the waiting question
     POST   /internal/expert-booked             wi-web-service: a Wi Expert call was just booked -
@@ -29,7 +33,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -40,7 +44,7 @@ from wi_common.db.session import db_manager
 from wi_common.security.service_auth import require_service_token
 from wi_common.utils.phone import find_user_by_phone, phone_digits
 from wi_rag.graph import get_graph_service
-from wi_super_root import claude_connector
+from wi_super_root import claude_connector, web_chat
 from wi_super_root.agent.connections.google import CONNECT_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
@@ -141,6 +145,24 @@ async def run_agent_task(body: AgentRunRequest) -> dict[str, str]:
     reply = await ainvoke_agent(user_id, user.phone_number, f"{SCHEDULED_TASK_NOTE} {body.prompt}")
     await send_agent_reply(send_text_message, send_reply_buttons_message, user.phone_number, reply)
     return {"status": "sent", "run_id": body.run_id}
+
+
+@router.get("/agent/history/{user_id}", response_model=web_chat.HistoryPage)
+async def agent_history(
+    user_id: uuid.UUID, before: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=web_chat.PAGE_SIZE, ge=1, le=web_chat.MAX_PAGE_SIZE),
+) -> web_chat.HistoryPage:
+    """The user's conversation with Wi (WhatsApp and the app: one thread), as
+    the app shows it, oldest first; `before` (a message id) pages back."""
+    return await web_chat.history(user_id, before, limit)
+
+
+@router.post("/agent/message", response_model=web_chat.TurnOut)
+async def agent_message(body: web_chat.MessageIn) -> web_chat.TurnOut:
+    """One message (typed text or a tapped button) from the app, answered in
+    the response - never on WhatsApp. 409 agent_busy while another turn of
+    this person keeps running (web_chat.LOCK_WAIT_SECONDS)."""
+    return await web_chat.message(body)
 
 
 @router.post("/google-connected", response_model=dict)
