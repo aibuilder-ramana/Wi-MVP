@@ -6,7 +6,7 @@ Every problem we've seen with Wi (the agent, the services around it, and how we 
 - **What happened:** what the user saw, in their words where we have them. Otherwise, what the PR that found it describes.
 - **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live), `Unconfirmed` (seen once, cause not proven).
 
-Last updated: 2026-12-09 (after the #301 and #303 deploy).
+Last updated: 2026-12-09 (after the #306 deploy).
 
 ---
 
@@ -22,7 +22,6 @@ Last updated: 2026-12-09 (after the #301 and #303 deploy).
 
 | ID | Issue | What happened | Cause | Solution | Status |
 |---|---|---|---|---|---|
-| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message was its own turn | Messages sent close together are answered as one (a turn starts after a 1.5 s pause, at most 6 s); messages that arrive while Wi is answering are taken together by the next turn; a message that came in before the previous reply went out is marked as its follow-up, and the agent answers only what it adds (`whatsapp/inbox.py`) | In PR #306 |
 | W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step each judge it | The clarify step trusts the router's decision; one judge | Open |
 
 ### Accounts and sign-in
@@ -63,6 +62,7 @@ Last updated: 2026-12-09 (after the #301 and #303 deploy).
 
 | ID | Issue | What happened | Cause | Solution | Fixed |
 |---|---|---|---|---|---|
+| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message was its own turn | Messages sent close together are answered as one (a turn starts after a 1.5 s pause, at most 6 s); messages that arrive while Wi is answering are taken together by the next turn; a message that came in before the previous reply went out is marked as its follow-up, and the agent answers only what it adds (`whatsapp/inbox.py`) | Fixed #306 (9 Dec) |
 | W-009 | Clarifying questions skipped because of old questions | 9 Dec: "I have a itchy scalp. is it something to be concerned?" → no questions (log: `asked_before=true asked=0 assumed=0`) | The clarify step looked back 3 turns with no time limit; questions from an earlier day counted as just asked. It also listed nothing missing for a symptom. | Only questions from the last 2 hours count; for a symptom, how long / how bad / what else are facts to ask | Fixed #301 (9 Dec) |
 | W-101 | A new request taken as the answer to a waiting question | "reminde me on 7:25 ist to call mom" after the IAS plan offer → the IAS answer came again; "i want to prepare for ias exam" became an email's body | The reply router read new messages as answers to whatever was waiting | A per-answer `words` check; unclear → "Can't tell?" with [For that] [Something new] buttons | #277 (7 Dec) |
 | W-103 | Old buttons stopped working | Tapping a button later → "That question isn't open any more - just ask me again" | Timed-out waiting items were deleted | Kept inactive, not deleted; a tap still answers them (and reopens them) | #278 (7 Dec) |
