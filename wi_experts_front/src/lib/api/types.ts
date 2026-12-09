@@ -129,6 +129,12 @@ export interface ExpertiseOut {
 export interface FeaturesOut {
   /** EXPERT_TWIN_TRAINING_ENABLED: the optional onboarding round (X10). */
   twin_training: boolean;
+  /** EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30). */
+  calendar: boolean;
+  /** EXPERT_TWIN_SOURCES_ENABLED: "Add a source" in the Twin menu. */
+  sources: boolean;
+  /** FEATURE_GOOGLE_CONNECTORS_ENABLED: offer to connect Google Calendar. */
+  google_calendar: boolean;
 }
 
 export interface ExpertOut {

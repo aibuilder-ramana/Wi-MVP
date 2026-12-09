@@ -124,6 +124,10 @@ class AppConfig(BaseSettings):
     # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
     # by default; without it, those fields are not returned.
     expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
+    # The expert's Calendar tab (D29/D30): availability, consultations, and
+    # the front's four-tab bar. Off by default: the app is the one of today,
+    # and the calendar routes answer 404. Requires EXPERT_CHATS_ENABLED.
+    expert_calendar_enabled: bool = Field(default=False, alias="EXPERT_CALENDAR_ENABLED")
 
     def google_signin(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""

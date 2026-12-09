@@ -197,6 +197,9 @@ class ExpertiseOut(BaseModel):
 class FeaturesOut(BaseModel):
     """The flags the front needs to place the optional screens (X10)."""
     twin_training: bool
+    calendar: bool          # EXPERT_CALENDAR_ENABLED: the four-tab bar and Calendar (D29/D30)
+    sources: bool           # EXPERT_TWIN_SOURCES_ENABLED: "Add a source" in the Twin menu
+    google_calendar: bool   # FEATURE_GOOGLE_CONNECTORS_ENABLED: offer connecting Google Calendar
 
 
 class ExpertOut(BaseModel):
