@@ -30,6 +30,11 @@ from .expert import (
     TaxonomyDomain,
     TaxonomyExpertise,
 )
+from .expert_calendar import (
+    ExpertAvailability,
+    ExpertConsultation,
+    ExpertTimeOff,
+)
 from .expert_chat import (
     ChatLink,
     ChatListPref,
@@ -107,6 +112,7 @@ __all__ = [
     "Expert", "ExpertSource", "ExpertOffering", "ExpertConsent", "ExpertIdentityCheck",
     "ExpertExpertise", "ExpertCredential", "ExpertCredentialFile", "TaxonomyDomain", "TaxonomyExpertise",
     "ExpertTwin", "ExpertChat", "ExpertChatMessage", "ChatLink", "ChatListPref",
+    "ExpertAvailability", "ExpertTimeOff", "ExpertConsultation",
     "TwinSource", "TwinLearned", "TwinChunk", "TwinExample", "TwinRule",
     "TwinProfileCard", "TwinTestRun", "TwinQuestionSet",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
