@@ -44,6 +44,9 @@ class Feature(StrEnum):
     EXPERT_CHAT_TWIN = "expert.chat_twin"
     # Building and using the training's card, embeddings and answers (wi_web_service/twin_training/).
     EXPERT_TWIN_TRAINING = "expert.twin_training"
+    # Reading a twin source: its embeddings and "What Wi learned" (D27). It has
+    # its own per-expert cap so a big source never blocks training.
+    EXPERT_TWIN_SOURCES = "expert.twin_sources"
     # The Wi Experts onboarding's AI steps (ideas, profile, expertises).
     EXPERT_ONBOARDING = "expert.onboarding"
     CIRCLE_SEARCH = "circle.search"

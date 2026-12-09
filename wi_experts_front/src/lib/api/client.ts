@@ -89,6 +89,8 @@ function messageForCode(code: string | undefined, status: number): string {
       return "Upload the file again from Add a source.";
     case "twin_budget":
       return "You've reached today's training limit. Try again tomorrow.";
+    case "twin_sources_budget":
+      return "You've added a lot today. Try again tomorrow.";
     case "question_expired":
       return "Those questions expired. Get four new ones.";
     case "answers_not_ready":

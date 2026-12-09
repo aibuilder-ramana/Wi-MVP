@@ -158,6 +158,7 @@ async def create_source(body: SourceCreateIn, user: User = CurrentUser) -> Sourc
     kind = "video" if youtube.video_id(url) else "link"
     async with db_manager.session() as session:
         expert = await _expert(session, user)
+        await budget.ensure_sources(session, expert.id)
         source = TwinSource(expert_id=expert.id, kind=kind, role=body.role, url=url, status="reading")
         session.add(source)
         await session.flush()
@@ -185,6 +186,7 @@ async def create_source_file(role: str = Form(...),  # noqa: B008
     title = (file.filename or "File")[:500]
     async with db_manager.session() as session:
         expert = await _expert(session, user)
+        await budget.ensure_sources(session, expert.id)
         source = TwinSource(expert_id=expert.id, kind="file", role=role, title=title, status="reading")
         session.add(source)
         await session.flush()
@@ -239,6 +241,7 @@ async def retry_source(source_id: str, user: User = CurrentUser) -> SourceOut:
             fail(422, "reupload")
         if source.status == "reading":
             fail(409, "reading")
+        await budget.ensure_sources(session, expert.id)
         await session.execute(delete(TwinLearned).where(TwinLearned.source_id == source.id))
         await session.execute(delete(TwinChunk).where(TwinChunk.source_id == source.id))
         source.status, source.error = "reading", None

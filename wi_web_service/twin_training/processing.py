@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from llm_gateway.usage import Feature
 from wi_common.db.models import Expert, TwinChunk, TwinLearned, TwinSource
 from wi_common.db.session import db_manager
 from wi_web_service.config import get_settings
@@ -118,16 +119,15 @@ async def process(source_id: uuid.UUID, *, text: str | None = None, title: str |
             expert_user_id = expert.user_id
         page_title, source_text, _ = await _read(source_snapshot, text=text, title=title)
         points = await extract.points(source_text, expert_user_id=expert_user_id,
-                                      live=get_settings().app.expert_twin_live())
+                                      live=get_settings().app.expert_twin_live(),
+                                      feature=Feature.EXPERT_TWIN_SOURCES)
+        chunks = extract.chunks(source_text)
+        vectors = await llm.embed_many(chunks, expert_user_id, feature=Feature.EXPERT_TWIN_SOURCES)
         embedded: list[tuple[int, str, list[float]]] = []
-        for position, chunk in enumerate(extract.chunks(source_text)):
-            try:
-                vector = await llm.embed(chunk, expert_user_id)
-            except Exception as error:  # noqa: BLE001 - a missing chunk must not lose the points
-                logger.warning("twin training: chunk embedding failed",
-                               extra={"source_id": str(source_id), "error": type(error).__name__})
-                continue
-            if len(vector) == llm.EMBEDDING_DIM:
+        for position, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
+            # A failed batch leaves None for its positions; the other chunks and
+            # the points are still saved.
+            if vector is not None and len(vector) == llm.EMBEDDING_DIM:
                 embedded.append((position, chunk, vector))
 
         async with db_manager.session() as session:

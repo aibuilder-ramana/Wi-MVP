@@ -5,6 +5,7 @@
   "files": [
     "assets/Logos/README.md",
     "components/AddField/README.md",
+    "components/AddSourceSheet/README.md",
     "components/AnswerChoice/README.md",
     "components/Avatar/README.md",
     "components/Badge/README.md",
@@ -72,6 +73,11 @@
       "name": "AddField",
       "group": "Inputs",
       "summary": "One-line input to add an item to a list, with a + button that turns on at 3 characters."
+    },
+    {
+      "name": "AddSourceSheet",
+      "group": "Containers",
+      "summary": "Add a link or file as a twin source; the daily source cap has its own message."
     },
     {
       "name": "AnswerChoice",

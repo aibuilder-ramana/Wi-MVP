@@ -9,14 +9,15 @@ finish.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from llm_gateway.usage import Feature
-from wi_common.db.models import LLMUsageDaily
+from wi_common.db.models import LLMUsageDaily, TwinSource
 from wi_web_service.expert_onboarding.router import fail
 
 TRAINING_CALLS_PER_DAY = 200
+SOURCES_PER_DAY = 10
 
 
 async def used_today(session: AsyncSession, user_id: uuid.UUID) -> int:
@@ -34,3 +35,25 @@ async def ensure(session: AsyncSession, user_id: uuid.UUID, *, extra: int = 1) -
     """429 `twin_budget` when this expert is at the cap for today."""
     if await used_today(session, user_id) + extra > TRAINING_CALLS_PER_DAY:
         fail(429, "twin_budget")
+
+
+async def sources_today(session: AsyncSession, expert_id: uuid.UUID) -> int:
+    """Sources created or touched today: a new one or a reprocessed one.
+
+    The row is the unit: retrying or reviewing a source already created today
+    counts once. The check is approximate by design, like the training cap.
+    """
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    count = await session.scalar(
+        select(func.count()).select_from(TwinSource).where(
+            TwinSource.expert_id == expert_id,
+            or_(TwinSource.created_at >= start, TwinSource.updated_at >= start),
+        )
+    )
+    return int(count or 0)
+
+
+async def ensure_sources(session: AsyncSession, expert_id: uuid.UUID, *, extra: int = 1) -> None:
+    """429 `twin_sources_budget` when this expert is at the daily source cap."""
+    if await sources_today(session, expert_id) + extra > SOURCES_PER_DAY:
+        fail(429, "twin_sources_budget")

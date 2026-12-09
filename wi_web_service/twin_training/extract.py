@@ -9,6 +9,7 @@ from typing import Any
 from bs4 import BeautifulSoup
 
 from llm_gateway.clients import acomplete
+from llm_gateway.usage import Feature
 from wi_web_service.expert_onboarding import resume
 
 from . import llm
@@ -109,7 +110,8 @@ POINTS_FORMAT: dict[str, Any] = {
 }
 
 
-async def points(text: str, *, expert_user_id: uuid.UUID, live: bool) -> list[str]:
+async def points(text: str, *, expert_user_id: uuid.UUID, live: bool,
+                 feature: Feature = Feature.EXPERT_TWIN_TRAINING) -> list[str]:
     """5–12 concrete points the expert can keep or drop; never invented."""
     if not live:
         return _mock_points(text)
@@ -119,7 +121,8 @@ async def points(text: str, *, expert_user_id: uuid.UUID, live: bool) -> list[st
         "what the source says; do not add advice or invent anything. Return JSON only."
     )
     try:
-        raw = await acomplete(llm.chat_client(expert_user_id), system, text[:30_000], 800, POINTS_FORMAT, 0.2)
+        raw = await acomplete(llm.chat_client(expert_user_id, feature=feature), system, text[:30_000],
+                              800, POINTS_FORMAT, 0.2)
         data = json.loads(raw)
         values = data.get("points") if isinstance(data, dict) else None
         if isinstance(values, list):
