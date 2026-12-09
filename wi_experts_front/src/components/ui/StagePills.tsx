@@ -16,10 +16,11 @@ export function StagePills({ stage }: { stage: ConsultationStage }) {
           key={label}
           aria-current={i === active ? "step" : undefined}
           className={cn(
-            "tag flex-1 rounded-pill px-3 py-1.5 text-center",
+            // The same 1px border on every pill keeps all three the same height; flex centers the text.
+            "tag flex flex-1 items-center justify-center rounded-pill border px-3 py-1.5 text-center",
             i === active
-              ? "bg-brand-blue text-white"
-              : "border border-border-subtle bg-surface-card text-text-secondary",
+              ? "border-brand-blue bg-brand-blue text-white"
+              : "border-border-subtle bg-surface-card text-text-secondary",
           )}
         >
           {label}
