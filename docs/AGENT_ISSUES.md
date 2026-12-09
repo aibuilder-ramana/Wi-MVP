@@ -1,10 +1,10 @@
 # Wi agent: issues log
 
-Every problem we've seen with the Wi agent, what the user saw, why it happened, and where it stands. It's a living list: **every PR that fixes or finds an issue updates its row in the same PR.**
+Every problem we've seen with Wi (the agent, the services around it, and how we ship), from 9 Nov 2026 on: what happened, why, what we did about it, and where it stands. It's a living list: **every PR that fixes or finds an issue updates its row in the same PR.**
 
-- **IDs never change.** A new issue gets the next number. A fixed one moves to *Fixed*, with its PR and date.
-- **Example:** what the user actually saw, in their words where we have them.
-- **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live in production), `Unconfirmed` (seen once, cause not proven).
+- **IDs never change.** Open issues are W-0xx, fixed ones W-1xx. A new issue gets the next free number. A fixed one keeps its number and moves to *Fixed*.
+- **What happened:** what the user saw, in their words where we have them. Otherwise, what the PR that found it describes.
+- **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live), `Unconfirmed` (seen once, cause not proven).
 
 Last updated: 2026-12-09.
 
@@ -14,67 +14,129 @@ Last updated: 2026-12-09.
 
 ### Calendar
 
-| ID | Issue | Example | Cause | Status |
-|---|---|---|---|---|
-| W-001 | Past meetings are invisible | 9 Dec, 10:21 PM: "can you again send this invite to all people for tomorrow 8:30 … online skin care specialist" → "I couldn't find the event" | Every calendar lookup searches only from now onward (`timeMin=now` in `calendar_tool.py`). The meeting was at 9 PM and had passed. There is no tool for past meetings. | Open |
-| W-002 | "Send the invite to the same people" creates a meeting with nobody | The same thread: Wi created "Meeting with Online Skin Care Specialist" with no attendees | Wi couldn't read the old meeting (W-001), so it didn't know who was invited. It can't copy attendees from a meeting. | Open |
-| W-003 | Can't add people to an existing meeting; asks the time again instead | "did you add other people." → "When should it be - which day and time?" (asked a second time) | `draft_update_event` changes title, time and place only, not attendees. The agent fell back to creating a new meeting without a time, and the create tool asked for it again. | Open |
-| W-004 | A meeting meant to invite people was added silently as a private hold | "Added to your calendar: Meeting with Online Skin Care Specialist…": no Yes/No, no invites | A meeting with no attendees is added at once with [Undo] (#272). Because of W-002 it had no attendees, so the user's intent to invite was lost. | Open |
-| W-005 | Raw machine timestamps in replies | "Added to your calendar: …, 2026-12-10T08:30:00+05:30 to 2026-12-10T09:00:00+05:30." | The confirmation prints the ISO strings instead of "Thu 10 Dec, 8:30–9:00 AM". | Open |
-| W-006 | "Check the meetings from Gmail" doesn't look in Gmail | 9 Dec, 2:18 PM: "Check the meetings from gmail" → "There are no upcoming meetings on your Google Calendar either" | The agent re-read the calendar. It never searched Gmail for invitation emails. | Open |
-| W-007 | "No meetings" when Google access has probably lapsed | 9 Dec, 2:18 PM: "Upcoming meetings" → "There are no upcoming meetings"; 7:15 PM "You're connected! ✅"; 7:32 PM the same question lists meetings | Likely the connection needed reconnecting, and Wi said "none" instead of "reconnect Google". The logs from that time are gone (they reset on each deploy), so this isn't proven. | Unconfirmed |
+| ID | Issue | What happened | Cause | Solution | Status |
+|---|---|---|---|---|---|
+| W-001 | Past meetings are invisible | 9 Dec, 10:21 PM: "can you again send this invite to all people for tomorrow 8:30 … online skin care specialist" → "I couldn't find the event" | Every calendar lookup started at now (`timeMin=now`). The meeting at 9 PM had passed. | New `find_events`: by name, person or place, 30 days back to 60 ahead, each marked (past), with who was invited | In PR #303 |
+| W-002 | "Send it to the same people" invites nobody | Same thread: a meeting was created with no attendees | Wi couldn't read the old meeting (W-001) and couldn't copy its people | `draft_create_event(same_people_as=…)`: code copies the people of the named meeting. If it can't tell which meeting, it says so | In PR #303 |
+| W-003 | Can't add people to a meeting; asks the time again | "did you add other people." → "When should it be - which day and time?" (a second time) | `draft_update_event` couldn't change attendees, so the agent drafted a new event without a time | `draft_update_event(add_attendees, remove_attendees)`, keeping existing guests' replies; the prompt forbids a new event for this | In PR #303 |
+| W-004 | Invites not sent | Meetings with people were created without anyone getting an email | `events.insert` / `patch` didn't pass `sendUpdates`, so Google sends nothing | `sendUpdates="all"`; drafts say "inviting X (they get an email invite)" | In PR #303 |
+| W-005 | Raw machine timestamps in replies | "Added to your calendar: …, 2026-12-10T08:30:00+05:30 to 2026-12-10T09:00:00+05:30." | ISO strings printed as they are | `when_text`: "Thu 10 Dec, 8:30-9:00 AM" in every calendar reply | In PR #303 |
+| W-006 | "Check the meetings from Gmail" doesn't look in Gmail | 9 Dec, 2:18 PM: → "There are no upcoming meetings on your Google Calendar either" | The agent re-read the calendar only | Prompt: for meetings "in my Gmail", also `search_emails` for the invitation | In PR #303 |
+| W-007 | "No meetings" when Google access has probably lapsed | 9 Dec, 2:18 PM: "Upcoming meetings" → none; 7:15 PM "You're connected! ✅"; 7:32 PM the same question lists meetings | Likely the connection needed reconnecting. Logs from that time are gone (W-015). | Check the connection state in that answer path; say "reconnect Google" with the button, never "none" | Unconfirmed |
 
 ### Conversation
 
-| ID | Issue | Example | Cause | Status |
-|---|---|---|---|---|
-| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical "couldn't find the event" replies | Each WhatsApp message is its own turn. Quick follow-ups aren't merged. | Open |
-| W-009 | Clarifying questions skipped because of old questions | 9 Dec: "I have a itchy scalp. is it something to be concerned?" → no questions (log: `asked_before=true asked=0 assumed=0`) | The clarify step looked back 3 turns with no time limit. Questions from an earlier day counted as just asked, and the model took the new message as their answer. It also listed nothing missing for a symptom. | In PR #301 (2-hour limit, symptom rule) |
-| W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the reply router said `decision="new"`, but the clarify step overruled it | The router (#277) and the clarify step each judge it, and they can disagree. Planned: the clarify step trusts the router. | Open |
+| ID | Issue | What happened | Cause | Solution | Status |
+|---|---|---|---|---|---|
+| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message is its own turn | Merge messages that arrive a few seconds apart into one turn | Open |
+| W-009 | Clarifying questions skipped because of old questions | 9 Dec: "I have a itchy scalp. is it something to be concerned?" → no questions (log: `asked_before=true asked=0 assumed=0`) | The clarify step looked back 3 turns with no time limit; questions from an earlier day counted as just asked. It also listed nothing missing for a symptom. | Only questions from the last 2 hours count; for a symptom, how long / how bad / what else are facts to ask | In PR #301 |
+| W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step each judge it | The clarify step trusts the router's decision; one judge | Open |
 
 ### Accounts and sign-in
 
-| ID | Issue | Example | Cause | Status |
-|---|---|---|---|---|
-| W-011 | The ChatGPT/Claude connector turns away new people | Someone who picks ChatGPT on the welcome page has no Wi account yet, so the connector's sign-in refuses them | The connector's consent page accepts existing accounts only. Agreed: the connector gets no sign-in, and Google sign-in happens on the expert link. | Open |
-| W-012 | Only one Google account is ever used | A user with work and personal Gmail: Wi reads and sends from whichever connection comes up first | Gmail and Calendar tools use `.first()` on the user's connections (`agent/connections/google.py`). | Open |
-| W-013 | Website sign-in by phone code | Codes are a paid message each, can go missing, and need typing | Replaced by Continue with Google. | In PR #293 (needs the redirect URI in Google Cloud and `GOOGLE_SIGNIN_MODE=live`) |
-| W-014 | Google sign-in by someone who only used WhatsApp creates a second, empty account | A WhatsApp user who never connected Google signs in on the website | Nothing links that Google account to their phone yet. Planned: combine accounts when the same person shows up both ways. | Open (follows W-013) |
+| ID | Issue | What happened | Cause | Solution | Status |
+|---|---|---|---|---|---|
+| W-011 | The ChatGPT/Claude connector turns away new people | Someone who picks ChatGPT on the welcome page has no Wi account, and the connector's sign-in refuses them | The consent page accepts existing accounts only | Agreed: no sign-in in the connector. The expert card carries a unique link; Google sign-in happens there and links the profile | Open |
+| W-012 | Only one Google account is ever used | A user with work and personal Gmail: Wi uses whichever connection comes first | Tools take `.first()` of the connections (`agent/connections/google.py`) | Read across all accounts; ask "from which account?" with buttons when sending; a primary account; one Google account belongs to one Wi account | Open |
+| W-013 | Website sign-in by phone code | Codes cost a message each, can go missing, and need typing | — | Continue with Google (identity only); welcome page shows ChatGPT and WhatsApp | In PR #293 (needs the redirect URI in Google Cloud and `GOOGLE_SIGNIN_MODE=live`) |
+| W-014 | A WhatsApp-only user who signs in with Google gets a second, empty account | — | Nothing links that Google account to their phone yet | Combine accounts when the same person shows up both ways, after a one-tap confirm | Open |
 
 ### Operations
 
-| ID | Issue | Example | Cause | Status |
-|---|---|---|---|---|
-| W-015 | Logs disappear on every deploy | W-007 and W-009 couldn't be traced back | Railway keeps a deployment's logs only. The Grafana/Loki stack is built (#137–#141) but waits for a go-ahead. | Open |
-| W-016 | GitHub Actions blocked by billing | Since 30 Nov: every merge needs local checks and a hand deploy (`make deploy`) | Account payment issue. | Open (not code) |
-| W-017 | Tool calls aren't logged | For W-001 to W-003 the log shows the routing, not which calendar tool ran with what | Only routing, clarify and criticality decisions are logged per turn. | Open |
+| ID | Issue | What happened | Cause | Solution | Status |
+|---|---|---|---|---|---|
+| W-015 | Logs disappear on every deploy | W-007 and W-009 couldn't be traced back | Railway keeps one deployment's logs | Turn on the Grafana/Loki stack in production (built in #137–#142, waiting for a go-ahead) | Open |
+| W-016 | GitHub Actions blocked by billing | Since 30 Nov every merge needs local checks and a hand deploy | Account payment issue | Fix billing; until then, local CI and `make deploy` | Open (not code) |
+| W-017 | Tool calls aren't logged | For W-001 to W-003 the log shows routing, not which calendar tool ran | Only routing, clarify and criticality decisions are logged | Log each tool call's name and outcome (no content) | Open |
+| W-018 | The local test database can't run all tests | 8 retention tests error: `type "vector" does not exist` | `twin_chunks` (#291) needs pgvector; the local image is plain `postgres:16-alpine` | Use a pgvector image for the local test DB (check CI too) | Open |
 
 ---
 
 ## Fixed
 
-| ID | Issue | Example | Cause | Fixed |
-|---|---|---|---|---|
-| W-101 | A new request taken as the answer to a waiting question | "reminde me on 7:25 ist to call mom" after the IAS plan offer → the IAS answer came again; "i want to prepare for ias exam" taken as the body of a pending email | The reply router read the new message as an answer to whatever was waiting | #277 (7 Dec): new, or Wi asks "Can't tell?" with buttons |
-| W-102 | A bare evening time set for the next morning | "remind me on 7:25" at 7 PM → 7:25 AM tomorrow | A bare hour defaulted to AM | #277 (7 Dec): the next time the clock reads it |
-| W-103 | Old buttons stopped working | Tapping a button after a while → "That question isn't open any more - just ask me again" | Timed-out waiting items were deleted | #278 (7 Dec): kept inactive, taps still answer them |
-| W-104 | Choices asked as typed text | Clarify options, missing details and "which one?" needed typing | No buttons on those questions | #279 (7 Dec) |
-| W-105 | The time-zone question had no buttons | "What time zone are you in?" for a +1 number | Nothing offered | #280 (7 Dec): the country's main zones as buttons |
-| W-106 | A restart mid-reply broke the chat or lost the answer | A deploy during a turn left the thread broken | The turn wasn't recoverable | #184 (29 Nov) |
-| W-107 | An apology for an answer that had already gone out | Wi apologised for a failure after its answer had reached the user | The error path didn't know the reply was already sent | #185 (29 Nov) |
-| W-108 | The same action could happen twice | A double "yes" or a re-sent webhook | No lock around carrying out a draft | #265 (6 Dec) |
-| W-109 | An email could plant recipients into a draft | Addresses inside an email ended up as draft recipients | Tool results were trusted | #267 (6 Dec) |
-| W-110 | Endless tool loops | A turn kept calling tools | No cap | #239 (5 Dec): at most 10 rounds |
-| W-111 | Several clarifying rounds in one turn, and asking after the user had answered | Questions asked again after an answer | Clarify ran in several places | #207, #209, #210 (4 Dec) |
-| W-112 | Claude connector failed in production | Connector didn't load; sign-in redirect blocked | MCP library hidden by a folder name (#214); no Redis in production (#216); blocked redirect (#224) | 4 Dec |
-| W-113 | Production OpenAI credits drained | Live evals run during PR work used up the credits | Evals ran against the production key | 4 Dec: evals are never run automatically, and the daily budget stays at $5 |
-| W-114 | A button tap answered an older waiting item instead of its own; interrupted questions were left hanging | Tapping a button on one question acted on a different waiting item | Taps didn't carry their item's id; parked questions had no way back | #219, #220 (4 Dec): taps carry their item's id; [Finish it] [Drop it] |
+### Conversation and replies
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-101 | A new request taken as the answer to a waiting question | "reminde me on 7:25 ist to call mom" after the IAS plan offer → the IAS answer came again; "i want to prepare for ias exam" became an email's body | The reply router read new messages as answers to whatever was waiting | A per-answer `words` check; unclear → "Can't tell?" with [For that] [Something new] buttons | #277 (7 Dec) |
+| W-103 | Old buttons stopped working | Tapping a button later → "That question isn't open any more - just ask me again" | Timed-out waiting items were deleted | Kept inactive, not deleted; a tap still answers them (and reopens them) | #278 (7 Dec) |
+| W-104 | Choices had to be typed | Clarify options, missing details and "which one?" needed typing | No buttons on those questions | Buttons wherever Wi asks a choice (max 3, ≤20 characters) | #279 (7 Dec) |
+| W-106 | A restart mid-reply broke the chat or lost the answer | A deploy during a turn left the thread broken | The interrupted turn wasn't recoverable | Thread repair plus a recovery sweep; Railway drains for 200 s | #184 (29 Nov) |
+| W-107 | An apology for an answer already sent | Wi apologised for a failure after its answer had reached the user | The error path didn't know the reply had gone | It checks whether the reply was sent first | #185 (29 Nov) |
+| W-108 | The same action could happen twice | A double "yes" or a re-sent webhook | No lock when carrying out a draft | Drafts claimed under a row lock; turns locked across processes | #265 (6 Dec) |
+| W-110 | Endless tool loops | A turn kept calling tools | No cap | At most 10 tool rounds, then Wi's own message | #239 (5 Dec) |
+| W-111 | Several rounds of clarifying questions, or asking after the user answered | Questions asked again after an answer | Clarify ran in several places | Clarification only inside `get_answer`; one set per turn; only a real answer ends the asking | #207, #209, #210 (4 Dec) |
+| W-114 | A tap answered a different waiting item; interrupted questions were left hanging | Tapping a button on one question acted on another | Taps didn't carry their item's id | Taps carry their item's id; [Finish it] [Drop it] for parked questions | #219, #220 (4 Dec) |
+| W-115 | Two messages from one person handled at the same time | Messages close together ran as parallel turns | No per-person ordering | One turn at a time per person, a "still working" note, a time limit | #170 (26 Nov) |
+| W-116 | Ambiguous high-stakes questions answered on a guess | "is 5 mg enough for her?" could be read several ways | One reading of the question | A second reading for high-stakes questions, adding the facts the readings disagree on | #275 (7 Dec) |
+| W-117 | A new number's first message got only the welcome | "remind me to call mom at 6" as a first message was lost behind the welcome | Signup ran a separate one-tool agent | Signup in plain code; the first message is then answered normally | #253 (6 Dec) |
+
+### Reminders and time
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-102 | An evening time set for the next morning | "remind me on 7:25" at 7 PM → 7:25 AM tomorrow | A bare hour defaulted to AM | A bare hour means the next time the clock reads it (late-night hours excepted) | #277 (7 Dec) |
+| W-105 | The time-zone question had no buttons | "What time zone are you in?" for a +1 number | Nothing offered | The phone country's main zones as buttons, with the time there now | #280 (7 Dec) |
+| W-118 | Impossible dates silently moved | A date like 31 Feb was quietly changed to another day | The time grammar rolled it over | Refused and asked instead | #121 (19 Nov) |
+| W-119 | Named days not understood | "next week monday", "by Friday" | The grammar didn't know them | Read; later replaced by one narrow model call with code checks (no regexes) | #58 (10 Nov), #257 (6 Dec) |
+| W-120 | Times read in the wrong time zone | The agent read times in UTC; reminders and the agent could disagree on the zone | Several zone sources | One zone per user (`users.timezone`), user > calendar > phone; the agent and reminders use the same rule | #84, #88 (17 Nov), #259 (6 Dec) |
+| W-121 | A reschedule landed on the wrong date | Moving a meeting's time changed its date | — (reported in #90) | Fixed in #90; later `new_start_time` keeps the event's own date and length | #90 (18 Nov) |
+| W-122 | The deadline question flow was broken | Answers, timing, stale emails, time zone and date all misbehaved | Several bugs in one flow | Fixed together | #53 (9 Nov) |
+| W-123 | False payment alarms | Nudges about payments that didn't need one | — | Only failed, overdue and due-today payments, with fewer false alarms | #55 (9 Nov) |
+| W-124 | Reminders moved to Google Cloud Tasks, which the user didn't want | — | A design choice the user rejected | Back to the worker polling and sending | #144 → #147 (22 Nov) |
+
+### Calendar and email
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-109 | An email could plant recipients into a draft | Addresses in an email ended up as recipients | Tool results were trusted | Email and invite text is data; planted recipients are flagged; changed drafts close the old one | #267 (6 Dec) |
+| W-125 | A sent email couldn't be taken back | A "yes" sent immediately | No delay | A yes sends after 20 seconds, with [Undo] until then | #269 (6 Dec) |
+| W-126 | Wi Expert sent a bare link | Users got a URL instead of expert cards | — | Always cards, as an approved WhatsApp template | #65, #66 (10 Nov) |
+
+### Memory
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-127 | A wrongly saved fact couldn't be undone easily | "I'll remember: X" with no way back | — | [Undo] on every new memory; each fact records the message it came from | #273 (6 Dec), #281 (7 Dec) |
+| W-128 | Chats grew forever | Every turn was kept | No retention | 30 days kept, older turns summarised; fully expired threads deleted; one bad thread can't stop the sweep | #154 (25 Nov), #179 (28 Nov) |
+
+### Reliability
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-112 | The Claude connector failed in production | The connector didn't load; sign-in redirect blocked | A folder name hid the MCP library; no Redis in production; a blocked redirect | Renamed (#214); no Redis needed (#216); return by link (#224) | 4 Dec |
+| W-129 | wi-super-root wouldn't start without Neo4j | A Neo4j outage took the agent down | Startup required it | Starts anyway | #100 (18 Nov) |
+| W-130 | Swiggy errors corrupted the conversation | A failing food tool broke the thread | Exceptions escaped the tool | Caught in the tools | #104, #105 (19 Nov) |
+| W-131 | Errors swallowed silently | Failures left no trace | Bare `except` | Every broad except logs the traceback or says why not | #93, #96 (18 Nov) |
+| W-132 | The outbox relay died on a database blip | Ingestion stopped after a short outage | No retry | Survives the blip; volume alert added | #152 (24 Nov) |
+| W-133 | Model calls held threads | Slow replies under load | Sync SDK calls | Async SDK calls, shared clients, load metrics | #180 (28 Nov) |
+| W-134 | Code older than the database could deploy | Risk of old code on a newer schema | No check | A schema guard refuses it; `make deploy`; CI refuses a migration since the last deploy | #76 (12 Nov), #104 (19 Nov) |
+
+### Security and privacy
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-135 | llm-gateway `/v1` routes open to the internet | Anyone could call the model through it | No auth on those routes | Closed; service token on all services | #110 (19 Nov) |
+| W-136 | One user's topic labels could show to another | A cross-user leak in the website's topics | Missing user filter | Filtered by user | #128 (19 Nov) |
+| W-137 | Email content stored | Email bodies were kept in the database | Ingestion stored them | Never stored: sent inside a Kafka event kept for 1 hour | #57 (10 Nov), #70 (12 Nov) |
+| W-138 | Sign-in weaknesses found before CASA | ZAP findings; sign-out only client-side; reusable codes; 500 on too many code attempts | — | ZAP fixes, server-side sign-out, Secure cookies, single-use codes and links, CSRF check, token redaction | #113, #133, #134 (19 Nov), #148 (22 Nov), #157 (25 Nov) |
+| W-139 | Scripts could run inline on the website | CSP allowed `unsafe-inline` | — | Strict script CSP with nonces | #75 (12 Nov) |
+
+### Cost and operations
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-113 | Production OpenAI credits drained | Live evals during PR work used up the credits (4 Dec) | Evals ran against the production key | Evals are never run automatically; the budget stays at $5 a day; every new model path is stubbed in tests | 4 Dec |
+| W-140 | No cap on model spend | Spend could run away | No limit | $5 a day cap in llm_gateway | #63 (10 Nov) |
+| W-141 | CI deployed a commit main had moved past; CI red on a library release | A stale deploy; opentelemetry 1.46 broke CI | — | Deploy only the latest main; test production's exact versions | #227, #231, #232 (4–5 Dec) |
+| W-142 | Other people's PRs merged without their go-ahead | #146, #173 and #78 were merged | Process | Reverted; only GouravSingal-code's PRs are merged by us | #233 (5 Dec) |
+| W-143 | Grafana Google sign-in broke | Couldn't sign in to Grafana | Cookie SameSite setting | SameSite=lax | #153 (24 Nov) |
 
 ---
 
 ## How to add an issue
 
-1. Take the next ID (open issues W-0xx, fixed W-1xx).
-2. Fill in what the user saw, ideally their exact words, the time, and the log line (`decision=`, `asked_before=`…).
+1. Take the next free ID (open W-0xx, fixed W-1xx).
+2. Write what happened, ideally the user's exact words, the time, and the log line (`decision=`, `asked_before=`…).
 3. Write the cause only once it's proven; otherwise mark it `Unconfirmed`.
-4. When a PR fixes it, move the row to *Fixed* in that same PR.
+4. When a PR fixes it, fill in *Solution* and move the row to *Fixed* in that same PR.
