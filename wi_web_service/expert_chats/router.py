@@ -286,7 +286,12 @@ async def pick_slot(chat_id: str, message_id: str, body: PickIn, user: User = Cu
     async with db_manager.session() as session:
         access = await load_chat_for(session, user, chat_uuid, lock=True)
         _only_the_user(access)
-        slots, booked = await consultation.pick(session, access, message_uuid, body.option_id)
-        out = PickOut(slots=views.message_out(access.chat, slots, "user"), booked=views.message_out(access.chat, booked, "user"))
-    await hooks.notify_saved(access.chat, [slots, booked])
+        outcome = await consultation.pick(session, access, message_uuid, body.option_id)
+    if isinstance(outcome, consultation.PickConflict):
+        # The fresh proposal was committed with the expired one: publish it before the 409.
+        await hooks.notify_saved(access.chat, outcome.saved)
+        fail(409, "slot_taken")
+    out = PickOut(slots=views.message_out(access.chat, outcome.slots, "user"),
+                  booked=views.message_out(access.chat, outcome.booked, "user"))
+    await hooks.notify_saved(access.chat, outcome.saved)
     return out
