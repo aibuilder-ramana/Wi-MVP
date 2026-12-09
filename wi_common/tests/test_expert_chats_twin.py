@@ -430,9 +430,11 @@ def test_live_mode_calls_the_model_with_the_experts_context_and_rules(live_db, c
     [call] = fake.calls
     assert call["response_format"]["json_schema"]["schema"]["required"] == ["text", "cannot_answer"]
     system = call["system"]
-    assert "assistant of Pedro Expert" in system
-    assert "Never call yourself an AI twin" in system and "never deny being an AI" in system
-    assert "I'm answering with the help of Pedro's assistant" in system
+    assert "AI assistant of Pedro Expert" in system
+    assert 'Never call yourself an "AI twin"' in system and "Never deny being an AI" in system
+    assert "say plainly that you are an AI assistant, not Pedro in person" in system   # D23: the word "AI"
+    assert "There is no fixed sentence" in system and "never repeat an earlier reply word for word" in system
+    assert "I'm answering with the help of" not in system                   # no script to copy
     assert "You are the AI twin" not in system and "never Pedro in person" not in system
     assert "I understand your concern about" in system                     # the first reply
     assert "Small-animal vet: credential NOT verified by Wi" in system      # R12: never presented as verified
