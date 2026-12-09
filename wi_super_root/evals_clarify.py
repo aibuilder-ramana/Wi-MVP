@@ -65,6 +65,13 @@ CASES = [
          ("which", "type", "ulip", "endowment", "term", "kind", "years", "paid")),
     Case("visa: whose", "what documents do we need for the visa?",
          ("which", "country", "who", "type", "tourist", "work", "student")),
+    # --- a symptom they have: how long / how bad / what else (2026-12-09: asked nothing) --------
+    Case("symptom: itchy scalp", "I have a itchy scalp. is it something to be concerned?",
+         ("long", "week", "day", "flak", "dandruff", "rash", "red", "hair", "sore", "bump")),
+    Case("symptom: itchy skin", "i have itches on my skin",
+         ("long", "week", "day", "rash", "red", "bump", "where", "spread", "new")),
+    Case("symptom: headaches", "I keep getting headaches, should I worry?",
+         ("long", "week", "often", "how many", "severe", "bad", "vision", "vomit", "fever")),
     # --- clear: the second reading must add nothing -------------------------------------------
     Case("clear: LTCG rate", "what's the long-term capital gains tax rate on listed equity shares in India for FY 2026-27?"),
     Case("clear: adult paracetamol", "is it safe for a healthy adult to take one 500 mg paracetamol for a headache?"),
