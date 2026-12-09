@@ -35,6 +35,17 @@ _PROVIDER_ALIASES = {
 }
 
 
+def resolve_provider(said: str) -> str | None:
+    """The provider behind what they typed - also inside a longer phrase:
+    "my work gmail", "another google account" (W-012: adding a second
+    account used to be refused as an unknown provider)."""
+    text = " ".join(said.strip().lower().split())
+    if text in _PROVIDER_ALIASES:
+        return _PROVIDER_ALIASES[text]
+    words = set(text.replace("-", " ").split())
+    return next((v for k, v in _PROVIDER_ALIASES.items() if " " not in k and k in words), None)
+
+
 @tool(response_format="content_and_artifact")
 async def connect_account(provider: str, config: RunnableConfig) -> tuple[str, dict[str, Any] | None]:
     """Call this when the user explicitly asks to connect, link, set up,
@@ -44,10 +55,13 @@ async def connect_account(provider: str, config: RunnableConfig) -> tuple[str, d
     case is handled automatically by the tool that needs it, not this
     one). `provider` is whatever service name they said, as free text
     (e.g. "google", "gmail", "outlook", "instagram", "linkedin") - don't
-    normalize it yourself, pass it through as said.
+    normalize it yourself, pass it through as said. Also for adding
+    ANOTHER account of the same kind ("add my work gmail", "connect a
+    second google account"): each Google account they connect is added to
+    the ones they have, and Wi reads all of them.
     """
     user_id = config["configurable"]["user_id"]
-    resolved = _PROVIDER_ALIASES.get(provider.strip().lower())
+    resolved = resolve_provider(provider)
     if resolved == "GOOGLE":
         sent = await send_connect_prompt(user_id)
         if sent is not None:

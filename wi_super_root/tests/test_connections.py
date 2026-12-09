@@ -32,12 +32,14 @@ async def db():
         yield manager
 
 
-async def _google(db, user_id, status=GoogleConnectionStatus.ACTIVE, subject="sub-1"):
+async def _google(db, user_id, status=GoogleConnectionStatus.ACTIVE, subject="sub-1", email="me@example.test",
+                  connected_at=None):
     connection_id = uuid.uuid4()
     async with db.session() as session:
         session.add(GoogleConnection(
-            id=connection_id, user_id=user_id, google_subject_id=subject, google_email="me@example.test",
+            id=connection_id, user_id=user_id, google_subject_id=subject, google_email=email,
             encrypted_refresh_token="enc", granted_scopes=[google.GMAIL_SEND_SCOPE], status=status,
+            **({"connected_at": connected_at} if connected_at else {}),
         ))
     return connection_id
 
@@ -112,6 +114,54 @@ async def test_a_failed_refresh_flips_the_connection_to_reauth_required(db, oaut
     assert await _google_status(db, connection_id) == GoogleConnectionStatus.REAUTH_REQUIRED
     # ...after which the user simply has no active connection any more.
     assert await google.authed_service(user_id, "gmail", "v1") == (None, None)
+
+
+# --- several Google accounts (W-012) ---------------------------------------------------------
+
+async def _two_accounts(db):
+    user_id = await add_user(db)
+    now = datetime.now(UTC)
+    work = await _google(db, user_id, subject="sub-w", email="me@work.test", connected_at=now)
+    home = await _google(db, user_id, subject="sub-h", email="me@home.test", connected_at=now - timedelta(days=3))
+    return user_id, home, work
+
+
+async def test_the_earliest_connected_account_is_the_primary(db, oauth):
+    user_id, home, work = await _two_accounts(db)
+    assert [c.id for c in await google.active_connections(user_id)] == [home, work]
+    _, connection = await google.authed_service(user_id, "gmail", "v1")
+    assert connection.id == home
+
+
+async def test_a_named_account_is_the_one_used_and_an_unknown_one_none(db, oauth):
+    user_id, home, work = await _two_accounts(db)
+    _, connection = await google.authed_service(user_id, "gmail", "v1", account="ME@Work.test")
+    assert connection.id == work
+    assert await google.authed_service(user_id, "gmail", "v1", account="gone@x.test") == (None, None)
+
+
+async def test_reading_covers_every_account_that_works(db, oauth):
+    user_id, home, work = await _two_accounts(db)
+    services, broken = await google.authed_services(user_id, "calendar", "v3")
+    assert [c.id for _, c in services] == [home, work] and broken is None
+
+
+async def test_no_working_account_names_one_to_reconnect(db, oauth):
+    user_id, home, _ = await _two_accounts(db)
+    oauth.token = None
+    services, broken = await google.authed_services(user_id, "gmail", "v1")
+    assert services == [] and broken.id == home
+
+
+async def test_which_account_a_draft_uses(db, oauth):
+    user_id = await add_user(db)
+    await _google(db, user_id, email="me@home.test")
+    assert await google.account_to_use(user_id, "") == ("", None)            # one account: nothing to name
+    await _google(db, user_id, subject="sub-2", email="me@work.test")
+    assert await google.account_to_use(user_id, "") == ("me@home.test", None)   # several: the primary, named
+    assert await google.account_to_use(user_id, "me@WORK.test") == ("me@work.test", None)
+    account, problem = await google.account_to_use(user_id, "other@x.test")
+    assert account == "" and "isn't connected to Wi (connected: me@home.test, me@work.test)" in problem
 
 
 async def test_recording_a_refresh_failure_is_transition_only(db):
@@ -342,3 +392,11 @@ async def test_google_connection_query_returns_none_for_unknown_user(db):
     assert await swiggy._load_active_connection(uuid.uuid4()) is None
     async with db.session() as session:
         assert (await session.execute(select(GoogleConnection))).first() is None
+
+
+def test_adding_another_google_account_is_understood():
+    from wi_super_root.agent.connections.google_tool import resolve_provider
+    for said in ("google", "Gmail", "my work gmail", "another google account", "second google-account", "google calendar"):
+        assert resolve_provider(said) == "GOOGLE", said
+    for said in ("outlook", "instagram", "my work email"):
+        assert resolve_provider(said) is None, said
