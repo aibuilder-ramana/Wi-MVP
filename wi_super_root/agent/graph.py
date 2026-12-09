@@ -376,6 +376,7 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str, open_item
         # Stamped with the time it arrived, so chat retention knows its age (messages.py).
         {"messages": [thread_messages.user_message(content)], **inputs}, config=config,
     )
+    log_tools_used(result.get("messages") or [])
     reply = reply_from_result(result)
     if open_items_on and not _asked_this_turn(result):
         # Nothing new was asked: an interrupted question gets one plain offer.
@@ -383,6 +384,29 @@ async def _run_agent(graph: Any, config: RunnableConfig, content: str, open_item
         if offer is not None:
             reply.messages.append(OutboundMessage(text=offer[0], buttons=offer[1]))
     return reply
+
+
+def tools_used(messages: Sequence[BaseMessage]) -> list[dict[str, Any]]:
+    """This turn's tool calls (everything after the last user message): the
+    tool, what kind of result it gave (its artifact's kind: a connect
+    prompt, a draft, questions...), how long the result was, and whether it
+    failed. Never the content - it can hold emails and events."""
+    last_user = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1)
+    used = []
+    for message in messages[last_user + 1:]:
+        if isinstance(message, ToolMessage):
+            artifact = message.artifact if isinstance(message.artifact, dict) else {}
+            used.append({"tool": message.name or "?", "result": str(artifact.get("kind") or "text"),
+                         "chars": len(str(message.content)), "error": message.status == "error"})
+    return used
+
+
+def log_tools_used(messages: Sequence[BaseMessage]) -> None:
+    """One log line per turn with the tools it used (W-017): without it a
+    turn's log shows the routing but not which tool ran or what it found."""
+    used = tools_used(messages)
+    logger.info("tools used", extra={"tools": used, "tool_count": len(used),
+                                     "tool_errors": sum(1 for u in used if u["error"])})
 
 
 async def _answer_in_code(graph: Any, config: RunnableConfig, said: str, plan: reply_handle.Plan) -> AgentReply:
