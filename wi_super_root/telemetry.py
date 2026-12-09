@@ -72,6 +72,10 @@ shadow_disagreements = _meter.create_counter(
     "wi.agent.criticality.shadow_disagreements", unit="{carousel}",
     description="Shadow mode: a carousel was produced for a request judged not critical",
 )
+messages_merged = _meter.create_counter(
+    "wi.agent.messages_merged", unit="{message}",
+    description="Messages answered together with an earlier one from the same person (whatsapp/inbox.py)",
+)
 turns_queued = _meter.create_counter(
     "wi.agent.turns.queued", unit="{message}",
     description="Messages that waited for the same person's previous message to be answered first",
