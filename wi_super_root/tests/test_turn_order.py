@@ -63,15 +63,17 @@ async def test_a_quick_second_message_is_answered_after_the_first(world):
     assert [t for _, t in sent] == ["answer to first", "answer to second"]
 
 
-async def test_many_messages_keep_their_order(world):
+async def test_messages_that_wait_behind_a_turn_are_answered_together_in_order(world):
+    """W-008: everything sent while the first answer was being written gets
+    one reply, with the messages in the order they came."""
     sent, delays, _, send = world
-    delays.update({"m0": 0.1, "m1": 0.0, "m2": 0.05, "m3": 0.0})
+    delays.update({"m0": 0.1})
     tasks = []
     for i in range(4):
         tasks.append(asyncio.create_task(_say(send, "111", f"m{i}")))
         await asyncio.sleep(0.01)
     await asyncio.gather(*tasks)
-    assert [t for _, t in sent] == [f"answer to m{i}" for i in range(4)]
+    assert [t for _, t in sent] == ["answer to m0", "answer to m1\nm2\nm3"]
 
 
 async def test_different_people_are_not_held_up_by_each_other(world):

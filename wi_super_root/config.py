@@ -93,6 +93,11 @@ class AgentConfig(BaseSettings):
     # never silence.
     still_working_seconds: float = Field(default=15.0, gt=0)
     turn_timeout_seconds: float = Field(default=180.0, gt=0)
+    # Messages sent close together are answered as one (whatsapp/inbox.py):
+    # a turn starts once the person has paused this long (0: off), waiting
+    # at most message_merge_max_seconds.
+    message_merge_seconds: float = Field(default=1.5, ge=0)
+    message_merge_max_seconds: float = Field(default=6.0, ge=0)
     # At most this many rounds of "model -> tools" in one turn (tools the
     # model calls together count as one round). Past it the run ends and the
     # person gets OUT_OF_STEPS_MESSAGE (graph.py). A normal turn needs 1-3.

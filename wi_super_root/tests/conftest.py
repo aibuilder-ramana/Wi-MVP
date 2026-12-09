@@ -18,6 +18,14 @@ def _no_clarification_model_calls(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _messages_are_not_held_for_merging(monkeypatch):
+    """Production waits for a short pause before answering, so messages sent
+    close together are answered as one (whatsapp/inbox.py). Tests answer at
+    once unless a test (test_message_merging.py) turns the wait on."""
+    monkeypatch.setattr(get_settings().agent, "message_merge_seconds", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_waiting_requests_in_the_database(monkeypatch):
     """The action tools read and finish their waiting request in Postgres
     (drafts/missing_details.recall / done); in tests nothing is waiting unless a
