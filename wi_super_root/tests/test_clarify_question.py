@@ -128,7 +128,11 @@ def test_a_new_message_that_doesnt_answer_is_asked_again():
     assert not check.asked_before and len(check.ask) == 2
 
 
-def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypatch):
+@pytest.mark.parametrize(("open_items_on", "asked_before"), [(False, True), (True, False)])
+def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypatch, open_items_on, asked_before):
+    """With open items on, the reply router alone decides whether this
+    message answers Wi's questions (W-010); the model's own judgement only
+    counts when they're off."""
     seen = {}
 
     class Model:
@@ -137,13 +141,14 @@ def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypat
             return _raw("interview prep", "goal", answers=True)
 
     monkeypatch.setattr(clarify_question, "fast_client", lambda usage: Model())
+    monkeypatch.setattr(get_settings().agent, "open_items_enabled", open_items_on)
     asked = ToolMessage("q", tool_call_id="t", name="get_answer",
                         artifact={"kind": "clarify", "text": "1. When is the interview?", "topic": "interview prep"})
     messages = [HumanMessage("plan for system design"), asked, AIMessage("q"), HumanMessage("in 3 weeks")]
     import asyncio
     check = asyncio.run(clarify_question.check("system design plan", "", {"messages": messages}, user_id=USER))
     assert "Questions Wi asked recently: 1. When is the interview?" in seen["prompt"]
-    assert check.asked_before
+    assert check.asked_before is asked_before
     assert "cost_if_wrong" in seen["system"] and "never ask" in seen["system"] and "Topics" not in seen["system"]
 
 

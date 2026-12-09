@@ -426,6 +426,19 @@ def _replace(check: Check, **changes: Any) -> Check:
     return Check(**{**check.__dict__, **changes})
 
 
+def _judged_here(asked: tuple[str, str] | None) -> str | None:
+    """Whether this message answers Wi's earlier questions is the reply
+    router's call when open items are on: Wi's questions wait as an open
+    item, the router reads every message against them, and an answer
+    reaches get_answer as `answered` (step02_clarify). Then the model's own
+    answers_wis_questions is ignored - two judges disagreed live (W-010:
+    the router said "new", this said "answer", and nothing was asked). With
+    open items off, this model is the only judge."""
+    if asked is None or get_settings().agent.open_items_enabled:
+        return None
+    return asked[0]
+
+
 async def check(question: str, details: str, state: dict[str, Any], *, user_id: uuid.UUID) -> Check | None:
     """None on any failure: then nothing is asked."""
     messages = state.get("messages") or []
@@ -444,7 +457,7 @@ async def check(question: str, details: str, state: dict[str, Any], *, user_id: 
         client = fast_client(LLMUsage(Feature.AGENT_RESEARCH, user_id))
         raw = await acomplete(client, _PROMPT.format(), prompt, MAX_OUTPUT_TOKENS,
                               RESPONSE_FORMAT, 0.0)
-        result = parse(raw, user_text, profile_text, asked[0] if asked else None)
+        result = parse(raw, user_text, profile_text, _judged_here(asked))
     except Exception:
         logger.warning("clarify in answer failed, answering without questions", exc_info=True)
         return None

@@ -22,7 +22,7 @@ Last updated: 2026-12-09 (after the #306 deploy).
 
 | ID | Issue | What happened | Cause | Solution | Status |
 |---|---|---|---|---|---|
-| W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step each judge it | The clarify step trusts the router's decision; one judge | Open |
+| W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step's own model (`answers_wis_questions`) each judged it | With open items on (production), the clarify step ignores its model's judgement: only the router decides, and an answer reaches it as `answered` | In PR #308 |
 
 ### Accounts and sign-in
 
