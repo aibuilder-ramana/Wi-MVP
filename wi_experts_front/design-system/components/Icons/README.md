@@ -20,7 +20,8 @@ Screens use only these. To add one, pick it on lucide.dev, add it here and to `s
 | `StarIcon` | `star` | Rating an answer the expert approved (1–5) |
 | `SparkleIcon` | `sparkles` | Made by AI (onboarding: "Ideas you can mention"); in chats, the user-side mark next to a twin message's time (D23) |
 | `MicIcon` | `mic` | Voice input, resume recording |
-| `ChevronRightIcon` | `chevron-right` | NavRow |
+| `ChevronLeftIcon` | `chevron-left` | WeekStrip: the previous week |
+| `ChevronRightIcon` | `chevron-right` | NavRow; WeekStrip: the next week |
 | `ChevronDownIcon` | `chevron-down` | Selects, "More" / "Less" |
 | `LinkIcon` | `link` | LinkField |
 | `UploadIcon` | `upload` | CV upload |

@@ -5,7 +5,16 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 
-export type TabItem = { id: string; label: string; icon: ReactNode; href: string };
+export type TabItem = {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  href: string;
+  /** Optional count on the icon (the Twin tab: things to teach). 0 or omitted: no badge. */
+  badge?: number;
+  /** What the count means, for the accessible name: "3 to teach" turns into "Twin, 3 to teach". */
+  badgeLabel?: string;
+};
 
 export function TabBar({ items, activeId, label = "Main" }: { items: TabItem[]; activeId: string; label?: string }) {
   return (
@@ -13,17 +22,29 @@ export function TabBar({ items, activeId, label = "Main" }: { items: TabItem[]; 
       <ul className="m-0 flex list-none p-0">
         {items.map((item) => {
           const active = item.id === activeId;
+          const badge = item.badge && item.badge > 0 ? item.badge : undefined;
           return (
             <li key={item.id} className="flex-1">
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
+                aria-label={badge ? `${item.label}, ${item.badgeLabel ?? badge}` : undefined}
                 className={cn(
                   "flex min-h-touch flex-col items-center justify-center gap-0.5 px-2 py-2 no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue",
                   active ? "text-brand-blue hover:text-brand-blue" : "text-text-secondary hover:text-ink",
                 )}
               >
-                {item.icon}
+                <span className="relative inline-flex">
+                  {item.icon}
+                  {badge && (
+                    <span
+                      aria-hidden="true"
+                      className="tag absolute -top-1 -right-3 inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-brand-blue px-1 text-white"
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </span>
                 <span className={cn("caption", active && "font-semibold")}>{item.label}</span>
               </Link>
             </li>

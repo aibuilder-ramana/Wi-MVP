@@ -6,6 +6,7 @@
 // exist in the static export. Open http://localhost:3000/experts/ui
 import { useState, type ReactNode } from "react";
 import {
+  AgendaRow,
   AnswerChoice,
   Avatar,
   BotIcon,
@@ -22,6 +23,7 @@ import {
   Composer,
   ConnectionBanner,
   ConsultationRow,
+  DayChips,
   GroundingNote,
   InfoCard,
   LearnedItem,
@@ -33,6 +35,7 @@ import {
   Menu,
   MessageList,
   NewMessagesButton,
+  NextConsultationCard,
   PinIcon,
   PinOffIcon,
   ProfileHeader,
@@ -42,13 +45,19 @@ import {
   SettingsIcon,
   Sheet,
   SlotOptions,
+  StagePills,
   Switch,
   SystemMessage,
   TabBar,
   Ticks,
+  TimeRangeField,
+  ToTeachRow,
+  TrashIcon,
   TypingIndicator,
   UserIcon,
+  WeekStrip,
   type TickStatus,
+  type Weekday,
 } from "@/components/ui";
 
 const noop = () => {};
@@ -291,14 +300,95 @@ const expertTabs = [
   { id: "settings", label: "Settings", icon: <SettingsIcon />, href: "/ui#tabbar" },
 ];
 
+const calendarTabs = [
+  { id: "chats", label: "Chats", icon: <MessageCircleIcon />, href: "/ui#tabbar" },
+  { id: "twin", label: "Twin", icon: <BotIcon />, href: "/ui#tabbar" },
+  { id: "calendar", label: "Calendar", icon: <CalendarIcon />, href: "/ui#tabbar" },
+  { id: "profile", label: "Profile", icon: <UserIcon />, href: "/ui#tabbar" },
+];
+
+const weekDays = [
+  { date: "2026-12-07", weekday: "M", day: 7 },
+  { date: "2026-12-08", weekday: "T", day: 8 },
+  { date: "2026-12-09", weekday: "W", day: 9 },
+  { date: "2026-12-10", weekday: "T", day: 10 },
+  { date: "2026-12-11", weekday: "F", day: 11 },
+  { date: "2026-12-12", weekday: "S", day: 12 },
+  { date: "2026-12-13", weekday: "S", day: 13 },
+];
+
+function CalendarPiecesDemo() {
+  const [selectedDate, setSelectedDate] = useState("2026-12-10");
+  const [days, setDays] = useState<Weekday[]>([1, 2, 3, 4, 5]);
+  const [hours, setHours] = useState({ start: 9 * 60, end: 18 * 60 });
+  return (
+    <>
+      <Frame title="NextConsultationCard" note="The next consultation; STARTING SOON within 10 minutes. Texts arrive formatted.">
+        <div className="px-5">
+          <NextConsultationCard when="NEXT · TODAY 4:00 PM" name="Kevin Patel" topic="Hiring your first engineers" duration="30 min" price="$90" onOpen={noop} />
+        </div>
+      </Frame>
+
+      <Frame title="WeekStrip" note="Dots on days with consultations; today marked; selected day outlined. Arrows move the week.">
+        <div className="px-5">
+          <WeekStrip
+            days={weekDays.map((d) => ({ ...d, today: d.date === "2026-12-10", hasConsultations: ["2026-12-10", "2026-12-11", "2026-12-12"].includes(d.date) }))}
+            selected={selectedDate}
+            onSelect={setSelectedDate}
+            onPrev={noop}
+            onNext={noop}
+          />
+        </div>
+      </Frame>
+
+      <Frame title="AgendaRow" note="Time · name · duration · price. New has not been opened; Canceled keeps the row.">
+        <div className="flex flex-col gap-2 px-5">
+          <AgendaRow time="4:00 PM" name="Kevin Patel" duration="30 min" price="$90" status="new" onOpen={noop} />
+          <AgendaRow time="10:00 AM" name="Ana Ruiz" duration="45 min" price="$120" onOpen={noop} />
+          <AgendaRow time="9:00 AM" name="Sam Lee" duration="30 min" price="$90" status="canceled" />
+        </div>
+      </Frame>
+
+      <Frame title="StagePills" note="Indicators only: before, now (from 10 minutes before until the end) and after.">
+        <div className="flex flex-col gap-3 px-5">
+          <StagePills stage="before" />
+          <StagePills stage="now" />
+          <StagePills stage="after" />
+        </div>
+      </Frame>
+
+      <Frame title="DayChips" note="Multi-select; Monday = 1 … Sunday = 7.">
+        <div className="px-5">
+          <DayChips value={days} onChange={setDays} />
+        </div>
+      </Frame>
+
+      <Frame title="TimeRangeField" note="From / To in 30-minute steps; the range is always valid.">
+        <div className="px-5">
+          <TimeRangeField startMinute={hours.start} endMinute={hours.end} onChange={(start, end) => setHours({ start, end })} />
+          <p className="caption mt-2 mb-0 text-text-muted">Times in America/New_York</p>
+        </div>
+      </Frame>
+
+      <Frame title="ToTeachRow" note="Up to three rows on Twin; the total is the tab's badge.">
+        <div className="flex flex-col gap-2 px-5">
+          <ToTeachRow text="Kevin asked: “Can I bring my dog to the consult?”. Your twin couldn't answer." actionLabel="Teach" onAction={noop} />
+          <ToTeachRow text="Ear care notes.pdf: 2 things Wi learned, to check." actionLabel="Review" onAction={noop} />
+          <ToTeachRow text="Changed answer: “Vaccines every 6 months”." actionLabel="Check" onAction={noop} />
+        </div>
+      </Frame>
+    </>
+  );
+}
+
 export default function UiShowcase() {
   const [tab, setTab] = useState("chats");
   return (
     <div className="flex w-full max-w-screen-mobile flex-col gap-6 bg-surface-page pb-10 text-ink">
       <header className="flex flex-col gap-2 px-5 pt-6">
-        <h1 className="h1 m-0">Chat components</h1>
+        <h1 className="h1 m-0">Components</h1>
         <p className="body-lg m-0 text-text-secondary">
-          Development-only showcase (not in the production build). Every new chat component, in every state.
+          Development-only showcase (not in the production build). Every new component, in every state.
         </p>
       </header>
 
@@ -442,6 +532,17 @@ export default function UiShowcase() {
         <ExpertHeaderDemo />
         <ChatHeader variant="expert" name="Wi user" twin={{ on: false, onChange: noop }} typing onBack={noop} />
         <ChatHeader variant="expert" name="Priya Nair" twin={{ on: false, disabled: true, onChange: noop }} onBack={noop} />
+        <ChatHeader
+          variant="expert"
+          name="Priya Nair"
+          twin={{ on: true, onChange: noop }}
+          compact
+          onBack={noop}
+          menuItems={[
+            { id: "teach", label: "Teach your twin from this chat", icon: <BotIcon />, onSelect: noop },
+            { id: "pin", label: "Pin", icon: <PinIcon />, onSelect: noop },
+          ]}
+        />
         <ChatHeader variant="wi" name="Wi" onBack={noop} />
       </Frame>
 
@@ -457,13 +558,21 @@ export default function UiShowcase() {
         <SwitchDemo />
       </Frame>
 
-      <Frame title="Menu" note="The ⋮ drop-down: with two options, and empty.">
-        <div className="flex min-h-40 flex-col items-end gap-2 px-5">
+      <Frame title="Menu" note="No items, no menu button (an empty Menu renders nothing). Destructive action last, in red after a separator.">
+        <div className="flex min-h-72 flex-col items-end gap-2 px-5">
           <Menu
             label="Chat options"
             items={[
               { id: "profile", label: "Expert profile", icon: <UserIcon />, onSelect: noop },
               { id: "consultations", label: "Consultations", icon: <CalendarIcon />, onSelect: noop },
+            ]}
+          />
+          <Menu
+            label="Twin options"
+            items={[
+              { id: "knows", label: "What it knows", icon: <BotIcon />, onSelect: noop },
+              { id: "rules", label: "Your rules", icon: <SettingsIcon />, onSelect: noop },
+              { id: "delete", label: "Delete everything", icon: <TrashIcon />, tone: "danger", onSelect: noop },
             ]}
           />
           <Menu label="Chat list options" items={[]} />
@@ -493,15 +602,16 @@ export default function UiShowcase() {
         </div>
       </Frame>
 
-      <Frame title="TabBar" note="Expert (4 tabs) and user (2 tabs). Active tab is marked and has aria-current." surface="bg-chat-surface">
+      <Frame title="TabBar" note="Expert with the calendar flag (4 tabs, badge on Twin), expert today (Settings), user (2). Active tab is marked and has aria-current." surface="bg-chat-surface">
         <div id="tabbar" className="flex flex-col gap-4">
-          <TabBar items={expertTabs.map((t) => ({ ...t }))} activeId={tab} />
+          <TabBar items={calendarTabs.map((t) => ({ ...t, badge: t.id === "twin" ? 3 : undefined, badgeLabel: t.id === "twin" ? "3 to teach" : undefined }))} activeId={tab} />
+          <TabBar items={expertTabs.map((t) => ({ ...t }))} activeId="settings" />
           <TabBar
-            items={[expertTabs[0], expertTabs[2]].map((t) => ({ ...t }))}
-            activeId={tab === "profile" ? "profile" : "chats"}
+            items={[calendarTabs[0], calendarTabs[3]].map((t) => ({ ...t }))}
+            activeId="chats"
           />
           <div className="flex flex-wrap gap-2 px-5">
-            {expertTabs.map((t) => (
+            {calendarTabs.map((t) => (
               <Button key={t.id} variant="secondary" size="compact" className="w-auto" onClick={() => setTab(t.id)}>
                 {t.label}
               </Button>
@@ -656,6 +766,8 @@ export default function UiShowcase() {
           </span>
         </div>
       </Frame>
+
+      <CalendarPiecesDemo />
     </div>
   );
 }

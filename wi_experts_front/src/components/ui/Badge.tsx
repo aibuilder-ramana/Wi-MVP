@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { AwardIcon, CheckIcon } from "./icons";
 import { cn } from "./cn";
 
-type BadgeVariant = "required" | "optional" | "ai" | "verified" | "credential";
+type BadgeVariant = "required" | "optional" | "ai" | "verified" | "credential" | "new" | "canceled";
 
 const styles: Record<BadgeVariant, string> = {
   required: "bg-tint-blue text-brand-blue",
@@ -15,6 +15,10 @@ const styles: Record<BadgeVariant, string> = {
   verified: "border border-success-border bg-success-tint text-success-ink",
   // A professional registration Wi checked ("Registered doctor · NMC").
   credential: "border border-border-info bg-tint-blue-soft text-ink-strong-blue",
+  // A consultation the expert has not opened yet ("New").
+  new: "bg-brand-blue text-white",
+  // A consultation that was canceled ("Canceled").
+  canceled: "bg-disabled-fill text-text-secondary",
 };
 
 export function Badge({

@@ -4,7 +4,7 @@
 // switch (expert) or nothing (Wi).
 import type { ReactNode } from "react";
 import { Avatar } from "./Avatar";
-import { ArrowLeftIcon } from "./icons";
+import { ArrowLeftIcon, BotIcon } from "./icons";
 import { Menu, type MenuItem } from "./Menu";
 import { Switch } from "./Switch";
 
@@ -26,9 +26,15 @@ type ChatHeaderProps =
       menuItems: MenuItem[];
     })
   | (Common & {
-      /** The expert's view: name of the user, the twin switch, no ⋮. */
+      /** The expert's view: name of the user and the twin switch. */
       variant: "expert";
       twin: { on: boolean; onChange: (on: boolean) => void; disabled?: boolean };
+      /**
+       * With the calendar flag: the visible "AI twin" label becomes a bot icon and the
+       * screen's ⋮ goes after the switch, so both fit in 360px. Off: today's header.
+       */
+      compact?: boolean;
+      menuItems?: MenuItem[];
     })
   | (Common & {
       /** The Wi agent: logo, "Wi", nothing on the right. */
@@ -41,7 +47,17 @@ export function ChatHeader(props: ChatHeaderProps) {
   let right: ReactNode = null;
   if (variant === "user") right = <Menu items={props.menuItems} label="Chat options" />;
   if (variant === "expert") {
-    right = <Switch hideLabel label="AI twin answers in this chat" checked={props.twin.on} disabled={props.twin.disabled} onChange={props.twin.onChange} />;
+    right = (
+      <>
+        {props.compact ? (
+          <BotIcon aria-hidden="true" className="shrink-0 text-text-secondary" />
+        ) : (
+          <span className="action-text shrink-0 text-text-secondary">AI twin</span>
+        )}
+        <Switch hideLabel label="AI twin answers in this chat" checked={props.twin.on} disabled={props.twin.disabled} onChange={props.twin.onChange} />
+        {props.compact && <Menu items={props.menuItems ?? []} label="Chat options" />}
+      </>
+    );
   }
 
   return (
@@ -61,7 +77,6 @@ export function ChatHeader(props: ChatHeaderProps) {
           {line}
         </p>
       </div>
-      {variant === "expert" && <span className="action-text shrink-0 text-text-secondary">AI twin</span>}
       {right}
     </header>
   );

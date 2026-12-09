@@ -7,6 +7,7 @@
 // browser chrome; the real browser provides it.
 import { ArrowLeftIcon } from "./icons";
 import { Logo } from "./Logo";
+import { Menu, type MenuItem } from "./Menu";
 
 export function ScreenHeader({
   label = "Building Your Wi",
@@ -14,6 +15,8 @@ export function ScreenHeader({
   logo = true,
   onBack,
   backLabel = "Back",
+  menuItems = [],
+  menuLabel = "Screen options",
 }: {
   label?: string;
   /** The Wi mark next to the label. Off on the chats area's tab screens (Twin, Profile, Settings): title only. */
@@ -21,6 +24,9 @@ export function ScreenHeader({
   /** A back arrow in place of the logo (the expert profile goes back to the chat). */
   onBack?: () => void;
   backLabel?: string;
+  /** The screen's ⋮: rendered on the right, 44px. No items, no button. */
+  menuItems?: MenuItem[];
+  menuLabel?: string;
   /** 0–1. Omit to hide the bar. */
   progress?: number;
 }) {
@@ -41,6 +47,7 @@ export function ScreenHeader({
           logo && <Logo size={28} />
         )}
         <span className="header-title flex-1 text-ink">{label}</span>
+        <Menu items={menuItems} label={menuLabel} />
       </div>
       {pct !== null && (
         <div

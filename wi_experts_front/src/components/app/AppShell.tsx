@@ -7,7 +7,7 @@
 // It also holds the tab's realtime stream open (useChatEvents) and shows "Connecting…" when it is down.
 import { useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
-import { Button, Callout, Screen, ScreenHeader, Spinner } from "@/components/ui";
+import { Button, Callout, Screen, ScreenHeader, Spinner, type MenuItem } from "@/components/ui";
 import { loginPathFor } from "@/lib/chats/next";
 import { refreshSession, useSession, type SessionState } from "@/lib/chats/session";
 import { useChatEvents } from "@/lib/chats/use-events";
@@ -31,6 +31,7 @@ export function AppShell({
   active,
   expertOnly = false,
   header,
+  menuItems,
   flush = false,
   children,
 }: {
@@ -42,6 +43,8 @@ export function AppShell({
   expertOnly?: boolean;
   /** Replaces the title header (the chat list has its own: logo + ⋮, or the selection bar). */
   header?: ReactNode;
+  /** The screen's ⋮, passed to the default title header (ignored when `header` replaces it). */
+  menuItems?: MenuItem[];
   /** Edge-to-edge content (the chat list's rows). */
   flush?: boolean;
   children: ReactNode;
@@ -58,7 +61,7 @@ export function AppShell({
 
   if (session.status !== "ready" || blocked) {
     return (
-      <Screen header={header ?? <ScreenHeader label={title} logo={false} />} flush={flush}>
+      <Screen header={header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />} flush={flush}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           {session.status === "error" ? (
             <>
@@ -79,7 +82,7 @@ export function AppShell({
     <Screen
       header={
         <>
-          {header ?? <ScreenHeader label={title} logo={false} />}
+          {header ?? <ScreenHeader label={title} logo={false} menuItems={menuItems} />}
           <LiveConnection />
         </>
       }

@@ -3,6 +3,7 @@
 Small pills that label a thing's status. Text only plus at most one 12–16px icon.
 
 - **Required**: `tint-blue` / `brand-blue`. **Optional**: neutral grey / `text-secondary`.
+- **New** (a consultation the expert has not opened yet): filled `brand-blue` with white text, so it stands out from the grey row. **Canceled**: neutral grey / `text-secondary`.
 - **Fastest / AI suggested**: `ai-tint` / `ai-ink`.
 - **Verified by Wi**: `success-tint`, `success-border`, `success-ink`, with the round green tick. Only shown after identity verification passes. In demos where the check is simulated, pair it with an InfoTip that says so ("Only shown after a real identity check"). On the expert's public profile it appears **once, under the name** (the expert is verified), never per expertise.
 - **Credential** ("Registered doctor · NMC", "Licensed CPA"): `tint-blue-soft`, `border-info`, `ink-strong-blue`, with a 14px award icon in `brand-blue`. Only after Wi checked the registration against its public register. Goes next to Verified by Wi — that pair is the whole public trust signal (there are no tiers).

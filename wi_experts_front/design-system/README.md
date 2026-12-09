@@ -73,9 +73,19 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 - **Safe area.** Bottom bars (TabBar, Composer, Sheet) pad with `env(safe-area-inset-bottom)` (utility `pb-safe`, needs `viewport-fit=cover`). Content that scrolls to the screen's bottom edge (Sheet) uses `pb-safe-6`: `space-6` plus the safe area.
 - A development-only showcase of all of it, at phone width, lives in the front at `/experts/ui` (`src/app/ui/page.dev.tsx`; not part of the production build).
 
+## Calendar
+
+With `EXPERT_CALENDAR_ENABLED`, Calendar shows the expert's 1:1 consultations and their availability; without the flag, none of these screens exist.
+
+- **The tab:** `NextConsultationCard` (the next one, blue border, "STARTING SOON" within 10 minutes), `WeekStrip` (Mon–Sun, a dot on days with consultations) and `AgendaRow` (time · name · duration · price, "New" / "Canceled" via `Badge`).
+- **Availability:** `DayChips` (Mon…Sun), `TimeRangeField` (From / To in 30-minute steps), max per day, minimum notice and days off. The saved time zone is shown under the hours ("Times in America/New_York") and rules every time in Calendar, even if the user's zone changes later.
+- **A consultation:** `StagePills` (Prepare · Join · Review as indicators), client and topic, price with the "simulated" note (D22). No brief, tasks or earnings in v0.
+- **Twin's "To teach":** up to three `ToTeachRow`s, one action each (Teach, Review, Check); the total is the Twin tab's badge.
+- Times arrive formatted from the server in the saved zone; money arrives formatted too. Nothing in these screens uses a date, a time zone or a currency by itself.
+
 ## Components
 
-Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ChangeNotice · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · Logo · Screen · Spinner · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · ChatScreen · MessageList · NewMessagesButton · ChatMarkdown · Switch · Menu · Sheet · TabBar · InfoCard · ConsultationRow · SlotOptions · ProfileHeader · and for the twin training: QuestionGrid · AnswerChoice · GroundingNote · ProposedRule · PromptChips · AddSourceSheet · SourceRow · LearnedItem — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ChangeNotice · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · Logo · Screen · Spinner · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · ChatScreen · MessageList · NewMessagesButton · ChatMarkdown · Switch · Menu · Sheet · TabBar · InfoCard · ConsultationRow · SlotOptions · ProfileHeader · for the twin training: QuestionGrid · AnswerChoice · GroundingNote · ProposedRule · PromptChips · AddSourceSheet · SourceRow · LearnedItem · ToTeachRow; and for Calendar: NextConsultationCard · WeekStrip · AgendaRow · StagePills · DayChips · TimeRangeField — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
 
 ## Changes and source of truth
 
