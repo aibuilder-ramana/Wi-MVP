@@ -75,7 +75,7 @@ The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundati
 
 ## Components
 
-Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ChangeNotice · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · ChatScreen · MessageList · NewMessagesButton · ChatMarkdown · Switch · Menu · Sheet · TabBar · InfoCard · ConsultationRow · SlotOptions · ProfileHeader · and for the twin training: QuestionGrid · AnswerChoice · GroundingNote · ProposedRule · PromptChips · SourceRow · LearnedItem — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
+Button (incl. Compact) · TextAction · TextField · TextArea · VoiceInput · PhoneField · LinkField · AddField · PriceRow · OtpInput · Chip · Badge · InfoTip · Avatar · SelectableCard · ProfileMatchCard · NavRow · SetupSteps · NudgeCard · ChangeNotice · ExpandableText · ChatBubble · TrustNote · Callout · ScreenHeader · Logo · Screen · Spinner · ProgressSteps · Icons · and for chats: ChatHeader · ChatListHeader · ChatListItem · ChatListSkeleton · SelectionBar · Ticks · TypingIndicator · SystemMessage · Composer · ConnectionBanner · ChatScreen · MessageList · NewMessagesButton · ChatMarkdown · Switch · Menu · Sheet · TabBar · InfoCard · ConsultationRow · SlotOptions · ProfileHeader · and for the twin training: QuestionGrid · AnswerChoice · GroundingNote · ProposedRule · PromptChips · SourceRow · LearnedItem — each with a live preview and guidelines in this system. The React implementation lives in the Wi Experts front (`src/components/ui/`).
 
 ## Changes and source of truth
 
@@ -83,4 +83,4 @@ This folder lives inside the Wi Experts front repo and is the source of truth. W
 
 ## Assets
 
-The Wi logo (blue "W", green dot on the "i") and the sign-up QR code live under Logos. Use the logo at 28px in screen headers and 40–66px in hero moments; give it clear space of half its width.
+The Wi logo (blue "W", green dot on the "i") and the sign-up QR code live under Logos. Use the logo at 28px in screen headers and 40–66px in hero moments; give it clear space of half its width. The React wrapper is `Logo`; the design-system canvas cover is `Cover` (`components/Cover/README.md`), not a product component.

@@ -22,6 +22,7 @@
     "components/Composer/README.md",
     "components/ConnectionBanner/README.md",
     "components/ConsultationRow/README.md",
+    "components/Cover/README.md",
     "components/ExpandableText/README.md",
     "components/GroundingNote/README.md",
     "components/Icons/README.md",
@@ -29,6 +30,7 @@
     "components/InfoTip/README.md",
     "components/LearnedItem/README.md",
     "components/LinkField/README.md",
+    "components/Logo/README.md",
     "components/Menu/README.md",
     "components/MessageList/README.md",
     "components/NavRow/README.md",
@@ -43,6 +45,7 @@
     "components/PromptChips/README.md",
     "components/ProposedRule/README.md",
     "components/QuestionGrid/README.md",
+    "components/Screen/README.md",
     "components/ScreenHeader/README.md",
     "components/SelectableCard/README.md",
     "components/SelectionBar/README.md",
@@ -50,6 +53,7 @@
     "components/Sheet/README.md",
     "components/SlotOptions/README.md",
     "components/SourceRow/README.md",
+    "components/Spinner/README.md",
     "components/Switch/README.md",
     "components/SystemMessage/README.md",
     "components/TabBar/README.md",
@@ -155,6 +159,11 @@
       "summary": "One consultation (duration and price); in the Consultations sheet it opens to Book N min with Cancel / OK."
     },
     {
+      "name": "Cover",
+      "group": "Layout",
+      "summary": "The cover of the design-system canvas: the name and tagline, not a product component."
+    },
+    {
       "name": "ExpandableText",
       "group": "Containers",
       "summary": "Long text the reader already knows: two lines, then More / Less."
@@ -188,6 +197,11 @@
       "name": "LinkField",
       "group": "Inputs",
       "summary": "A highlighted card for pasting a link (a LinkedIn profile URL), with a tick once it's valid."
+    },
+    {
+      "name": "Logo",
+      "group": "Layout",
+      "summary": "The Wi mark at 28/40/56–66px, from the single design-system asset; never recolored or stretched."
     },
     {
       "name": "Menu",
@@ -260,6 +274,11 @@
       "summary": "The 2×2 quadrant of questions the twin proposes, with selected and disabled states."
     },
     {
+      "name": "Screen",
+      "group": "Layout",
+      "summary": "The 390px frame of every web screen: header, scrolling content, sticky footer and optional tab bar."
+    },
+    {
       "name": "ScreenHeader",
       "group": "Layout",
       "summary": "The top of every onboarding screen: the 28px Wi logo, the header label and a progress bar."
@@ -293,6 +312,11 @@
       "name": "SourceRow",
       "group": "Containers",
       "summary": "One source of the twin: its type, status (reading/review/active/failed) and whether it is the expert's own voice."
+    },
+    {
+      "name": "Spinner",
+      "group": "Status",
+      "summary": "A small currentColor loading spinner; the status text beside it carries the meaning."
     },
     {
       "name": "Switch",

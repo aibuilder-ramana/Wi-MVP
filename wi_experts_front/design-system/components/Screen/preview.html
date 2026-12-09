@@ -1,0 +1,27 @@
+<!-- @dsCard group="Layout" height=700 subtitle="The 390px screen frame: header, scrolling content, sticky footer and tab bar." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{padding:20px;max-width:430px}
+.phone{width:390px;height:640px;background:var(--surface-page);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--border-subtle);border-radius:var(--radius-xl)}
+.header{background:var(--surface-card);border-bottom:1px solid var(--border-subtle);padding:14px 20px 12px;display:flex;flex-direction:column;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;min-height:44px}
+.brand img{display:block}
+.label{font:var(--text-header-title);color:var(--ink)}
+.progress{height:6px;border-radius:999px;background:var(--border-subtle);overflow:hidden}
+.progress span{display:block;width:62%;height:100%;border-radius:999px;background:var(--brand-blue)}
+.content{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:20px}
+.h1{margin:0;font:var(--text-h1);color:var(--ink)}
+.body{margin:0;font:var(--text-body-lg);color:var(--text-secondary)}
+.card{background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:var(--radius-xl);padding:16px;display:flex;flex-direction:column;gap:4px}
+.card .t{margin:0;font:var(--text-label);color:var(--ink)}
+.card .d{margin:0;font:var(--text-body);color:var(--text-secondary)}
+.footer{background:var(--surface-card);border-top:1px solid var(--border-subtle);padding:12px 20px 16px;box-shadow:var(--shadow-footer)}
+.btn{display:flex;align-items:center;justify-content:center;height:var(--size-button);border-radius:var(--radius-lg);background:var(--brand-blue);color:#fff;font:var(--text-button)}
+.tabs{background:var(--surface-card);border-top:1px solid var(--border-subtle);display:flex;justify-content:space-around;padding:8px 0 10px;font:var(--text-caption);color:var(--text-muted)}
+.tabs b{color:var(--brand-blue);font-weight:600}
+</style></head><body><div class="wrap"><div class="phone">
+<div class="header"><div class="brand"><img src="../../assets/Logos/wi-logo.png" alt="Wi" width="28" height="28"><span class="label">Join Wi as an expert</span></div><div class="progress"><span></span></div></div>
+<div class="content"><h1 class="h1">One screen, one job</h1><p class="body">The header, the scrolling content and the footer with the one main button. The tab bar is optional.</p>
+<div class="card"><p class="t">A card uses the same tokens</p><p class="d">surface-card, border-subtle, radius-xl and the body type.</p></div></div>
+<div class="footer"><div class="btn">Continue</div></div><div class="tabs"><span>Chats</span><b>Twin</b><span>Profile</span><span>Settings</span></div>
+</div></div></body></html>
