@@ -23,7 +23,7 @@ carries out the Plan.
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -32,7 +32,7 @@ from wi_common.db.models import PendingActionStatus, PendingAgentAction
 from wi_common.db.session import db_manager
 from wi_super_root import telemetry
 from wi_super_root.agent import clarify
-from wi_super_root.agent.reply import router
+from wi_super_root.agent.reply import router, second_look
 from wi_super_root.agent.reply.router import Decision, which_one
 from wi_super_root.agent.waiting import drafts, open_items, undo_send
 from wi_super_root.agent.waiting import store as pending
@@ -339,6 +339,15 @@ async def for_decision(decision: Decision, items: Sequence[Item], user_id: uuid.
     if item is None:
         _count("gone")
         return Plan()
+    if not decision.more and decision.answer == pending.DETAILS_ANSWER and second_look.applies(item):
+        # Free text (an email's text): could just as well be a question for Wi (W-020).
+        seen = await second_look.verdict(message, item, user_id=user_id)
+        if seen == second_look.REQUEST:
+            _count("second_look_new", item.kind)
+            return Plan()                       # a new request; the email keeps waiting
+        if seen == second_look.UNSURE:
+            _count("second_look_check", item.kind)
+            return await _ask_check(replace(decision, decision="check"), items, user_id, message)
     plan = await _answer_item(user_id, item, decision.answer, decision.request, config, message)
     plan.rest = decision.rest
     # "Yes send it, and tomorrow for the reminder": each other item it answers, in order.

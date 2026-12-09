@@ -640,3 +640,59 @@ async def test_which_one_has_a_button_per_item_and_a_tap_reads_the_message_for_i
     plan = await reply_handle.for_tap(USER, pending.ref(pick), "pb", CONFIG)
     assert decided == [("yes", [pending.ref(ravi)])] and done == [pending.ref(ravi)]
     assert plan.reply.text == "Sent the email to ravi@x.test." and plan.words == "yes"
+
+
+# --- a second look before free text goes into an email (W-020) -----------------------------------
+#
+# Live, 10 Dec: "What should the email say?" -> "i have a acne problem what should i do with that."
+# went straight into the draft as the email's text.
+
+def _email_body(store):
+    return store.add(pending.AWAITING_KIND, {
+        "tool": "draft_send_email", "action": "send the email", "question": "What should the email say?",
+        "request": "i want to send email to me@example.test", "needs": ["body"], "known": {"to": "me@example.test"}})
+
+
+async def _answered(store, monkeypatch, seen, message="i have a acne problem what should i do with that."):
+    from wi_super_root.agent.reply import second_look
+
+    async def verdict(_message, _item, *, user_id):
+        return seen
+
+    async def no_code_answer(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(second_look, "verdict", verdict)
+    monkeypatch.setattr(reply_handle.clarify, "answer", no_code_answer)
+    email = _email_body(store)
+    decision = confirm.Decision("answer", pending.ref(email), pending.DETAILS_ANSWER, "the email")
+    plan = await reply_handle.for_decision(decision, pending.as_items([email]), USER, CONFIG, message)
+    return email, plan
+
+
+async def test_a_question_for_wi_is_not_put_into_the_email(store, monkeypatch):
+    email, plan = await _answered(store, monkeypatch, "request")
+    assert plan.agent_runs and plan.reply is None and not plan.note       # the agent answers it as a new request
+    assert email.status == PendingActionStatus.PENDING                     # the email keeps waiting
+    assert not [r for r in store.rows if r.kind == pending.REPLY_CHECK_KIND]
+
+
+async def test_unsure_free_text_gets_the_for_the_email_or_something_new_buttons(store, monkeypatch):
+    _, plan = await _answered(store, monkeypatch, "unsure")
+    assert plan.tool == "check"
+    assert [b["title"] for b in plan.reply.messages[0].buttons] == ["For the email", "Something new"]
+
+
+async def test_the_emails_text_still_goes_into_the_email(store, monkeypatch):
+    _, plan = await _answered(store, monkeypatch, "content", "tell him the meeting moved to 4pm")
+    assert plan.tool != "check" and "DETAILS" in plan.note            # carried on as the email's details
+
+
+async def test_only_free_text_gets_the_second_look(store):
+    from wi_super_root.agent.reply import second_look
+
+    assert second_look.applies(_email_body(store))
+    to_only = store.add(pending.AWAITING_KIND, {"tool": "draft_send_email", "question": "Who should it go to?",
+                                                 "needs": ["to"]})
+    assert not second_look.applies(to_only)
+    assert not second_look.applies(_clarify(store))
