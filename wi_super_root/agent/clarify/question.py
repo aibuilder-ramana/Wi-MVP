@@ -58,6 +58,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from langchain_core.messages import BaseMessage, ToolMessage
@@ -67,6 +68,7 @@ from llm_gateway.usage import Feature, LLMUsage
 from wi_common.config import get_settings as get_data_access_settings
 from wi_super_root import telemetry
 from wi_super_root.agent.llm import fast_client
+from wi_super_root.agent.memory.chat import messages as thread_messages
 from wi_super_root.agent.memory.chat import window as memory_context
 from wi_super_root.config import get_settings
 
@@ -119,6 +121,7 @@ Return JSON:
     "options": 2-3 likely answers, short (under 20 characters), the most likely first,
     "assume": what to assume if they skip it - from what is known where you can}}
   Leave out anything already known or inferable.
+  A symptom the person has ("itchy scalp", "my knee hurts", "I keep getting headaches"): how long it has lasted, how bad it is and what else comes with it decide whether it needs a doctor - they flip the answer and a wrong guess costs "high"; list the ones not given. Such a question is never "instant".
 - "answers_wis_questions": true if Wi asked the user questions recently (shown below) and their latest message replies to them - gives any of the facts asked for, or says to go ahead without them ("just suggest", "skip", "you decide"). false if Wi asked nothing, or the message is a new request, or repeats or rephrases the request without answering."""
 
 _MISSING_ITEM: dict[str, Any] = {
@@ -237,15 +240,26 @@ def quoted_in(quote: str, corpus: str) -> bool:
 
 
 LOOK_BACK_TURNS = 3
+# Only questions asked this recently can be "answered" by this message: a
+# reply comes within minutes, and questions left open longer come back as an
+# open item ([Finish it] [Drop it]). Without it, questions from days ago made
+# a new question ("I have an itchy scalp", 2026-12-09) count as their answer,
+# so nothing was asked.
+ASKED_WITHIN = timedelta(hours=2)
 
 
 def previous_questions(messages: Sequence[BaseMessage]) -> tuple[str, str] | None:
     """(kind, the questions' text) of the questions Wi asked most recently in
     the last LOOK_BACK_TURNS turns before this one - so answers that come
     after another message in between still count (the model then judges
-    whether this message answers them)."""
+    whether this message answers them). Only turns from the last
+    ASKED_WITHIN count (when the messages carry their time)."""
     starts = memory_context.turn_starts(messages)
+    now = thread_messages.stamped_time(messages[starts[-1]]) if starts else None
     for back in range(2, min(LOOK_BACK_TURNS + 1, len(starts)) + 1):
+        then = thread_messages.stamped_time(messages[starts[-back]])
+        if now and then and now - then > ASKED_WITHIN:
+            return None
         for message in messages[starts[-back]:starts[-back + 1]]:
             artifact = getattr(message, "artifact", None) if isinstance(message, ToolMessage) else None
             if isinstance(artifact, dict) and artifact.get("kind") == CLARIFY_ARTIFACT_KIND and artifact.get("topic"):

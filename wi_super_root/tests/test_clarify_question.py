@@ -183,6 +183,30 @@ def test_previous_questions_look_back_a_few_turns():
     assert clarify_question.previous_clarify_topic([HumanMessage("hi")]) is None
 
 
+def test_questions_from_hours_ago_are_not_answered_by_a_new_message():
+    """2026-12-09: questions from an earlier day made "I have an itchy scalp"
+    count as their answer, so Wi asked nothing."""
+    from datetime import UTC, datetime, timedelta
+
+    from wi_super_root.agent.memory.chat.messages import stamped_id
+
+    def turn(text, at):
+        return HumanMessage(text, id=stamped_id(at))
+
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={"kind": "clarify", "topic": "trip"})
+    now = datetime(2026, 12, 9, 16, 19, tzinfo=UTC)
+    recent = [turn("plan a trip", now - timedelta(minutes=20)), asked, AIMessage("q")]
+    assert clarify_question.previous_clarify_topic([*recent, turn("Kerala", now)]) == "trip"
+    old = [turn("plan a trip", now - clarify_question.ASKED_WITHIN - timedelta(minutes=1)), asked, AIMessage("q")]
+    assert clarify_question.previous_clarify_topic([*old, turn("I have an itchy scalp", now)]) is None
+
+
+def test_the_prompt_lists_a_symptoms_missing_facts():
+    prompt = clarify_question._PROMPT
+    assert "how long it has lasted, how bad it is and what else comes with it" in prompt
+    assert 'Such a question is never "instant"' in prompt
+
+
 async def test_a_failed_model_call_means_no_questions(monkeypatch):
     class Broken:
         def complete(self, *a, **k):
