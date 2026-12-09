@@ -13,6 +13,7 @@ from wi_super_root.agent.tools.google.calendar_tool import (
     draft_delete_event,
     draft_respond_to_invite,
     draft_update_event,
+    find_events,
     find_free_slots,
     get_upcoming_events,
 )
@@ -59,6 +60,7 @@ BASE_TOOLS = [
     search_emails,
     draft_send_email,
     get_upcoming_events,
+    find_events,
     draft_create_event,
     draft_update_event,
     draft_delete_event,
