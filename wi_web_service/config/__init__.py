@@ -108,6 +108,9 @@ class AppConfig(BaseSettings):
     # Adding links and files as twin sources (X07): it reads the web, so it
     # has its own flag. Off by default.
     expert_twin_sources_enabled: bool = Field(default=False, alias="EXPERT_TWIN_SOURCES_ENABLED")
+    # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
+    # by default; without it, those fields are not returned.
+    expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
 
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
