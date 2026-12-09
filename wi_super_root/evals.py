@@ -103,6 +103,18 @@ CASES: list[EvalCase] = [
              expect_any_of=["get_upcoming_events"],
              forbid=["search_emails"]),
     ]),
+    # 2026-12-09 (docs/AGENT_ISSUES.md W-001 to W-006): past meetings, the same people again,
+    # adding people to a meeting, meetings in Gmail.
+    EvalCase("past_meetings_and_people", [
+        Turn("Who was in my meeting with the online skin care specialist yesterday?",
+             expect_any_of=["find_events"], forbid=["get_answer"]),
+        Turn("Send that invite again to all the same people for tomorrow 8:30 IST",
+             expect_any_of=["draft_create_event", "find_events"], forbid=["get_answer"]),
+        Turn("Add priya@example.com to tomorrow's standup",
+             expect_any_of=["draft_update_event"], forbid=["draft_create_event"]),
+        Turn("Check the meetings from my Gmail",
+             expect_any_of=["search_emails", "find_events"], forbid=["get_answer"]),
+    ]),
     EvalCase("live_email_vs_filtered", [
         Turn("What are the subjects of my 5 most recent emails?",
              expect_any_of=["get_recent_emails"],
