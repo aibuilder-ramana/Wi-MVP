@@ -6,7 +6,7 @@ Every problem we've seen with Wi (the agent, the services around it, and how we 
 - **What happened:** what the user saw, in their words where we have them. Otherwise, what the PR that found it describes.
 - **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live), `Unconfirmed` (seen once, cause not proven).
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-09 (after the #301 and #303 deploy).
 
 ---
 
@@ -16,12 +16,6 @@ Last updated: 2026-12-09.
 
 | ID | Issue | What happened | Cause | Solution | Status |
 |---|---|---|---|---|---|
-| W-001 | Past meetings are invisible | 9 Dec, 10:21 PM: "can you again send this invite to all people for tomorrow 8:30 … online skin care specialist" → "I couldn't find the event" | Every calendar lookup started at now (`timeMin=now`). The meeting at 9 PM had passed. | New `find_events`: by name, person or place, 30 days back to 60 ahead, each marked (past), with who was invited | In PR #303 |
-| W-002 | "Send it to the same people" invites nobody | Same thread: a meeting was created with no attendees | Wi couldn't read the old meeting (W-001) and couldn't copy its people | `draft_create_event(same_people_as=…)`: code copies the people of the named meeting. If it can't tell which meeting, it says so | In PR #303 |
-| W-003 | Can't add people to a meeting; asks the time again | "did you add other people." → "When should it be - which day and time?" (a second time) | `draft_update_event` couldn't change attendees, so the agent drafted a new event without a time | `draft_update_event(add_attendees, remove_attendees)`, keeping existing guests' replies; the prompt forbids a new event for this | In PR #303 |
-| W-004 | Invites not sent | Meetings with people were created without anyone getting an email | `events.insert` / `patch` didn't pass `sendUpdates`, so Google sends nothing | `sendUpdates="all"`; drafts say "inviting X (they get an email invite)" | In PR #303 |
-| W-005 | Raw machine timestamps in replies | "Added to your calendar: …, 2026-12-10T08:30:00+05:30 to 2026-12-10T09:00:00+05:30." | ISO strings printed as they are | `when_text`: "Thu 10 Dec, 8:30-9:00 AM" in every calendar reply | In PR #303 |
-| W-006 | "Check the meetings from Gmail" doesn't look in Gmail | 9 Dec, 2:18 PM: → "There are no upcoming meetings on your Google Calendar either" | The agent re-read the calendar only | Prompt: for meetings "in my Gmail", also `search_emails` for the invitation | In PR #303 |
 | W-007 | "No meetings" when Google access has probably lapsed | 9 Dec, 2:18 PM: "Upcoming meetings" → none; 7:15 PM "You're connected! ✅"; 7:32 PM the same question lists meetings | Likely the connection needed reconnecting. Logs from that time are gone (W-015). | Check the connection state in that answer path; say "reconnect Google" with the button, never "none" | Unconfirmed |
 
 ### Conversation
@@ -29,7 +23,6 @@ Last updated: 2026-12-09.
 | ID | Issue | What happened | Cause | Solution | Status |
 |---|---|---|---|---|---|
 | W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message is its own turn | Merge messages that arrive a few seconds apart into one turn | Open |
-| W-009 | Clarifying questions skipped because of old questions | 9 Dec: "I have a itchy scalp. is it something to be concerned?" → no questions (log: `asked_before=true asked=0 assumed=0`) | The clarify step looked back 3 turns with no time limit; questions from an earlier day counted as just asked. It also listed nothing missing for a symptom. | Only questions from the last 2 hours count; for a symptom, how long / how bad / what else are facts to ask | In PR #301 |
 | W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step each judge it | The clarify step trusts the router's decision; one judge | Open |
 
 ### Accounts and sign-in
@@ -48,16 +41,28 @@ Last updated: 2026-12-09.
 | W-015 | Logs disappear on every deploy | W-007 and W-009 couldn't be traced back | Railway keeps one deployment's logs | Turn on the Grafana/Loki stack in production (built in #137–#142, waiting for a go-ahead) | Open |
 | W-016 | GitHub Actions blocked by billing | Since 30 Nov every merge needs local checks and a hand deploy | Account payment issue | Fix billing; until then, local CI and `make deploy` | Open (not code) |
 | W-017 | Tool calls aren't logged | For W-001 to W-003 the log shows routing, not which calendar tool ran | Only routing, clarify and criticality decisions are logged | Log each tool call's name and outcome (no content) | Open |
-| W-018 | The local test database can't run all tests | 8 retention tests error: `type "vector" does not exist` | `twin_chunks` (#291) needs pgvector; the local image is plain `postgres:16-alpine` | Use a pgvector image for the local test DB (check CI too) | Open |
+| W-018 | The local test database can't run all tests | Every DB test errored: `extension "vector" is not available` | `twin_chunks` (#291) needs pgvector; the local image was plain `postgres:16-alpine` | CI already runs on `pgvector/pgvector:pg16` (059245b). Locally the same image, from `mirror.gcr.io` (Docker Hub's login has expired here) | Open (local setup only) |
 
 ---
 
 ## Fixed
 
+### Calendar (shipped 9 Dec)
+
+| ID | Issue | What happened | Cause | Solution | Fixed |
+|---|---|---|---|---|---|
+| W-001 | Past meetings are invisible | 9 Dec, 10:21 PM: "can you again send this invite to all people for tomorrow 8:30 … online skin care specialist" → "I couldn't find the event" | Every calendar lookup started at now (`timeMin=now`). The meeting at 9 PM had passed. | New `find_events`: by name, person or place, 30 days back to 60 ahead, each marked (past), with who was invited | Fixed #303 (9 Dec) |
+| W-002 | "Send it to the same people" invites nobody | Same thread: a meeting was created with no attendees | Wi couldn't read the old meeting (W-001) and couldn't copy its people | `draft_create_event(same_people_as=…)`: code copies the people of the named meeting. If it can't tell which meeting, it says so | Fixed #303 (9 Dec) |
+| W-003 | Can't add people to a meeting; asks the time again | "did you add other people." → "When should it be - which day and time?" (a second time) | `draft_update_event` couldn't change attendees, so the agent drafted a new event without a time | `draft_update_event(add_attendees, remove_attendees)`, keeping existing guests' replies; the prompt forbids a new event for this | Fixed #303 (9 Dec) |
+| W-004 | Invites not sent | Meetings with people were created without anyone getting an email | `events.insert` / `patch` didn't pass `sendUpdates`, so Google sends nothing | `sendUpdates="all"`; drafts say "inviting X (they get an email invite)" | Fixed #303 (9 Dec) |
+| W-005 | Raw machine timestamps in replies | "Added to your calendar: …, 2026-12-10T08:30:00+05:30 to 2026-12-10T09:00:00+05:30." | ISO strings printed as they are | `when_text`: "Thu 10 Dec, 8:30-9:00 AM" in every calendar reply | Fixed #303 (9 Dec) |
+| W-006 | "Check the meetings from Gmail" doesn't look in Gmail | 9 Dec, 2:18 PM: → "There are no upcoming meetings on your Google Calendar either" | The agent re-read the calendar only | Prompt: for meetings "in my Gmail", also `search_emails` for the invitation | Fixed #303 (9 Dec) |
+
 ### Conversation and replies
 
 | ID | Issue | What happened | Cause | Solution | Fixed |
 |---|---|---|---|---|---|
+| W-009 | Clarifying questions skipped because of old questions | 9 Dec: "I have a itchy scalp. is it something to be concerned?" → no questions (log: `asked_before=true asked=0 assumed=0`) | The clarify step looked back 3 turns with no time limit; questions from an earlier day counted as just asked. It also listed nothing missing for a symptom. | Only questions from the last 2 hours count; for a symptom, how long / how bad / what else are facts to ask | Fixed #301 (9 Dec) |
 | W-101 | A new request taken as the answer to a waiting question | "reminde me on 7:25 ist to call mom" after the IAS plan offer → the IAS answer came again; "i want to prepare for ias exam" became an email's body | The reply router read new messages as answers to whatever was waiting | A per-answer `words` check; unclear → "Can't tell?" with [For that] [Something new] buttons | #277 (7 Dec) |
 | W-103 | Old buttons stopped working | Tapping a button later → "That question isn't open any more - just ask me again" | Timed-out waiting items were deleted | Kept inactive, not deleted; a tap still answers them (and reopens them) | #278 (7 Dec) |
 | W-104 | Choices had to be typed | Clarify options, missing details and "which one?" needed typing | No buttons on those questions | Buttons wherever Wi asks a choice (max 3, ≤20 characters) | #279 (7 Dec) |
