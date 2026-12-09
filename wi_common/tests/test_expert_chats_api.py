@@ -6,6 +6,7 @@ pins and the twin switches. Chats are opened through the internal endpoint
 (E02) and the sessions are plain cookies.
 """
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -204,6 +205,16 @@ def test_a_user_with_no_chats_gets_only_the_wi_row(live_db, client, chats_on):  
     assert _ids(_as(client, newcomer).get("/api/chats")) == ["wi"]
 
 
+# UUIDs and timestamps carry random digits ("…:41.968347Z"): drop them before
+# looking for pieces of the phone number.
+_IDS_AND_TIMES = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?")
+
+
+def _without_ids_and_times(text: str) -> str:
+    return _IDS_AND_TIMES.sub("", text)
+
+
 @requires_db
 def test_the_expert_sees_the_user_as_the_other_side_and_never_the_phone(live_db, client, chats_on):  # noqa: F811
     world = _world(live_db, client, chats_on)
@@ -213,7 +224,7 @@ def test_the_expert_sees_the_user_as_the_other_side_and_never_the_phone(live_db,
     assert chat["role"] == "expert" and chat["title"] == "Wi user" and chat["avatar"]["initials"] == "WU"
     assert chat["subtitle"] is None and chat["you_asked"] is False
     assert chat["twin"] == {"enabled": True, "global_enabled": True, "effective": True}
-    assert "3474417737" not in response.text and "347" not in response.text.replace(str(world.consumer.id), "")
+    assert "3474417737" not in response.text and "347" not in _without_ids_and_times(response.text)
     live_db.sql("UPDATE users SET name = 'Maria del Carmen Lopez' WHERE id = :id", id=world.consumer.id)
     chat = _as(client, world.expert_user).get("/api/chats").json()["chats"][0]
     assert chat["title"] == "Maria del Carmen Lopez" and chat["avatar"]["initials"] == "ML"
