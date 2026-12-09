@@ -22,7 +22,7 @@ Last updated: 2026-12-09 (after the #301 and #303 deploy).
 
 | ID | Issue | What happened | Cause | Solution | Status |
 |---|---|---|---|---|---|
-| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message was its own turn | Messages sent close together are answered as one (a turn starts after a 1.5 s pause, at most 6 s); messages that arrive while Wi is answering are taken together by the next turn; a message that came in before the previous reply went out is marked as its follow-up, and the agent answers only what it adds (`whatsapp/inbox.py`) | In PR (this one) |
+| W-008 | A message split in two gets two replies | 9 Dec, 10:21 PM: "…8:30 meet this online skin care specialist" + "ist time." (7 s apart) → two near-identical replies | Each WhatsApp message was its own turn | Messages sent close together are answered as one (a turn starts after a 1.5 s pause, at most 6 s); messages that arrive while Wi is answering are taken together by the next turn; a message that came in before the previous reply went out is marked as its follow-up, and the agent answers only what it adds (`whatsapp/inbox.py`) | In PR #306 |
 | W-010 | Two separate checks decide "is this a reply to Wi's questions?" | W-009: the router said `decision="new"`, the clarify step overruled it | The router (#277) and the clarify step each judge it | The clarify step trusts the router's decision; one judge | Open |
 
 ### Accounts and sign-in
