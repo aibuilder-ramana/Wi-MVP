@@ -6,7 +6,7 @@ Every problem we've seen with Wi (the agent, the services around it, and how we 
 - **What happened:** what the user saw, in their words where we have them. Otherwise, what the PR that found it describes.
 - **Status:** `Open` (not started), `In PR #n` (fix written, not live), `Fixed #n (date)` (live), `Unconfirmed` (seen once, cause not proven).
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-10 (every row has a solution; causes not recorded at the time say so).
 
 ---
 
@@ -29,8 +29,8 @@ Last updated: 2026-12-10.
 |---|---|---|---|---|---|
 | W-011 | The ChatGPT/Claude connector turns away new people | Someone who picks ChatGPT on the welcome page has no Wi account, and the connector's sign-in refuses them | The consent page accepts existing accounts only | Agreed: no sign-in in the connector. The expert card carries a unique link; Google sign-in happens there and links the profile | Open - needs Google sign-in on (W-013), a migration (a recommendation without a user yet) and removing sign-in from the live connector |
 | W-012 | Only one Google account is ever used | A user with work and personal Gmail: Wi used whichever connection came first, in no set order | Tools took `.first()` of the connections, unordered | Done in this PR: the earliest-connected account is the primary; upcoming events, find meetings, recent and searched emails, and free slots cover every account and say which one; new emails and events take `from_account` and the draft names it; replies go from the account that got the email; changes to a meeting are made on the account that has it; "add my work gmail" is understood and Google shows its account picker. Still open: one Google account belongs to one Wi account (a database rule, next schema batch) and choosing a different primary | Partly fixed #311 (10 Dec) - the one-account-per-Wi rule waits for the schema batch |
-| W-013 | Website sign-in by phone code | Codes cost a message each, can go missing, and need typing | — | Continue with Google (identity only); welcome page shows ChatGPT and WhatsApp | Live #293 (10 Dec) with the phone code kept until Google sign-in is on; to switch it on, add `https://beta.getwi.app/auth/google/callback` in Google Cloud Console, then `GOOGLE_SIGNIN_MODE=live` |
-| W-014 | A WhatsApp-only user who signs in with Google gets a second, empty account | — | Nothing links that Google account to their phone yet | Combine accounts when the same person shows up both ways, after a one-tap confirm | Open - needs Google sign-in on (W-013) |
+| W-013 | Website sign-in by phone code | Codes cost a message each, can go missing, and need typing | The website had only phone-code sign-in | Continue with Google (identity only); welcome page shows ChatGPT and WhatsApp | Live #293 (10 Dec) with the phone code kept until Google sign-in is on; to switch it on, add `https://beta.getwi.app/auth/google/callback` in Google Cloud Console, then `GOOGLE_SIGNIN_MODE=live` |
+| W-014 | A WhatsApp-only user who signs in with Google gets a second, empty account | Expected once Google sign-in is on: someone who only ever used WhatsApp signs in with Google on the website | Nothing links that Google account to their phone yet | Combine accounts when the same person shows up both ways, after a one-tap confirm | Open - needs Google sign-in on (W-013) |
 
 ### Operations
 
@@ -88,8 +88,8 @@ Last updated: 2026-12-10.
 | W-120 | Times read in the wrong time zone | The agent read times in UTC; reminders and the agent could disagree on the zone | Several zone sources | One zone per user (`users.timezone`), user > calendar > phone; the agent and reminders use the same rule | #84, #88 (17 Nov), #259 (6 Dec) |
 | W-121 | A reschedule landed on the wrong date | Moving a meeting's time changed its date | — (reported in #90) | Fixed in #90; later `new_start_time` keeps the event's own date and length | #90 (18 Nov) |
 | W-122 | The deadline question flow was broken | Answers, timing, stale emails, time zone and date all misbehaved | Several bugs in one flow | Fixed together | #53 (9 Nov) |
-| W-123 | False payment alarms | Nudges about payments that didn't need one | — | Only failed, overdue and due-today payments, with fewer false alarms | #55 (9 Nov) |
-| W-124 | Reminders moved to Google Cloud Tasks, which the user didn't want | — | A design choice the user rejected | Back to the worker polling and sending | #144 → #147 (22 Nov) |
+| W-123 | False payment alarms | Nudges about payments that didn't need one | Not recorded in #55 | Only failed, overdue and due-today payments, with fewer false alarms | #55 (9 Nov) |
+| W-124 | Reminders moved to Google Cloud Tasks, which the user didn't want | Reminders were fired by Google Cloud Tasks instead of Wi's own worker (#144) | A design choice the user rejected | Back to the worker polling and sending | #144 → #147 (22 Nov) |
 
 ### Calendar and email
 
@@ -97,13 +97,13 @@ Last updated: 2026-12-10.
 |---|---|---|---|---|---|
 | W-109 | An email could plant recipients into a draft | Addresses in an email ended up as recipients | Tool results were trusted | Email and invite text is data; planted recipients are flagged; changed drafts close the old one | #267 (6 Dec) |
 | W-125 | A sent email couldn't be taken back | A "yes" sent immediately | No delay | A yes sends after 20 seconds, with [Undo] until then | #269 (6 Dec) |
-| W-126 | Wi Expert sent a bare link | Users got a URL instead of expert cards | — | Always cards, as an approved WhatsApp template | #65, #66 (10 Nov) |
+| W-126 | Wi Expert sent a bare link | Users got a URL instead of expert cards | Not recorded in #66 | Always cards, as an approved WhatsApp template | #65, #66 (10 Nov) |
 
 ### Memory
 
 | ID | Issue | What happened | Cause | Solution | Fixed |
 |---|---|---|---|---|---|
-| W-127 | A wrongly saved fact couldn't be undone easily | "I'll remember: X" with no way back | — | [Undo] on every new memory; each fact records the message it came from | #273 (6 Dec), #281 (7 Dec) |
+| W-127 | A wrongly saved fact couldn't be undone easily | "I'll remember: X" with no way back | `remember` saved at once, with no way back and no record of which message it came from | [Undo] on every new memory; each fact records the message it came from | #273 (6 Dec), #281 (7 Dec) |
 | W-128 | Chats grew forever | Every turn was kept | No retention | 30 days kept, older turns summarised; fully expired threads deleted; one bad thread can't stop the sweep | #154 (25 Nov), #179 (28 Nov) |
 
 ### Reliability
@@ -125,8 +125,8 @@ Last updated: 2026-12-10.
 | W-135 | llm-gateway `/v1` routes open to the internet | Anyone could call the model through it | No auth on those routes | Closed; service token on all services | #110 (19 Nov) |
 | W-136 | One user's topic labels could show to another | A cross-user leak in the website's topics | Missing user filter | Filtered by user | #128 (19 Nov) |
 | W-137 | Email content stored | Email bodies were kept in the database | Ingestion stored them | Never stored: sent inside a Kafka event kept for 1 hour | #57 (10 Nov), #70 (12 Nov) |
-| W-138 | Sign-in weaknesses found before CASA | ZAP findings; sign-out only client-side; reusable codes; 500 on too many code attempts | — | ZAP fixes, server-side sign-out, Secure cookies, single-use codes and links, CSRF check, token redaction | #113, #133, #134 (19 Nov), #148 (22 Nov), #157 (25 Nov) |
-| W-139 | Scripts could run inline on the website | CSP allowed `unsafe-inline` | — | Strict script CSP with nonces | #75 (12 Nov) |
+| W-138 | Sign-in weaknesses found before CASA | ZAP findings; sign-out only client-side; reusable codes; 500 on too many code attempts | Found by the OWASP ZAP scan and the CASA review | ZAP fixes, server-side sign-out, Secure cookies, single-use codes and links, CSRF check, token redaction | #113, #133, #134 (19 Nov), #148 (22 Nov), #157 (25 Nov) |
+| W-139 | Scripts could run inline on the website | CSP allowed `unsafe-inline` | The website's Content-Security-Policy allowed `unsafe-inline` scripts | Strict script CSP with nonces | #75 (12 Nov) |
 
 ### Cost and operations
 
@@ -134,9 +134,12 @@ Last updated: 2026-12-10.
 |---|---|---|---|---|---|
 | W-113 | Production OpenAI credits drained | Live evals during PR work used up the credits (4 Dec) | Evals ran against the production key | Evals are never run automatically; the budget stays at $5 a day; every new model path is stubbed in tests | 4 Dec |
 | W-140 | No cap on model spend | Spend could run away | No limit | $5 a day cap in llm_gateway | #63 (10 Nov) |
-| W-141 | CI deployed a commit main had moved past; CI red on a library release | A stale deploy; opentelemetry 1.46 broke CI | — | Deploy only the latest main; test production's exact versions | #227, #231, #232 (4–5 Dec) |
+| W-141 | CI deployed a commit main had moved past; CI red on a library release | A stale deploy; opentelemetry 1.46 broke CI | The deploy job didn't check whether main had moved on; CI installed the newest opentelemetry release, which broke the build | Deploy only the latest main; test production's exact versions | #227, #231, #232 (4–5 Dec) |
 | W-142 | Other people's PRs merged without their go-ahead | #146, #173 and #78 were merged | Process | Reverted; only GouravSingal-code's PRs are merged by us | #233 (5 Dec) |
 | W-143 | Grafana Google sign-in broke | Couldn't sign in to Grafana | Cookie SameSite setting | SameSite=lax | #153 (24 Nov) |
+| W-144 | A flaky test in the yes/no race check | `test_a_yes_and_a_no_at_once_do_one_of_them` failed now and then | The assertion depended on which of two parallel answers finished first | The test accepts either valid outcome (`ALREADY_SETTLED` or the one that won) | #274 (7 Dec) |
+| W-145 | Grounding tests had gone stale and weren't run in CI | The wi_rag answer grounding tests failed locally and nobody saw it | Their folder wasn't in CI's test list; fakes no longer matched the code | Fakes updated (`user_id`, the default client), and `wi_consumers/wi_rag/answer/tests` added to CI | #276 (7 Dec) |
+| W-146 | A deploy ran from the old main during a migration | P11, 7 Dec: GitHub refused the merge ("base branch was modified"), the deploy built the previous main, and wi-super-root refused to start for about two minutes - the old deployment kept serving | The merge and the deploy were chained; the deploy didn't check the merge had landed | The schema guard did its job (old code never ran on the new database). Since then: check the PR state is MERGED and `git log` shows it before `make deploy` | 7 Dec (process) |
 
 ---
 
