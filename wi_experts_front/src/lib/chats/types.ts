@@ -28,6 +28,8 @@ export interface TwinBrief {
   effective: boolean;
 }
 
+export type NeedsYouReason = "twin_cannot_answer" | "unread_twin_paused" | "booking_unconfirmed";
+
 export interface ChatSummary {
   /** A UUID, or "wi" for the agent's chat. */
   id: string;
@@ -41,6 +43,18 @@ export interface ChatSummary {
   pinned_at: string | null;
   twin: TwinBrief | null;
   you_asked: boolean;
+  /** The expert's Home (X11): only on the expert's rows and with the flag on. */
+  needs_you?: boolean;
+  needs_you_reason?: NeedsYouReason | null;
+}
+
+/** One consultation booked for today, in the expert's zone (X11/X12). */
+export interface TodayConsultation {
+  chat_id: string;
+  title: string;
+  avatar: Avatar;
+  starts_at: string;
+  duration_minutes: number | null;
 }
 
 export interface Message {
@@ -141,6 +155,8 @@ export interface ArriveOut {
 
 export interface ChatsList {
   chats: ChatSummary[];
+  /** Only for the expert and with the Home flag on. */
+  today?: TodayConsultation[];
 }
 
 export interface MeUser {

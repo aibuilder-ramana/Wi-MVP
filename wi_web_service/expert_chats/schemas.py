@@ -2,10 +2,11 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 Role = Literal["user", "expert"]
 Tick = Literal["sent", "delivered", "read_ai", "read_human"]
+NeedsYouReason = Literal["twin_cannot_answer", "unread_twin_paused", "booking_unconfirmed"]
 
 
 class Avatar(BaseModel):
@@ -44,6 +45,18 @@ class ChatSummary(BaseModel):
     pinned_at: datetime | None
     twin: TwinBrief | None
     you_asked: bool
+    # The expert's Home (X11): only on the expert's rows and only with the flag.
+    # None on everything else, and the serializer leaves them out then.
+    needs_you: bool | None = None
+    needs_you_reason: NeedsYouReason | None = None
+
+    @model_serializer(mode="wrap")
+    def _drop_home_fields(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and data.get("needs_you") is None:
+            data.pop("needs_you", None)
+            data.pop("needs_you_reason", None)
+        return data
 
 
 class Message(BaseModel):
@@ -118,8 +131,27 @@ class MeOut(BaseModel):
     twin: MeTwin | None
 
 
+class TodayConsultation(BaseModel):
+    """One consultation booked for today, in the expert's zone (X11)."""
+    chat_id: str
+    title: str
+    avatar: Avatar
+    starts_at: datetime
+    duration_minutes: int | None
+
+
 class ChatsOut(BaseModel):
     chats: list[ChatSummary]
+    # The expert's Home (X11): None (and left out) when the flag is off or the
+    # caller is not the expert.
+    today: list[TodayConsultation] | None = None
+
+    @model_serializer(mode="wrap")
+    def _drop_today(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and data.get("today") is None:
+            data.pop("today", None)
+        return data
 
 
 class TwinChatOut(BaseModel):

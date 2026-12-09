@@ -25,6 +25,7 @@ import type {
   MessageEvent,
   TickMarks,
   TicksEvent,
+  TodayConsultation,
   TypingEvent,
   TypingWho,
 } from "./types";
@@ -87,6 +88,8 @@ export interface ProfileEntry {
 
 export interface ChatsState {
   list: ChatSummary[] | null;
+  /** The expert's bookings for today (empty for users or when the Home flag is off). */
+  today: TodayConsultation[];
   listStatus: "idle" | "loading" | "ready" | "error";
   listError: string | null;
   listLoadedAt: number;
@@ -104,6 +107,7 @@ export const TYPING_TTL_MS = 5_000;
 
 const initialState: ChatsState = {
   list: null,
+  today: [],
   listStatus: "idle",
   listError: null,
   listLoadedAt: 0,
@@ -259,11 +263,12 @@ export async function loadChatList(): Promise<void> {
   const startedAt = Date.now();
   setState((s) => ({ ...s, listStatus: s.list ? s.listStatus : "loading", listError: null }));
   try {
-    const { chats } = await api.getChats();
+    const { chats, today } = await api.getChats();
     if (mine !== listRequest) return;
     setState((s) => ({
       ...s,
       list: sortChats(chats.map((row) => rowWithMarks(row, s.marks[row.id]))),
+      today: today ?? [],
       listStatus: "ready",
       listError: null,
       listLoadedAt: startedAt,

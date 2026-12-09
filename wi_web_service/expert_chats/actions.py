@@ -103,6 +103,8 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
 
     When the expert writes and the twin was on in this
     chat, it turns off here and the chat gets "{Name} is replying personally".
+    Writing also moves the expert's read mark (they have seen the chat), so the
+    Home "needs you" of that row goes off.
     """
     chat = access.chat
     text, client_id = clean_body(body), clean_client_id(client_id)
@@ -122,6 +124,14 @@ async def send_message(session: AsyncSession, access: ChatAccess, body: str, cli
                                   "twin_paused", "expert_replied"))
     await save_messages(session, saved)
     touch(chat, saved)
+    if access.role == "expert":
+        newest = max(saved_message.created_at for saved_message in saved)
+        await session.execute(
+            update(ExpertChat).where(ExpertChat.id == chat.id).values(
+                expert_read_at=func.greatest(ExpertChat.expert_read_at, newest),
+                expert_delivered_at=func.greatest(ExpertChat.expert_delivered_at, newest),
+            ).execution_options(synchronize_session=False)
+        )
     await session.flush()
     return SendResult(message, True, saved)
 
