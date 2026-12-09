@@ -18,6 +18,19 @@ def _no_clarification_model_calls(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_second_look_model_call(monkeypatch):
+    """The second look at free-text answers (agent/reply/second_look.py) is
+    a model call; in tests the router's reading stands unless a test
+    (test_second_look.py) says otherwise."""
+    from wi_super_root.agent.reply import second_look  # noqa: PLC0415 - imports the model client
+
+    async def content(_message, _item, *, user_id):
+        return second_look.CONTENT
+
+    monkeypatch.setattr(second_look, "verdict", content)
+
+
+@pytest.fixture(autouse=True)
 def _one_google_account(monkeypatch):
     """Drafts ask which Google account they're for (connections/google.py
     account_to_use, a database read); in tests the user has one account,
