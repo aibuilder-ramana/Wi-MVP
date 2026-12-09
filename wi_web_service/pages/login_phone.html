@@ -1,0 +1,55 @@
+
+<div class="login-wrap">
+  <img class="login-logo" src="/static/wi-logo.png" alt="Wi" width="56" height="54">
+  <div id="phoneStep">
+    <h1>Sign in to Wi</h1>
+    <p class="login-sub">We'll send you a code to sign in.</p>
+    <p class="login-error" id="phoneError" style="display:none"></p>
+    <div class="phone-field">
+      <div class="cc-picker" id="ccPicker">
+        <button type="button" class="cc-trigger" id="ccTrigger" onclick="toggleCountryList()">
+          <span id="ccTriggerLabel">&#127470;&#127475; +91</span><span class="cc-caret">&#9662;</span>
+        </button>
+        <div class="cc-panel" id="ccPanel" hidden>
+          <input type="text" class="cc-search" id="ccSearch" placeholder="Search country or code" oninput="filterCountries()">
+          <div class="cc-list" id="ccList"></div>
+        </div>
+      </div>
+      <input type="tel" id="phoneInput" placeholder="55500 00000" inputmode="numeric" autofocus required pattern="[0-9]{10}" maxlength="10">
+    </div>
+    <p class="login-legal">By continuing, you agree to Wi's Terms of Service and Privacy Policy.</p>
+    <button class="btn-dark" id="sendBtn" onclick="sendCode()">Send code &rarr;</button>
+  </div>
+
+  <div id="codeStep">
+    <h1>Enter your code</h1>
+    <p class="login-sub">We sent a 6-digit code by SMS to <strong id="codePhoneDisplay"></strong>.</p>
+    <p class="login-error" id="codeError" style="display:none"></p>
+    <p class="login-sub" id="devCodeHint" style="display:none;color:#5b8f13"></p>
+    <div class="code-boxes">
+      <input maxlength="1" inputmode="numeric">
+      <input maxlength="1" inputmode="numeric">
+      <input maxlength="1" inputmode="numeric">
+      <input maxlength="1" inputmode="numeric">
+      <input maxlength="1" inputmode="numeric">
+      <input maxlength="1" inputmode="numeric">
+    </div>
+    <div class="login-links">
+      Didn't get it? <a id="resendLink" onclick="resendCode()">Resend code</a>
+      &nbsp;or <a onclick="backToPhone()">change number</a>.
+    </div>
+  </div>
+
+  <div id="waitlistStep" style="display:none">
+    <h1>You're not in yet</h1>
+    <p class="login-sub" id="waitlistReason">Wi is invite-only right now.</p>
+    <p class="login-error" id="waitlistError" style="display:none"></p>
+    <div class="phone-field">
+      <input type="email" id="waitlistEmailInput" placeholder="you@example.com">
+    </div>
+    <button class="btn-dark" id="waitlistBtn" onclick="joinWaitlist()">Join the waitlist</button>
+    <p class="login-links">
+      <a onclick="backToPhoneFromWaitlist()">Use a different number</a>
+    </p>
+  </div>
+</div>

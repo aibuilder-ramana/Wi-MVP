@@ -34,7 +34,8 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .auth import invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import google_signin, invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth.google_signin import router as google_signin_router
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
     CurrentUser,
@@ -147,6 +148,7 @@ app.include_router(circle_router)
 app.include_router(invite_router)
 app.include_router(usage_router)
 app.include_router(waitlist_router)
+app.include_router(google_signin_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.include_router(expert_onboarding_router)
@@ -187,10 +189,16 @@ async def health_check() -> dict[str, str]:
 
 
 @app.get("/", response_model=None)
-async def landing_page(request: Request) -> RedirectResponse:
+async def landing_page(request: Request) -> RedirectResponse | HTMLResponse:
+    """Signed in: the workspace. Otherwise the welcome page - pick ChatGPT
+    or WhatsApp; no sign-up form (app_ui.render_welcome_page)."""
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return RedirectResponse("/login")
+    settings = get_settings()
+    return HTMLResponse(app_ui.render_welcome_page(
+        settings.meta_whatsapp.display_number, settings.app.chatgpt_app_url,
+        settings.mcp.public_url.rstrip("/") + "/mcp",
+    ))
 
 
 def _redirect_to_google_consent(
@@ -553,7 +561,7 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return app_ui.render_login_page()
+    return app_ui.render_login_page(google_signin.signin_available())
 
 
 @app.get("/settings", response_model=None)

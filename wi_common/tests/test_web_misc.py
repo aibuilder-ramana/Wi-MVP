@@ -27,7 +27,13 @@ def test_health(client):  # noqa: F811
     assert body["status"] == "healthy" and body["service"] == "wi-web-service"
 
 
-@pytest.mark.parametrize("path", ["/", *PAGES])
+def test_a_signed_out_visitor_gets_the_welcome_page(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 200 and "Welcome to Wi" in response.text
+
+
+@pytest.mark.parametrize("path", PAGES)
 def test_signed_out_pages_go_to_login(client, monkeypatch, path):  # noqa: F811
     monkeypatch.setattr(main, "get_signed_in_user_or_none", AsyncMock(return_value=None))
     response = client.get(path, follow_redirects=False)

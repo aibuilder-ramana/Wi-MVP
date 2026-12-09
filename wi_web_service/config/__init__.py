@@ -20,6 +20,10 @@ class AppConfig(BaseSettings):
     # config value rather than hardcoded like the initial cohort, since
     # this is the number you'll actually want to tune without a redeploy.
     max_users: int = Field(default=200, alias="MAX_USERS")
+    # Wi's listing in ChatGPT's app directory: the welcome page's ChatGPT
+    # choice opens it. Empty until listed - the page then shows the
+    # connector address to add by hand.
+    chatgpt_app_url: str = Field(default="", alias="CHATGPT_APP_URL")
     # Circle Intelligence (wi_web_service/circle/) has real Expertise* data
     # for exactly one account today - an allowlisted phone number (see
     # demo_phone_allowlist below) shares that one account's data as a
@@ -68,6 +72,15 @@ class AppConfig(BaseSettings):
     # in the Google client). "mock": no Google, a fixed identity; ignored in
     # production. After the callback the browser goes to
     # EXPERT_ONBOARDING_RETURN_URL (the front's onboarding).
+    # "Continue with Google" - the website's sign-in (auth/google_signin.py).
+    # "off" (default): 503. "live": Google, identity scopes only, through
+    # GOOGLE_SIGNIN_REDIRECT_URI (register it in the Google OAuth client).
+    # "mock": a fixed identity, no Google; ignored in production.
+    google_signin_mode: str = Field(default="off", alias="GOOGLE_SIGNIN_MODE")
+    google_signin_redirect_uri: str = Field(
+        default="http://localhost:8003/auth/google/callback", alias="GOOGLE_SIGNIN_REDIRECT_URI",
+    )
+
     expert_google_mode: str = Field(default="off", alias="EXPERT_GOOGLE_MODE")
     expert_google_redirect_uri: str = Field(
         default="http://localhost:8003/auth/expert-google/callback", alias="EXPERT_GOOGLE_REDIRECT_URI",
@@ -111,6 +124,13 @@ class AppConfig(BaseSettings):
     # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
     # by default; without it, those fields are not returned.
     expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
+
+    def google_signin(self) -> str:
+        """"live", "mock" or "off" (anything else, and mock in production)."""
+        mode = self.google_signin_mode.strip().lower()
+        if mode == "mock" and self.env == "production":
+            return "off"
+        return mode if mode in ("live", "mock") else "off"
 
     def expert_google(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
