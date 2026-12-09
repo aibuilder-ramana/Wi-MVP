@@ -75,9 +75,16 @@ def world(monkeypatch):
         connection=SimpleNamespace(google_email="me@example.test", granted_scopes=[GMAIL_SEND_SCOPE]),
     )
 
-    async def authed_service(_user, api, version):
+    async def authed_service(_user, api, version, account=""):
         assert (api, version) == ("gmail", "v1")
         return (state.gmail, state.connection) if state.connected else (None, None)
+
+    async def authed_services(_user, api, version):
+        assert (api, version) == ("gmail", "v1")
+        return ([(state.gmail, state.connection)], None) if state.connected else ([], None)
+
+    async def account_to_use(_user, wanted):
+        return "", None
 
     async def not_connected(_user, _connection):
         return "Connect Google first.", None
@@ -98,6 +105,8 @@ def world(monkeypatch):
         yield _Session()
 
     monkeypatch.setattr(mail, "authed_service", authed_service)
+    monkeypatch.setattr(mail, "authed_services", authed_services)
+    monkeypatch.setattr(mail, "account_to_use", account_to_use)
     monkeypatch.setattr(mail, "not_connected_message", not_connected)
     monkeypatch.setattr(mail, "create_pending_action", create_pending_action)
     monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
@@ -269,3 +278,26 @@ async def test_a_recipient_wi_found_in_an_email_is_flagged_in_the_draft(world):
                              user_said="lunch is on", state={"messages": [HumanMessage("email Ravi that lunch is on")]})
     assert "Check the address: ravi@lookalike.test - you didn't type it" in text and text.rstrip().endswith(
         "Send it? Or tell me what to change.")
+
+
+# --- several Google accounts (W-012) ------------------------------------------------------------
+
+async def test_a_new_email_names_the_account_it_is_sent_from(world, monkeypatch):
+    async def account_to_use(_user, wanted):
+        return (wanted or "me@home.test"), None
+
+    monkeypatch.setattr(mail, "account_to_use", account_to_use)
+    text, _ = await run(mail.draft_send_email, to="ravi@example.test", subject="Hi", body="see you at 4",
+                        user_said="see you at 4", from_account="me@work.test",
+                        state={"messages": [HumanMessage("email ravi@example.test: see you at 4")]})
+    assert "From: me@work.test" in text and world.drafts[0][1]["account"] == "me@work.test"
+
+
+async def test_an_account_that_isnt_connected_is_refused(world, monkeypatch):
+    async def account_to_use(_user, wanted):
+        return "", f"{wanted} isn't connected to Wi"
+
+    monkeypatch.setattr(mail, "account_to_use", account_to_use)
+    text, _ = await run(mail.draft_send_email, to="ravi@example.test", body="hi", user_said="hi",
+                        from_account="old@x.test", state={"messages": [HumanMessage("email ravi@example.test: hi")]})
+    assert text == "old@x.test isn't connected to Wi" and world.drafts == []

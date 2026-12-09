@@ -108,7 +108,7 @@ def test_authorization_url_asks_for_identity_plus_requested_scopes_offline_with_
     assert query["redirect_uri"] == "https://wi.test/auth/callback"
     assert query["state"] == "state-123"
     assert query["access_type"] == "offline"
-    assert query["prompt"] == "consent"
+    assert query["prompt"] == "select_account consent"      # the account picker, so a second account can be added
     assert query["include_granted_scopes"] == "true"
     assert query["code_challenge_method"] == "S256"
     assert query["code_challenge"] and verifier

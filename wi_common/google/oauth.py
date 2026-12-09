@@ -232,7 +232,9 @@ class GoogleOAuthManager:
             access_type='offline',
             include_granted_scopes='true',
             state=state,
-            prompt='consent',
+            # select_account: Google shows its account picker, so a phone signed in to one
+            # Google account can still add another (W-012); consent: a refresh token every time.
+            prompt='select_account consent',
         )
         return authorization_url, flow.code_verifier
 

@@ -47,15 +47,28 @@ _CONNECT_LINK_PURPOSE = "connect"
 CONNECT_ARTIFACT_KIND = "connect_prompt"
 
 
-async def _load_active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
+async def active_connections(user_id: uuid.UUID) -> list[GoogleConnection]:
+    """Every Google account the user has connected and that still works,
+    the primary first: the one connected earliest (W-012). Before, one
+    arbitrary connection was used for everything."""
     async with db_manager.session() as session:
         result = await session.execute(
             select(GoogleConnection).where(
                 GoogleConnection.user_id == user_id,
                 GoogleConnection.status == GoogleConnectionStatus.ACTIVE,
-            )
+            ).order_by(GoogleConnection.connected_at, GoogleConnection.id)
         )
-        return result.scalars().first()
+        return list(result.scalars().all())
+
+
+async def _load_active_connection(user_id: uuid.UUID) -> GoogleConnection | None:
+    """The primary account (the earliest connected), or None."""
+    connections = await active_connections(user_id)
+    return connections[0] if connections else None
+
+
+def same_account(connection: GoogleConnection, account: str) -> bool:
+    return connection.google_email.strip().casefold() == account.strip().casefold()
 
 
 async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
@@ -81,17 +94,55 @@ async def _record_refresh_failure(connection_id: uuid.UUID) -> None:
     logger.warning("connection %s flipped to REAUTH_REQUIRED after a live refresh failure", connection_id)
 
 
+async def account_to_use(user_id: uuid.UUID, wanted: str) -> tuple[str, str | None]:
+    """(the account to act on, or "" for the primary when there's only one;
+    why not, when `wanted` isn't one of their connected accounts)."""
+    connections = await active_connections(user_id)
+    if wanted.strip():
+        match = next((c for c in connections if same_account(c, wanted)), None)
+        if match is None:
+            have = ", ".join(c.google_email for c in connections) or "none"
+            return "", f"{wanted} isn't connected to Wi (connected: {have}) - ask which account to use, or to connect it."
+        return match.google_email, None
+    return (connections[0].google_email if len(connections) > 1 else ""), None
+
+
 async def authed_service(
-    user_id: uuid.UUID, service_name: str, version: str
+    user_id: uuid.UUID, service_name: str, version: str, account: str = "",
 ) -> tuple[Any | None, GoogleConnection | None]:
     """Returns (service, connection), or (None, None)/(None, connection) if
     no active connection exists or the token refresh failed - callers
     check for None rather than catching an exception, since "not
     connected" is routine, not exceptional, for this tool.
     """
-    connection = await _load_active_connection(user_id)
-    if connection is None:
+    connections = await active_connections(user_id)
+    if account.strip():
+        # A draft made on one account is carried out on that account; if it
+        # has been disconnected since, nothing is used instead.
+        connections = [c for c in connections if same_account(c, account)]
+    if not connections:
         return None, None
+    return await _service_for(connections[0], service_name, version)
+
+
+async def authed_services(
+    user_id: uuid.UUID, service_name: str, version: str,
+) -> tuple[list[tuple[Any, GoogleConnection]], GoogleConnection | None]:
+    """A service for every connected account, the primary first - for
+    reading across all of them (W-012). ([], connection) when none works:
+    `connection` is one that needs reconnecting, for not_connected_message."""
+    working: list[tuple[Any, GoogleConnection]] = []
+    broken: GoogleConnection | None = None
+    for connection in await active_connections(user_id):
+        service, _ = await _service_for(connection, service_name, version)
+        if service is None:
+            broken = broken or connection
+        else:
+            working.append((service, connection))
+    return working, (None if working else broken)
+
+
+async def _service_for(connection: GoogleConnection, service_name: str, version: str) -> tuple[Any | None, GoogleConnection]:
     manager = GoogleOAuthManager()
     token_data = await manager.refresh_access_token(
         connection.id, connection.encrypted_refresh_token, connection.granted_scopes,

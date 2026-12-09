@@ -27,7 +27,9 @@ from wi_super_root.agent.clarify import missing_details
 from wi_super_root.agent.connections.google import (
     GMAIL_MODIFY_SCOPE,
     GMAIL_SEND_SCOPE,
+    account_to_use,
     authed_service,
+    authed_services,
     not_connected_message,
 )
 from wi_super_root.agent.waiting import drafts
@@ -49,20 +51,27 @@ async def get_recent_emails(config: RunnableConfig, max_results: int = 10) -> tu
     truly nothing to search for, just "show me what's there."
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "gmail", "v1")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    results = service.users().messages().list(userId="me", maxResults=max_results).execute()
-    message_ids = [m["id"] for m in results.get("messages", [])]
+    services, broken = await authed_services(user_id, "gmail", "v1")
+    if not services:
+        return await not_connected_message(user_id, broken)
     lines = []
-    for message_id in message_ids:
-        msg = service.users().messages().get(
-            userId="me", id=message_id, format="metadata",
-            metadataHeaders=["From", "Subject", "Date"],
-        ).execute()
-        headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
-        lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, Date: {headers.get('Date', '?')}")
+    for service, connection in services:
+        results = service.users().messages().list(userId="me", maxResults=max_results).execute()
+        for message_id in [m["id"] for m in results.get("messages", [])]:
+            msg = service.users().messages().get(
+                userId="me", id=message_id, format="metadata",
+                metadataHeaders=["From", "Subject", "Date"],
+            ).execute()
+            headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+            lines.append(f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
+                         f"Date: {headers.get('Date', '?')}{_in(connection, services)}")
     return (untrusted.wrap("emails", "\n".join(lines)) if lines else "No recent emails found."), None
+
+
+def _in(connection: Any, services: Sequence[tuple[Any, Any]]) -> str:
+    """", in work@x.com" when the user has more than one account, so the
+    agent (and they) know where each email or event came from (W-012)."""
+    return f", in {connection.google_email}" if len(services) > 1 else ""
 
 
 @tool(response_format="content_and_artifact")
@@ -86,30 +95,30 @@ async def search_emails(query: str, config: RunnableConfig, max_results: int = 1
       search box.
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "gmail", "v1")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
-    message_ids = [m["id"] for m in results.get("messages", [])]
+    services, broken = await authed_services(user_id, "gmail", "v1")
+    if not services:
+        return await not_connected_message(user_id, broken)
     lines = []
-    for message_id in message_ids:
-        msg = service.users().messages().get(
-            userId="me", id=message_id, format="metadata",
-            metadataHeaders=["From", "Subject", "Date"],
-        ).execute()
-        headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
-        snippet = msg.get("snippet", "")
-        lines.append(
-            f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
-            f"Date: {headers.get('Date', '?')}" + (f"\n  {snippet}" if snippet else "")
-        )
+    for service, connection in services:
+        results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
+        for message_id in [m["id"] for m in results.get("messages", [])]:
+            msg = service.users().messages().get(
+                userId="me", id=message_id, format="metadata",
+                metadataHeaders=["From", "Subject", "Date"],
+            ).execute()
+            headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+            snippet = msg.get("snippet", "")
+            lines.append(
+                f"- From: {headers.get('From', '?')}, Subject: {headers.get('Subject', '(no subject)')}, "
+                f"Date: {headers.get('Date', '?')}{_in(connection, services)}" + (f"\n  {snippet}" if snippet else "")
+            )
     return (untrusted.wrap("emails", "\n".join(lines)) if lines else "No emails found matching that search."), None
 
 
 @tool(response_format="content_and_artifact")
 async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters are the tool schema the model fills
     config: RunnableConfig, state: Annotated[dict[str, Any], InjectedState], to: str = "", subject: str = "",
-    body: str = "", user_said: str = "",
+    body: str = "", user_said: str = "", from_account: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """Draft an email to send. This does NOT send it - it only prepares a
     draft and shows it with Yes / No; the user's answer is carried out
@@ -122,6 +131,9 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
     copied exactly from their message ("the meeting moves to 4pm on
     Friday"); body is your wording of it. Without them the tool asks - and
     its question is then your whole reply: stop there.
+    from_account: which of their connected Google accounts to send from,
+    when they say ("from my work email", "from priya@company.com"); empty
+    sends from their primary account. The draft shows which one.
     """
     user_id = config["configurable"]["user_id"]
     # What they already gave while this email waited for details.
@@ -134,21 +146,27 @@ async def draft_send_email(  # noqa: PLR0913 - LangChain @tool: the parameters a
         return await missing_details.ask(user_id, email_clarify.TOOL, email_clarify.action(to), needed, state,
                                          known={"to": to, "subject": subject})
     unchecked = [a for a in untrusted.addresses_in(to) if not missing_details.said_by_user(a, state)]
-    return await make_draft(user_id, to, subject, body, unchecked)
+    return await make_draft(user_id, to, subject, body, unchecked, from_account)
 
 
 async def make_draft(  # noqa: PLR0913 - the email's fields
-    user_id: uuid.UUID, to: str, subject: str, body: str, unchecked: Sequence[str] = (),
+    user_id: uuid.UUID, to: str, subject: str, body: str, unchecked: Sequence[str] = (), from_account: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """The email draft, shown with Yes / No - from the tool, or from code
     when the user's answer completed it (agent/clarify/email.py).
-    unchecked: recipients the user didn't type - flagged in the draft."""
+    unchecked: recipients the user didn't type - flagged in the draft.
+    With several Google accounts the draft names the one it sends from."""
+    account, problem = await account_to_use(user_id, from_account)
+    if problem:
+        return problem, None
     subject = subject.strip() or " ".join(body.split()[:8])
     ttl = get_settings().agent.pending_action_ttl_minutes
-    item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body}, ttl)
+    item = await create_pending_action(user_id, _KIND, {"to": to, "subject": subject, "body": body,
+                                                        **({"account": account} if account else {})}, ttl)
     await missing_details.done(user_id, email_clarify.TOOL)
+    sender = f"From: {account}, " if account else ""
     return drafts.shown(
-        f"Draft ready - To: {to}, Subject: {subject}, Body: {body}\n"
+        f"Draft ready - {sender}To: {to}, Subject: {subject}, Body: {body}\n"
         + (f"{untrusted.check_note(unchecked)}\n" if unchecked else "")
         + "Send it? Or tell me what to change.", item)
 
@@ -216,33 +234,43 @@ async def draft_reply_email(
     everyone else on the original. It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "gmail", "v1")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    found = service.users().messages().list(userId="me", q=email_query, maxResults=1).execute()
-    messages = found.get("messages", [])
-    if not messages:
+    services, broken = await authed_services(user_id, "gmail", "v1")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    # The newest match across their accounts; the reply goes from the account that has it.
+    best: tuple[int, dict[str, Any], Any] | None = None
+    for service, connection in services:
+        found = service.users().messages().list(userId="me", q=email_query, maxResults=1).execute().get("messages", [])
+        if not found:
+            continue
+        msg = service.users().messages().get(
+            userId="me", id=found[0]["id"], format="metadata", metadataHeaders=_REPLY_HEADERS,
+        ).execute()
+        received = int(msg.get("internalDate") or 0)
+        if best is None or received > best[0]:
+            best = (received, msg, connection)
+    if best is None:
         return f"Couldn't find an email matching \"{email_query}\" - try search_emails to look first.", None
-    msg = service.users().messages().get(
-        userId="me", id=messages[0]["id"], format="metadata", metadataHeaders=_REPLY_HEADERS,
-    ).execute()
+    _, msg, connection = best
     headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
-    own_email = connection.google_email if connection is not None else ""
-    payload = build_reply(headers, msg.get("threadId", ""), own_email, body, reply_all)
+    payload = build_reply(headers, msg.get("threadId", ""), connection.google_email, body, reply_all)
+    if len(services) > 1:
+        payload["account"] = connection.google_email
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _KIND, payload, ttl)
     cc_line = f"\nCc: {payload['cc']}" if payload["cc"] else ""
+    sender = f"From: {payload['account']}\n" if payload.get("account") else ""
     return drafts.shown(
-        f"Reply draft to {payload['replying_to']}\n"
+        f"Reply draft to {payload['replying_to']}\n{sender}"
         f"To: {payload['to']}{cc_line}\nSubject: {payload['subject']}\n\n{body}\n\n"
         f"Send it? Or tell me what to change.", item)
 
 
 async def send_email(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed email draft (waiting/drafts.py): sends
-    the real email or reply."""
-    service, connection = await authed_service(user_id, "gmail", "v1")
+    the real email or reply, from the account the draft names."""
+    service, connection = await authed_service(user_id, "gmail", "v1", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
     scopes = connection.granted_scopes if connection is not None else []
