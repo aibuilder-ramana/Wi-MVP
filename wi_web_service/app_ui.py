@@ -9,9 +9,9 @@ in the page on purpose: the strict-CSP middleware (csp.py) rewrites
 inline onclick= handlers - including ones the scripts build into HTML -
 only in HTML responses it serves, not in separate .js files.
 
-/login is one button, Continue with Google (auth/google_signin.py). The
-phone-code endpoints (/auth/otp/*) stay for the Claude connector's
-consent page, not for the website. The signed-in
+/login is one button, Continue with Google (auth/google_signin.py); while
+that is switched off it is the phone-code page (login_phone.*), whose
+endpoints (/auth/otp/*) the Claude connector's consent page also uses. The signed-in
 pages are client-side pages (vanilla JS, no framework) wired to the JSON
 API in api/settings.py, api/workspace.py and the others.
 """
@@ -105,8 +105,12 @@ def _js_string(value: str) -> str:
     return json.dumps(value).replace("</", "<\\/")
 
 
-def render_login_page() -> str:
-    """Continue with Google - the website's only sign-in (auth/google_signin.py)."""
+def render_login_page(google: bool = True) -> str:
+    """Continue with Google (auth/google_signin.py). Until Google sign-in is
+    switched on (GOOGLE_SIGNIN_MODE), the phone-code page it replaces, so
+    the website never has no way in."""
+    if not google:
+        return _app_page("Sign in", _fill("login_phone.html"), _file("login_phone.js"), extra_head=_file("login_style.html"))
     return _app_page("Sign in", _fill("login.html"), _file("login.js"),
                      extra_head=_file("login_style.html") + _file("welcome_style.html"))
 

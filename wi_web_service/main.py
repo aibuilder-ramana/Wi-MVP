@@ -34,7 +34,7 @@ from .api.settings import router as settings_router
 from .api.usage import router as usage_router
 from .api.waitlist import router as waitlist_router
 from .api.workspace import router as workspace_router
-from .auth import invites, oauth, otp, rate_limit, store, swiggy_oauth
+from .auth import google_signin, invites, oauth, otp, rate_limit, store, swiggy_oauth
 from .auth.google_signin import router as google_signin_router
 from .auth.oauth import AVAILABLE_SOURCES
 from .auth.session import (
@@ -561,7 +561,7 @@ async def login_page(request: Request) -> RedirectResponse | str:
     # out even when signed in. Now skips straight past the form instead.
     if await get_signed_in_user_or_none(request) is not None:
         return RedirectResponse("/workspace")
-    return app_ui.render_login_page()
+    return app_ui.render_login_page(google_signin.signin_available())
 
 
 @app.get("/settings", response_model=None)

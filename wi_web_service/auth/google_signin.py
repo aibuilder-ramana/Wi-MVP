@@ -69,6 +69,11 @@ def _mode() -> str:
     return mode
 
 
+def signin_available() -> bool:
+    """Whether /login shows Continue with Google (else the phone code)."""
+    return _mode() != "off"
+
+
 def _issue_state(nonce: str, mock_email: str | None) -> str:
     now = datetime.now(UTC)
     claims: dict[str, Any] = {"aud": STATE_AUDIENCE, "nonce": nonce, "iat": now, "exp": now + STATE_TTL}

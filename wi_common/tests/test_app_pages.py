@@ -10,7 +10,7 @@ SIGNED_IN = {
     "settings": app_ui.render_settings_page, "workspace": app_ui.render_workspace_page,
     "circle": app_ui.render_circle_page, "invite": app_ui.render_invite_page, "usage": app_ui.render_usage_page,
 }
-ALL = {**SIGNED_IN, "login": app_ui.render_login_page,
+ALL = {**SIGNED_IN, "login": app_ui.render_login_page, "login_phone": lambda: app_ui.render_login_page(False),
        "google_consent": lambda: app_ui.render_google_consent_page("gmail,calendar"),
        "welcome": lambda: app_ui.render_welcome_page("919999900000", "", "https://beta.getwi.app/mcp")}
 
@@ -107,3 +107,8 @@ def test_sign_in_is_only_continue_with_google():
     assert '<a class="google-btn" href="/auth/google">' in html and "Continue with Google" in html
     assert 'id="phoneInput"' not in html and "Send code" not in html
     assert '<a href="/">Get started</a>' in html
+
+
+def test_until_google_sign_in_is_on_the_phone_code_page_stays():
+    html = app_ui.render_login_page(False)
+    assert 'id="phoneInput"' in html and "Continue with Google" not in html
