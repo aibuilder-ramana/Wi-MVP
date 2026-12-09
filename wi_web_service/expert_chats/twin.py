@@ -301,9 +301,12 @@ async def _save(turn: Turn, reply: Reply | None) -> tuple[ExpertChat | None, lis
             meta: dict[str, object] = {}
             if plan.offer_one_to_one:
                 meta["offer_one_to_one"] = True
+            # Always kept: the expert's Home lists the chats where the twin could
+            # not answer well, with or without the training. Never sent to the
+            # user (views.message_out).
+            meta["cannot_answer"] = reply.cannot_answer
             if get_settings().app.expert_twin_training_enabled:
                 # The training asks for gaps in the twin's own chats; not shown by the UI.
-                meta["cannot_answer"] = reply.cannot_answer
                 meta["grounding"] = reply.grounding
             message.meta = meta or None
             chat.twin_turns, chat.twin_stop_at, chat.twin_extended = n, plan.twin_stop_at, plan.twin_extended

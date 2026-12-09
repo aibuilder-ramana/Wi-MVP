@@ -27,7 +27,7 @@ from wi_common.tests.test_expert_chats_api import _as, _send, _world
 from wi_common.tests.test_expert_chats_open import QUESTION, chats_on  # noqa: F401 - fixture
 from wi_common.tests.test_web_live_db import client, live_db, requires_db, run  # noqa: F401 - fixtures
 from wi_web_service.config import get_settings
-from wi_web_service.expert_chats import events, twin
+from wi_web_service.expert_chats import events, twin, views
 from wi_web_service.twin_training import llm as training_llm
 
 SECRET = "my-very-private-dog-question"
@@ -209,6 +209,9 @@ def test_cannot_answer_at_3_extends_to_9_once(live_db, client, chats_on, twin_jo
     replies = _twin_messages(live_db, world.chat_id)
     assert replies[8].body.endswith(twin.finish_text("Pedro")) and twin.finish_text("Pedro") not in replies[2].body
     assert [m.meta["event"] for m in _messages(live_db, world.chat_id) if m.sender == "system"] == ["twin_done"]
+    # Kept with the training off too: the expert's Home lists these chats.
+    assert replies[2].meta["cannot_answer"] is True and replies[0].meta["cannot_answer"] is False
+    assert "grounding" not in replies[2].meta
 
 
 @requires_db
@@ -549,3 +552,11 @@ def test_parse_reply_and_mock_reply():
     old = twin.TwinContext("Pedro Expert", "Pedro", {}, "", "", [], None, "dogs",
                            [twin.HistoryItem("user", "help #cannot", False)])
     assert twin.mock_reply(old, False).cannot_answer is False
+
+
+def test_the_user_never_gets_the_twins_own_judgement():
+    message = ExpertChatMessage(meta={"cannot_answer": True, "grounding": "general", "offer_one_to_one": True})
+    assert views.message_out_meta(message, "user") == {"offer_one_to_one": True}
+    assert views.message_out_meta(message, "expert") == {
+        "cannot_answer": True, "grounding": "general", "offer_one_to_one": True}
+    assert message.meta["cannot_answer"] is True                            # the stored row is untouched

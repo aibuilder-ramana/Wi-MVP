@@ -179,11 +179,23 @@ def hidden_from_user(message: ExpertChatMessage) -> bool:
     return message.kind == "system" and (message.meta or {}).get("event") in USER_HIDDEN_TWIN_EVENTS
 
 
+# The twin's own judgement of a reply: for the expert's side only (D23).
+USER_HIDDEN_META = frozenset({"cannot_answer", "grounding"})
+
+
+def message_out_meta(message: ExpertChatMessage, role: Role) -> dict[str, object]:
+    meta = dict(message.meta or {})
+    if role == "user":
+        for key in USER_HIDDEN_META:
+            meta.pop(key, None)
+    return meta
+
+
 def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Message:
     mine = _is_mine(role, message.sender)
     return Message(
         id=str(message.id), seq=message.seq, sender=message.sender, kind=message.kind,  # type: ignore[arg-type]
-        body=message.body, meta=message.meta or {}, status=message.status,  # type: ignore[arg-type]
+        body=message.body, meta=message_out_meta(message, role), status=message.status,  # type: ignore[arg-type]
         created_at=message.created_at,
         ticks=rules.ticks_for(chat, message) if mine and message.status == "done" else None,
         mine=mine, client_id=message.client_id if mine else None,
