@@ -347,7 +347,7 @@ export default function UiShowcase() {
         </div>
       </Frame>
 
-      <Frame title="ChatBubble · user's view" surface="bg-chat-surface">
+      <Frame title="ChatBubble · user's view" note="D23: the twin is the expert (name + sparkle by the time); no AI twin tag." surface="bg-chat-surface">
         <div className="flex flex-col gap-3 px-4">
           <SystemMessage>Today</SystemMessage>
           <ChatBubble from="me" time="4:30 PM" ticks="read-ai">
@@ -356,14 +356,14 @@ export default function UiShowcase() {
           <ChatBubble from="me" variant="expert-human" time="4:31 PM" ticks="read-human">
             And what should I pay them?
           </ChatBubble>
-          <ChatBubble from="them" variant="twin" sender={{ name: "Arjun Mehta" }} time="4:31 PM">
+          <ChatBubble from="them" variant="expert-ai" sender={{ name: "Arjun Mehta" }} time="4:31 PM">
             I understand your concern about hiring. Here&apos;s how I&apos;d approach it: start with one strong senior hire who can set the
             bar for the rest.
           </ChatBubble>
-          <ChatBubble from="them" variant="twin" sender={{ name: "Arjun Mehta" }} thinking />
+          <ChatBubble from="them" variant="expert-ai" sender={{ name: "Arjun Mehta" }} thinking />
           <ChatBubble
             from="them"
-            variant="twin"
+            variant="expert-ai"
             sender={{ name: "Arjun Mehta" }}
             time="4:33 PM"
             footer={

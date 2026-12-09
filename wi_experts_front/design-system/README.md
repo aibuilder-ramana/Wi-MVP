@@ -64,7 +64,7 @@ Google sign-in, Plaid bank linking and similar flows are shown by the provider i
 The chat app (user ↔ AI twin ↔ expert, and the Wi agent) adds a few foundations:
 
 - **Chat surface.** Messages sit on `chat-surface`, a light grey. Mine: `chat-bubble-mine` (a very soft blue tint) with `chat-bubble-mine-ink` text (the same `ink` as theirs), on the right. Theirs: `chat-bubble-theirs` with a `border-subtle` hairline, on the left. In the expert's own view the twin and the expert are on the right.
-- **AI is always labelled** in chat: every twin message has the "AI twin" tag (no AI icon); the expert in person has no tag.
+- **AI is labelled** in chat: to the expert, every twin message has the "AI twin" tag (no AI icon); to the user, the expert's name and a small `SparkleIcon` by the time (D23). The expert in person has no tag.
 - **Ticks** use their own tokens (`tick-*`), one set that passes 3:1 on white, on my bubble and on `chat-surface`. Colour is never the only signal.
 - **Unread** is a `unread-badge` circle; **Switch off** is `switch-off`; overlays use `scrim`.
 - **Connection.** When the live connection is down, a `ConnectionBanner` ("Connecting…", `warning-tint`) sits right under the header; messages typed meanwhile keep their clock.

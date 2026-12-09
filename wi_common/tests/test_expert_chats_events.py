@@ -412,8 +412,10 @@ def test_read_pin_and_the_twin_switches_publish_ticks_and_rows(live_db, client, 
     got = since(mark)
     rows = [d["chat"] for n, k, d in got if n == expert_channel and k == "chat"]
     assert rows and all(row["twin"]["enabled"] is False for row in rows)
-    line = [d["message"] for n, k, d in got if n == user_channel and k == "message"]
-    assert len(line) == 1 and line[0]["meta"] == {"event": "twin_paused", "reason": "toggle"} and line[0]["mine"] is False
+    # The switch line is for the expert only (D23); the user still gets the row.
+    assert [d for n, k, d in got if n == user_channel and k == "message"] == []
+    expert_line = [d["message"] for n, k, d in got if n == expert_channel and k == "message"]
+    assert len(expert_line) == 1 and expert_line[0]["meta"] == {"event": "twin_paused", "reason": "toggle"}
 
     mark = len(fake_redis.published)
     assert expert.post("/api/chats/twin", json={"enabled": False}).status_code == 200
@@ -421,7 +423,8 @@ def test_read_pin_and_the_twin_switches_publish_ticks_and_rows(live_db, client, 
     assert expert.post("/api/chats/twin", json={"enabled": True}).status_code == 200
     got = since(mark)
     assert any(n == expert_channel and k == "chat" and d["chat"]["twin"]["enabled"] for n, k, d in got)
-    assert any(n == user_channel and k == "message" and d["message"]["meta"]["event"] == "twin_resumed"
+    assert not any(n == user_channel and k == "message" for n, k, d in got)
+    assert any(n == expert_channel and k == "message" and d["message"]["meta"]["event"] == "twin_resumed"
                for n, k, d in got)
 
 
