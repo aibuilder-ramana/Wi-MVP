@@ -28,7 +28,7 @@ export interface TwinBrief {
   effective: boolean;
 }
 
-export type NeedsYouReason = "twin_cannot_answer" | "unread_twin_paused" | "booking_unconfirmed";
+export type NeedsYouReason = "starting_soon" | "twin_cannot_answer" | "unread_twin_paused" | "booking_unconfirmed";
 
 export interface ChatSummary {
   /** A UUID, or "wi" for the agent's chat. */
@@ -46,6 +46,8 @@ export interface ChatSummary {
   /** The expert's Home (X11): only on the expert's rows and with the flag on. */
   needs_you?: boolean;
   needs_you_reason?: NeedsYouReason | null;
+  /** The consultation behind "Starting soon" / "New booking to check". */
+  consultation_id?: string | null;
 }
 
 /** One consultation booked for today, in the expert's zone (X11/X12). */
@@ -170,6 +172,8 @@ export interface MeUser {
 export interface MeTwin {
   id: string | null;
   enabled: boolean;
+  /** The Twin tab's badge (things to teach); 0 when training/calendar are off. */
+  to_teach: number;
 }
 
 /** GET /api/chats/me: what the app shell needs (who I am, am I an expert, my global twin switch). */
@@ -224,4 +228,11 @@ export interface TypingEvent {
 /** `chat`: a row of my list changed (last message, unread, pin, twin). */
 export interface ChatEvent {
   chat: ChatSummary;
+}
+
+/** `consultation_changed`: a consultation was booked, seen or canceled. */
+export interface ConsultationChangedEvent {
+  consultation_id: string;
+  chat_id: string | null;
+  status: "booked" | "canceled";
 }

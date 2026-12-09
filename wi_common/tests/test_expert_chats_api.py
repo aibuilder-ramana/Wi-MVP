@@ -147,7 +147,7 @@ def test_me_for_a_plain_user_and_for_an_expert(live_db, client, chats_on):  # no
 
     mine = _as(client, world.expert_user).get("/api/chats/me").json()
     twin = live_db.scalars(select(ExpertTwin))[0]
-    assert mine["is_expert"] is True and mine["twin"] == {"id": str(twin.id), "enabled": True}
+    assert mine["is_expert"] is True and mine["twin"] == {"id": str(twin.id), "enabled": True, "to_teach": 0}
     assert mine["user"] == {"id": str(world.expert_user.id), "first_name": "Pedro", "name": "Pedro Expert",
                             "avatar": {"url": None, "initials": "PE"}}
 
@@ -156,7 +156,7 @@ def test_me_for_a_plain_user_and_for_an_expert(live_db, client, chats_on):  # no
 def test_me_of_an_expert_without_a_chat_yet_has_no_twin_row_and_never_a_phone(live_db, client, chats_on):  # noqa: F811
     user, _ = _extra_expert(live_db, 1)
     mine = _as(client, user).get("/api/chats/me")
-    assert mine.json()["twin"] == {"id": None, "enabled": True}
+    assert mine.json()["twin"] == {"id": None, "enabled": True, "to_teach": 0}
     assert _count(live_db, ExpertTwin) == 0
     assert user.phone_number not in mine.text and user.phone_number.removeprefix("+") not in mine.text
 
@@ -867,7 +867,7 @@ def test_the_global_pause_and_resume_touch_every_chat(live_db, client, chats_on,
     off = me.post("/api/chats/twin", json={"enabled": False})
     assert off.status_code == 200
     twin = live_db.scalars(select(ExpertTwin))[0]
-    assert off.json()["twin"] == {"id": str(twin.id), "enabled": False} and twin.enabled is False
+    assert off.json()["twin"] == {"id": str(twin.id), "enabled": False, "to_teach": 0} and twin.enabled is False
     assert sorted(c["id"] for c in off.json()["chats"]) == sorted(str(c) for c in (chats[0], chats[1]))
     # A line only where the twin was actually answering (not the done chat, not the one paused by hand).
     assert sorted(seen) == sorted([(chats[0], "Pedro paused the AI twin")])
@@ -917,7 +917,7 @@ def test_the_global_pause_before_any_chat_creates_the_twin(live_db, client, chat
     assert response.status_code == 200 and response.json()["chats"] == []
     twin = live_db.scalars(select(ExpertTwin))[0]
     assert twin.expert_id == expert.id and twin.enabled is False
-    assert _as(client, user).get("/api/chats/me").json()["twin"] == {"id": str(twin.id), "enabled": False}
+    assert _as(client, user).get("/api/chats/me").json()["twin"] == {"id": str(twin.id), "enabled": False, "to_teach": 0}
 
 
 @requires_db

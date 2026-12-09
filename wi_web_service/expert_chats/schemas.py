@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model
 
 Role = Literal["user", "expert"]
 Tick = Literal["sent", "delivered", "read_ai", "read_human"]
-NeedsYouReason = Literal["twin_cannot_answer", "unread_twin_paused", "booking_unconfirmed"]
+NeedsYouReason = Literal["starting_soon", "twin_cannot_answer", "unread_twin_paused", "booking_unconfirmed"]
 
 
 class Avatar(BaseModel):
@@ -49,6 +49,8 @@ class ChatSummary(BaseModel):
     # None on everything else, and the serializer leaves them out then.
     needs_you: bool | None = None
     needs_you_reason: NeedsYouReason | None = None
+    # The consultation behind "Starting soon" / "New booking to check".
+    consultation_id: str | None = None
 
     @model_serializer(mode="wrap")
     def _drop_home_fields(self, handler: SerializerFunctionWrapHandler) -> Any:
@@ -56,6 +58,7 @@ class ChatSummary(BaseModel):
         if isinstance(data, dict) and data.get("needs_you") is None:
             data.pop("needs_you", None)
             data.pop("needs_you_reason", None)
+            data.pop("consultation_id", None)
         return data
 
 
@@ -123,6 +126,8 @@ class MeTwin(BaseModel):
     # None until the first chat with this expert exists (the twin is created then).
     id: str | None
     enabled: bool
+    # The Twin tab's badge (things to teach); 0 when training/calendar are off.
+    to_teach: int = 0
 
 
 class MeOut(BaseModel):
@@ -289,3 +294,11 @@ class TypingEvent(BaseModel):
 class ChatEvent(BaseModel):
     """`chat`: a row of my list changed (last message, unread, pin, twin)."""
     chat: ChatSummary
+
+
+class ConsultationChangedEvent(BaseModel):
+    """`consultation_changed`: a consultation was booked, seen or canceled.
+    The Calendar and "Needs you" refetch; the id/status are a hint, not the data."""
+    consultation_id: str
+    chat_id: str | None
+    status: Literal["booked", "canceled"]

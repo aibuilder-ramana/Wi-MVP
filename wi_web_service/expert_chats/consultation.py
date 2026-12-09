@@ -66,10 +66,11 @@ HORIZON_DAYS = 14
 
 @dataclass
 class PickBooked:
-    """The two messages of a successful pick: the slots message (now picked)
-    and the booked line."""
+    """The two messages of a successful pick and the consultation row (when
+    the calendar flag was on)."""
     slots: ExpertChatMessage
     booked: ExpertChatMessage
+    consultation: ExpertConsultation | None = None
 
     @property
     def saved(self) -> list[ExpertChatMessage]:
@@ -444,4 +445,4 @@ async def pick(  # noqa: C901, PLR0915 - one booking transaction, kept in one re
     await actions.save_messages(session, [line])
     actions.touch(chat, [line])   # the booking is news: the chat moves up and shows it as its last message
     await session.flush()
-    return PickBooked(slots=message, booked=line)
+    return PickBooked(slots=message, booked=line, consultation=consultation if calendar_enabled else None)

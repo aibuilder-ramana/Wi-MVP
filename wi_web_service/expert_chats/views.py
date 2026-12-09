@@ -6,7 +6,7 @@ phone number or message text beyond what the response carries."""
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select
@@ -14,7 +14,15 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from wi_common.db.models import ChatListPref, Expert, ExpertChat, ExpertChatMessage, ExpertTwin, User
+from wi_common.db.models import (
+    ChatListPref,
+    Expert,
+    ExpertChat,
+    ExpertChatMessage,
+    ExpertConsultation,
+    ExpertTwin,
+    User,
+)
 from wi_common.utils.timezones import valid_timezone
 from wi_web_service.config import get_settings
 from wi_web_service.expert_chats import rules
@@ -181,24 +189,63 @@ async def _latest_booked_messages(session: AsyncSession,
     return {message.chat_id: message for message in (await session.execute(query)).scalars()}
 
 
-def _needs_you(row: _Row, unread: int, twin_last: ExpertChatMessage | None,
-               booked_last: ExpertChatMessage | None) -> tuple[bool, NeedsYouReason | None]:
+async def _consultation_needs(
+    session: AsyncSession, expert_id: uuid.UUID, chat_ids: list[uuid.UUID], now: datetime,
+) -> tuple[dict[uuid.UUID, ExpertConsultation], dict[uuid.UUID, ExpertConsultation]]:
+    """The booked consultations behind "Starting soon" and "New booking to
+    check", one per chat: the earliest starting soon, the earliest unseen
+    future one."""
+    if not chat_ids:
+        return {}, {}
+    rows = (await session.execute(
+        select(ExpertConsultation).where(
+            ExpertConsultation.expert_id == expert_id,
+            ExpertConsultation.status == "booked",
+            ExpertConsultation.ends_at > now,
+            ExpertConsultation.chat_id.in_(chat_ids),
+        ).order_by(ExpertConsultation.starts_at)
+    )).scalars()
+    starting: dict[uuid.UUID, ExpertConsultation] = {}
+    unseen: dict[uuid.UUID, ExpertConsultation] = {}
+    for consultation in rows:
+        if consultation.chat_id is None:
+            continue
+        if consultation.starts_at - timedelta(minutes=10) <= now < consultation.ends_at:
+            starting.setdefault(consultation.chat_id, consultation)
+        if consultation.seen_by_expert_at is None and consultation.starts_at > now:
+            unseen.setdefault(consultation.chat_id, consultation)
+    return starting, unseen
+
+
+def _needs_you(  # noqa: PLR0913 - the row and the four possible reasons; one call site
+        row: _Row, unread: int, twin_last: ExpertChatMessage | None,
+        booked_last: ExpertChatMessage | None,
+        starting_soon: ExpertConsultation | None, unseen_booking: ExpertConsultation | None,
+        *, calendar: bool,
+) -> tuple[bool, NeedsYouReason | None, str | None]:
     """The Home rule of §8: the first reason that applies to the expert's row.
     Reading (or writing, see actions.mark_read_expert) moves the watermark and
-    turns it off."""
+    turns it off. With the calendar flag, "Starting soon" goes first and the
+    booking reasons read the consultation table."""
     mark = row.chat.expert_read_at
 
     def unread_by_expert(at: datetime) -> bool:
         return mark is None or mark < at
 
+    if calendar and starting_soon is not None:
+        return True, "starting_soon", str(starting_soon.id)
     if (twin_last is not None and (twin_last.meta or {}).get("cannot_answer") is True
             and unread_by_expert(twin_last.created_at)):
-        return True, "twin_cannot_answer"
+        return True, "twin_cannot_answer", None
     if unread > 0 and not row.effective:
-        return True, "unread_twin_paused"
+        return True, "unread_twin_paused", None
+    if calendar:
+        if unseen_booking is not None:
+            return True, "booking_unconfirmed", str(unseen_booking.id)
+        return False, None, None
     if booked_last is not None and unread_by_expert(booked_last.created_at):
-        return True, "booking_unconfirmed"
-    return False, None
+        return True, "booking_unconfirmed", None
+    return False, None, None
 
 
 async def unread_counts(session: AsyncSession, viewer: Viewer, chat_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
@@ -256,7 +303,8 @@ def message_out(chat: ExpertChat, message: ExpertChatMessage, role: Role) -> Mes
 
 def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_asked: bool,  # noqa: PLR0913
              needs_you: bool | None = None,
-             needs_you_reason: NeedsYouReason | None = None) -> ChatSummary:
+             needs_you_reason: NeedsYouReason | None = None,
+             consultation_id: str | None = None) -> ChatSummary:
     chat = row.chat
     as_user = row.role == "user"
     last_out = None
@@ -277,6 +325,7 @@ def _summary(row: _Row, last: ExpertChatMessage | None, unread: int, *, you_aske
         twin=None if as_user else TwinBrief(enabled=chat.twin_enabled, global_enabled=row.twin_enabled,
                                             effective=row.effective),
         you_asked=you_asked, needs_you=needs_you, needs_you_reason=needs_you_reason,
+        consultation_id=consultation_id,
     )
 
 
@@ -312,21 +361,31 @@ async def _assemble(session: AsyncSession, viewer: Viewer, rows: list[_Row], inc
     ids = [row.chat.id for row in rows]
     last = await _last_messages(session, ids) if ids else {}
     unread = await unread_counts(session, viewer, ids) if ids else {}
-    home = get_settings().app.expert_home_enabled
+    home = get_settings().app.expert_home_enabled or get_settings().app.expert_calendar_enabled
+    calendar = get_settings().app.expert_calendar_enabled
     expert_ids = [row.chat.id for row in rows if row.role == "expert"] if home else []
     twin_last = await _latest_twin_messages(session, expert_ids) if expert_ids else {}
-    booked_last = await _latest_booked_messages(session, expert_ids) if expert_ids else {}
+    booked_last = await _latest_booked_messages(session, expert_ids) if expert_ids and not calendar else {}
+    starting_soon: dict[uuid.UUID, ExpertConsultation] = {}
+    unseen_booking: dict[uuid.UUID, ExpertConsultation] = {}
+    if expert_ids and calendar and viewer.expert_id is not None:
+        starting_soon, unseen_booking = await _consultation_needs(
+            session, viewer.expert_id, expert_ids, datetime.now(UTC),
+        )
     keyed: list[tuple[tuple[int, float, float, str], ChatSummary]] = []
     for row in rows:
         needs_you: bool | None = None
         needs_you_reason: NeedsYouReason | None = None
+        consultation_id: str | None = None
         if home and row.role == "expert":
-            needs_you, needs_you_reason = _needs_you(
+            needs_you, needs_you_reason, consultation_id = _needs_you(
                 row, unread.get(row.chat.id, 0), twin_last.get(row.chat.id), booked_last.get(row.chat.id),
+                starting_soon.get(row.chat.id), unseen_booking.get(row.chat.id), calendar=calendar,
             )
         summary = _summary(row, last.get(row.chat.id), unread.get(row.chat.id, 0),
                            you_asked=row.role == "user" and viewer.is_expert,
-                           needs_you=needs_you, needs_you_reason=needs_you_reason)
+                           needs_you=needs_you, needs_you_reason=needs_you_reason,
+                           consultation_id=consultation_id)
         keyed.append((_order_key(summary, row.chat.last_message_at), summary))
     if include_wi:
         pinned_at = (await session.execute(

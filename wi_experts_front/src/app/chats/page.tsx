@@ -360,6 +360,8 @@ function needsLine(row: ChatSummary): string {
       return "Waiting for your reply";
     case "booking_unconfirmed":
       return "New booking to check";
+    case "starting_soon":
+      return "Starting soon";
     default:
       return row.last_message?.preview ?? row.subtitle ?? "";
   }
