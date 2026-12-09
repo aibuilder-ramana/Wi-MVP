@@ -168,6 +168,14 @@ def test_next_action_follows_the_onboarding(live_db, client, enabled):
 
 
 @requires_db
+def test_the_expert_out_carries_the_twin_training_feature(live_db, client, enabled, monkeypatch):
+    signed, _ = _onboarded(live_db, client)
+    assert signed.get("/api/me/expert").json()["features"] == {"twin_training": False}
+    monkeypatch.setattr(enabled, "expert_twin_training_enabled", True)
+    assert signed.get("/api/me/expert").json()["features"] == {"twin_training": True}
+
+
+@requires_db
 def test_a_silver_expert_with_a_profile_and_an_offering_is_bookable(live_db, client, enabled):
     signed, _ = _onboarded(live_db, client, lifecycle="silver")
     signed.patch("/api/me/expert", json={"offerings": [{"duration_minutes": 30, "price_minor": 120_000,

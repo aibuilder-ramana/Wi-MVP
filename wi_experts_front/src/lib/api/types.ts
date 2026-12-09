@@ -126,6 +126,11 @@ export interface ExpertiseOut {
   submitted: CredentialOut | null;
 }
 
+export interface FeaturesOut {
+  /** EXPERT_TWIN_TRAINING_ENABLED: the optional onboarding round (X10). */
+  twin_training: boolean;
+}
+
 export interface ExpertOut {
   id: string;
   market: Market;
@@ -133,6 +138,7 @@ export interface ExpertOut {
   bookable: boolean;
   blocked: boolean;
   next_action: NextAction;
+  features: FeaturesOut;
   identity: IdentityOut | null;
   source: SourceOut | null;
   about_you: AboutYouOut | null;

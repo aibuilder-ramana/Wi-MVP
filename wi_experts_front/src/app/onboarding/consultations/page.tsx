@@ -15,6 +15,7 @@ import type { Currency, OfferingIn } from "@/lib/api/types";
 import { pathFor } from "@/lib/expert/routing";
 import { setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 import { formatAmount, formatDuration, formatMoney, MAX_DURATION, MIN_DURATION } from "@/lib/onboarding/pricing";
 
 type Draft = { duration_minutes: number; price_minor: number };
@@ -25,6 +26,7 @@ const CURVE = Math.log(0.6) / Math.log(0.5);
 
 export default function Consultations() {
   const state = useStepGuard("consultations");
+  const progress = progressFor("consultations", state.expert?.features);
   const router = useRouter();
   const expert = state.expert;
   const [edited, setEdited] = useState<Draft[] | null>(null);
@@ -44,7 +46,7 @@ export default function Consultations() {
 
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={8 / 9} />}>
+      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 items-center justify-center">
           <span className="body text-text-secondary">Loading…</span>
         </div>
@@ -117,7 +119,7 @@ export default function Consultations() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Set your consultation fee" progress={8 / 9} />}
+      header={<ScreenHeader label="Set your consultation fee" progress={progress} />}
       footer={
         <Button
           disabled={total === 0 || saving}

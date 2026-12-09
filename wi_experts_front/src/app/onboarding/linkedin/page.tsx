@@ -21,10 +21,12 @@ import { setLinkedin, uploadResume } from "@/lib/api/expert";
 import { pathFor } from "@/lib/expert/routing";
 import { setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 import { linkedinProfileUrl, shortLinkedinUrl } from "@/lib/onboarding/linkedin";
 
 export default function LinkedInOrResume() {
   const state = useStepGuard("linkedin");
+  const progress = progressFor("linkedin", state.expert?.features);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState(state.expert?.source?.linkedin_url ? shortLinkedinUrl(state.expert.source.linkedin_url) : "");
@@ -34,7 +36,7 @@ export default function LinkedInOrResume() {
 
   if (state.status === "loading" || !state.expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={4 / 9} />}>
+      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 items-center justify-center">
           <Spinner size={24} className="text-brand-blue" />
         </div>
@@ -81,7 +83,7 @@ export default function LinkedInOrResume() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={4 / 9} />}
+      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
       footer={
         <>
           <Button

@@ -1,0 +1,25 @@
+<!-- @dsCard group="Containers" height=460 subtitle="Add a link or file as a twin source; the daily source cap has its own message." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{padding:20px;max-width:430px}
+.sheet{background:var(--surface-card);border-radius:var(--radius-xl);border:1px solid var(--border-subtle);box-shadow:var(--shadow-card);overflow:hidden}
+.head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border-subtle);padding:8px 8px 8px 20px}
+.head h2{margin:0;font:var(--text-h3)}
+.x{width:44px;height:44px;border-radius:999px;border:0;background:transparent;color:var(--text-muted);font:20px var(--font-sans)}
+.body{padding:20px;display:flex;flex-direction:column;gap:16px}
+.label{font:var(--text-label);margin:0 0 6px}
+.chips{display:flex;gap:8px}
+.chip{border:1px solid var(--border-control);border-radius:var(--radius-pill);padding:7px 12px;font:var(--text-label);color:var(--text-secondary);background:var(--surface-card)}
+.chip.on{background:var(--tint-blue);border-color:var(--brand-blue);color:var(--ink)}
+.field{height:var(--size-input);border:1px solid var(--border-control);border-radius:var(--radius-md);display:flex;align-items:center;padding:0 14px;color:var(--text-muted);font:var(--text-body)}
+.helper{margin:6px 0 0;font:var(--text-caption);color:var(--text-muted)}
+.upload{display:flex;align-items:center;justify-content:center;gap:8px;height:var(--size-button-compact);border:1px solid var(--border-control);border-radius:var(--radius-md);font:var(--text-button);color:var(--brand-blue);background:var(--surface-card)}
+.error{background:var(--warning-tint);color:var(--warning-ink);border-radius:var(--radius-lg);padding:12px;font:var(--text-callout)}
+.primary{display:flex;align-items:center;justify-content:center;height:var(--size-button);border-radius:var(--radius-lg);background:var(--brand-blue);color:#fff;font:var(--text-button)}
+</style></head><body><div class="wrap"><div class="sheet">
+<div class="head"><h2>Add a source</h2><button class="x" aria-label="Close">×</button></div>
+<div class="body"><div><p class="label">Whose words are these?</p><div class="chips"><span class="chip on">I made this</span><span class="chip">Someone I follow</span></div></div>
+<div><div class="field">https://your-site.com/page</div><p class="helper">A page, a site or a YouTube video.</p></div>
+<div class="upload">Upload a PDF or Word file</div>
+<div class="error">You've added a lot today. Try again tomorrow.</div>
+<div class="primary">Add source</div></div></div></div></body></html>

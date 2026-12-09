@@ -37,6 +37,16 @@ from .expert_chat import (
     ExpertChatMessage,
     ExpertTwin,
 )
+from .expert_twin import (
+    TwinChunk,
+    TwinExample,
+    TwinLearned,
+    TwinProfileCard,
+    TwinQuestionSet,
+    TwinRule,
+    TwinSource,
+    TwinTestRun,
+)
 from .expertise import (
     ExpertiseClaim,
     ExpertiseClaimEvidence,
@@ -97,6 +107,8 @@ __all__ = [
     "Expert", "ExpertSource", "ExpertOffering", "ExpertConsent", "ExpertIdentityCheck",
     "ExpertExpertise", "ExpertCredential", "ExpertCredentialFile", "TaxonomyDomain", "TaxonomyExpertise",
     "ExpertTwin", "ExpertChat", "ExpertChatMessage", "ChatLink", "ChatListPref",
+    "TwinSource", "TwinLearned", "TwinChunk", "TwinExample", "TwinRule",
+    "TwinProfileCard", "TwinTestRun", "TwinQuestionSet",
     "ExpertiseTopic", "ExpertisePerson", "ExpertiseSourceObject", "ExpertiseClaim",
     "ExpertiseClaimEvidence", "ExpertisePersonTopicScore",
     "PendingAgentAction", "PendingActionStatus",

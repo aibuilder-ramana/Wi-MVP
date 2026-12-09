@@ -24,12 +24,14 @@ import type { ExpertiseOut, ExpertOut } from "@/lib/api/types";
 import { pathFor } from "@/lib/expert/routing";
 import { setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 
 // Shared across StrictMode's double effect: one paid profile call.
 let profileRequest: Promise<ExpertOut> | null = null;
 
 export default function Profile() {
   const state = useStepGuard("profile");
+  const progress = progressFor("profile", state.expert?.features);
   const router = useRouter();
   const expert = state.expert;
   const [headline, setHeadline] = useState("");
@@ -80,7 +82,7 @@ export default function Profile() {
 
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={7 / 9} />}>
+      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 items-center justify-center">
           <Spinner size={24} className="text-brand-blue" />
         </div>
@@ -90,7 +92,7 @@ export default function Profile() {
 
   if (!expert.profile) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={7 / 9} />}>
+      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 flex-col items-center justify-center gap-4">
           {error ? (
             <>
@@ -153,7 +155,7 @@ export default function Profile() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={7 / 9} />}
+      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
       footer={
         <Button disabled={saving || Boolean(formError)} busy={saving} hint={formError || undefined} onClick={() => void saveAndContinue()}>
           Looks good

@@ -4,7 +4,7 @@ Chat messages. **Mine** is on the right in `chat-bubble-mine` (a very soft blue 
 
 ## Who is talking (above the bubble)
 
-- **AI twin, in the expert's view** (`variant="twin"`): the name in `caption` semibold / `text-secondary`, an **AI twin** tag (`tag`, `ai-tint` / `ai-ink`) and nothing else (no AI icon: the tag is enough). Every twin message carries the tag in the expert's view (where twin messages are on the right).
+- **AI twin, in the expert's view** (`variant="twin"`): the name in `caption` semibold / `text-secondary`, an **AI twin** tag (`tag`, `ai-tint` / `ai-ink`) and nothing else (no AI icon: the tag is enough). Every twin message carries the tag in the expert's view (where twin messages are on the right). The twin bubble can carry a small `Menu` (⋮) at the end of the name line ("Correct"); only the expert sees it.
 - **AI twin, in the user's view** (`variant="expert-ai"`, D23): the expert's name only, **no** tag; a small `SparkleIcon` (12px, `text-muted`, `aria-label="Answered with AI assistance"`) next to the time inside the bubble. The user sees the expert, not the twin.
 - **Expert in person** (`variant="expert-human"`): the name only, **no** AI tag.
 - **Wi** (`variant="wi"`): the Wi logo (16px) and **Wi** in `caption` semibold / `text-secondary`; no tag. Used for what the app itself does in a chat, such as coordinating a booking ("let me find a time…" and the three slots). Always on the left, on both sides, with the twin on or off: booking is never the twin (Martin, 2026-12-07).

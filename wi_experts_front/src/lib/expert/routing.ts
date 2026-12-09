@@ -17,7 +17,9 @@ export function actionTarget(action: NextAction, expert: ExpertOut | null): Step
     case "set_offerings":
       return "consultations";
     case "complete":
-      return "ready";
+      // The twin round is optional: with the flag on it goes before "ready",
+      // and "Later" still reaches ready (the end is always allowed).
+      return expert?.features?.twin_training ? "twin" : "ready";
     default:
       // verify_identity / wait_identity / add_payout / wait_payout / none:
       // the onboarding is done; the expert area handles it.
@@ -36,7 +38,10 @@ export function canVisit(slug: StepSlug, expert: ExpertOut): boolean {
   if (expert.lifecycle !== "onboarding") return true;
   const target = actionTarget(expert.next_action, expert);
   if (!target) return true;
-  return stepIndex(slug) <= stepIndex(target);
+  if (slug === "twin" && !expert.features?.twin_training) return false;
+  // "Later" on the optional twin round goes straight to the end.
+  if (slug === "ready" && target === "twin") return true;
+  return stepIndex(slug, expert.features) <= stepIndex(target, expert.features);
 }
 
 /** The screen after this one, when the server still allows it. */

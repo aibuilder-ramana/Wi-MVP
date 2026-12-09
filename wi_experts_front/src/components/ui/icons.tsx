@@ -34,10 +34,12 @@ import {
   Shield,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   User,
   Users,
+  Video,
   Wallet,
   X,
   type LucideIcon,
@@ -64,6 +66,7 @@ export const TrashIcon = wi(Trash2);
 export const PauseIcon = wi(Pause, { fill: "currentColor" });
 export const PencilIcon = wi(Pencil);
 export const SparkleIcon = wi(Sparkles);
+export const StarIcon = wi(Star);
 export const MicIcon = wi(Mic);
 export const ChevronRightIcon = wi(ChevronRight);
 export const ChevronDownIcon = wi(ChevronDown);
@@ -79,6 +82,9 @@ export const AwardIcon = wi(Award);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);
+
+// Twin training sources
+export const VideoIcon = wi(Video);
 
 // Chats (docs: design-system/components/Icons/README.md)
 export const CheckCheckIcon = wi(CheckCheck);

@@ -17,6 +17,7 @@ import {
 import { useMarkRead } from "@/lib/chats/use-mark-read";
 import { useThreadScroll } from "@/lib/chats/use-thread-scroll";
 import type { ChatDetail } from "@/lib/chats/types";
+import { CorrectionSheet, type CorrectionRequest } from "./twin/CorrectionSheet";
 import { ChatMessages, lastBubble } from "./ChatMessages";
 import { LiveConnection } from "./LiveConnection";
 import { openInternalLink } from "./open-link";
@@ -47,6 +48,7 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
   const router = useRouter();
   const typing = useTyping(chatId);
   const [toggling, setToggling] = useState<boolean | null>(null);
+  const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
   const { user, expert } = detail;
   const userName = user.name ?? NO_NAME;
 
@@ -114,8 +116,21 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
           viewer="expert"
           expertName={expert.name}
           onInternalLink={(path) => openInternalLink(router, path)}
+          onCorrect={(message, question) => setCorrection({
+            question,
+            wrongAnswer: message.body,
+            origin: "chat_correct",
+            chatMessageId: message.id,
+          })}
         />
       </MessageList>
+      {correction && (
+        <CorrectionSheet
+          request={correction}
+          onClose={() => setCorrection(null)}
+          onSaved={() => setCorrection(null)}
+        />
+      )}
     </ChatScreen>
   );
 }

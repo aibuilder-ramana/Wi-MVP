@@ -24,6 +24,7 @@ from wi_common.db.models import (
     ExpertSource,
     TaxonomyExpertise,
 )
+from wi_web_service.config import get_settings
 
 from . import rules
 from .schemas import (
@@ -34,6 +35,7 @@ from .schemas import (
     ExpertiseOut,
     ExpertOut,
     ExpertSummaryOut,
+    FeaturesOut,
     IdentityCheckOut,
     IdentityOut,
     OfferingOut,
@@ -240,6 +242,7 @@ def to_out(b: ExpertBundle) -> ExpertOut:
         bookable=bookable(b),
         blocked=e.blocked_reason is not None,
         next_action=next_action(b),  # type: ignore[arg-type]
+        features=FeaturesOut(twin_training=get_settings().app.expert_twin_training_enabled),
         identity=IdentityOut(first_name=e.first_name, last_name=e.last_name, email=e.email, avatar_url=e.avatar_url)
         if e.first_name and e.email else None,
         source=SourceOut(

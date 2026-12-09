@@ -27,6 +27,8 @@ type ChatBubbleProps = {
   sender?: { name: string; label?: string; ai?: boolean };
   /** "twin", "expert-ai" and "expert-human" need `sender.name`; "wi" needs no sender. */
   variant?: "default" | "twin" | "expert-ai" | "expert-human" | "wi";
+  /** A small action menu at the end of the sender line (the twin bubble in the expert's view). */
+  menu?: ReactNode;
   /** Time inside the bubble, bottom right ("4:32 PM"). */
   time?: string;
   /** Delivery ticks next to the time (only on my messages). */
@@ -65,6 +67,7 @@ export function ChatBubble({
   error,
   onClick,
   disabled,
+  menu,
 }: ChatBubbleProps) {
   const mine = from === "me";
   const body = cn("body flex flex-col items-start gap-1 rounded-sm px-3.5 py-2.5 text-left", colors[from]);
@@ -110,11 +113,11 @@ export function ChatBubble({
   return (
     <div className={cn("flex flex-col gap-1.5 animate-[wiPop_0.35s_ease-out]", legacy ? "self-stretch" : cn(place[from], mine ? "items-end" : "items-start"))}>
       {legacy && sender && (
-        <p className="caption m-0 flex items-center gap-1.5 font-semibold text-text-secondary">
+        <div className="caption m-0 flex items-center gap-1.5 font-semibold text-text-secondary">
           <Avatar name={sender.name} size="sm" />
           {sender.label ?? sender.name}
           {sender.ai && <span className="tag rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI</span>}
-        </p>
+        </div>
       )}
       {variant === "wi" && (
         <p className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
@@ -123,10 +126,11 @@ export function ChatBubble({
         </p>
       )}
       {!legacy && variant !== "wi" && sender && (
-        <p className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
+        <div className={cn("caption m-0 flex items-center gap-1.5 self-stretch", mine && "justify-end")}>
           <span className="min-w-0 truncate font-semibold text-text-secondary">{sender.name}</span>
           {variant === "twin" && <span className="tag shrink-0 rounded-pill bg-ai-tint px-1.5 py-px text-ai-ink">AI twin</span>}
-        </p>
+          {menu && <span className="ml-auto shrink-0">{menu}</span>}
+        </div>
       )}
       <div className={cn(body, legacy && place[from], !legacy && "self-stretch")}>{content}</div>
     </div>

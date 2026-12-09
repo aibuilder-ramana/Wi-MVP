@@ -194,6 +194,11 @@ class ExpertiseOut(BaseModel):
     submitted: CredentialOut | None = None
 
 
+class FeaturesOut(BaseModel):
+    """The flags the front needs to place the optional screens (X10)."""
+    twin_training: bool
+
+
 class ExpertOut(BaseModel):
     id: uuid.UUID
     market: Market
@@ -201,6 +206,7 @@ class ExpertOut(BaseModel):
     bookable: bool
     blocked: bool
     next_action: NextAction
+    features: FeaturesOut
     identity: IdentityOut | None
     source: SourceOut | None
     about_you: AboutYouOut | None

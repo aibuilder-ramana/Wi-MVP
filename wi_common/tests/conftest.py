@@ -1,5 +1,11 @@
 """Shared by every wi_common test module."""
+import asyncio
+import os
+
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 from wi_web_service.auth import store
 
@@ -38,3 +44,38 @@ def twin_jobs(monkeypatch):
     jobs: list = []
     monkeypatch.setattr(twin, "spawn", lambda job, chat_id: jobs.append((chat_id, job)))
     return jobs
+
+
+@pytest.fixture(autouse=True)
+def twin_test_runs(monkeypatch):
+    """The fixed test set's background runs (X09) are recorded instead of
+    started: the request's loop ends with it. A test runs one with
+    `run(testset.run(expert_id))`."""
+    from wi_web_service.twin_training import testset
+
+    spawned: list = []
+    monkeypatch.setattr(testset, "spawn", lambda expert_id: spawned.append(expert_id))
+    return spawned
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _vector_extension():
+    """The twin tables use pgvector: create it once on the disposable database.
+
+    The CI image is pgvector/pgvector:pg16 (and docker-compose matches); a
+    fresh database has the extension files but not the extension itself. The
+    local database already has it, so this is a no-op there.
+    """
+    url = os.environ.get("NUDGES_TEST_DATABASE_URL")
+    if not url:
+        return
+
+    async def ensure() -> None:
+        engine = create_async_engine(url, poolclass=NullPool)
+        async with engine.begin() as conn:
+            present = await conn.scalar(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
+            if not present:
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        await engine.dispose()
+
+    asyncio.run(ensure())
