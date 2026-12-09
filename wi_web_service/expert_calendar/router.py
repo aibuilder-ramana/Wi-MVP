@@ -163,6 +163,7 @@ async def get_availability(user: User = CurrentUser) -> AvailabilityResponse:
         return AvailabilityResponse(
             availability=_availability_out(availability) if availability else None,
             time_off=[_time_off_out(row) for row in time_off],
+            timezone=availability.timezone if availability else zone,
         )
 
 

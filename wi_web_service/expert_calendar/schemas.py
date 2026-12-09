@@ -49,6 +49,8 @@ class TimeOffOut(BaseModel):
 class AvailabilityResponse(BaseModel):
     availability: AvailabilityOut | None
     time_off: list[TimeOffOut]
+    # The zone the screen shows before the first save (the expert user's, else UTC).
+    timezone: str
 
 
 class ClientAvatar(BaseModel):

@@ -156,16 +156,18 @@ function ExpertArea({ chats }: { chats: boolean }) {
       </section>
 
       <nav className="flex flex-col gap-3" aria-label="Your Wi">
-        <NavRow
-          href="/onboarding/consultations"
-          icon={<CalendarIcon />}
-          title="Your consultations"
-          detail={
-            expert.offerings
-              .map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`)
-              .join("  ·  ") || "Not set"
-          }
-        />
+        {!expert.features.calendar && (
+          <NavRow
+            href="/onboarding/consultations"
+            icon={<CalendarIcon />}
+            title="Your consultations"
+            detail={
+              expert.offerings
+                .map((o) => `${formatDuration(o.duration_minutes)} · ${formatMoney(o.price_minor / 100, o.currency)}`)
+                .join("  ·  ") || "Not set"
+            }
+          />
+        )}
         <NavRow
           href="/onboarding/profile"
           icon={<UserIcon />}

@@ -100,7 +100,7 @@ def test_availability_is_saved_with_the_users_zone(live_db, client, chats_on, ca
     world = _world(live_db, client, chats_on)
     live_db.sql("UPDATE users SET timezone = 'Asia/Kolkata' WHERE id = :id", id=world.expert_user.id)
     signed = _as(client, world.expert_user)
-    assert signed.get("/api/me/availability").json() == {"availability": None, "time_off": []}
+    assert signed.get("/api/me/availability").json() == {"availability": None, "time_off": [], "timezone": "Asia/Kolkata"}
     body = {"weekdays": 31, "start_minute": 540, "end_minute": 1080, "max_per_day": 5,
             "min_notice_minutes": 720}
     saved = signed.put("/api/me/availability", json=body)
