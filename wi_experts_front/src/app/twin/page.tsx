@@ -12,13 +12,17 @@ import {
   ChangeNotice,
   InfoCard,
   LinkIcon,
+  MessageCircleIcon,
   NavRow,
   PencilIcon,
   QuestionGrid,
   ScreenTitle,
+  Sheet,
   Spinner,
   Switch,
   TextAction,
+  TrashIcon,
+  type MenuItem,
 } from "@/components/ui";
 import { AppShell } from "@/components/app/AppShell";
 import { AddSourceSheet } from "@/components/app/twin/AddSourceSheet";
@@ -26,19 +30,26 @@ import { ChallengeSheet } from "@/components/app/twin/ChallengeSheet";
 import { ChangedAnswerSheet } from "@/components/app/twin/ChangedAnswerSheet";
 import { CorrectionSheet, type CorrectionRequest } from "@/components/app/twin/CorrectionSheet";
 import { ApiError } from "@/lib/api/client";
-import type { TestRun } from "@/lib/api/twin";
+import { deleteKnowledge, type TestRun } from "@/lib/api/twin";
 import { setGlobalTwin } from "@/lib/api/chats";
 import { setSessionTwin, useSession } from "@/lib/chats/session";
+import { useExpert } from "@/lib/expert/store";
 import { useTwinTraining } from "@/lib/twin/store";
 
 export default function Twin() {
   const router = useRouter();
   const session = useSession();
   const training = useTwinTraining(session.status === "ready" && session.isExpert);
+  const features = useExpert().expert?.features;
+  const calendar = features?.calendar ?? false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
+  const [answersOpen, setAnswersOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
   const [drift, setDrift] = useState<TestRun | null>(null);
   const enabled = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
@@ -89,9 +100,49 @@ export default function Twin() {
     setDrift(null);
   };
 
+  async function removeAll() {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteKnowledge();
+      setDeleteOpen(false);
+      await training.load();
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : "We couldn't delete it. Try again.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  // With the calendar flag the body is only for teaching: the links and the delete move to the ⋮.
+  const menuItems: MenuItem[] = calendar
+    ? [
+        { id: "knows", label: "What it knows", icon: <BotIcon />, onSelect: () => router.push("/twin/knows") },
+        { id: "rules", label: "Your rules", icon: <PencilIcon />, onSelect: () => router.push("/twin/rules") },
+        ...(features?.sources
+          ? [{ id: "source", label: "Add a source", icon: <LinkIcon />, onSelect: () => setAddSourceOpen(true) }]
+          : []),
+        { id: "answers", label: "When your twin answers", icon: <MessageCircleIcon />, onSelect: () => setAnswersOpen(true) },
+        { id: "delete", label: "Delete everything", icon: <TrashIcon />, tone: "danger" as const, onSelect: () => setDeleteOpen(true) },
+      ]
+    : [];
+
   return (
-    <AppShell title="Twin" active="twin" expertOnly>
-      <Switch label="AI twin answers in all my chats" checked={enabled} disabled={busy} onChange={(next) => void toggle(next)} />
+    <AppShell title="Twin" active="twin" expertOnly menuItems={menuItems}>
+      {calendar ? (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setAnswersOpen(true)}
+          className={`tag inline-flex w-fit items-center gap-1.5 rounded-pill px-3 py-1.5 ${
+            enabled ? "bg-tint-blue text-text-chip" : "bg-disabled-fill text-text-secondary"
+          }`}
+        >
+          <BotIcon size={16} /> Your twin answers · {enabled ? "always" : "off"}
+        </button>
+      ) : (
+        <Switch label="AI twin answers in all my chats" checked={enabled} disabled={busy} onChange={(next) => void toggle(next)} />
+      )}
       {error && <Callout variant="consent">{error}</Callout>}
 
       {training.status === "off" || training.status === "idle" ? (
@@ -218,21 +269,25 @@ export default function Twin() {
             Challenge your twin
           </Button>
 
-          <NavRow
-            href="/twin/knows"
-            icon={<BotIcon />}
-            title="What it knows"
-            detail="Your teaching, sources and profile"
-          />
-          <NavRow
-            href="/twin/rules"
-            icon={<PencilIcon />}
-            title="Your rules"
-            detail="In your words, in every chat"
-          />
-          <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
-            Add a source
-          </Button>
+          {!calendar && (
+            <>
+              <NavRow
+                href="/twin/knows"
+                icon={<BotIcon />}
+                title="What it knows"
+                detail="Your teaching, sources and profile"
+              />
+              <NavRow
+                href="/twin/rules"
+                icon={<PencilIcon />}
+                title="Your rules"
+                detail="In your words, in every chat"
+              />
+              <Button variant="secondary" icon={<LinkIcon />} onClick={() => setAddSourceOpen(true)}>
+                Add a source
+              </Button>
+            </>
+          )}
         </>
       )}
 
@@ -244,6 +299,35 @@ export default function Twin() {
             router.push(`/twin/source?s=${source.id}`);
           }}
         />
+      )}
+      {answersOpen && (
+        <Sheet open onClose={() => setAnswersOpen(false)} title="When your twin answers">
+          <div className="flex flex-col gap-4">
+            <Switch
+              label="Your twin answers in all your chats"
+              checked={enabled}
+              disabled={busy}
+              onChange={(next) => void toggle(next)}
+            />
+            <Button variant="secondary" onClick={() => setAnswersOpen(false)}>
+              Done
+            </Button>
+          </div>
+        </Sheet>
+      )}
+      {deleteOpen && (
+        <Sheet open onClose={() => setDeleteOpen(false)} title="Delete everything your twin knows?">
+          <div className="flex flex-col gap-4">
+            <p className="body m-0 text-text-secondary">
+              This deletes every source, learned point, rule and example. Your profile stays. This can&apos;t be undone.
+            </p>
+            {deleteError && <Callout variant="consent">{deleteError}</Callout>}
+            <Button variant="secondary" onClick={() => setDeleteOpen(false)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button onClick={() => void removeAll()} busy={deleting}>Delete everything</Button>
+          </div>
+        </Sheet>
       )}
       {challengeOpen && (
         <ChallengeSheet

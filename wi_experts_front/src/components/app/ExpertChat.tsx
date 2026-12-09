@@ -4,25 +4,51 @@
 // this chat, P2). Same frame, list and scroll as UserChat; reads only from the store.
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ChatHeader, ChatScreen, Composer, MessageList, NewMessagesButton, NO_NAME, Spinner } from "@/components/ui";
+import {
+  BotIcon,
+  ChatHeader,
+  ChatScreen,
+  Composer,
+  MessageList,
+  NewMessagesButton,
+  NO_NAME,
+  PinIcon,
+  PinOffIcon,
+  Spinner,
+  type MenuItem,
+} from "@/components/ui";
 import {
   loadOlderMessages,
   notifyTyping,
+  pinChatRows,
   sendChatMessage,
   setChatTwinEnabled,
   stopTyping,
+  useChats,
   useTyping,
   type ChatThread,
 } from "@/lib/chats/store";
+import { useExpert } from "@/lib/expert/store";
 import { useMarkRead } from "@/lib/chats/use-mark-read";
 import { useThreadScroll } from "@/lib/chats/use-thread-scroll";
-import type { ChatDetail } from "@/lib/chats/types";
+import type { ChatDetail, Message } from "@/lib/chats/types";
 import { CorrectionSheet, type CorrectionRequest } from "./twin/CorrectionSheet";
 import { ChatMessages, lastBubble } from "./ChatMessages";
 import { LiveConnection } from "./LiveConnection";
 import { openInternalLink } from "./open-link";
 
 type Detail = Omit<ChatDetail, "messages" | "has_more">;
+
+/** The last user question the twin answered, newest pair first (the chat menu teaches from it). */
+function lastAnswered(messages: Message[]): { question: string; answer: Message } | null {
+  let question: string | null = null;
+  let found: { question: string; answer: Message } | null = null;
+  for (const message of messages) {
+    if (message.sender === "user" && message.kind === "text" && message.body.trim()) question = message.body;
+    else if (message.sender === "twin" && question) found = { question, answer: message };
+  }
+  return found;
+}
 
 export const TWIN_PAUSED_EVERYWHERE = "Your AI twin is paused in all chats";
 export const TWIN_FINISHED = "Your AI twin already sent its last message in this chat";
@@ -51,6 +77,11 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
   const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
   const { user, expert } = detail;
   const userName = user.name ?? NO_NAME;
+  const features = useExpert().expert?.features;
+  const compact = features?.calendar ?? false;
+  const listPinned = useChats((s) => s.list?.find((row) => row.id === chatId)?.pinned_at);
+  const pinned = listPinned !== undefined ? listPinned !== null : detail.chat.pinned_at !== null;
+  const answered = lastAnswered(thread.messages);
 
   const last = lastBubble(thread);
   const { scrollRef, onScroll, atBottom, hasNew, scrollToBottom } = useThreadScroll({
@@ -72,6 +103,33 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
       .finally(() => setToggling(null));
   };
 
+  // With the calendar flag: teach from the last answered question, and pin/unpin this chat.
+  const menuItems: MenuItem[] = compact
+    ? [
+        ...(features?.twin_training && answered
+          ? [{
+              id: "teach",
+              label: "Teach your twin from this chat",
+              icon: <BotIcon />,
+              onSelect: () => setCorrection({
+                question: answered.question,
+                wrongAnswer: answered.answer.body,
+                origin: "chat_correct",
+                chatMessageId: answered.answer.id,
+              }),
+            }]
+          : []),
+        {
+          id: "pin",
+          label: pinned ? "Unpin" : "Pin",
+          icon: pinned ? <PinOffIcon /> : <PinIcon />,
+          onSelect: () => {
+            void pinChatRows([chatId], !pinned).catch(() => {});
+          },
+        },
+      ]
+    : [];
+
   return (
     <ChatScreen
       header={
@@ -81,6 +139,8 @@ export function ExpertChat({ chatId, thread, detail }: { chatId: string; thread:
           avatarSrc={user.avatar.url ?? undefined}
           typing={typing?.who === "user"}
           twin={{ on: toggling ?? twin.on, disabled: twin.disabled || toggling !== null, onChange: changeTwin }}
+          compact={compact}
+          menuItems={menuItems}
           onBack={() => router.push("/chats")}
         />
       }

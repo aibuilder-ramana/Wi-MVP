@@ -11,15 +11,18 @@ import {
   ChatListHeader,
   ChatListItem,
   ChatListSkeleton,
+  CheckIcon,
   PinIcon,
   PinOffIcon,
   SelectionBar,
+  type MenuItem,
   type SelectionAction,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api/client";
 import { setGlobalTwin } from "@/lib/api/chats";
 import { formatListTime, tickStatus } from "@/lib/chats/format";
 import { setSessionTwin, useSession } from "@/lib/chats/session";
+import { useExpert } from "@/lib/expert/store";
 import {
   applyChatRows,
   loadChatList,
@@ -37,12 +40,14 @@ export default function Chats() {
   const router = useRouter();
   const session = useSession();
   const isExpert = session.status === "ready" && session.isExpert;
+  const features = useExpert().expert?.features;
   const globalTwinOn = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
   const list = useChatList();
   const today = useChats((s) => s.today);
   const listStatus = useChats((s) => s.listStatus);
 
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectMode, setSelectMode] = useState(false);
   const [allMode, setAllMode] = useState(false);
   const [busy, setBusy] = useState(false);
   // What the twin switch asked for, shown while the request is on its way.
@@ -53,7 +58,7 @@ export default function Chats() {
   const needsRows = isExpert ? rows.filter((row) => row.needs_you) : [];
   const todayRows = isExpert ? today : [];
   const selectedRows = rows.filter((row) => selected.has(row.id));
-  const selecting = selectedRows.length > 0;
+  const selecting = selectMode || selectedRows.length > 0;
   const myExpertRows = rows.filter(isMyExpertChat);
   // "Select all chats" is on while exactly all my expert chats are marked (and nothing else).
   const global =
@@ -64,6 +69,7 @@ export default function Chats() {
     selectedRows.every(isMyExpertChat);
 
   const clearSelection = useCallback(() => {
+    setSelectMode(false);
     setSelected(new Set());
     setAllMode(false);
   }, []);
@@ -93,6 +99,12 @@ export default function Chats() {
       }
     };
   }, [selecting, clearSelection]);
+
+  function startSelecting() {
+    setAllMode(false);
+    setSelected(new Set());
+    setSelectMode(true);
+  }
 
   function toggleRow(id: string) {
     setAllMode(false);
@@ -130,7 +142,7 @@ export default function Chats() {
 
   const allPinned = selecting && selectedRows.every((row) => row.pinned_at !== null);
   const actions: SelectionAction[] = [];
-  if (!global) {
+  if (selectedRows.length > 0 && !global) {
     actions.push({
       id: "pin",
       label: allPinned ? "Unpin" : "Pin",
@@ -146,7 +158,7 @@ export default function Chats() {
   }
   // The twin switch only when every marked chat is one where I am the expert. It shows "on" when all marked chats
   // have the twin on (with "Select all chats": the global twin) and asks for the opposite of what it shows.
-  if (selecting && selectedRows.every(isMyExpertChat)) {
+  if (selectedRows.length > 0 && selectedRows.every(isMyExpertChat)) {
     const twinOn = global ? globalTwinOn : selectedRows.every((row) => row.twin?.enabled);
     actions.push({
       id: "twin",
@@ -176,6 +188,12 @@ export default function Chats() {
     });
   }
 
+  // The expert's ⋮ (with the calendar flag): enter selection mode with nothing picked yet.
+  const menuItems: MenuItem[] =
+    isExpert && features?.calendar
+      ? [{ id: "select", label: "Select chats", icon: <CheckIcon />, onSelect: startSelecting }]
+      : [];
+
   const header = selecting ? (
     <SelectionBar
       count={selectedRows.length}
@@ -184,7 +202,7 @@ export default function Chats() {
       selectAll={isExpert && myExpertRows.length > 0 ? { checked: global, onToggle: toggleAll } : undefined}
     />
   ) : (
-    <ChatListHeader />
+    <ChatListHeader menuItems={menuItems} />
   );
 
   return (

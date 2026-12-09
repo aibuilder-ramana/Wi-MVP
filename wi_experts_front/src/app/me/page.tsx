@@ -5,7 +5,7 @@
 // never sent to the onboarding from here. With chats off (404) this is the expert area as
 // it was before chats: no footer and its own onboarding guard.
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { AppTabBar } from "@/components/app/AppTabBar";
 import {
@@ -16,13 +16,18 @@ import {
   CalendarIcon,
   IconTile,
   InfoCard,
+  LockIcon,
   NavRow,
   Screen,
   ScreenHeader,
   SelectableCard,
+  SettingsIcon,
   SetupSteps,
+  Sheet,
+  ShieldIcon,
   Spinner,
   UserIcon,
+  type MenuItem,
   type SetupStep,
 } from "@/components/ui";
 import type { ExpertOut, ExpertiseOut } from "@/lib/api/types";
@@ -49,6 +54,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
   const expert = state.expert;
   const label = chats ? "Profile" : "Expert area";
   const nav = chats ? <AppTabBar active="me" /> : undefined;
+  const [legalOpen, setLegalOpen] = useState(false);
 
   useEffect(() => {
     if (state.status === "signed_out") router.replace("/onboarding/phone");
@@ -71,6 +77,14 @@ function ExpertArea({ chats }: { chats: boolean }) {
     );
   }
 
+  // With the calendar flag, Settings leaves the tab bar and lives here (D29).
+  const menuItems: MenuItem[] = expert.features.calendar
+    ? [
+        { id: "settings", label: "Settings", icon: <SettingsIcon />, onSelect: () => router.push("/settings") },
+        { id: "legal", label: "Terms and privacy", icon: <ShieldIcon />, onSelect: () => setLegalOpen(true) },
+      ]
+    : [];
+
   const name = fullName(expert) || "Your Expert area";
   const verified = expert.identity_check.status === "verified";
   const pending = expert.identity_check.status === "pending";
@@ -81,7 +95,7 @@ function ExpertArea({ chats }: { chats: boolean }) {
 
   return (
     <Screen
-      header={<ScreenHeader label={label} logo={!chats} />}
+      header={<ScreenHeader label={label} logo={!chats} menuItems={menuItems} />}
       nav={nav}
       footer={<Footer expert={expert} verified={verified} todo={todo.length > 0} />}
     >
@@ -159,6 +173,25 @@ function ExpertArea({ chats }: { chats: boolean }) {
           detail={expert.profile?.headline ?? ""}
         />
       </nav>
+
+      {legalOpen && (
+        <Sheet open onClose={() => setLegalOpen(false)} title="Terms and privacy">
+          <nav className="flex flex-col gap-3" aria-label="Terms and privacy">
+            <NavRow
+              href="/legal/terms"
+              icon={<ShieldIcon />}
+              title="Terms"
+              detail="The rules for using Wi"
+            />
+            <NavRow
+              href="/legal/privacy"
+              icon={<LockIcon />}
+              title="Privacy"
+              detail="What we collect and why"
+            />
+          </nav>
+        </Sheet>
+      )}
     </Screen>
   );
 }
