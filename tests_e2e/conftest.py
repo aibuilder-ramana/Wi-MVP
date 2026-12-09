@@ -8,6 +8,7 @@ producer.
 Skipped when NUDGES_TEST_DATABASE_URL is unset. The URL must point at a
 DISPOSABLE database: every table used here is truncated before each test.
 """
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -123,3 +124,22 @@ async def gmail_user(db):
             sync_status="ACTIVE", extra={"nudges_discovery_started_at": CONNECTED.isoformat()},
         ))
     return SimpleNamespace(id=user_id, phone=phone, connection_id=connection.id)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _vector_extension():
+    """The twin e2e test creates the twin tables (vector columns): ensure the
+    extension on the disposable database. CI and docker-compose use the
+    pgvector image; a fresh database still needs CREATE EXTENSION."""
+    if not TEST_URL:
+        return
+
+    async def ensure() -> None:
+        engine = create_async_engine(TEST_URL, poolclass=NullPool)
+        async with engine.begin() as conn:
+            present = await conn.scalar(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
+            if not present:
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        await engine.dispose()
+
+    asyncio.run(ensure())

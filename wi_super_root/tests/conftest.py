@@ -18,6 +18,28 @@ def _no_clarification_model_calls(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _one_google_account(monkeypatch):
+    """Drafts ask which Google account they're for (connections/google.py
+    account_to_use, a database read); in tests the user has one account,
+    so none is named, unless a test sets up several."""
+    from wi_super_root.agent.tools.google import calendar_tool, email_tool  # noqa: PLC0415 - tools import the graph's deps
+
+    async def one_account(_user_id, _wanted):
+        return "", None
+
+    monkeypatch.setattr(calendar_tool, "account_to_use", one_account)
+    monkeypatch.setattr(email_tool, "account_to_use", one_account)
+
+
+@pytest.fixture(autouse=True)
+def _messages_are_not_held_for_merging(monkeypatch):
+    """Production waits for a short pause before answering, so messages sent
+    close together are answered as one (whatsapp/inbox.py). Tests answer at
+    once unless a test (test_message_merging.py) turns the wait on."""
+    monkeypatch.setattr(get_settings().agent, "message_merge_seconds", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_waiting_requests_in_the_database(monkeypatch):
     """The action tools read and finish their waiting request in Postgres
     (drafts/missing_details.recall / done); in tests nothing is waiting unless a

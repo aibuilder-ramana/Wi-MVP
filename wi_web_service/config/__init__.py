@@ -96,6 +96,35 @@ class AppConfig(BaseSettings):
     expert_front_enabled: bool = Field(default=False, alias="EXPERT_FRONT_ENABLED")
     expert_front_dir: str = Field(default="/srv/experts_front", alias="EXPERT_FRONT_DIR")
 
+    # Wi Experts chats (wi_web_service/expert_chats/):
+    # a user talks to an expert's AI twin, and to the expert in person, inside
+    # the Wi app. Off by default: the chat API, the short links and the
+    # realtime stream all answer 404, and production behaves exactly as before.
+    expert_chats_enabled: bool = Field(default=False, alias="EXPERT_CHATS_ENABLED")
+    # How the twin writes its replies. "mock" (default): canned text, no LLM
+    # call, safe locally. "live": the model below. Anything else counts as mock.
+    expert_twin_mode: str = Field(default="mock", alias="EXPERT_TWIN_MODE")
+    # The twin's model (OpenAI only). Empty = the onboarding's EXPERT_LLM_MODEL.
+    expert_twin_model: str = Field(default="", alias="EXPERT_TWIN_MODEL")
+    # How long a short chat link (/c/{token}) logs a user in. Hours.
+    expert_chat_link_ttl_hours: int = Field(default=24, ge=1, alias="EXPERT_CHAT_LINK_TTL_HOURS")
+    # This service's public address, the start of every link we hand out
+    # (today the short chat links: {PUBLIC_BASE_URL}/c/{token}). Production:
+    # https://beta.getwi.app. No trailing slash needed.
+    public_base_url: str = Field(default="http://localhost:8003", alias="PUBLIC_BASE_URL")
+    # The Wi agent's chat inside the chat list. Off: that row shows a
+    # placeholder instead of the WhatsApp agent's conversation.
+    expert_chat_wi_agent_enabled: bool = Field(default=False, alias="EXPERT_CHAT_WI_AGENT_ENABLED")
+    # The expert's twin training (D24/D25): the training API under
+    # /api/me/expert/twin and the v2 engine in the chats. Off by default.
+    expert_twin_training_enabled: bool = Field(default=False, alias="EXPERT_TWIN_TRAINING_ENABLED")
+    # Adding links and files as twin sources (X07): it reads the web, so it
+    # has its own flag. Off by default.
+    expert_twin_sources_enabled: bool = Field(default=False, alias="EXPERT_TWIN_SOURCES_ENABLED")
+    # The expert's chat-list Home: the "Needs you" and "Today" sections. Off
+    # by default; without it, those fields are not returned.
+    expert_home_enabled: bool = Field(default=False, alias="EXPERT_HOME_ENABLED")
+
     def google_signin(self) -> str:
         """"live", "mock" or "off" (anything else, and mock in production)."""
         mode = self.google_signin_mode.strip().lower()
@@ -109,6 +138,16 @@ class AppConfig(BaseSettings):
         if mode == "mock" and self.env == "production":
             return "off"
         return mode if mode in ("live", "mock") else "off"
+
+    def public_link(self, path: str) -> str:
+        """An absolute link to `path` (starting with "/") on PUBLIC_BASE_URL."""
+        return self.public_base_url.strip().rstrip("/") + path
+
+    def expert_twin_live(self) -> bool:
+        return self.expert_twin_mode.strip().lower() == "live"
+
+    def expert_twin_model_name(self) -> str:
+        return self.expert_twin_model.strip() or self.expert_llm_model
 
     def expert_identity_mock(self) -> bool:
         return self.expert_identity_mode.strip().lower() == "mock" and self.env != "production"

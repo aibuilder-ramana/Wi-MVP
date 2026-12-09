@@ -5,30 +5,65 @@
   "files": [
     "assets/Logos/README.md",
     "components/AddField/README.md",
+    "components/AddSourceSheet/README.md",
+    "components/AnswerChoice/README.md",
     "components/Avatar/README.md",
     "components/Badge/README.md",
     "components/Button/README.md",
     "components/Callout/README.md",
+    "components/ChangeNotice/README.md",
     "components/ChatBubble/README.md",
+    "components/ChatHeader/README.md",
+    "components/ChatListHeader/README.md",
+    "components/ChatListItem/README.md",
+    "components/ChatListSkeleton/README.md",
+    "components/ChatMarkdown/README.md",
+    "components/ChatScreen/README.md",
     "components/Chip/README.md",
+    "components/Composer/README.md",
+    "components/ConnectionBanner/README.md",
+    "components/ConsultationRow/README.md",
+    "components/Cover/README.md",
     "components/ExpandableText/README.md",
+    "components/GroundingNote/README.md",
     "components/Icons/README.md",
+    "components/InfoCard/README.md",
     "components/InfoTip/README.md",
+    "components/LearnedItem/README.md",
     "components/LinkField/README.md",
+    "components/Logo/README.md",
+    "components/Menu/README.md",
+    "components/MessageList/README.md",
     "components/NavRow/README.md",
+    "components/NewMessagesButton/README.md",
     "components/NudgeCard/README.md",
     "components/OtpInput/README.md",
     "components/PhoneField/README.md",
     "components/PriceRow/README.md",
+    "components/ProfileHeader/README.md",
     "components/ProfileMatchCard/README.md",
     "components/ProgressSteps/README.md",
+    "components/PromptChips/README.md",
+    "components/ProposedRule/README.md",
+    "components/QuestionGrid/README.md",
+    "components/Screen/README.md",
     "components/ScreenHeader/README.md",
     "components/SelectableCard/README.md",
+    "components/SelectionBar/README.md",
     "components/SetupSteps/README.md",
+    "components/Sheet/README.md",
+    "components/SlotOptions/README.md",
+    "components/SourceRow/README.md",
+    "components/Spinner/README.md",
+    "components/Switch/README.md",
+    "components/SystemMessage/README.md",
+    "components/TabBar/README.md",
     "components/TextAction/README.md",
     "components/TextArea/README.md",
     "components/TextField/README.md",
+    "components/Ticks/README.md",
     "components/TrustNote/README.md",
+    "components/TypingIndicator/README.md",
     "components/VoiceInput/README.md",
     "tokens.css"
   ],
@@ -40,9 +75,19 @@
       "summary": "One-line input to add an item to a list, with a + button that turns on at 3 characters."
     },
     {
+      "name": "AddSourceSheet",
+      "group": "Containers",
+      "summary": "Add a link or file as a twin source; the daily source cap has its own message."
+    },
+    {
+      "name": "AnswerChoice",
+      "group": "Containers",
+      "summary": "One candidate answer in the training: its origin, its text, correct/incorrect taps and \"This one sounds like me\"."
+    },
+    {
       "name": "Avatar",
       "group": "Status",
-      "summary": "A round photo, or the person's initials on tint-blue when there's none."
+      "summary": "A round photo, or the person's initials on tint-blue when there's none; the Wi logo for the agent."
     },
     {
       "name": "Badge",
@@ -60,9 +105,44 @@
       "summary": "A short boxed note that explains privacy, consent or what happens next."
     },
     {
+      "name": "ChangeNotice",
+      "group": "Status",
+      "summary": "One thing that changed and needs the expert's eyes: your twin now answers something differently. Check it."
+    },
+    {
       "name": "ChatBubble",
       "group": "Containers",
-      "summary": "Chat messages: mine on the right in brand-blue; the AI twin on the left, with the sender outside the bubble."
+      "summary": "Chat messages: mine on the right in a soft blue tint; the twin (the expert, with a sparkle by the time in the user's view) and the expert on the other side; time, ticks and a thinking state."
+    },
+    {
+      "name": "ChatHeader",
+      "group": "Layout",
+      "summary": "The top of a chat: back, avatar, name and a line under it; a ⋮ menu (user), the AI twin switch (expert) or nothing (Wi)."
+    },
+    {
+      "name": "ChatListHeader",
+      "group": "Layout",
+      "summary": "The chat list header: the Wi logo on the left and the ⋮ menu on the right."
+    },
+    {
+      "name": "ChatListItem",
+      "group": "Containers",
+      "summary": "One row of the chat list: avatar, name, last line with ticks, time, unread count, pin; long-press to select."
+    },
+    {
+      "name": "ChatListSkeleton",
+      "group": "Status",
+      "summary": "The chat list while it loads: grey rows with the shape of a chat row."
+    },
+    {
+      "name": "ChatMarkdown",
+      "group": "Containers",
+      "summary": "The AI twin's text: simple Markdown (bold, lists, links), drawn safely, no HTML."
+    },
+    {
+      "name": "ChatScreen",
+      "group": "Layout",
+      "summary": "The frame of one chat: header, message list, composer; no footer."
     },
     {
       "name": "Chip",
@@ -70,9 +150,34 @@
       "summary": "Chips pick from a short set or show removable values."
     },
     {
+      "name": "Composer",
+      "group": "Inputs",
+      "summary": "The message box at the bottom of a chat: a growing text field, a send button and an optional status strip."
+    },
+    {
+      "name": "ConnectionBanner",
+      "group": "Status",
+      "summary": "The Connecting… strip under the header when the live connection is down."
+    },
+    {
+      "name": "ConsultationRow",
+      "group": "Containers",
+      "summary": "One consultation (duration and price); in the Consultations sheet it opens to Book N min with Cancel / OK."
+    },
+    {
+      "name": "Cover",
+      "group": "Layout",
+      "summary": "The cover of the design-system canvas: the name and tagline, not a product component."
+    },
+    {
       "name": "ExpandableText",
       "group": "Containers",
       "summary": "Long text the reader already knows: two lines, then More / Less."
+    },
+    {
+      "name": "GroundingNote",
+      "group": "Status",
+      "summary": "Where a twin answer came from: From your sources, From your teaching or General knowledge."
     },
     {
       "name": "Icons",
@@ -80,9 +185,19 @@
       "summary": "Lucide line icons, 20px, currentColor. The only icons screens use."
     },
     {
+      "name": "InfoCard",
+      "group": "Containers",
+      "summary": "A placeholder card for screens that are not built yet."
+    },
+    {
       "name": "InfoTip",
       "group": "Status",
       "summary": "A small ⓘ button that explains something in one or two sentences, on tap."
+    },
+    {
+      "name": "LearnedItem",
+      "group": "Inputs",
+      "summary": "One point Wi learned from a source; tap to keep it or cross it out before it enters the twin."
     },
     {
       "name": "LinkField",
@@ -90,9 +205,29 @@
       "summary": "A highlighted card for pasting a link (a LinkedIn profile URL), with a tick once it's valid."
     },
     {
+      "name": "Logo",
+      "group": "Layout",
+      "summary": "The Wi mark at 28/40/56–66px, from the single design-system asset; never recolored or stretched."
+    },
+    {
+      "name": "Menu",
+      "group": "Actions",
+      "summary": "The ⋮ drop-down: an icon button that opens a short list of actions, with keyboard support."
+    },
+    {
+      "name": "MessageList",
+      "group": "Containers",
+      "summary": "The scrolling chat surface: grey, bubbles stacked, newest at the bottom, a log region."
+    },
+    {
       "name": "NavRow",
       "group": "Containers",
       "summary": "A card-shaped link to another screen: icon tile, title, one line of detail and a chevron."
+    },
+    {
+      "name": "NewMessagesButton",
+      "group": "Status",
+      "summary": "The ↓ New messages pill shown when a message arrives while reading older ones."
     },
     {
       "name": "NudgeCard",
@@ -115,6 +250,11 @@
       "summary": "One line of a price list: tick to offer it, the price editable in place; off rows show the suggestion in grey."
     },
     {
+      "name": "ProfileHeader",
+      "group": "Layout",
+      "summary": "The expert's public profile: avatar, name, one Verified by Wi badge, headline and facts, then titled sections (ProfileSection)."
+    },
+    {
       "name": "ProfileMatchCard",
       "group": "Containers",
       "summary": "\"Is this you?\": a profile Wi found, big enough to recognize yourself at a glance."
@@ -123,6 +263,26 @@
       "name": "ProgressSteps",
       "group": "Status",
       "summary": "A short checklist that shows AI or verification work happening, step by step."
+    },
+    {
+      "name": "PromptChips",
+      "group": "Inputs",
+      "summary": "Tappable challenge prompts that fill the question instead of sending it."
+    },
+    {
+      "name": "ProposedRule",
+      "group": "Containers",
+      "summary": "The general rule after a correction: Yes, Edit, or Only for this question."
+    },
+    {
+      "name": "QuestionGrid",
+      "group": "Inputs",
+      "summary": "The 2×2 quadrant of questions the twin proposes, with selected and disabled states."
+    },
+    {
+      "name": "Screen",
+      "group": "Layout",
+      "summary": "The 390px frame of every web screen: header, scrolling content, sticky footer and optional tab bar."
     },
     {
       "name": "ScreenHeader",
@@ -135,9 +295,49 @@
       "summary": "A whole card that is one tap target: profile matches, services, payout types, connected accounts."
     },
     {
+      "name": "SelectionBar",
+      "group": "Layout",
+      "summary": "The chat list header in selection mode: close, count, Pin or the AI twin switch, and Select all chats."
+    },
+    {
       "name": "SetupSteps",
       "group": "Status",
       "summary": "Profile → verified → paid, with the next step highlighted."
+    },
+    {
+      "name": "Sheet",
+      "group": "Containers",
+      "summary": "A bottom sheet (the app's modal): focus trapped, Escape and the scrim close it."
+    },
+    {
+      "name": "SlotOptions",
+      "group": "Status",
+      "summary": "The three times the twin proposes inside its message; once one is picked they lock and it is marked."
+    },
+    {
+      "name": "SourceRow",
+      "group": "Containers",
+      "summary": "One source of the twin: its type, status (reading/review/active/failed) and whether it is the expert's own voice."
+    },
+    {
+      "name": "Spinner",
+      "group": "Status",
+      "summary": "A small currentColor loading spinner; the status text beside it carries the meaning."
+    },
+    {
+      "name": "Switch",
+      "group": "Inputs",
+      "summary": "An on/off toggle with a visible label: a 44px tap target, brand-blue when on."
+    },
+    {
+      "name": "SystemMessage",
+      "group": "Status",
+      "summary": "A small centred line in the chat: the twin was paused, a consultation was booked."
+    },
+    {
+      "name": "TabBar",
+      "group": "Layout",
+      "summary": "The footer navigation: Chats, Twin, Profile, Settings (expert) or Chats, Profile (user)."
     },
     {
       "name": "TextAction",
@@ -155,9 +355,19 @@
       "summary": "A label, a 50px input and optional helper or error text, stacked with an 8px gap."
     },
     {
+      "name": "Ticks",
+      "group": "Status",
+      "summary": "Delivery ticks on my message: sending, sent, delivered, read by the AI twin, read by a person."
+    },
+    {
       "name": "TrustNote",
       "group": "Status",
       "summary": "One reassuring line at the end of the content, right above the footer."
+    },
+    {
+      "name": "TypingIndicator",
+      "group": "Status",
+      "summary": "A spinner inside the twin's bubble while its reply is generated."
     },
     {
       "name": "VoiceInput",

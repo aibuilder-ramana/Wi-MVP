@@ -19,6 +19,7 @@ import { generateIdeas, setAboutYou } from "@/lib/api/expert";
 import type { ExpertOut } from "@/lib/api/types";
 import { setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 
 type Phase = "working" | "error";
 
@@ -27,6 +28,7 @@ let ideasRequest: Promise<ExpertOut> | null = null;
 
 export default function ReadingProfile() {
   const state = useStepGuard("reading");
+  const progress = progressFor("reading", state.expert?.features);
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("working");
   const [error, setError] = useState("");
@@ -83,7 +85,7 @@ export default function ReadingProfile() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={5 / 9} />}
+      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
       footer={
         phase === "error" ? (
           <>

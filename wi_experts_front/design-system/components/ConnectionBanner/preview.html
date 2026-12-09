@@ -1,0 +1,9 @@
+<!-- @dsCard group="Status" height=120 subtitle="The Connecting… strip under the header when the live connection is down." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{display:flex;flex-direction:column;max-width:var(--size-screen);box-sizing:border-box}
+.hdr{padding:var(--space-3) var(--space-5);font:var(--text-header-title);background:var(--surface-card);border-bottom:1px solid var(--border-subtle)}
+.band{display:flex;align-items:center;justify-content:center;gap:var(--space-2);padding:6px var(--space-5);font:var(--text-caption);background:var(--warning-tint);color:var(--warning-ink);border-bottom:1px solid var(--border-subtle)}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;box-sizing:border-box}
+.body{padding:var(--space-5);font:var(--text-body);color:var(--text-secondary)}
+</style></head><body><div class="wrap"><div class="hdr">Chats</div><div class="band" role="status"><span class="spin"></span><span>Connecting…</span></div><div class="body">The list stays as it was; new messages arrive when the connection is back.</div></div></body></html>

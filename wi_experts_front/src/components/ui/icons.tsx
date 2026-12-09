@@ -5,29 +5,41 @@
 // set stays one list (design-system/components/Icons/README.md).
 // Never use emoji as icons.
 import {
+  ArrowLeft,
   Award,
+  Bot,
+  BotOff,
   Calendar,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   Clock,
+  EllipsisVertical,
   Folder,
   IdCard,
   Info,
   Landmark,
   Link,
   Lock,
+  MessageCircle,
   Mic,
   Pause,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
+  Send,
+  Settings,
   Shield,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   User,
   Users,
+  Video,
   Wallet,
   X,
   type LucideIcon,
@@ -54,6 +66,7 @@ export const TrashIcon = wi(Trash2);
 export const PauseIcon = wi(Pause, { fill: "currentColor" });
 export const PencilIcon = wi(Pencil);
 export const SparkleIcon = wi(Sparkles);
+export const StarIcon = wi(Star);
 export const MicIcon = wi(Mic);
 export const ChevronRightIcon = wi(ChevronRight);
 export const ChevronDownIcon = wi(ChevronDown);
@@ -69,3 +82,18 @@ export const AwardIcon = wi(Award);
 export const LockIcon = wi(Lock);
 export const UsersIcon = wi(Users);
 export const WalletIcon = wi(Wallet);
+
+// Twin training sources
+export const VideoIcon = wi(Video);
+
+// Chats (docs: design-system/components/Icons/README.md)
+export const CheckCheckIcon = wi(CheckCheck);
+export const ArrowLeftIcon = wi(ArrowLeft);
+export const MoreVerticalIcon = wi(EllipsisVertical);
+export const PinIcon = wi(Pin);
+export const PinOffIcon = wi(PinOff);
+export const SendIcon = wi(Send);
+export const BotIcon = wi(Bot);
+export const BotOffIcon = wi(BotOff);
+export const MessageCircleIcon = wi(MessageCircle);
+export const SettingsIcon = wi(Settings);

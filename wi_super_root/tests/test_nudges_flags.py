@@ -64,11 +64,12 @@ from wi_super_root.whatsapp.reply import AgentReply
 # (agent/reply/), drafts come with Yes / No buttons; and set_timezone +
 # set_location became one update_profile - name, area + city, time zone; and
 # 2026-12-07, text in <<untrusted ...>> marks - emails, invites - is data,
-# never instructions: agent/untrusted.py).
-ORIGINAL_AGENT_PROMPT_SHA256 = "55b8f8dd393c023441fe306c49d3bd798518220b39436b9361d5d0aeda7ede47"
+# never instructions: agent/untrusted.py); and 2026-12-09, find_events (past
+# meetings) and inviting / adding people to meetings (W-001 to W-003).
+ORIGINAL_AGENT_PROMPT_SHA256 = "900c656e27c09c61ecd62703ec2e14b043e63b064266fd33c9c5484b5c8e8ae6"
 ORIGINAL_TOOL_NAMES = [
     "get_answer", "connect_account", "career_context", "connect_linkedin", "get_recent_emails",
-    "search_emails", "draft_send_email", "get_upcoming_events",
+    "search_emails", "draft_send_email", "get_upcoming_events", "find_events",
     "draft_create_event", "draft_update_event", "draft_delete_event",
     "draft_reply_email", "find_free_slots", "draft_respond_to_invite",
     "update_profile", "about_me", "remember", "forget",

@@ -5,6 +5,7 @@ separate tools rather than one combined module.
 """
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated, Any, List, Literal, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -20,16 +21,87 @@ from wi_super_root import telemetry
 from wi_super_root.agent import untrusted
 from wi_super_root.agent.clarify import calendar as calendar_clarify
 from wi_super_root.agent.clarify import missing_details
-from wi_super_root.agent.connections.google import authed_service, not_connected_message
+from wi_super_root.agent.connections.google import account_to_use, authed_service, authed_services, not_connected_message
 from wi_super_root.agent.memory.user_attributes import stored_timezone
 from wi_super_root.agent.waiting import drafts, open_items
 from wi_super_root.agent.waiting.store import UNDO_EVENT_KIND, claim, create_pending_action, ref
 from wi_super_root.config import get_settings
 
+# Past meetings are found this far back (find_events, same_people_as):
+# "resend last week's invite" must see last week (W-001).
+PAST_DAYS = 30
+AHEAD_DAYS = 60
+MAX_GUESTS_SHOWN = 8
+
 _KIND = "create_event"
 _UPDATE_KIND = "update_event"
 _DELETE_KIND = "delete_event"
 _RSVP_KIND = "respond_event"
+
+
+def _parsed(value: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+
+
+def when_text(start: str, end: str = "") -> str:
+    """"Thu 10 Dec, 8:30-9:00 AM" from ISO strings, in their own offset -
+    what the user reads, never the raw ISO (W-005). A date alone: "Thu 10
+    Dec (all day)". Unreadable: as given."""
+    s = _parsed(start)
+    if s is None:
+        return start or "?"
+    day = f"{s:%a} {s.day} {s:%b}"
+    if len(start.strip()) == 10:
+        return f"{day} (all day)"
+
+    def clock(d: datetime) -> str:
+        return f"{d.hour % 12 or 12}:{d.minute:02d}"
+
+    def half(d: datetime) -> str:
+        return "AM" if d.hour < 12 else "PM"
+
+    e = _parsed(end) if end else None
+    if e is None:
+        return f"{day}, {clock(s)} {half(s)}"
+    if e.date() != s.date():
+        return f"{day}, {clock(s)} {half(s)} to {e:%a} {e.day} {e:%b}, {clock(e)} {half(e)}"
+    if half(s) == half(e):
+        return f"{day}, {clock(s)}-{clock(e)} {half(e)}"
+    return f"{day}, {clock(s)} {half(s)}-{clock(e)} {half(e)}"
+
+
+def guests(event: dict[str, Any]) -> list[str]:
+    """The people invited to an event, by email - not the user, not rooms."""
+    return [a["email"] for a in event.get("attendees") or []
+            if a.get("email") and not a.get("self") and not a.get("resource")]
+
+
+def event_line(event: dict[str, Any], now: datetime | None = None) -> str:
+    """One event for the agent: title, readable time, (past), who's invited."""
+    start, end = _event_start(event), _event_end(event)
+    begun = _parsed(start)
+    past = " (past)" if now and begun and begun.tzinfo and begun < now else ""
+    people = guests(event)
+    shown = ", ".join(people[:MAX_GUESTS_SHOWN]) + (f" and {len(people) - MAX_GUESTS_SHOWN} more" if len(people) > MAX_GUESTS_SHOWN else "")
+    return f"- {event.get('summary', '(no title)')}, {when_text(start, end)}{past}" + (f", with {shown}" if people else "")
+
+
+def _account_of(connection: Any, services: Sequence[tuple[Any, Any]]) -> dict[str, str]:
+    """{"account": email} for a draft's payload when the user has more than
+    one Google account, so the yes is carried out on the same one (W-012)."""
+    return {"account": connection.google_email} if len(services) > 1 else {}
+
+
+def _labelled(line: str, connection: Any, services: Sequence[tuple[Any, Any]]) -> str:
+    return f"{line}, in {connection.google_email}" if len(services) > 1 else line
+
+
+def _start_key(event: dict[str, Any]) -> str:
+    begun = _parsed(_event_start(event))
+    return begun.astimezone(UTC).isoformat() if begun and begun.tzinfo else _event_start(event)
 
 
 @tool(response_format="content_and_artifact")
@@ -39,20 +111,73 @@ async def get_upcoming_events(config: RunnableConfig, max_results: int = 10) -> 
     the near future.
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "calendar", "v3")
-    if service is None:
-        return await not_connected_message(user_id, connection)
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
     now = datetime.now(UTC).isoformat()
-    results = service.events().list(
-        calendarId="primary", timeMin=now, maxResults=max_results,
-        singleEvents=True, orderBy="startTime",
-    ).execute()
-    events = results.get("items", [])
-    lines = []
-    for event in events:
-        start = event.get("start", {}).get("dateTime", event.get("start", {}).get("date", "?"))
-        lines.append(f"- {event.get('summary', '(no title)')} at {start}")
+    found: list[tuple[dict[str, Any], Any]] = []
+    for service, connection in services:
+        results = service.events().list(
+            calendarId="primary", timeMin=now, maxResults=max_results,
+            singleEvents=True, orderBy="startTime",
+        ).execute()
+        found.extend((event, connection) for event in results.get("items", []))
+    found.sort(key=lambda pair: _start_key(pair[0]))
+    lines = [_labelled(event_line(event), connection, services) for event, connection in found[:max_results]]
     return (untrusted.wrap("calendar events", "\n".join(lines)) if lines else "No upcoming events found."), None
+
+
+@tool(response_format="content_and_artifact")
+async def find_events(config: RunnableConfig, query: str = "", days_back: int = PAST_DAYS,
+                      days_ahead: int = AHEAD_DAYS) -> tuple[str, dict[str, Any] | None]:
+    """Find meetings on the user's calendar by title words, a person's name
+    or email, or a place - PAST ones included (up to days_back, default 30)
+    as well as upcoming ones: "what was my last meeting with Rahul", "who
+    was in yesterday's design review", "when did I meet the skin care
+    specialist". Each comes with its time, (past) when it's over, and who
+    was invited. Leave query empty to list everything in that window. For
+    meeting invitations sitting in their Gmail ("check the meetings from
+    Gmail"), also use search_emails ("invitation" plus the name)."""
+    user_id = config["configurable"]["user_id"]
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    now = datetime.now(UTC)
+    days_back, days_ahead = max(0, min(days_back, 365)), max(0, min(days_ahead, 365))
+    params: dict[str, Any] = {"calendarId": "primary", "timeMin": (now - timedelta(days=days_back)).isoformat(),
+                              "timeMax": (now + timedelta(days=days_ahead)).isoformat(), "maxResults": 25,
+                              "singleEvents": True, "orderBy": "startTime"}
+    if query.strip():
+        params["q"] = query.strip()
+    found = [(e, c) for service, c in services for e in service.events().list(**params).execute().get("items", [])]
+    if not found:
+        where = f" matching \"{query.strip()}\"" if query.strip() else ""
+        return f"No events{where} in the last {days_back} days or the next {days_ahead}.", None
+    found.sort(key=lambda pair: _start_key(pair[0]))
+    return untrusted.wrap("calendar events", "\n".join(_labelled(event_line(e, now), c, services) for e, c in found)), None
+
+
+async def _people_of(services: Sequence[tuple[Any, Any]], query: str) -> list[str] | str:
+    """The people invited to the meeting `query` names - past (PAST_DAYS)
+    or upcoming - to invite again (W-002). The message to give instead when
+    it isn't found, had no one else, or several meetings with different
+    people match."""
+    now = datetime.now(UTC)
+    items: list[dict[str, Any]] = [e for service, _ in services for e in service.events().list(
+        calendarId="primary", q=query, timeMin=(now - timedelta(days=PAST_DAYS)).isoformat(),
+        timeMax=(now + timedelta(days=AHEAD_DAYS)).isoformat(), maxResults=10, singleEvents=True, orderBy="startTime",
+    ).execute().get("items", [])]
+    if not items:
+        return (f"Couldn't find a meeting matching \"{query}\" in the last {PAST_DAYS} days or upcoming - "
+                "ask the user which meeting, or who to invite.")
+    lists = {tuple(sorted(p.lower() for p in guests(e))) for e in items}
+    lists.discard(())
+    if not lists:
+        return f"\"{items[-1].get('summary', query)}\" had no one else invited - ask the user who to invite."
+    if len(lists) > 1:
+        options = "\n".join(event_line(e, now) for e in items if guests(e))
+        return f"More than one meeting matching \"{query}\" has different people - ask the user which one:\n{options}"
+    return guests(next(e for e in items if guests(e)))
 
 
 @tool(response_format="content_and_artifact")
@@ -65,6 +190,8 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     attendees: list[str] | None = None,
     location: str = "",
     when_said: str = "",
+    same_people_as: str = "",
+    from_account: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """Draft a calendar event. This does NOT create it - it only prepares
     a draft and asks the user to confirm. start_iso/end_iso must be ISO
@@ -80,13 +207,32 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     when_said: the user's own words for when, copied exactly from their
     message ("tomorrow at 3pm"); start_iso is your reading of them. Without
     them the tool asks - and its question is then your whole reply: stop.
+    same_people_as: to invite the people of another meeting, past or
+    upcoming ("send this invite again to the same people", "same people as
+    last Friday's review") - free text naming that meeting; the tool finds
+    it and invites its people (shown with Yes / No, and they get an email
+    invite). To add people to a meeting already on the calendar, use
+    draft_update_event with add_attendees instead - never a new event.
+    from_account: which of their connected Google accounts' calendar to put
+    it on, when they say ("on my work calendar"); empty uses their primary
+    account. The draft shows which one.
     """
     user_id = config["configurable"]["user_id"]
+    copied: list[str] = []
+    if same_people_as.strip():
+        services, broken = await authed_services(user_id, "calendar", "v3")
+        if not services:
+            return await not_connected_message(user_id, broken)
+        found = await _people_of(services, same_people_as.strip())
+        if isinstance(found, str):
+            return found, None
+        copied = found
     # What they already gave while this event waited for details.
     remembered = await missing_details.recall(user_id, calendar_clarify.TOOL)
     summary, location = summary or remembered.get("summary", ""), location or remembered.get("location", "")
     if not attendees and remembered.get("attendees"):
         attendees = [a.strip() for a in remembered["attendees"].split(",") if a.strip()]
+    attendees = _merged(attendees or [], copied)
     # The time must come from the user: words they actually wrote.
     start = start_iso if missing_details.said_by_user(when_said, state) else ""
     needed = missing_details.missing(calendar_clarify.REQUIRED, {"summary": summary, "start_iso": start})
@@ -94,13 +240,27 @@ async def draft_create_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         return await missing_details.ask(user_id, calendar_clarify.TOOL, calendar_clarify.action(summary), needed, state,
                                          known={"summary": summary, "when": when_said,
                                                 "attendees": ", ".join(attendees or []), "location": location})
-    unchecked = [a for a in untrusted.addresses_in(attendees or []) if not missing_details.said_by_user(a, state)]
-    return await make_draft(user_id, summary, start_iso, end_iso, attendees or [], location, unchecked)
+    # People copied from the meeting the user named are theirs to invite; any
+    # other address not in their own words gets the check note.
+    unchecked = [a for a in untrusted.addresses_in(attendees or [])
+                 if a not in copied and not missing_details.said_by_user(a, state)]
+    return await make_draft(user_id, summary, start_iso, end_iso, attendees or [], location, unchecked, from_account)
+
+
+def _merged(first: Sequence[str], more: Sequence[str]) -> list[str]:
+    """Both lists, in order, each address once (case-insensitive)."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for address in [*first, *more]:
+        if address.strip() and address.strip().lower() not in seen:
+            seen.add(address.strip().lower())
+            out.append(address.strip())
+    return out
 
 
 async def make_draft(  # noqa: PLR0913 - the event's fields
     user_id: uuid.UUID, summary: str, start_iso: str, end_iso: str, attendees: list[str], location: str,
-    unchecked: Sequence[str] = (),
+    unchecked: Sequence[str] = (), from_account: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """The event draft, shown with Yes / No - from the tool, or from code
     when the user's answer completed it (agent/clarify/calendar.py). No end:
@@ -118,17 +278,21 @@ async def make_draft(  # noqa: PLR0913 - the event's fields
     if not (start_has_offset and end_has_offset):
         return "start_iso/end_iso must include a UTC offset (e.g. -07:00 or Z) - retry with one, don't ask the user.", None
 
+    account, problem = await account_to_use(user_id, from_account)
+    if problem:
+        return problem, None
     ttl = get_settings().agent.pending_action_ttl_minutes
     await missing_details.done(user_id, calendar_clarify.TOOL)
     item = await create_pending_action(user_id, _KIND, {
         "summary": summary, "start_iso": start_iso, "end_iso": end_iso,
-        "attendees": attendees, "location": location,
+        "attendees": attendees, "location": location, **({"account": account} if account else {}),
     }, ttl)
     if not attendees and get_settings().agent.calendar_holds_at_once:
         return await _add_at_once(user_id, item, ttl)
-    attendee_note = f", with {', '.join(attendees)}" if attendees else ""
+    attendee_note = f", inviting {', '.join(attendees)} (they get an email invite)" if attendees else ""
+    on = f" on {account}'s calendar" if account else ""
     return drafts.shown(
-        f"Draft ready - {summary} from {start_iso} to {end_iso}{attendee_note}.\n"
+        f"Draft ready - {summary}, {when_text(start_iso, end_iso)}{on}{attendee_note}.\n"
         + (f"{untrusted.check_note(unchecked)}\n" if unchecked else "")
         + f"Create it? Or tell me what to change.", item)
 
@@ -147,15 +311,16 @@ async def _add_at_once(user_id: uuid.UUID, item: PendingAgentAction, ttl: int) -
         return text, artifact
     p = item.payload
     undo = await create_pending_action(user_id, UNDO_EVENT_KIND, {
-        "event_id": event_id, "summary": p["summary"], "start_iso": p["start_iso"], "end_iso": p["end_iso"]}, ttl)
+        "event_id": event_id, "summary": p["summary"], "start_iso": p["start_iso"], "end_iso": p["end_iso"],
+        **({"account": p["account"]} if p.get("account") else {})}, ttl)
     telemetry.draft_outcome.add(1, {"kind": _KIND, "outcome": "at_once"})
-    added = f"Added to your calendar: {p['summary']}, {p['start_iso']} to {p['end_iso']}."
+    added = f"Added to your calendar: {p['summary']}, {when_text(p['start_iso'], p['end_iso'])}."
     return added, {"kind": "draft", "text": added, "buttons": [open_items.button(ref(undo), "u", "Undo")]}
 
 
 async def remove_added_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """[Undo] on an event added at once: it is deleted from the calendar."""
-    service, connection = await authed_service(user_id, "calendar", "v3")
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
     service.events().delete(calendarId="primary", eventId=action.payload["event_id"]).execute()
@@ -167,7 +332,7 @@ async def remove_added_event(action: PendingAgentAction, session: AsyncSession, 
 
 async def create_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed event draft (waiting/drafts.py): creates the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3")
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -178,29 +343,32 @@ async def create_event(action: PendingAgentAction, session: AsyncSession, user_i
         "end": {"dateTime": payload["end_iso"]},
         "location": payload.get("location", ""),
     }
+    invites: dict[str, Any] = {}
     if payload.get("attendees"):
         event["attendees"] = [{"email": a} for a in payload["attendees"]]
-    created = service.events().insert(calendarId="primary", body=event).execute()
+        invites = {"sendUpdates": "all"}       # Google emails them the invite (W-004)
+    created = service.events().insert(calendarId="primary", body=event, **invites).execute()
 
     action.status = PendingActionStatus.EXECUTED
     action.executed_result = {"event_id": created.get("id")}
     await session.commit()
-    return f"Created the event: {payload['summary']}.", None
+    who = f" and sent the invite to {', '.join(payload['attendees'])}" if payload.get("attendees") else ""
+    return f"Created the event: {payload['summary']}{who}.", None
 
 
-async def _find_single_event(service: Any, query: str) -> dict[str, Any] | str:
+async def _find_single_event(services: Sequence[tuple[Any, Any]], query: str) -> tuple[dict[str, Any], Any] | str:
     """Looks up upcoming events matching free text (summary, location,
     attendees - whatever Calendar's own `q` search matches), the same
     live lookup get_upcoming_events does, restricted to one event.
-    Returns the event on an unambiguous match, or the message to send
-    instead when there is none or more than one.
+    Across all their Google accounts. Returns (the event, its account's
+    connection) on an unambiguous match, or the message to send instead
+    when there is none or more than one.
     """
     now = datetime.now(UTC).isoformat()
-    results = service.events().list(
+    items = [(e, c) for service, c in services for e in service.events().list(
         calendarId="primary", q=query, timeMin=now, maxResults=5,
         singleEvents=True, orderBy="startTime",
-    ).execute()
-    items: list[dict[str, Any]] = results.get("items", [])
+    ).execute().get("items", [])]
     if not items:
         return f"Couldn't find an upcoming event matching \"{query}\". Try get_upcoming_events to see what's there."
     if len(items) > 1:
@@ -246,16 +414,44 @@ def _offset_error(new_start_iso: str | None, new_end_iso: str | None) -> str | N
     return None
 
 
-def _changes_text(new_summary: str | None, new_start_iso: str | None, new_end_iso: str | None, new_location: str | None) -> str:
+@dataclass(frozen=True)
+class _People:
+    attendees: list[dict[str, Any]]      # the event's whole guest list after the change
+    added: list[str]
+    removed: list[str]
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.added or self.removed)
+
+
+def _people_change(event: dict[str, Any], add: Sequence[str], remove: Sequence[str]) -> _People:
+    """The event's attendees with `add` invited and `remove` taken off -
+    existing guests keep their replies (W-003)."""
+    current: list[dict[str, Any]] = list(event.get("attendees") or [])
+    have = {str(a.get("email", "")).lower() for a in current}
+    gone = {r.strip().lower() for r in remove if r.strip()}
+    removed = [str(a["email"]) for a in current if str(a.get("email", "")).lower() in gone]
+    kept = [a for a in current if str(a.get("email", "")).lower() not in gone]
+    added = [a for a in _merged([], add) if a.lower() not in have]
+    return _People([*kept, *({"email": a} for a in added)], added, removed)
+
+
+def _changes_text(new_summary: str | None, new_start_iso: str | None, new_end_iso: str | None, new_location: str | None,
+                  people: _People | None = None) -> str:
     change_lines = []
     if new_summary:
         change_lines.append(f"title to \"{new_summary}\"")
     if new_start_iso:
-        change_lines.append(f"start to {new_start_iso}")
+        change_lines.append(f"start to {when_text(new_start_iso)}")
     if new_end_iso:
-        change_lines.append(f"end to {new_end_iso}")
+        change_lines.append(f"end to {when_text(new_end_iso)}")
     if new_location:
         change_lines.append(f"location to \"{new_location}\"")
+    if people and people.added:
+        change_lines.append(f"invite {', '.join(people.added)} (they get an email invite)")
+    if people and people.removed:
+        change_lines.append(f"take off {', '.join(people.removed)}")
     return ", ".join(change_lines) if change_lines else "no changes given - ask the user what to change"
 
 
@@ -268,6 +464,8 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     new_end_iso: str | None = None,
     new_location: str | None = None,
     new_start_time: str | None = None,
+    add_attendees: list[str] | None = None,
+    remove_attendees: list[str] | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """Draft a change to an EXISTING calendar event already on the user's
     calendar - reschedule, rename, move location, or any combination.
@@ -287,6 +485,10 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     10:30"), pass new_start_time as "HH:MM" (24h) instead and leave
     new_start_iso/new_end_iso empty: the event keeps its own date and
     length - never guess the date yourself.
+    add_attendees / remove_attendees: email addresses to invite to, or take
+    off, the meeting ("add priya@x.com to tomorrow's standup", "did you add
+    the others?" - invite them here, never by drafting a new event). Those
+    added get an email invite.
     It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
@@ -294,12 +496,13 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
     if offset_error:
         return offset_error, None
 
-    service, connection = await authed_service(user_id, "calendar", "v3")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    event = await _find_single_event(service, event_query)
-    if isinstance(event, str):
-        return event, None
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    found = await _find_single_event(services, event_query)
+    if isinstance(found, str):
+        return found, None
+    event, connection = found
 
     if new_start_time and not new_start_iso:
         moved = same_day_at(event, new_start_time)
@@ -308,6 +511,7 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         new_start_iso, moved_end = moved
         new_end_iso = new_end_iso or moved_end
 
+    people = _people_change(event, add_attendees or [], remove_attendees or [])
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _UPDATE_KIND, {
         "event_id": event["id"],
@@ -317,17 +521,19 @@ async def draft_update_event(  # noqa: PLR0913 - LangChain @tool: the parameters
         "changes": {
             "summary": new_summary, "start_iso": new_start_iso,
             "end_iso": new_end_iso, "location": new_location,
+            **({"attendees": people.attendees} if people.changed else {}),
         },
+        **_account_of(connection, services),
     }, ttl)
-    changes_text = _changes_text(new_summary, new_start_iso, new_end_iso, new_location)
+    changes_text = _changes_text(new_summary, new_start_iso, new_end_iso, new_location, people)
     return drafts.shown(
-        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. "
+        f"Found \"{event.get('summary', '(no title)')}\", {when_text(_event_start(event), _event_end(event))}. "
         f"Change {changes_text}.\nUpdate it? Or tell me what to change.", item)
 
 
 async def update_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed change (waiting/drafts.py): applies it to the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3")
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -341,8 +547,11 @@ async def update_event(action: PendingAgentAction, session: AsyncSession, user_i
         body["end"] = {"dateTime": changes["end_iso"]}
     if changes.get("location"):
         body["location"] = changes["location"]
+    if changes.get("attendees") is not None:
+        body["attendees"] = changes["attendees"]
+    # Everyone invited hears about the change; a new guest gets the invite.
     updated = service.events().patch(
-        calendarId="primary", eventId=action.payload["event_id"], body=body,
+        calendarId="primary", eventId=action.payload["event_id"], body=body, sendUpdates="all",
     ).execute()
 
     action.status = PendingActionStatus.EXECUTED
@@ -361,12 +570,13 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
     It is shown with Yes / No; the user's answer is carried out without you.
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "calendar", "v3")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    event = await _find_single_event(service, event_query)
-    if isinstance(event, str):
-        return event, None
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    found = await _find_single_event(services, event_query)
+    if isinstance(found, str):
+        return found, None
+    event, connection = found
 
     ttl = get_settings().agent.pending_action_ttl_minutes
     item = await create_pending_action(user_id, _DELETE_KIND, {
@@ -374,14 +584,15 @@ async def draft_delete_event(event_query: str, config: RunnableConfig) -> tuple[
         "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event),
         "end_iso": _event_end(event),
+        **_account_of(connection, services),
     }, ttl)
     return drafts.shown(
-        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}. Delete it?", item)
+        f"Found \"{event.get('summary', '(no title)')}\", {when_text(_event_start(event), _event_end(event))}. Delete it?", item)
 
 
 async def delete_event(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed deletion (waiting/drafts.py): deletes the real event."""
-    service, connection = await authed_service(user_id, "calendar", "v3")
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
 
@@ -508,9 +719,10 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
     day_end_hour = min(day_end_hour, 23)
 
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "calendar", "v3")
-    if service is None:
-        return await not_connected_message(user_id, connection)
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    service = services[0][0]          # the primary calendar's zone, if they set none
 
     # The user's own zone if they set one, else the calendar's (part of
     # every events.list answer).
@@ -524,16 +736,18 @@ async def find_free_slots(  # noqa: PLR0913 - LangChain @tool: the parameters ar
         tz, tz_name = ZoneInfo("UTC"), "UTC"
     range_start = datetime.combine(first_day, time.min, tz)
     range_end = datetime.combine(last_day + timedelta(days=1), time.min, tz)
-    events, page_token = [], None
-    while True:
-        page = service.events().list(
-            calendarId="primary", timeMin=range_start.isoformat(), timeMax=range_end.isoformat(),
-            singleEvents=True, orderBy="startTime", maxResults=250, pageToken=page_token,
-        ).execute()
-        events.extend(page.get("items", []))
-        page_token = page.get("nextPageToken")
-        if not page_token:
-            break
+    events: list[dict[str, Any]] = []
+    for each, _ in services:           # busy on any of their calendars is busy (W-012)
+        page_token = None
+        while True:
+            page = each.events().list(
+                calendarId="primary", timeMin=range_start.isoformat(), timeMax=range_end.isoformat(),
+                singleEvents=True, orderBy="startTime", maxResults=250, pageToken=page_token,
+            ).execute()
+            events.extend(page.get("items", []))
+            page_token = page.get("nextPageToken")
+            if not page_token:
+                break
 
     windows = free_windows(
         busy_intervals(events, tz), first_day, last_day, tz, day_start_hour, day_end_hour,
@@ -567,12 +781,13 @@ async def draft_respond_to_invite(
     For the user's OWN events use draft_update_event / draft_delete_event.
     """
     user_id = config["configurable"]["user_id"]
-    service, connection = await authed_service(user_id, "calendar", "v3")
-    if service is None:
-        return await not_connected_message(user_id, connection)
-    event = await _find_single_event(service, event_query)
-    if isinstance(event, str):
-        return event, None
+    services, broken = await authed_services(user_id, "calendar", "v3")
+    if not services:
+        return await not_connected_message(user_id, broken)
+    found = await _find_single_event(services, event_query)
+    if isinstance(found, str):
+        return found, None
+    event, connection = found
     if (event.get("organizer") or {}).get("self") or with_own_response(event.get("attendees") or [], response) is None:
         return "That's the user's own event, not an invite from someone else - nothing to accept or decline.", None
 
@@ -580,16 +795,17 @@ async def draft_respond_to_invite(
     item = await create_pending_action(user_id, _RSVP_KIND, {
         "event_id": event["id"], "summary": event.get("summary", "(no title)"),
         "start_iso": _event_start(event), "end_iso": _event_end(event), "response": response,
+        **_account_of(connection, services),
     }, ttl)
     organizer = (event.get("organizer") or {}).get("email", "the organizer")
     return drafts.shown(
-        f"Found \"{event.get('summary', '(no title)')}\" at {_event_start(event)}, from {organizer}. "
+        f"Found \"{event.get('summary', '(no title)')}\", {when_text(_event_start(event), _event_end(event))}, from {organizer}. "
         f"{_RESPONSE_WORDS[response].capitalize()} it?", item)
 
 
 async def respond_to_invite(action: PendingAgentAction, session: AsyncSession, user_id: uuid.UUID) -> tuple[str, dict[str, Any] | None]:
     """The confirmed invite answer (waiting/drafts.py): sends it to the organizer."""
-    service, connection = await authed_service(user_id, "calendar", "v3")
+    service, connection = await authed_service(user_id, "calendar", "v3", account=action.payload.get("account", ""))
     if service is None:
         return await not_connected_message(user_id, connection)
 

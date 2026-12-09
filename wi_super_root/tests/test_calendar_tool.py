@@ -73,8 +73,16 @@ EVENT = {"id": "ev1", "summary": "Standup",
 def world(monkeypatch):
     state = SimpleNamespace(calendar=FakeCalendar([EVENT]), connected=True, drafts=[], pending=None, commits=0)
 
-    async def authed_service(_user, _api, _version):
-        return (state.calendar, object()) if state.connected else (None, None)
+    connection = SimpleNamespace(google_email="me@x.test")
+
+    async def authed_service(_user, _api, _version, account=""):
+        return (state.calendar, connection) if state.connected else (None, None)
+
+    async def authed_services(_user, _api, _version):
+        return ([(state.calendar, connection)], None) if state.connected else ([], None)
+
+    async def account_to_use(_user, wanted):
+        return "", None
 
     async def not_connected(_user, _connection):
         return "Connect Google first.", None
@@ -95,6 +103,8 @@ def world(monkeypatch):
         yield _Session()
 
     monkeypatch.setattr(cal, "authed_service", authed_service)
+    monkeypatch.setattr(cal, "authed_services", authed_services)
+    monkeypatch.setattr(cal, "account_to_use", account_to_use)
     monkeypatch.setattr(cal, "not_connected_message", not_connected)
     monkeypatch.setattr(cal, "create_pending_action", create_pending_action)
     monkeypatch.setattr(drafts_tools.pending, "choose", resolve_pending)
@@ -123,7 +133,7 @@ async def test_upcoming_events_are_listed_live(world):
     world.calendar.items = [EVENT, {"summary": "Holiday", "start": {"date": "2026-11-25"}}, {}]
     text, _ = await run(cal.get_upcoming_events, max_results=3)
     assert text.splitlines()[1:-1] == [
-        "- Standup at 2026-11-20T09:00:00+05:30", "- Holiday at 2026-11-25", "- (no title) at ?",
+        "- Standup, Fri 20 Nov, 9:00-9:30 AM", "- Holiday, Wed 25 Nov (all day)", "- (no title), ?",
     ]
     assert text.startswith("<<untrusted calendar events") and text.endswith("<<end of untrusted calendar events>>")
     _, query = world.calendar.calls[0]
@@ -148,7 +158,8 @@ async def test_drafting_an_event_creates_nothing_yet(world):
     text, _ = await run(cal.draft_create_event, summary="Lunch", start_iso="2026-11-20T13:00:00+05:30",
                         when_said="20 Nov at 1pm", state={"messages": [HumanMessage("lunch on 20 Nov at 1pm")]},
                      end_iso="2026-11-20T14:00:00+05:30", attendees=["a@example.test"], location="Cafe")
-    assert "Draft ready - Lunch" in text and "with a@example.test" in text and "Create it?" in text
+    assert "Draft ready - Lunch, Fri 20 Nov, 1:00-2:00 PM, inviting a@example.test (they get an email invite)" in text
+    assert "Create it?" in text
     assert world.drafts == [("create_event", {"summary": "Lunch", "start_iso": "2026-11-20T13:00:00+05:30",
                                               "end_iso": "2026-11-20T14:00:00+05:30", "attendees": ["a@example.test"],
                                               "location": "Cafe"})]
@@ -171,9 +182,9 @@ async def test_confirming_creates_the_event_with_attendees(world):
                                               "attendees": ["a@example.test"], "location": "Cafe"})
     text, _ = await run(drafts_tools.carry_out)
 
-    assert text == "Created the event: Lunch."
+    assert text == "Created the event: Lunch and sent the invite to a@example.test."
     name, call = world.calendar.calls[0]
-    assert name == "insert" and call["calendarId"] == "primary"
+    assert name == "insert" and call["calendarId"] == "primary" and call["sendUpdates"] == "all"
     assert call["body"] == {"summary": "Lunch", "start": {"dateTime": "S"}, "end": {"dateTime": "E"},
                             "location": "Cafe", "attendees": [{"email": "a@example.test"}]}
     assert world.pending.status == PendingActionStatus.EXECUTED
@@ -245,7 +256,7 @@ async def test_moving_only_the_time_keeps_the_date_and_length(world):
     assert kind == "update_event" and payload["event_id"] == "ev1"
     assert payload["changes"]["start_iso"] == "2026-11-20T10:30:00+05:30"
     assert payload["changes"]["end_iso"] == "2026-11-20T11:00:00+05:30"
-    assert "start to 2026-11-20T10:30:00+05:30" in text
+    assert "start to Fri 20 Nov, 10:30 AM" in text
     _, query = world.calendar.calls[0]
     assert query["q"] == "standup" and query["maxResults"] == 5
 
@@ -294,7 +305,7 @@ async def test_confirming_an_update_patches_only_what_changed(world):
 
 async def test_drafting_a_delete_deletes_nothing_yet(world):
     text, _ = await run(cal.draft_delete_event, event_query="standup")
-    assert text.startswith('Found "Standup" at 2026-11-20T09:00:00+05:30') and text.endswith("Delete it?")
+    assert text.startswith('Found "Standup", Fri 20 Nov, 9:00-9:30 AM.') and text.endswith("Delete it?")
     assert world.drafts[0] == ("delete_event", {"event_id": "ev1", "summary": "Standup",
                                                 "start_iso": EVENT["start"]["dateTime"], "end_iso": EVENT["end"]["dateTime"]})
     assert [name for name, _ in world.calendar.calls] == ["list"]
@@ -394,7 +405,7 @@ INVITE = {"id": "inv1", "summary": "Design review", "organizer": {"email": "lead
 async def test_drafting_an_invite_reply_answers_nothing_yet(world):
     world.calendar.items = [INVITE]
     text, _ = await run(cal.draft_respond_to_invite, event_query="design", response="tentative")
-    assert text == ('Found "Design review" at 2026-11-21T15:00:00Z, from lead@example.test. '
+    assert text == ('Found "Design review", Sat 21 Nov, 3:00-4:00 PM, from lead@example.test. '
                     "Reply maybe to it?")
     assert world.drafts[0] == ("respond_event", {"event_id": "inv1", "summary": "Design review",
                                                  "start_iso": "2026-11-21T15:00:00Z", "end_iso": "2026-11-21T16:00:00Z",
@@ -474,7 +485,7 @@ def at_once(world, monkeypatch):
 async def test_a_hold_with_no_one_invited_is_added_at_once_with_undo(at_once):
     text, artifact = await run(cal.draft_create_event, summary="Focus time", start_iso="2026-11-20T15:00:00+05:30",
                                when_said="20 Nov at 3pm", state={"messages": [HumanMessage("block 20 Nov at 3pm for focus")]})
-    assert text.startswith("Added to your calendar: Focus time, 2026-11-20T15:00:00+05:30")
+    assert text.startswith("Added to your calendar: Focus time, Fri 20 Nov, 3:00-3:30 PM.")
     assert [b["title"] for b in artifact["buttons"]] == ["Undo"] and artifact["buttons"][0]["id"].endswith(":u")
     assert [name for name, _ in at_once.calendar.calls] == ["insert"]
     created, undo = at_once.saved
@@ -503,3 +514,151 @@ async def test_undo_removes_the_event_just_added(world):
     text, _ = await drafts_tools.undo_added({"configurable": {"user_id": uuid.uuid4()}}, "")
     assert text == 'Removed "Focus time" from your calendar.' and ("delete", {"calendarId": "primary", "eventId": "ev9"}) in world.calendar.calls
     assert action.status == PendingActionStatus.EXECUTED
+
+
+# --- past meetings, inviting people, readable times (W-001 to W-005, 2026-12-09) ---------------
+#
+# Live: "can you again send this invite to all people for tomorrow 8:30 ... online skin care
+# specialist" -> "couldn't find the event" (it was past); then a meeting with no one invited; then
+# "did you add other people." -> "When should it be?" again.
+
+SKIN = {"id": "skin1", "summary": "Wi - Expert (Online Skin Care Specialist)",
+        "start": {"dateTime": "2026-12-09T21:00:00+05:30"}, "end": {"dateTime": "2026-12-09T21:30:00+05:30"},
+        "attendees": [{"email": "me@x.test", "self": True}, {"email": "derm@clinic.test"},
+                      {"email": "asha@x.test"}, {"email": "room1@resource.test", "resource": True}]}
+SAID = {"messages": [HumanMessage("send this invite again to all people for tomorrow 8:30 ist time")]}
+
+
+@pytest.mark.parametrize(("start", "end", "text"), [
+    ("2026-12-10T08:30:00+05:30", "2026-12-10T09:00:00+05:30", "Thu 10 Dec, 8:30-9:00 AM"),
+    ("2026-12-10T11:30:00+05:30", "2026-12-10T12:30:00+05:30", "Thu 10 Dec, 11:30 AM-12:30 PM"),
+    ("2026-12-10T23:30:00Z", "2026-12-11T00:30:00Z", "Thu 10 Dec, 11:30 PM to Fri 11 Dec, 12:30 AM"),
+    ("2026-12-10", "2026-12-11", "Thu 10 Dec (all day)"),
+    ("2026-12-10T08:30:00+05:30", "", "Thu 10 Dec, 8:30 AM"),
+    ("soon", "", "soon"),
+])
+def test_times_are_written_for_people(start, end, text):
+    assert cal.when_text(start, end) == text
+
+
+async def test_find_events_sees_past_meetings_with_their_people(world):
+    world.calendar.items = [SKIN]
+    text, _ = await run(cal.find_events, query="skin care specialist")
+    assert "- Wi - Expert (Online Skin Care Specialist), Wed 9 Dec, 9:00-9:30 PM (past), with derm@clinic.test, asha@x.test" in text
+    assert "me@x.test" not in text and "room1" not in text
+    _, query = world.calendar.calls[0]
+    assert query["q"] == "skin care specialist" and query["timeMin"] < query["timeMax"]
+
+
+async def test_find_events_says_where_it_looked(world):
+    world.calendar.items = []
+    assert (await run(cal.find_events, query="dentist"))[0] == \
+        'No events matching "dentist" in the last 30 days or the next 60.'
+
+
+async def test_the_same_people_are_invited_from_a_past_meeting(world):
+    world.calendar.items = [SKIN]
+    text, _ = await run(cal.draft_create_event, summary="Skin care follow-up", start_iso="2026-12-10T08:30:00+05:30",
+                        when_said="tomorrow 8:30", same_people_as="online skin care specialist",
+                        state={"messages": [HumanMessage("same people, tomorrow 8:30")]})
+    kind, payload = world.drafts[0]
+    assert kind == "create_event" and payload["attendees"] == ["derm@clinic.test", "asha@x.test"]
+    assert "inviting derm@clinic.test, asha@x.test (they get an email invite)" in text and "Create it?" in text
+    assert "Check the address" not in text            # the people of the meeting they named, not planted ones
+
+
+async def test_same_people_still_asks_the_time_and_keeps_them(world, monkeypatch):
+    asked = {}
+
+    async def ask(user_id, tool, action, needed, state, known=None):
+        asked.update(known or {})
+        return "When should it be?", None
+
+    monkeypatch.setattr(cal.missing_details, "ask", ask)
+    world.calendar.items = [SKIN]
+    text, _ = await run(cal.draft_create_event, summary="Skin care follow-up", same_people_as="skin care",
+                        state={"messages": [HumanMessage("invite the same people again")]})
+    assert text == "When should it be?" and asked["attendees"] == "derm@clinic.test, asha@x.test"
+
+
+@pytest.mark.parametrize(("items", "says"), [
+    ([], "Couldn't find a meeting matching"),
+    ([EVENT], "had no one else invited"),
+    ([SKIN, {**SKIN, "id": "skin2", "attendees": [{"email": "other@x.test"}]}], "different people - ask the user which one"),
+])
+async def test_same_people_explains_when_it_cannot_tell_who(world, items, says):
+    world.calendar.items = items
+    text, _ = await run(cal.draft_create_event, summary="Follow-up", start_iso="2026-12-10T08:30:00+05:30",
+                        when_said="tomorrow 8:30", same_people_as="skin care", state=SAID)
+    assert says in text and world.drafts == []
+
+
+async def test_people_are_added_to_an_existing_meeting_and_get_the_invite(world):
+    world.calendar.items = [SKIN]
+    text, _ = await run(cal.draft_update_event, event_query="skin care",
+                        add_attendees=["new@x.test", "ASHA@x.test"], remove_attendees=["derm@clinic.test"])
+    changes = world.drafts[0][1]["changes"]
+    assert [a["email"] for a in changes["attendees"]] == ["me@x.test", "asha@x.test", "room1@resource.test", "new@x.test"]
+    assert changes["attendees"][0] == {"email": "me@x.test", "self": True}     # existing guests keep their entry
+    assert "invite new@x.test (they get an email invite), take off derm@clinic.test" in text
+
+    world.pending = _pending("update_event", world.drafts[0][1])
+    await run(drafts_tools.carry_out)
+    name, call = world.calendar.calls[-1]
+    assert name == "patch" and call["sendUpdates"] == "all" and call["body"]["attendees"] == changes["attendees"]
+
+
+async def test_a_change_without_people_leaves_the_guest_list_alone(world):
+    await run(cal.draft_update_event, event_query="standup", new_summary="Sync")
+    world.pending = _pending("update_event", world.drafts[0][1])
+    await run(drafts_tools.carry_out)
+    assert "attendees" not in world.calendar.calls[-1][1]["body"]
+
+
+# --- several Google accounts (W-012) ------------------------------------------------------------
+
+async def test_upcoming_events_merge_every_account_in_time_order_and_say_which(world, monkeypatch):
+    work_cal = FakeCalendar([{"id": "w1", "summary": "Sprint review",
+                              "start": {"dateTime": "2026-11-20T08:00:00+05:30"}, "end": {"dateTime": "2026-11-20T08:30:00+05:30"}}])
+    home, work = SimpleNamespace(google_email="me@home.test"), SimpleNamespace(google_email="me@work.test")
+
+    async def authed_services(_user, _api, _version):
+        return [(world.calendar, home), (work_cal, work)], None
+
+    monkeypatch.setattr(cal, "authed_services", authed_services)
+    text, _ = await run(cal.get_upcoming_events)
+    assert text.splitlines()[1:-1] == ["- Sprint review, Fri 20 Nov, 8:00-8:30 AM, in me@work.test",
+                                       "- Standup, Fri 20 Nov, 9:00-9:30 AM, in me@home.test"]
+
+
+async def test_a_change_is_carried_out_on_the_account_that_has_the_meeting(world, monkeypatch):
+    work_cal = FakeCalendar([{**EVENT, "id": "w1", "summary": "Sprint review"}])
+    home, work = SimpleNamespace(google_email="me@home.test"), SimpleNamespace(google_email="me@work.test")
+    world.calendar.items = []
+    used = []
+
+    async def authed_services(_user, _api, _version):
+        return [(world.calendar, home), (work_cal, work)], None
+
+    async def authed_service(_user, _api, _version, account=""):
+        used.append(account)
+        return (work_cal if account == "me@work.test" else world.calendar), work
+
+    monkeypatch.setattr(cal, "authed_services", authed_services)
+    monkeypatch.setattr(cal, "authed_service", authed_service)
+    await run(cal.draft_delete_event, event_query="sprint")
+    assert world.drafts[0][1]["account"] == "me@work.test"
+    world.pending = _pending("delete_event", world.drafts[0][1])
+    await run(drafts_tools.carry_out)
+    assert used == ["me@work.test"] and work_cal.calls[-1][0] == "delete"
+
+
+async def test_a_new_event_names_the_calendar_it_goes_on(world, monkeypatch):
+    async def account_to_use(_user, wanted):
+        return (wanted or "me@home.test"), None
+
+    monkeypatch.setattr(cal, "account_to_use", account_to_use)
+    text, _ = await run(cal.draft_create_event, summary="Review", start_iso="2026-11-20T13:00:00+05:30",
+                        when_said="20 Nov at 1pm", attendees=["a@example.test"], from_account="me@work.test",
+                        state={"messages": [HumanMessage("review on 20 Nov at 1pm with a@example.test")]})
+    assert "on me@work.test's calendar" in text and world.drafts[0][1]["account"] == "me@work.test"

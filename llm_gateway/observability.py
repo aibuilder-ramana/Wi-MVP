@@ -16,6 +16,8 @@ import logging
 import os
 from typing import Any
 
+from llm_gateway.pii import mask_text
+
 logger = logging.getLogger("llm_gateway.observability")
 
 _initialised = False
@@ -27,6 +29,9 @@ def _scrub(event: Any, _hint: Any) -> Any:  # sentry_sdk.types.Event is a TypedD
     if isinstance(request, dict):
         for key in ("data", "cookies", "headers", "query_string"):
             request.pop(key, None)
+        # Link tokens in the path (/c/<token>, /expert/<token>) and any query.
+        if isinstance(request.get("url"), str):
+            request["url"] = mask_text(request["url"])
     for exception in (event.get("exception") or {}).get("values") or []:
         for frame in (exception.get("stacktrace") or {}).get("frames") or []:
             frame.pop("vars", None)

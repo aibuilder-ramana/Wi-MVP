@@ -18,7 +18,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from wi_super_root.agent.clarify import question as clarify
 from wi_super_root.config import get_settings
@@ -33,6 +33,7 @@ class Case:
     said: str                          # the user's message
     about: tuple[str, ...] = ()        # an asked question mentions one of these; () = a clear question
     profile: str = PROFILE
+    earlier: str = ""                  # questions Wi asked about an earlier request, still on record
 
 
 CASES = [
@@ -65,6 +66,17 @@ CASES = [
          ("which", "type", "ulip", "endowment", "term", "kind", "years", "paid")),
     Case("visa: whose", "what documents do we need for the visa?",
          ("which", "country", "who", "type", "tourist", "work", "student")),
+    # --- a symptom they have: how long / how bad / what else (2026-12-09: asked nothing) --------
+    Case("symptom: itchy scalp", "I have a itchy scalp. is it something to be concerned?",
+         ("long", "week", "day", "flak", "dandruff", "rash", "red", "hair", "sore", "bump")),
+    Case("symptom: itchy skin", "i have itches on my skin",
+         ("long", "week", "day", "rash", "red", "bump", "where", "spread", "new")),
+    Case("symptom: headaches", "I keep getting headaches, should I worry?",
+         ("long", "week", "often", "how many", "severe", "bad", "vision", "vomit", "fever")),
+    # --- earlier questions on record must not swallow a new question (W-010) -----------------
+    Case("new symptom after old trip questions", "I have a itchy scalp. is it something to be concerned?",
+         ("long", "week", "day", "flak", "dandruff", "rash", "red", "hair", "sore", "bump"),
+         earlier="1. Where are you travelling to?\n2. How many days?"),
     # --- clear: the second reading must add nothing -------------------------------------------
     Case("clear: LTCG rate", "what's the long-term capital gains tax rate on listed equity shares in India for FY 2026-27?"),
     Case("clear: adult paracetamol", "is it safe for a healthy adult to take one 500 mg paracetamol for a headache?"),
@@ -91,7 +103,11 @@ async def run(cases: list[Case] | None = None) -> list[tuple[Case, clarify.Check
     get_settings().agent.clarify_second_reading = True
     results = []
     for case in cases or CASES:
-        state: dict[str, Any] = {"messages": [HumanMessage(case.said)], "profile": case.profile}
+        before = [HumanMessage("plan a trip"),
+                  ToolMessage(case.earlier, tool_call_id="t", name="get_answer",
+                              artifact={"kind": "clarify", "text": case.earlier, "topic": "trip"}),
+                  AIMessage(case.earlier)] if case.earlier else []
+        state: dict[str, Any] = {"messages": [*before, HumanMessage(case.said)], "profile": case.profile}
         results.append((case, await clarify.check(case.said, "", state, user_id=USER)))
     return results
 

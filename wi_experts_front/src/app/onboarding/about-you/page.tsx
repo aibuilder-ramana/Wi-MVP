@@ -22,10 +22,12 @@ import { acceptConsent, setAboutYou, transcribe } from "@/lib/api/expert";
 import { pathFor } from "@/lib/expert/routing";
 import { setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 import { CONSENT_VERSIONS } from "@/lib/legal/versions";
 
 export default function AboutYou() {
   const state = useStepGuard("about-you");
+  const progress = progressFor("about-you", state.expert?.features);
   const router = useRouter();
   const expert = state.expert;
   const [typed, setTyped] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export default function AboutYou() {
 
   if (state.status === "loading" || !expert) {
     return (
-      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={6 / 9} />}>
+      <Screen header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}>
         <div className="flex flex-1 items-center justify-center">
           <Spinner size={24} className="text-brand-blue" />
         </div>
@@ -83,7 +85,7 @@ export default function AboutYou() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={6 / 9} />}
+      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
       footer={
         <>
           <Button disabled={!hasAnswer || recording || busy} busy={busy && !recording} onClick={() => void save(false)}>

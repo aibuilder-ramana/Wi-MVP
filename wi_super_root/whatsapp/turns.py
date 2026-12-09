@@ -57,10 +57,11 @@ from wi_super_root.agent.clarify.question import CLARIFY_ARTIFACT_KIND
 from wi_super_root.agent.connections.linkedin_tool import LINKEDIN_ARTIFACT_KIND
 from wi_super_root.agent.graph import ainvoke_agent, get_agent_graph
 from wi_super_root.agent.memory.chat import window as memory_context
+from wi_super_root.agent.waiting import open_items
 from wi_super_root.config import get_settings as get_agent_settings
 from wi_super_root.demo import compute_recommendation as compute_demo_recommendation
 from wi_super_root.onboarding import sign_up
-from wi_super_root.whatsapp import inbound, turn_lock
+from wi_super_root.whatsapp import inbound, inbox, turn_lock
 from wi_super_root.whatsapp.formatting import (
     BUTTON_BODY_MAX_CHARS,
     WHATSAPP_MAX_CHARS,
@@ -193,6 +194,10 @@ class _Turn:
     message_id: str | None = None
     send_carousel_fn: SendCarousel | None = None
     send_expert_carousel_fn: SendCarousel | None = None
+    # Every message this turn answers (several sent close together, inbox.py).
+    message_ids: tuple[str, ...] = ()
+    # The previous message this one continues: it came in before that reply went out.
+    follows: str | None = None
 
 
 @dataclass
@@ -364,7 +369,9 @@ async def _answer_signed_in(turn: _Turn, user: User, flags: FeatureFlags, outcom
         # (criticality/gate.py); shadow mode scores now.
         outcome.classification = criticality_gate.start(mode, turn.body, history, deferred=mode == "gate")
     with criticality_gate.routing(outcome.classification):   # get_answer scores through it
-        outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id)
+        follow_up = {"follows": turn.follows} if turn.follows else {}
+        outcome.agent_reply = await ainvoke_agent(user.id, turn.from_number, turn.body, inbound_message_id=turn.message_id,
+                                                  **follow_up)
     outcome.answer = outcome.agent_reply.text
     if flags.is_demo_phone(user.phone_number):
         # Before sending: a LinkedIn replay replaces the answer.
@@ -515,6 +522,7 @@ async def _with_criticality_note(reply: AgentReply, outcome: _Outcome) -> AgentR
 # second process waits too.
 _turn_locks: dict[str, asyncio.Lock] = {}
 _turn_waiters: dict[str, int] = {}
+_INBOX = inbox.Inbox()
 
 
 @contextlib.asynccontextmanager
@@ -613,7 +621,9 @@ async def _answer_and_send(
         agent_reply = AgentReply.from_text(outcome.answer)
     agent_reply = await _with_criticality_note(agent_reply, outcome)
     await send_agent_reply(turn.send_fn, send_buttons_fn, from_number, agent_reply, confirm_fn=confirm_fn)
-    await _mark_replied(turn.message_id)
+    _INBOX.replied(from_number, turn.body)
+    for message_id in turn.message_ids or (turn.message_id,):
+        await _mark_replied(message_id)
 
 
 async def _mark_replied(message_id: str | None) -> None:
@@ -641,9 +651,18 @@ async def _answer_via_agent(  # noqa: PLR0913 - every channel and test passes th
     sent after the real agent answer, additively, for a user whose phone
     is on FeatureFlags.demo_phone_allowlist (see _send_recommendations).
     """
+    item = inbox.Inbound(body, message_id, tap=open_items.parse_tap(body) is not None)
+    _INBOX.add(from_number, item)
+    settings = get_agent_settings().agent
     async with _one_turn_at_a_time(from_number):
+        taken = await _INBOX.take(from_number, item, settings.message_merge_seconds, settings.message_merge_max_seconds)
+        if taken is None:
+            return              # answered together with an earlier message (inbox.py)
+        if len(taken.items) > 1:
+            agent_telemetry.messages_merged.add(len(taken.items) - 1)
         await _answer_turn(
-            _Turn(from_number, body, send_fn, profile_name, message_id, send_carousel_fn, send_expert_carousel_fn),
+            _Turn(from_number, taken.body, send_fn, profile_name, taken.items[0].message_id, send_carousel_fn,
+                  send_expert_carousel_fn, taken.message_ids, taken.follows),
             confirm_delivery_fn, send_buttons_fn,
         )
 

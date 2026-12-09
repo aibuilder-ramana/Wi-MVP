@@ -503,7 +503,8 @@ async def test_recommendations_that_hang_are_stopped_at_the_turn_time_limit(chec
 
     monkeypatch.setattr(pipeline, "compute_demo_recommendation", hang)
     monkeypatch.setattr(pipeline, "get_agent_settings", lambda: SimpleNamespace(
-        agent=SimpleNamespace(turn_timeout_seconds=1.2, still_working_seconds=60.0)))
+        agent=SimpleNamespace(turn_timeout_seconds=1.2, still_working_seconds=60.0,
+                              message_merge_seconds=0.0, message_merge_max_seconds=0.0)))
     await asyncio.wait_for(check.ask(), 5)
     assert check.world.sent == ["the answer"] and check.world.events[0].status == "SUCCESS"
     assert "recommendations timed out" in caplog.messages and pipeline._turn_locks == {}

@@ -5,21 +5,41 @@
 // Deliberately NOT included: the mockup's fake browser bar ("Wi Experts" +
 // beta.getwi.app/... + × to return to WhatsApp). That simulated the in-app
 // browser chrome; the real browser provides it.
+import { ArrowLeftIcon } from "./icons";
 import { Logo } from "./Logo";
 
 export function ScreenHeader({
   label = "Building Your Wi",
   progress,
+  logo = true,
+  onBack,
+  backLabel = "Back",
 }: {
   label?: string;
+  /** The Wi mark next to the label. Off on the chats area's tab screens (Twin, Profile, Settings): title only. */
+  logo?: boolean;
+  /** A back arrow in place of the logo (the expert profile goes back to the chat). */
+  onBack?: () => void;
+  backLabel?: string;
   /** 0–1. Omit to hide the bar. */
   progress?: number;
 }) {
   const pct = progress === undefined ? null : Math.round(Math.min(1, Math.max(0, progress)) * 100);
   return (
     <header className="flex flex-col gap-3.5 border-b border-border-subtle bg-surface-card px-5 pt-4 pb-4">
-      <div className="flex min-h-touch items-center gap-2.5">
-        <Logo size={28} />
+      <div className={onBack ? "-ml-2.5 flex min-h-touch items-center gap-1" : "flex min-h-touch items-center gap-2.5"}>
+        {onBack ? (
+          <button
+            type="button"
+            aria-label={backLabel}
+            onClick={onBack}
+            className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-ink hover:bg-tint-blue focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
+          >
+            <ArrowLeftIcon size={24} />
+          </button>
+        ) : (
+          logo && <Logo size={28} />
+        )}
         <span className="header-title flex-1 text-ink">{label}</span>
       </div>
       {pct !== null && (

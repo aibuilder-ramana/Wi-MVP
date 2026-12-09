@@ -5,7 +5,7 @@ uses them together. For each table: what it is for, who writes and reads
 it, and an example of it in use. The last section lists the tables that
 look unnecessary today and how to confirm before removing one.
 
-Facts here come from the code on `main` (2026-11-26): the models in
+Section 9 also lists the expert onboarding and chat tables (added 2026-12-07 from the `expert-chats` branch; the chat tables are not on `main` yet). Facts here come from the code on `main` (2026-11-26): the models in
 `wi_common/db/models/`, LangGraph's own tables, and a search for every place
 each table is written or read. Feature flags are production's.
 
@@ -18,7 +18,7 @@ each table is written or read. Feature flags are production's.
 6. [Suggestions found in email](#6-suggestions-found-in-email) (3)
 7. [Topic counts for answers](#7-topic-counts-for-answers) (2)
 8. [Circle (who knows about what)](#8-circle-who-knows-about-what) (6)
-9. [Wi Expert](#9-wi-expert) (1)
+9. [Wi Expert](#9-wi-expert) (16: the demo card, 10 for expert onboarding, 5 for chats)
 10. [LLM cost](#10-llm-cost) (2)
 11. [Schema version](#11-schema-version) (1)
 12. [Which tables look unnecessary](#12-which-tables-look-unnecessary)
@@ -167,6 +167,39 @@ The data behind the website's Circle page and the "people you might ask" WhatsAp
 | `expert_recommendations` | One expert card sent on WhatsApp (demo): the 24-hour link token, the question, why this expert, mock payment | wi-super-root | wi-web-service (`/expert/...` page) |
 
 **Example:** Wi sends a card "Ask Dr. Rao about visas". The link `/expert/<token>` loads this row and shows the expert and their digital twin's answer. "Pay" records the mock payment.
+
+### Expert onboarding
+
+The professionals Wi connects people with (`wi_common/db/models/expert.py`). Behind `EXPERT_ONBOARDING_ENABLED` (off by default). Everything an expert owns hangs from `experts` and cascades from `users.id`, so account deletion needs no extra code. By design there are no ID numbers, ID photos, résumé files, voice recordings or bank details: only results, masked labels and provider references. The one file kept is a credential certificate, and only while our team checks it.
+
+| Table | What it is for | Written by | Read by |
+|---|---|---|---|
+| `taxonomy_domains` | The first level of the taxonomy that names what experts do (slug id, name, `known` or `new`). A `new` row is a domain the AI named because nothing known fit, waiting for our review | wi-web-service (internal taxonomy API, `expert_onboarding/internal.py`; the profile generation in `router.py` for `new` ones) | wi-web-service (profile generation prompt, expert screens) |
+| `taxonomy_expertises` | The second level: one expertise per row (slug id, its domain, name, a description used in the AI prompt, `known` or `new`, whether Wi is recruiting for it, and `credential_rules`: per market, what proves the credential it needs, or none). A `new` slug can be folded into another one (`merged_into_id`) and the experts' rows are repointed | wi-web-service (internal taxonomy API: edit and merge) | wi-web-service (`ai.py`, `state.py`, `verify.py`), the twin prompt (`expert_chats/twin.py`) |
+| `experts` | One row per expert, 1:1 with `users`: market (`IN` or `US`, from the login phone), lifecycle (`onboarding`, `registered`, `silver` = real person verified and bookable, `gold` = payout details verified), a block reason, the Google name, email and photo, the verified name (once set, the name is locked), the "about you" answer and the AI profile (JSON), and when each lifecycle step happened. Clients only ever see "Verified by Wi" | wi-web-service (`expert_onboarding/router.py`, `verify.py`) | wi-web-service, the expert chats |
+| `expert_sources` | What the AI reads to build the profile: a snapshot of the LinkedIn URL or the résumé text (at most 8,000 characters; the résumé file itself is never kept). One row per expert | wi-web-service (`router.py`) | wi-web-service (profile generation) |
+| `expert_offerings` | The consultations an expert offers: duration (10 to 240 minutes) and price in minor units (paise or cents) in the expert's market currency. One row per duration | wi-web-service (`router.py`) | wi-web-service (`state.py`, the profile and consultations seen from a chat) |
+| `expert_consents` | Append-only record of what the expert accepted (`terms`, `privacy_notice`, `id_check`, `voice`), with the market's text version and when. A revocation sets `revoked_at` once; accepting again is a new row | wi-web-service (`router.py`) | wi-web-service (`state.py`) |
+| `expert_identity_checks` | One row per attempt of the real-person check: method (`ai_document`, a vendor name, or `mock` locally), the vendor's reference, the document type, status (`pending`, `verified`, `failed`), why it failed, the confidence and the name read on the document. Never the document number, photo, date of birth or address | wi-web-service (`verify.py`, `verification.py`) | wi-web-service (`state.py`: attempts left, lifecycle) |
+| `expert_expertises` | An expertise the AI found in the expert's profile, linked to the taxonomy: how the AI named it, the profile tags it covers, the order, and status (`proposed`, `confirmed`, `not_me`). The credential status the API shows is derived from the taxonomy rule for the expert's market and the newest credential row | wi-web-service (`router.py`: AI proposals and the expert's confirmation) | wi-web-service (`state.py`; "is this expertise offerable" for the chats), the seed script for local data |
+| `expert_credentials` | One row per submission of a professional registration (vet council, CPA board...): register, registration number, name on the register, status (`pending`, `verified`, `rejected`), the reason in plain words, who checked it, the register URL, when it was checked and when to check it again. The newest row is the current one; older rows are the audit trail. Public register data, not a personal ID number | wi-web-service (`verify.py`: the expert submits; `internal.py`: our team's result) | wi-web-service (`state.py`) |
+| `expert_credential_files` | The photo or PDF of a certificate for registers our team cannot look up online (0 or 1 per credential, the bytes in their own table so they are never loaded with the credential rows). Deleted when the internal result endpoint records the outcome | wi-web-service (`verify.py` writes it; `internal.py` deletes it) | wi-web-service (`internal.py`: the review queue and the file download) |
+
+**Example: an expert registers.** The expert signs in with their phone, so `experts` gets a row (market from the phone, lifecycle `onboarding`). They connect Google and add a LinkedIn URL or résumé: `expert_sources`. The AI writes the profile into `experts.profile` and proposes `expert_expertises` that point at `taxonomy_expertises`. They accept the terms (`expert_consents`), set `expert_offerings` and finish: lifecycle `registered`. The identity check adds an `expert_identity_checks` row; once it is `verified`, the lifecycle becomes `silver`. For an expertise whose rule asks for a credential, they add an `expert_credentials` row (and maybe an `expert_credential_files` row) and our team marks it `verified` or `rejected`.
+
+### Expert chats
+
+A user talks to an expert's AI twin, and to the expert in person, inside the Wi app (`wi_common/db/models/expert_chat.py`). Behind `EXPERT_CHATS_ENABLED` (off by default). Everything cascades from `users.id` and `experts.id`. The message text is never logged.
+
+| Table | What it is for | Written by | Read by |
+|---|---|---|---|
+| `expert_twins` | The AI twin of an expert, one per expert, created the first time a chat with that expert is opened. `enabled` is the expert's global pause of the twin | wi-web-service (`expert_chats/service.py`, `actions.py`) | wi-web-service (`twin.py`, `views.py`) |
+| `expert_chats` | One conversation per (user, expert) pair: opening it again reuses the row. It holds the topic and the expertise it was opened for, the per-chat twin switch and counters (messages the twin has written, where it stops, whether it was extended, when its first reply started), the simulated booking time, the pins of each side, and the **watermarks** (delivered and read, per side and for the twin) that the ticks are derived from, not a row per message | wi-web-service (`expert_chats/`: opening a chat from an internal call, sending, reading, pinning, the twin and the consultation) | wi-web-service (chat list, a chat, live events) |
+| `expert_chat_messages` | One message of a chat: the sender (`user`, `twin`, `expert`, `system`), kind (`text`, `system`, `slots`), the body (Markdown for the twin), a small JSON `meta` (system events, the proposed times, the twin's offer of a one-to-one), status (`done`, `pending` while the twin is writing, `failed`), a client id that makes a retried send idempotent, and a global `seq` for order and pagination. Append-only apart from the twin's own row going `pending` to `done` or `failed` | wi-web-service (`service.py`, `twin.py`, `consultation.py`, `actions.py`, `hooks.py`) | wi-web-service (`views.py`, `events.py`) |
+| `chat_links` | The short link (`/c/<token>`) that signs a user in and opens a chat, or the list when `chat_id` is null. Only the SHA-256 of the token is stored, with the expiry and when it was last used. The user's expired links are deleted when a new one is made | wi-web-service (`expert_chats/service.py`) | wi-web-service (`links.py`) |
+| `chat_list_prefs` | Per-user list settings; today only the pin of the Wi agent chat, which is not a row of `expert_chats`. One row per user | wi-web-service (`actions.py`) | wi-web-service (`views.py`) |
+
+**Example: a user asks an expert.** An internal call opens the chat: `expert_twins` gets a row if the expert has none, `expert_chats` gets the pair's row (or reuses it), the question goes into `expert_chat_messages`, and a `chat_links` row holds the hash of the link sent to the user. The link signs the user in. The twin's reply starts as a `pending` message and becomes `done`. Reading the chat moves the `*_read_at` watermarks of `expert_chats`, which is what shows the ticks.
 
 ---
 

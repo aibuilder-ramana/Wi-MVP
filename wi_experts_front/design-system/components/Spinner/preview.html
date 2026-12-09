@@ -1,0 +1,17 @@
+<!-- @dsCard group="Status" height=200 subtitle="A small currentColor spinner; the status text next to it carries the meaning." -->
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet"><style>
+body{margin:0;font-family:var(--font-sans);color:var(--ink);background:var(--surface-page)}
+.wrap{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:390px}
+.row{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.spin{display:inline-block;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+.ink{color:var(--ink)}.blue{color:var(--brand-blue)}
+.caption{font:var(--text-caption);color:var(--text-muted)}
+.tile{display:inline-flex;align-items:center;justify-content:center;background:var(--brand-blue);border-radius:var(--radius-md);padding:10px}
+.tile .spin{color:#fff}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation-duration:0.01ms}}
+</style></head><body><div class="wrap"><div class="row">
+<span class="spin ink" style="width:16px;height:16px"></span><span class="caption">16px · Button busy</span>
+<span class="spin ink" style="width:18px;height:18px"></span><span class="caption">18px · TypingIndicator</span>
+<span class="spin blue" style="width:24px;height:24px"></span><span class="caption">24px · page load</span>
+</div><div class="row"><span class="tile"><span class="spin" style="width:16px;height:16px"></span></span><span class="caption">currentColor: white on a filled button</span></div><p class="caption" style="margin:0">aria-hidden; the text beside it says what is happening.</p></div></body></html>

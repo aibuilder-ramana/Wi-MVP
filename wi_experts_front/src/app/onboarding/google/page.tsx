@@ -21,11 +21,13 @@ import { connectGoogleUrl, patchExpert } from "@/lib/api/expert";
 import { pathFor } from "@/lib/expert/routing";
 import { refresh, setExpert } from "@/lib/expert/store";
 import { useStepGuard } from "@/lib/expert/use-guard";
+import { progressFor } from "@/lib/onboarding/steps";
 
 type Notice = { tone: "info" | "error"; text: string } | null;
 
 export default function Google() {
   const state = useStepGuard("google");
+  const progress = progressFor("google", state.expert?.features);
   const router = useRouter();
   const [first, setFirst] = useState<string | null>(null);
   const [last, setLast] = useState<string | null>(null);
@@ -85,7 +87,7 @@ export default function Google() {
   if (identity) {
     return (
       <Screen
-        header={<ScreenHeader label="Join Wi as an expert" progress={3 / 9} />}
+        header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
         footer={
           <Button disabled={!nameOk || busy} busy={busy} hint={!nameOk ? "Enter your first name" : undefined} onClick={() => void saveName()}>
             Continue
@@ -121,7 +123,7 @@ export default function Google() {
 
   return (
     <Screen
-      header={<ScreenHeader label="Join Wi as an expert" progress={3 / 9} />}
+      header={<ScreenHeader label="Join Wi as an expert" progress={progress} />}
       footer={<Button onClick={() => window.location.assign(connectGoogleUrl())}>Continue with Google</Button>}
     >
       <ScreenTitle

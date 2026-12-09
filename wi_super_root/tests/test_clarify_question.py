@@ -128,7 +128,11 @@ def test_a_new_message_that_doesnt_answer_is_asked_again():
     assert not check.asked_before and len(check.ask) == 2
 
 
-def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypatch):
+@pytest.mark.parametrize(("open_items_on", "asked_before"), [(False, True), (True, False)])
+def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypatch, open_items_on, asked_before):
+    """With open items on, the reply router alone decides whether this
+    message answers Wi's questions (W-010); the model's own judgement only
+    counts when they're off."""
     seen = {}
 
     class Model:
@@ -137,13 +141,14 @@ def test_the_model_sees_wis_previous_questions_and_no_fixed_topic_list(monkeypat
             return _raw("interview prep", "goal", answers=True)
 
     monkeypatch.setattr(clarify_question, "fast_client", lambda usage: Model())
+    monkeypatch.setattr(get_settings().agent, "open_items_enabled", open_items_on)
     asked = ToolMessage("q", tool_call_id="t", name="get_answer",
                         artifact={"kind": "clarify", "text": "1. When is the interview?", "topic": "interview prep"})
     messages = [HumanMessage("plan for system design"), asked, AIMessage("q"), HumanMessage("in 3 weeks")]
     import asyncio
     check = asyncio.run(clarify_question.check("system design plan", "", {"messages": messages}, user_id=USER))
     assert "Questions Wi asked recently: 1. When is the interview?" in seen["prompt"]
-    assert check.asked_before
+    assert check.asked_before is asked_before
     assert "cost_if_wrong" in seen["system"] and "never ask" in seen["system"] and "Topics" not in seen["system"]
 
 
@@ -181,6 +186,30 @@ def test_previous_questions_look_back_a_few_turns():
     many = [*start] + [m for i in range(clarify_question.LOOK_BACK_TURNS) for m in (HumanMessage(f"m{i}"), AIMessage("x"))]
     assert clarify_question.previous_clarify_topic([*many, HumanMessage("Kerala")]) is None
     assert clarify_question.previous_clarify_topic([HumanMessage("hi")]) is None
+
+
+def test_questions_from_hours_ago_are_not_answered_by_a_new_message():
+    """2026-12-09: questions from an earlier day made "I have an itchy scalp"
+    count as their answer, so Wi asked nothing."""
+    from datetime import UTC, datetime, timedelta
+
+    from wi_super_root.agent.memory.chat.messages import stamped_id
+
+    def turn(text, at):
+        return HumanMessage(text, id=stamped_id(at))
+
+    asked = ToolMessage("q", tool_call_id="t", name="get_answer", artifact={"kind": "clarify", "topic": "trip"})
+    now = datetime(2026, 12, 9, 16, 19, tzinfo=UTC)
+    recent = [turn("plan a trip", now - timedelta(minutes=20)), asked, AIMessage("q")]
+    assert clarify_question.previous_clarify_topic([*recent, turn("Kerala", now)]) == "trip"
+    old = [turn("plan a trip", now - clarify_question.ASKED_WITHIN - timedelta(minutes=1)), asked, AIMessage("q")]
+    assert clarify_question.previous_clarify_topic([*old, turn("I have an itchy scalp", now)]) is None
+
+
+def test_the_prompt_lists_a_symptoms_missing_facts():
+    prompt = clarify_question._PROMPT
+    assert "how long it has lasted, how bad it is and what else comes with it" in prompt
+    assert 'Such a question is never "instant"' in prompt
 
 
 async def test_a_failed_model_call_means_no_questions(monkeypatch):

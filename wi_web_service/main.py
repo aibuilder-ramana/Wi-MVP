@@ -47,12 +47,16 @@ from .auth.session import (
 from .config import get_settings
 from .csp import StrictCSPMiddleware
 from .expert import router as expert_router
+from .expert_chats.internal import router as expert_chats_internal_router
+from .expert_chats.links import router as expert_chats_links_router
+from .expert_chats.router import router as expert_chats_router
 from .expert_front import router as expert_front_router
 from .expert_onboarding.google import callback_router as expert_google_callback_router
 from .expert_onboarding.google import router as expert_google_router
 from .expert_onboarding.internal import router as expert_onboarding_internal_router
 from .expert_onboarding.router import router as expert_onboarding_router
 from .expert_onboarding.verify import router as expert_onboarding_verify_router
+from .twin_training.router import router as expert_twin_training_router
 
 configure_logging("wi-web-service")
 init_error_tracking("wi-web-service")  # Sentry - off until SENTRY_DSN is set
@@ -98,6 +102,8 @@ app.add_middleware(StrictCSPMiddleware)
 # waitlist, the OAuth callback): blunts credential stuffing and form spam.
 # The per-phone OTP limits in auth/otp.py still apply on top of this.
 _PUBLIC_PREFIXES = ("/auth/", "/api/waitlist", "/waitlist", "/connect/", "/expert/",
+                    # the short chat links (expert_chats/links.py): they sign a user in
+                    "/c/",
                     # the Claude connector's sign-in and OAuth endpoints (MCP_PUBLIC_URL's host)
                     "/consent", "/register", "/token", "/authorize")
 PUBLIC_REQUESTS_PER_MINUTE = 30
@@ -146,8 +152,12 @@ app.include_router(google_signin_router)
 app.include_router(ops_router)
 app.include_router(expert_router)
 app.include_router(expert_onboarding_router)
+app.include_router(expert_twin_training_router)
 app.include_router(expert_onboarding_verify_router)
 app.include_router(expert_onboarding_internal_router)
+app.include_router(expert_chats_internal_router)
+app.include_router(expert_chats_links_router)
+app.include_router(expert_chats_router)
 app.include_router(expert_google_router)
 app.include_router(expert_google_callback_router)
 app.include_router(expert_front_router)
