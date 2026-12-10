@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
         { source: "/c/:path*", destination: `${backendUrl}/c/:path*`, basePath: false },
         // Expert photos (`/static/experts/...`): same origin as in production, where the backend serves both.
         { source: "/static/:path*", destination: `${backendUrl}/static/:path*`, basePath: false },
+        // The Google Calendar disclosure lives in the backend (/experts/... in production);
+        // in dev it must not fall into the Next router. Under basePath, so source omits /experts.
+        { source: "/calendar/google/connect", destination: `${backendUrl}/experts/calendar/google/connect` },
       ];
     },
   }),

@@ -206,6 +206,25 @@ export async function loadConsultation(id: string): Promise<void> {
   }
 }
 
+export async function disconnectGoogle(): Promise<boolean> {
+  setState((s) => ({ ...s, saving: true, error: null }));
+  try {
+    await api.disconnectGoogleCalendar();
+    setState((s) => ({
+      ...s,
+      saving: false,
+      calendar: s.calendar
+        ? { ...s.calendar, google: { connected: false, email: null, error: null } }
+        : s.calendar,
+    }));
+    await loadCalendar();
+    return true;
+  } catch (error) {
+    setState((s) => ({ ...s, saving: false, error: message(error) }));
+    return false;
+  }
+}
+
 export async function cancelConsultation(id: string): Promise<Consultation | null> {
   setState((s) => ({ ...s, saving: true, error: null }));
   try {

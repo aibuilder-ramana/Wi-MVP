@@ -37,6 +37,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  TriangleAlert,
   Upload,
   User,
   Users,
@@ -63,6 +64,7 @@ export const InfoIcon = wi(Info);
 export const ShieldIcon = wi(Shield);
 export const ShieldCheckIcon = wi(ShieldCheck);
 export const TrashIcon = wi(Trash2);
+export const AlertTriangleIcon = wi(TriangleAlert);
 /** Filled, like a media control. */
 export const PauseIcon = wi(Pause, { fill: "currentColor" });
 export const PencilIcon = wi(Pencil);
