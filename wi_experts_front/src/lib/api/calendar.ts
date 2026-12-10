@@ -10,6 +10,7 @@ import type {
   ConsultationsPage,
   TimeOff,
   TimeOffIn,
+  ToTeachResponse,
 } from "@/lib/calendar/types";
 
 export async function getAvailability(): Promise<AvailabilityResponse> {
@@ -50,4 +51,12 @@ export async function markConsultationSeen(id: string): Promise<void> {
 
 export async function cancelConsultation(id: string): Promise<Consultation> {
   return apiFetch<Consultation>(`/api/me/consultations/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+export async function getToTeach(): Promise<ToTeachResponse> {
+  return apiFetch<ToTeachResponse>("/api/me/expert/twin/to-teach");
+}
+
+export async function dismissToTeach(messageId: string): Promise<void> {
+  return apiFetch<void>(`/api/me/expert/twin/to-teach/${encodeURIComponent(messageId)}/dismiss`, { method: "POST" });
 }

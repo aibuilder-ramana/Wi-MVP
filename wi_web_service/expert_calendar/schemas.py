@@ -119,6 +119,10 @@ class ToTeachItemOut(BaseModel):
     pending_points: int | None = None
     # changed answer
     test_run_id: str | None = None
+    example_id: str | None = None
+    approved_answer: str | None = None
+    answer: str | None = None
+    ran_at: str | None = None
 
 
 class ToTeachOut(BaseModel):

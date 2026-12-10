@@ -395,6 +395,8 @@ async def to_teach_list(user: User = CurrentUser) -> ToTeachOut:
                 id=item.id, kind=item.kind, question=item.question, wrong_answer=item.wrong_answer,
                 first_name=item.first_name, chat_id=item.chat_id, source_id=item.source_id,
                 source_title=item.source_title, pending_points=item.pending_points, test_run_id=item.test_run_id,
+                example_id=item.example_id, approved_answer=item.approved_answer, answer=item.answer,
+                ran_at=item.ran_at,
             )
             for item in found
         ])

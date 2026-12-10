@@ -15,6 +15,8 @@ export interface TabCounts {
   needsYou?: number;
   today?: number;
   unread?: number;
+  /** The Twin tab's badge: things to teach. */
+  toTeach?: number;
 }
 
 const CHATS: TabItem = { id: "chats", label: "Chats", icon: <MessageCircleIcon />, href: "/chats" };
@@ -25,15 +27,23 @@ const SETTINGS: TabItem = { id: "settings", label: "Settings", icon: <SettingsIc
 
 /** The tabs in order. `features.calendar` (EXPERT_CALENDAR_ENABLED) swaps Settings for Calendar. */
 export function tabsFor(session: SessionState, counts: TabCounts, features?: FeaturesOut | null): TabItem[] {
-  void counts;  // no tab shows a count yet
   if (session.status !== "ready") return [];
   if (!session.isExpert) return [CHATS, PROFILE];
-  return features?.calendar ? [CHATS, TWIN, CALENDAR, PROFILE] : [CHATS, TWIN, PROFILE, SETTINGS];
+  const toTeach = counts.toTeach ?? 0;
+  const twin: TabItem = toTeach > 0
+    ? { ...TWIN, badge: toTeach, badgeLabel: `${toTeach} to teach` }
+    : TWIN;
+  return features?.calendar ? [CHATS, twin, CALENDAR, PROFILE] : [CHATS, twin, PROFILE, SETTINGS];
 }
 
 export function AppTabBar({ active }: { active: TabId }) {
   const session = useSession();
   const features = useExpert().expert?.features;
   if (session.status !== "ready") return null;
-  return <TabBar items={tabsFor(session, {}, features)} activeId={active} />;
+  return (
+    <TabBar
+      items={tabsFor(session, { toTeach: session.me.twin?.to_teach ?? 0 }, features)}
+      activeId={active}
+    />
+  );
 }

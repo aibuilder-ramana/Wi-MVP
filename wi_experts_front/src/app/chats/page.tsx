@@ -55,7 +55,13 @@ export default function Chats() {
   const [error, setError] = useState("");
 
   const rows = list ?? [];
-  const needsRows = isExpert ? rows.filter((row) => row.needs_you) : [];
+  const calendar = features?.calendar ?? false;
+  // "Starting soon" goes first in "Needs you" (N07).
+  const needsRows = isExpert
+    ? [...rows.filter((row) => row.needs_you)].sort(
+        (a, b) => Number(b.needs_you_reason === "starting_soon") - Number(a.needs_you_reason === "starting_soon"),
+      )
+    : [];
   const todayRows = isExpert ? today : [];
   const selectedRows = rows.filter((row) => selected.has(row.id));
   const selecting = selectMode || selectedRows.length > 0;
@@ -211,12 +217,14 @@ export default function Chats() {
         rows={rows}
         needsRows={needsRows}
         todayRows={todayRows}
+        calendar={calendar}
         isExpert={isExpert}
         loaded={list !== null}
         failed={listStatus === "error"}
         selecting={selecting}
         selected={selected}
         onOpen={(id) => router.push(`/chat?c=${encodeURIComponent(id)}`)}
+        onOpenConsultation={(id) => router.push(`/consultation?id=${encodeURIComponent(id)}`)}
         onToggle={toggleRow}
         onStartSelecting={(id) => {
           setAllMode(false);
@@ -232,6 +240,7 @@ function ChatRows({
   rows,
   needsRows,
   todayRows,
+  calendar,
   isExpert,
   loaded,
   failed,
@@ -239,12 +248,14 @@ function ChatRows({
   selected,
   error,
   onOpen,
+  onOpenConsultation,
   onToggle,
   onStartSelecting,
 }: {
   rows: ChatSummary[];
   needsRows: ChatSummary[];
   todayRows: TodayConsultation[];
+  calendar: boolean;
   isExpert: boolean;
   loaded: boolean;
   failed: boolean;
@@ -252,6 +263,7 @@ function ChatRows({
   selected: ReadonlySet<string>;
   error: string;
   onOpen: (id: string) => void;
+  onOpenConsultation: (id: string) => void;
   onToggle: (id: string) => void;
   onStartSelecting: (id: string) => void;
 }) {
@@ -273,7 +285,8 @@ function ChatRows({
 
   // While choosing rows, everything is one selectable list (the two Home sections are for reading).
   const needs = selecting ? [] : needsRows;
-  const today = selecting ? [] : todayRows;
+  // With Calendar the backend stops sending `today`, and this guard keeps it out even if a cached list has it.
+  const today = selecting || calendar ? [] : todayRows;
   const sectionIds = new Set([...needs.map((row) => row.id), ...today.map((item) => item.chat_id)]);
   const rest = selecting ? rows : rows.filter((row) => !sectionIds.has(row.id));
   const empty = isExpert && !selecting && rows.every((row) => row.kind === "wi");
@@ -292,21 +305,30 @@ function ChatRows({
       )}
       {needs.length > 0 && (
         <HomeSection title="Needs you">
-          {needs.map((row) => (
-            <ChatListItem
-              key={row.id}
-              name={row.title}
-              avatarSrc={row.avatar.url ?? undefined}
-              lastMessage={needsLine(row)}
-              time={formatListTime(row.last_message?.at ?? null)}
-              ticks={tickStatus(row.last_message?.ticks)}
-              unread={row.unread}
-              pinned={row.pinned_at !== null}
-              twinPaused={isMyExpertChat(row) && row.twin !== null && !(row.twin.enabled && row.twin.global_enabled)}
-              youAsked={row.you_asked}
-              onPress={() => onOpen(row.id)}
-            />
-          ))}
+          {needs.map((row) => {
+            const consultation = row.consultation_id;
+            const opensConsultation = consultation !== null && consultation !== undefined
+              && (row.needs_you_reason === "starting_soon" || row.needs_you_reason === "booking_unconfirmed");
+            const open = opensConsultation ? () => onOpenConsultation(consultation) : () => onOpen(row.id);
+            return (
+              <ChatListItem
+                key={row.id}
+                name={row.title}
+                avatarSrc={row.avatar.url ?? undefined}
+                lastMessage={needsLine(row)}
+                time={formatListTime(row.last_message?.at ?? null)}
+                ticks={tickStatus(row.last_message?.ticks)}
+                unread={row.unread}
+                pinned={row.pinned_at !== null}
+                twinPaused={isMyExpertChat(row) && row.twin !== null && !(row.twin.enabled && row.twin.global_enabled)}
+                youAsked={row.you_asked}
+                action={row.needs_you_reason === "starting_soon" && opensConsultation
+                  ? { label: "Open", onClick: open }
+                  : undefined}
+                onPress={open}
+              />
+            );
+          })}
         </HomeSection>
       )}
       {today.length > 0 && (

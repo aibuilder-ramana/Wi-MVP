@@ -29,10 +29,13 @@ export function CorrectionSheet({
   request,
   onClose,
   onSaved,
+  onDismiss,
 }: {
   request: CorrectionRequest;
   onClose: () => void;
   onSaved: () => void;
+  /** "Dismiss" for a question from "To teach": it leaves the list without a correction. */
+  onDismiss?: () => void;
 }) {
   const [rightAnswer, setRightAnswer] = useState("");
   const [why, setWhy] = useState("");
@@ -119,6 +122,11 @@ export function CorrectionSheet({
           <Button onClick={() => void submit()} busy={busy} disabled={!rightAnswer.trim() || voiceBusy}>
             Save my correction
           </Button>
+          {onDismiss && (
+            <TextAction onClick={onDismiss} disabled={busy || voiceBusy}>
+              Dismiss
+            </TextAction>
+          )}
         </div>
       ) : (
         <div className="flex flex-col gap-4">

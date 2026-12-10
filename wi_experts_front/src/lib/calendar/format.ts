@@ -112,3 +112,18 @@ export function timeOffLabel(startsOn: string, endsOn: string): string {
   }).format(dateFromKey(key));
   return startsOn === endsOn ? format(startsOn) : `${format(startsOn)} – ${format(endsOn)}`;
 }
+
+/** "Today 4:00 PM", "Tomorrow 10:00 AM" or "Thu, Dec 10 at 4:00 PM". */
+export function consultationWhen(consultation: Consultation, timeZone: string): string {
+  const key = dateKey(consultation.starts_at, timeZone);
+  const today = todayKey(timeZone);
+  const time = formatTime(consultation.starts_at, timeZone);
+  if (key === today) return `Today ${time}`;
+  if (key === addDays(today, 1)) return `Tomorrow ${time}`;
+  return `${shortDate(key)} at ${time}`;
+}
+
+/** Always the weekday and date, for the cancel confirmation. */
+export function cancelWhen(consultation: Consultation, timeZone: string): string {
+  return `${shortDate(dateKey(consultation.starts_at, timeZone))} at ${formatTime(consultation.starts_at, timeZone)}`;
+}

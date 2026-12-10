@@ -2,7 +2,7 @@
 // The expert's Twin screen: the global pause switch, the "Pick and confirm"
 // training flow, the challenge sheet and the entry to "What it knows".
 // Flag off (the training API is a 404) keeps the old switch + placeholder.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AnswerChoice,
@@ -21,6 +21,7 @@ import {
   Spinner,
   Switch,
   TextAction,
+  ToTeachRow,
   TrashIcon,
   type MenuItem,
 } from "@/components/ui";
@@ -31,10 +32,12 @@ import { ChangedAnswerSheet } from "@/components/app/twin/ChangedAnswerSheet";
 import { CorrectionSheet, type CorrectionRequest } from "@/components/app/twin/CorrectionSheet";
 import { ApiError } from "@/lib/api/client";
 import { deleteKnowledge, type TestRun } from "@/lib/api/twin";
+import { dismissToTeach, getToTeach } from "@/lib/api/calendar";
 import { setGlobalTwin } from "@/lib/api/chats";
-import { setSessionTwin, useSession } from "@/lib/chats/session";
+import { getSession, setSessionTwin, useSession } from "@/lib/chats/session";
 import { useExpert } from "@/lib/expert/store";
 import { useTwinTraining } from "@/lib/twin/store";
+import type { ToTeachResponse } from "@/lib/calendar/types";
 
 export default function Twin() {
   const router = useRouter();
@@ -52,7 +55,29 @@ export default function Twin() {
   const [deleteError, setDeleteError] = useState("");
   const [correction, setCorrection] = useState<CorrectionRequest | null>(null);
   const [drift, setDrift] = useState<TestRun | null>(null);
+  const [toTeach, setToTeach] = useState<ToTeachResponse | null>(null);
   const enabled = session.status === "ready" ? (session.me.twin?.enabled ?? true) : true;
+  const toTeachEnabled = Boolean(features?.calendar && features?.twin_training);
+
+  const loadToTeach = useCallback(async () => {
+    if (!toTeachEnabled) return;
+    try {
+      const data = await getToTeach();
+      setToTeach(data);
+      const current = getSession();
+      if (current.status === "ready" && current.me.twin) {
+        setSessionTwin({ ...current.me.twin, to_teach: data.count });
+      }
+    } catch {
+      setToTeach(null);
+    }
+  }, [toTeachEnabled]);
+
+  useEffect(() => {
+    // The fetch sets state after its await; this is the screen's first load.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadToTeach();
+  }, [loadToTeach]);
 
   async function toggle(next: boolean) {
     setBusy(true);
@@ -82,11 +107,15 @@ export default function Twin() {
   const saved = () => {
     setCorrection(null);
     void training.load();
+    void loadToTeach();
   };
 
   const confirmDrift = async () => {
     if (!drift) return;
-    if (await training.confirmDrift(drift.id)) setDrift(null);
+    if (await training.confirmDrift(drift.id)) {
+      setDrift(null);
+      void loadToTeach();
+    }
   };
 
   const correctDrift = () => {
@@ -99,6 +128,15 @@ export default function Twin() {
     });
     setDrift(null);
   };
+
+  async function dismiss(itemId: string) {
+    try {
+      await dismissToTeach(itemId);
+      await loadToTeach();
+    } catch {
+      setError("We couldn't dismiss that. Try again.");
+    }
+  }
 
   async function removeAll() {
     setDeleting(true);
@@ -145,6 +183,59 @@ export default function Twin() {
       )}
       {error && <Callout variant="consent">{error}</Callout>}
 
+      {toTeach && toTeach.items.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="h2 m-0 text-ink">To teach</h2>
+          {toTeach.items.map((item) => {
+            if (item.kind === "question" && item.question) {
+              return (
+                <ToTeachRow
+                  key={`question-${item.id}`}
+                  text={`${item.first_name ?? "Someone"} asked: “${item.question}”. Your twin couldn't answer.`}
+                  actionLabel="Teach"
+                  onAction={() => setCorrection({
+                    question: item.question ?? "",
+                    wrongAnswer: item.wrong_answer ?? undefined,
+                    origin: "chat_correct",
+                    chatMessageId: item.id,
+                  })}
+                />
+              );
+            }
+            if (item.kind === "source" && item.source_id) {
+              return (
+                <ToTeachRow
+                  key={`source-${item.id}`}
+                  text={`${item.source_title ?? "A source"}: ${item.pending_points ?? 0} `
+                    + `${item.pending_points === 1 ? "thing" : "things"} Wi learned, to check.`}
+                  actionLabel="Review"
+                  onAction={() => router.push(`/twin/source?s=${item.source_id}`)}
+                />
+              );
+            }
+            if (item.kind === "changed" && item.test_run_id && item.example_id && item.question
+              && item.approved_answer && item.answer && item.ran_at) {
+              return (
+                <ToTeachRow
+                  key={`changed-${item.id}`}
+                  text={`Changed answer: “${item.question}”.`}
+                  actionLabel="Check"
+                  onAction={() => setDrift({
+                    id: item.test_run_id ?? "",
+                    example_id: item.example_id ?? "",
+                    question: item.question ?? "",
+                    approved_answer: item.approved_answer ?? "",
+                    answer: item.answer ?? "",
+                    ran_at: item.ran_at ?? "",
+                  })}
+                />
+              );
+            }
+            return null;
+          })}
+        </section>
+      )}
+
       {training.status === "off" || training.status === "idle" ? (
         <InfoCard icon={<BotIcon />}>
           Soon you&apos;ll train and set up your AI twin here: what it knows, how it talks, and what it should never answer.
@@ -169,7 +260,7 @@ export default function Twin() {
           )}
           {training.notice && <Callout variant="info">{training.notice}</Callout>}
 
-          {training.drifts.map((run) => (
+          {!calendar && training.drifts.map((run) => (
             <ChangeNotice
               key={run.id}
               title="Your twin now answers something differently"
@@ -348,7 +439,18 @@ export default function Twin() {
         />
       )}
       {correction && (
-        <CorrectionSheet request={correction} onClose={() => setCorrection(null)} onSaved={saved} />
+        <CorrectionSheet
+          request={correction}
+          onClose={() => setCorrection(null)}
+          onSaved={saved}
+          onDismiss={correction.origin === "chat_correct" && correction.chatMessageId
+            ? () => {
+                const messageId = correction.chatMessageId;
+                setCorrection(null);
+                if (messageId) void dismiss(messageId);
+              }
+            : undefined}
+        />
       )}
     </AppShell>
   );

@@ -89,3 +89,27 @@ export interface TimeOffIn {
   starts_on: string;
   ends_on: string;
 }
+
+export type ToTeachKind = "question" | "source" | "changed";
+
+export interface ToTeachItem {
+  id: string;
+  kind: ToTeachKind;
+  question: string | null;
+  wrong_answer: string | null;
+  first_name: string | null;
+  chat_id: string | null;
+  source_id: string | null;
+  source_title: string | null;
+  pending_points: number | null;
+  test_run_id: string | null;
+  example_id: string | null;
+  approved_answer: string | null;
+  answer: string | null;
+  ran_at: string | null;
+}
+
+export interface ToTeachResponse {
+  count: number;
+  items: ToTeachItem[];
+}

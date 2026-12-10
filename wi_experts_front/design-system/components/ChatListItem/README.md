@@ -13,3 +13,5 @@ One row of the chat list, like WhatsApp. The whole row is a button of at least 4
 - Wrap rows in a `<ul>`; the component renders the `<li>`.
 
 - The selection tick (a `brand-blue` circle with a white check on the avatar) has **no animation**: every selected row must look the same at every moment, also right after "Select all chats" marks them all at once (E14: a fade-in made the freshly marked rows look almost empty next to the one that was already marked).
+
+- **Action** (`action`): an optional quiet action at the bottom-right of the row ("Open" on a "Starting soon" row). It is its own button, a sibling of the row's main button (never nested), with a 44px hit area; the row gets 48px of bottom padding so it never covers the unread count. The row's own tap still does its usual action.

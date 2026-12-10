@@ -35,6 +35,10 @@ class ToTeachItem:
     source_title: str | None = None
     pending_points: int | None = None
     test_run_id: str | None = None
+    example_id: str | None = None
+    approved_answer: str | None = None
+    answer: str | None = None
+    ran_at: str | None = None
 
 
 def _first_name(name: str | None) -> str:
@@ -131,7 +135,8 @@ async def _changed_items(session: AsyncSession, expert_id: uuid.UUID, limit: int
     return [
         ToTeachItem(
             id=str(run.id), kind="changed", question=example.question, test_run_id=str(run.id),
-            chat_id=None,
+            chat_id=None, example_id=str(example.id), approved_answer=example.answer,
+            answer=run.answer, ran_at=run.ran_at.isoformat(),
         )
         for run, example in rows
     ]

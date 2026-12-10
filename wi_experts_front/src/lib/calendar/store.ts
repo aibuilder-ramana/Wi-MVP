@@ -25,6 +25,8 @@ export interface CalendarState {
   past: Consultation[];
   pastCursor: string | null;
   pastStatus: Status;
+  consultation: Consultation | null;
+  consultationStatus: Status;
   error: string | null;
   saving: boolean;
   savedNotice: string;
@@ -38,6 +40,8 @@ const initialState: CalendarState = {
   past: [],
   pastCursor: null,
   pastStatus: "idle",
+  consultation: null,
+  consultationStatus: "idle",
   error: null,
   saving: false,
   savedNotice: "",
@@ -173,6 +177,44 @@ export async function loadPast(reset = false): Promise<void> {
     }));
   } catch (error) {
     setState((s) => ({ ...s, pastStatus: "error", error: message(error) }));
+  }
+}
+
+export async function loadConsultation(id: string): Promise<void> {
+  setState((s) => ({
+    ...s,
+    consultationStatus: s.consultation?.id === id ? s.consultationStatus : "loading",
+    error: null,
+  }));
+  try {
+    const consultation = await api.getConsultation(id);
+    setState((s) => ({ ...s, consultation, consultationStatus: "ready" }));
+    if (consultation.seen_by_expert_at === null) {
+      try {
+        await api.markConsultationSeen(id);
+        setState((s) => (
+          s.consultation?.id === id
+            ? { ...s, consultation: { ...s.consultation, seen_by_expert_at: new Date().toISOString() } }
+            : s
+        ));
+      } catch {
+        // The page still shows; the next open retries the mark (it is idempotent).
+      }
+    }
+  } catch (error) {
+    setState((s) => ({ ...s, consultationStatus: "error", error: message(error) }));
+  }
+}
+
+export async function cancelConsultation(id: string): Promise<Consultation | null> {
+  setState((s) => ({ ...s, saving: true, error: null }));
+  try {
+    const consultation = await api.cancelConsultation(id);
+    setState((s) => ({ ...s, consultation, saving: false }));
+    return consultation;
+  } catch (error) {
+    setState((s) => ({ ...s, saving: false, error: message(error) }));
+    return null;
   }
 }
 
