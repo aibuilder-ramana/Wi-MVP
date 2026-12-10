@@ -217,6 +217,17 @@ def test_connecting_calendar_keeps_the_connections_previous_scopes(live_db, monk
     assert set(connection.granted_scopes) == {GMAIL_SCOPE, CALENDAR_SCOPE}
 
 
+@requires_db
+def test_disconnect_unlinks_calendar_and_keeps_the_google_connection(live_db, client, google_on):  # noqa: F811
+    user, expert, connection = _expert_with_google(live_db)
+    signed = _as(client, user)
+    assert signed.get("/api/me/calendar").json()["google"]["connected"] is True
+    assert signed.post("/api/me/calendar/google/disconnect").status_code == 204
+    assert live_db.get(Expert, expert.id).calendar_google_connection_id is None
+    assert live_db.get(GoogleConnection, connection.id).status == GoogleConnectionStatus.ACTIVE
+    assert signed.get("/api/me/calendar").json()["google"] == {"connected": False, "email": None, "error": None}
+
+
 # ---------------------------------------------------------------- status and busy read
 
 @requires_db
