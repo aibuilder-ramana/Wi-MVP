@@ -79,14 +79,34 @@ def guests(event: dict[str, Any]) -> list[str]:
             if a.get("email") and not a.get("self") and not a.get("resource")]
 
 
+# The user's own answer to an invite someone else sent (attendees[self].responseStatus).
+_OWN_REPLY = {"needsAction": "you haven't replied yet", "declined": "you declined",
+              "tentative": "you said maybe", "accepted": "you accepted"}
+
+
+def own_reply(event: dict[str, Any]) -> str:
+    """"from X - you haven't replied yet" for an invite from someone else; ""
+    for the user's own events."""
+    organizer = event.get("organizer") or {}
+    me = next((a for a in event.get("attendees") or [] if a.get("self")), None)
+    if organizer.get("self") or me is None:
+        return ""
+    status = _OWN_REPLY.get(str(me.get("responseStatus") or ""), "")
+    sender = organizer.get("displayName") or organizer.get("email") or ""
+    parts = [f"invite from {sender}" if sender else "an invite", status]
+    return " (" + " - ".join(p for p in parts if p) + ")"
+
+
 def event_line(event: dict[str, Any], now: datetime | None = None) -> str:
-    """One event for the agent: title, readable time, (past), who's invited."""
+    """One event for the agent: title, readable time, (past), who's invited,
+    and for an invite from someone else, whether the user has answered it."""
     start, end = _event_start(event), _event_end(event)
     begun = _parsed(start)
     past = " (past)" if now and begun and begun.tzinfo and begun < now else ""
     people = guests(event)
     shown = ", ".join(people[:MAX_GUESTS_SHOWN]) + (f" and {len(people) - MAX_GUESTS_SHOWN} more" if len(people) > MAX_GUESTS_SHOWN else "")
-    return f"- {event.get('summary', '(no title)')}, {when_text(start, end)}{past}" + (f", with {shown}" if people else "")
+    return (f"- {event.get('summary', '(no title)')}, {when_text(start, end)}{past}" + (f", with {shown}" if people else "")
+            + own_reply(event))
 
 
 def _account_of(connection: Any, services: Sequence[tuple[Any, Any]]) -> dict[str, str]:
